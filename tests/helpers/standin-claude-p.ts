@@ -32,7 +32,7 @@
  * file.
  */
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { TICKET_ENV, WORKER_SESSION_ENV, readTicket } from '../../src/ticket.js'
@@ -76,14 +76,39 @@ function toolOutput(label: string, i: number): string {
     : `login ${label} ${i}: green (${sessionId})`
 }
 
-function tools(n: number, label: string): void {
-  for (let i = 1; i <= n; i++) {
-    hook('post-tool-use', {
-      hook_event_name: 'PostToolUse', permission_mode: 'default', tool_name: 'Bash',
-      tool_input: { command: `npx vitest run login-${label}-${i}`, description: 'Run tests' },
-      tool_response: { stdout: toolOutput(label, i), stderr: '', interrupted: false, isImage: false },
+/** The PostToolUse payload of the child's i-th Bash call. */
+const bashCall = (label: string, i: number): Record<string, unknown> => ({
+  hook_event_name: 'PostToolUse', permission_mode: 'default', tool_name: 'Bash',
+  tool_input: { command: `npx vitest run login-${label}-${i}`, description: 'Run tests' },
+  tool_response: { stdout: toolOutput(label, i), stderr: '', interrupted: false, isImage: false },
+})
+
+/** One hook as its own process, not waited on by the caller's thread. */
+function hookAsync(name: string, payload: Record<string, unknown>): Promise<void> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, tsxArgv(join(TS_ROOT, 'src', 'hooks', `${name}.ts`)), {
+      env: process.env, cwd: TS_ROOT, stdio: ['pipe', 'ignore', 'ignore'], timeout: 30_000,
     })
+    child.on('close', () => resolve())
+    child.on('error', () => resolve())
+    child.stdin.end(JSON.stringify({ session_id: sessionId, cwd, transcript_path: join(cwd, `${sessionId}.jsonl`), ...payload }))
+  })
+}
+
+/** The child's Bash calls, one after another; or, with the plan's
+ *  `toolsAtOnce`, that many in flight at a time, as a client's parallel
+ *  tool calls fire their hooks (their order of landing is then not the
+ *  calls' order). */
+async function tools(n: number, label: string): Promise<void> {
+  const atOnce = plan.toolsAtOnce ?? 1
+  if (atOnce <= 1) {
+    for (let i = 1; i <= n; i++) hook('post-tool-use', bashCall(label, i))
+    return
   }
+  let next = 1
+  await Promise.all(Array.from({ length: Math.min(atOnce, n) }, async () => {
+    while (next <= n) await hookAsync('post-tool-use', bashCall(label, next++))
+  }))
 }
 
 // The child's own tools: one real `treecontext serve` it starts with its
@@ -136,7 +161,7 @@ try {
   systemMessage = typeof out['systemMessage'] === 'string' ? out['systemMessage'] : null
 } catch { /* the hook said nothing parseable */ }
 hook('user-prompt-submit', { hook_event_name: 'UserPromptSubmit', prompt })
-tools(plan.tools ?? 0, 'first')
+await tools(plan.tools ?? 0, 'first')
 await notesThroughTools(plan.toolNotes ?? [])
 if (plan.invalidRow) {
   hook('post-tool-use', {
@@ -160,7 +185,7 @@ try {
 if (sentBack !== null) {
   // The client continues the turn with the hook's reason as the next
   // instruction, then stops again, flagged as continuing because of it.
-  tools(plan.afterSendBack?.tools ?? 0, 'after')
+  await tools(plan.afterSendBack?.tools ?? 0, 'after')
   if (plan.afterSendBack?.checkpoint !== undefined) await writeCheckpoint(plan.afterSendBack.checkpoint)
   for (const text of plan.afterSendBack?.checkpoints ?? []) await writeCheckpoint(text)
   stops.push(hook('stop', { hook_event_name: 'Stop', stop_hook_active: true, last_assistant_message: final }).stdout)

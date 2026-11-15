@@ -418,13 +418,38 @@ export function setClaudeVersion(w: InstallWorld, version: string | null): void 
 
 /** An executable on this process's PATH (POSIX), or null when none is there. */
 function resolveOnPosixPath(name: string): string | null {
+  return allOnPosixPath(name)[0] ?? null
+}
+
+/** Every executable of that name on this process's PATH (POSIX), in PATH order. */
+function allOnPosixPath(name: string): string[] {
+  const found: string[] = []
   for (const dir of (process.env['PATH'] ?? '').split(delimiter).filter(Boolean)) {
     const p = join(dir, name)
     try {
-      if (statSync(p).isFile() && (statSync(p).mode & 0o111) !== 0) return p
+      if (statSync(p).isFile() && (statSync(p).mode & 0o111) !== 0 && !found.includes(p)) found.push(p)
     } catch { /* not here */ }
   }
-  return null
+  return found
+}
+
+let realClaudePosix: string | null | undefined
+
+/**
+ * The machine's real `claude` (POSIX): the first on this process's PATH that
+ * answers `--version` under the sandboxed env. The first on PATH can be a
+ * launcher that finds the real one through PATH (a session manager's shim
+ * does); the sandboxed env hides the machine's `claude`, so such a launcher
+ * exits 127 there and the next candidate is the one to ask. When none
+ * answers, the first is returned and its own failure is what the scenario
+ * shows.
+ */
+function resolveRealClaudePosix(env: NodeJS.ProcessEnv): string | null {
+  if (realClaudePosix !== undefined) return realClaudePosix
+  const candidates = allOnPosixPath('claude')
+  realClaudePosix = candidates.find((c) => spawnSync(c, ['--version'], { env, encoding: 'utf8', timeout: 30_000 }).status === 0)
+    ?? candidates[0] ?? null
+  return realClaudePosix
 }
 
 /**
@@ -467,7 +492,7 @@ export function agentCli(w: InstallWorld, args: string[]): CliRun {
   // Resolved on this process's own PATH: the sandboxed env hides the
   // machine's `claude` from every child (it is how install detects Claude
   // Code, D51), and this is the one helper that means the real one.
-  const bin = win ? resolveOnPath('claude') : resolveOnPosixPath('claude')
+  const bin = win ? resolveOnPath('claude') : resolveRealClaudePosix(env)
   const r = bin === null
     // Synthesise the same shape spawnSync gives for a missing binary so the
     // guard below stays the single place that explains the failure.

@@ -257,8 +257,9 @@
  * signals it and never leaves its group or session.
  *
  * standin-claude-p (STANDIN_CLAUDE_PLAN, `ClaudePPlan`): `tools` (Bash
- * calls, each a PostToolUse), `toolText` (their output, `{i}` the call's
- * number, `{label}` first or after), `toolNotes` (treecontext_insert calls
+ * calls, each a PostToolUse), `toolsAtOnce` (that many of their hooks in
+ * flight at a time; default one after another), `toolText` (their output,
+ * `{i}` the call's number, `{label}` first or after), `toolNotes` (treecontext_insert calls
  * through a real serve, each echoed by PostToolUse), `checkpoint` /
  * `checkpoints`, `afterSendBack` (`tools`, `checkpoint`, `checkpoints`:
  * what it does when its Stop is blocked, before stopping again),
@@ -469,6 +470,10 @@ export interface ClaudePPlan {
    *  call whose PostToolUse echo it fires, as Claude Code does. */
   toolNotes?: string[]
   tools?: number
+  /** That many Bash calls' hooks in flight at a time (default 1: one after
+   *  another, landing in the calls' order). For a lane that needs hundreds
+   *  of calls and no order among them. */
+  toolsAtOnce?: number
   /** The Bash calls' output: `{i}` their number, `{label}` first or after. */
   toolText?: string
   checkpoint?: string

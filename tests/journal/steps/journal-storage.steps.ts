@@ -2360,7 +2360,7 @@ export const storageWorkerRowsDefiner = (reg: Registry<StorageWorld>): void => {
   const autoRow = (session: string) => ({ source: 'auto-capture', role: 'tool', session_id: session })
 
   /** A ticketed worker, started and finished through the real wrapper. */
-  async function aTicketedWorker(w: StorageWorld, chars: number, checkpoints: number, how: { child?: boolean; developerPrompt?: boolean; tools?: number } = {}): Promise<WorkerValveEvidence> {
+  async function aTicketedWorker(w: StorageWorld, chars: number, checkpoints: number, how: { child?: boolean; developerPrompt?: boolean; tools?: number; toolsAtOnce?: number } = {}): Promise<WorkerValveEvidence> {
     await openRunWorld(w, { sessionStart: false })
     // The developer's own words, through the real UserPromptSubmit hook and
     // the drain, before the worker starts: older than any row of its lane.
@@ -2381,7 +2381,7 @@ export const storageWorkerRowsDefiner = (reg: Registry<StorageWorld>): void => {
     // A hook-less worker, or a `claude -p` child whose own hooks capture
     // what it does into its lane at the drain (D295).
     const out = how.child
-      ? await runWorker(w, { spawner: 'wrapper', prompt, ticket, plan: { first: {} }, claudeP: { tools: how.tools ?? 2, checkpoints: Array.from({ length: checkpoints }, (_, i) => stateOf(i)), final: WORKER_SUMMARY } })
+      ? await runWorker(w, { spawner: 'wrapper', prompt, ticket, plan: { first: {} }, claudeP: { tools: how.tools ?? 2, ...(how.toolsAtOnce !== undefined ? { toolsAtOnce: how.toolsAtOnce } : {}), checkpoints: Array.from({ length: checkpoints }, (_, i) => stateOf(i)), final: WORKER_SUMMARY } })
       : await runWorker(w, { spawner: 'wrapper', prompt, ticket, plan: { first: { checkpoints: Array.from({ length: checkpoints }, (_, i) => stateOf(i)), print: WORKER_SUMMARY } } })
     expect(out.exitCode, `the wrapper said: ${out.line}`).toBe(0)
     if (how.child) await drainStaging(w)
@@ -2485,7 +2485,10 @@ export const storageWorkerRowsDefiner = (reg: Registry<StorageWorld>): void => {
       const checkpoints = Number(caps[1])
       // The child's own captured rows besides its Bash calls: its prompt,
       // one echo per checkpoint call, its last message.
-      const evidence = await aTicketedWorker(w, 4000, checkpoints, { child: true, tools: n - checkpoints - 2 })
+      // The Bash calls' hooks run several at a time, as a client's parallel
+      // tool calls do: nothing here rests on their order, and one after
+      // another they are most of a minute of process starts.
+      const evidence = await aTicketedWorker(w, 4000, checkpoints, { child: true, tools: n - checkpoints - 2, toolsAtOnce: 6 })
       const captured = laneCaptureRows(w, evidence.lane, evidence.firstMomentId)
       expect(captured, 'the lane\'s capture rows beside its first moment').toHaveLength(n)
       expect(rawAll(w, "SELECT 1 FROM nodes WHERE session_key = ? AND source_label = 'auto-capture' AND json_extract(metadata_json, '$.tool_name') = 'Bash'", evidence.lane),
