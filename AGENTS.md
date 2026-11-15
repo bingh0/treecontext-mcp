@@ -349,6 +349,47 @@ npm run lint
 npm run typecheck
 ```
 
+### Running tests (gherkin-node-test; reasons: https://github.com/bingh0/gherkin-node-test#running-the-suite)
+
+The full suite takes about 11 minutes, and `tests/journal/features.test.ts`
+sets that time: it runs the 20 charter features one after another (662 s
+of a 664 s run, measured 2026-11-15, Node 24.22.3, 2 of 20 threads busy).
+
+- While working, run one scenario or one feature with one name filter,
+  aimed at the test file that holds it. A scenario is named
+  `<Feature title> :: <Scenario title>`:
+  - charter: `npx vitest run tests/journal/features.test.ts -t "<Feature title> :: <Scenario title>"`
+  - design tier: `npx vitest run tests/features-design.test.ts -t "<Feature title> :: <Scenario title>"`
+  - a whole feature: end the filter at `<Feature title> :: `
+- Under vitest a filter that matches nothing exits 0 (a known deviation of
+  gherkin-node-test's vitest adapter): read the summary line, and take
+  "0 passed" for a wrong selection, not for green.
+- A filtered run does not write `run-manifest.ndjson`. A full run does: if
+  it changed the manifest, a scenario's status changed.
+- Run the whole suite once before handing work back.
+- During a stage run target-only mutants for what changed. Before a release
+  run the full mutation table.
+- Run long commands in the foreground with a time limit, never in the
+  background with a sleep loop.
+- The strict lint is a guard test (`tests/feature-guards.test.ts`, calling
+  `lintFeature(text, file, { strict: true })` on every `.feature` file).
+- Fix a vague Then (`vague-then`) with a stronger binding or a recorded
+  ruling. Never reword the step down to what the binding already proves.
+- Raise a concurrency level, thread count or number of mutants at once only
+  after repeated green unmutated whole runs at the new value under its real
+  load. Record the measurement where the default lives.
+- Use one time factor for waits (ABDD_TIME_SCALE, 1.0 when unset).
+- Start no more heavy runs at once than the machine's limit
+  (ABDD_HEAVY_JOBS), counted across all agents. When it is unset, run one
+  at a time.
+- Mutation is `cino:binding`'s catch alone. Spend the time a faster suite
+  frees on the other catches: assert what the far-side system observes,
+  replay a recording of it through the installed door, count a universal
+  against its own list or record. A report that ran only mutation says it
+  reviewed one rung, never "verified".
+- The step-role line on a failed step is information. Never count or
+  discard a catch by a step's role.
+
 Run the server directly during development:
 
 ```bash
