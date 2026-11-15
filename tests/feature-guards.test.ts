@@ -101,7 +101,10 @@ const walk = (ext: string): string[] =>
 
 const featureFiles = walk('.feature')
 const read = (rel: string) => readFileSync(join(TESTS_DIR, '..', rel), 'utf8')
-const lintOf = new Map(featureFiles.map((f) => [f, lintFeature(read(f), f)]))
+// Strict (gnt 0.12, "Lint from the first commit"): a spec-quality finding
+// such as `vague-then` is an error here, not a warning. The corpus had no
+// strict finding when this was switched on (2026-11-15).
+const lintOf = new Map(featureFiles.map((f) => [f, lintFeature(read(f), f, { strict: true })]))
 
 describe('feature-file guards (gherkin-node-test lints and executes the corpus)', () => {
   test('the corpus is where the registers think it is', () => {
