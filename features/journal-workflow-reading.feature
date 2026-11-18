@@ -348,16 +348,16 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Given a store holding <nosummary> subagent lanes that have no summary, <notended> of them not yet ended, among lanes that have one
     And the main agent's own note "login form wired" is the only row in the store that mentions "login"
     When the main agent makes an ordinary search for "login"
-    Then the main agent's search reply ends with one line saying <saying>, and how to list them
+    Then the main agent's search reply ends with one line saying <saying>
     And the main agent's search reply names none of the <nosummary> lanes
     And the main agent's search reply returns the note "login form wired" as its 1 hit
 
     Examples:
       | nosummary | notended | saying                                                |
-      | 0         | 0        | that no lane lacks a summary                           |
-      | 3         | 3        | 3 lanes have no summary, 3 of them not yet ended       |
-      | 349       | 3        | 349 lanes have no summary, 3 of them not yet ended     |
-      | 5000      | 40       | 5000 lanes have no summary, 40 of them not yet ended   |
+      | 0         | 0        | that no lane lacks a summary, and nothing on how to list any |
+      | 3         | 3        | 3 lanes have no summary, 3 of them not yet ended, and how to list them |
+      | 349       | 3        | 349 lanes have no summary, 3 of them not yet ended, and how to list them |
+      | 5000      | 40       | 5000 lanes have no summary, 40 of them not yet ended, and how to list them |
 
   @D556
   Scenario: the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome

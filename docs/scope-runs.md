@@ -176,3 +176,113 @@ follow-up line when a scoped project reaches build.
 - Build staffing ruled by the visionary at the readback: triage, Sonnet
   and Opus builders by difficulty, Opus reviewers running the failure
   ladder, a Fable gate last.
+
+## 2026-11-15 to 2026-11-18 — treecontext, the beta.5 workflow cut
+
+- Skill: scope 5.6.0 (gherkin-node-test 0.12.0, docketry 0.2.0). Four
+  sittings: 2026-11-15 (Phases 0 to 2), 2026-11-16 and 2026-11-17 (Phase
+  2 and coverage forcing), 2026-11-18 (the rest of coverage forcing, the
+  sweep, the adversarial pass, the fence, the readback, the electives,
+  the probes, drafting, two review passes, the gate and the signature).
+  Vision in the visionary's own words: a dynamic workflow of Claude Code
+  journaled as one run in which every subagent keeps its own history and
+  summary, findable after a `/clear`, the journal relying only on what
+  the client documents.
+- Rulings: D479–D663 (185 entries, 8 needs N33–N40, one of them a
+  restatement). In the last sitting: 35 amendments, reversals and
+  reaffirmations by dated entry; fence-deferred 8, fence-declined 5,
+  fence-assumption 2; structural 5; means 2 (D605 reaffirming D322,
+  D606); boundary 9; ratifies 19; one signs entry (D663, chain
+  `1c98521ae607`).
+- Questions: 29 structured (the Phase 3¼ triage counted once), 33 option
+  sets or paths put in prose. From the checklist sweep's fifth category
+  on, at the visionary's request, questions were put as numbered
+  recommendations for his comment: five lists, of 10, 12, 15 (the
+  fence), 5 and 31 (the gate) items.
+- Needs ledger: 7 rows added (N33–N39, N39 carrying its restatement).
+  Needs that arrived only through the Phase 3¼ sweep: 1 (N39). All ten
+  checklist categories were selected at the triage; none went to the
+  fence from it.
+- Assumptions surfaced by the boundary question: 0 at every phase (four
+  boundaries asked). One assumption was volunteered during the sweep
+  (D555, that an agent which misses a search searches again).
+- Electives (Phase 5½): taken, 2 ruled constraints, one a reaffirmation
+  of a standing one, the other "no requirement beyond what is in use".
+- Protocol critiques: 1, given mid-sweep rather than at the readback:
+  "with these remaining questions, review and offer recommendations, i
+  will comment. they are getting a bit too technical for me". The same
+  critique as the beta.3 gate's (D333), a phase earlier. Three times
+  before it the visionary answered an open question with "what do you
+  think". Evidence that the settling test should widen from the gate to
+  the sweep and the adversarial pass: of the roughly 60 items put as
+  recommendations from the sweep on, none was rejected, and five drew a
+  comment that changed the ruling.
+- Probes before drafting, the visionary's word ("we need to thoroughly
+  investigate and research before we build beta 5 feature files and
+  code"): 15 headless runs on the smallest model and 3 at the terminal,
+  on Claude Code 2.1.327. Each ruling that named two branches took the
+  one the probes selected (D613, D614). Three findings no ruling had
+  anticipated: the client's failure event names a refused subagent
+  (D607), an ended subagent can be resumed under the same id (D608), and
+  a stopped workflow delivers no result a hook sees (D610). The
+  interviewer's first recommendations on two of the three were attacked
+  by the interviewer at the visionary's prompt ("ok on 1-5 if you think
+  they are solid and do not need adversarial pass") and amended before
+  recording.
+- Drafting: four Opus drafters, one feature file each, from a brief of
+  ruling ids and a ratified style file; 299 scenarios at first, one
+  clause to a scenario, consolidated at the interviewer's request to
+  159; central strict lint after every pass. Reviewed corpus at the
+  signature: 4 files, 187 scenarios before expansion, 57 outlines, zero
+  strict findings in the feature lint; the host corpus is 24 files.
+- Gate mode: interactive, chosen before any audit (D617).
+- Post-draft pass, models: every drafter and reviewer Opus; the
+  interviewer (Fable) judged. First pass, five reviewers on the failure
+  ladder, about 77 findings: cino:spec 32 (two reviewers), cino:assertion
+  and cino:binding 16, blind:surface, blind:need and the fence rule 13,
+  cino:decision 16. About 45 were drafting defects, fixed before the
+  read. Second pass, two reviewers on the final text after the fixes and
+  the gate's additions: 20 defects and 1 question; four of the defects
+  sat in text the first pass's fixes had written, one of them from the
+  interviewer's own instruction ("names at least 1"). The second pass
+  exists because the visionary asked what confidence the register gave:
+  until then no independent reader had seen the final text.
+- Gate questions by route: 31 put as one list with a recommendation
+  each, after each was tried against the record; 5 of them settled from
+  rulings in effect (D630–D634) and shown with their derivation; the
+  rest were conflicts between rulings (6), gaps (8), wording (7),
+  confirmations of the interviewer's own wording (4) and the older lint
+  debt (1). All accepted with "ok, continue". Two reopening conditions
+  the interviewer left off the list were put afterwards and ratified
+  (D660, D661). Mid-interview questions that would have met the settling
+  test: about 12 of the coverage-forcing paths, each answered "yes,
+  continue".
+- Provenance, said plainly: the interviewer read "i agree with summary
+  and your recs on 8-10" as agreement with ten recommendations and
+  tagged six rulings accordingly; the decisions reviewer flagged it,
+  four were retagged as the interviewer's, and the visionary ratified
+  them at the gate (D621–D624). The docket's distribution at the
+  signature: V 235, I>V 767, I+V 23, I 153.
+- The read: sampled. The visionary did not read the scenarios' text:
+  "that's probably more than i can reasonably review". He read twenty
+  decisions in plain language, sixteen chosen by the two second-pass
+  reviewers and four by the interviewer as the least sure; corrections:
+  0. Attention data: weak, by his own description of the read, and the
+  correction positions carry no signal. The `signs` entry (D663) was
+  written after the read and says what was read.
+- Interviewer's errors caught in the run: a recommendation resting on a
+  false premise (that "cut" named one state; a grep refuted it before
+  recording); a ruling's claim that a recorded payload would fail when
+  the client changed (corrected, D569); a day's entries dated a day
+  ahead after a long gap in the session (corrected throughout).
+- The docket's strict lint does not exit clean at the signature: 50
+  findings in entries from before this interview, there since docketry
+  0.2.0, deferred to a housekeeping pass by ruling (D658). No finding
+  from this interview's entries remains.
+- Protocol changes this run motivates, for the visionary to rule on:
+  offer the recommend-and-comment mode at Phase 0 for a visionary who
+  has asked for it before; make the second review of the final text a
+  standing step whenever fixes follow the first; have drafters briefed
+  on a scenario budget, since one clause to a scenario doubled the
+  corpus; and name a sampled read as a legitimate signature with its
+  own wording, since a full read of this corpus was never realistic.

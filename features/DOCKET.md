@@ -5259,3 +5259,16 @@ D661 2026-11-18 [V] ratifies D555
   resp:  that an agent which misses a search searches again is held as assumed, reopening if agents are seen to stop at one missed search, as `D555` has it [V]
   touches: D555 D636
 # as `D660`: "yes to both"
+
+D662 2026-11-18 [I>V] amends D631
+  trig:  the main agent makes an ordinary search in a store where every lane has a summary [I>V]
+  resp:  the reply still ends with the line of `D556`, saying that no lane lacks a summary, and says nothing on how to list them, there being none to list [I>V]
+  sib:   none -- a line whose absence a reader must interpret, or one that tells an agent how to list what does not exist, is what this prevents, not a behaviour
+  serves: N39
+  touches: D631 D556
+# raised by the second independent pass over the final text, 2026-11-18: `D631` ruled what the line says at zero and not whether it still says how to list; put to the visionary with a recommendation as item 21 of his read; "agree your rec on 21"
+
+D663 2026-11-18 [V] signs D662
+  resp:  the scope of `0.1.0-beta.5` is signed on a sampled read: the visionary read twenty decisions put to him in plain language, eleven that carry his own words and nine he had accepted in batches, sixteen of them chosen by two independent reviewers and four by the interviewer as the least sure; he did not read the scenarios' own text [V]
+  touches: D662 D617 D658
+# the read, 2026-11-18, interactive gate: "all fine, agree your rec on 21"; the visionary had asked whether reading all 187 scenarios was worth it, "that's probably more than i can reasonably review", and chose the reviewers' sample: "i think this reviewer and elevate the most uncertain ones makes more sense"; two independent passes of Opus reviewers on the failure ladder stand behind the text he did not read, the first finding about 77 problems and the second 20, all fixed; read depth, in his terms: sampled, by decision and not by scenario; corrections at the read: none
