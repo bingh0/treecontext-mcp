@@ -680,6 +680,103 @@ the visionary ratified on 2026-11-01, D345).
   inference is the build's to try; the behaviour above binds either
   way. [open; the ruling is D320]
 
+## The beta.5 workflow cut (interview of 2026-11-15 to 2026-11-18)
+
+The third interview on the same corpus, rulings D479 to D618: a dynamic
+workflow of Claude Code is journaled as one run in which every subagent
+has a lane of its own, its result kept as its summary, every subagent
+accounted for when the run ends, and all of it findable after a
+`/clear`. Four feature files carry it, `journal-workflows`,
+`journal-workflow-continuity`, `journal-workflow-briefs` and
+`journal-workflow-reading`; the fence beside this file carries what it
+declined, deferred and assumed. The interview stayed on Claude Code:
+any work on Codex CLI or Antigravity CLI as the main client is
+deferred (D596, D618). It was
+probed before it was drafted, twice headless and once at the terminal,
+and each ruling that named two branches took the one the probes
+selected (D613, D614).
+
+- **Two tiers of evidence, and only one bears load.** What the client's
+  hook reference documents is the contract tier: the fields of the
+  subagent start and stop events, a stop's list of what runs in the
+  background, the failure event, a tool call's own events. What the
+  client merely happens to write beside a run, a script's label, a
+  subagent's prompt, which subagents an inner workflow started, the key
+  that joins a stalled attempt to its retry, is enrichment: shown where
+  found, read as unknown where not, and nothing depends on it. [ruled:
+  D572, D611, D533, D527; the contract tier is the ruling of 2026-11-11
+  the interview opened on, restated under D612] Six things the client does for a workflow and has not promised
+  are held as named assumptions on the fence and watched in the field,
+  the journal noticing from what it does and does not receive. [ruled:
+  D612, D585]
+- **A workflow's run is a run like any other, opened without a brief
+  and closed by nobody's call.** It opens at the launch, lists its
+  lanes, and closes when its result arrives; nobody closes it by hand,
+  an agent, a harness and the developer alike. [ruled: D542, D543] It
+  has four other endings, each read from the client's own events and
+  never guessed: stopped with its session at an exit or a kill, stopped
+  before finishing when the client no longer lists it, reopened by a
+  relaunch, and carried across a `/clear`. A `/restart` is the same
+  conversation going on and needs no rule for a workflow, the client
+  refusing to restart while work runs in the background. The moment
+  recorded for a stop or a death is the moment the journal noticed.
+  [ruled: D519, D528, D615, D524, D489, D603]
+- **Three outcomes for a subagent, and no settlement is final.** Ended
+  with a summary, stopped leaving no summary, ended without a stop
+  event; the journal gives no reason of its own and passes on the
+  client's stated one as the client's. A subagent that acts again under
+  the same id is live again in its one lane; a stalled attempt and its
+  retry are two subagents, joined only as enrichment. [ruled: D536,
+  D607, D608, D611] The build registers the client's
+  failure event, which install does not wire today. [chosen]
+- **Every row stands on its own, and complete beats quick.** A row
+  carries when its event happened, its writer, its lane and its run;
+  any one agent's history is rebuilt by reading its rows in time order,
+  lanes are laid side by side by their times, and no order is made up
+  between two agents' rows of one instant. Under load the journal may
+  be late and is never incomplete; curated rows are written first and
+  given up last. [ruled: D560, D563, D564]
+- **The store keeps what was seen; the words shown are worked out when
+  read.** An outcome, "not yet ended", "never identified", "stopped
+  before finishing", is a reading of the evidence a row holds, so a
+  later release can change a word without rewriting a store for the
+  word's sake, as this one does for a subagent once read as cut. Three
+  steps do write to an older store at the upgrade, once and behind a
+  backup, and each is ruled: naming the runs recorded as unnamed, and
+  giving old lanes the summaries their replies held (D541, D548, D558).
+  [chosen; the visionary's "language should reflect what the current
+  state is", D540]
+- **Readers start from summaries and are told what lies behind them.**
+  A session's own agent searches its own rows and its subagents'
+  summaries; its reply leaves breadcrumbs to matches left in
+  subagents' trails and counts the lanes that have no summary, which it
+  can list and walk. What is added to a conversation unasked, the
+  packet and the line beside a result, is held under one size.
+  [ruled: D553, D556, D538, D584]
+- **Upkeep is owed to a signal, never to a calendar.** Probes are run
+  again and payloads recorded anew only when the field check or a user
+  reports something; no client is held at a version. [ruled: D572]
+  Every payload recorded from a client is read and scanned for private
+  identifiers before it is committed. [ruled: D577] The README says
+  which of the client's behaviours are assumed and which documented,
+  and that workflows with no brief are supported. [ruled: D578]
+- **How the contract is bound.** A scenario whose Given says what the
+  client did is bound from a payload recorded from the client, never
+  from one written by hand; where no recording exists it stays unbound,
+  and a row at a size no recording has is a recorded payload repeated
+  and says so. [ruled: D634] The order in which the journal writes is
+  shown by what a reader finds, never by a claim about the order
+  itself. [ruled: D654] Where a scenario says a row or a line is
+  marked, the build fixes one literal for each mark in the design tier
+  and the binding asserts it. [ruled: D655]
+- **Electives (Phase 5½, 2026-11-18).** Every development and build
+  dependency at its latest stable version for the release, as for every
+  release. [ruled: D322, reaffirmed by D605] No requirement on the
+  database or the store beyond what is in use, Node's built-in
+  `node:sqlite` and the one store file; writing each row at once with
+  no shared lock, and holding rows in memory, are ideas for a later
+  state and bind nothing here. [ruled: D606]
+
 ## The ruled structure, indexed
 
 Every structural ruling in the docket that the prose above does not
@@ -848,3 +945,6 @@ newest lines had been prepended out of order.*
 - **2026-10-31** — the beta.3 subagent cut ruled (D279 to D323, interview 2026-10-29 to 2026-10-31): legs, workers and runs; three feature files and scenarios in install, reorientation and storage; electives D322 (dependencies at latest stable) and D323 (one store); this section added; the structural index gains no line, since the section cites D293, D308 and D321 itself.
 - **2026-10-31** — post-draft pass (D324, interactive gate): the beta.3 section's citations corrected (D289 split by trigger, D291 and D293 on the producers, D295 and D299 added, D283 stated as the assumption it is).
 - **2026-10-31** — the interactive gate's rulings (D325 to D339) folded in: the hooks-door cap, inferred keys, brief lifetime, cuts at the hooks door, numbering and supersession, the pointer channel, the re-run, the lookup's return, the settings line, the valve's treatment of first moments; one chosen carrier for the agent's lookup.
+- **2026-11-18** — the beta.5 workflow cut ruled (D479 to D618, interview 2026-11-15 to 2026-11-18, probed headless and at the terminal before drafting): a dynamic workflow as one run with a lane for each subagent; four feature files; electives D605 (reaffirming D322) and D606 (no store requirement beyond `node:sqlite`); this section added, citing the structural rulings D577 and D578 and the rulings its bullets restate.
+- **2026-11-18** — post-draft pass (D617, interactive gate): the beta.5 section's citations corrected after the decisions review: restated rulings tagged `ruled` and no longer `chosen`; a `/restart` no longer said to carry a run; the three steps that write to an older store at the upgrade named (D541, D548, D558); the wider deferral of the other clients cited (D618).
+- **2026-11-18** — the interactive gate's rulings (D621 to D659) folded in: how the contract is bound (D634, D654, D655); the run's endings, the result line and the packet each restated whole in the docket (D639, D642, D643).

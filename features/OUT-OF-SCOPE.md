@@ -208,6 +208,28 @@ re-decided, and the previous text is in git history.
   Antigravity CLI's. Reopens if Google revives Gemini CLI. (D399,
   2026-11-09)
 
+- **A prompt asking the dispatching agent to name its workflow
+  subagents** — treecontext adds no line at a session's start or at a
+  workflow's launch asking the main agent to name, label or type its
+  workflow subagents: it would be paid in every session, most of which
+  launch no workflow, a script's label reaches no hook event, and nothing
+  could enforce it. How to brief a workflow's subagents is said in the
+  README's workflows section and in the refusal of a brief for the
+  catch-all role. (D501, 2026-11-16)
+- **Going back to `0.1.0-beta.4` in place** — a store `0.1.0-beta.5` has
+  opened is not taken back to the older release where it lies: the way
+  back is the backup taken at the upgrade, the upgrade notes say so, and
+  rows written since are lost unless exported first. A release already
+  published cannot be made to behave differently toward a newer store.
+  (D575, 2026-11-18)
+- **A workflow's run handed to a teammate on an older release** — the
+  README says that reading a workflow's run needs `0.1.0-beta.5`; what an
+  older release makes of such a file is not specified. (D576, 2026-11-18)
+- **Deleting one workflow run's record whole** — the journal keeps
+  history, and nobody has asked for it. (D580, 2026-11-18)
+- **Token or cost totals for a subagent or a run** — another product
+  than a journal. (D581, 2026-11-18)
+
 ## Deferred
 
 - **Code-static embeddings** — behind a bench gate: extend the recall
@@ -270,14 +292,6 @@ re-decided, and the previous text is in git history.
   group orientation (D168), which stays under its own entry above until
   then; D209's condition governs D168 until that session. (D267,
   2026-10-10)
-- **Curated dedup in a hooks-door leg's own lane** — a ticket-door
-  worker's curated dedup is its own lane's since D391, but a Claude Code
-  subagent leg through the hooks door shares its parent's session, so
-  its lane is no session a unique index can be scoped by; until then its
-  identical insert finds the surviving row as before, the reply naming
-  that row's writer and lane and saying nothing landed, and the hit
-  modifies nothing of the other lane. Reopens in `0.1.0-beta.5`, with
-  workflows. (D392, 2026-11-09)
 - **Nothing a worker started outlives a cut** — declined for now: the
   promise that holds is D393's, the worker's process group ended on Linux
   and macOS at a cut by the door or any exit by signal; a CLI may run its
@@ -286,12 +300,6 @@ re-decided, and the previous text is in git history.
   CLI (Claude Code, Codex CLI, Antigravity CLI), on Linux and on macOS,
   has a worker start a long-running command through its own tool, cuts
   the worker, and reads whether the command is gone. (D394, 2026-11-09)
-- **A SessionEnd hook** — declined for now: install wires none, for
-  Claude Code or for Codex CLI, whose `SessionEnd` fires at the end of a
-  `codex exec` and stays off its block (D409), and nothing marks a
-  session ended at a plain exit. Session liveness, a session's end as
-  well as its start, is ruled once. Reopens in `0.1.0-beta.5`, with
-  workflows. (D395, D409, 2026-11-09)
 - **An Antigravity CLI main's identity, and its subagents as linked
   helpers** — deferred to `0.1.0-beta.5` or a user's request, whichever
   comes first. In `0.1.0-beta.4` an agy session the ticket door did not
@@ -302,8 +310,10 @@ re-decided, and the previous text is in git history.
   environment, whether one server serves several conversations), the
   session beacon under `exec` with a subagent running, and both orders
   of a child's start against its parent's call result. An agy worker
-  started through `treecontext run` is not deferred. (D422, D421,
-  2026-11-10)
+  started through `treecontext run` is not deferred. Deferred again at the beta.5 interview: it now reopens when the
+  visionary's own use moves to a Codex CLI or an Antigravity CLI main
+  agent, or a user asks for it, and no longer at `0.1.0-beta.5`. (D422, D421, D596, D618,
+  2026-11-18)
 - **A census of an Antigravity CLI session** — deferred to
   `0.1.0-beta.5`: the dogfood census counts a Claude Code session's and a
   Codex CLI session's tool calls against the store, and not yet an agy
@@ -311,15 +321,10 @@ re-decided, and the previous text is in git history.
   conversation and step. Until then an agy session's captured calls are
   counted by hand against its lane at the release gate, as they were for
   `0.1.0-beta.4` on two machines. Everything else D417 says of agy's
-  event list and its recordings stands. (D425, D417, 2026-11-11)
-- **Self registrations' stop moment** — declined until `0.1.0-beta.5`:
-  the store records no stop for a self registration, at a /clear or any
-  other end, and no reader reads one; the /clear's stop of its
-  predecessor's self that the build added on 2026-11-08 is withdrawn,
-  since a fence declines a promise and so takes its writer out of the
-  build. A /clear still retires the predecessor's live subagents.
-  Reopens with the SessionEnd hook above, in `0.1.0-beta.5`. (D396,
-  2026-11-09)
+  event list and its recordings stands. Deferred again at the beta.5 interview: it now reopens when the
+  visionary's own use moves to a Codex CLI or an Antigravity CLI main
+  agent, or a user asks for it, and no longer at `0.1.0-beta.5`. (D425, D417, D596, D618,
+  2026-11-18)
 - **A bookmark ask and a send-back from Codex CLI's stop hook** —
   declined until `0.1.0-beta.5`: at a Codex turn's end treecontext's
   hooks print nothing, so a Codex session is never asked for a bookmark
@@ -330,7 +335,61 @@ re-decided, and the previous text is in git history.
   run's real answer, while a hook cannot yet tell `codex exec` from
   Codex's interactive interface. The bookmark interval stays Claude
   Code's. Reopens in `0.1.0-beta.5`, or when a hook can tell a headless
-  Codex run from an interactive one. (D410, 2026-11-09)
+  Codex run from an interactive one. Deferred again at the beta.5 interview: it now reopens when the
+  visionary's own use moves to a Codex CLI or an Antigravity CLI main
+  agent, or a user asks for it, and no longer at `0.1.0-beta.5`. (D410, D596, D618, 2026-11-18)
+
+- **The developer's own close of a workflow's run** — a close of a
+  workflow's run by hand, by an agent, a harness or the developer, is
+  refused (D542, D543); the developer's own close from the command line
+  is deferred, since it would add a closer to the set the record closes
+  and a rule for settling the subagents not yet ended. Reopens if the
+  probe shows that a workflow stopped in the client delivers no result
+  a hook sees, or if a workflow's run is found stuck open in real use,
+  its session alive and its result never arriving. The first of the two
+  was met on 2026-11-18: a stopped workflow delivers no result, and the
+  visionary kept the deferral, a run the client no longer lists reading
+  as stopped before finishing without anyone closing it (D610 as amended
+  by D615). (D544, 2026-11-17)
+- **A bound on how long the journal may take** — `0.1.0-beta.5` sets no
+  number at any size of run; ways of making it faster, such as holding
+  rows in memory before they are stored, are explored when a problem is
+  met. Reopens when a wait on the journal is met in use that the
+  developer calls a problem: at a session's start, on a search reply, on
+  the line beside a workflow's result, or at the first open after an
+  upgrade. (D566, 2026-11-18)
+- **The conversation compacted while a workflow runs** — never probed,
+  and nothing is promised for it. Reopens when a probe shows what the
+  journal receives when the developer compacts the conversation while a
+  workflow runs. (D595, 2026-11-18)
+- **Codex CLI and Antigravity CLI as the main client** — any work on
+  either as the main client is deferred, in the visionary's words, and
+  with it either as the main agent of a workflow or as its legs: legs
+  on either, their send-backs, a clear or a resume, a session-start
+  packet and orientation cost for an Antigravity main, and a call that
+  client refuses. A worker of either client started through the ticket
+  door is not main-client work and stays as built. Reopens when the
+  visionary's own use moves to a Codex CLI or an Antigravity CLI main
+  agent, or a user asks for it. (D596, D618, 2026-11-18)
+- **Further capture candidates** — further Claude Code events as things
+  to capture, the client's own file of persisted output, and how an exit
+  is classed in VS Code and in Cursor. Reopens when a user reports a
+  need for one of them. (D597, 2026-11-18)
+- **A session id read as ambiguous on Windows** — the beta tester's
+  report of a session resumed after an upgrade is not scoped here.
+  Reopens when the tester answers what was asked on the issue: whether
+  other sessions were alive, the doctor's output, and how the two rows'
+  sessions were identified; it is then taken up as a defect or as a
+  doctor line. (D598, 2026-11-18)
+
+- **The docket lint's older findings** — the findings the docket lint
+  reports in rulings, ledger rows and fence entries from before the
+  beta.5 interview, there since the lint was upgraded (52 on the tree as
+  last committed, measured 2026-11-18), are paid in a housekeeping pass
+  of their own and not mixed into that interview's record; until then
+  the strict lint does not exit clean, and the handoff says so with the
+  count. Reopens when the scope of `0.1.0-beta.5` is signed. (D658,
+  2026-11-18)
 
 ## Named assumptions
 
@@ -374,6 +433,29 @@ re-decided, and the previous text is in git history.
   read a call's output or a reply, or puts them in its events.
   (D418, 2026-11-09)
 
+- **Six things Claude Code does for a workflow and has not promised** —
+  it sends the subagent start and stop events for a workflow's
+  subagents, a default one reports the type "workflow-subagent", the
+  launch's result carries the run's id, a relaunch keeps that id, the
+  completion arrives as a prompt a hook sees, and the Agent tool's
+  return names the subagent it started. None is documented; each is
+  pinned by a scenario bound from a recorded payload, which shows what
+  the journal does with that payload and cannot show that the client
+  still sends it, so each is also watched in the field (D570 as amended
+  by D585). Four were seen to hold on Claude Code `2.1.327`. Reopens
+  when the field check reports that one no longer holds, when a payload
+  recorded anew shows it, or when the client documents any of them
+  differently. (D612 amends D569 amends D504, 2026-11-18)
+- **An agent that misses a search searches again** — an agent asked to
+  recall something sends two or three searches at a time, breaking the
+  request into terms or concepts; the visionary's observation and, in
+  his word, an assumption, on which the ruling that the journal adds
+  nothing for a search that misses everywhere rests (D554 as amended by
+  D557). Not checked against the journal's own captured queries. Reopens
+  if agents are seen to send one search for a request and stop at a
+  miss, or a client's agent is found not to rephrase. (D555,
+  2026-11-18)
+
 ## Out of reach by construction
 
 - **A pid-keyed namespace rung on Windows** — the `.cmd` hook wrapper
@@ -411,15 +493,6 @@ re-decided, and the previous text is in git history.
   when more than one is in effect, settled by the leg's first write. A
   hook on the Agent tool call that pairs the prompt with the spawn is
   left to the build, bound by that behavior. (D320, 2026-10-31)
-- **A pointer for a background leg** — a leg launched as a background
-  Agent (Claude Code's async launch) gets no pointer line: the PostToolUse
-  hook fires at the launch, before the subagent has finished, and its
-  return arrives later as a task notification no hook touches. Its summary
-  row still lands and the key lookup finds it; the pointer of D285 "comes
-  back every time" for a leg the Agent tool returns, not for one it hands
-  to a notification. Reopens if the client grows a hook on the task
-  notification, or if the owner asks for late delivery at the parent's
-  next hook. (D369 amends D285, 2026-11-01)
 - **Antigravity CLI's subagent legs, and what its hooks cannot see** —
   Antigravity CLI is an agent entry for the tools since D383, and from
   agy `1.5.3` a captured client: install writes its named hook beside the
@@ -440,7 +513,9 @@ re-decided, and the previous text is in git history.
   registering no self and its headless workers journaled through their
   tools, the ticket door's rows and their summary. Reopens for legs at
   `beta.5`, or when agy gains a subagent event or a parent link in a
-  subagent's events. (D370 amended by D383 and by D418, 2026-11-09)
+  subagent's events. Deferred again at the beta.5 interview: it now reopens when the
+  visionary's own use moves to a Codex CLI or an Antigravity CLI main
+  agent, or a user asks for it, and no longer at `0.1.0-beta.5`. (D370 amended by D383 and by D418, D596, D618, 2026-11-18)
 - **An interrupted Codex CLI turn's partial reply** — Codex fires
   `Interrupt` and no `Stop` for a turn the developer interrupts, and the
   turn's partial reply is in no payload (recorded live 2026-11-09, Codex
@@ -480,7 +555,9 @@ re-decided, and the previous text is in git history.
   inferred from its brief, and no first moment, send-back or pointer on
   the spawn's return follows from one. Reopens if Codex hands a hook the
   subagent's prompt, or with workflows in `0.1.0-beta.5`, where Claude
-  Code's legs are ruled again. (D411, 2026-11-09)
+  Code's legs are ruled again. Deferred again at the beta.5 interview: it now reopens when the
+  visionary's own use moves to a Codex CLI or an Antigravity CLI main
+  agent, or a user asks for it, and no longer at `0.1.0-beta.5`. (D411, D596, D618, 2026-11-18)
 
 ## Roads not taken
 
@@ -861,6 +938,199 @@ re-decided, and the previous text is in git history.
   README states that on Windows only the direct child is ended. (D393,
   2026-11-09)
 
+- Declined alternatives, the harness beside a workflow — strictly
+  workflows, the harness no actor and its reading of workflow runs left
+  unstated on the fence; the harness as a first-class driver, launching or
+  supervising workflows or mixing its own legs with workflow agents in one
+  run. (D479, 2026-11-15)
+- Declined alternatives, a briefed subagent's run — the brief's run only,
+  the workflow's run then listing only the launch's unbriefed subagents,
+  against D487; the workflow's run only, a brief naming a role and a key
+  and no run, checkpoints carried by key alone, which changes what a brief
+  is. (D499, 2026-11-16)
+- Declined alternatives, a naming prompt — a one-line prompt at session
+  start or at the launch asking the dispatcher to label its subagents
+  (paid in every session, most of which launch no workflow;
+  unenforceable); the abandoned axis's other options are under D502.
+  (D501, 2026-11-16)
+- Declined alternatives, a brief for the catch-all role — scope the brief
+  to the next workflow the session launches (a new feature with open
+  corners: a `/clear` between the brief and the launch, two workflows at
+  once, up to one checkpoint in effect per subagent under the one key;
+  departs from the ruling of 2026-11-11 and from D500); accept it with a
+  warning and a doctor row (the mis-catch of issue #14 still happens); no
+  refusal at all, the lifetime ruling carrying all of it. (D502,
+  2026-11-16)
+- Declined alternatives, a brief's lifetime — a brief handed out only in
+  the session that wrote it and those that follow it through a `/clear`
+  (stops the days-later mis-catch; a piece of work of several days pays a
+  re-brief each day, against D499's run spanning stages); a brief that
+  goes quiet after a set time unused (needs a number nobody has, and a
+  mis-catch inside the window still happens); a brief ending with one
+  workflow launch, the punch list's first option (P14-2), ruled out before
+  the options were put because D499 and D500 have a brief's run outlive a
+  launch. (D505, 2026-11-16)
+- Declined alternatives, identical notes from many subagents — a row in
+  each lane with a reply that also names the lanes holding the identical
+  text (extra text in every such reply, growing with the number of twins);
+  today's behaviour kept, one surviving row in the first writer's lane.
+  (D511, 2026-11-16)
+- Declined alternatives, a workflow that starts no subagents — a run
+  recorded with no line beside the result; no run at all, the launch and
+  the result left as an ordinary tool call in the main agent's lane.
+  (D521, 2026-11-16)
+- Declined alternatives, reading a run of a thousand — one line for every
+  subagent, a page at a time (nothing behind a count, about 20 pages to
+  see the run, the unstopped ones wherever they fall); the whole listing
+  written to a file with the counts returned (where the threshold sits is
+  unsettled, and a run of 64 would cross a low one). (D522, 2026-11-16)
+- Declined alternatives, a relaunch — two runs, linked, the relaunch
+  listing only what ran; one run with the relaunch unmarked. (D524,
+  2026-11-16)
+- Declined alternatives, a workflow inside a workflow — a run inside a
+  run, read from the top like the tree of D507, falling back to one run
+  where the grouping cannot be learned (the fuller picture, resting on
+  something unverified); nesting left as it falls and deferred on the
+  fence. (D527, 2026-11-16)
+- Declined alternatives, an idle run in the packet — only what the journal
+  knows and the last-heard time, the client's status word not passed on;
+  the wording left as ruled, "running", with an idle run noted on the
+  fence. (D529 amends D491, 2026-11-16)
+- Declined alternatives, an old brief for the catch-all role — the brief
+  keeps working until its run is closed, listed among the briefs in effect
+  with a note that a new one like it would be refused. (D532, 2026-11-17)
+- Declined alternatives, a brief for a built-in type — accepted with no
+  warning, D505's reporting the only safeguard; refused like the catch-all
+  role, which ends today's use (the `beta.3` smoketest's briefed leg ran
+  as a `general-purpose` subagent). (D534, 2026-11-17)
+- Declined alternatives, a background leg's pointer — kept declined for
+  `0.1.0-beta.5`, the line for workflows only, D369 untouched. (D535
+  amends D369, 2026-11-17)
+- Declined alternatives, the size of the line beside a result — the
+  client's cap on what a hook adds, about 10000 characters (names about
+  150; the number is the client's); 1000 characters (names about 12); and,
+  from D498, counts and how to read only, and a pointer for every subagent
+  as a leg gets today. (D538 amends D498, 2026-11-17)
+- Declined alternatives, a run nobody could be named for — "settled
+  unknown", the interviewer's description of the state, never put as
+  wording and replaced by the visionary's "never identified"; a fourth
+  word, "unnamed", kept beside these for rows written before
+  `0.1.0-beta.5` (see D541). (D540, 2026-11-17)
+- Declined alternatives, old runs recorded as unnamed — "unnamed" kept for
+  rows written before `0.1.0-beta.5` that the records cannot settle, as
+  D518 had it (two words for one state); from D518: report only, the
+  doctor counting them and nothing changed; leave them and say nothing
+  beyond one line in the upgrade notes. (D541 amends D518, 2026-11-17)
+- Declined alternatives, an agent closing a workflow's run — accepted and
+  flagged, the run reading as closed early by that agent by name and the
+  line beside the result saying so; the main agent allowed and a subagent
+  refused, as a subagent is refused the main agent's pointer
+  (`features/journal-orchestration.feature:372`). (D542, 2026-11-17)
+- Declined alternatives, a close from the command line — the developer
+  allowed from the command line with a reason and a harness refused, the
+  run reading as closed by hand by the developer and its unfinished
+  subagents settled at that close (deferred, D544); a close allowed only
+  once the run is idle, which needs a rule for what counts as idle that no
+  ruling gives. (D543, 2026-11-17)
+- Declined alternatives, a default subagent's search — its whole run,
+  every other subagent of the same workflow searched with its own lane (a
+  later subagent finds what earlier ones found; 64 lanes searched in a run
+  of 64); as today by role, no new rule. (D545, 2026-11-17)
+- Declined alternatives, a subagent whose stop never came — "cut"
+  everywhere, a workflow subagent with no stop event reading "cut" too
+  (reverses the wording of D494 and D536, and claims an interruption the
+  journal never saw); timing only, the Agent-tool subagent settled sooner
+  and keeping "cut" (two words for one state); the same words at today's
+  timing, which survives only as the branch taken when the client's events
+  do not show it; left as today; the interviewer's first recommendation,
+  "cut" retired outright, withdrawn before it was recorded when the check
+  below refuted its premise. (D547 amends D328, 2026-11-17)
+- Declined alternatives, the upgrade pass and the first session — the
+  session starts at once and the pass runs behind it, a run not yet
+  reached reading "not yet known" until it is; nothing at the upgrade, the
+  doctor counting the runs that wait and the pass run when asked. (D548,
+  2026-11-17)
+- Declined alternatives, many subagents under one key — the same with a
+  warning beside the result whenever more than one subagent of a briefed
+  type ran in one launch, saying several checkpoints are in effect under
+  one key and how to bring them back to one; a fan-out of a briefed type
+  handed the brief and asked for no checkpoint, which changes what a brief
+  promises. (D549, 2026-11-17)
+- Declined alternatives, the lanes with no summary — the lanes themselves
+  named on every ordinary reply, newest first, while there is room; only
+  the lanes that ran around the time of the returned hits named, with a
+  count when the search returns nothing. (D556, 2026-11-18)
+- Declined alternatives, summaries for old lanes — old lanes left as they
+  are, only new runs getting the reply as the summary (the visionary's
+  first position); nothing at the upgrade, the doctor counting what could
+  be filled in and the copy run when asked. (D558, 2026-11-18)
+- Declined alternatives, the order a store can give — one exact order
+  across all lanes, any two rows of any two agents comparable (promises an
+  order the client's events do not give, and a worker's rows from another
+  machine carry that machine's clock); each lane's own order only, with
+  nothing said of laying lanes side by side; from the interviewer's first
+  wording, the order inside a lane exact even for rows written in the same
+  instant, withdrawn when time became the only ordering. (D560,
+  2026-11-18)
+- Declined alternatives, the journal unable to save — the main agent told
+  as soon as the journal stops recording and again when it has caught up,
+  so the developer may pause the workflow; nothing said when everything
+  was recovered, only a real loss reported. (D564, 2026-11-18)
+- Declined alternatives, asking a subagent for a summary — from D485,
+  every workflow subagent asked and only the briefed sent back, which
+  stood until this entry; briefed agents only asked and sent back was
+  D485's first road not taken and is now the ruling. (D583 amends D485,
+  2026-11-18)
+- Declined alternatives, the packet when runs do not fit — from D539, the
+  subagents giving way first, and a fixed share of the room for each
+  section; every open run always named, as D539 had it, with no rule for
+  when their lines do not fit. (D584 amends D539, 2026-11-18)
+- Declined alternatives, workflow summaries in a handoff — from D567,
+  included behind the secrets warning, and included as today; every
+  workflow subagent's summary left out, the briefed ones too, as D567 had
+  it. (D586 amends D567, 2026-11-18)
+- Declined alternatives, a workflow run's export — the acknowledgement a
+  whole export asks for, required of a workflow run's default export too.
+  (D589, 2026-11-18)
+- Declined alternatives, a stalled subagent started again — D523's first
+  branch, one subagent with two attempts in one lane, which needed the
+  client's events to join them and they do not. (D611 amends D523,
+  2026-11-18)
+- Declined alternatives, the breadcrumbs of a search — the main agent's
+  ordinary search also covering the whole trails of the subagents of the
+  workflows it launched (a run of hundreds crowds the main thread's own
+  results); the ordinary search widening by itself only when it finds
+  nothing (a weak match in the main thread still hides the better one).
+  (D553 amends D551, 2026-11-18)
+- Declined alternatives, a search that misses everywhere — what the
+  journal hands back when a search misses everywhere: a list of the runs
+  to walk without matching words, shown on a thin or empty result; the
+  same pointers on every reply; a line saying a miss is not proof, with no
+  list — the visionary's reframe was that an agent searches again with
+  other words and the developer redirects it. (D557 amends D554,
+  2026-11-18)
+- Declined alternatives, a deferral taken up, curated dedup in a
+  hooks-door leg's lane — deferred on 2026-11-09 until workflows, and
+  ended there: each subagent's identical note lands in its own lane. (D392
+  reversed by D511, 2026-11-16)
+- Declined alternatives, a deferral taken up, a session's end — a
+  SessionEnd hook was declined on 2026-11-09 until session liveness was
+  ruled once, with workflows, and it was: a session reads as ended at a
+  plain exit, with the reason the client gave. (D395 reversed by D519,
+  2026-11-16)
+
+- Declined alternatives, a deferral taken up, a self registration's stop
+  moment — declined on 2026-11-09 until session ends were ruled, and
+  ended there: a session's own end is recorded from the client's
+  session-end event, at a /clear too, and a /clear settles the
+  subagents the Agent tool started and leaves a workflow's alone. (D396
+  reversed by D637, 2026-11-18)
+- Declined alternatives, how rows are written and read — each row
+  written at once and on its own with no single clock or lock shared by
+  the writers, and rows held in memory before they are stored: heard at
+  the electives as ideas for a later state, binding nothing. (D562
+  reversed by D629, 2026-11-18)
+
 ## Sanctioned changes
 
 - **The docket backport** — adds a ruling-id tag to every scenario in
@@ -1174,6 +1444,41 @@ re-decided, and the previous text is in git history.
   D406, D407, D408, D409, D410, D411, D412, D413, D414, D415, D416,
   D417, D418, 2026-11-09)
 
+- **The beta.5 workflow cut** — adds four feature files
+  (journal-workflows, journal-workflow-continuity,
+  journal-workflow-briefs, journal-workflow-reading), every scenario
+  unbound and held open in the suite's debt register until its build.
+  It changes six bound scenarios at build, and none before it.
+  journal-legs "a cut leg leaves its trail and the next leg of its role
+  starts as a recovery leg", "a cut leg leaves no checkpoint the store
+  wrote" and "a leg left live is retired as cut when its session next
+  starts, and the next leg of its role recovers", and journal-runs "a
+  leg that left no return is said so, never guessed" (direction:
+  rewords): a hooks-door leg whose stop event never came reads as
+  "ended without a stop event" and the next leg is told so, the word
+  "cut" kept for a worker the journal saw ended by a signal; the third
+  of them also gains the earlier settling, when the client's events
+  show the subagent is no longer running (direction: adds) (D547
+  amending D328). journal-orchestration "a lane's search finds its
+  helpers' reports and its imports, never a helper's trail" (direction:
+  adds): the reply leaves breadcrumbs to the matches in the helpers'
+  trails it did not return and ends with the count of lanes that have
+  no summary (D553 amending D551, D556). journal-capture "repeated
+  identical events dedup without losing distinct ones" (direction:
+  adds): the identical call of two subagents of one session is two
+  rows, one in each lane (D509). The Deferred entries for curated dedup
+  in a hooks-door leg's lane and for a SessionEnd hook, and the
+  Out-of-reach entry for a background leg's pointer, are ended by the
+  rulings that took them up and recorded under Roads not taken, as is
+  the Deferred entry for a self registration's stop moment (D637);
+  journal-legs "until its session restarts, a silent leg reads as live
+  with its ages shown" (direction: rewords) is kept as the case in which
+  the client's events do not show that the subagent is over, its Given
+  saying so (D644); five
+  entries that were to reopen in `0.1.0-beta.5`, three Deferred and two
+  Out of reach, are deferred again in place. (D547, D553, D556, D509,
+  D511, D519, D535, D596, D618, D637, D644, 2026-11-18)
+
 ---
 
 ## History of this file
@@ -1199,3 +1504,10 @@ hotfix's, D286 and D287; two moved from Out of reach at the post-draft
 pass, D293 and the harness's parts), one Sanctioned change, and amended
 the compaction entry in place for the idle-compaction key (D290, D304),
 written 2026-10-31.
+The beta.5 workflow interview (2026-11-15 to 2026-11-18, D479 to D618)
+added five Declined entries, seven Deferred, two Named assumptions,
+thirty-six Roads not taken and one Sanctioned change; it ended two
+Deferred entries and one Out-of-reach entry that its rulings took up
+(D511, D519, D535), and deferred five again in place, three Deferred
+and two Out of reach (D596, D618), written
+2026-11-18.

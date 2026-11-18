@@ -3653,3 +3653,1609 @@ D478 2026-11-11 [V] ratifies D424
   serves: N9 N23
   touches: D424 D288 D293 D376 D423
 # the visionary, 2026-11-11, at the release gate, the same "ratify everything as proposed" as D427
+
+N33 2026-11-15 [I+V] orchestrating-developer 5
+  need:  when I run a dynamic workflow in Claude Code it is journaled as one run in which every subagent keeps its own history and its own summary, so any agent can tell them apart and read one subagent's trail without the others mixed in; each subagent's result is kept as its summary, every subagent is accounted for when the run ends, and all of it is still findable after a `/clear`; I write and start workflows the normal way; the journal depends only on what the client officially tells it, and what it learns from anywhere else is kept as enrichment that nothing relies on [I+V]
+# the `beta.5` root need, Phase 0 of the scope interview of 2026-11-15; the interviewer's reflection corrected twice by the visionary: "the agents should be able to determine each subagents history & summaries so they aren't all mixed together", and "undocumented stuff can be used for enrichment, but we can't rely on it"; weight is the interviewer's guess until Phase 1½; seeds: the rulings of 2026-11-11 in the journal (a workflow run is a treecontext run opened without a brief; briefs only through named agent types; no dispatch skill; undocumented client files never load-bearing), `docs/research-dynamic-workflows-2026-11-11.md`, and issue #14
+
+D479 2026-11-15 [I>V]
+  pre:   an external orchestration harness works as the `beta.3` charter has it: it opens runs, briefs legs, reads the checkpoint in effect by run and key, and starts workers through the ticket door [V]
+  trig:  a harness reads a run that a dynamic workflow opened [I>V]
+  resp:  `beta.5` stays on dynamic workflows and the harness is an actor in it only as a reader: what it can do with its own runs, the lookup by run and key, the run export and the read with plain SQL, works the same on a workflow's run, and nothing it does today changes; no new harness behaviour is scoped [I>V]
+  sib:   none -- a harness that finds a workflow's run unreadable by the means it reads its own is what this prevents, not a behaviour
+  serves: N33 N27
+  touches: D289 D302 D310 D300 D360
+# roads not taken: strictly workflows, the harness no actor and its reading of workflow runs left unstated on the fence; the harness as a first-class driver, launching or supervising workflows or mixing its own legs with workflow agents in one run
+# the visionary asked, Phase 1: "Is it possible we also add that an external orchestration harness, or should be remained strictly focused on dynamic workflows?" and chose "Reader only" of four options; verified: the harness is an actor of the charter already (`features/journal-runs.feature:1`, 43 mentions; legs 24; workers 22)
+
+D480 2026-11-15 [I>V]
+  resp:  the actors of `beta.5` are eight: the developer who starts a workflow and may `/clear` while it runs; the main agent that launched it and the session after a `/clear`; a workflow subagent, default or of a named agent type; another subagent or a later session reading a finished subagent's trail; a headless worker a workflow subagent started; the client itself, which emits the events and sometimes none; someone taking a run as a handoff; and an external harness, a reader only [I>V]
+  ->     boundary
+  serves: N33
+  touches: D479
+# the interviewer's list, mined from the journal's rulings of 2026-11-11, `docs/research-dynamic-workflows-2026-11-11.md` and issue #14, put to the visionary with its provenance named; the harness added by D479; the visionary: "the list looks complete, continue"
+
+N34 2026-11-15 [V] developer 5
+  need:  after a `/clear` my next request is to review treecontext and reorient, identical to a cold start; I need the session to recall what was going on before the `/clear` so the conversation recovers and continues from there [V]
+# the developer's outcome, Phase 1, the visionary's words: "Success is recalling what was going on before the /clear, failure would be inability to recover/continue the chat conversation from prior to the /clear"; weight is the interviewer's guess until Phase 1½; what the session must recall about a workflow still running at that moment is the next question
+
+D481 2026-11-15 [I>V]
+  pre:   a workflow is running, some of its subagents finished and some not, and the developer has typed `/clear` [I>V]
+  trig:  the developer asks the session after the `/clear` to reorient [V]
+  resp:  the session can say what the main agent and each subagent was doing before the `/clear`, each subagent apart from the others; that rests on the store having saved it with no journaling missed and metadata complete enough to know who the writers were, and on the query tool reading the store [V]
+  sib:   D482
+  serves: N34 N33
+  touches: D2 D410 D480 D169
+
+D482 2026-11-15 [I>V] !
+  trig:  the developer asks the session after the `/clear` to reorient, and the store is missing a subagent's events or does not say who wrote a row [I>V]
+  resp:  the session cannot say what a subagent was doing, or says it of the wrong one, and the conversation does not recover from where it was [I>V]
+  serves: N34
+  touches: D481
+# D481: the visionary's words, Phase 1, to "what should it be able to tell you about that workflow": "what the main agent and each subagent was doing prior to the /clear based on the treecontext store having correctly saved (no missed journaling, metadata complete so we know who the writers were), and the query tool is functioning to be able to read the store"; D482 is its failure case, from his "failure would be inability to recover/continue the chat conversation"
+
+D483 2026-11-15 [I>V]
+  trig:  a workflow subagent ends and its final message is all it left [V]
+  resp:  the journal works from the final message alone: it is kept as the subagent's summary, and the subagent's lane and chat history, the very end of it included, can be queried and recalled; a closing summary the subagent wrote itself, a chapter or a checkpoint, is wanted on top and never required [I>V]
+  sib:   D484
+  serves: N33 N34
+  touches: D371 D481 D480
+
+D484 2026-11-15 [I>V] !
+  trig:  a session queries or recalls a workflow subagent's lane after the subagent ended [I>V]
+  resp:  the subagent's lane or chat history cannot be queried or recalled, or the very end of it is missing [V]
+  serves: N33 N34
+  touches: D483
+# D483, D484: the visionary, Phase 1, on the session there when a workflow finishes: "treecontext can function by just recording the final message from claude code dynamic workflows, but to extend the prior work from headless cli subagents, try to have the subagent produce a summary (chapter or checkpoint) as the final message. tc should function whether or not that happens ... failure would be inability to query or recall the subagent's lane or chat history including the very end of it"; who is asked for the closing summary, and who is sent back when it is missing, is the next decision point
+
+D485 2026-11-15 [I>V]
+  trig:  a workflow subagent starts; or it stops without having written a summary of its own [I>V]
+  resp:  every workflow subagent, default or of a named agent type, is told at its start to end with a short summary of its own; one that works under a brief and a key marked as its own is sent back once when it stops without it, as a leg is today; a default subagent that stops without it is not sent back, and its final message is its summary [I>V]
+  sib:   none -- a default subagent given one more turn for a summary nobody required, across hundreds of them, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D326 D291 D316 D483 D382
+# roads not taken: briefed agents only as today, default agents neither asked nor sent back; ask all and send back all, which reverses D326 for workflow agents and whose effect on a structured reply is unprobed
+# the visionary: "in the case of dynamic workflows, we probably should send it back to do it if it doesn't happen like we currently do"; put back as a decision point under rule 7 against D326 (only a key marked as the leg's own makes the stop ask) and the ruling of 2026-11-11 that default agents get no brief; he chose "Ask all, send back briefed only" of four options; open for Phases 2 and 3: where a default subagent's own summary lands with no key, and how the ask sits beside a structured reply
+
+N35 2026-11-15 [I>V] maintainer 4
+  need:  I need the journal not to break when a client changes something it never promised, across the three clients it follows [I>V]
+# sketched from the visionary's ruling of 2026-11-11: "programs that end up relying on undocumented aspects inevitably carry a high maintenance burden (imagine multiplying across 3 major TUI - claude, codex, agy)"; the chosen means, relying only on officially documented hook information, is a means under this need and is ruled in Phase 2
+
+N36 2026-11-15 [I>V] developer 2
+  need:  I want what a client happens to reveal kept anyway, because it may help a later query and I will never know if it is never recorded [I>V]
+# sketched from the visionary's ruling of 2026-11-11: "capturing it for enrichment, or 'flavor', seems okay, since it may actually help in queries. if you never record it, you'll never know if it's useful"
+
+N37 2026-11-15 [I>V] orchestrating-developer 3
+  need:  running hundreds of subagents must not cost me extra turns or waiting for the journal's sake [I>V]
+# the interviewer's reading of the choice behind D485 and of the list's orientation-cost item, not the visionary's words; accepted as written at Phase 1½
+
+N38 2026-11-15 [I>V] maintainer 3
+  need:  this area moves fast, so what `beta.5` adds must stay thin and cheap to change [I>V]
+# the interviewer's reading of the visionary's "i also happen to think this is very fast moving, and dynamic workflows didn't exist at the beginning of 2026"; accepted as written at Phase 1½
+
+D486 2026-11-15 [V]
+  resp:  the needs sketch of `beta.5`, N33 to N38 with the weights as sketched, is the baseline the ledger reconciles against [V]
+  ->     boundary
+  serves: N33 N34 N35 N36 N37 N38
+  touches: D485 D483 D481 D479
+# Phase 1½, the intent checkpoint, after the swap test (the two mechanisms, documented hook information only and enrichment, stand as means under N35 and N36, never as needs); read back with the weights marked as guesses; the visionary: "it's right, continue"
+
+D487 2026-11-15 [I>V]
+  pre:   a Claude Code session in the main checkout, with no brief written [I>V]
+  trig:  the main agent launches a workflow whose script runs {3} default subagents, each making {2} tool calls and ending with a final message, and the workflow's result arrives in the conversation [I>V]
+  resp:  the journal holds one run for that workflow, opened at the launch with no brief; each subagent has a lane of its own holding its tool calls and its summary and no row of another subagent or of the main agent; every one of those rows names its writer as that one subagent of that run; every lane says which run it is part of and the run lists its lanes, so a reader knows they belong to the same workflow; when the result arrives the run is closed, by nobody's call, and lists its subagents as ended, each with its summary [I+V]
+  why:   {3} and {2} are the interviewer's example sizes for the main path, the smallest that show more than one subagent and more than one row in a lane; the spread is asked at coverage forcing [I>V]
+  sib:   D488
+  spread: a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent
+  serves: N33
+  touches: D479 D480 D483 D298 D169 D302
+
+D488 2026-11-15 [I>V] !
+  trig:  a workflow's subagents have run and a reader looks for one of them [I>V]
+  resp:  the subagents' rows sit together under one writer name with nothing telling one subagent from another, or a subagent's lane does not say which workflow it was part of [I>V]
+  serves: N33
+  touches: D487
+# D487: Phase 2, area 1, the interviewer's walk; the visionary: "this is fine, as long as all these lanes have some sort of mechanism so we know they were part of the same dynamic workflow group", which added the membership clause; rests on the ruling of 2026-11-11 that a workflow run is a treecontext run opened without a brief; D488 is today's behaviour (research §4.2: every default agent is the one writer `workflow-subagent`, the run id stored nowhere)
+
+D489 2026-11-15 [I>V]
+  pre:   a workflow of {3} subagents is running, {1} finished and {2} still working [I>V]
+  trig:  the developer types `/clear`, and the subagents still working keep working and finish under the new session [I>V]
+  resp:  each of them still has one lane holding its rows from before and after the `/clear` in order, never split across two sessions, and none is marked as ended at the `/clear`; the workflow is still one run, open across the `/clear` and closed when its result arrives in the new session; the packet the new session gets at its start names the run still going with how many of its subagents have ended and how many are running, so the agent reorients to the workflow's specifics; asked to reorient, the new session can say what the main agent and each subagent was doing before the `/clear` [I>V]
+  why:   {3}, {1} and {2} carry the example run of `D487` to the moment of the `/clear` with a subagent on each side of it; the spread is asked at coverage forcing [I>V]
+  sib:   D490
+  spread: a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent
+  serves: N34 N33
+  touches: D481 D487 D2 D167 D395
+
+D490 2026-11-15 [I>V] !
+  trig:  the developer types `/clear` while a workflow's subagents are still working [I>V]
+  resp:  a subagent still working is recorded as ended at the `/clear`, its rows are split over the old session and the new one, and the new session starts with nothing telling it a workflow is still going [I>V]
+  serves: N34
+  touches: D489
+# D489: Phase 2, area 2, the interviewer's walk; the visionary: "yes, information post-clear so the agent reorients to the dynamic workflow specifics"; D490 is today's behaviour (probe P1 of 2026-11-11, research §4.1); the shape of the packet's run line is the next decision point
+
+D491 2026-11-15 [I>V]
+  pre:   a session starts after a `/clear` while one or more workflow runs are still going [I>V]
+  trig:  the packet for that session is put together [I>V]
+  resp:  the packet opens as today with the main lane's own chapter summary and newest bookmark, and after them carries a section on the runs still going: for each run its id, its label when known and "label unknown" when not, how many subagents it has, how many have ended, how many are running and how many gave no stop; every running subagent named as a pointer, by its id and its label when known; the ended ones counted only; and one line saying how to read a run and how to read one subagent's lane; the list of running subagents has no number of its own, and only when the packet would pass its size limit are the remaining ones counted instead of named; the section never squeezes out the chapter summary or the bookmark [I+V]
+  sib:   none -- a packet that names a run in flight and leaves the agent unable to tell which subagents are still to come, or that drops the main lane's own chapter to make room for a subagent list, is what this prevents, not a behaviour
+  serves: N34 N33 N35
+  touches: D489 D481 D167 D162
+# roads not taken: counts and a pointer only; each running subagent's last activity (stale within seconds, the pointer reaches it); the newest ended subagents' summaries; a cap of 8 per run, the interviewer's number; a cap at the client's limit of 16 or its default size of 10, each a client number written into the journal
+# three mockups put at true size for a run of 64 subagents beside one of 3; the visionary took "Discuss first": "counts, pointers, who is running (what's left which can be denoted in the pointer list), the newest summary in the agent's lane ie main in this case", then on the cap: "i believe there's a claude code default for number of subagents in dynamic workflows (with a maximum of 256). i believe probably best to follow the default number?"; verified against the client's own workflow reference as loaded in this session (Claude Code `2.1.325`): at most `min(16, CPUs - 2)` agents run at once per workflow, `1000` over a run's life, the default size guideline is under `10` agents; no `256` found; the packet's size limit is the existing one (`features/journal-reorientation.feature:91`, under 3000 characters); he chose "List all running; count only if out of space"
+
+D492 2026-11-15 [I>V]
+  pre:   a workflow whose script asks a subagent for a structured reply; the subagent first writes a remark and then gives the reply [I>V]
+  trig:  the subagent stops [I>V]
+  resp:  its summary is the structured reply, whole, exactly as given to the script; the remark before it is not taken as the summary and stays in the subagent's lane as part of its history; a subagent that ends with plain prose and no structured reply has that final message as its summary, as today; both summaries are found through the run like any other subagent's [I>V]
+  sib:   D493
+  serves: N33
+  touches: D371 D483 D487 D336 D284
+
+D493 2026-11-15 [I>V] !
+  trig:  a subagent whose last act was a structured reply stops [I>V]
+  resp:  it gets no summary row, or its last remark stands as its summary, and the reply the workflow received exists only as a captured tool call [I>V]
+  serves: N33
+  touches: D492
+# D492: Phase 2, area 3, the interviewer's walk from issue #14 (349 structured-reply subagents with no usable summary; reproduced on Claude Code `2.1.322`); the visionary: "yes, continue"; D493 is today's behaviour; the source of the reply is a documented hook event, the subagent's own tool call, as N35 asks
+
+D494 2026-11-15 [I>V]
+  pre:   a workflow of {3} subagents: the first finishes with a final message; the second is refused by the model before its first turn and no stop event is sent; the third makes {4} tool calls, hits its turn limit, and no stop event is sent [I>V]
+  trig:  the workflow's result arrives in the conversation [I>V]
+  resp:  all of them are accounted for and none is left shown as running: the first is ended with its summary; the second and third are each recorded as ended without a stop event, settled at the moment the workflow finished; the third's lane still holds its tool calls and the second's lane is empty and says so; neither is given a made-up summary, each reading as having no summary because it ended without a stop; the closed run lists how many ended with a summary and how many ended without a stop; the journal says that a subagent gave no stop event and never why, unless the client itself states the reason [I>V]
+  why:   {3} is the example run of `D487` with one subagent for each way of ending the record holds (a stop, a refusal before the first turn, a turn limit); {4} is the interviewer's example of a lane with rows in it; the spread is asked at coverage forcing [I>V]
+  sib:   D495
+  spread: a turn-limited subagent of <calls> tool calls and a refused one are settled when the workflow finishes, none left running
+  serves: N33 N35
+  touches: D487 D483 D492 D395 D316
+
+D495 2026-11-15 [I>V] !
+  trig:  a workflow finishes and one of its subagents never sent a stop event [I>V]
+  resp:  that subagent stays shown as running for good, or it is given a reason or a summary nobody stated [I>V]
+  serves: N33
+  touches: D494
+# D494: Phase 2, area 4, the interviewer's walk from issue #14 (an agent refused before its first turn left open) and research §4.4; the visionary: "yes, continue"; D495 is today's behaviour in its first half; the evidence is the documented one, the completion that a hook sees, as N35 asks
+
+D496 2026-11-16 [I>V]
+  pre:   a workflow of {3} subagents, launched by the main agent, which has since moved on to other work [I>V]
+  trig:  the workflow's result arrives in the conversation [I>V]
+  resp:  the main agent receives, beside the result, one line from treecontext: it names the run, says how many subagents ended with a summary and how many ended without a stop, and says how to read the run and how to read one subagent's lane; the workflow's own result is the client's and treecontext changes none of it; when the result arrives in a session that began after a `/clear`, that session receives the same line [I>V]
+  why:   {3} is the example run of `D487`; the spread is asked at coverage forcing [I>V]
+  sib:   D497
+  spread: the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop
+  serves: N33 N34
+  touches: D369 D285 D330 D487 D489 D491 D494
+
+D497 2026-11-16 [I>V] !
+  trig:  a workflow's result arrives in the conversation [I>V]
+  resp:  the result arrives with nothing from treecontext beside it, and a session that began after a `/clear` has no link to the run it never saw start [I>V]
+  serves: N34
+  touches: D496
+# D496: Phase 2, area 5, the interviewer's walk, in a session resumed on 2026-11-16 after an interruption; the visionary: "yes, continue"; D369's reopening condition, "if the client grows a hook on the notification", is met for a workflow: the completion is a prompt a hook sees, carrying the launch's call id (`docs/research-dynamic-workflows-2026-11-11.md:171`, probe P1 of 2026-11-11); D369 stays in effect for a background leg of the Agent tool, and whether that leg gets the same late line is asked at coverage forcing; D497 is today's behaviour; the wording of the line is the next decision point
+
+D498 2026-11-16 [I>V]
+  pre:   a workflow's result arrives and the line of D496 is put together [I>V]
+  trig:  the run has subagents that ended without a stop event [I>V]
+  resp:  the addition names the run by its id, its label when known and "label unknown" when not, says when the run was opened before this session's `/clear`, and gives the count of subagents, of those ended with a summary and of those ended without a stop event; each subagent that ended without a stop is named, by its id and its label when known, with what its lane holds, empty or a number of tool calls, and never a reason; the subagents that ended with a summary are counted only; one line says how to read the run and how to read one subagent's lane; a run in which every subagent ended with a summary gets the counts and the reading line alone; only when the addition would pass its size limit of {TBD characters} are the remaining unstopped subagents counted instead of named [I>V]
+  sib:   none -- a line that says some subagents gave no stop and leaves the agent to look up which, or one that lists every finished subagent the result already carries, is what this prevents, not a behaviour
+  serves: N33 N34 N37
+  touches: D496 D491 D494 D285 D369
+# roads not taken: counts and how to read only, the unstopped ones found by reading the run; a pointer for every subagent as a leg gets today (D285), about 70 lines beside the result of a run of 64
+# three mockups put at true size for a run of 64 subagents, 3 without a stop, label unknown, the result arriving after a `/clear`; the visionary took "Discuss first": "what do you reccommend, what would most informative to a agent"; the interviewer recommended the second (the result already carries the finished subagents' replies; what it cannot show is which are missing; the packet of D491 names the interesting ones and counts the others) with the overflow handled as D491's; the visionary: "ok, agree your rec"; the size limit has no value yet and is asked at coverage forcing
+
+D499 2026-11-16 [I>V]
+  pre:   a brief for a named agent type names a run and a key of the developer's, and a workflow launch, itself a run, starts a subagent of that type [I>V]
+  trig:  the subagent is registered [I>V]
+  resp:  the subagent belongs to both runs, linked: it is listed in the workflow's run like every other subagent of that launch, and it works under the run and key its brief names, where its checkpoint lands; its lane names both, the workflow's run names the brief's run and key beside that subagent, and the brief's run names the workflow launch each of its legs ran in, so a reader goes from the launch to the longer piece of work and back [I>V]
+  sib:   none -- a workflow's run that lists only its unbriefed subagents, or a brief's run that cannot say which launch a leg ran in, is what this prevents, not a behaviour
+  serves: N33 N27
+  touches: D487 D289 D305 D326 D302 D479
+# roads not taken: the brief's run only, the workflow's run then listing only the launch's unbriefed subagents, against D487; the workflow's run only, a brief naming a role and a key and no run, checkpoints carried by key alone, which changes what a brief is
+# Phase 2, area 6, a decision point before the walk: a brief's run spans stages and the client's advice is one workflow per stage (`docs/research-dynamic-workflows-2026-11-11.md:55`), so a briefed subagent sits in two runs; the visionary chose "Both, linked (Recommended)" of four options
+
+D500 2026-11-16 [I>V]
+  pre:   a brief for the agent type "reviewer" names the run "login-rework", the key "login-form" and the reviewer as its checkpointer, checkpoint number {3} is in effect under that key, and a workflow's script runs {3} subagents, {1} of the type "reviewer" and {2} default ones [I>V]
+  trig:  the workflow runs and its result arrives [I>V]
+  resp:  the reviewer started with its brief and the checkpoint in effect in front of it, having made no query, and the checkpoint it wrote is the next number under the key and replaces the one it started from; the default subagents were handed no brief, wrote no checkpoint, and each has its lane and its summary as any default subagent has; the workflow's run lists all of them and beside the reviewer names the brief's run and key, and the brief's run names this workflow launch as where its reviewer leg ran; the reviewer's lane is reached by its role, by the workflow's run, and by the brief's run and key, and two subagents of one named type in one launch are two lanes under the one role; a default subagent is reached by the workflow's run and by its own id [I+V]
+  why:   {3} subagents is the example run of `D487`, {1} and {2} the smallest split with both kinds in it, and checkpoint {3} the example number `features/journal-legs.feature` already uses; the spread is asked at coverage forcing [I>V]
+  sib:   none -- a named agent type that loses its brief or its checkpoint because a workflow started it, or a default subagent sent back for a checkpoint nobody asked for, is what this prevents, not a behaviour
+  spread: a launch of <reviewers> reviewers and <defaults> default subagents under checkpoint number <start>
+  serves: N33 N27 N37
+  touches: D499 D487 D284 D305 D326 D485 D498
+# Phase 2, area 6, the interviewer's walk; the visionary: "i'm not familiar enough with dynamic workflows to fully understand this scenario - what do you recommend", then, after the explanation, "so 'named' agents are recorded by their name, but also referenced within their dynamic workflow group, accessible either way?", which added the clause on the routes to a lane, then "yes, continue"; today's behaviour for a named agent type, verified live on 2026-11-11 (`docs/research-dynamic-workflows-2026-11-11.md:63`), written down so that it holds; rests on the ruling of 2026-11-11 that briefs reach workflow subagents only through named agent types
+
+D501 2026-11-16 [I>V]
+  trig:  a session starts, or a main agent is about to launch a workflow [I>V]
+  resp:  treecontext adds no line asking the dispatching agent to name, label or type its workflow subagents; how to brief a workflow's subagents is said in the README's workflows section and in the refusal of `D502`, where only the person who needs it reads it [I>V]
+  ->     fence-declined naming-prompt
+  serves: N37 N38
+  touches: D485 D487 D491 D500
+# the visionary's reframe of the decision point on a brief for the catch-all role, taken as the decision point under rule 2: "the quesiton becomes if a tiny prompt to name your workflow subagents would actually change the behavior, and it's it worth the prompt tax to even put it in since it's not enforceable"; the interviewer recommended none; the visionary: "option 1, agree your rec"; checked on 2026-11-16 against the client's hook reference and workflow page as published and the script reference loaded in the session: a script's label is optional and reaches no hook event (the field lists of SubagentStart and SubagentStop hold `agent_id` and `agent_type`, no label), so a prompt could move only what the journal holds as enrichment; an agent type is "resolved from the same registry as the Agent tool", which holds built-in types such as `general-purpose`, so a prompt to use a named type can yield a name as uninformative as the default one; `D485`'s line to a subagent at its start is a different line to a different reader and stands
+# roads not taken: a one-line prompt at session start or at the launch asking the dispatcher to label its subagents (paid in every session, most of which launch no workflow; unenforceable); the abandoned axis's other options are under `D502`
+
+D502 2026-11-16 [I>V]
+  pre:   a default workflow subagent reports the agent type "workflow-subagent", the same for every default subagent of every workflow [I>V]
+  trig:  someone writes a brief addressed to the role "workflow-subagent" [I>V]
+  resp:  the brief is refused and nothing is stored; the reply says that the role is every default subagent of every workflow, so a brief for it cannot reach only the subagents meant, and that a workflow's subagents are briefed through a named agent type; the refusal is a courtesy resting on a name the client never promised (`D504`), and what keeps a brief from catching strangers is the ruling on a brief's lifetime, which rests on no name [I>V]
+  sib:   D503
+  serves: N33 N35 N38
+  touches: D500 D499 D326 D305 D289 D501
+# roads not taken: scope the brief to the next workflow the session launches (a new feature with open corners: a `/clear` between the brief and the launch, two workflows at once, up to one checkpoint in effect per subagent under the one key; departs from the ruling of 2026-11-11 and from `D500`); accept it with a warning and a doctor row (the mis-catch of issue #14 still happens); no refusal at all, the lifetime ruling carrying all of it
+# three mockups put at true size for a workflow of 64 default subagents, the refusal text among them; the visionary took "Discuss first", then asked "you fully understand the dynamic workflow dispatch - either by document or by testing it - to know this behavior is fully documented?"; the check of 2026-11-16 found the name "workflow-subagent" observed only (probes on Claude Code `2.1.319` to `2.1.322`, `docs/research-dynamic-workflows-2026-11-11.md:262`), absent from the hook reference, which is why the refusal is recorded as a courtesy; the visionary chose option 1 of four: "option 1, agree your rec"; queued for coverage forcing: a brief already in the store for that role when `beta.5` arrives, and a brief addressed to a built-in type such as `general-purpose`, a catch-all of the same kind inside and outside a workflow
+
+D503 2026-11-16 [I>V] !
+  trig:  someone writes a brief addressed to the role "workflow-subagent" [I>V]
+  resp:  the brief is stored and handed to every default subagent of every workflow until its run is closed, and subagents of an unrelated workflow become legs of that run [I>V]
+  serves: N33
+  touches: D502
+# today's behaviour: probe B of 2026-11-11 (`docs/research-dynamic-workflows-2026-11-11.md:269`) and issue #14
+
+D504 2026-11-16 [I]
+  pre:   the client's hook reference documents the fields of the subagent start and stop events and says they run when a subagent is spawned "with the Agent tool"; it does not say they run for a workflow's subagents, and it does not name the agent type a default workflow subagent reports [I]
+  trig:  a client release in which a recorded payload shows the events no longer sent for a workflow's subagents, the default type's name changed, the run id gone from the launch's result, or the completion no longer arriving as a prompt a hook sees; or the client documents any of these differently [I]
+  resp:  `beta.5` rests on four things the client does and has not promised: it sends the subagent start and stop events for a workflow's subagents, a default one reports the type "workflow-subagent", the launch's result carries the run's id, and the completion arrives as a prompt a hook sees; each is held as an assumption, each is pinned by a scenario bound from a recorded payload so that a client that stops doing it fails that scenario by name, and none is described as documented [I>V]
+  ->     fence-assumption
+  serves: N35
+  touches: D487 D489 D494 D496 D502
+# the visionary's question of 2026-11-16 (under `D502`) was checked under rule 6 against the hook reference and the workflow page as published that day: documented are `agent_id` and `agent_type` on both events, `last_assistant_message` and `background_tasks` on the stop, a `workflow` entry with the workflow's name among a stop's background tasks, and a script's `label`; observed only, by the probes of 2026-11-11 on Claude Code `2.1.319` to `2.1.322`, are the four things named here; the fields are the contract tier of the ruling of 2026-11-11, the firing is not; the visionary took the assumption with option 1; the reopening condition is the interviewer's draft
+
+D505 2026-11-16 [I>V]
+  pre:   a brief for the agent type "reviewer" names the run "login-rework" and the key "login-form", was written {9} days ago and last handed out {9} days ago, and the run is still open [I>V]
+  trig:  a session starts; or a workflow that has nothing to do with "login-rework" starts {2} subagents of the type "reviewer" among its {64}, and its result arrives [I>V]
+  resp:  a brief stays in effect until its run is closed, as today, across sessions and across workflow launches; it is never in effect unseen: the packet a session gets at its start, the status and the doctor each name every brief in effect, with its role, its run and key, when it was written and when it was last handed out, and say that closing the run ends it; and the line beside a workflow's result names the subagents that worked under a brief, with the brief's run and the checkpoints they wrote there, so a subagent that joined a run nobody meant is said at once and by name [I>V]
+  why:   {9} days is the interviewer's example of a brief old enough to be forgotten; {64} and {2} are a large launch with more than one subagent of the briefed type; the spread is asked at coverage forcing [I>V]
+  sib:   D506
+  spread: <reader> names every brief in effect, one written <written> days ago and last handed out <handed> days ago
+  spread: an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result
+  serves: N33 N34 N38
+  touches: D499 D500 D498 D496 D491 D289 D305 D502 D162 D167
+# roads not taken: a brief handed out only in the session that wrote it and those that follow it through a `/clear` (stops the days-later mis-catch; a piece of work of several days pays a re-brief each day, against `D499`'s run spanning stages); a brief that goes quiet after a set time unused (needs a number nobody has, and a mis-catch inside the window still happens); a brief ending with one workflow launch, the punch list's first option (P14-2), ruled out before the options were put because `D499` and `D500` have a brief's run outlive a launch
+# three mockups put at true size, a brief 9 days old beside an unrelated launch of 64; the stressing case named and not shown: a developer who reads neither line; the visionary chose "Until closed, but visible (Recommended)" of four; this adds a clause to the line of `D498` (the subagents that worked under a brief) and a section to the packet of `D491`, and settles the question queued at `D500` on whether the result line mentions a briefed subagent's checkpoint: it does; the packet's size limit and what gives way when briefs and runs both overflow are asked at coverage forcing; `D502`'s clause "what keeps a brief from catching strangers is the ruling on a brief's lifetime" is to be read with this ruling: the lifetime ruling announces a mis-catch by name, it does not prevent one
+
+D506 2026-11-16 [I>V] !
+  trig:  a brief written days ago is still in effect and a workflow starts a subagent of its role [I>V]
+  resp:  nothing a session or a developer is shown names the brief as in effect, and the subagent joins the old run and writes a checkpoint there with nothing beside the workflow's result saying so [I>V]
+  serves: N33
+  touches: D505
+# today's behaviour: issue #14's second comment (a brief carried into a second, unrelated workflow run of the same role until run-close)
+
+D507 2026-11-16 [I>V]
+  pre:   a workflow of {3} default subagents, launched by the main agent; the second subagent starts {1} headless worker through `treecontext run`, waits for it, and ends with a final message [I>V]
+  trig:  the workflow's result arrives [I>V]
+  resp:  the run reads as a tree: the worker has a lane of its own holding its own rows and its summary and no row of the subagent, and that lane names the subagent that started it and the workflow's run; the subagent's lane holds the call that started the worker and no row the worker wrote; the workflow's run lists its subagents and the worker, the worker under the subagent that started it; reading the run from the top reaches every lane in it, each one saying whether it is a subagent or a worker and, for a worker, which subagent started it, so the agent that launched the workflow has all of it and tells the lanes apart without reading their contents; the line beside the result counts the worker apart from the subagents; what the worker's ticket declares stays as declared [I+V]
+  why:   {3} is the example run of `D487` and {1} the smallest number of workers that shows the tree; the spread, a worker that starts a worker of its own included, is asked at coverage forcing [I>V]
+  sib:   D508
+  spread: the line beside the result counts <workers> workers apart from <subagents> subagents
+  serves: N33 N34
+  touches: D487 D489 D496 D498 D480 D295 D294 D311 D341 D505
+# Phase 2, area 7, the interviewer's walk; the visionary: "what do you recommend. it seems to me that the hierarchy (when retrospectively querying) is that the workers for the subagent are know to be subagents of the worker, but all is avialable to the spawning workflow agent, but it can easily ascertain which lane is which", read back as a tree reachable from the top with each lane saying what it is, which added the clause on reading the run from the top; then "yes, continue"; adds a count to the line of `D498`; queued for coverage forcing: a worker that starts a worker, how deep the tree goes, and a ticket whose declared parent is not the subagent that made the call (`D295` has the ticket win, `D294` declines a parent minted from a claim)
+
+D508 2026-11-16 [I>V] !
+  trig:  a workflow subagent starts a headless worker [I>V]
+  resp:  the worker's lane names a session as its parent and neither the subagent that started it nor the workflow's run, and two workers of one workflow started on either side of a `/clear` name different sessions [I>V]
+  serves: N33
+  touches: D507
+# today's behaviour: probes P4 and N2 of 2026-11-11 (`docs/research-dynamic-workflows-2026-11-11.md:266`, `:273`)
+
+D509 2026-11-16 [I>V]
+  pre:   a workflow of {3} default subagents, each of which reads the same file with the identical tool call and ends with a final message [I>V]
+  trig:  the workflow's result arrives [I>V]
+  resp:  each subagent's lane holds its own row for that call, one row for each subagent, each naming its own subagent as the writer and carrying its own time; the fold of repeated identical captured events never crosses from one subagent to another, nor between a subagent and the main agent; a subagent that makes the identical call twice in its own lane is folded as a repeated event in one lane is today [I>V]
+  why:   {3} is the example run of `D487`; the spread is asked at coverage forcing [I>V]
+  sib:   D510
+  spread: <subagents> subagents making the identical call keep <subagents> rows, one in each lane
+  serves: N33 N34
+  touches: D487 D481 D391 D392 D169
+# Phase 2, area 8, the interviewer's walk from research §4.5; the visionary: "yes, continue"; bound scenarios touched: `features/journal-capture.feature:332` "repeated identical events dedup without losing distinct ones", whose last step has the same content from a different session be a distinct entry and says nothing of a different subagent in one session, which is the gap; a Sanctioned changes entry, direction `adds`, is written for it at drafting; a note two subagents write with identical text is the next decision point (`D392`)
+
+D510 2026-11-16 [I>V] !
+  trig:  several subagents of one workflow make the identical tool call [I>V]
+  resp:  the calls are folded into one row, and the lanes of all but one subagent hold no record of a call their subagent made [I>V]
+  serves: N33
+  touches: D509
+# today's behaviour: probe P2 of 2026-11-11, 62 of 63 identical calls at 64 subagents kept no row of their own (`docs/research-dynamic-workflows-2026-11-11.md:165`)
+
+D511 2026-11-16 [I>V] reverses D392
+  pre:   a workflow of {64} subagents, each of which writes a note to the journal with the identical text "no issues found" [I>V]
+  trig:  each of them inserts its note [I>V]
+  resp:  each subagent's note lands as a row in its own lane, with its own writer and time, and its reply says a row was stored in its lane, as a worker's identical note does (`D391`); the store then holds one row for each subagent that wrote the text, and a search for it returns one hit for each, every hit naming its subagent; a subagent that inserts the same note twice in its own lane leaves one row, as today; the deferral of `D392` is taken up and ends here, for a subagent of a workflow and for a subagent leg of the Agent tool alike [I>V]
+  why:   {64} is the size of the largest probe run so far and the case that stresses the ruling, one hit for each subagent in a later search [I>V]
+  sib:   D512
+  spread: <subagents> workflow subagents writing "no issues found" leave one row in each lane
+  serves: N33 N34
+  touches: D391 D509 D487 D169 D279
+# roads not taken: a row in each lane with a reply that also names the lanes holding the identical text (extra text in every such reply, growing with the number of twins); today's behaviour kept, one surviving row in the first writer's lane
+# three mockups put at true size for 64 subagents writing "no issues found"; the stressing case shown: a later search returning 64 hits; the visionary chose "A row in each lane (Recommended)" of four; `D392`'s trigger, `0.1.0-beta.5` and its workflows, is met; the clause in `D391` that a hooks-door subagent leg keeps today's dedup "until `0.1.0-beta.5`" ends with it; that the ruling reaches a leg of the Agent tool outside a workflow is the interviewer's reading of `D392`, which deferred "a hooks-door subagent leg" without distinguishing the two, and is put to the visionary at coverage forcing
+
+D512 2026-11-16 [I>V] !
+  trig:  a subagent inserts a note whose text another lane already holds [I>V]
+  resp:  nothing lands in the subagent's lane, and its lane holds no record of a note it wrote [I>V]
+  serves: N33
+  touches: D511
+# today's behaviour, as `D392` disclosed it
+
+D513 2026-11-16 [I>V]
+  pre:   a workflow of {64} default subagents, each making {1} tool call and ending with a final message [I>V]
+  trig:  the workflow's result arrives and the line beside it is put together; or a headless session that launched the workflow exits as soon as it finishes [I>V]
+  resp:  the journal already holds every subagent's rows when the line is put together, so the line's counts are of the whole run, and an agent that reads the run or any one lane right then finds it complete, its summary included; after a headless session's exit no captured event is left waiting outside the journal; a note is still marked as provisionally attributed for the moment before its writer is confirmed, as today, and that moment only gets shorter [I>V]
+  why:   {64} is the size of the largest probe run so far, the burst that took longest to appear, and {1} the smallest lane; the spread is asked at coverage forcing [I>V]
+  sib:   D514
+  spread: when the result of <subagents> subagents of <calls> tool calls arrives, its line counts the whole run
+  serves: N33 N34 N37
+  touches: D496 D498 D494 D487 D507
+# Phase 2, area 9, the interviewer's walk from research §4.5; the visionary: "yes, continue"; the arrival of the result is taken as the point by which the journal has caught up so that no time limit is invented; the punch list's P14-6 stands, no rule change for provisional stamps
+
+D514 2026-11-16 [I>V] !
+  trig:  a workflow's result arrives, or a headless session exits, while captured events of the run are still waiting [I>V]
+  resp:  a reader who looks at once finds lanes incomplete or summaries missing, and a run that ended with its session leaves rows that appear only when some later session starts [I>V]
+  serves: N33
+  touches: D513
+# today's behaviour: probe P2 of 2026-11-11, a burst from 64 subagents took up to 85 seconds to appear, and nothing is moved at shutdown (`docs/research-dynamic-workflows-2026-11-11.md:154`)
+
+D515 2026-11-16 [I>V]
+  pre:   a session the journal cannot yet identify, whose agent opens the run `r1` and later closes it [I>V]
+  trig:  the journal learns which session it was [I>V]
+  resp:  the run `r1` names that session's agent as the one that opened it and the one that closed it; until then each reads as "not yet known", wording that says it can still be worked out, and never as "unnamed" as though it were settled [I+V]
+  sib:   D516
+  serves: N33 N34
+  touches: D86 D169 D283 D289 D487
+# Phase 2, area 10, the interviewer's walk from issue #14's second comment (the punch list's P14-4); the visionary: "i like this notion of 'not yet known' or some such terminology - implies it can be figured out. yes"; the exact words are the interviewer's and open to the visionary's rewording at the gate; what a run reads as when the session is never identified, and what becomes of rows already recorded as "unnamed", are the next decision point
+
+D516 2026-11-16 [I>V] !
+  trig:  an agent opens or closes a run in a session the journal cannot yet identify [I>V]
+  resp:  the run records its opener or closer as "unnamed" and keeps that for good, after the journal has learned which session it was [I>V]
+  serves: N33
+  touches: D515
+# today's behaviour: issue #14's second comment, the run-close of a resumed session after an upgrade
+
+D517 2026-11-16 [I>V]
+  pre:   a workflow launched by the main agent [I>V]
+  trig:  its result arrives [I>V]
+  resp:  the workflow's run names the main agent that launched it as its opener, and reads as closed by the workflow finishing, with no agent named as its closer [I>V]
+  sib:   none -- a workflow's run whose closer reads as an agent that never closed it, or as "not yet known" for good when nothing is left to learn, is what this prevents, not a behaviour
+  serves: N33
+  touches: D487 D494 D515 D289
+# Phase 2, area 10, the second half of the interviewer's walk; the visionary's "yes" covers both; `D487` has the run closed "by nobody's call" and this gives that its wording in the run's record; a run still open when its session ends, and a run whose launcher's session was replaced by a `/clear` (`D489`), are asked at coverage forcing
+
+D518 2026-11-16 [I>V]
+  pre:   a store written before `0.1.0-beta.5` holds {7} runs whose opener or closer is recorded as "unnamed", and the journal's own records show who it was for {5} of them and for {2} they do not [I>V]
+  trig:  `0.1.0-beta.5` opens that store for the first time [I>V]
+  resp:  each of those runs is named where the journal's own records show who opened or closed it, once, and the developer is told how many were named and how many were not; a run the records do not settle keeps "unnamed" and is never given a guessed name; afterwards the doctor says how many runs keep "unnamed" and that they were written before `0.1.0-beta.5` [I>V]
+  why:   {7}, {5} and {2} are the interviewer's example store, small, with runs on both sides of what the records can settle; the spread, a store of hundreds of such runs and one with none, is asked at coverage forcing [I>V]
+  sib:   none -- a run named by a guess, or old rows left reading "unnamed" where the journal held the answer, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D515 D516 D86 D283 D169
+# roads not taken: report only, the doctor counting them and nothing changed (thinnest; the old rows stay wrong where the answer was knowable); leave them and say nothing beyond one line in the upgrade notes
+# three mockups put at true size for a store of 7 such runs; the stressing case named and not shown: a store with hundreds of runs, where the pass takes noticeable time at first start; the visionary chose "Work them out once (Recommended)" of four; read against `D283` and `D86`: the name comes from the journal's own evidence of who made the call, the correction the journal already makes moments after a write, applied late, and a missing record never invents one, so the assumption of `D283` is not reopened; this is a writer and gets a scenario at the charter tier
+
+D519 2026-11-16 [I>V] reverses D395
+  pre:   a workflow of {3} subagents, {1} finished with a final message and {2} still working [I>V]
+  trig:  the developer exits Claude Code, stopping the workflow with the session [I>V]
+  resp:  the session reads as ended at that moment, with the reason the client gave; the workflow's run reads as stopped with its session, not as finished, and no line beside a result is ever written for it; the subagent that finished is ended with its summary, and each of the others is recorded as ended without a stop event, settled at the session's end, its lane holding what it had done so far and no made-up summary; the next session started in that checkout is told in its packet that the run was stopped unfinished, with the counts and how to read it; a session's end by a `/clear` stops no workflow and is as `D489` has it; the deferral of `D395` is taken up and ends here [I>V]
+  why:   {3}, {1} and {2} are the example run of `D489` at the moment of an exit, a subagent on each side of it; the spread is asked at coverage forcing [I>V]
+  sib:   D520
+  spread: an exit stops a workflow of <total> subagents with its session, settling each subagent at the session's end
+  serves: N33 N34 N35
+  touches: D494 D489 D491 D487 D496 D190 D216 D297 D517
+# Phase 2, area 11, the interviewer's walk; the visionary: "yes, continue"; checked on 2026-11-16 against the client's documentation as published: a session's end is a documented hook event carrying a reason (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`), and the workflow page says a run "stopped with the session" when the developer exits and stops tasks, and "doesn't continue on its own" when moved to the background; `D395`'s trigger, `0.1.0-beta.5` with workflows, is met; its note stands and is queued for coverage forcing: a crash or a kill sends no end event, so liveness still needs a check like the phantom pass of `D297`; also queued: a workflow moved to the background, and a stopped run relaunched in a resumed session
+
+D520 2026-11-16 [I>V] !
+  trig:  a session ends by a plain exit while a workflow's subagents are still working [I>V]
+  resp:  nothing marks the session as ended, the subagents stay shown as running for good, and a later session is told nothing of a run that never finished [I>V]
+  serves: N33 N34
+  touches: D519
+# today's behaviour: `D395` (nothing in the store marks a session ended at a plain exit) and research §4.4 (a subagent with no stop event keeps its registration live)
+
+D521 2026-11-16 [I>V]
+  pre:   a workflow whose script starts {0} subagents and returns a result [I>V]
+  trig:  the workflow's result arrives [I>V]
+  resp:  the journal holds a run like any other with nothing in it: opened at the launch, closed when the result arrives, listing {0} subagents, and the line beside the result says so; an empty run is never left out, so a missing run never has to be read as either "empty" or "lost" [I>V]
+  why:   {0} is the low end of the spread of `D487`'s {3} [I>V]
+  sib:   none -- a reader unable to tell a workflow that started nothing from one whose run was lost is what this prevents, not a behaviour
+  spread: a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent
+  serves: N33 N34
+  touches: D487 D496 D498 D517
+# roads not taken: a run recorded with no line beside the result; no run at all, the launch and the result left as an ordinary tool call in the main agent's lane
+# Phase 3, coverage forcing, the spread of the number of subagents, its low end; four options put in prose; the visionary: "option 1, agree your rec"
+
+D522 2026-11-16 [I>V]
+  pre:   a workflow's run of {1000} subagents and {4} workers, of which {991} ended with a summary, {6} ended without a stop event and {3} worked under a brief [I>V]
+  trig:  an agent reads the run in the conversation [I>V]
+  resp:  the reply gives the run's facts and its counts for the whole run, names every subagent that did not end with a summary, each with its id, its label when known and what its lane holds, names the ones that worked under a brief with the brief's run, and shows each worker under the subagent that started it; it carries no summary's text, each summary being fetched by its pointer; the subagents that ended with a summary are listed too when the whole reply stays within the size a reply is limited to, and otherwise are counted, with the way to read them {50} at a time and the way to read one by its id; the shape is the same at every size of run [I>V]
+  why:   {1000} is the most subagents the client allows in one run, the high end of the spread of `D487`'s {3}; {991}, {6}, {3} and {4} are the interviewer's example split with every kind of entry in it; {50} is the page size the mockup showed, the interviewer's number, not asked on its own [I>V]
+  sib:   none -- a read that puts millions of characters into the conversation, or one that scatters the few subagents worth a look among pages of ordinary ones, is what this prevents, not a behaviour
+  spread: a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers
+  serves: N33 N34 N37
+  touches: D507 D491 D498 D505 D494 D521 D302 D300
+# roads not taken: one line for every subagent, a page at a time (nothing behind a count, about 20 pages to see the run, the unstopped ones wherever they fall); the whole listing written to a file with the counts returned (where the threshold sits is unsettled, and a run of 64 would cross a low one)
+# three mockups put at true size for a run of 1000; the visionary chose "Counts, the unusual named (Recommended)" of four; that the ordinary subagents are listed when the reply has room, as `D491` does for the packet, is the interviewer's extension from that ruling, said to the visionary when this was recorded; the limit meant is the one the tools' replies already have, to be named with its source at drafting
+
+D523 2026-11-16 [I>V]
+  pre:   a workflow subagent stalls after {4} tool calls and the client starts it again from its prompt; the second attempt ends with a final message; the client's events let the journal know the second attempt is the same piece of work [I>V]
+  trig:  an agent reads the workflow's run [I>V]
+  resp:  the run lists one subagent with two attempts: its lane holds both attempts in order with a marked break where it was started again, and its summary is the second attempt's; where the client's events do not let the journal know that the two are one piece of work, the stalled attempt reads as ended without a stop event, as `D494` has it, the second is a subagent of its own, and the journal claims no link it cannot show [I>V]
+  why:   {4} is `D494`'s example of a lane with rows in it; the spread, a subagent that stalls on every attempt the client allows, is asked later in coverage forcing [I>V]
+  sib:   none -- one piece of work shown as a subagent that failed and an unrelated one that succeeded when the journal could have known they were the same, or a link asserted from a guess, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D494 D487 D492 D504 D522
+# roads not taken: two entries, linked, each naming the other; whatever the client reports with no notion of an attempt in the journal, which survives only as what happens when the link cannot be known
+# Phase 3, coverage forcing, a subagent that fails and is started again; four options put in prose, the interviewer's lean named with its unverified premise; the visionary: "option 1"; the client's documentation (workflow page, "When an agent stalls and restarts", read 2026-11-16) says the new attempt starts from the same prompt without the stalled attempt's transcript, up to five restarts, and says nothing of what a hook sees; not probed (`docs/research-dynamic-workflows-2026-11-11.md:279`, the probe's window was too short for an attempt to begin); a probe of a real restart is owed before this is drafted as a scenario, and which branch of this ruling the charter can bind depends on it
+
+D524 2026-11-16 [I>V]
+  pre:   a workflow of {3} subagents was stopped with {2} finished and {1} unfinished, and is relaunched: the client replays the {2} from its saved results, sending no event for them, and the third runs and ends with a final message [I>V]
+  trig:  the relaunched workflow's result arrives [I>V]
+  resp:  it is one run, launched twice: the same run is reopened by the relaunch and closed again when the result arrives, and reads as launched twice with the moment of each; the replayed subagents keep the lanes and summaries they already have and nothing of theirs is written a second time; the subagent that ran is handled as a piece of work started again, as `D523` has it; the line beside the result says how many subagents were replayed from saved results and how many ran [I>V]
+  why:   {3}, {2} and {1} are the example run of `D487` with a subagent on each side of the stop; the spread, a relaunch in which every subagent is replayed and one in which none is, is asked later in coverage forcing [I>V]
+  sib:   none -- a relaunch that doubles the lanes of subagents that never ran again, or a result whose reader cannot tell fresh work from replayed, is what this prevents, not a behaviour
+  spread: a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice
+  serves: N33 N34 N35
+  touches: D487 D496 D498 D517 D519 D523 D504
+# roads not taken: two runs, linked, the relaunch listing only what ran; one run with the relaunch unmarked
+# Phase 3, coverage forcing, a workflow run again; four options put in prose; the visionary: "1"; observed, probe P3 of 2026-11-11: a relaunch keeps the run's id under a new task id and the replayed subagents fire no events (`docs/research-dynamic-workflows-2026-11-11.md:265`); the client's workflow page documents which subagents run again; that the run's id survives a relaunch is observed only and joins the things `D504` holds as assumed, to be added there at the gate; how the journal learns which subagents were replayed, when they send no event, is the builder's to settle from documented evidence, and where it cannot be known the line says so and gives no count
+
+D525 2026-11-16 [I>V]
+  pre:   the main agent launches workflow A with {3} subagents and, while it runs, workflow B with {2} subagents; one subagent of A and one of B make the identical tool call at the same moment [I>V]
+  trig:  B's result arrives first, and then A's [I>V]
+  resp:  there are two runs, and each subagent's lane names its own workflow's run and no other; each of the two identical calls has its own row in its own lane, as `D509` has it; when B's result arrives B's run is closed and its line counts only B's subagents, while A's run stays open with none of its subagents settled; when A's result arrives the same happens for A [I>V]
+  why:   {3} and {2} are the smallest pair of runs of different sizes, so that a count taken from the wrong run shows; the spread is asked later in coverage forcing [I>V]
+  sib:   D526
+  spread: workflows of <a> and <b> subagents running at once keep two runs, each lane naming its own
+  serves: N33 N34
+  touches: D487 D491 D494 D496 D498 D509 D513
+# Phase 3, coverage forcing, two workflows at once; the path put as following from the rulings in effect, with the question whether anything about overlapping workflows should behave differently; the visionary: "yes, continue"
+
+D526 2026-11-16 [I>V] !
+  trig:  two workflows of one session overlap and the result of one arrives [I>V]
+  resp:  a subagent is listed in the other workflow's run, or the subagents of the workflow still running are settled as ended without a stop because another workflow finished [I>V]
+  serves: N33
+  touches: D525
+# the failure the path guards against, named by the interviewer; not observed in a probe
+
+D527 2026-11-16 [I>V]
+  pre:   workflow A starts {2} subagents of its own and runs the saved workflow B as one of its steps, which starts {3} [I>V]
+  trig:  the result arrives [I>V]
+  resp:  the launch is one run of {5} subagents; which of them the inner workflow started is kept as extra detail when the journal can find it, shown where found and said to be unknown where not, and nothing depends on it; no run is opened for the inner workflow [I>V]
+  why:   {2} and {3} are the interviewer's example with subagents on both levels, and {5} is their sum [I>V]
+  sib:   none -- an inner workflow's subagents missing from the run they ran in, or a grouping asserted that no documented event carries, is what this prevents, not a behaviour
+  spread: a workflow of <outer> subagents running a workflow of <inner> is one run of <total> subagents
+  serves: N33 N35 N36 N38
+  touches: D487 D507 D504 D522
+# roads not taken: a run inside a run, read from the top like the tree of `D507`, falling back to one run where the grouping cannot be learned (the fuller picture, resting on something unverified); nesting left as it falls and deferred on the fence
+# Phase 3, coverage forcing, a workflow that runs a workflow; four options put in prose; the visionary: "1"; the client's script reference as loaded in the session: the child "shares this run's concurrency cap, agent counter, abort signal, and token budget", its agents appear under a named group, and "nesting is one level only"; whether any hook event tells an inner workflow's subagents from the outer one's is not probed
+
+D528 2026-11-16 [I>V]
+  pre:   a workflow of {3} subagents, {1} finished and {2} still working, in a session whose process is then killed, the client sending no end event [I>V]
+  trig:  the next session starts in that checkout on the same machine [I>V]
+  resp:  the dead session reads as gone, with the moment that was noticed and by whom, and no guessed time for when it died; its workflow's run reads as stopped with its session, as noticed then; the unfinished subagents are each recorded as ended without a stop event, settled at that noticing, and the finished one keeps its summary; the new session's packet says the run was stopped unfinished, as after a plain exit; a session registered on another machine is left as it is, and a reader is told it cannot be checked from here [I>V]
+  why:   {3}, {1} and {2} are the example run of `D519` at the moment of a kill [I>V]
+  sib:   none -- a dead session's run and subagents shown as live for good, or a time of death the journal made up, is what this prevents, not a behaviour
+  spread: a killed session's workflow of <total> subagents is settled when the next session's start notices it gone
+  serves: N33 N34 N35
+  touches: D297 D519 D494 D491 D190 D283
+# Phase 3, coverage forcing, a session that ends with no end event, queued from `D395`'s note; `D297`'s rule for a worker whose process is gone, put as applying to a session; the two limits `D297` accepted said again: a reused process number keeps the dead session shown as live until that process also exits, and nothing is noticed until something next reads the registry; the visionary: "yes, continue"; the noticing is put at the next session's start as the example, and any reader of the registry on that machine notices, as in `D297`
+
+D529 2026-11-16 [I>V] amends D491
+  pre:   a session starts after a `/clear` while one or more workflow runs are still open, one of them idle: paused by the developer, waiting for a usage limit to reset, or left when its session was moved to the background [I>V]
+  trig:  the packet for that session is put together, or an agent reads such a run [I>V]
+  resp:  the packet opens as today with the main lane's own chapter summary and newest bookmark, and after them carries a section on the runs still open: for each run its id, its label when known and "label unknown" when not, how many subagents it has, how many have ended, how many have not yet ended and how many gave no stop, and when the journal last heard from any of its subagents; a subagent that has not ended is said to be "not yet ended" and never "running", since the journal knows that no stop has come and not that work is going on; when the client gives a status word for the run it is passed on, marked as the client's, kept as extra detail that nothing depends on, and the journal never says "paused" or "waiting" on its own; every subagent not yet ended is named as a pointer, by its id and its label when known; the ended ones are counted only; one line says how to read a run and how to read one subagent's lane; the list of subagents not yet ended has no number of its own, and only when the packet would pass its size limit are the remaining ones counted instead of named; the section never squeezes out the chapter summary or the bookmark; a read of the run says the same of it [I>V]
+  sib:   none -- a run that has sat idle for hours described as running, or the journal announcing a pause it only guessed, is what this prevents, not a behaviour
+  serves: N34 N33 N35 N36
+  touches: D489 D522 D519 D528 D505 D162 D167
+# roads not taken: only what the journal knows and the last-heard time, the client's status word not passed on; the wording left as ruled, "running", with an idle run noted on the fence
+# Phase 3, coverage forcing, a run that is open and idle; four options put in prose with the change to `D491`'s wording named; the visionary: "2"; checked on 2026-11-16: the client's hook reference documents a `status` field, "Current task status", on each entry of a stop event's `background_tasks`, a `workflow` entry among them, and does not list its values; the workflow page documents the three ways a run idles; restates `D491` whole with "running" replaced, the last-heard time and the status word added, and a section on briefs in effect joining the packet by `D505`; where `D489` says "how many are running" it is read as "how many have not yet ended"
+
+D530 2026-11-16 [I>V]
+  pre:   a workflow subagent starts a headless worker, which itself starts a second headless worker; or a worker a subagent started is still going when the workflow's result arrives [I>V]
+  trig:  the workflow's result arrives [I>V]
+  resp:  the second worker has its own lane and summary and sits under the first worker, which sits under the subagent; reading the workflow's run from the top reaches all of them, each saying what it is and who started it; the same holds at any depth, the journal setting no limit of its own and recording each level the same way; the run closes as ruled when the result arrives, and a worker still going then reads as "not yet ended" under whoever started it until it finishes or is noticed gone, the line beside the result saying that a worker is still going [I>V]
+  sib:   none -- a worker's worker left outside the run it worked for, or a run that waits to close on a program the client itself did not wait for, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D507 D517 D496 D498 D297 D522 D529 D311
+# Phase 3, coverage forcing, the depth of the tree, queued from `D507`; the path put with its one open point named, a worker that outlives the workflow; the visionary: "yes, continue"; that a worker already running at a `/clear` runs on to its end is observed (probe N2 of 2026-11-11); that a worker can outlive its workflow's result is the interviewer's inference from the client not waiting on what a subagent's shell left behind, unprobed
+
+D531 2026-11-16 [I>V]
+  pre:   a workflow subagent `agent-a2` starts a headless worker whose ticket declares the parent as the session, or as some other name entirely [I>V]
+  trig:  an agent reads the workflow's run [I>V]
+  resp:  the worker sits under `agent-a2`, because the call that started it was made in that subagent's lane, which the journal itself captured; the worker's registration still carries the parent its ticket declared, marked as declared and unchanged; where the two differ the read shows both and says that they differ, and the journal changes neither; a worker whose starting call the journal did not capture is placed by its ticket alone, marked as declared [I>V]
+  sib:   none -- a worker's declared parent overwritten by what the journal inferred, or a worker hung under a parent on a ticket's word when the journal's own capture shows another, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D507 D530 D294 D295 D283 D86 D508
+# Phase 3, coverage forcing, a ticket whose declared parent is not the subagent that made the call, queued from `D507`; the path put as keeping `D294` and `D295` (the declared stays declared, never reconciled) beside `D507` (the tree); the visionary: "yes, continue"; today a ticket's parent is the session (`D508`), so the two differ in the ordinary case until the wrapper declares the subagent, which is the builder's to settle
+
+D532 2026-11-17 [I>V]
+  pre:   a store written before `0.1.0-beta.5` holds a brief addressed to the role "workflow-subagent", in effect because its run was never closed [I>V]
+  trig:  `0.1.0-beta.5` runs on that store and a workflow starts a default subagent; or a session starts, or the status or the doctor is read [I>V]
+  resp:  the brief is no longer handed to any subagent; it stays in the store as written, and its run and the checkpoints already written under it are untouched; the packet, the status and the doctor each name it as no longer handed out because it is addressed to every default subagent, and say that a workflow's subagents are briefed through a named agent type [I>V]
+  sib:   none -- a refusal that protects only the stores that never held such a brief, or an old brief deleted from a journal that keeps its history, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D502 D503 D505 D283 D504
+# roads not taken: the brief keeps working until its run is closed, listed among the briefs in effect with a note that a new one like it would be refused
+# Phase 3, coverage forcing, queued from `D502`; three options put in prose, the cost of the first named: a store that depended on such a brief changes behaviour at the upgrade; the visionary: "opion 1"; like `D502` it keys on a name the client never promised (`D504`), so it holds while the client keeps that name
+
+D533 2026-11-17 [I>V]
+  pre:   a workflow whose script builds each subagent's prompt from data, so the prompt a subagent received is not written out in the script the launch captured [I>V]
+  trig:  a workflow subagent starts [I>V]
+  resp:  the prompt the subagent was given is kept at the start of its lane when the journal can find it, so a later reader knows what each subagent was set to do; it is taken from a documented event where one carries it and otherwise, at best effort, from what the client happens to reveal, kept as extra detail that nothing depends on; where it cannot be found the lane says the prompt was not found, and the workflow's script, captured with the launch, and the subagent's label remain the account of what it was asked [I+V]
+  sib:   none -- hundreds of lanes that show what each subagent did and nothing of what it was asked, or a lane that passes off a guessed prompt as the one given, is what this prevents, not a behaviour
+  serves: N33 N34 N36 N35
+  touches: D487 D483 D504 D507 D522
+# Phase 3, coverage forcing, a gap the interviewer found while answering the visionary's question on a brief for a built-in type ("can the querying agent get enough metadata to reconstruct the circumstances (origin/end) of a general-purpose/explore/plan?"): no ruling recorded a workflow subagent's prompt; the visionary: "if the prompt gets recorded somewhere, that would be great - i think it provides great context about what all these agents were doing (at least initially)"; checked on 2026-11-17 against the hook reference as published: SubagentStart carries `agent_id` and `agent_type` and no prompt; the prompt of a subagent the Agent tool starts is in the parent's captured call, so the gap is a workflow's alone; whether another documented event carries a workflow subagent's prompt is not probed, and a probe is owed before drafting; whether the run's read or the packet shows any of the prompt beside a named subagent is not ruled
+
+D534 2026-11-17 [I>V]
+  trig:  someone writes a brief addressed to a built-in agent type, `general-purpose`, `Explore` or `Plan` [I>V]
+  resp:  the brief is stored and works as today; the reply adds one line saying that this is a built-in type shared by every subagent of that kind, inside a workflow and outside one, so the brief reaches all of them until its run is closed, and that a custom agent type reaches only its own; any subagent that then picks it up is reported as `D505` has it [I>V]
+  sib:   none -- a working use of briefs refused because its type is shared, or a writer left to learn of the reach only after a workflow's subagents joined the run, is what this prevents, not a behaviour
+  serves: N33 N35 N38
+  touches: D502 D505 D500 D305 D326 D532
+# roads not taken: accepted with no warning, `D505`'s reporting the only safeguard; refused like the catch-all role, which ends today's use (the `beta.3` smoketest's briefed leg ran as a `general-purpose` subagent)
+# Phase 3, coverage forcing, queued from `D502`; four options put in prose; the visionary first asked whether a querying agent can reconstruct such a subagent's origin and end, answered from the rulings in effect with the gap that became `D533`, then: "1"; the built-in names are documented (the client's hook reference, SubagentStart: "For built-in agents, this is the agent name like `general-purpose`, `Explore`, or `Plan`"), read 2026-11-16; a built-in type the client adds later draws no warning until the list is updated, which the README says
+
+D535 2026-11-17 [I>V] amends D369
+  pre:   a briefed subagent the Agent tool launched in the background, whose return arrives later as a notification [I>V]
+  trig:  the subagent's return arrives in the conversation [I>V]
+  resp:  the pointer to a leg's summary row comes back every time the Agent tool returns the leg; a leg launched in the background gets the same pointer late, as one line from treecontext beside its return when that return arrives, wherever the return reaches a hook, under the one rule for anything that returns later, a workflow or a single background subagent; where the return reaches no hook the leg gets no pointer line, its summary row landing and the key lookup finding it as for any leg, and the fence says why [I>V]
+  sib:   none -- the ordinary way a subagent now returns left with no pointer at all, or a pointer promised for a return the journal never sees, is what this prevents, not a behaviour
+  serves: N30 N27 N33
+  touches: D285 D330 D284 D496 D498 D504
+# roads not taken: kept declined for `0.1.0-beta.5`, the line for workflows only, `D369` untouched
+# Phase 3, coverage forcing, queued from `D496`; three options put in prose; the visionary: "1"; `D369` named its own reopening, "if the client grows a hook on the notification"; what changed: a workflow's result, arriving the same way, is seen by a hook (probe P1 of 2026-11-11), and the Agent tool's own description in the client of this session says its subagents "run in the background" and "you'll be notified when one completes", so the declined case is now the ordinary one; not verified: that a background Agent-tool subagent's return reaches a hook as a workflow's result does; a probe is owed before drafting, and it decides which branch the charter binds; restates `D369` whole, the fence entry it resolved to ending if the probe finds the hook and standing, reworded, if it does not
+
+D536 2026-11-17 [I>V]
+  pre:   a workflow of {4} subagents: one ends with a final message; one stops having left no final message and no structured reply; one stalls on every attempt the client allows and never sends a stop event; one is stopped by the developer partway [I>V]
+  trig:  the workflow's result arrives [I>V]
+  resp:  every subagent reads as exactly one of three: ended with a summary; stopped leaving no summary; ended without a stop event; the one that stopped leaving nothing has no summary row and its lane says it stopped leaving none, its tool calls intact; the stalled one and the one the developer stopped are whichever of the three the client's events make them, by the same test and with no case of their own; the journal gives no reason for any of them unless the client stated one, and then gives the client's words as the client's; the line beside the result and a read of the run count the three outcomes separately [I>V]
+  why:   {4} is one subagent for each way of ending this ruling tells apart, the two that a stop event decides and two whose events are not yet known [I>V]
+  sib:   none -- a subagent that stopped with nothing to keep counted among those with a summary, or among those that never stopped, or given a reason the journal supplied itself, is what this prevents, not a behaviour
+  spread: <summary> with a summary, <nosummary> leaving none and <nostop> without a stop event are counted apart
+  serves: N33 N35
+  touches: D494 D492 D483 D498 D522 D523 D519
+# Phase 3, coverage forcing, the ways one subagent fails; the path put as following from `D492` and `D494` with the one outcome they do not name; the visionary: "yes"; observed, probes P1 and C of 2026-11-11: a subagent that replied through the hand-back tool, and one asked for a structured reply, stopped with no final message on the stop event (`docs/research-dynamic-workflows-2026-11-11.md:263`, `:270`); `D492` gives the second of those its summary from the reply itself, so the middle outcome is the subagent that left neither; adds a third count to the line of `D498` and the read of `D522`; the client's workflow page documents the failures (stalled on every attempt, a reply failing validation after its retries, one agent stopped with `x`) and not what a hook sees for each
+
+D537 2026-11-17 [I>V]
+  pre:   a session with no workflow whose main agent starts {2} subagents with the Agent tool; each of them writes a note with the identical text "no issues found", as does the main agent itself [I>V]
+  trig:  each of them inserts its note [I>V]
+  resp:  there is one row in each subagent's lane and one in the main agent's lane, each with its own writer and time; any one of them writing that same note a second time in its own lane leaves one row, as today; the rule of `D511` is the same for a subagent of the Agent tool as for a subagent of a workflow [I>V]
+  why:   {2} is the smallest number of subagents that shows a subagent against a subagent as well as a subagent against the main agent [I>V]
+  sib:   none -- a lane's rule that depends on whether a workflow or the Agent tool started the subagent is what this prevents, not a behaviour
+  spread: <subagents> Agent-tool subagents and the main agent writing "no issues found" leave <rows> rows, one in each lane
+  serves: N33
+  touches: D511 D391 D509
+# Phase 3, coverage forcing, the reach of `D511`, recorded there as the interviewer's reading of `D392` and put to the visionary here as a path with the alternative named, workflow subagents only; the visionary: "yes"
+
+D538 2026-11-17 [I>V] amends D498
+  pre:   a workflow's result arrives and the line of `D496` is put together [I>V]
+  trig:  the run has subagents that did not end with a summary, subagents that worked under a brief, or workers [I>V]
+  resp:  the addition names the run by its id, its label when known and "label unknown" when not, says when the run was opened before this session's `/clear`, and gives the count of subagents and of each of the three outcomes, ended with a summary, stopped leaving no summary, and ended without a stop event, and the count of workers apart from the subagents; each subagent that did not end with a summary is named, by its id and its label when known, with what its lane holds, empty or a number of tool calls, and never a reason the client did not state; the subagents that worked under a brief are named with the brief's run and the checkpoints they wrote there; a worker still going is said to be; a relaunch says how many subagents were replayed and how many ran, where that can be known; the subagents that ended with a summary are counted only; one line says how to read the run and how to read one subagent's lane; a run in which every subagent ended with a summary, none under a brief and with no workers, gets the counts and the reading line alone; the addition is held under {3000} characters, and only when it would pass that are the remaining named subagents counted instead of named [I>V]
+  why:   {3000} is the limit the charter already holds the session-start packet under (`features/journal-reorientation.feature:91`), taken so that one number governs everything treecontext adds to a conversation unasked; it leaves room to name about forty subagents [I>V]
+  sib:   none -- a line that says some subagents gave no stop and leaves the agent to look up which, one that lists every finished subagent the result already carries, or one that grows with the run until it crowds the result it sits beside, is what this prevents, not a behaviour
+  spread: the line beside the result stays under 3000 characters where naming every subagent would take <full>
+  serves: N33 N34 N37
+  touches: D496 D491 D494 D285 D369 D505 D507 D524 D530 D536 D529
+# roads not taken: the client's cap on what a hook adds, about 10000 characters (names about 150; the number is the client's); 1000 characters (names about 12); and, from `D498`, counts and how to read only, and a pointer for every subagent as a leg gets today
+# Phase 3, coverage forcing, the size limit `D498` left as to be decided; four options put in prose with the two existing numbers and what each leaves room for; the visionary: "1"; restates `D498` whole with the limit filled in and the clauses later rulings added to the line gathered in one place: the briefed subagents (`D505`), the workers (`D507`, `D530`), a relaunch (`D524`), the three outcomes (`D536`); the client's cap is read from the charter's own outline (`features/journal-legs.feature:266`, whole at 10000 characters and cut at 17000)
+
+D539 2026-11-17 [I>V]
+  pre:   a session starts after a `/clear` with a large run still open and several briefs in effect, so that the main lane's chapter summary and newest bookmark, the runs with every subagent not yet ended named, and the briefs listed in full would together pass the packet's limit [I>V]
+  trig:  the packet for that session is put together [I>V]
+  resp:  the briefs give way first: their section becomes one line giving how many are in effect, the age of the oldest, and that the status lists them; if the packet still does not fit, the named subagents of each run give way to counts; every open run is always named with its counts, and the chapter summary and the bookmark are never reduced for either section [I>V]
+  sib:   none -- a packet after a `/clear` that lists old briefs in full and counts away the subagents still to come, or one that drops a run to make room, is what this prevents, not a behaviour
+  serves: N34 N33 N37
+  touches: D529 D491 D505 D162 D167 D538
+# roads not taken: the subagents give way first and the briefs stay listed until that is not enough; each section given a fixed share of the room
+# Phase 3, coverage forcing, queued from `D505`; four options put in prose; the visionary: "1 then"; the packet's limit is the charter's, under 3000 characters (`features/journal-reorientation.feature:91`); the case in which the runs' own lines with their counts no longer fit beside the chapter and the bookmark is not ruled and is asked at the adversarial pass
+
+D540 2026-11-17 [I>V]
+  pre:   a run whose opener or closer reads as "not yet known", in a session the journal has not identified [I>V]
+  trig:  that session ends or is noticed gone without ever having been identified, so nothing more can be learned about it [I>V]
+  resp:  the run's opener or closer reads as "never identified", with why, that the session ended unidentified; the journal names no one by a guess; if evidence turns up later, for example a store imported from the machine that ran the session, the opener or closer is named then, as any late correction is; the wording follows the state the run is in now, and the states are a closed set: an agent's name, closed by the workflow finishing with no agent named (`D517`), "not yet known" while it can still be learned (`D515`), and "never identified" once it cannot [I+V]
+  sib:   none -- a run that reads "not yet known" for good after its session is gone, promising an answer that will not come, or one given a guessed name to tidy it away, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D515 D516 D517 D518 D86 D283 D289
+# roads not taken: "settled unknown", the interviewer's description of the state, never put as wording and replaced by the visionary's "never identified"; a fourth word, "unnamed", kept beside these for rows written before `0.1.0-beta.5` (see `D541`)
+# Phase 3, coverage forcing, the decision point `D515` left open; the path put in prose over three sittings; the visionary reframed: "why not unnamed / not yet known / never identified tiers? there seem to be a finite set of possible scenarios, language should reflect what the current state is"; the five states the rulings in effect allow were laid out in a table and what "unnamed" should be was put as four options; the visionary: "1" (retired; wording follows the current state only); "never identified" is the visionary's wording, the path and the closed set as listed are the interviewer's
+
+D541 2026-11-17 [I>V] amends D518
+  pre:   a store written before `0.1.0-beta.5` holds {7} runs whose opener or closer is recorded as "unnamed", and the journal's own records show who it was for {5} of them and for {2} they do not [I>V]
+  trig:  `0.1.0-beta.5` opens that store for the first time [I>V]
+  resp:  each of those runs is named where the journal's own records show who opened or closed it, once, and the developer is told how many were named and how many were not; a run the records do not settle reads as "never identified", as `D540` has it, and is never given a guessed name; no run reads as "unnamed" afterwards; the doctor says how many runs read as "never identified" and how many of those were written before `0.1.0-beta.5` [I>V]
+  why:   {7}, {5} and {2} are the interviewer's example store, small, with runs on both sides of what the records can settle; the spread, a store of hundreds of such runs and one with none, is asked at coverage forcing [I>V]
+  sib:   none -- a run named by a guess, old rows left reading "unnamed" where the journal held the answer, or two words for one state so that a reader must know which version wrote a row to read it, is what this prevents, not a behaviour
+  spread: of <runs> "unnamed" runs, <named> are named from the records once and <unsettled> read "never identified"
+  serves: N33 N34
+  touches: D518 D515 D516 D540 D86 D283 D169
+# roads not taken: "unnamed" kept for rows written before `0.1.0-beta.5` that the records cannot settle, as `D518` had it (two words for one state); from `D518`: report only, the doctor counting them and nothing changed; leave them and say nothing beyond one line in the upgrade notes
+# Phase 3, coverage forcing, the same decision point as `D540`; the visionary: "1"; restates `D518` whole with "never identified" in place of the kept "unnamed"; bound scenarios touched: none (`grep -n unnamed features/*.feature` finds no run opener or closer, 2026-11-17)
+
+D542 2026-11-17 [I>V]
+  pre:   a workflow is still running and its run is open [I>V]
+  trig:  the main agent, or one of the workflow's own subagents, asks through the tools to close that workflow's run [I>V]
+  resp:  the close is refused for everyone and nothing changes: the reply says that a workflow's run closes when the workflow finishes or its session ends, so the run's counts are always taken at the real finish and its closer never reads as an agent's name; a run an agent or a harness opened itself is closed by hand as today, and so is the run a brief names, which a briefed subagent of the workflow also works under (`D499`) [I>V]
+  sib:   none -- a workflow's run closed early with subagents still writing into it, or its subagents settled as ended without a stop because an agent closed it, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D487 D517 D494 D519 D524 D525 D540 D499 D479 D289
+# roads not taken: accepted and flagged, the run reading as closed early by that agent by name and the line beside the result saying so; the main agent allowed and a subagent refused, as a subagent is refused the main agent's pointer (`features/journal-orchestration.feature:372`)
+# Phase 3, coverage forcing, what the actors may not do; four options put as a structured question, the interviewer's lean named as such; the visionary: "Refused for everyone"; the question named agents acting through the tools, so a close through the door, by the developer or a harness, is not ruled here and is the next question; that the brief's run stays closable by hand is the interviewer's reading of `D499` and `D505` ("closing the run ends it"); bound scenarios touched: none (`features/journal-runs.feature:90` and `:235` close a run the harness or an agent opened, 2026-11-17)
+
+D543 2026-11-17 [I>V]
+  pre:   a workflow's run is open [I>V]
+  trig:  the developer or an external harness asks from the command line to close that workflow's run [I>V]
+  resp:  the close is refused, for the developer and the harness alike, with the reply of `D542`; a run whose result never arrives stays open and reads as open, with when the journal last heard from its subagents and each of them "not yet ended" (`D529`), until its session ends or is noticed gone, when it is settled as `D519` and `D528` have it; no one closes a workflow's run by hand [I>V]
+  sib:   none -- a workflow's run that an agent may not close and anyone at a command line may, or a harness that is a reader only writing the end of a run it did not open, is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D542 D479 D529 D519 D528 D540 D517 D289
+# roads not taken: the developer allowed from the command line with a reason and a harness refused, the run reading as closed by hand by the developer and its unfinished subagents settled at that close (deferred, `D544`); a close allowed only once the run is idle, which needs a rule for what counts as idle that no ruling gives
+# Phase 3, coverage forcing, what the actors may not do, the close through the door left open by `D542`; four options put as a structured question with the stressing case named, a run stuck open for days in a session that stays alive; the visionary asked "what do you think"; the interviewer recommended the refusal with the developer's close deferred, the cost said: until the session ends every packet after a `/clear` keeps naming the stuck run and nothing dismisses it; the visionary: "refused too, agree your rec"; bound scenarios touched: none (`features/journal-runs.feature:90` closes a run the harness opened, 2026-11-17); not verified: whether a workflow the developer stops in the client still delivers a result a hook sees; added to the probe owed for `D536`
+
+D544 2026-11-17 [I]
+  trig:  the probe owed for `D536` shows that a workflow stopped in the client delivers no result a hook sees; or a workflow's run is found stuck open in real use, its session alive and its result never arriving [I]
+  resp:  a close of a workflow's run by the developer, by hand from the command line, is deferred: it would add a closer, the developer, to the set `D540` closes, and a rule for settling the subagents not yet ended at that close [I>V]
+  ->     fence-deferred workflow-run-hand-close
+  serves: N38 N33
+  touches: D543 D542 D540 D536 D529
+# the deferral is the second half of the interviewer's recommendation under `D543`, taken with it; the reopening condition is the interviewer's draft
+
+D545 2026-11-17 [I>V]
+  pre:   a workflow of {64} default subagents, and a store that holds the lanes of default subagents of earlier, unrelated workflows [I>V]
+  trig:  one of the default subagents searches the journal without asking for more [I>V]
+  resp:  its search covers its own lane and the workflow launch it belongs to, the script captured with the launch and the plan of the main agent that launched it; it returns no row of another subagent, of its own run or of any other workflow, unless the subagent asks for its run or for the whole store by name, and the reply says which was searched; a subagent of a named agent type searches its role's earlier trail and the plan as today (`D150`) [I>V]
+  why:   {64} is the size of the largest probe run so far, the case in which a search by role returns mostly other subagents' rows [I>V]
+  sib:   D546
+  spread: a default subagent in a workflow of <subagents> searches its own lane and its launch
+  serves: N33 N37
+  touches: D150 D487 D500 D502 D504 D169 D533
+# roads not taken: its whole run, every other subagent of the same workflow searched with its own lane (a later subagent finds what earlier ones found; 64 lanes searched in a run of 64); as today by role, no new rule
+# Phase 3, coverage forcing, what existing behaviour must survive and what an actor does not reach; mined from the charter with its provenance named (`features/journal-orchestration.feature:64`, `@D150`: "a new subagent starts from its role's prior trail and the plan it was spawned under"), put as a structured question of four options, the interviewer's lean named as such; the visionary: "Its own lane and launch"; like `D502` it tells a default subagent by a name the client never promised (`D504`); bound scenarios touched: none in text (`:64` keeps its tester, a named role, 2026-11-17); how a search is known to be one subagent's among many running at once is the builder's to settle from documented evidence
+
+D546 2026-11-17 [I>V] !
+  trig:  a default workflow subagent searches the journal without asking for more [I>V]
+  resp:  its hits are the rows of every default subagent of every workflow the store holds, since all of them share one role [I>V]
+  serves: N33
+  touches: D545
+# today's behaviour as `D150` reads for the one role every default subagent reports; not observed in a probe
+
+D547 2026-11-17 [I>V] amends D328
+  pre:   a subagent the Agent tool started, outside any workflow, a leg under a brief or not, whose stop event never comes: refused by the model before its first turn, stopped at a limit, killed or interrupted [I>V]
+  trig:  the client's own events show that the subagent is no longer running; or, where they do not show it, its session next starts, resumes or clears [I>V]
+  resp:  the subagent is settled then, without waiting for a session start where the client's events show it sooner, and reads as "ended without a stop event", one of the three outcomes of `D536`, with the moment it was noticed and what noticed it; the store never guesses an exit time, gives no reason the client did not state and makes up no summary; the next leg of its role under its key starts as a recovery leg and is told that its predecessor ended without a stop event; until it is settled the subagent reads as live, with its start and last write in the run's facts for the harness to judge; where the client's events do not show that it is no longer running, it is noticed when its session next starts, resumes or clears, as today, and reads the same; the word "cut" is kept for what the journal saw interrupted, a headless worker ended by a signal, and is no longer used for a subagent whose stop event never came, whichever tool started it; a subagent already recorded as cut for want of a stop event reads as "ended without a stop event", and nothing is rewritten by a guess [I>V]
+  sib:   none -- a subagent that died early in a long session shown as live for hours, or one state read as "cut" or as "ended without a stop event" according to which tool started the subagent, or a kill the journal saw and one it only inferred given one word, is what this prevents, not a behaviour
+  serves: N33 N27 N28 N35
+  touches: D328 D279 D494 D536 D519 D528 D297 D312 D320 D190 D504 D540 D336
+# roads not taken: "cut" everywhere, a workflow subagent with no stop event reading "cut" too (reverses the wording of `D494` and `D536`, and claims an interruption the journal never saw); timing only, the Agent-tool subagent settled sooner and keeping "cut" (two words for one state); the same words at today's timing, which survives only as the branch taken when the client's events do not show it; left as today; the interviewer's first recommendation, "cut" retired outright, withdrawn before it was recorded when the check below refuted its premise
+# Phase 3, coverage forcing, what existing behaviour must survive; mined from the charter and issue #14 with the provenance named, put as a structured question of four options; the visionary took "Discuss first", then "what do you think" twice; the interviewer recommended matching fully with the fallback branch, the visionary: "yes, agree your rec"; before recording, the check under rule 6 (`grep -n "\bcut\b" features/*.feature`, 2026-11-17) found "cut" naming two states, a subagent whose stop never came and a worker ended by a signal (`features/journal-workers.feature:166`, `:362`, `:559`), which refuted the interviewer's "one state with two names"; put back as a fresh decision point of three options, the visionary: "1, agree your rec" (split by state); restates `D328` whole with the earlier settling, the fallback and the wording; bound scenarios touched: `features/journal-legs.feature:76` "a cut leg leaves its trail and the next leg of its role starts as a recovery leg", `:88` "a cut leg leaves no checkpoint the store wrote", `:316` "a leg left live is retired as cut when its session next starts, and the next leg of its role recovers", and `features/journal-runs.feature:224` "a leg that left no return is said so, never guessed", each a Sanctioned changes entry, direction `rewords`, written at drafting, `:316` also `adds`; `features/journal-legs.feature:323` stands; not verified: what the client's events show for an Agent-tool subagent that never stopped, in the foreground or the background; a probe is owed before drafting, and it decides which branch the charter binds
+
+D548 2026-11-17 [I>V]
+  pre:   a store written before `0.1.0-beta.5` holds {800} runs whose opener or closer is recorded as "unnamed", or holds {0} [I>V]
+  trig:  `0.1.0-beta.5` opens that store for the first time [I>V]
+  resp:  the pass of `D541` is finished before the first session after the upgrade starts its work: that session waits for it, as it waits for a store's upgrade today, and is then told how many runs were named and how many read "never identified"; no reader ever meets a store in which some of those runs are settled and others are still to be reached; the pass runs behind a backup of the store as it was, as every change to a store's existing rows at an upgrade does (`D59`); a store that holds none of those runs is opened with no wait and no line about them [I>V]
+  why:   {800} is the interviewer's high end for the spread of `D541`'s {7}, of the order of the store the beta tester reported on, large enough for the wait to be noticed; {0} is the low end [I>V]
+  sib:   none -- a first session that reads runs half settled, or a developer told about a pass that had nothing to do, is what this prevents, not a behaviour
+  spread: the first session after the upgrade waits for the pass over <runs> runs, behind a backup, and <told>
+  serves: N33 N34
+  touches: D541 D518 D540 D59 D256 D515
+# roads not taken: the session starts at once and the pass runs behind it, a run not yet reached reading "not yet known" until it is; nothing at the upgrade, the doctor counting the runs that wait and the pass run when asked
+# Phase 3, coverage forcing, the spread `D518` and `D541` left to be asked; four options put as a structured question, the interviewer's lean named as such; the visionary: "Done before the session starts"; that a session waits for a store's upgrade today is verified (`features/journal-storage.feature:294`, `@D59`: "a backup of the store as it was lies beside it, taken before the change, with a success verdict"); that the pass runs behind that backup is the interviewer's reading of `D59`, said to the visionary when this was recorded; the low end, nothing said at {0}, was put in prose before the question and drew no objection; no limit is set on how long the wait may be
+
+D549 2026-11-17 [I>V]
+  pre:   a brief for the agent type "reviewer" names the run "login-rework" and the key "login-form", checkpoint number {3} is in effect under that key, and a workflow's script starts {64} subagents of the type "reviewer" [I>V]
+  trig:  the workflow runs and its result arrives [I>V]
+  resp:  the rules stand as they are at that size and no new one is added: every one of the subagents started from the one checkpoint in effect, each wrote the next number of its own and none shares a number, each was sent back once if it stopped without one, and all of the checkpoints they wrote stay in effect under the key; a lookup of the key returns all of them and never picks one; the line beside the workflow's result says how many subagents worked under the brief and names them with their checkpoints while it has room, as `D538` has it [I>V]
+  why:   {64} is the size of the largest probe run so far, the high end of the spread of `D500`'s {1}; {3} is `D500`'s example checkpoint number [I>V]
+  sib:   none -- a fan-out whose checkpoints are silently thinned to one, or two subagents given the same number, is what this prevents, not a behaviour
+  spread: <count> reviewers in one launch that start from checkpoint number <start> each write a number of their own
+  serves: N33 N27 N38
+  touches: D500 D499 D505 D538 D329 D485 D326 D284
+# roads not taken: the same with a warning beside the result whenever more than one subagent of a briefed type ran in one launch, saying several checkpoints are in effect under one key and how to bring them back to one; a fan-out of a briefed type handed the brief and asked for no checkpoint, which changes what a brief promises
+# Phase 3, coverage forcing, the high end of the number of briefed subagents in one launch; four options put as a structured question, the interviewer's lean named as such; the visionary: "Rules as they stand"; the rules restated are the charter's (`features/journal-legs.feature:329` "two legs that started from one checkpoint write 4 and 5, never two 4s, and both stay in effect", `:109` "two checkpoints in effect under one key come back as two, never a silent pick", `:60` on the one send-back); bound scenarios touched: none in text, 2026-11-17
+
+D550 2026-11-17 [V]
+  resp:  coverage forcing of `beta.5` is closed with the rulings `D521` to `D549`; asked what he is assuming to be true, the visionary named nothing [V]
+  ->     boundary
+  serves: N33 N34 N35 N36 N37 N38
+  touches: D486 D549 D504
+# Phase 3 boundary question; the visionary: "nothing, continue"; assumptions surfaced by the boundary question at this phase: 0; the assumptions the record holds are the interviewer's, checked under rule 6 (`D504`)
+
+N39 2026-11-18 [I+V] developer 4
+  need:  when I am certain something happened in the past, the agent can return something useful about it when I ask, and never comes back empty while the journal holds it [I+V]
+# Phase 3¼, the checklist sweep, Usability, a checklist category and not derived from the visionary's answers; all ten categories were selected at the triage, so none went to the fence; the visionary, asked where routine use would grind: "grinding would be a situation where the agent could not return a useful query to the user that the user is certain happened in the past"; the first-person statement and the weight are the interviewer's; arrived only through the sweep
+
+D551 2026-11-18 [I>V]
+  pre:   a workflow of {64} subagents has finished; one subagent's lane holds a tool call whose output mentions "CSRF token mismatch", and neither its summary nor any row of the main agent's does [I>V]
+  trig:  the main agent searches for "CSRF token mismatch" without asking for the whole store [I>V]
+  resp:  the search returns the main agent's own rows and the subagents' summaries as today, and its reply always says how many more matches lie in subagents' trails and in which runs, with how to read them; here it returns no hit of its own and says that {1} match lies in a subagent's trail of that run; where no match lies anywhere the reply says so, so that an empty result is never read as "the journal does not hold it" while it does; the subagents' tool calls are still not mixed into the main agent's results [I>V]
+  why:   {64} is the size of the largest probe run so far; {1} is the smallest number of matches that shows the miss [I>V]
+  sib:   D552
+  serves: N39 N34 N33
+  touches: D374 D545 D150 D481 D484 D522 D169 D487
+# roads not taken: the main agent's ordinary search also covering the whole trails of the subagents of the workflows it launched (a run of hundreds crowds the main thread's own results, against `D374`); the ordinary search widening by itself only when it finds nothing (a weak match in the main thread still hides the better one)
+# Phase 3¼, the checklist sweep, Usability, from the visionary's answer under `N39`; today's rule verified (`features/journal-orchestration.feature:169`, `@D374`: "it finds none of the tester's or the worker's tool calls until it asks for the whole store"); four options put as a structured question, the interviewer's lean named as such; the visionary: "Say where the hits are"; bound scenarios touched: `features/journal-orchestration.feature:169` "a lane's search finds its helpers' reports and its imports, never a helper's trail", a Sanctioned changes entry, direction `adds`, written at drafting; whether the same line is given to a subagent's own search (`D545`) and to a worktree's is not ruled
+
+D552 2026-11-18 [I>V] !
+  trig:  the main agent searches for something that only a subagent's trail holds, without asking for the whole store [I>V]
+  resp:  the search comes back empty with nothing saying that matches exist elsewhere, and the developer is told that something he is certain happened is not there [I>V]
+  serves: N39
+  touches: D551
+# today's behaviour as `D374` has it; the reply's standing line on how to widen says nothing of whether anything would be found
+
+D553 2026-11-18 [I>V] amends D551
+  pre:   a workflow of {64} subagents has finished; one subagent's lane holds a tool call whose output mentions "CSRF token mismatch", and neither its summary nor any row of the main agent's does [I>V]
+  trig:  the main agent searches for "CSRF token mismatch" without asking for the whole store [I>V]
+  resp:  the search returns the main agent's own rows and the subagents' summaries as today, and its reply always leaves breadcrumbs for the matches it did not return, so the agent can direct its next query: how many more matches lie in subagents' trails, in which runs, and in which subagent's lane, each lane named by its id and its label when known, with the way to search that one lane and the way to read the run; here it returns no hit of its own and names the {1} lane of that run that holds a match; when the lanes holding matches are too many for the reply they are counted for each run instead of named; where no match lies anywhere the reply says so, so that an empty result is never read as "the journal does not hold it" while it does; the subagents' tool calls are still not mixed into the main agent's results [I+V]
+  why:   {64} is the size of the largest probe run so far; {1} is the smallest number of matches that shows the miss [I>V]
+  sib:   D552
+  spread: a match only in a trail of a run of <subagents> leaves breadcrumbs naming the <lanes> lanes that hold it
+  serves: N39 N34 N33
+  touches: D551 D552 D374 D545 D522 D491 D538 D481 D484
+# Phase 3¼, the checklist sweep, Usability; the visionary, after `D551` was recorded: "there should be breadcrumbs so the agent can then direct additional queries"; read by the interviewer as naming the lane that holds each match, beyond `D551`'s count and run, and said back to him as that reading; restates `D551` whole with the breadcrumbs; "breadcrumbs" and their purpose are the visionary's, the lane named by id and label and the fall to counts when the lanes are too many are the interviewer's, after `D491` and `D538`; the size at which names give way is not ruled and is the reply's existing limit, to be named with its source at drafting as under `D522`
+
+N40 2026-11-18 [I+V] developer 4 amends N39
+  need:  when I am certain something happened in the past, the agent can get to it within a few queries, and the journal's replies give it somewhere to go next [I+V]
+# Phase 3¼, the checklist sweep, Usability; restates `N39` without its promise that a search "never comes back empty while the journal holds it", which no search by words can keep; the visionary: "we know bm25 and other search methods are accurate but not perfect"; the restatement is the interviewer's, put to him in prose with `D554`
+
+D554 2026-11-18 [I>V]
+  pre:   the developer asks about something the journal holds under other words: he says "the login bug" and the record says "CSRF token mismatch" [I>V]
+  trig:  the agent's search finds no match anywhere in the store [I>V]
+  resp:  the journal adds nothing of its own for a search that misses everywhere: the agent searches again with other words, several at a time, a search for several words matching any of them so that an added word never loses a match, and the developer redirects it; the breadcrumbs of `D553` remain for what rephrasing cannot reach, a match that lies only in a subagent's trail [I+V]
+  sib:   none -- a reply that grows on every search to guard against a miss the agent mends itself with one more query is what this prevents, not a behaviour
+  serves: N39 N37 N38
+  touches: D553 D551 N39 D374
+# roads not taken: the axis the interviewer put and the visionary rejected, what the journal hands back when a search misses everywhere: a list of the runs to walk without matching words, shown on a thin or empty result; the same pointers on every reply; a line saying a miss is not proof, with no list
+# Phase 3¼, the checklist sweep, Usability; the visionary's reframe of the interviewer's question of four options, taken as the decision point under rule 2: "don't you think an agent is smart enough to use synonyms - there's a low penalty for searching for multiple keywords in bm25 from my understanding. also, the user can redirect too"; verified under rule 6: a search's words are joined so that any of them matches (`src/flat-store.ts:369`, `.join(' OR ')`), and the charter has a long message "findable by any of its words" (`features/journal-recall.feature:120`); the interviewer agreed and put the reading back in prose; the visionary answered with the observation recorded as `D555`
+
+D555 2026-11-18 [I]
+  trig:  agents are seen to send one search for a request and stop at a miss, or a client's agent is found not to rephrase [I]
+  resp:  an agent asked to recall something sends two or three searches at a time, breaking the request into terms or concepts and seeing what comes back [V]
+  ->     fence-assumption
+  serves: N39
+  touches: D554
+# the visionary, 2026-11-18: "i will say in practice i've noticed that the agent may send off two or three searches/queries at a time. i don't see what it's querying but my assumption is that it's taking the user's request and breaking the search terms up in batches/concepts and seeing what pops"; an observation and, in his word, an assumption, on which `D554` rests; not checked against the journal's own captured queries; the reopening condition is the interviewer's draft; assumptions surfaced in the sweep outside the boundary question: 1
+
+D556 2026-11-18 [I>V]
+  pre:   a store holds {349} subagent lanes that have no summary, {3} of them not yet ended and the others stopped leaving no summary or ended without a stop event, among lanes that have one [I>V]
+  trig:  the main agent makes an ordinary search; or it asks for the list of lanes that have no summary, narrowed to a span of time and an agent type [I>V]
+  resp:  the main agent's search starts from its own rows and the subagents' summaries, so it is not flooded; since a lane with no summary has nothing there to be found by, every ordinary search reply ends with one line saying how many lanes have no summary and how many of those are not yet ended, and how to list them; the list is a request of its own, narrowed by time, by agent type or label, by run and by outcome, and gives for each lane its id, its type and its label when known, its run, when it started and ended, how many rows it holds and which outcome it reads as (`D536`), so the agent picks out a lane that was at work around the time and of the kind it has in mind and walks that lane; the reply itself never names the lanes [I+V]
+  why:   {349} is the count of subagents with no usable summary in the store issue `#14` reported, the size at which naming them on every reply would crowd it; {3} is `D494`'s example run, all of it in flight [I>V]
+  sib:   none -- a lane that did the work and left no summary being invisible to every search that starts from summaries, or hundreds of such lanes named on every reply, is what this prevents, not a behaviour
+  spread: every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended
+  serves: N39 N33 N34 N37
+  touches: D553 D554 D551 D374 D536 D522 D529 D494 D492 D545
+# roads not taken: the lanes themselves named on every ordinary reply, newest first, while there is room; only the lanes that ran around the time of the returned hits named, with a count when the search returns nothing
+# Phase 3¼, the checklist sweep, Reliability, from the visionary's own account: "for the main agent, so as to not get flooding, we start with subagent summaries and some list of those that are in flight or did not generate a summary (for whatever reason). the querying agent finds a relevant hit for a subagent - it queries further in that lane for the detail. on the other hand, nothing returns, but there's a subagent lane called 'reviewer' at around the time the querying agent things a reviewer might have been doing something relevant to the search - they can walk that summary-less reviewer lane - so visibility that it exists with enough metadata to filter quickly and narrow down what to walk"; three mockups put at true size for a store of 349 such lanes, the stressing case shown; the visionary chose "Count on reply, list on request"; the request names in the mockup are illustrations and not ruled; read against `D554`: this puts one standing line on every reply, which `D557` restates; queued: whether `0.1.0-beta.5` gives the lanes of an older store the summaries `D492` would have given them (Lifecycle), and whether a subagent's own search (`D545`) gets the line
+
+D557 2026-11-18 [I] amends D554
+  pre:   the developer asks about something the journal holds under other words: he says "the login bug" and the record says "CSRF token mismatch" [I>V]
+  trig:  the agent's search finds no match anywhere in the store [I>V]
+  resp:  beyond the standing line of `D556` on the lanes that have no summary, the journal adds nothing of its own for a search that misses everywhere: the agent searches again with other words, several at a time, a search for several words matching any of them so that an added word never loses a match, and the developer redirects it; the breadcrumbs of `D553` remain for a match that lies only in a subagent's trail, and the list of `D556` for a lane that left no summary to be found by [I]
+  sib:   none -- a reply that grows on every search to guard against a miss the agent mends itself with one more query is what this prevents, not a behaviour
+  serves: N39 N37 N38
+  touches: D554 D556 D553 D551 D374
+# the interviewer's restatement of `D554` after `D556`, under rule 7: `D554` said the journal adds nothing for a search that misses everywhere, and `D556`, from the visionary's own account, adds one line to every reply; said to the visionary when recorded, not yet accepted as written
+
+D558 2026-11-18 [I>V]
+  pre:   a store written before `0.1.0-beta.5` holds {349} subagent lanes with no summary whose subagent's last act was a structured reply, the reply held in the store as a captured tool call, and {5} lanes with no summary that left no such reply [I>V]
+  trig:  `0.1.0-beta.5` opens that store for the first time [I>V]
+  resp:  once, in the same pass and behind the same backup as `D548`, each of those lanes whose structured reply the journal's own records hold whole and tie to that one subagent is given the reply as its summary, as `D492` gives a new subagent, marked as filled in at the upgrade and with the moment of it; the reply as captured is left as it is; no model is called and nothing is written that the store did not already hold; a lane whose records do not settle it, and a lane that left no reply, stays without a summary and is counted and listed as `D556` has it; the developer is told how many lanes were given a summary and how many were not; a store with none is opened with no line about it [I>V]
+  why:   {349} is the count issue `#14` reported; {5} is the interviewer's example of lanes the pass cannot help, enough to show both counts [I>V]
+  sib:   none -- an old lane's summary written by a model at the upgrade, or one filled in from a reply the records do not tie to that subagent, is what this prevents, not a behaviour
+  spread: of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary
+  serves: N39 N33 N34
+  touches: D492 D493 D548 D541 D556 D536 D59 D283 D86
+# roads not taken: old lanes left as they are, only new runs getting the reply as the summary (the visionary's first position); nothing at the upgrade, the doctor counting what could be filled in and the copy run when asked
+# Phase 3¼, the checklist sweep, Lifecycle, taken early because the visionary answered the queued question: "i think retroactively doing summaries is potentially token expensive. i think with age of tc and number of users, future users/stores won't have a problem, so this is confined to a few months of vintage stores for a few users which will rapidly age out"; the first premise was put back under rule 6: the reply is already in the store as a captured tool call (`D493`: "the reply the workflow received exists only as a captured tool call"), so the step is a copy and calls no model; four options put as a structured question with that said; the visionary: "Copy at the upgrade"; not verified: that an older store's captured reply is whole, not shortened at capture, and that its row says which subagent made it; the clause "whose structured reply the journal's own records hold whole and tie to that one subagent" carries that, as `D541` does for a run's opener; this is a writer and gets a scenario at the charter tier
+
+D559 2026-11-18 [V] ratifies D557
+  resp:  beyond the standing line of `D556`, the journal adds nothing of its own for a search that misses everywhere, as `D557` has it [V]
+  serves: N39
+  touches: D557 D554 D556
+# the visionary, 2026-11-18, to the reconciliation put in prose with its alternative, the count line left off a reply that found nothing: "accept as written, continue"
+
+D560 2026-11-18 [I>V]
+  pre:   a main agent launches a workflow of {64} subagents and keeps working while they run; all {65} agents write at once, some of the journal's writing falls behind, and one subagent makes {3} tool calls in the same instant [I>V]
+  trig:  the workflow's result has arrived, and a reader rebuilds each agent's history from the store alone [I>V]
+  resp:  every row stands on its own: it carries when its event happened, which agent wrote it, in which lane and of which run, and its content, and nothing about it has to be worked out from its neighbours; choosing any one agent's rows and putting them in the order of their times gives that agent's history from its start to its end, for the main agent and for each subagent alike, with no row of the main agent's stamped as a subagent's and none folded into another's; the lanes are laid side by side by their times, and no order is promised or made up between two rows of different agents in the same instant; rows one agent wrote in the same instant read back in the same order every time, and that order claims nothing about which came first; under load the journal may be late and is never incomplete: a row stored late carries the time its event happened, and no row, writer or time is dropped to keep up [I+V]
+  why:   {64} is the size of the largest probe run so far, and {65} is those subagents and the main agent; {3} is the interviewer's example of one agent's calls in one instant [I>V]
+  sib:   D561
+  spread: with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone
+  serves: N33 N34 N39
+  touches: D487 D509 D513 D374 D481 D482 D539 D556 D169 D283 N37
+# roads not taken: one exact order across all lanes, any two rows of any two agents comparable (promises an order the client's events do not give, and a worker's rows from another machine carry that machine's clock); each lane's own order only, with nothing said of laying lanes side by side; from the interviewer's first wording, the order inside a lane exact even for rows written in the same instant, withdrawn when time became the only ordering
+# Phase 3¼, the checklist sweep, Reliability; the visionary: "i know we may run into performance issues eventually, but as long as we can reconstruct the time and sequence of every lane (in this case main + 64 subagents) in the tc store, we are ok. we get into trouble if not enough information is recorded to reconstruct each agent's history"; what order must be reconstructable was put as a structured question of four options; the visionary took "Discuss first", then: "having a single clock is a lock that could introduce performance issues. if we quickly write each row with the timestamp, author, other metadata, and payload, it's the fastest, and using sql magic we can pull out by any metadata field, or by selecting a specific author/lane/writer/subagent we can sort by time and reconstruct the chat?"; read back in behaviour terms as five points, the visionary: "yes, record it, continue"; a tension settled in his words: where being complete and being quick pull apart, complete wins (`N33` over `N37`); that a row already carries the time of its event apart from the time it was stored is seen in the store's own rows (a captured row's `created_at` beside its `ingested_at`, read 2026-11-17); the clause on the main agent's rows is the path the interviewer put before this answer; the mechanism he named is recorded as `D562`
+
+D561 2026-11-18 [I>V] !
+  trig:  a reader rebuilds one agent's history from the store after a large workflow [I>V]
+  resp:  not enough was recorded to rebuild it: a row is missing, or does not say who wrote it or when its event happened, or carries the time it was stored in place of the time it happened [I+V]
+  serves: N33 N34
+  touches: D560 D482
+# the visionary: "we get into trouble if not enough information is recorded to reconstruct each agent's history"; the three ways of falling short are the interviewer's
+
+D562 2026-11-18 [I]
+  trig:  the design electives of this interview are offered, after the readback [I]
+  resp:  how rows are written and read is an implementation decision deferred to the electives: the visionary's stated preference is that each row is written at once and independently, with no single clock or lock shared by the writers, and that histories are rebuilt by reading the store by writer and time [I>V]
+  ->     fence-deferred write-path-preference
+  serves: N37 N38
+  touches: D560
+# rule 3: a mechanism raised during the behaviour interview is noted and carried to the electives as their opening queue, not discussed here; the visionary's words are quoted under `D560`
+
+D563 2026-11-18 [I>V]
+  pre:   the journal is behind or short of room while a workflow runs, with summaries, bookmarks, chapter summaries, checkpoints and captured tool calls all waiting to be written [I>V]
+  trig:  the journal writes what it can [I>V]
+  resp:  the summaries, the bookmarks, the chapter summaries and the checkpoints an agent chose to write come first, and captured tool calls after them; the same order decides what is given up last where something cannot be saved at all, a disk with no room left; the order is of what is written first, never leave to drop a captured tool call for speed, and whatever is not saved is marked as a gap, never passed over in silence [I+V]
+  sib:   none -- a workflow's summaries waiting behind thousands of captured tool calls, or the one curated note lost while the tool calls around it were kept, is what this prevents, not a behaviour
+  serves: N33 N34 N39
+  touches: D560 D513 D483 D492 N37
+# Phase 3¼, the checklist sweep, Availability, a checklist category; the visionary: "i think we keep any summaries, bookmarks, and chapters summaries and optin checkpoints as the higher priority"; read against `D560` ("no row, writer or time is dropped to keep up") under rule 7 and said back as an order of writing and of last resort, not leave to drop; he raised no objection and answered the next question
+
+D564 2026-11-18 [I>V]
+  pre:   a workflow of {64} subagents is running and for {10} minutes the journal can save nothing, its store locked or unreadable [I>V]
+  trig:  the store can be written again, and later the workflow's result arrives [I>V]
+  resp:  the workflow is never stopped, slowed or sent back for the journal's sake while it is down; captured events are held outside the store and written when it can be written again, in the order of `D563`, each with the time its event happened; no agent is interrupted to be told; the line beside the workflow's result says that the journal was down, for how long, and whether anything was lost; whatever was lost is marked as a gap in the lane it belongs to, with the span of time it covers, and is never passed over in silence [I>V]
+  why:   {64} is the size of the largest probe run so far; {10} minutes is the interviewer's example of an outage long enough to matter and short enough to end before the workflow does [I>V]
+  sib:   D565
+  spread: a workflow of <subagents> subagents rides out <minutes> minutes in which the journal saves nothing
+  serves: N33 N34 N37
+  touches: D563 D560 D513 D514 D538 D496 D316 D485
+# roads not taken: the main agent told as soon as the journal stops recording and again when it has caught up, so the developer may pause the workflow; nothing said when everything was recovered, only a real loss reported
+# Phase 3¼, the checklist sweep, Availability; four options put as a structured question, the two givens said first (the workflow never stopped for the journal; a loss marked as a gap), the interviewer's lean named as such; the visionary: "Hold, catch up, then say"; the charter already has no send-back when the store cannot be written and a start that could not be recorded marked as a gap (`features/journal-legs.feature:68`, `:258`); that captured events wait outside the store today is as `D514` describes; adds a clause to the line of `D538`, within its limit; not ruled, and the interviewer's to raise at the adversarial pass: a note an agent writes through the tools while the store cannot be written, which cannot be held as a captured event is, and an outage that outlasts the workflow
+
+D565 2026-11-18 [I>V] !
+  trig:  the journal cannot save for a while during a workflow and then can again [I>V]
+  resp:  what happened in between is missing with nothing marking that it is, or the workflow was held up or its subagents sent back because the journal could not record [I>V]
+  serves: N33 N37
+  touches: D564
+# the failure the ruling guards against, named by the interviewer; not observed in a probe
+
+D566 2026-11-18 [I]
+  trig:  a wait on the journal is met in use that the developer calls a problem: at a session's start, on a search reply, on the line beside a workflow's result, or at the first open after an upgrade [I]
+  resp:  `0.1.0-beta.5` sets no number for how long the journal may take at any size of run; performance is taken up when a problem is met, and ways of making it faster, such as holding rows in memory before they are stored, are explored then and are an implementation decision deferred until then [I+V]
+  ->     fence-deferred performance-bound
+  serves: N37 N38
+  touches: D560 D548 D513 D562 D522 D538
+# Phase 3¼, the checklist sweep, Performance, a checklist category, confirmed against `N37` and `D560` and asked only for a wait he would call broken at four named moments with a store of a thousand subagents; the visionary: "no number, if we start to encounter performance issues we may need to explore optimizing things further (ie in memory databases as buffers etc)"; no need added; the mechanism he named joins `D562` in the electives' queue; the reopening condition is the interviewer's draft
+
+D567 2026-11-18 [I>V]
+  pre:   a store holds a chapter summary, the summary of a subagent the Agent tool started, and {2} workflow runs with {1000} subagents between them, each with a summary, many of them structured replies [I>V]
+  trig:  the developer exports a handoff without choosing a form [I>V]
+  resp:  the file holds the chapter summaries and the summaries of the subagents the Agent tool started, as today, and for each workflow run one line with its id, its label when known, when it ran and its counts; it holds no workflow subagent's summary, a structured reply or a final message alike; the reply says how many workflow subagents' summaries were left out and how to export a run when it is wanted; the reply carries no warning, as today [I>V]
+  why:   {1000} is the most subagents the client allows in one run, the size at which the file would be mostly replies written for a script; {2} is the smallest number of runs that shows a line for each [I>V]
+  sib:   D568
+  serves: N33 N38
+  touches: D177 D149 D263 D492 D558 D483 D522 D302 D300 D479
+# roads not taken: included behind the secrets warning a whole export gives, written only after it is acknowledged; included as today with no warning, the reply saying how many it carried
+# Phase 3¼, the checklist sweep, Security, a checklist category; a surface mined from the charter with its provenance named (`features/journal-handoff.feature:16`, `@D177 @D149`: "the file A commits holds 2 entries, the chapter summary and the tester's summary" and "the tool's reply carries no warning"), read against `D492` and `D558`; four options put as a structured question, the interviewer's lean named as such; the visionary: "Leave them out by default"; bound scenarios touched: none in text (`:16`'s tester is a subagent the Agent tool started), 2026-11-18; not ruled, and raised at the adversarial pass: a run's own default export, its skeleton, carries every leg's summary (`features/journal-runs.feature:164`) and so would carry a workflow's structured replies with no warning; and whether a subagent's prompt kept by `D533` enters any export short of the whole one
+
+D568 2026-11-18 [I>V] !
+  trig:  the developer exports a handoff without choosing a form from a store that holds workflow runs [I>V]
+  resp:  the file he commits holds every workflow subagent's structured reply, with no warning that it does [I>V]
+  serves: N33
+  touches: D567
+# what `D177` and `D492` would give together with no ruling between them; not today's behaviour, since today such a subagent has no summary row (`D493`)
+
+D569 2026-11-18 [I] amends D504
+  pre:   the client's hook reference documents the fields of the subagent start and stop events and says they run when a subagent is spawned "with the Agent tool"; it does not say they run for a workflow's subagents, and it does not name the agent type a default workflow subagent reports [I]
+  trig:  the journal's own check in the field (`D570`) reports that one of these no longer holds; or a payload recorded anew shows the events no longer sent for a workflow's subagents, the default type's name changed, the run id gone from the launch's result or not kept across a relaunch, or the completion no longer arriving as a prompt a hook sees; or the client documents any of these differently [I]
+  resp:  `beta.5` rests on five things the client does and has not promised: it sends the subagent start and stop events for a workflow's subagents, a default one reports the type "workflow-subagent", the launch's result carries the run's id, a relaunch keeps that id (`D524`), and the completion arrives as a prompt a hook sees; each is held as an assumption and none is described as documented; each is pinned by a scenario bound from a recorded payload, which shows what the journal does with that payload and cannot show that the client still sends it, a recording being fixed at the moment it was taken; that the client still does each of them is watched in the field, as `D570` has it [I>V]
+  ->     fence-assumption
+  serves: N35
+  touches: D504 D487 D489 D494 D496 D502 D524
+# Phase 3¼, the checklist sweep, Ops burden; the interviewer's own correction, said to the visionary: `D504` claimed that a scenario bound from a recorded payload fails by name when the client stops doing the thing, which a fixed recording cannot do; put with the rest of the recommendation on upkeep, the visionary: "yes, agree"; the relaunch is added as `D524`'s note asked ("joins the things `D504` holds as assumed, to be added there at the gate"), the interviewer's addition and not put on its own; the pre and the reopening condition remain the interviewer's
+
+D570 2026-11-18 [I>V]
+  pre:   a client release stops doing one of the things `D569` holds as assumed [I>V]
+  trig:  a workflow's result arrives for which no subagent start or stop event came; or a launch's result carries no run id; or no default subagent of a workflow reports the expected type; and afterwards the doctor or the status is read [I>V]
+  resp:  the journal notices from what it does and does not receive, and the doctor and the status each say which assumption looks broken, since when, and on which version of the client it was seen; it is said as something seen and not as a verdict on the client, and the journal goes on recording whatever it still receives; nobody has to remember to check after a client's update [I>V]
+  sib:   D571
+  serves: N35 N33
+  touches: D569 D504 D494 D521 D536 D564
+# Phase 3¼, the checklist sweep, Ops burden; the visionary asked "anything more you recommend, or to trim"; the tripwire is the interviewer's recommendation, with its three example signs, accepted: "yes, agree"; a workflow whose script starts no subagents (`D521`) also sends no subagent event, so the first sign is the builder's to tell apart from it where the journal can, and where it cannot the line says it may be either; whether the line also rides in a session's packet is not ruled
+
+D571 2026-11-18 [I>V] !
+  trig:  a client release stops sending what `beta.5` rests on [I>V]
+  resp:  workflows go on being journaled as runs with no subagents, or not at all, and nothing the developer is shown says that anything changed [I>V]
+  serves: N35
+  touches: D570
+# the failure the tripwire guards against, named by the interviewer; a recorded payload cannot catch it (`D569`)
+
+D572 2026-11-18 [I>V]
+  trig:  a new release of a client arrives; or something the journal keeps only as enrichment stops being readable [I>V]
+  resp:  no upkeep is owed for a client's release as such: probes are run again and payloads recorded anew only when the check of `D570` reports something or a user does, and no client is held at a version for the journal's sake; whatever is kept only as enrichment, a subagent's label, its prompt where no documented event carries it, which subagents an inner workflow started, the client's own status word, reads as unknown when it can no longer be read, holds up no release, and obliges nobody to restore it; the list of built-in agent types of `D534` stays as it is, three names, a stale list costing one missing warning [I>V]
+  sib:   none -- a release held back because a label could not be read, or a round of probes owed every time a client updates, is what this prevents, not a behaviour
+  serves: N35 N38 N36
+  touches: D570 D569 D527 D529 D533 D534 D491 D504
+# roads not taken: none put as options; the visionary asked for a recommendation, "anything more you recommend, or to trim", and accepted it whole: "yes, agree"
+# Phase 3¼, the checklist sweep, Ops burden, a checklist category, confirmed against `N35`; no need added; the visionary's standing rule that no client is pinned in tests or CI is from an earlier interview and is restated here, not newly ruled
+
+D573 2026-11-18 [I]
+  pre:   the developer launched a workflow of {64} subagents and the run in the journal lists {61} [I]
+  trig:  an agent reads the run [I]
+  resp:  the read says what the journal saw of each subagent, so the count explains itself: whether its start arrived, whether its stop arrived, whether it left a summary, and any gap in its lane; the run's count is of the subagents the journal saw start, and the read says so, claiming nothing about how many the workflow's script meant to start [I]
+  why:   {64} and {61} are the interviewer's example of a count the developer knows to be short, by few enough that each missing one matters [I]
+  sib:   none -- a count the reader can neither trust nor question, or a journal that states how many subagents a script intended, is what this prevents, not a behaviour
+  spread: a read of a run of <launched> launched subagents counts the <seen> the journal saw start, and says so
+  serves: N33 N39
+  touches: D522 D536 D564 D560 D570 D487
+# Phase 3¼, the checklist sweep, Diagnosability, a checklist category; from here the visionary asked for recommendations in place of questions: "with thtese remaining questions, review and offer recommendations, i will comment. they are getting a bit too technical for me"; ten numbered recommendations were put in prose, none recorded until he answered; the visionary: "i agree with summary and your recs on 8-10", read by the interviewer as agreement with all ten and said back to him as that reading; this is recommendation 1
+
+D574 2026-11-18 [I]
+  trig:  the developer runs the doctor on a store that holds workflow runs [I]
+  resp:  the doctor has one section on workflow runs: the runs still open, the runs stopped unfinished, the runs with a gap in them, and what the check of `D570` has found; it adds nothing else for workflows [I]
+  sib:   none -- a developer who must read every run to learn that one of them has a gap is what this prevents, not a behaviour
+  serves: N33 N35 N38
+  touches: D570 D564 D519 D528 D529 D505 D541 D556
+# recommendation 2, accepted as under `D573`; the counts the doctor already owes by `D505`, `D541` and `D556` stand beside it
+
+D575 2026-11-18 [I>V]
+  resp:  going back to `0.1.0-beta.4` on a store `0.1.0-beta.5` has opened is not supported in place: the way back is the backup taken at the upgrade (`D59`), and the upgrade notes say so, and that rows written since are lost unless exported first [I>V]
+  ->     fence-declined downgrade-in-place
+  serves: N38
+  touches: D548 D558 D541 D59
+# recommendation 4, accepted as under `D573`; a release already published cannot be made to behave differently toward a newer store, which is why this is documented and not built
+
+D576 2026-11-18 [I>V]
+  resp:  a workflow's run handed to a teammate on a release older than `0.1.0-beta.5` is out of scope: the README says that reading a workflow's run needs `0.1.0-beta.5`, and what an older release makes of such a file is not specified [I>V]
+  ->     fence-declined older-release-import
+  serves: N38
+  touches: D567 D479 D302
+# recommendation 5, accepted as under `D573`; the interviewer found no rule in the charter for an older release meeting a newer store, from a search of scenario titles and not a full read (`grep -n Scenario features/*.feature`, 2026-11-18); the recommendation's other half, the export file saying which release wrote it, is not recorded here: whether the file already says so is unchecked, and it is raised at the adversarial pass
+
+D577 2026-11-18 [I]
+  resp:  every payload recorded from a client and committed as a fixture is read and scanned for private identifiers before it is committed, the repository being public and a recording holding text a model wrote [I]
+  ->     structural
+  serves: N35
+  touches: D569 D504
+# recommendation 6, accepted as under `D573`; Compliance, a checklist category; the visionary's standing rule for this repository, restated for the build and not newly ruled
+
+D578 2026-11-18 [I]
+  resp:  the README's workflows section says which of the client's behaviours `0.1.0-beta.5` assumes and which are documented, in those words, and says that workflows used with no brief are supported: each subagent has its lane and its summary and the run can be read and exported, with no briefed legs [I]
+  ->     structural
+  serves: N35 N33
+  touches: D569 D501 D487 D502
+# recommendation 7, accepted as under `D573`; the second half is the punch list's item on the no-brief mode, from issue `#14`, which had not reached the docket
+
+D579 2026-11-18 [I>V]
+  pre:   a store over its size budget holds a finished workflow run of {1000} subagents, their summaries and their captured tool calls [I>V]
+  trig:  the store makes room [I>V]
+  resp:  the rules in effect stand: content is moved to an archive and never destroyed, a tombstone says where it went, and captured bulk goes before curated notes; a workflow subagent's summary counts with the curated notes for this, so a run's captured tool calls are archived first and its summaries last, the order of `D563` [I>V]
+  why:   {1000} is the most subagents the client allows in one run, the run most likely to push a store over its budget [I>V]
+  sib:   none -- a run whose summaries were archived while its tool calls stayed searchable, leaving nothing for a search that starts from summaries to find, is what this prevents, not a behaviour
+  spread: a finished run of <subagents> subagents has its captured tool calls archived before its summaries
+  serves: N39 N33
+  touches: D563 D556 D48 D55 D22 D492
+# recommendation 8, the sweep's closing domain question, its provenance the interviewer's own priors and named as such; the visionary: "i agree with ... your recs on 8-10"; the rules restated are the charter's (`features/journal-storage.feature:68` `@D48`, `:108` `@D22` "curated synthesis outlives auto-captured bulk"), read 2026-11-18 after the recommendation was put, which narrowed it: the charter already puts captured bulk first, and what this adds is that a subagent's summary, a row the journal wrote and no agent curated, counts as curated; not checked: how the limit on the number of sessions kept treats a run whose subagents share one session
+
+D580 2026-11-18 [I>V]
+  resp:  deleting one workflow run's record as a whole is declined for `0.1.0-beta.5`: the journal keeps history, and nobody has asked for it [I>V]
+  ->     fence-declined run-delete
+  serves: N38
+  touches: D48 D543
+# recommendation 9, the closing domain question, the interviewer's priors; accepted with 8 and 10
+
+D581 2026-11-18 [I>V]
+  resp:  totals of tokens or cost for each subagent or run are declined: that is another product than a journal [I>V]
+  ->     fence-declined cost-totals
+  serves: N38
+  touches: D522
+# recommendation 10, the closing domain question, the interviewer's priors; accepted with 8 and 9; recommendation 3, Evolvability, made no ruling: `N38` covers it, and the principle that the store keeps what was seen and the words shown are worked out when read goes to the design document as the interviewer's own choice, tagged `chosen`
+
+D582 2026-11-18 [V]
+  resp:  the checklist sweep of `beta.5` is closed with `N39`, `N40` and the rulings `D551` to `D581`; asked what he is assuming to be true that nobody has checked, the visionary named nothing beyond `D555` [V]
+  ->     boundary
+  serves: N33 N34 N35 N36 N37 N38 N39
+  touches: D550 D555 D581
+# Phase 3¼ boundary question; the visionary: "nothing else, continue"; assumptions surfaced by the boundary question at this phase: 0, and 1 volunteered during the sweep (`D555`); needs that arrived only through the sweep: 1 (`N39`, restated as `N40`); categories declined at the triage: 0 of 10
+
+D583 2026-11-18 [I>V] amends D485
+  trig:  a workflow subagent starts; or it stops without having written a summary of its own [I>V]
+  resp:  a workflow subagent that works under a brief and a key marked as its own is told at its start to end with a summary of its own and is sent back once when it stops without it, as a leg is today; a subagent with no brief, default or of a named agent type, is not asked for a summary at its start and is never sent back for one: its final message, or its structured reply (`D492`), is its summary [I>V]
+  sib:   none -- a line added to every one of a thousand subagents' starts asking for what the journal already takes from the reply, or a default subagent given one more turn for a summary nobody required, is what this prevents, not a behaviour
+  serves: N33 N34 N37
+  touches: D485 D326 D291 D316 D483 D382 D492 D501 D500 D549
+# roads not taken: from `D485`, every workflow subagent asked and only the briefed sent back, which stood until this entry; briefed agents only asked and sent back was `D485`'s first road not taken and is now the ruling
+# Phase 3½, the adversarial pass, run as the visionary asked for the technical questions: eight objections and three smaller points put as numbered recommendations, none recorded until he answered; the visionary: "agree all, continue"; objection 1: the line of `D485` is paid once for every subagent, the tax `D501` declined for a naming prompt; since `D485`, `D492` made a structured reply the summary, and the line's effect on a structured reply was never probed (`D485`'s own note); restates `D485` whole
+
+D584 2026-11-18 [I>V] amends D539
+  pre:   a session starts after a `/clear` with open runs and briefs in effect, so that the main lane's chapter summary and newest bookmark, the runs with every subagent not yet ended named, and the briefs listed in full would together pass the packet's limit; among the open runs are {6} that have sat open for days, their results never having arrived [I>V]
+  trig:  the packet for that session is put together [I>V]
+  resp:  the briefs give way first: their section becomes one line giving how many are in effect, the age of the oldest, and that the status lists them; if the packet still does not fit, the named subagents of each run give way to counts; if the runs' own lines with their counts still do not all fit, the runs the journal heard from most recently are named with their counts and the others give way to one line saying how many more are open, when the oldest of them was last heard from, and that the status lists them; the chapter summary and the bookmark are never reduced for any of it [I>V]
+  why:   {6} is the interviewer's example of runs stuck open in a session that stays alive, enough that their lines crowd the run still going [I>V]
+  sib:   none -- a packet after a `/clear` that lists old briefs in full and counts away the subagents still to come, or one in which runs nobody can close crowd out the run still going, is what this prevents, not a behaviour
+  spread: with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line
+  serves: N34 N33 N37
+  touches: D539 D529 D491 D505 D162 D167 D538 D543 D544
+# roads not taken: from `D539`, the subagents giving way first, and a fixed share of the room for each section; every open run always named, as `D539` had it, with no rule for when their lines do not fit
+# Phase 3½, objection 2, queued at `D539` and sharpened by `D543`: no one closes a workflow's run by hand, so stuck runs stay in every packet until their session ends; the refusal is kept; accepted with the rest; restates `D539` whole with the third step
+
+D585 2026-11-18 [I>V] amends D570
+  pre:   a client release stops doing one of the things `D569` holds as assumed [I>V]
+  trig:  a workflow's result arrives for which no subagent start or stop event came; or a launch's result carries no run id; or no default subagent of a workflow reports the expected type; and afterwards a session starts, or the doctor or the status is read [I>V]
+  resp:  the journal notices from what it does and does not receive; the packet of the next session to start carries one line saying which assumption looks broken and that the doctor has the detail, once for each new finding, a line that stays when other sections give way; the doctor and the status each say which assumption looks broken, since when, and on which version of the client it was seen; it is said as something seen and not as a verdict on the client, and the journal goes on recording whatever it still receives; nobody has to remember to check after a client's update [I>V]
+  sib:   D571
+  serves: N35 N33
+  touches: D570 D569 D504 D494 D521 D536 D564 D584 D529
+# Phase 3½, objection 3: `D570` said nobody has to remember to check and spoke only where someone checks; accepted with the rest; that the line stays when other sections give way is the interviewer's, said in the recommendation only as "one line", and is raised again at the gate; restates `D570` whole
+
+D586 2026-11-18 [I>V] amends D567
+  pre:   a store holds a chapter summary, the summary of a subagent the Agent tool started, and {2} workflow runs with {1000} subagents between them, each with a summary, {3} of which worked under a brief [I>V]
+  trig:  the developer exports a handoff without choosing a form [I>V]
+  resp:  the file holds the chapter summaries, the summaries of the subagents the Agent tool started and the summaries of the workflow subagents that worked under a brief, written as they are for whoever takes the work next, and for each workflow run one line with its id, its label when known, when it ran and its counts; it holds no summary of a workflow subagent that had no brief, a structured reply or a final message alike; the reply says how many of those were left out and how to export a run when it is wanted; the reply carries no warning, as today [I>V]
+  why:   {1000} is the most subagents the client allows in one run; {2} is the smallest number of runs that shows a line for each; {3} is `D522`'s example of briefed subagents among many [I>V]
+  sib:   D568
+  spread: a default handoff from <runs> workflow runs of <subagents> subagents keeps the <briefed> briefed summaries and leaves <left> out
+  serves: N33 N38 N27
+  touches: D567 D177 D149 D263 D492 D558 D483 D522 D500 D499 D505
+# roads not taken: from `D567`, included behind the secrets warning, and included as today; every workflow subagent's summary left out, the briefed ones too, as `D567` had it
+# Phase 3½, objection 4: a briefed subagent's summary is prose written for the next reader, which is what a handoff carries; accepted with the rest; restates `D567` whole
+
+D587 2026-11-18 [I>V]
+  pre:   the store cannot be written, and an agent writes a note, a bookmark, a chapter summary or a checkpoint through the tools [I>V]
+  trig:  the write is attempted [I>V]
+  resp:  the agent is told plainly that the entry was not stored and why, and is never told that it was; nothing is held for it as a captured event is held, and the agent may write it again when the store can be written [I>V]
+  sib:   none -- an agent told its chapter summary was saved when it was not, the one loss nothing later can mark, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D564 D563 D560 D316
+# Phase 3½, objection 5, a corner `D564` left open; accepted with the rest; not checked: what a write through the tools replies today when the store cannot be written; the charter has no send-back in that state (`features/journal-legs.feature:68`)
+
+D588 2026-11-18 [I>V]
+  pre:   a workflow is running and the journal can save nothing, and is still unable to when the workflow's result arrives [I>V]
+  trig:  the result arrives; and later the store can be written again; and later a session starts [I>V]
+  resp:  the line beside the result says that the journal is unavailable and gives no counts, none being known; the held events are written when the store can be written again, as `D564` has it, and the run is closed then with the time its result arrived; the packet of the next session to start says that the run's record was completed late, or what of it was lost [I>V]
+  sib:   none -- a result line that gives counts taken from a store that could not be read, or a run completed late with nothing ever saying so, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D564 D565 D538 D496 D513 D517 D560
+# Phase 3½, objection 6, the second corner `D564` left open; accepted with the rest; that the run is closed with the time its result arrived is the interviewer's, from `D560`'s rule that a row carries when its event happened
+
+D589 2026-11-18 [I>V]
+  pre:   a workflow's run of {1000} subagents, most of whose summaries are structured replies [I>V]
+  trig:  the developer or an agent exports that run in its default form [I>V]
+  resp:  the export is written as any run's default export is, each subagent's summary in it; the reply says how many subagents' replies the file holds and that they can quote whatever those subagents saw; it is a notice, and nothing has to be acknowledged before the file is written [I>V]
+  why:   {1000} is the most subagents the client allows in one run [I>V]
+  sib:   none -- a file of a thousand machine-written replies committed by someone who was told only that it held summaries is what this prevents, not a behaviour
+  spread: a workflow run's default export of <subagents> subagents says how many replies it holds
+  serves: N33 N38
+  touches: D586 D567 D302 D300 D492 D177
+# roads not taken: the acknowledgement a whole export asks for, required of a workflow run's default export too
+# Phase 3½, objection 7, raised at `D567`: a run's default export carries every leg's summary (`features/journal-runs.feature:164` "a run's default export is its skeleton, with no captured tool output"); accepted with the rest; bound scenarios touched: none in text, 2026-11-18
+
+D590 2026-11-18 [I>V]
+  trig:  an agent makes an ordinary search [I>V]
+  resp:  the breadcrumbs of `D553` and the count line of `D556` are given to a session's own agent, in the main checkout or in a worktree; a subagent's own search, of a workflow or of the Agent tool, carries neither [I>V]
+  sib:   none -- hundreds of subagents each paying on every search for lines about other subagents' lanes is what this prevents, not a behaviour
+  serves: N37 N39
+  touches: D553 D556 D545 D374 D150
+# Phase 3½, objection 8, left unruled at `D551` and `D556`; accepted with the rest
+
+D591 2026-11-18 [I>V]
+  trig:  a store that holds a workflow subagent's prompt, kept as `D533` has it, is exported [I>V]
+  resp:  the prompt travels only in a whole export, behind the warning a whole export already gives; a handoff and a run's default export carry none of it [I>V]
+  sib:   none -- a subagent's prompt, built from whatever data the script held, committed in a file nobody was warned about, is what this prevents, not a behaviour
+  serves: N33 N36
+  touches: D533 D586 D589 D177
+# Phase 3½, the first of three smaller points the interviewer said it would settle and record, put in the same message and accepted with the rest
+
+D592 2026-11-18 [I>V]
+  pre:   part of a workflow's run has been moved to an archive to make room [I>V]
+  trig:  an agent reads the run [I>V]
+  resp:  the read says that part of the run is archived, which part, and where the archive is [I>V]
+  sib:   none -- a run read as whole when half its lanes have been moved out of the store is what this prevents, not a behaviour
+  serves: N33 N39
+  touches: D579 D573 D48 D55
+# Phase 3½, the third smaller point, accepted with the rest; the second made no ruling: the interviewer withdrew its own idea that an export file name the release that wrote it, the file already carrying a format version (seen in this session's own exports, `"version":1`); not checked: how the limit on the number of sessions kept treats a run whose subagents share one session, or one that spans a `/clear`
+
+D593 2026-11-18 [I>V]
+  pre:   a workflow of {1000} subagents in a session whose instructions tell every session to run the orientation routine first [I>V]
+  trig:  a workflow subagent starts [I>V]
+  resp:  a workflow subagent is told in one line at its start that it need not run the orientation routine and to begin from its prompt, as a headless worker is told today (`D382`); a subagent that works under a brief starts with its brief and the checkpoint in effect in front of it, as `D500` has it; a subagent that searches the journal anyway is answered as `D545` has it [I>V]
+  why:   {1000} is the most subagents the client allows in one run, where a routine of several tool calls for each becomes thousands made for the journal's sake [I>V]
+  sib:   D594
+  spread: each of <subagents> workflow subagents is told in one line it need not run the orientation routine
+  serves: N37 N33
+  touches: D382 D583 D500 D545 D501 D485 D150
+# Phase 3½, objection 9, found when the kickoff list of 2026-11-11 was reread for the fence (its item 1: "Workflow legs still run the orientation routine (D382 skips it only for ticket-door workers). Measure"); put as a recommendation with its cost named against `D583`, which had just removed a line from every subagent's start: this line is kept because it saves several tool calls for each subagent; the visionary: "agree all including 9, continue"; not measured: whether a workflow subagent runs the routine today; a measurement joins the probes owed before drafting
+
+D594 2026-11-18 [I>V] !
+  trig:  a workflow subagent starts in a session whose instructions tell every session to orient first [I>V]
+  resp:  the subagent spends its first tool calls reading the main lane's resume pointers and searching for what the session was working on, in every one of the run's subagents [I>V]
+  serves: N37
+  touches: D593
+# what the session's instructions ask of every agent today; not measured for a workflow subagent
+
+D595 2026-11-18 [I>V]
+  trig:  a probe shows what the journal receives when the developer compacts the conversation while a workflow runs [I>V]
+  resp:  what the journal does when the conversation is compacted while a workflow runs is deferred: it was never probed, and nothing is promised for it [I>V]
+  ->     fence-deferred compact-during-run
+  serves: N34 N38
+  touches: D489 D491
+# Phase 4, the fence, item i; from the kickoff list's unprobed items; the visionary: "agree all including 9, continue"
+
+D596 2026-11-18 [I>V]
+  trig:  the visionary's own use moves to a Codex CLI or an Antigravity CLI main agent, or a user asks for it [I>V]
+  resp:  Codex CLI and Antigravity CLI as the main agent of a workflow or as its legs are left for a later release: legs on either, their send-backs, a clear or a resume, a session-start packet and orientation cost for an Antigravity main, and a call that client refuses [I>V]
+  ->     fence-deferred other-clients-workflows
+  serves: N38 N35
+  touches: D411 D418 D425 D476 D480
+# Phase 4, the fence, item l, the kickoff list's items 6 to 12; the recommendation rested on the visionary's own use, a Claude Code main with the other two as workers; accepted with the rest
+
+D597 2026-11-18 [I>V]
+  trig:  a user reports a need for one of them [I>V]
+  resp:  left for a later release: further Claude Code events as things to capture, the client's own file of persisted output, and how an exit is classed in VS Code and in Cursor [I>V]
+  ->     fence-deferred capture-candidates
+  serves: N36 N38
+  touches: D400 D519
+# Phase 4, the fence, item m, the kickoff list's items 13 to 15; the session's end, which item 13 also named, was taken up by `D519`; accepted with the rest
+
+D598 2026-11-18 [I>V]
+  trig:  the beta tester answers what was asked on issue `#14`: whether other sessions were alive, the doctor's output, and how the two rows' sessions were identified [I>V]
+  resp:  the report of a session id read as ambiguous on Windows in a session resumed after an upgrade is not scoped here: it waits on the tester's answers, and is taken up as a defect or as a doctor line when they arrive [I>V]
+  ->     fence-deferred windows-ambiguous-session
+  serves: N33
+  touches: D515 D540
+# Phase 4, the fence, item n, the punch list's fifth item; accepted with the rest; the kickoff list's items 17 to 23, left over from `0.1.0-beta.4`, are build chores and not scope, carried as a list beside the build and not in the contract (item o)
+
+D599 2026-11-18 [V] ratifies D544
+  resp:  the developer's own close of a stuck workflow's run is deferred, reopening as `D544` has it [V]
+  touches: D544 D543
+# Phase 4, the fence read back with each deferred entry's reopening condition; the visionary: "agree all including 9, continue"
+
+D600 2026-11-18 [V] ratifies D566
+  resp:  no number is set for how long the journal may take, reopening as `D566` has it [V]
+  touches: D566
+# as `D599`
+
+D601 2026-11-18 [V] ratifies D562
+  resp:  how rows are written and read goes to the electives, as `D562` has it [V]
+  touches: D562
+# as `D599`
+
+D602 2026-11-18 [V]
+  resp:  the adversarial pass is ended with nine objections and three smaller points, all accepted, `D583` to `D594`; the fence of `beta.5` is confirmed as read back: declined `D501`, `D575`, `D576`, `D580`, `D581`; deferred `D544`, `D562`, `D566`, `D595`, `D596`, `D597`, `D598`; assumed `D569`, `D555`; no entry keeps code running without a scenario, the three steps that write to an older store at the upgrade (`D541`, `D548`, `D558`) each getting one [V]
+  ->     boundary
+  serves: N33 N34 N35 N36 N37 N38 N39
+  touches: D582 D594 D598
+# Phases 3½ and 4 closed together; the visionary: "agree all including 9, continue"; the boundary question of these phases is put next; objections accepted: 9 of 9; rulings reversed or amended by the pass: `D485`, `D539`, `D570`, `D567`
+
+D603 2026-11-18 [I>V]
+  pre:   a Claude Code session with history in the journal, no work running in the background, and an update of the client installed [I>V]
+  trig:  the developer runs `/restart`, the client restarts and resumes the same session [I>V]
+  resp:  the journal treats it as the same conversation going on, not as a `/clear` or a cold start: no re-orientation packet is handed to the agent, which still has its conversation, and nothing of the thread is retired as though it had ended; the session's history before and after the restart reads as one thread, whether the client reports the same session id afterwards or a new one, a new one being linked to the old as its continuation; no captured event is left waiting across the restart, as `D513` has it for a headless exit; no rule is added for a workflow, the client refusing to restart while work runs in the background, so a workflow has finished and its run is closed, or was stopped by the developer first [I+V]
+  sib:   D604
+  serves: N34 N33 N35
+  touches: D489 D513 D519 D328 D547 D167 D162 D569 D536 D570
+# Phase 5, the readback, to "is anything missing"; the visionary: "one last thing - in place upgrade of claude code they request /restart - which probably should be handled the same way as /clear or cold start?"; checked under rule 6 before anything was recommended, from the client's documentation as published, read 2026-11-18: `/restart` "Restart Claude Code and resume this session, which applies an installed update" (the commands page; it needs a native macOS or Linux install and version `2.1.288` or later); it is refused with work in the background: "Can't restart while work is running in the background — wait for it to finish (or stop it via /tasks)" (the errors page); not documented: whether the session id stays the same, which reason the session's end carries and which source its start; the premise "the same way as /clear or cold start" was put back as partly refuted, the conversation being resumed, with five recommendations and the alternative of a packet anyway; the visionary: "agree all, continue"; a probe of what the hooks see at a `/restart` is owed before drafting, the tenth; the ruling depends on neither undocumented point
+
+D604 2026-11-18 [I>V] !
+  trig:  the developer runs `/restart` to apply an update of the client [I>V]
+  resp:  the journal reads the restart as the end of one conversation and the start of an unrelated one: the thread is split in two with nothing linking them, or the agent is handed a re-orientation packet for a conversation it never lost [I>V]
+  serves: N34
+  touches: D603
+# the failure the ruling guards against, named by the interviewer; not observed
+
+D605 2026-11-18 [V] reaffirms D322
+  resp:  every development and build dependency of the package is at its latest stable version, for the build that ships `beta.5` as for every release [V]
+  ->     means N26
+  serves: N26 N1
+  touches: D322 D572
+# Phase 5, the readback, the visionary's answer to "what should I have asked you that I didn't": "make sure that all dev and build dependencies are latest stable"; a technology preference, the standing elective `D322` asked again and answered the same way, so it opens the electives of this interview; the state when it was said (`npm outdated`, 2026-11-18): three development dependencies behind by one release each, a coverage tool, the linter and the test runner, every other dependency at its latest; protocol critiques from the readback's second question: 0, his answer being a preference and not a critique; one critique was given during the sweep and is in the run record: the technical questions were to be put as recommendations
+
+D606 2026-11-18 [I+V]
+  resp:  `beta.5` sets no requirement on the database or the store beyond what is in use, Node's built-in `node:sqlite` and the one store file; capturing an event at once and on its own, without waiting on other writers, and holding rows in memory before they are stored, are ideas for a later state should a need appear, and bind nothing in this build [I+V]
+  ->     means N38
+  serves: N38 N37
+  touches: D562 D566 D560 D323 D601
+# Phase 5½, the electives, taken; the queue of `D562` and `D566` read back with a collision named under rule 7, "no shared lock" against the one store file of `D323`, and two recommendations: record the first at the level of capture, and make no constraint of the second; the visionary: "yes, no specific database/store requirements other than what is currently being used node:sqlite - those are just ideas for future state if needed", which settles both as ideas and not constraints, a step past the interviewer's first recommendation; the deferral of `D562` ends here; electives of this interview: `D605` (reaffirming `D322`) and this one; the phase's boundary question was put in the same message and drew no assumption: assumptions surfaced at this boundary: 0
+
+D607 2026-11-18 [I>V]
+  pre:   a subagent, of a workflow or of the Agent tool, is refused by the model before its first turn or fails on an error of the client's service, and the client sends its failure event naming that subagent and the error [I>V]
+  trig:  the failure event arrives [I>V]
+  resp:  the subagent is settled then, without waiting for the workflow to finish or for a session to start, as ended without a stop event, and the journal gives the client's stated error as the client's words; the journal still gives no reason of its own; no settlement is final: a subagent that acts again under the same id is live again, as `D608` has it [I>V]
+  sib:   none -- a subagent the client itself said had failed, and why, left reading as live until its workflow finished and then given no reason, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D494 D536 D547 D538 D522 D569
+# the probes of 2026-11-18 (journal entry `bc764132`; Claude Code `2.1.327`, headless, every agent on the smallest model): a subagent given a model that does not exist drew a start event and then the client's `StopFailure` event carrying its `agent_id`, `agent_type`, an `error` of `model_not_found` and a last message, and no stop event, inside a workflow and from the Agent tool, in the foreground and in the background; `StopFailure` is a documented event (the hook reference, read 2026-11-18); only that one error was produced, the others the reference names (a rate limit, a server error) are assumed to arrive the same way; put to the visionary as recommendation 1, attacked by the interviewer before recording at his word ("ok on 1-5 if you think they are solid and do not need adversarial pass"), amended with the clause on resuming, and accepted: "ok, proceed"
+
+D608 2026-11-18 [I>V]
+  pre:   a subagent the Agent tool started has ended, at its turn limit, on a failure or with a summary, and is settled [I>V]
+  trig:  the main agent sends it a message and the client starts it again under the same id [I>V]
+  resp:  the subagent is live again in its one lane, with a marked point where it was resumed; it is counted once; when it ends again its outcome and its summary are those of its latest ending, the earlier ones staying in its lane as history; the same holds for a subagent of a workflow should the client resume one [I>V]
+  sib:   D609
+  serves: N33 N34
+  touches: D607 D547 D536 D523 D560 D371 D483
+# found by the interviewer's own attack on recommendation 1 and then probed, 2026-11-18: a subagent stopped at a turn limit of one was sent a message, and the client sent a second start event with the same `agent_id` and the subagent made its next tool call; no ruling and no scenario covered it (`grep -n Scenario features/*.feature`, nothing on a subagent resumed); the same id is documented evidence, unlike a stall's restart (`D610`); put as recommendation 6 and accepted: "ok, proceed"
+
+D609 2026-11-18 [I>V] !
+  trig:  a subagent that had ended is resumed under the same id [I>V]
+  resp:  the resumed work lands in a second lane as though it were another subagent, or the subagent goes on reading as ended while it writes [I>V]
+  serves: N33
+  touches: D608
+# the failure the ruling guards against, named by the interviewer; today's behaviour not examined
+
+D610 2026-11-18 [I>V]
+  pre:   a workflow is running in the session that launched it, and it is stopped before it finishes, by the developer or by the main agent [I>V]
+  trig:  the client's next list of what is running in the background no longer names that workflow, and no result has arrived for it [I>V]
+  resp:  the run reads as stopped before finishing, with the moment the journal noticed and never a guessed time of the stop; its subagents that had not ended are settled then as ended without a stop event; if the result arrives afterwards the run reads as finished and its subagents as the result has them, as any late correction is; in a session that began after a `/clear` this is not applied, a workflow launched before the clear staying open as `D543` has it, until a probe shows what that session's list holds; the deferral of the developer's own close (`D544`) stands [I>V]
+  sib:   none -- a stopped workflow's run left open for as long as its session lives, or a workflow still running after a `/clear` read as stopped because a new session's list did not name it, is what this prevents, not a behaviour
+  serves: N33 N34 N35
+  touches: D543 D544 D517 D519 D540 D584 D529 D494 D489 D524 D569
+# the probes of 2026-11-18: a workflow of three subagents stopped through the client's tool for stopping a task with two of them in the middle of a tool call drew no stop event, no failure event, no end of those calls and no completion in the 21 seconds after; the next stop event's `background_tasks`, a documented field, was empty; so the condition `D544` named, a stopped workflow delivering no result a hook sees, is met; put as recommendation 2 and attacked before recording: the three guards (a late result corrects it; the moment noticed, not a guessed time; not after a `/clear` until probed) are the interviewer's amendments, accepted: "ok, proceed"; adds an ending to those `D517` and `D519` give a run; not probed: a stop from the workflow view, one subagent stopped there, and the list in a session after a `/clear`, all three needing the developer at the terminal
+
+D611 2026-11-18 [I>V] amends D523
+  pre:   a workflow subagent stalls after {4} tool calls and the client starts it again from its prompt; the second attempt ends with a final message [I>V]
+  trig:  an agent reads the workflow's run [I>V]
+  resp:  the client's events show two subagents and nothing joining them, so the journal claims no link of its own: the stalled attempt reads as ended without a stop event, as `D494` has it, and the second is a subagent of its own with its own lane and summary; where what the client happens to write beside the run shows that the two are one piece of work, the read says so as extra detail that nothing depends on, and says nothing where it does not [I>V]
+  why:   {4} is `D494`'s example of a lane with rows in it [I>V]
+  sib:   none -- a link between two subagents asserted from a guess, or a failed attempt and its successful retry shown with nothing a reader can use to connect them when the client's own files did, is what this prevents, not a behaviour
+  spread: a subagent that stalls after <calls> tool calls and is started again reads as two subagents
+  serves: N33 N35 N36
+  touches: D523 D494 D487 D492 D569 D522 D572
+# roads not taken: `D523`'s first branch, one subagent with two attempts in one lane, which needed the client's events to join them and they do not
+# the probes of 2026-11-18, three runs: every attempt had a new `agent_id` and its own start event; a stalled attempt drew no stop and no failure event; seen, three starts and one stop for one piece of work, and six starts and no stop for one that stalled on every attempt; the client's own run file gave every attempt the same key and label, and three subagents with identical prompts and labels three different keys; recommendation 3, accepted; restates `D523` whole with the branch the probe selects
+
+D612 2026-11-18 [I] amends D569
+  pre:   the client's hook reference documents the fields of the subagent start and stop events and says they run when a subagent is spawned "with the Agent tool"; it does not say they run for a workflow's subagents, and it does not name the agent type a default workflow subagent reports [I]
+  trig:  the journal's own check in the field (`D585`) reports that one of these no longer holds; or a payload recorded anew shows the events no longer sent for a workflow's subagents, the default type's name changed, the run id gone from the launch's result or not kept across a relaunch, the completion no longer arriving as a prompt a hook sees, or the Agent tool's return no longer naming the subagent it started; or the client documents any of these differently [I]
+  resp:  `beta.5` rests on six things the client does and has not promised: it sends the subagent start and stop events for a workflow's subagents, a default one reports the type "workflow-subagent", the launch's result carries the run's id, a relaunch keeps that id (`D524`), the completion arrives as a prompt a hook sees, and the Agent tool's return names the subagent it started; each is held as an assumption and none is described as documented; each is pinned by a scenario bound from a recorded payload, which shows what the journal does with that payload and cannot show that the client still sends it; that the client still does each of them is watched in the field, as `D585` has it; the first, second, third and fifth were seen to hold on Claude Code `2.1.327` in the probes [I>V]
+  ->     fence-assumption
+  serves: N35
+  touches: D569 D504 D487 D489 D494 D496 D502 D524 D547 D585
+# the probes of 2026-11-18; the sixth is the caveat said to the visionary under recommendation 5: joining a foreground Agent call's return to its subagent rests on an id in that return, seen and not documented; accepted with the rest: "ok, proceed"; the pre and the reopening condition remain the interviewer's; restates `D569` whole
+
+D613 2026-11-18 [I>V]
+  resp:  the probes owed before drafting were run headless and select these branches: an inner workflow's subagents cannot be told apart by any event, so the grouping of `D527` is extra detail only; a process a subagent leaves detached outlives the workflow's result and the session, as `D530` inferred; no documented event carries a workflow subagent's prompt, so `D533` keeps it only as extra detail; the return of a subagent the Agent tool launched in the background reaches a hook, so `D535`'s pointer comes late beside it and the fence entry of `D369` ends; the client's events show at once that an Agent-tool subagent is over, so `D547` settles it without waiting for a session start; no workflow subagent on the smallest model ran the orientation routine, one writing into its result that it had been told to, and the line of `D593` is kept; still owed, each needing the developer at the terminal: what the hooks see at a `/restart` (`D603`), a workflow or one subagent stopped from the workflow view, and the background list in a session after a `/clear` (`D610`) [I>V]
+  ->     boundary
+  serves: N33 N35
+  touches: D527 D530 D533 D535 D547 D593 D603 D610 D369
+# recommendations 4 and 5, accepted: "ok, proceed"; evidence: journal entry `bc764132` and the two archives it names, kept outside the repository; every agent ran on the smallest model at the visionary's word, so what a larger model does at its start is not measured
+
+D614 2026-11-18 [I>V]
+  resp:  the three probes that needed the developer at the terminal were run by the visionary and read from their logs: after a `/clear` with a workflow running, the new session's list of what runs in the background still names the workflow, as running, until its result arrives in that session; a workflow stopped from the workflow view draws what one stopped through the tool drew, no stop event for its subagents, no end of their calls, no result and no notification in the minutes after, and the next list no longer names it; a `/restart` keeps the session's id and is seen as a session start whose source is a resume, with no session end before it; one subagent stopped alone from the workflow view was not observed, the first stop having ended the whole run [I>V]
+  ->     boundary
+  serves: N33 N34 N35
+  touches: D610 D603 D613 D489 D519
+# the visionary: "the terminal probes are done. note - not able to completely stop the workflow in the second section"; the logs show the run already gone from the list at his next prompt, 30 seconds after its launch, the client's stop tool then answering "No task found" for it and no process of its subagents left, so the workflow was stopped by his first keypress and there was nothing left for the second; evidence: the logs under the probe folder kept outside the repository, 117 payloads; also seen and already covered by the charter (`features/journal-orchestration.feature:36`): the client's own internal agent sends stop events with no start and no agent type; the reading of what happened in the second probe is the interviewer's, from the logs
+
+D615 2026-11-18 [I>V] amends D610
+  pre:   a workflow is running, in the session that launched it or in a session that began after a `/clear`, and it is stopped before it finishes, by the developer or by the main agent [I>V]
+  trig:  the client's next list of what is running in the background no longer names that workflow, and no result has arrived for it [I>V]
+  resp:  the run reads as stopped before finishing, with the moment the journal noticed and never a guessed time of the stop; its subagents that had not ended are settled then as ended without a stop event; if the result arrives afterwards the run reads as finished and its subagents as the result has them, as any late correction is; the same holds in a session that began after a `/clear`, whose list goes on naming a workflow launched before the clear for as long as it runs; the deferral of the developer's own close (`D544`) stands [I>V]
+  sib:   none -- a stopped workflow's run left open for as long as its session lives, or a run read as stopped on a guess the client's own list did not support, is what this prevents, not a behaviour
+  serves: N33 N34 N35
+  touches: D610 D543 D544 D517 D519 D540 D584 D529 D494 D489 D524 D612 D614
+# the guard `D610` carried, not after a `/clear` until probed, is lifted by the probe it named (`D614`: the new session's list still names the workflow as running until its result arrives); one run, on the client version installed that day; recommended and accepted: "ok with your recommendations"; restates `D610` whole
+
+D616 2026-11-18 [I]
+  pre:   a workflow of {3} subagents was stopped with {1} finished and {2} in the middle of their work, and it is relaunched before any list of what runs in the background has been seen without it [I]
+  trig:  the relaunch arrives, naming the run it resumes [I]
+  resp:  the run is the same run, reopened, as `D524` has it; the subagents of the earlier launch that had not ended are settled at the relaunch as ended without a stop event, the client refusing a relaunch until they have exited; the subagents that run again are new subagents with their own lanes, as `D611` has it for a piece of work started again, and the one replayed from its saved result keeps its lane and summary with nothing written twice [I]
+  why:   {3}, {1} and {2} are the example run of `D524` [I]
+  sib:   none -- the earlier launch's unfinished subagents left reading as live beside the new ones doing the same work is what this prevents, not a behaviour
+  spread: a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch
+  serves: N33 N34
+  touches: D524 D611 D615 D494 D612
+# the interviewer's derivation from a probe run after the visionary asked "do we need another probe?", 2026-11-18, headless: a workflow stopped through the client's stop tool and relaunched by its run id kept the run id under a new task id, sent no event for the subagent that had finished, and started the two interrupted ones again under new agent ids with their own start and stop events; no stop event of the main agent fell between the stop and the relaunch, so `D615` never applied; the client's documentation: "If agents from the stopped run haven't exited yet, Claude Code refuses the relaunch until they have"; not put to the visionary as a decision, said to him when recorded, for the gate
+
+D617 2026-11-18 [V]
+  resp:  the gate of `beta.5` is interactive: the findings of the post-draft pass are put to the visionary as questions while he reads, each with a recommendation; the record answers first, as the protocol has it by default [V]
+  ->     boundary
+  serves: N33
+  touches: D324 D333 D613 D616
+# the gate's mode, decided before any audit of the drafted corpus; two options put with the interviewer's lean named; the visionary: "interactive, agree your rec. start drafting"; nothing was drafted before this entry
+
+D618 2026-11-18 [I>V]
+  trig:  the visionary's own use moves to a Codex CLI or an Antigravity CLI main agent, or a user asks for it [I>V]
+  resp:  any work on Codex CLI or Antigravity CLI as the main client is deferred [V]
+  ->     fence-deferred other-clients-main
+  serves: N38 N35
+  touches: D596 D422 D425 D410 D411 D370 D418 D476
+# the visionary, 2026-11-18, during drafting, after the interviewer reported that five entries of the fence, three Deferred and two Out of reach, said "reopens in `0.1.0-beta.5`" for Codex CLI and Antigravity CLI and had been marked deferred again under `D596` on the interviewer's reading: "defer any work on codex/agy as main client work"; his words settle that reading and widen `D596` from workflows to the main client as a whole; the entries it covers: an Antigravity main's identity and its subagents as linked helpers (`D422`), a census of an Antigravity session (`D425`), a bookmark ask and a send-back from Codex CLI's stop hook (`D410`), Antigravity's subagent legs (`D370` as amended), legs on Codex CLI (`D411`); a worker of either client started through the ticket door is not main-client work and stays as built; the reopening condition is `D596`'s, which he accepted at the fence
+
+D619 2026-11-18 [V] ratifies D575
+  resp:  going back to `0.1.0-beta.4` in place is declined, as `D575` has it [V]
+  touches: D575 D602
+# read back to the visionary at the fence as item b and confirmed with it: "agree all including 9, continue" (`D602`); the ratifies entry was owed and is written at the post-draft pass, the decisions reviewer having found it missing
+
+D620 2026-11-18 [V] ratifies D576
+  resp:  a workflow's run handed to a teammate on an older release is declined, as `D576` has it [V]
+  touches: D576 D602
+# as `D619`, the fence's item c
+
+D621 2026-11-18 [V] ratifies D573
+  resp:  a run's read says what the journal saw of each subagent, as `D573` has it [V]
+  touches: D573
+# the interactive gate, 2026-11-18: thirty-one questions and recommendations from the post-draft pass were put as one numbered list, each checked against the record first; the visionary: "ok, continue"; item 1 asked whether he had agreed to recommendations 1, 2, 6 and 7 of the checklist sweep, which the interviewer had read out of "i agree with summary and your recs on 8-10" and the decisions reviewer found unconfirmed
+
+D622 2026-11-18 [V] ratifies D574
+  resp:  the doctor has one section on workflow runs, as `D574` has it [V]
+  touches: D574
+# the gate, item 1, as `D621`
+
+D623 2026-11-18 [V] ratifies D577
+  resp:  every payload recorded from a client is read and scanned before it is committed, as `D577` has it [V]
+  touches: D577
+# the gate, item 1, as `D621`
+
+D624 2026-11-18 [V] ratifies D578
+  resp:  the README says what is assumed and what is documented, and that workflows with no brief are supported, as `D578` has it [V]
+  touches: D578
+# the gate, item 1, as `D621`
+
+D625 2026-11-18 [V] ratifies D616
+  resp:  at a relaunch the earlier launch's subagents that had not ended are settled as ended without a stop event, as `D616` has it [V]
+  touches: D616
+# the gate, item 2: the interviewer's derivation from the relaunch probe, put with a recommendation; "ok, continue"
+
+D626 2026-11-18 [V] ratifies D511
+  resp:  each subagent's identical note lands in its own lane, the deferral of `D392` ended, as `D511` has it [V]
+  touches: D511 D392
+# the gate, item 3: three earlier deferrals of the visionary's that this interview's rulings overturn, read back as such; "ok, continue"
+
+D627 2026-11-18 [V] ratifies D519
+  resp:  a session reads as ended at a plain exit with the reason the client gave, the deferral of `D395` ended, as `D519` has it [V]
+  touches: D519 D395
+# the gate, item 3, as `D626`
+
+D628 2026-11-18 [V] ratifies D535
+  resp:  a leg launched in the background gets its pointer late beside its return, the declined case of `D369` ended, as `D535` has it [V]
+  touches: D535 D369
+# the gate, item 3, as `D626`
+
+D629 2026-11-18 [V] reverses D562
+  resp:  how rows are written and read is no longer deferred: the preference was heard at the electives and binds nothing, "those are just ideas for future state if needed" [V]
+  touches: D562 D601 D606
+# the gate, item 4; his words are those recorded under `D606`; the decisions reviewer found the fence still listing `D562` as deferred after `D606` had ended it with no relation; the fence entry moves to Roads not taken
+
+D630 2026-11-18 [I>V]
+  trig:  what treecontext adds to a conversation unasked, the session-start packet or the line beside a workflow's result, would come to exactly the limit [I>V]
+  resp:  "under" the limit means fewer characters than it: an addition of exactly the limit is over it, and gives way as one that passes it does [I>V]
+  sib:   none -- a limit that two readers place one character apart is what this prevents, not a behaviour
+  serves: N37
+  touches: D538 D584 D167 D162
+# settled from the record and accepted: gate item 5; `D538` takes its number from the charter's packet rule, which says "under" (`features/journal-reorientation.feature:91`), and holds "one number" over everything added unasked; raised by the reading reviewer, whose objection was that "held under" and "only when it would pass that" leave the exact value open; it falls to the charter's word; judged by the interviewer; "ok, continue"
+
+D631 2026-11-18 [I>V]
+  trig:  the main agent makes an ordinary search in a store where every lane has a summary [I>V]
+  resp:  the reply still ends with the line of `D556`, saying that no lane lacks a summary [I>V]
+  sib:   none -- a line whose absence a reader must interpret is what this prevents, not a behaviour
+  serves: N39
+  touches: D556
+# settled from the record and accepted: gate item 6; `D556` rules the line for "every ordinary search reply"; no objection; "ok, continue"
+
+D632 2026-11-18 [I>V]
+  pre:   two workflows of the same name are running in one session, or a run was relaunched and the client lists it under a new task id [I>V]
+  trig:  the client's list of what runs in the background is read for `D615` [I>V]
+  resp:  a workflow is matched to its run by the task id the launch's result gave and the list carries, never by its name; a relaunched run is matched by the task id of its latest launch [I>V]
+  sib:   none -- a running workflow read as stopped because another of the same name was, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D615 D616 D524 D525 D612
+# settled from the record and accepted: gate item 7; `D615` says "no longer names that workflow" and `D525` keeps two workflows' runs apart; seen in the probes of 2026-11-18: the list's entries carry an id equal to the launch result's task id, and a relaunch keeps the run id under a new task id; raised by the absence reviewer as a tie nothing ruled; that the launch's result and the list carry the same task id is seen and not documented, and joins what `D612` holds as assumed; "ok, continue"
+
+D633 2026-11-18 [I>V]
+  trig:  a worker a workflow's subagent started is noticed gone; or a worker's ticket declares as its parent the very subagent whose lane made the call [I>V]
+  resp:  a worker noticed gone reads as any gone worker does, retired as a phantom by the reader that noticed (`D297`); a worker whose declared parent is the subagent that started it is shown under that subagent once, with no line saying the two differ [I>V]
+  sib:   none -- a second word for a gone worker because a workflow started it is what this prevents, not a behaviour
+  serves: N33
+  touches: D530 D531 D297 D547
+# settled from the record and accepted: gate item 8; `D530` has the worker "not yet ended ... until it finishes or is noticed gone" and `D297` already says what a gone worker reads as; `D531` gives the line only "where the two differ"; raised by the fidelity reviewer; "ok, continue"
+
+D634 2026-11-18 [I>V]
+  resp:  a scenario whose Given says what the client did is bound from a payload recorded from the client and never from one written by hand; where no recording exists the scenario stays unbound in the suite's register; a row at a size no recording has is built from a recorded payload repeated, and says so [I>V]
+  ->     structural
+  serves: N35 N33
+  touches: D577 D612 D402
+# settled from the record and accepted: gate item 9; restates the repository's verification rule (AGENTS.md, "recorded from the client and replayed through what install wires ... never written by hand") and `D612` ("pinned by a scenario bound from a recorded payload"); raised by the assertions reviewer, who listed the recordings the four files need: a workflow's launch and result, the failure event, a turn limit, a stall and its restart, a nested workflow, a stop, a relaunch, a `/restart`, a `/clear` with a workflow running, a resumed subagent; the probe archives of 2026-11-18 hold one of each; "ok, continue"
+
+D635 2026-11-18 [I>V] amends D494
+  pre:   a workflow of {3} subagents: the first finishes with a final message; the second ends before making any tool call, with no stop event and no failure event sent, for a cause the client does not state; the third makes {4} tool calls, hits its turn limit, and no stop event is sent [I>V]
+  trig:  the workflow's result arrives in the conversation [I>V]
+  resp:  all of them are accounted for and none is left shown as running: the first is ended with its summary; the second and third are each recorded as ended without a stop event, settled at the moment the workflow finished; the third's lane still holds its tool calls and the second's lane is empty and says so; neither is given a made-up summary, each reading as having no summary because it ended without a stop; the closed run lists how many ended with a summary and how many ended without a stop; the journal says that a subagent gave no stop event and never why, unless the client itself states the reason; a subagent the client's failure event names is not this case: it is settled when that event arrives, as `D607` has it [I>V]
+  why:   {3} is the example run of `D487` with one subagent for each way of ending the record holds; {4} is the interviewer's example of a lane with rows in it [I>V]
+  sib:   D495
+  spread: a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running
+  serves: N33 N35
+  touches: D494 D487 D483 D492 D607 D536 D316
+# the gate, item 10: `D494`'s second subagent was "refused by the model before its first turn", which the probes behind `D607` showed draws the client's failure event and is settled at once; raised by the drafter, the fidelity reviewer and the decisions reviewer alike; restates `D494` whole with the example changed and the pointer to `D607`; the outline's title is changed with the scenario at the next drafting pass, and this spread line with it; "ok, continue"
+
+D636 2026-11-18 [I>V] amends D557
+  pre:   the developer asks about something the journal holds under other words: he says "the login bug" and the record says "CSRF token mismatch" [I>V]
+  trig:  the agent's search finds no match anywhere in the store [I>V]
+  resp:  the reply says plainly that nothing matched anywhere, so that an empty result is never taken for a search that did not run or did not look in the subagents' trails, and ends with the standing line of `D556`; beyond those the journal adds nothing of its own for a search that misses everywhere: no list of runs or lanes to walk and no suggested words; the agent searches again with other words, several at a time, a search for several words matching any of them, and the developer redirects it; the breadcrumbs of `D553` remain for a match that lies only in a subagent's trail, and the list of `D556` for a lane that left no summary to be found by [I>V]
+  sib:   none -- a reply that grows on every search to guard against a miss the agent mends itself with one more query is what this prevents, not a behaviour
+  serves: N39 N37 N38
+  touches: D557 D554 D553 D556 D559 D374
+# the gate, item 11: `D553` has the reply say so where no match lies anywhere, and `D557`, ratified by `D559`, had the journal add nothing of its own; raised by the drafter and by two reviewers; restates `D557` whole with the one statement kept; "ok, continue"
+
+D637 2026-11-18 [I>V] reverses D396
+  pre:   a session with its own registration and live subagents, some started with the Agent tool and some by a workflow [I>V]
+  trig:  the developer types `/clear`; or the session ends in any other way the client reports [I>V]
+  resp:  the session's own registration has its end recorded from the client's session-end event, with the reason the client gave, at a `/clear` as at an exit; at a `/clear` the subagents the Agent tool started that are still live are settled as ended without a stop event, the client stopping them, and the subagents of a workflow are left as they are, the workflow running on (`D489`) [I>V]
+  sib:   none -- a workflow's subagents retired at a `/clear` they outlive, or a session's own end still unrecorded after the release that reads session ends, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D396 D451 D489 D490 D519 D547 D240 D395
+# the gate, item 12: `D396` declined a self registration's stop moment "until `0.1.0-beta.5`", reopening with the session-end work that `D519` took up, and kept the clause "a /clear still retires the predecessor session's live subagents", which `D489` contradicts for a workflow's; raised by the decisions reviewer and the absence reviewer; the visionary's context of 2026-11-09 is that a `/clear` stops Agent-tool subagents and not a workflow's; `D240`, which the reviewers cited, rules writer stamps and is untouched; this is a writer and gets scenarios; "ok, continue"
+
+D638 2026-11-18 [V] ratifies D637
+  resp:  a session's own end is recorded and a `/clear` leaves a workflow's subagents alone, as `D637` has it [V]
+  touches: D637 D396 D451
+# the gate, item 12; `D396` was ratified by the visionary on 2026-11-11 (`D451`), so its reversal is his to make
+
+D639 2026-11-18 [I>V] amends D540
+  pre:   a run whose opener or closer reads as "not yet known", in a session the journal has not identified [I>V]
+  trig:  that session ends or is noticed gone without ever having been identified, so nothing more can be learned about it [I>V]
+  resp:  the run's opener or closer reads as "never identified", with why, that the session ended unidentified; the journal names no one by a guess; if evidence turns up later, for example a store imported from the machine that ran the session, the opener or closer is named then, as any late correction is; the wording follows the state the run is in now; who opened or closed a run reads as one of four: an agent's name, closed with no agent named, "not yet known" while it can still be learned (`D515`), and "never identified" once it cannot; a workflow's run closed with no agent named reads as one of three endings: finished, when its result arrived (`D517`); stopped with its session, at an exit or a kill (`D519`, `D528`); stopped before finishing, when the client no longer lists it (`D615`); and a run that has ended is open again when it is relaunched (`D524`) [I>V]
+  sib:   none -- a run that reads "not yet known" for good after its session is gone, or a list of endings called closed that later rulings quietly lengthened, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D540 D515 D516 D517 D518 D519 D528 D615 D524 D86 D283 D289
+# the gate, item 13: `D540` called its set closed and `D519`, `D528`, `D615` and `D524` added endings with no amendment; raised by the decisions reviewer; restates `D540` whole with the endings gathered; no behaviour changes; "ok, continue"
+
+D640 2026-11-18 [I>V] amends D543
+  pre:   a workflow's run is open [I>V]
+  trig:  the developer or an external harness asks from the command line to close that workflow's run [I>V]
+  resp:  the close is refused, for the developer and the harness alike, with the reply of `D641`; a run whose result never arrives stays open and reads as open, with when the journal last heard from its subagents and each of them "not yet ended" (`D529`), until the client no longer lists its workflow, when it reads as stopped before finishing (`D615`), or until its session ends or is noticed gone, when it is settled as `D519` and `D528` have it; no one closes a workflow's run by hand [I>V]
+  sib:   none -- a workflow's run that an agent may not close and anyone at a command line may, or a harness that is a reader only writing the end of a run it did not open, is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D543 D542 D479 D529 D519 D528 D615 D540 D517 D289
+# the gate, item 13; restates `D543` whole with `D615`'s ending named, the decisions reviewer having found "until its session ends" stale
+
+D641 2026-11-18 [I>V] amends D542
+  pre:   a workflow is still running and its run is open [I>V]
+  trig:  the main agent, or one of the workflow's own subagents, asks through the tools to close that workflow's run [I>V]
+  resp:  the close is refused for everyone and nothing changes: the reply says that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends, so the run's counts are always taken at its real end and its closer never reads as an agent's name; a run an agent or a harness opened itself is closed by hand as today, and so is the run a brief names, which a briefed subagent of the workflow also works under (`D499`) [I>V]
+  sib:   none -- a workflow's run closed early with subagents still writing into it, or its subagents settled as ended without a stop because an agent closed it, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D542 D487 D517 D494 D519 D524 D525 D540 D499 D479 D289 D615
+# the gate, item 13; restates `D542` whole with the reply's words brought up to `D615`
+
+D642 2026-11-18 [I>V] amends D538
+  pre:   a workflow's result arrives and the line of `D496` is put together [I>V]
+  trig:  the run has subagents that did not end with a summary, subagents that worked under a brief, or workers; or the journal could not save for a while during the run; or it cannot be read when the result arrives [I>V]
+  resp:  the addition names the run by its id, its label when known and "label unknown" when not, and when the run was opened before this session's `/clear` gives the time it was opened and says that this was before the `/clear`; it gives the count of subagents and of each of the three outcomes, ended with a summary, stopped leaving no summary, and ended without a stop event, and the count of workers apart from the subagents; each subagent that did not end with a summary is named, by its id and its label when known, with what its lane holds, empty or a number of tool calls, and never a reason the client did not state; the subagents that worked under a brief are named with the brief's run and the checkpoints they wrote there; a worker still going is said to be; a relaunch says how many subagents were replayed and how many ran, where that can be known; where the journal could not save for a while it says that the journal was down, for how long, and whether anything was lost (`D564`); the subagents that ended with a summary are counted only; one line says how to read the run and how to read one subagent's lane; a run in which every subagent ended with a summary, none under a brief and with no workers, names no subagent: it gets the run's name, the counts and the reading line; where the journal cannot be read when the result arrives the addition says only that the journal is unavailable and gives no counts (`D588`); the addition is held under {3000} characters, as `D630` reads "under", and only when it would not be are the remaining named subagents counted instead of named [I>V]
+  why:   {3000} is the limit the charter already holds the session-start packet under (`features/journal-reorientation.feature:91`), taken so that one number governs everything treecontext adds to a conversation unasked; it leaves room to name about forty subagents [I>V]
+  sib:   none -- a line that says some subagents gave no stop and leaves the agent to look up which, one that lists every finished subagent the result already carries, or one that grows with the run until it crowds the result it sits beside, is what this prevents, not a behaviour
+  spread: the line beside the result stays under 3000 characters where naming every subagent would take <full>
+  serves: N33 N34 N37
+  touches: D538 D498 D496 D491 D494 D285 D369 D505 D507 D524 D530 D536 D529 D564 D588 D630
+# the gate, items 14, 24 and 25: the line beside a result had gained an outage clause (`D564`) and an unavailable form (`D588`) with no amendment, and two of its phrases read two ways; raised by the decisions reviewer and the reading reviewer; restates `D538` whole with those gathered, the time of opening given, and "alone" read as naming no subagent; "ok, continue"
+
+D643 2026-11-18 [I>V] amends D584
+  pre:   a session starts after a `/clear` with open runs and briefs in effect, so that the main lane's chapter summary and newest bookmark, the runs with every subagent not yet ended named, and the briefs listed in full would together pass the packet's limit; among the open runs are {6} that have sat open for days, their results never having arrived [I>V]
+  trig:  the packet for that session is put together [I>V]
+  resp:  the packet opens with the main lane's own chapter summary and newest bookmark, never reduced; after them come, each one line and none of them giving way: a finding of the field check not yet said (`D585`), a run stopped unfinished since the last session (`D519`, `D528`), a run whose record was completed late or what of it was lost (`D588`), and a brief no longer handed out (`D532`); then the runs still open (`D529`) and the briefs in effect (`D505`); when all of it would pass the limit the briefs give way first: their section becomes one line giving how many are in effect, the age of the oldest, and that the status lists them; if the packet still does not fit, the named subagents of each run give way to counts; if the runs' own lines with their counts still do not all fit, the runs the journal heard from most recently are named with their counts and the others give way to one line saying how many more are open, when the oldest of them was last heard from, and that the status lists them [I>V]
+  why:   {6} is the interviewer's example of runs stuck open in a session that stays alive, enough that their lines crowd the run still going [I>V]
+  sib:   none -- a packet after a `/clear` that lists old briefs in full and counts away the subagents still to come, or one in which runs nobody can close crowd out the run still going, is what this prevents, not a behaviour
+  spread: with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line
+  serves: N34 N33 N37
+  touches: D584 D539 D529 D491 D505 D162 D167 D538 D543 D544 D585 D588 D519 D528 D532 D630
+# the gate, item 14: four later rulings each put a line in the packet with no amendment of the ruling that orders it; raised by the decisions reviewer; restates `D584` whole with those lines placed, each one line and kept; that they keep their place when the rest gives way is the interviewer's, said in the recommendation for the field check's line (item 29) and extended here to the other three; "ok, continue"
+
+D644 2026-11-18 [I>V]
+  resp:  the bound scenario "until its session restarts, a silent leg reads as live with its ages shown" (`features/journal-legs.feature:323`) is kept as the case in which the client's events do not show that the subagent is over: at build its Given says so, since under `D547` a subagent the client's events show to be over is settled then and no longer reads as live [I>V]
+  ->     boundary
+  serves: N33
+  touches: D547 D328 D613
+# the gate, item 15; raised by the decisions reviewer: `D547`'s note said the scenario "stands" and the probes showed the client's events do show it; a Sanctioned changes entry, direction `rewords`, is added to the fence; "ok, continue"
+
+D645 2026-11-18 [I>V]
+  pre:   a store near the number of entries it keeps, holding older sessions with their chapter summaries, and a workflow whose {1000} subagents capture more tool calls than the store has room for [I>V]
+  trig:  the store makes room while the workflow runs or after it [I>V]
+  resp:  the run's captured tool calls are moved to the archive first, in the order of `D579`, before any older session is moved out whole; a session's curated rows, its chapter summaries and bookmarks, are never moved out to make room for a workflow's captured tool calls; a read of the run says what was archived and where, as `D592` has it [I>V]
+  why:   {1000} is the most subagents the client allows in one run, the run most likely to pass the store's limits [I>V]
+  sib:   none -- one large workflow pushing every older session out of the store, its curated chapters with it, is what this prevents, not a behaviour
+  spread: a workflow of <subagents> subagents has its captured tool calls archived before any older session is moved out
+  serves: N33 N34 N39
+  touches: D579 D592 D141 D255 D48 D22 D563
+# the gate, item 16: found by the absence reviewer, who read the store's limit on entries as evicting whole older sessions once one run's captured calls passed it (`D141`, `D255`); the arithmetic was not verified by the interviewer and was said so; the mechanism is the charter's (`features/journal-storage.feature:68`, whole sessions archived); this is a writer and gets a scenario; "ok, continue"
+
+D646 2026-11-18 [I>V]
+  pre:   several agents of one session are live, a workflow's subagents among them, and the journal cannot tell which of them is asking [I>V]
+  trig:  one of them makes an ordinary search [I>V]
+  resp:  the search is answered as the session's own agent's would be: its own rows and the subagents' summaries, with the breadcrumbs of `D553` and the line of `D556`, never the whole store; the reply says that the caller could not be told and that this is why; where the journal can tell the caller, a default subagent's search is as `D545` has it and carries neither breadcrumbs nor the line (`D590`) [I>V]
+  sib:   none -- every search made while a workflow runs falling back to the whole store, the flood `D556` exists to prevent, is what this prevents, not a behaviour
+  serves: N39 N33 N37
+  touches: D545 D546 D590 D553 D556 D150 D374 D240
+# the gate, item 17: found by the absence reviewer in the code (`src/server/server.ts:1064`, read by the reviewer: with several subagents live, or the main agent active beside one, the search covers the whole store and the reply says why); no ruling covered a caller the journal cannot tell; the cost said: a subagent that searches in that state is answered with more than `D545` gives it; "ok, continue"
+
+D647 2026-11-18 [I>V]
+  trig:  the client's failure event arrives naming no subagent: the main agent's own turn failed [I>V]
+  resp:  the journal keeps one row in the main agent's lane saying that the turn failed, with the client's stated error as the client's words; nothing is settled or retired by it, and the conversation goes on when the client continues it [I>V]
+  sib:   none -- an event the journal now listens for arriving with nothing ruled for it, or a failed turn missing from the history a later reader rebuilds, is what this prevents, not a behaviour
+  serves: N33 N36
+  touches: D607 D597 D560
+# the gate, item 18: found by the absence reviewer; once the failure event is wired for `D607` the hook receives it for the main agent too; a writer, so it gets a scenario; not probed: what the event carries for a main agent's turn; "ok, continue"
+
+D648 2026-11-18 [I>V]
+  pre:   a store written before `0.1.0-beta.5` holds sessions with no end recorded, most of them long over [I>V]
+  trig:  `0.1.0-beta.5` first starts a session on that store [I>V]
+  resp:  those sessions are left as they are and read as having no end recorded, from before `0.1.0-beta.5`; the noticing of `D528` applies to sessions registered by `0.1.0-beta.5` or later, so no old session is stamped as noticed gone on the day of the upgrade [I>V]
+  sib:   none -- hundreds of old sessions all recorded as gone at the moment of the upgrade, a time that says nothing of when they ended, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D528 D519 D548 D283
+# the gate, item 19: found by the absence reviewer; "never a guessed time" is `D528`'s own; "ok, continue"
+
+D649 2026-11-18 [I>V]
+  trig:  a session ends with a reason other than a `/clear` or an exit, a resume or a logout, while a workflow of its is still open [I>V]
+  resp:  the session reads as ended with the reason the client gave, and the workflow's run is left open: it is settled when the client's list no longer names it (`D615`) or when its session is noticed gone (`D528`), and not on a guess of what that reason does to a workflow [I>V]
+  sib:   none -- a workflow read as stopped on the strength of a reason nobody has seen stop one is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D519 D615 D528 D603
+# the gate, item 20: found by the absence reviewer; the reasons `resume` and `logout` are documented and unprobed for a workflow; "ok, continue"
+
+D650 2026-11-18 [I>V]
+  pre:   a workflow is running and the conversation is compacted [I>V]
+  trig:  the compaction ends [I>V]
+  resp:  the run's lanes and counts are as they were before it; the report of the client's own summarizer is marked as the client's internal summary, as today, and is no subagent of the run; nothing else is promised for a compaction while a workflow runs, as `D595` has it [I>V]
+  sib:   none -- writers that run at every compaction left with no scenario because the compaction was deferred is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D595 D263 D487 D573
+# the gate, item 21: the absence reviewer applied the fence rule, a fence may decline a promise and never a writer: three writers run at a compaction (the snapshot before it, the session-start hook after it, the capture of the summarizer's stop), so `D595`'s deferral needed one scenario at this tier; "ok, continue"
+
+D651 2026-11-18 [I>V]
+  trig:  a workflow's script runs a subagent in a temporary worktree of its own [I>V]
+  resp:  the subagent's rows are in its own lane as any workflow subagent's are, never in a lane of that worktree; that it ran in a temporary worktree is kept as extra detail that nothing depends on [I>V]
+  sib:   none -- a subagent's history split off into a lane named for a worktree that no longer exists is what this prevents, not a behaviour
+  serves: N33 N36
+  touches: D487 D374 D376 D572
+# the gate, item 22: found by the absence reviewer; the research of 2026-11-11 (`docs/research-dynamic-workflows-2026-11-11.md:183`) recommended leaving it as is and saying so, and no ruling had; "ok, continue"
+
+D652 2026-11-18 [I>V]
+  trig:  a workflow's run that was open when it was exported is imported into another store [I>V]
+  resp:  the run is kept as the exporter left it, marked as imported, and is left out of the lists of runs still open in the packet and the doctor; nothing in that store settles it or closes it [I>V]
+  sib:   none -- an imported run reading as open for good in a store where nobody can close it and nothing will ever end it is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D542 D543 D528 D584 D574 D310
+# the gate, item 23: found by the absence reviewer; `D528` already leaves another machine's session as it is; "ok, continue"
+
+D653 2026-11-18 [I>V]
+  trig:  a hook receives an event of the client [I>V]
+  resp:  the time a row carries for its event is the moment the hook received it, stamped then, before the row waits to be stored, and kept apart from the moment it was stored; the journal claims no finer time than that, the client's events carrying none of their own [I>V]
+  sib:   none -- a row's time taken from when the journal got round to storing it is what this prevents, not a behaviour
+  serves: N33
+  touches: D560 D561 D564
+# the gate, item 26: raised by the assertions reviewer, who asked where "the time its event happened" (`D560`) comes from; seen in the probes of 2026-11-18: no hook payload carried a timestamp; "ok, continue"
+
+D654 2026-11-18 [I>V]
+  resp:  the order in which the journal writes is shown by what a reader finds, never by a claim about the order itself: when the line beside a result is put together the subagents' summaries are in the store although captured tool calls may still be held, and where not everything can be kept the summaries, bookmarks, chapter summaries and checkpoints are what remain; scenarios assert those and not "written before" [I>V]
+  ->     structural
+  serves: N33 N39
+  touches: D563 D564 D489 D653
+# the gate, item 27: raised by the assertions reviewer, an order of writing being readable only from the store's own stamps; the rule of `D563` is unchanged, the way it is asserted is; "ok, continue"
+
+D655 2026-11-18 [I>V]
+  resp:  where a scenario says a row or a line is marked, as extra detail, as the client's words, as declared, as provisionally attributed, the scenario keeps the meaning and the build fixes one literal for each mark in the design tier, which the binding then asserts; no literal is invented at scoping [I>V]
+  ->     structural
+  serves: N33 N35
+  touches: D527 D533 D536 D607 D531 D513
+# the gate, item 28: raised by the assertions reviewer, about eighteen steps whose mark a substring check on any text would pass; "ok, continue"
+
+D656 2026-11-18 [I>V] amends D585
+  pre:   a client release stops doing one of the things `D612` holds as assumed [I>V]
+  trig:  a workflow's result arrives for which no subagent start or stop event came; or a launch's result carries no run id; or no default subagent of a workflow reports the expected type; and afterwards a session starts, or the doctor or the status is read [I>V]
+  resp:  the journal notices from what it does and does not receive; the packet of the next session to start carries one line saying which assumption looks broken and that the doctor has the detail, once for each new finding, a line that stays when other sections give way (`D643`); the doctor and the status each say which assumption looks broken, since the moment the journal first saw it, and on which version of the client it was seen; a workflow's result with no subagent event is also what a workflow that started no subagents sends (`D521`), and where the journal cannot tell the two apart the line says it may be either; it is said as something seen and not as a verdict on the client, and the journal goes on recording whatever it still receives; nobody has to remember to check after a client's update [I>V]
+  sib:   D571
+  serves: N35 N33
+  touches: D585 D570 D612 D569 D521 D494 D536 D564 D643 D529
+# the gate, item 29: `D570`'s note on the empty run was dropped when `D585` restated it, and the reading reviewer found the drafter supplying a moment for each sign; restates `D585` whole with the note back in the ruling and "since when" read as the moment the journal first saw it; "ok, continue"
+
+D657 2026-11-18 [V] reaffirms D522
+  resp:  a run's ordinary subagents are read {50} at a time, as `D522` has it [V]
+  spread: a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers
+  touches: D522
+# the gate, item 30: `D522`'s note had the page size as the interviewer's number, "not asked on its own"; asked now and kept; the outline varies the run's size and not the page size, which no scenario varies
+
+D658 2026-11-18 [I>V]
+  trig:  the scope of `0.1.0-beta.5` is signed [I>V]
+  resp:  the findings the docket lint reports in rulings, ledger rows and fence entries from before this interview, there since the lint was upgraded, are paid in a housekeeping pass of their own and not mixed into this record; until then the strict lint does not exit clean, and the handoff says so with the count [I>V]
+  ->     fence-deferred legacy-lint-debt
+  serves: N38
+  touches: D31 D130
+# the gate, item 31: the docket as last committed already failed the strict lint with 52 findings (measured 2026-11-18 on the committed tree: 14 ledger citations, 10 entries with no resolution, 8 fence entries of the wrong kind, 4 triggers with no scenario, and others), none from this interview; "ok, continue"
+
+D659 2026-11-18 [V] ratifies D636
+  resp:  a search that finds nothing anywhere says plainly that nothing matched, ends with the standing line, and adds nothing else, as `D636` has it [V]
+  touches: D636 D557 D559
+# the gate, item 11; `D557` was ratified by the visionary (`D559`), so its amendment is his to make: "ok, continue"
+
+D660 2026-11-18 [V] ratifies D612
+  resp:  six things the client does for a workflow and has not promised are held as assumed, reopening when the field check reports one broken, when a payload recorded anew shows it, or when the client documents it differently, as `D612` has it [V]
+  touches: D612 D569 D504
+# put to the visionary after the gate list, the interviewer having left it off: the precondition and the reopening condition were the interviewer's wording through `D504`, `D569` and `D612`; "yes to both"
+
+D661 2026-11-18 [V] ratifies D555
+  resp:  that an agent which misses a search searches again is held as assumed, reopening if agents are seen to stop at one missed search, as `D555` has it [V]
+  touches: D555 D636
+# as `D660`: "yes to both"

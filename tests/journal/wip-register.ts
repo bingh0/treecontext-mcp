@@ -89,6 +89,31 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   // subprocess check that a read_only server really does refuse to ingest —
   // a clause whose gate lives in startServer, where no in-process spin would
   // ever have reached it.
+  // The beta.5 workflow cut (interview 2026-11-15 to 2026-11-18, rulings
+  // D479–D617): four surfaces scoped before their build, by design — the
+  // feature files are the contract the build is measured against. Each
+  // leaves the register when its scenarios bind. The release gate must
+  // name any still here as acceptable for `0.1.0-beta.5`.
+  {
+    feature: 'journal-workflows',
+    reason: 'Scoped before its build (D487 and the rulings beside it): a dynamic workflow as one run, a lane for each subagent, its outcomes and its summary. Leaves when its scenarios bind from payloads recorded from a real workflow run (D577, D612).',
+    ruledOn: '2026-11-18',
+  },
+  {
+    feature: 'journal-workflow-continuity',
+    reason: 'Scoped before its build (D489, D519, D610, D541, D564, D570 and the rulings beside them): a workflow run across a /clear, an exit, a stop, a relaunch, a /restart, an upgrade and an outage. Leaves when its scenarios bind.',
+    ruledOn: '2026-11-18',
+  },
+  {
+    feature: 'journal-workflow-briefs',
+    reason: 'Scoped before its build (D499, D500, D502, D505, D507 and the rulings beside them): briefs, checkpoints and workers inside a workflow. Leaves when its scenarios bind.',
+    ruledOn: '2026-11-18',
+  },
+  {
+    feature: 'journal-workflow-reading',
+    reason: 'Scoped before its build (D496, D491, D522, D551, D556, D567 and the rulings beside them): the line beside a result, the packet, a read of a run, searches and exports. Leaves when its scenarios bind.',
+    ruledOn: '2026-11-18',
+  },
 ]
 
 /** The runner's wip entries for every ruling: the feature's stem while

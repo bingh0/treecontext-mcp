@@ -404,6 +404,65 @@ Part 2 = migration-backup corpus); scenario coverage names files under
   Rulings: ratification at review.
   Coverage: `scenario` — journal-workers, journal-runs.
 
+- **N33 — A workflow journaled as one run, every subagent its own history.** *(recorded 2026-11-15, the beta.5 interview's root)*
+  "When I run a dynamic workflow in Claude Code it is journaled as one run in which every subagent keeps its own history and its own summary, so any agent can tell them apart and read one subagent's trail without the others mixed in; each subagent's result is kept as its summary, every subagent is accounted for when the run ends, and all of it is still findable after a `/clear`; I write and start workflows the normal way; the journal depends only on what the client officially tells it, and what it learns from anywhere else is kept as enrichment that nothing relies on."
+  Beneficiary: orchestrating-developer.
+  Weight: **H** (5).
+  Evidence: D479, D481, D483, D487, D489, D492, D494, D496, D499, D500, D502, D505, D507, D509, D511, D513, D515, D517, D519, D521, D522, D524, D525, D527, D528, D529, D530, D531, D532, D533, D534, D535, D536, D537, D538, D540, D541, D542, D543, D544, D545, D547, D548, D549, D553, D556, D558, D560, D563, D564, D573, D574, D578, D579, D583, D584, D585, D586, D587, D588, D589, D591, D592, D593, D598, D603, D607, D608, D611, D615, D616 — the whole workflow contract serves this root; the interviewer's reflection was corrected twice by the visionary ("the agents should be able to determine each subagents history & summaries so they aren't all mixed together"; "undocumented stuff can be used for enrichment, but we can't rely on it").
+  Rulings: ratification at review.
+  Coverage: `scenario` — journal-workflows, journal-workflow-continuity, journal-workflow-briefs, journal-workflow-reading.
+
+- **N34 — After a `/clear` the conversation recovers.** *(recorded 2026-11-15)*
+  "After a `/clear` my next request is to review treecontext and reorient, identical to a cold start; I need the session to recall what was going on before the `/clear` so the conversation recovers and continues from there."
+  Beneficiary: developer.
+  Weight: **H** (5).
+  Evidence: D481, D483, D489, D496, D505, D507, D509, D511, D513, D515, D519, D521, D522, D524, D525, D528, D529, D530, D533, D538, D540, D541, D542, D548, D553, D556, D558, D560, D563, D564, D583, D584, D587, D588, D595, D603, D608, D615, D616 — the visionary's own words: "Success is recalling what was going on before the /clear, failure would be inability to recover/continue the chat conversation from prior to the /clear".
+  Rulings: ratification at review.
+  Coverage: `scenario` — journal-workflow-continuity, journal-workflow-reading.
+
+- **N35 — The journal does not break when a client changes.** *(recorded 2026-11-15)*
+  "I need the journal not to break when a client changes something it never promised, across the three clients it follows."
+  Beneficiary: maintainer.
+  Weight: **H** (4).
+  Evidence: D494, D502, D519, D524, D527, D528, D529, D531, D532, D533, D534, D536, D547, D572, D574, D577, D578, D585, D596, D603, D607, D611, D612, D615, D618 — the visionary's ruling of 2026-11-11: "programs that end up relying on undocumented aspects inevitably carry a high maintenance burden (imagine multiplying across 3 major TUI - claude, codex, agy)".
+  Means, ruled: six behaviours the client has not promised are held as named assumptions and watched in the field (D612, D585); what the client merely happens to reveal is enrichment that nothing depends on, and nothing is owed for a client's release as such (D572); the rule under them, that load-bearing reads use only what the client's hook reference documents, is the visionary's of 2026-11-11, which the interview opened on.
+  Rulings: ratification at review.
+  Coverage: `scenario` — journal-workflow-continuity (the field check and what enrichment reads as when it cannot be read); `structural` beside it — D577, D578; the six assumptions sit on the fence (D612).
+
+- **N36 — What a client happens to reveal is kept anyway.** *(recorded 2026-11-15)*
+  "I want what a client happens to reveal kept anyway, because it may help a later query and I will never know if it is never recorded."
+  Beneficiary: developer.
+  Weight: **L** (2).
+  Evidence: D527, D529, D533, D572, D591, D597, D611 — the visionary's ruling of 2026-11-11: "capturing it for enrichment, or 'flavor', seems okay, since it may actually help in queries. if you never record it, you'll never know if it's useful".
+  Means, ruled: enrichment is shown where found and reads as unknown where not, and nothing depends on it (D572).
+  Rulings: ratification at review.
+  Coverage: `scenario` — journal-workflows (a subagent's prompt, an inner workflow's grouping, a restart's link), journal-workflow-reading (a label, the client's status word).
+
+- **N37 — Hundreds of subagents cost no extra turns or waiting.** *(recorded 2026-11-15)*
+  "Running hundreds of subagents must not cost me extra turns or waiting for the journal's sake."
+  Beneficiary: orchestrating-developer.
+  Weight: **M** (3).
+  Evidence: D500, D501, D513, D522, D538, D545, D556, D564, D566, D583, D590, D593, D606, D630, D636, D642, D643, D646 — the interviewer's reading of the choice behind D485, accepted as written at the intent checkpoint; no number was set (D566).
+  Rulings: ratification at review.
+  Coverage: `partial` — scenarios in journal-workflows (no summary asked of an unbriefed subagent, no orientation routine) and journal-workflow-reading (replies held to a size); no bound on how long the journal may take is set (D566), and where being complete and being quick pull apart this need yields to N33, as the tension link below records.
+
+- **N38 — What beta.5 adds stays thin and cheap to change.** *(recorded 2026-11-15)*
+  "This area moves fast, so what `beta.5` adds must stay thin and cheap to change."
+  Beneficiary: maintainer.
+  Weight: **M** (3).
+  Evidence: D501, D502, D505, D527, D534, D544, D549, D566, D572, D574, D575, D576, D580, D581, D586, D589, D595, D596, D597, D606, D618 — the interviewer's reading of the visionary's "i also happen to think this is very fast moving, and dynamic workflows didn't exist at the beginning of 2026".
+  Means, ruled: no requirement on the database or the store beyond what is in use (D606).
+  Rulings: ratification at review.
+  Coverage: `absence` — the fence's beta.5 entries: declined D501, D575, D576, D580, D581; deferred D544, D566, D595, D596, D597, D618, D658.
+
+- **N39 — What I am certain happened can be reached.** *(recorded 2026-11-18 at the checklist sweep; restated the same day as N40)*
+  "When I am certain something happened in the past, the agent can get to it within a few queries, and the journal's replies give it somewhere to go next."
+  Beneficiary: developer.
+  Weight: **H** (4).
+  Evidence: D553, D555, D556, D557, D558, D560, D563, D573, D579, D590, D592 — arrived only through the sweep: "grinding would be a situation where the agent could not return a useful query to the user that the user is certain happened in the past"; the first statement's promise that a search "never comes back empty while the journal holds it" was withdrawn on the visionary's "we know bm25 and other search methods are accurate but not perfect".
+  Rulings: ratification at review.
+  Coverage: `scenario` — journal-workflow-reading (breadcrumbs, the lanes with no summary, a run's read), journal-workflow-continuity (old lanes given their summaries at the upgrade); the assumption that an agent rephrases a search that misses sits on the fence (D555).
+
 ## Tension links (ratified resolutions)
 
 - N3 (capture everything) ↔ N8 (privacy): resolved local-only +
@@ -414,6 +473,10 @@ Part 2 = migration-backup corpus); scenario coverage names files under
 - N5 (many agents) ↔ N6 (identity): resolved by worktree→primary-root
   identity unification so subagent lanes land mergeable
   (project-identity §3.4).
+- N33 (every subagent's history whole) ↔ N37 (no waiting for the
+  journal's sake): resolved for N33 — under load the journal may be
+  late and is never incomplete (D560, the visionary's "as long as we can
+  reconstruct the time and sequence of every lane ... we are ok").
 
 ## Fenced intent (declared out of scope — see the fence for whys and dates)
 
@@ -424,7 +487,10 @@ Layer-3 interaction (ccr owns it) · product renaming · performance
 release-gate numbers (shapes pinned, numbers bench-tunable) · media byte
 storage/versioning/thumbnailing · multi-reference entries · a
 performance bound for the subagent work (D306) · access control on the
-store, traced not refused (D293).
+store, traced not refused (D293) · a prompt asking the dispatcher to
+name its workflow subagents (D501) · going back to an older release in
+place (D575) · an older release reading a workflow's run (D576) ·
+deleting one run's record whole (D580) · token or cost totals (D581).
 
 ## Open items for the visionary
 
