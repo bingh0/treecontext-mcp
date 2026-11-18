@@ -183,10 +183,11 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   @D652
   Scenario: an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open
     Given a workflow's run "r1" that was open, with "s2" "not yet ended", when it was exported from another store
+    And this store's own workflow run "r2" still open
     When it is imported into this store and the next session starts and the developer runs the doctor
     Then an agent that reads the run "r1" sees it as the exporter left it, open with "s2" "not yet ended", marked as imported
-    And the packet handed to the new session's agent lists the runs still open without "r1"
-    And the developer running the doctor sees the runs still open listed without "r1"
+    And the packet handed to the new session's agent names "r2" and not "r1" among the runs still open
+    And the developer running the doctor sees "r2" and not "r1" among the runs still open
 
   # ---- a stop in the client (D610 as amended by D615)
 
@@ -565,7 +566,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   Scenario Outline: a result that arrives while the journal is unavailable is recorded late and the next session is told its record <outcome>
     Given a workflow whose run "r1" is running while the journal can save nothing, and still cannot when the workflow's result arrives at 11:00
     When the result arrives, the store can be written again at 11:30 with <lost> of the held events lost, and later the next session starts
-    Then the line the journal puts beside the workflow's result says the journal is unavailable and carries no count of subagents
+    Then the line the journal puts beside the workflow's result says the journal is unavailable and carries no counts
     And a reader of the store by plain SQL finds the held events of "r1" written and the run "r1" closed at 11:00
     And the packet handed to the new session's agent says the record of the run "r1" <outcome>
 
@@ -622,16 +623,16 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
     Examples:
       | sign                                                                   | assumption                                                         |
-      | a workflow's result arrives with no subagent start or stop event       | the client sends the subagent start and stop events for a workflow |
+      | a workflow's result carrying the replies of 3 subagents arrives with no subagent start or stop event | the client sends the subagent start and stop events for a workflow |
       | a launch's result carries no run id                                    | the launch's result carries the run's id                           |
       | no default subagent of a workflow reports the type "workflow-subagent" | a default subagent reports the type "workflow-subagent"            |
 
   @D570
   Scenario: a new finding rides once in the next session's packet, even when other sections give way
-    Given a new finding that a launch's result carries no run id, a finding no packet has carried yet, and a packet that would pass its size limit
+    Given a new finding that a launch's result carries no run id, a finding no packet has carried yet, and 40 briefs in effect, enough to put the packet over its size limit
     When the next session starts, and later another session starts with no new finding
     Then the packet handed to the new session's agent carries one line saying the assumption that the launch's result carries the run's id looks broken and that the doctor has the detail
-    And the packet handed to the new session's agent still carries the line about that finding
+    And the packet handed to the new session's agent carries the briefs section given way to one count line, and the finding's line remains
     And the packet handed to the later session's agent carries no line about that finding
 
   @D570
@@ -642,14 +643,14 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   @D570
   Scenario: a result with no subagent event that may be a workflow that started no subagents is said to be either
-    Given a workflow's result that arrived with no subagent start or stop event, where the journal cannot tell whether the workflow started no subagents
+    Given a workflow's result that arrived carrying no reply of any subagent and with no subagent start or stop event, where the journal cannot tell whether the workflow started no subagents
     When the developer runs the doctor
     Then the developer running the doctor sees the line say the result may be either a workflow that started no subagents or the assumption that the client sends the subagent start and stop events for a workflow looking broken, since the moment the journal first saw it
 
   @D571
   Scenario: a client release that stops sending subagent events for workflows does not go unseen by the developer
     Given a client release that stops sending the subagent start and stop events for a workflow's subagents
-    When a workflow's result arrives with no subagent event and the developer runs the doctor
+    When a workflow's result carrying the replies of 3 subagents arrives with no subagent start or stop event and the developer runs the doctor
     Then the developer running the doctor sees a workflow section carrying the finding that the client sent no subagent start or stop events for the run
 
   @D572

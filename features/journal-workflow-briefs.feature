@@ -21,7 +21,7 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
   Scenario: a briefed subagent of a workflow is registered in both the workflow's run and its brief's run
     Given a brief for the agent type "reviewer" naming the run "login-rework" and the key "login-form"
     And a workflow launch whose script starts 1 subagent of the type "reviewer" and 2 subagents of the type "workflow-subagent"
-    When the reviewer subagent is registered
+    When the workflow's 3 subagents are registered
     Then an agent that reads the workflow's run sees 3 subagents listed, the reviewer among them
     And a reader of the store by plain SQL finds the reviewer's lane naming the workflow's run and the run "login-rework" with the key "login-form"
     And an agent that reads the workflow's run sees "login-rework" and "login-form" beside the reviewer and beside neither default subagent
@@ -95,8 +95,8 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
       | count | start | first | last | naming                                                  |
       | 1     | 3     | 4     | 4    | names the reviewer with checkpoint number 4             |
       | 2     | 3     | 4     | 5    | names each reviewer with the checkpoint number it wrote |
-      | 64    | 3     | 4     | 67   | gives the count of 64 reviewers                         |
-      | 64    | 1     | 2     | 65   | gives the count of 64 reviewers                         |
+      | 64    | 3     | 4     | 67   | names reviewers with the checkpoint each wrote until one more would bring the line to 3000 characters, and counts the others, the named and the counted making 64 |
+      | 64    | 1     | 2     | 65   | names reviewers with the checkpoint each wrote until one more would bring the line to 3000 characters, and counts the others, the named and the counted making 64 |
 
   @D549
   Scenario: many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup
@@ -280,6 +280,7 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
     Then an agent that reads the workflow's run sees the first worker under "agent-a2" with its summary "lint clean" and no longer reading "not yet ended"
     And the agent sees the second worker under "agent-a2" no longer reading "not yet ended"
     And a reader of the store by plain SQL finds the second worker's registration reading retired as a phantom, with the moment it was noticed and the status call as what noticed it
+    And the same reader finds no summary row and no exit time for the second worker
 
   @D531
   Scenario Outline: a worker whose ticket declares <declared> as its parent sits under the subagent whose lane made the call

@@ -52,7 +52,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And the reader finds each of the 3 rows in the lane of "a2" naming its writer as the subagent "a2" of the run for "audit"
     And an agent that reads the run for "audit" sees the run list the lanes of "a1", "a2" and "a3"
     And a reader of the store by plain SQL finds each of those 3 lanes naming the run for "audit"
-    And an agent that reads the run for "audit" sees it closed, listing "a1", "a2" and "a3" as ended with the summaries "no issues found", "CSRF token mismatch" and "2 files changed"
+    And an agent that reads the run for "audit" sees it closed, listing "a1", "a2" and "a3" as ended with a summary
+    And the agent, following each summary's pointer, reaches the summaries "no issues found", "CSRF token mismatch" and "2 files changed" of "a1", "a2" and "a3"
 
   @D651
   Scenario: a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane
@@ -85,7 +86,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And the main agent reads "src/auth.ts" with the identical tool call within the dedup window
     And the subagent "a1" reads "src/auth.ts" with the identical tool call a second time within the dedup window
     When the workflow's result arrives
-    Then a reader of the store by plain SQL finds <subagents> rows for that call, one in each subagent's lane, each naming its own subagent as the writer and carrying its own time
+    Then a reader of the store by plain SQL finds <subagents> rows for that call in the subagents' lanes, one in each, each naming its own subagent as the writer and carrying its own time
     And the reader finds one row for that call in the main agent's lane and one in the lane of "a1"
 
     Examples:
@@ -188,6 +189,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     Then a reader of the store by plain SQL finds two runs, each subagent's lane naming its own workflow's run and no other
     And the line the journal emits beside the result of "B" counts <b> subagents
     And an agent that reads the run for "A" sees it open, listing <a> subagents, each "not yet ended"
+    And the reader of the store by plain SQL finds the run for "B" closed at its result
 
     Examples:
       | a    | b |
@@ -212,7 +214,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     When the result of "B" arrives
     Then an agent that reads the run for "A" sees exactly 3 subagents listed, "a1", "a2" and "a3"
     And the same agent reading the run for "B" sees exactly 2 subagents listed, "b1" and "b2"
-    And an agent that reads the run for "A" sees each of "a1", "a2" and "a3" listed as not settled
+    And an agent that reads the run for "A" sees each of "a1", "a2" and "a3" "not yet ended"
 
   @D527
   Scenario Outline: a workflow of <outer> subagents running a workflow of <inner> is one run of <total> subagents
@@ -250,7 +252,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And a reader of the store by plain SQL finds the remark "checking the login form" in the lane of "a1" as part of its history
     And the reader finds the summary row of "a1" not holding the remark
     And a reader of the store by plain SQL finds the summary row of "a2" holding "no issues found"
-    And an agent that reads the run sees "a1" ended with the structured reply as its summary and "a2" ended with "no issues found" as its summary
+    And an agent that reads the run sees "a1" and "a2" listed as ended with a summary
+    And the agent, following each summary's pointer, reaches the structured reply as the summary of "a1" and "no issues found" as the summary of "a2"
 
   @D493
   Scenario: a subagent whose last act was a structured reply is never left without a summary row
@@ -310,7 +313,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     Given a session whose main agent launched the workflow "audit" of 3 subagents, "a1", "a2" and "a3", all still working, and started the subagent "explorer" with the Agent tool, still working
     When the client's failure event arrives naming no subagent, the main agent's own turn having failed with the error "model_not_found"
     Then a reader of the store by plain SQL finds 1 row in the main agent's lane saying the turn failed, with "model_not_found" as the client's words
-    And the reader finds the run for "audit" still open, with "a1", "a2", "a3" and "explorer" each still live and none of them settled or retired
+    And the reader finds the run for "audit" still open, with "a1", "a2" and "a3" each still live, and "explorer" still live, none of them settled or retired
+    And the reader finds the main agent's session reading as not ended
 
   @D495
   Scenario: a subagent that never sent a stop event is neither left running nor given what nobody stated
@@ -389,7 +393,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D523
   Scenario Outline: a subagent that stalls after <calls> tool calls and is started again reads as two subagents
-    Given a workflow subagent "a1" that stalls after <calls> tool calls, and the client starts it again from its prompt as "a1-retry", which ends with the final message "no issues found"
+    Given a workflow subagent "a1" that stalls after <calls> tool calls, and the client starts it again from its prompt as "a1-retry", which ends with the final message "no issues found", and the workflow's result has arrived
     And the client's events show two subagents and nothing joining them, and nothing the client writes beside the run joins them
     When an agent reads the workflow's run
     Then the agent sees "a1" read as "ended without a stop event", its lane holding <calls> tool call rows
@@ -405,7 +409,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D523
   Scenario: where the client's own run file joins a stalled attempt and its restart, the read says so as extra detail
-    Given a stalled workflow subagent "a1" and its restart "a1-retry", given the same key and label in the client's own run file
+    Given a stalled workflow subagent "a1" and its restart "a1-retry", given the same key and label in the client's own run file, and the workflow's result has arrived
     When an agent reads the workflow's run
     Then the agent sees, as extra detail, that "a1" and "a1-retry" are one piece of work
     And the agent sees "a1" still read as "ended without a stop event" and "a1-retry" with its own lane
@@ -444,8 +448,10 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   Scenario: a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it
     Given a brief row for the builder role that names the run "r1" and the key "login-form", marked as the builder's own
     When a workflow subagent of the builder role starts and later stops without having written a summary of its own
+    And the builder stops a second time, still without a summary of its own
     Then the context the subagent-start hook emits for the builder asks it to end with a summary of its own
-    And the subagent-stop hook's output blocks the stop once, naming the missing summary
+    And the subagent-stop hook's output blocks the first stop, naming the missing summary
+    And the subagent-stop hook's output for the second stop does not block it
 
   @D485
   Scenario: a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary
@@ -482,7 +488,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And a recorded run of a workflow of 1000 subagents, each told at its start that it need not run the orientation routine, in which every one of the subagents made at least 1 captured tool call
     When a reader of the store by plain SQL reads the lanes of those 1000 subagents
     Then the reader finds at least 1 captured tool call in each of the 1000 lanes
-    And the reader finds, in those lanes, no captured call to the journal's status tool, export tool or query tool
+    And the reader finds that in every one of those lanes the first captured tool call is a call to some tool other than the journal's status tool, export tool or query tool
+    And the context the subagent-start hook emitted for each of those 1000 subagents carries the one line saying it need not run the orientation routine
 
   # The prompt kept
 
@@ -501,10 +508,12 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D560
   Scenario Outline: with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone
-    Given a main agent that launches a workflow of <subagents> subagents and keeps working while they run
-    And all <agents> agents write at once, some of the journal's writing falls behind, and the subagent "a1" makes <calls> tool calls in the same instant
+    Given a main agent that launches a workflow of <subagents> subagents and makes 10 tool calls of its own while they run
+    And every subagent but "a1" makes 5 tool calls and ends with a final message, and "a1" makes <calls> tool calls in the same instant and ends with a final message
+    And all <agents> agents write at once, and some of the journal's writing falls behind
     When the workflow's result has arrived and a reader of the store chooses each agent's rows by plain SQL and orders them by their times
     Then the reader gets <agents> histories, each from that agent's start to its end, the main agent's included
+    And the reader finds the main agent's history holding its 10 tool call rows, the history of "a1" holding <calls> tool call rows and its summary row, and every other subagent's history holding 5 tool call rows and its summary row
     And the reader finds every row carrying the time its event happened, its writer, its lane, its run and its content
     And the reader finds the <calls> rows of "a1" in that instant read back in the same order on every read
 

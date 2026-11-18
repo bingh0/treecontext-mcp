@@ -107,18 +107,18 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | full  | unsummarized | naming                                                                                   |
       | 400   | 5            | every one of the 5 and counts none of them                                               |
       | 2999  | 40           | every one of the 40 and counts none of them                                              |
-      | 3000  | 41           | at least 1 of the 41 and counts the others, the named and the counted together making 41 |
-      | 3001  | 41           | at least 1 of the 41 and counts the others, the named and the counted together making 41 |
-      | 40000 | 600          | at least 1 of the 600 and counts the others, the named and the counted together making 600 |
+      | 3000  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |
+      | 3001  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |
+      | 40000 | 600          | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 600 |
 
   @D369
   Scenario: a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late
     Given a reviewer leg under the run "r1" and the key "login-form" that the Agent tool returns directly
     And a builder leg under the run "r1" and the key "login-form" that the Agent tool launched in the background
     When the reviewer leg finishes and the Agent tool returns it
-    Then the subagent-stop hook's output hands the main agent the one-line pointer at a summary row whose writer is "reviewer" and which carries the run "r1" and the key "login-form"
+    Then the main agent receives, beside the Agent tool's result, one added line naming the summary row, its writer "reviewer", the run "r1" and the key "login-form"
     When the builder leg's return arrives later in the conversation as a notification
-    Then the output of the hook that sees the builder's return arriving hands the main agent, beside that return, the one-line pointer at a summary row whose writer is "builder" and which carries the run "r1" and the key "login-form"
+    Then the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "r1" and the key "login-form"
 
   @D491
   Scenario: the packet after a /clear carries a section on the runs still open after the chapter and the bookmark
@@ -150,7 +150,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Given the main lane's chapter summary "plan: wire the login form; next: write its tests" and its newest bookmark "at: CSRF test failing in login.test"
     And the workflow run "r7" of 1000 subagents still open, 400 of them not yet ended, too many to name within the packet's limit
     When the developer types /clear and sends the next prompt
-    Then the packet handed to the new session's agent names at least 1 of the 400 subagents not yet ended and counts the others, the named and the counted together making 400
+    Then the packet handed to the new session's agent names subagents not yet ended in turn until one more would bring the packet to 3000 characters, and counts the others, the named and the counted together making 400
     And the whole packet is under 3000 characters
     And the packet carries the chapter summary and the bookmark whole
 
@@ -175,7 +175,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the packet does not fit even with the briefs as one line
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent gives the briefs as one line
-    And the packet names the run "r7" with its counts, and the subagents not yet ended it names and those it counts instead of naming together make 400
+    And the packet names the run "r7" with its counts, naming subagents not yet ended in turn until one more would bring the packet to 3000 characters and counting the others, the named and the counted together making 400
 
   @D539
   Scenario Outline: with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line
@@ -205,7 +205,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent carries the chapter summary and the bookmark whole, followed by 4 lines: the finding of the field check, the run "r5" stopped unfinished, the run "r6" completed late, and the brief "login-form" no longer handed out
     And the packet gives the briefs in effect as one line: 5 in effect, the age of the oldest, and that the status lists them
-    And the packet names the run "r7" with its counts, and the subagents not yet ended it names and those it counts instead of naming together make 400, below those 4 lines
+    And the packet names the run "r7" with its counts, naming subagents not yet ended in turn until one more would bring the packet to 3000 characters and counting the others, the named and the counted together making 400, below those 4 lines
 
   @D522
   Scenario Outline: a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers
@@ -260,6 +260,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D545
   Scenario Outline: a default subagent in a workflow of <subagents> searches its own lane and its launch
     Given the workflow run "r7" of <subagents> default subagents, among them "agent-a05", launched under the main agent's plan "plan: wire the login form"
+    And its own lane, the launch of "r7" and its script each hold a row mentioning "login", and every other subagent of "r7" holds a row mentioning "login"
     And a store holding the lanes of default subagents of earlier, unrelated workflows, each mentioning "login"
     When "agent-a05" searches "login" without asking for more
     Then the reply "agent-a05" receives draws on its own lane, the launch of "r7", the script captured with the launch and the plan "plan: wire the login form"
@@ -327,6 +328,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the main agent searches "CSRF token mismatch" without asking for the whole store
     Then the main agent's search reply says 900 more matches lie in subagents' trails of "r7" and 5 in "r8"
     And the main agent's search reply counts 900 lanes of "r7" holding a match and names none of them
+    And the main agent's search reply gives the way to read the run "r7"
     And the main agent's search reply names the 5 lanes of "r8" by id, "agent-b01" to "agent-b05"
 
   @D551
@@ -361,11 +363,13 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   Scenario: the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome
     Given a store holding 349 subagent lanes that have no summary
     And among them "agent-a33" of the type "reviewer" in the run "r7", started at 14:05 and ended at 14:20 holding 48 rows, stopped leaving no summary
+    And a lane of the type "reviewer" started at 15:10 and a lane of the type "tester" started at 14:10, both with no summary
     And 3 of them in the run "r7" not yet ended and 4 in "r7" ended without a stop event
     And 2 of them labeled "security pass"
     When the main agent asks for the list of lanes that have no summary, narrowed to 14:00 to 14:30 and the agent type "reviewer"
     Then the main agent receives "agent-a33" with its type "reviewer", its run "r7", its start 14:05 and end 14:20, 48 rows and the outcome "stopped leaving no summary"
     And the main agent receives no lane that started outside 14:00 to 14:30 or of another type
+    And the list the main agent receives holds "agent-a33" and neither the "reviewer" lane started at 15:10 nor the "tester" lane started at 14:10
     When the main agent asks for the list of lanes that have no summary, narrowed to the run "r7" and the outcome "ended without a stop event"
     Then the main agent receives the 4 lanes of "r7" that ended without a stop event and no other
     When the main agent asks for the list of lanes that have no summary, narrowed to the label "security pass"
