@@ -275,7 +275,10 @@ hand-written models, never the client's word.
   retires a leg left live as cut and makes a `claude -p` child with a
   ticket a worker, never a self; `stop` sends that worker back once;
   `git-self.ts` reads where a session runs (worktree, branch) for its
-  registration
+  registration; `session-end` and `stop-failure` hold Claude Code's
+  SessionEnd and StopFailure in staging as sent (`held-event.ts`, kinds in
+  capture-marks.ts `HELD_EVENT_KINDS`): the drain writes no entry from
+  either until the units that build D519, D607, D637 and D647
 - `src/hooks/hook-client.ts` — the client a hook runs for (D404): named
   by the command install wrote (`--client <name>`, handed on by the hook
   script), never read from the payload; the clients whose own events state

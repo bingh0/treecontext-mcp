@@ -1,7 +1,7 @@
 import { CLIENTS_REGISTERING_NO_SELF } from '../hooks/hook-client.js'
 import { UNREGISTERED_SRC } from '../references.js'
 import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
-import { PRE_TOOL_USE_MARK, NO_RESULT_MARK, NO_TURN_END_MARK, TURN_INTERRUPTED_KIND, GAP_TOOL_USE_ID_KEY, ownLaneRowSql } from '../persistence/capture-marks.js'
+import { PRE_TOOL_USE_MARK, NO_RESULT_MARK, NO_TURN_END_MARK, TURN_INTERRUPTED_KIND, HELD_EVENT_KINDS, GAP_TOOL_USE_ID_KEY, ownLaneRowSql } from '../persistence/capture-marks.js'
 import { stampEchoBoundaries } from '../persistence/echo-index.js'
 import type { MemoryStore } from '../memory-store.js'
 import type { Persistence } from '../persistence/store.js'
@@ -674,6 +674,12 @@ export class IngestionLoop {
           // D408: Codex's PreToolUse is the account of a call held until the
           // call's own PostToolUse or its turn's end; it is no entry itself.
           // The call is journaled once, from whichever of the two comes.
+        } else if (row.kind != null && HELD_EVENT_KINDS.includes(row.kind)) {
+          // D519, D637, D607, D647: the client's session-end and failure
+          // events, held as the client sent them. What the journal does with
+          // either is not built yet; until it is, no entry is written from
+          // one, and the row stays in staging until the purge of processed
+          // rows.
         } else if (row.kind === TURN_INTERRUPTED_KIND) {
           // D408: a turn the developer interrupted (Codex's Interrupt, no
           // Stop): a capture-gap entry naming its reply as not captured,

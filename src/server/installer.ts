@@ -1485,6 +1485,9 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     'stop': hookScriptContent('stop', debug),
     'subagent-start': hookScriptContent('subagent-start', debug),
     'subagent-stop': hookScriptContent('subagent-stop', debug),
+    // D519, D607: the client's session-end and failure events, held.
+    'session-end': hookScriptContent('session-end', debug),
+    'stop-failure': hookScriptContent('stop-failure', debug),
     // D413: Antigravity CLI's named hook, the event after the script's path.
     'agy': hookScriptContent('agy', debug),
   }
@@ -1692,6 +1695,9 @@ export interface ClaudeHookEntry {
   /** Which shell Claude Code should run `command` in. Windows only — see
    *  hookShellFor. Absent on POSIX, where `sh -c` is the only option. */
   shell?: HookShell
+  /** Seconds before the client cancels the hook; written only where its
+   *  default would cut a hook short (SessionEnd, SESSION_END_HOOK_TIMEOUT_S). */
+  timeout?: number
 }
 
 /** The shells Claude Code will hand a hook command to. */
@@ -2111,6 +2117,8 @@ const CLAUDE_EVENT_MISSED: Readonly<Record<string, string>> = {
   Stop: "the assistant's responses are not journaled",
   PreCompact: 'no recovery snapshot is written before a compaction',
   SessionStart: 'no session is registered and no re-orientation packet is shown',
+  SessionEnd: "a session's end is not read",
+  StopFailure: 'a failed subagent reads live until its workflow finishes',
 }
 
 /** Doctor's words for the unwired events: each event and what is missed,
@@ -2150,12 +2158,17 @@ function applyClaudeHookBlock(
   const stopCmd = hookCmd('stop')
   const subagentStartCmd = hookCmd('subagent-start')
   const subagentStopCmd = hookCmd('subagent-stop')
+  const sessionEndCmd = hookCmd('session-end')
+  const stopFailureCmd = hookCmd('stop-failure')
 
   const ownedPrefixes = [TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES]
   const isOwned = (cmd: string) => ownedPrefixes.some(p => cmd.includes(p))
 
   function ensureHookEntries(
     matchers: ClaudeHookMatcher[], matcherStr: string | undefined, commands: string[],
+    // Seconds, written only where the client's default would cut the hook
+    // short of its own budget (SessionEnd's shared 1.5 s).
+    timeout?: number,
   ): ClaudeHookMatcher[] {
     let entry = matchers.find(m => m.matcher === matcherStr)
     if (!entry) {
@@ -2172,11 +2185,11 @@ function applyClaudeHookBlock(
       // forever — and a PowerShell-form command read by bash (or the
       // reverse) is a hook that silently never runs. On POSIX there is one
       // shell and nothing to disambiguate, so the key stays absent.
-      entry.hooks.push(
-        process.platform === 'win32'
-          ? { type: 'command', command: cmd, shell: hookShell }
-          : { type: 'command', command: cmd },
-      )
+      entry.hooks.push({
+        type: 'command', command: cmd,
+        ...(process.platform === 'win32' ? { shell: hookShell } : {}),
+        ...(timeout !== undefined ? { timeout } : {}),
+      })
     }
     return matchers
   }
@@ -2249,8 +2262,34 @@ function applyClaudeHookBlock(
   ensureHookEntries(subagentStop, undefined, [subagentStopCmd])
   hooks.SubagentStop = subagentStop
 
+  // SessionEnd (D519, D637) and StopFailure (D607, D647): the session's end
+  // with the reason the client gave, and a turn that ended on an error in
+  // place of a stop, a subagent's naming it. Each hook holds the event in
+  // staging as the client sent it (hooks/held-event.ts). Claude Code gives
+  // SessionEnd hooks a shared 1.5 s unless an entry's `timeout` is longer;
+  // the hook's own write waits up to HOOK_DB_TIMEOUT_MS on a busy store, so
+  // the entry carries the 15 s every hook's budget is held under
+  // (hooks/shared.ts). Written for Claude Code alone: a copy for another
+  // client (client null, the Codex copy an earlier build wrote) never had
+  // them, and Codex's own block wires only the events Codex's list marks
+  // wired (D406).
+  if (client !== null) {
+    const sessionEnd = hooks.SessionEnd ?? []
+    ensureHookEntries(sessionEnd, undefined, [sessionEndCmd], SESSION_END_HOOK_TIMEOUT_S)
+    hooks.SessionEnd = sessionEnd
+    const stopFailure = hooks.StopFailure ?? []
+    ensureHookEntries(stopFailure, undefined, [stopFailureCmd])
+    hooks.StopFailure = stopFailure
+  }
+
   return hooks
 }
+
+/** The `timeout` (seconds) on the SessionEnd entry: Claude Code runs
+ *  SessionEnd hooks within a shared 1.5 s unless an entry asks for longer,
+ *  and a hook's own budget is held under 15 s (hooks/shared.ts
+ *  HOOK_DB_TIMEOUT_MS, tests/hooks/hook-budget-locked.test.ts). */
+export const SESSION_END_HOOK_TIMEOUT_S = 15
 
 /** What each Claude Code hook event install registers is for — the
  *  install summary's gloss. An event without one is still listed. */
@@ -2264,6 +2303,8 @@ const CLAUDE_HOOK_PURPOSE: Readonly<Record<string, string>> = {
   Stop: 'assistant response capture',
   SubagentStart: 'subagent registration',
   SubagentStop: 'subagent report capture',
+  SessionEnd: "the session's end and the reason the client gave",
+  StopFailure: 'a turn that ended on an error, a subagent\'s naming it',
 }
 
 /** The install summary's hook lines, one per event of the block install

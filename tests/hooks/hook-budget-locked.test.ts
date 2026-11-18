@@ -54,13 +54,13 @@ function mkWorld(): W {
 }
 async function done(w: W): Promise<void> { for (const f of w.cleanups.reverse()) await f() }
 
-type Hook = 'stop' | 'subagent-stop' | 'subagent-start' | 'post-tool-use' | 'user-prompt-submit' | 'pre-compact' | 'session-start'
+type Hook = 'stop' | 'subagent-stop' | 'subagent-start' | 'post-tool-use' | 'user-prompt-submit' | 'pre-compact' | 'session-start' | 'session-end' | 'stop-failure'
 
 /** dist/hooks/<hook>.js when the build is newer than src/hooks/shared.ts
  *  (and every hook source), else the sources under tsx. */
 function hookArgv(hook: Hook): { argv: string[]; via: 'dist' | 'tsx' } {
   const dist = join(TS_ROOT, 'dist', 'hooks', `${hook}.js`)
-  const newest = Math.max(...['shared', 'hook-store', 'hook-deadline', hook].map((f) => statSync(join(TS_ROOT, 'src', 'hooks', `${f}.ts`)).mtimeMs))
+  const newest = Math.max(...['shared', 'hook-store', 'hook-deadline', 'held-event', hook].map((f) => statSync(join(TS_ROOT, 'src', 'hooks', `${f}.ts`)).mtimeMs))
   if (existsSync(dist) && statSync(dist).mtimeMs >= newest) return { argv: [dist], via: 'dist' }
   return { argv: tsxArgv(join(TS_ROOT, 'src', 'hooks', `${hook}.ts`)), via: 'tsx' }
 }
@@ -69,7 +69,10 @@ function run(w: W, hook: Hook, payload: Record<string, unknown>): { ms: number; 
   const { argv, via } = hookArgv(hook)
   const t0 = Date.now()
   const r = spawnSync(process.execPath, argv, {
-    input: JSON.stringify({ session_id: w.sessionId, cwd: w.proj, ...payload }),
+    // The world's session and project last: a recorded payload's own `cwd`
+    // (`/probe/work`) would resolve another store than the one locked here,
+    // and the hook would never meet the lock.
+    input: JSON.stringify({ ...payload, session_id: w.sessionId, cwd: w.proj }),
     env: sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') }),
     cwd: TS_ROOT, encoding: 'utf8', timeout: 30_000,
   })
@@ -88,11 +91,17 @@ const BUDGET_OF: Record<Hook, number> = {
   'user-prompt-submit': HOOK_DB_TIMEOUT_MS,
   'pre-compact': HOOK_DB_TIMEOUT_MS,
   'session-start': HOOK_DB_TIMEOUT_MS,
+  'session-end': HOOK_DB_TIMEOUT_MS,
+  'stop-failure': HOOK_DB_TIMEOUT_MS,
 }
 
 /** D400, D401: the failure and the batch's account the post-tool-use
  *  script also serves, as Claude Code 2.1.319 sent them (recorded). */
 const SERIAL = recordedSession('2.1.319', 'serial-failures-and-denials.ndjson')
+/** D519, D607: the session's end and a subagent's failure, as Claude Code
+ *  2.1.327 sent them (recorded). */
+const ENDINGS = recordedSession('2.1.327', 'workflow-subagent-endings.ndjson')
+const recordedEvent = (event: string): Record<string, unknown> => ENDINGS.find((e) => e['hook_event_name'] === event)!
 const recordedLine = (event: string, id: string): Record<string, unknown> => SERIAL.find((e) => e['hook_event_name'] === event
   && (e['tool_use_id'] === id || (Array.isArray(e['tool_calls']) && (e['tool_calls'] as Array<Record<string, unknown>>).some((c) => c['tool_use_id'] === id))))!
 
@@ -106,6 +115,8 @@ const HOOKS: Array<{ hook: Hook; label?: string; payload: (w: W) => Record<strin
   { hook: 'user-prompt-submit', payload: () => ({ hook_event_name: 'UserPromptSubmit', prompt: 'carry on' }) },
   { hook: 'pre-compact', payload: () => ({ hook_event_name: 'PreCompact' }) },
   { hook: 'session-start', payload: () => ({ hook_event_name: 'SessionStart', source: 'startup' }) },
+  { hook: 'session-end', payload: () => recordedEvent('SessionEnd') },
+  { hook: 'stop-failure', payload: () => recordedEvent('StopFailure') },
 ]
 
 describe.skipIf(process.platform === 'win32')('the real hooks against a whole-locked store (wall time)', () => {

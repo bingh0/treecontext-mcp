@@ -128,8 +128,7 @@
     {
       "event": "StopFailure",
       "when": "a turn ends on an API error, the main agent's or a subagent's (a subagent's carries its agent_id and agent_type)",
-      "disposition": "not-captured",
-      "lost": "a turn that ends on an API error fires no Stop, so that turn's assistant text is not journaled. Candidate for a later release",
+      "disposition": "wired",
       "observed": true
     },
     {
@@ -226,8 +225,7 @@
     {
       "event": "SessionEnd",
       "when": "a session ends, with the reason the client gives (seen at 2.1.327: other, clear, prompt_input_exit)",
-      "disposition": "not-captured",
-      "lost": "a session's end moment; declined until 0.1.0-beta.5 (features/OUT-OF-SCOPE.md, D396)",
+      "disposition": "wired",
       "observed": true
     }
   ]

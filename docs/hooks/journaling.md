@@ -18,6 +18,12 @@ the hook sources in `src/hooks/`.
 | `stop` | `Stop` | The assistant's final response of the turn (`last_assistant_message`; only a payload without it falls back to the last assistant text of `transcript_path`, which at Stop time still ends at the previous turn) → staging (priority 2). May then ask once for a bookmark (see [claude-code.md](claude-code.md)) |
 | `subagent-stop` | `SubagentStop` | The subagent's report (the `message` of the newest `SubagentHandback` call in `agent_transcript_path` when it made one, D371; else `last_assistant_message`; else the last assistant text of that transcript) → staging (priority 1) as kind `subagent-summary`, stamped with the subagent's agent fields. A leg's report is instead written directly as its summary row (the hooks door, below) |
 
+`session-end` (`SessionEnd`) and `stop-failure` (`StopFailure`) hold the
+client's event in staging as it was sent, the payload whole under its kind
+(`session-end`, `stop-failure`; a subagent's failure under its agent
+fields), and the drain writes no entry from it: what the journal does with
+a session's end or a failure (D519, D607, D637, D647) is not built yet.
+
 `subagent-start` (`SubagentStart`) stages nothing: it registers the
 subagent in the store's `session_registry`, which `subagent-stop`
 retires. With a brief in effect for the subagent's role it is also the

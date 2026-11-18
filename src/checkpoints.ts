@@ -20,7 +20,7 @@ import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
 import { MAIN_WRITER } from './persistence/session-registry.js'
 import { placementsOf } from './persistence/lane-scope.js'
-import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, resolvedCallEntrySql } from './persistence/capture-marks.js'
+import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, resolvedCallEntrySql, notHeldEventSql } from './persistence/capture-marks.js'
 
 export { ageText, plural }
 
@@ -324,7 +324,11 @@ export function countSessionEntries(db: DatabaseType, chain: string[], after: nu
   ).get(...chain, after, hi) as { n: number }).n
   let staged = 0
   if (hasTable(db, 'staging')) {
-    const marks = (db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).some((c) => c.name === 'captured_from')
+    const cols = db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>
+    const marks = cols.some((c) => c.name === 'captured_from')
+    // A held client event (the session's end, a failure, capture-marks.ts)
+    // is no entry: the drain writes none from it.
+    const notHeld = cols.some((c) => c.name === 'kind') ? `AND ${notHeldEventSql('s')}` : ''
     const notCalls = marks
       ? `AND (s.captured_from IS NULL OR s.captured_from NOT IN ('${PRE_TOOL_USE_MARK}', '${AGY_CALL_MARK}'))
          AND NOT (s.captured_from IN (${UNRESOLVED_CALL_MARKS.map((m) => `'${m}'`).join(', ')}) AND EXISTS (
@@ -332,7 +336,7 @@ export function countSessionEntries(db: DatabaseType, chain: string[], after: nu
                  AND (o.captured_from IS NULL OR o.captured_from NOT IN ('${PRE_TOOL_USE_MARK}', ${UNRESOLVED_CALL_MARKS.map((m) => `'${m}'`).join(', ')}))))`
       : ''
     staged = (db.prepare(
-      `SELECT COUNT(*) AS n FROM staging s WHERE s.session_id IN ${inList(chain.length)} AND s.processed = 0 AND s.timestamp > ? AND s.timestamp < ? ${notCalls}`,
+      `SELECT COUNT(*) AS n FROM staging s WHERE s.session_id IN ${inList(chain.length)} AND s.processed = 0 AND s.timestamp > ? AND s.timestamp < ? ${notCalls} ${notHeld}`,
     ).get(...chain, after, hi) as { n: number }).n
   }
   return Number(nodes) + Number(staged)

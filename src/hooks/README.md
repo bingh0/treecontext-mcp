@@ -79,6 +79,16 @@ for the three-layer model.
   the store refuses writes; otherwise its report is written as its
   summary row in its lane, stamped with run and key, and the leg retired.
   A stop it cannot write goes to the gap ledger
+- `session-end.ts`, `stop-failure.ts` (through `held-event.ts`) — Claude
+  Code's `SessionEnd` (the reason the session ended with) and `StopFailure`
+  (a turn that ended on an error in place of a stop, a subagent's carrying
+  its `agent_id` and `agent_type`), D519, D607, D637, D647: each staged as
+  the client sent it, the payload whole as JSON under its kind
+  (`session-end`, `stop-failure`, capture-marks.ts), a subagent's failure
+  under its agent fields. The drain writes no entry from either and the
+  readers of staged activity skip it; what the journal does with them is
+  later units'. On a store with no `kind` column the event is a gap, never
+  an unmarked row
 - `gap-ledger.ts` — the events a hook could not write while the store
   refused them, a refused staging write's included (`hook-gaps.jsonl`
   beside the store, else in the temp directory); the drain renames the

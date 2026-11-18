@@ -4,7 +4,7 @@
 
 Claude Code is the **verified reference platform** — the only platform
 whose capture adapter has passed a live-payload verification pass
-(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Nine hook events
+(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Eleven hook events
 are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 
 | Event | Matcher | Scripts run |
@@ -18,10 +18,20 @@ are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 | `Stop` | none | `tc-stop` |
 | `SubagentStart` | none | `tc-subagent-start` |
 | `SubagentStop` | none | `tc-subagent-stop` |
+| `SessionEnd` | none (`timeout` 15 s) | `tc-session-end` |
+| `StopFailure` | none | `tc-stop-failure` |
 
-Eight wrapper scripts back them (`CLAUDE_HOOK_SCRIPTS`): seven
-dispatchers plus the static `tc-session-reminder`; `tc-post-tool-use`
-serves the three tool events, by the payload's `hook_event_name`.
+Ten wrapper scripts back them, and `tc-agy` beside them for Antigravity
+CLI (`CLAUDE_HOOK_SCRIPTS`): nine dispatchers plus the static
+`tc-session-reminder`; `tc-post-tool-use` serves the three tool events,
+by the payload's `hook_event_name`. `SessionEnd` (the session's end and
+the reason the client gave, D519, D637) and `StopFailure` (a turn that
+ended on an error in place of a stop, a subagent's naming it, D607, D647)
+are held in staging as the client sent them (`src/hooks/held-event.ts`);
+the drain writes no entry from either yet. `SessionEnd`'s entry carries
+`"timeout": 15`: Claude Code gives session-end hooks a shared 1.5 s unless
+an entry asks for longer, and the hook's write may wait up to 7 s on a
+busy store.
 
 **Existing installs must re-run `treecontext install`** to receive
 `SubagentStart`, `SubagentStop` and the `clear`/`resume` wiring of
@@ -32,7 +42,8 @@ registered. `treecontext doctor` says so: "hooks incomplete (missing:
 subagent-start, subagent-stop)" while those scripts are absent, and a
 "re-orientation hooks" warning naming the unwired matchers, both with
 the fix `treecontext install`. Installs from before beta.4 have no
-`PostToolUseFailure` or `PostToolBatch`; doctor's "capture events" row
+`PostToolUseFailure` or `PostToolBatch`, and installs from before beta.5
+no `SessionEnd` or `StopFailure`; doctor's "capture events" row
 names each event an install's settings lack and what is not journaled
 without it, with the fix `treecontext install --force --agent claude`.
 

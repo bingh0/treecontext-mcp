@@ -55,6 +55,16 @@ export async function dispatchHook(event: string): Promise<void> {
         await mod.main()
         break
       }
+      case 'session-end': {
+        const mod = await import('../hooks/session-end.js')
+        mod.main()
+        break
+      }
+      case 'stop-failure': {
+        const mod = await import('../hooks/stop-failure.js')
+        mod.main()
+        break
+      }
       default:
         // Ruling 2026-08-15: capture may be lost for a reason, never for
         // a formality. An event this dispatcher does not know still exits

@@ -30,7 +30,9 @@ import {
   hookScriptIssue,
   installClaudeSkill, removeClaudeSkill, skillFileContent,
   claudeHookScriptPaths,
-  AGENT_HOOK_WRAPPER_STEMS, agentHookWrapperPath, removeAgentHookWrappers, removeClaudeHookScripts, meetsNodeFloor } from '../../src/server/installer.js'
+  AGENT_HOOK_WRAPPER_STEMS, agentHookWrapperPath, removeAgentHookWrappers, removeClaudeHookScripts, meetsNodeFloor, SESSION_END_HOOK_TIMEOUT_S } from '../../src/server/installer.js'
+import { codexHooksBlock } from '../../src/server/codex-hooks.js'
+import { HOOK_DB_TIMEOUT_MS } from '../../src/hooks/shared.js'
 import { installAgentHookWrappers, upsertVscodeHooks, upsertCursorHooks, upsertCodexHooks } from '../helpers/earlier-build-writers.js'
 import { SKILL_REFERENCE_NAME } from '../../src/server/instructions.js'
 import { AGENTS, getAgent, detectAgents, getConfigPath, legacyMcpConfigs } from '../../src/server/agents.js'
@@ -1419,6 +1421,66 @@ describe('upsertClaudeSettingsHooks', () => {
     expect(claudeCaptureEventsUnwired({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: 'other-tool' }] }] } })).toEqual([])
   })
 
+  // D519, D607: the session's end and the failure event, wired for Claude
+  // Code alone, and named by doctor on an install from before them.
+  it('the block wires SessionEnd (with a timeout past the client\'s shared 1.5 s) and StopFailure, each to its own script naming Claude Code', () => {
+    const block = claudeHooksBlock()
+    const [end] = block['SessionEnd']!
+    const [failure] = block['StopFailure']!
+    expect(end!.matcher).toBeUndefined()
+    expect(failure!.matcher).toBeUndefined()
+    expect(end!.hooks).toHaveLength(1)
+    expect(failure!.hooks).toHaveLength(1)
+    expect(end!.hooks[0]!.command).toMatch(/tc-session-end(\.cmd)?"? --client claude-code$/)
+    expect(failure!.hooks[0]!.command).toMatch(/tc-stop-failure(\.cmd)?"? --client claude-code$/)
+    expect(end!.hooks[0]!.timeout).toBe(SESSION_END_HOOK_TIMEOUT_S)
+    // the hook's own budget, with a second to start, fits the timeout
+    expect(HOOK_DB_TIMEOUT_MS + 1000).toBeLessThan(SESSION_END_HOOK_TIMEOUT_S * 1000)
+    expect(failure!.hooks[0]!.timeout).toBeUndefined()
+    // No other event of the block carries a timeout.
+    for (const [ev, ms] of Object.entries(block)) if (ev !== 'SessionEnd') for (const m of ms) for (const h of m.hooks) expect(h.timeout, ev).toBeUndefined()
+    expect(claudeHookSummaryLines()).toEqual(expect.arrayContaining([
+      "  hooks: SessionEnd (the session's end and the reason the client gave)",
+      "  hooks: StopFailure (a turn that ended on an error, a subagent's naming it)",
+    ]))
+  })
+  it('the copy for another client and Codex\'s own block wire neither (D406, D618)', () => {
+    expect(Object.keys(expectedHookCopy())).not.toContain('SessionEnd')
+    expect(Object.keys(expectedHookCopy())).not.toContain('StopFailure')
+    expect(Object.keys(codexHooksBlock())).not.toContain('SessionEnd')
+    expect(Object.keys(codexHooksBlock())).not.toContain('StopFailure')
+    // the copy is otherwise the block, naming no client
+    const block = Object.keys(claudeHooksBlock()).filter((e) => e !== 'SessionEnd' && e !== 'StopFailure')
+    expect(Object.keys(expectedHookCopy())).toEqual(block)
+  })
+  it('doctor\'s clause names the two on an install from before them, with what is missed', () => {
+    const older = { hooks: claudeHooksBlock() } as Record<string, Record<string, unknown>>
+    delete older['hooks']!['SessionEnd']
+    delete older['hooks']!['StopFailure']
+    expect(claudeCaptureEventsUnwired(older)).toEqual(['SessionEnd', 'StopFailure'])
+    expect(claudeUnwiredEventsDetail(['SessionEnd', 'StopFailure'])).toBe(
+      "SessionEnd (a session's end is not read); StopFailure (a failed subagent reads live until its workflow finishes)")
+  })
+  it('install rewrites an earlier SessionEnd entry to this build\'s and uninstall takes both events back, the developer\'s own hook kept', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-inst-end-'))
+    try {
+      const p = join(dir, 'settings.json')
+      const ours = { ...claudeHooksBlock()['SessionEnd']![0]!.hooks[0]! }
+      delete ours.timeout
+      writeFileSync(p, JSON.stringify({ hooks: { SessionEnd: [{ hooks: [{ type: 'command', command: 'my-own-end' }, ours] }] } }))
+      upsertClaudeSettingsHooks(p, false)
+      const hooks = (readJson(p).hooks ?? {}) as Record<string, Array<{ hooks: Array<{ command: string; timeout?: number }> }>>
+      const end = hooks['SessionEnd']!.flatMap((m) => m.hooks)
+      expect(end.map((h) => h.command)).toEqual(['my-own-end', claudeHooksBlock()['SessionEnd']![0]!.hooks[0]!.command])
+      expect(end[1]!.timeout).toBe(SESSION_END_HOOK_TIMEOUT_S)
+      expect(hooks['StopFailure']!.flatMap((m) => m.hooks.map((h) => h.command))).toEqual([claudeHooksBlock()['StopFailure']![0]!.hooks[0]!.command])
+      removeClaudeSettingsHooks(p, false)
+      const left = (readJson(p).hooks ?? {}) as Record<string, Array<{ hooks: Array<{ command: string }> }>>
+      expect(left['SessionEnd']!.flatMap((m) => m.hooks.map((h) => h.command))).toEqual(['my-own-end'])
+      expect(left['StopFailure']).toBeUndefined()
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   // D251: on POSIX the hook command execs its wrapper; Windows is unchanged.
   it('dispatches a hook through exec on POSIX and in the plain forms on Windows', () => {
     expect(claudeHookDispatch('/h/.claude/hooks/tc-stop', 'bash', 'linux')).toBe('exec "/h/.claude/hooks/tc-stop"')
@@ -2017,7 +2079,7 @@ function interpreterToken(command: string): string {
  * throughout the entire time the defect was shipping.
  */
 describe('hook script names: install and doctor agree (win32 .cmd)', () => {
-  const stems = ['session-reminder', 'session-start', 'pre-compact', 'post-tool-use', 'user-prompt-submit', 'stop', 'subagent-start', 'subagent-stop', 'agy']
+  const stems = ['session-reminder', 'session-start', 'pre-compact', 'post-tool-use', 'user-prompt-submit', 'stop', 'subagent-start', 'subagent-stop', 'agy', 'session-end', 'stop-failure']
 
   it('win32 names carry .cmd, posix names carry no extension', () => {
     const win = claudeHookScriptPaths('win32').map(p => basename(p))

@@ -62,8 +62,10 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   session-start), PreCompact, PostToolUse, PostToolUseFailure and
   PostToolBatch (one script for the three, by `hook_event_name`: a failed
   call, D400, and the batch's account of calls no event of their own
-  captured, D401), UserPromptSubmit, Stop, SubagentStart and
-  SubagentStop. From Codex CLI 0.167.0 install writes Codex its own
+  captured, D401), UserPromptSubmit, Stop, SubagentStart,
+  SubagentStop, and SessionEnd and StopFailure (D519, D607: held in
+  staging as the client sent them, no entry written from either yet;
+  Claude Code's block alone, never the copy for another client). From Codex CLI 0.167.0 install writes Codex its own
   block into `~/.codex/hooks.json` (src/server/codex-hooks.ts, D406),
   running the same scripts with `--client codex`; the verbatim copy an
   earlier build wrote behind the removed `--experimental-capture` is

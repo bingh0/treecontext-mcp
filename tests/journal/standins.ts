@@ -1082,6 +1082,8 @@ export function agyTranscriptLinesOf(e: object): number | null { return AGY_META
  *  from that client's own fixture directory and branded with its client. */
 export function recordedSession(version: string, file: string, client: RecordedClient = 'claude-code'): Array<Record<string, unknown>> {
   const dir = join(RECORDED_DIRS[client], version)
+  const problem = notARecording(`${version}/${file}`)
+  if (problem !== null) throw new Error(`recordedSession refuses ${JSON.stringify(file)} under ${version}: ${problem}; only a .ndjson recording of hook events is ever replayed as the client's (tests/fixtures/claude-code-hooks/README.md)`)
   return readFileSync(join(dir, file), 'utf8').split('\n').filter((l) => l.trim() !== '')
     .map((l) => {
       const raw = JSON.parse(l) as Record<string, unknown>
@@ -1092,6 +1094,19 @@ export function recordedSession(version: string, file: string, client: RecordedC
       RECORDED.set(e, client)
       return e
     })
+}
+
+/** Why a file named to `recordedSession` is not a recording of hook
+ *  events, or null: a recording is a `.ndjson` file of its version's
+ *  directory, never under `run-files/`, where the client's own run files
+ *  (a workflow's `journal.jsonl`, its run record) are kept beside the
+ *  recordings and are no hook's payloads (README, 2.1.327). */
+export function notARecording(file: string): string | null {
+  const parts = file.split(/[\\/]+/)
+  if (parts.includes('run-files')) return 'it lies under run-files/, the client\'s own run files, which no hook was handed'
+  if (parts.includes('..')) return 'it names a path outside its version\'s directory'
+  if (!file.endsWith('.ndjson')) return 'it is not a .ndjson recording'
+  return null
 }
 
 /** The events `recordedSession` returned, by identity (module-private),

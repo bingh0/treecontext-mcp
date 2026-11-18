@@ -5,8 +5,10 @@
  * scenario (features/journal-install.feature) binds the same checks.
  */
 import { describe, it, expect } from 'vitest'
+import { existsSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { claudeHooksBlock } from '../../src/server/installer.js'
-import { recordedSession, replayRecordedSession, isRecordedEvent } from '../journal/standins.js'
+import { recordedSession, replayRecordedSession, isRecordedEvent, RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS, RECORDED_AGY_EVENTS, type RecordedClient } from '../journal/standins.js'
 import type { CaptureWorld } from '../journal/capture-harness.js'
 import {
   type EventList, readEventList, recordedEventNames, provenanceProblems, dispositionProblems, unlistedWiredProblems, recordingProblems,
@@ -69,5 +71,48 @@ describe('the replay refuses a payload that is not a recording', () => {
     const [first] = recordedSession('2.1.319', 'serial-failures-and-denials.ndjson')
     expect(() => replayRecordedSession(world, [{ hook_event_name: 'PostToolUse', tool_name: 'Bash' }])).toThrow(/did not come from recordedSession/)
     expect(() => replayRecordedSession(world, [{ ...first! }])).toThrow(/did not come from recordedSession/)
+  })
+})
+
+describe('recordedSession reads only a recording of hook events', () => {
+  // 2.1.327 keeps the client's own run files beside its recordings
+  // (run-files/: a workflow's journal.jsonl and run record), which no hook
+  // was handed: loaded as a recording they would be replayed as the
+  // client's hook events.
+  const runJournal = (): string => {
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true })
+      .flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]))
+    const found = walk(join(RECORDED_HOOK_EVENTS, '2.1.327', 'run-files')).find((f) => f.endsWith('journal.jsonl'))
+    expect(found, 'no run file to refuse').toBeDefined()
+    return relative(join(RECORDED_HOOK_EVENTS, '2.1.327'), found!)
+  }
+  it('refuses a run file, by its place and by its extension', () => {
+    const file = runJournal()
+    expect(existsSync(join(RECORDED_HOOK_EVENTS, '2.1.327', file))).toBe(true)
+    expect(() => recordedSession('2.1.327', file)).toThrow(/refuses .*run-files\/, the client's own run files/)
+  })
+  it('refuses anything under run-files even when named .ndjson, and a version naming run-files', () => {
+    expect(() => recordedSession('2.1.327', 'run-files/workflow-nested/x.ndjson')).toThrow(/run-files/)
+    expect(() => recordedSession('2.1.327/run-files', 'workflow-nested.ndjson')).toThrow(/run-files/)
+  })
+  it('refuses a file that is not a .ndjson recording, and a path out of its version', () => {
+    expect(() => recordedSession('2.1.327', 'README.md')).toThrow(/not a \.ndjson recording/)
+    expect(() => recordedSession('2.1.319', '../2.1.327/workflow-nested.ndjson')).toThrow(/outside its version/)
+  })
+  it('still loads every recording each client has', () => {
+    const dirs: Array<[RecordedClient, string]> = [['claude-code', RECORDED_HOOK_EVENTS], ['codex', RECORDED_CODEX_EVENTS], ['agy', RECORDED_AGY_EVENTS]]
+    let n = 0
+    for (const [client, root] of dirs) {
+      for (const v of readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+        for (const f of readdirSync(join(root, v.name)).filter((x) => x.endsWith('.ndjson'))) {
+          const events = recordedSession(v.name, f, client)
+          expect(events.length, `${client} ${v.name}/${f}`).toBeGreaterThan(0)
+          expect(events.every((e) => isRecordedEvent(e))).toBe(true)
+          n++
+        }
+      }
+    }
+    // 2.1.319: 4, 2.1.321: 1, 2.1.327: 13, and Codex's and agy's
+    expect(n).toBeGreaterThanOrEqual(18 + 2)
   })
 })
