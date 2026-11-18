@@ -1,16 +1,16 @@
 {
   "client": "Claude Code",
-  "version": "2.1.322",
-  "read_at": "2026-11-10",
+  "version": "2.1.327",
+  "read_at": "2026-11-18",
   "sources": [
-    "hooks reference, code.claude.com/docs/en/hooks, read 2026-11-09 at Claude Code 2.1.319 and re-read 2026-11-10 at Claude Code 2.1.322 (the client installed on the reading host); the reference's lifecycle table names the same 33 events both times",
-    "live headless runs recorded in 2.1.319/ and 2.1.321/"
+    "hooks reference, code.claude.com/docs/en/hooks, read 2026-11-09 at Claude Code 2.1.319, re-read 2026-11-10 at 2.1.322 and 2026-11-18 at 2.1.327; the reference's lifecycle table names the same 33 events each time",
+    "live headless runs recorded in 2.1.319/, 2.1.321/ and 2.1.327/, and one terminal session recorded in 2.1.327/ (terminal-clear-stop-restart.ndjson); the 2.1.327 probes registered a dump hook on all 33 events"
   ],
   "provenance": "Event names come from the client's hooks reference and the recordings; `when`, `disposition` and `lost` are treecontext's own words. Nothing mechanical sees an event the client has that neither this list nor a recording names, so the hooks reference is re-read at every client upgrade (the census's version line is the reminder).",
   "events": [
     {
       "event": "SessionStart",
-      "when": "a session begins, resumes, clears or compacts",
+      "when": "a session begins, resumes (a /restart included), clears or compacts",
       "disposition": "wired",
       "observed": true
     },
@@ -80,7 +80,7 @@
       "event": "PreToolUse",
       "when": "before a tool call runs",
       "disposition": "not-captured",
-      "lost": "a call's start. A call's end is captured through PostToolUse, PostToolUseFailure or the batch's account in every case the recordings show (an interrupted call was never recorded), so a call still running when the client dies leaves no entry",
+      "lost": "a call's start. A call's end is captured through PostToolUse, PostToolUseFailure or the batch's account; a call still running when the client dies, or when its workflow is stopped (recorded at 2.1.327: a workflow subagent's call cut by a stop sends PreToolUse and nothing after it), leaves no entry",
       "observed": true
     },
     {
@@ -102,7 +102,7 @@
       "when": "the client raises a notification",
       "disposition": "not-captured",
       "lost": "client notifications; not conversation content",
-      "observed": false
+      "observed": true
     },
     {
       "event": "MessageDisplay",
@@ -127,10 +127,10 @@
     },
     {
       "event": "StopFailure",
-      "when": "a turn ends on an API error",
+      "when": "a turn ends on an API error, the main agent's or a subagent's (a subagent's carries its agent_id and agent_type)",
       "disposition": "not-captured",
       "lost": "a turn that ends on an API error fires no Stop, so that turn's assistant text is not journaled. Candidate for a later release",
-      "observed": false
+      "observed": true
     },
     {
       "event": "TeammateIdle",
@@ -144,7 +144,7 @@
       "when": "the client loads instruction files",
       "disposition": "not-captured",
       "lost": "which instruction files the client loaded",
-      "observed": false
+      "observed": true
     },
     {
       "event": "ConfigChange",
@@ -200,14 +200,14 @@
       "when": "before the model changes",
       "disposition": "not-captured",
       "lost": "model changes",
-      "observed": false
+      "observed": true
     },
     {
       "event": "PostModelSwitch",
       "when": "after the model changes",
       "disposition": "not-captured",
       "lost": "model changes",
-      "observed": false
+      "observed": true
     },
     {
       "event": "Elicitation",
@@ -225,7 +225,7 @@
     },
     {
       "event": "SessionEnd",
-      "when": "a session ends",
+      "when": "a session ends, with the reason the client gives (seen at 2.1.327: other, clear, prompt_input_exit)",
       "disposition": "not-captured",
       "lost": "a session's end moment; declined until 0.1.0-beta.5 (features/OUT-OF-SCOPE.md, D396)",
       "observed": true

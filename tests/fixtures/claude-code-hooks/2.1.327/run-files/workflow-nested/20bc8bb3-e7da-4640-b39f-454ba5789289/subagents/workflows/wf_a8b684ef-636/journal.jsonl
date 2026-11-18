@@ -1,0 +1,11 @@
+{"type":"launched"}
+{"type":"started","key":"v2:b13dd7a455e3de5b593547c563d07f26257893a747701a43ebd89b7376b5adbe","agentId":"a991caeaa6fa46aa4","label":"outer-1","phase":"Outer"}
+{"type":"started","key":"v2:360acd16cbecf10b2003900a8af351d54198d2694ebd33b7bc117c04852cedea","agentId":"a5620e844d0df1a3e","label":"outer-2","phase":"Outer"}
+{"type":"result","key":"v2:b13dd7a455e3de5b593547c563d07f26257893a747701a43ebd89b7376b5adbe","agentId":"a991caeaa6fa46aa4","result":"outer1","remoteControlDeviceReport":false,"sessionId":"20bc8bb3-e7da-4640-b39f-454ba5789289"}
+{"type":"result","key":"v2:360acd16cbecf10b2003900a8af351d54198d2694ebd33b7bc117c04852cedea","agentId":"a5620e844d0df1a3e","result":"outer2","remoteControlDeviceReport":false,"sessionId":"20bc8bb3-e7da-4640-b39f-454ba5789289"}
+{"type":"started","key":"v2:d403808141822a7c3da8259da12df405d88a41bacb509105bf04330503877b95","agentId":"ab792b1fdf206f8f2","label":"inner-1","phase":"▸ child"}
+{"type":"started","key":"v2:ec485ef57cfda8a3fe6a3068e62d64a4c4664c1a0f4caee257a2f4c318ded636","agentId":"a51ed0487e5dfa5fc","label":"inner-2","phase":"▸ child"}
+{"type":"started","key":"v2:51ff28b645ef14d56a18fa5a717009c5656481c7627658071b178d2203196524","agentId":"ac3804177671946b7","label":"inner-3","phase":"▸ child"}
+{"type":"result","key":"v2:d403808141822a7c3da8259da12df405d88a41bacb509105bf04330503877b95","agentId":"ab792b1fdf206f8f2","result":"inner1","remoteControlDeviceReport":false,"sessionId":"20bc8bb3-e7da-4640-b39f-454ba5789289"}
+{"type":"result","key":"v2:51ff28b645ef14d56a18fa5a717009c5656481c7627658071b178d2203196524","agentId":"ac3804177671946b7","result":"inner3","remoteControlDeviceReport":false,"sessionId":"20bc8bb3-e7da-4640-b39f-454ba5789289"}
+{"type":"result","key":"v2:ec485ef57cfda8a3fe6a3068e62d64a4c4664c1a0f4caee257a2f4c318ded636","agentId":"a51ed0487e5dfa5fc","result":"inner2","remoteControlDeviceReport":false,"sessionId":"20bc8bb3-e7da-4640-b39f-454ba5789289"}

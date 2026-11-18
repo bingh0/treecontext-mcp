@@ -1,0 +1,7 @@
+{"type":"launched"}
+{"type":"started","key":"v2:18d3e9f705d043956e58b906e214e0dd5c8e52ae70985bd1ed367f4605e7ae17","agentId":"acf7c53341d039bc2","label":"twin","phase":"Run"}
+{"type":"started","key":"v2:96a3a4eb120164caa523d6fe1196d534cec3141749e31e2b301cccb25b66d856","agentId":"a098f155cbd15a83b","label":"twin","phase":"Run"}
+{"type":"started","key":"v2:0fc728e9d8b26a18089ea3b9b535fa15d425c54b5cb298e929442d1ee772c206","agentId":"aaa023d61254f4c46","label":"twin","phase":"Run"}
+{"type":"result","key":"v2:18d3e9f705d043956e58b906e214e0dd5c8e52ae70985bd1ed367f4605e7ae17","agentId":"acf7c53341d039bc2","result":"same","remoteControlDeviceReport":false,"sessionId":"58a3abaf-fcdd-4279-92c9-9bfa17f521ed"}
+{"type":"result","key":"v2:96a3a4eb120164caa523d6fe1196d534cec3141749e31e2b301cccb25b66d856","agentId":"a098f155cbd15a83b","result":"same","remoteControlDeviceReport":false,"sessionId":"58a3abaf-fcdd-4279-92c9-9bfa17f521ed"}
+{"type":"result","key":"v2:0fc728e9d8b26a18089ea3b9b535fa15d425c54b5cb298e929442d1ee772c206","agentId":"aaa023d61254f4c46","result":"same","remoteControlDeviceReport":false,"sessionId":"58a3abaf-fcdd-4279-92c9-9bfa17f521ed"}

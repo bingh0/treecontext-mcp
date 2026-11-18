@@ -1,0 +1,4 @@
+{"type":"launched"}
+{"type":"started","key":"v2:1b6c52f4136acec13e0e541359dd17c2d561ea30832ff9916b609c17a5574ac5","agentId":"a50f7f041a1ab57cb","label":"sleep-agent-1","phase":"Sleep"}
+{"type":"started","key":"v2:8bc5c59d8830f7fbfeeaabe09c5b43e6679bcbc06ff5c7a6d064117e8097c884","agentId":"a82b73d43b138396c","label":"sleep-agent-2","phase":"Sleep"}
+{"type":"started","key":"v2:4b96d36001ebb7e8cdd71aec774be072ab2f1a627d59c1ffd0c2ed923c4cf0ac","agentId":"aa5e7e2c207523d6b","label":"sleep-agent-3","phase":"Sleep"}

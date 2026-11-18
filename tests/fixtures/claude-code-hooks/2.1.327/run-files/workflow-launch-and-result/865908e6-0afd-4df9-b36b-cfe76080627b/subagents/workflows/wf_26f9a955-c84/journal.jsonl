@@ -1,0 +1,5 @@
+{"type":"launched"}
+{"type":"started","key":"v2:faa94127c99db0ae1e299898845115d8d2c7cc6ad9a53d4ff5aebe36646c5d7d","agentId":"ab46aa52ea90a86a7","label":"alpha-agent","phase":"Run"}
+{"type":"started","key":"v2:4e9c3282ebf3a84514ffa36e906361eb74928bbc4771cbe79d4b9b086eee530b","agentId":"a6f2272623052e076","label":"beta-agent","phase":"Run"}
+{"type":"result","key":"v2:faa94127c99db0ae1e299898845115d8d2c7cc6ad9a53d4ff5aebe36646c5d7d","agentId":"ab46aa52ea90a86a7","result":"alpha","remoteControlDeviceReport":false,"sessionId":"865908e6-0afd-4df9-b36b-cfe76080627b"}
+{"type":"result","key":"v2:4e9c3282ebf3a84514ffa36e906361eb74928bbc4771cbe79d4b9b086eee530b","agentId":"a6f2272623052e076","result":"beta","remoteControlDeviceReport":false,"sessionId":"865908e6-0afd-4df9-b36b-cfe76080627b"}
