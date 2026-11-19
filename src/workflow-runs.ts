@@ -22,6 +22,14 @@
  *    `<task-notification>` naming the launch's task id. The run closes
  *    then, by nobody's call (D517): no agent is named as its closer.
  *
+ * A subagent whose start is written before its launch (the two hooks can
+ * run at once) is joined at the open only if it started inside the
+ * launch's own turn, read from the session's newest prompt (turnStartOf).
+ * Where the session holds no prompt the open joins none: it fails closed,
+ * since without the turn it cannot tell the launch's subagent from a
+ * stopped workflow's still running, and a lane left naming no run is a
+ * smaller error than one filed under another workflow's run.
+ *
  * An inner workflow a script runs with `workflow()` sends no launch of its
  * own: its subagents start while the outer run is open and join it, so the
  * launch is one run (D527). Which of them the inner workflow started is in
@@ -216,19 +224,35 @@ export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[
 
 /**
  * A list of the client's background tasks seen at a Stop or a SubagentStop
- * of a session: each launch of the session (and of the sessions it
- * continues) with no result yet and not named in the list is recorded as
- * unlisted, at the event's moment and by that event, once. Nothing else is
- * written: no close row and no reading (D610 is the continuity unit's).
- * Returns how many launches the list dropped.
+ * of a session, `at` the moment its event happened (its hook's start, never
+ * when the hook got round to the list):
+ *  - each launch of the session (and of the sessions it continues) with no
+ *    result yet, written BEFORE that moment and not named in the list, is
+ *    recorded as unlisted, by that event, once. A launch written after the
+ *    event happened is not judged by it: the list may have been taken before
+ *    the task existed (a subagent's stop handled after a launch it raced);
+ *  - each launch the list names that an EARLIER event recorded as unlisted
+ *    is listed again: the client still runs it, so a stale list never
+ *    unlists a live workflow for good. `unlisted_at` is cleared and
+ *    `unlisted_by` keeps the trace, `<event> at <moment>, named again by
+ *    <event> at <moment>`: a launch with an `unlisted_by` and no
+ *    `unlisted_at` was once dropped from a list and named again.
+ * Nothing else is written: no close row and no reading (D610 is the
+ * continuity unit's). Returns how many launches the list dropped.
  */
 export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: readonly string[], at: number, by: string): number {
   if (!hasLaunches(db)) return 0
   const chain = registryChainOf(db, sessionId)
+  if (listed.length > 0) {
+    db.prepare(
+      `UPDATE workflow_launches SET unlisted_by = unlisted_by || ' at ' || unlisted_at || ', named again by ' || ? || ' at ' || ?, unlisted_at = NULL
+        WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
+    ).run(by, at, ...chain, at, ...listed)
+  }
   const r = db.prepare(
     `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ? WHERE session_id IN (${inList(chain.length)})
-        AND ended_at IS NULL AND unlisted_at IS NULL${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
-  ).run(at, by, ...chain, ...listed) as { changes?: number }
+        AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
+  ).run(at, by, ...chain, at, ...listed) as { changes?: number }
   return r.changes ?? 0
 }
 

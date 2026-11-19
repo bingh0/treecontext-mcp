@@ -199,7 +199,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
  *  (background-tasks.ts), after the stop itself is written. */
 function noteListAtStop(input: Record<string, unknown>): void {
   if (isCodexHook()) return
-  noteBackgroundTasks(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, Date.now() / 1000)
+  noteBackgroundTasks(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input)
 }
 
 /** What a leg's stop could not record, in the gap row's words: only what

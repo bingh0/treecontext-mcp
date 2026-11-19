@@ -500,7 +500,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 
     // D487: the client's list of background tasks at this stop: a workflow
     // launch it no longer names is no run a new subagent joins.
-    noteBackgroundTasks(dbPath, input, Date.now() / 1000)
+    noteBackgroundTasks(dbPath, input)
 
     if (due && refusal === null) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: bookmarkRequest(due) }) + '\n')

@@ -10,15 +10,20 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
+import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, RECORDED_HOOK_EVENTS } from './journal/standins.js'
 import { gapLedgerPaths } from '../src/hooks/gap-ledger.js'
-import { workflowLaunchOf, taskNotificationOf, workflowRunCloseLine, workflowRunCloseReason, WORKFLOW_SUBAGENT_TYPE } from '../src/workflow-runs.js'
+import { workflowLaunchOf, taskNotificationOf, workflowRunCloseLine, workflowRunCloseReason, listedWorkflowTasksOf, WORKFLOW_SUBAGENT_TYPE } from '../src/workflow-runs.js'
+import { noteBackgroundTasks } from '../src/hooks/background-tasks.js'
+import { HOOK_STARTED_AT } from '../src/hooks/shared.js'
+import { runMigrations } from '../src/persistence/migrations.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { resolveWriter, stampMetadata } from '../src/persistence/session-registry.js'
 import { DROPPED_LAUNCH_LOST } from '../src/hooks/post-tool-use.js'
 import { DROPPED_RESULT_LOST } from '../src/hooks/user-prompt-submit.js'
 import { anchorKeyOf } from '../src/dedup-identity.js'
 import { RUN_ROWS_SQL } from '../src/runs.js'
+import { maxSupportedVersion } from '../src/persistence/migrations/index.js'
 import { existsSync } from 'node:fs'
 
 const VERSION = '2.1.327'
@@ -355,9 +360,9 @@ describe('the run on every stamp (R5: P15, P16, P17)', () => {
     const run = runOf(r.events)
     const firstStop = r.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
     replayRecordedSession(w, r.events, { lines: (l) => l < firstStop })
-    setVersion(w, 38) // a store the hooks door may not write: this build writes at 39
+    setVersion(w, maxSupportedVersion - 1) // a store the hooks door may not write: this build writes at its own head
     replayRecordedSession(w, r.events, { lines: (l) => l === firstStop })
-    setVersion(w, 39)
+    setVersion(w, maxSupportedVersion)
     expect(kindRows(w, 'subagent-summary', run)).toEqual([])
     await drainStaging(w)
     const staged = kindRows(w, 'subagent-summary', run).map((x) => JSON.parse(String(x['metadata_json'])) as Record<string, unknown>)
@@ -394,9 +399,9 @@ describe('a launch or a result the door could not write leaves a gap (R6)', () =
     await openCaptureWorld(w)
     const r = recorded('workflow-launch-and-result.ndjson')
     replayRecordedSession(w, r.events, { lines: (l) => l < r.launches[0]! })
-    setVersion(w, 38)
+    setVersion(w, maxSupportedVersion - 1)
     replayRecordedSession(w, r.events, { lines: (l) => l === r.launches[0] })
-    setVersion(w, 39)
+    setVersion(w, maxSupportedVersion)
     const gaps = gapsOf(w)
     expect(gaps).toHaveLength(1)
     expect(gaps[0]).toMatchObject({ hook: 'post-tool-use', sessionId: r.session, lost: DROPPED_LAUNCH_LOST })
@@ -411,9 +416,9 @@ describe('a launch or a result the door could not write leaves a gap (R6)', () =
     await openCaptureWorld(w)
     const r = recorded('workflow-launch-and-result.ndjson')
     replayRecordedSession(w, r.events, { lines: (l) => l < r.results[0]! })
-    setVersion(w, 38)
+    setVersion(w, maxSupportedVersion - 1)
     replayRecordedSession(w, r.events, { lines: (l) => l === r.results[0] })
-    setVersion(w, 39)
+    setVersion(w, maxSupportedVersion)
     expect(gapsOf(w).map((g) => [g['hook'], g['lost']])).toEqual([['user-prompt-submit', DROPPED_RESULT_LOST]])
     expect(kindRows(w, 'run-close', runOf(r.events))).toEqual([])
     await drainStaging(w)
@@ -436,5 +441,120 @@ describe('the close says the client\'s status as the client\'s (R8)', () => {
       expect(workflowRunCloseLine('r', s)).not.toMatch(/finish/)
     }
     expect(workflowRunCloseLine('r', 'failed')).toBe('run r closed when its result arrived, the client\'s status "failed"; no agent closed it')
+  })
+})
+
+// ── The confirmation round (V1, V2, V3) ──────────────────────────────
+
+describe('a store that took the first migration 039 gets the launches table (V1)', () => {
+  it('040 creates workflow_launches on a store recorded at 39 without it, and a launch is then kept', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    // The first 039's shape: the registry's workflow_run column, no table.
+    const db = new DatabaseSync(w.dbPath!)
+    try {
+      db.exec('DROP TABLE workflow_launches; PRAGMA user_version = 39')
+      const report = runMigrations(openNodeSqlite(db), { migrate: true })
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[40, 'additive']])
+      expect((db.prepare('PRAGMA table_info(workflow_launches)').all() as Array<{ name: string }>).map((c) => c.name))
+        .toEqual(['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by'])
+      // A second run of 040 on a store that has it changes nothing.
+      db.exec('PRAGMA user_version = 39')
+      expect(runMigrations(openNodeSqlite(db), { migrate: true }).applied.map((a) => a.version)).toEqual([40])
+    } finally { db.close() }
+    const r = recorded('workflow-launch-and-result.ndjson')
+    replayRecordedSession(w, r.events)
+    expect(rows(w.dbPath!, 'SELECT run FROM workflow_launches')).toEqual([{ run: runOf(r.events) }])
+    expect(lanesOf(w, runOf(r.events))).toEqual(agentsOf(r.events).sort())
+    expect(rows(w.dbPath!, "SELECT 1 FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
+  })
+})
+
+describe('a stale list never unlists a live workflow for good (V2)', () => {
+  it('a list whose event happened before the launch was written does not unlist it', async () => {
+    // Constructed from recorded payloads with the order changed: a
+    // background Agent-tool subagent's recorded SubagentStop, whose list
+    // names only that subagent, handled by this process's hook code after
+    // the workflow's launch was written, though its event (this process's
+    // hook start) happened before the launch. Its session id is the
+    // workflow's.
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    replayRecordedSession(w, r.events, { lines: (l) => l <= r.launches[0]! })
+    const stop = recordedSession(VERSION, 'agent-tool-background-return.ndjson').find((e) => e['hook_event_name'] === 'SubagentStop')!
+    expect(listedWorkflowTasksOf(stop)).not.toContain(workflowLaunchOf(r.events[r.launches[0]!]!['tool_name'], r.events[r.launches[0]!]!['tool_response'])!.taskId)
+    expect(HOOK_STARTED_AT / 1000).toBeLessThan((rows<{ t: number }>(w.dbPath!, 'SELECT launched_at AS t FROM workflow_launches')[0]!).t)
+    noteBackgroundTasks(w.dbPath!, { ...stop, session_id: r.session })
+    expect(rows(w.dbPath!, 'SELECT unlisted_at, unlisted_by FROM workflow_launches')).toEqual([{ unlisted_at: null, unlisted_by: null }])
+    replayRecordedSession(w, r.events, { lines: (l) => l > r.launches[0]! })
+    expect(lanesOf(w, runOf(r.events))).toEqual(agentsOf(r.events).sort())
+  })
+
+  it('a launch a later list names again is listed again, its trace kept, and its later subagents join', async () => {
+    // Constructed from recorded payloads with the order changed, under one
+    // session id: the launch; then a recorded Stop whose list is empty
+    // (workflow-stopped-by-tool's last Stop), which unlists it; then the
+    // launch's own recorded events, its second subagent's start moved after
+    // the first subagent's stop, whose list names the task.
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    const emptyStop = recorded('workflow-stopped-by-tool.ndjson')
+    const stopLine = emptyStop.events.findIndex((e) => e['hook_event_name'] === 'Stop' && Array.isArray(e['background_tasks']) && (e['background_tasks'] as unknown[]).length === 0)
+    const starts = r.events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' ? [i] : []))
+    const firstStop = r.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    expect(starts[1]!).toBeLessThan(firstStop)
+    replayRecordedSession(w, r.events, { lines: (l) => l <= r.launches[0]! })
+    replayRecordedSession(w, emptyStop.events, { sessionId: r.session, lines: (l) => l === stopLine })
+    expect(rows<{ by: string }>(w.dbPath!, 'SELECT unlisted_by AS by FROM workflow_launches')).toEqual([{ by: 'Stop' }])
+    replayRecordedSession(w, r.events, { lines: (l) => l === starts[0] })
+    replayRecordedSession(w, r.events, { lines: (l) => l === firstStop })
+    const [launch] = rows<{ unlisted_at: number | null; unlisted_by: string }>(w.dbPath!, 'SELECT unlisted_at, unlisted_by FROM workflow_launches')
+    expect(launch!.unlisted_at).toBeNull()
+    expect(launch!.unlisted_by).toMatch(/^Stop at [\d.]+, named again by SubagentStop at [\d.]+$/)
+    replayRecordedSession(w, r.events, { lines: (l) => l === starts[1] })
+    expect(lanesOf(w, runOf(r.events))).toEqual([String(r.events[starts[1]!]!['agent_id'])])
+  })
+})
+
+describe('the close through the hook, and the open that fails closed (V3)', () => {
+  it('a notification whose status is not completed closes the run in the client\'s word', async () => {
+    // Constructed: the recorded result notification with its status word
+    // changed from "completed" to "failed", run through the installed
+    // hook's code. No recording holds a workflow notification of another
+    // status.
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    replayRecordedSession(w, r.events, { lines: (l) => l < r.results[0]! })
+    const result = r.events[r.results[0]!]!
+    const prompt = String(result['prompt'])
+    expect(prompt).toContain('<status>completed</status>')
+    w.sessionId = r.session
+    runHook(w, 'user-prompt-submit', { ...result, cwd: w.proj, prompt: prompt.replace('<status>completed</status>', '<status>failed</status>') })
+    const closes = kindRows(w, 'run-close', runOf(r.events))
+    expect(closes).toHaveLength(1)
+    expect(closes[0]!['content']).toBe(`run ${runOf(r.events)} closed when its result arrived, the client's status "failed"; no agent closed it`)
+    expect(JSON.parse(String(closes[0]!['metadata_json']))).toMatchObject({ client_status: 'failed', closed_via: 'workflow-result' })
+  })
+
+  it('a subagent whose start lands before the launch is written joins nothing when its session holds no prompt (fail-closed)', async () => {
+    // Constructed from the recording with the order changed: the session's
+    // prompt is not replayed, and the first subagent's start comes before
+    // the launch. With no prompt held, the open cannot tell the launch's
+    // turn from an earlier one, so it joins no subagent it did not see
+    // start inside that turn.
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    const launch = r.launches[0]!
+    const firstStart = r.events.findIndex((e, i) => i > launch && e['hook_event_name'] === 'SubagentStart')
+    replayRecordedSession(w, r.events, { lines: (l) => l < launch && r.events[l]!['hook_event_name'] !== 'UserPromptSubmit' })
+    replayRecordedSession(w, r.events, { lines: (l) => l === firstStart })
+    replayRecordedSession(w, r.events, { lines: (l) => l === launch })
+    expect(rows(w.dbPath!, "SELECT 1 FROM staging WHERE role = 'user'")).toEqual([])
+    expect(lanesOf(w, runOf(r.events))).toEqual([])
+    expect(rows(w.dbPath!, 'SELECT run FROM workflow_launches')).toEqual([{ run: runOf(r.events) }])
   })
 })

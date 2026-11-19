@@ -6,14 +6,15 @@
  * run (D487). Only that fact is written: no close row and no reading, which
  * are the continuity unit's (D610). Best-effort on what is left of the
  * hook's budget; an event with no such list, or a store with no launches
- * table, writes nothing.
+ * table, writes nothing. The moment it records is the event's (the hook's
+ * start), never when the hook reached the list.
  */
 import type { DatabaseSync } from 'node:sqlite'
 import { openHookDb, hookDeadlineLeft, HOOK_STARTED_AT } from './shared.js'
 import { listedWorkflowTasksOf, noteListedTasks } from '../workflow-runs.js'
 import { dbg } from '../debug.js'
 
-export function noteBackgroundTasks(dbPath: string, input: Record<string, unknown>, at: number): void {
+export function noteBackgroundTasks(dbPath: string, input: Record<string, unknown>, at: number = HOOK_STARTED_AT / 1000): void {
   const sessionId = typeof input['session_id'] === 'string' ? input['session_id'] : null
   const listed = listedWorkflowTasksOf(input)
   if (sessionId === null || listed === null) return
