@@ -341,7 +341,11 @@ describe('a workflow carried across a /clear keeps its lanes and its run on ever
               json_extract(metadata_json, '$._writer_run') AS run, json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$.tool_name') AS tool
          FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') IN (${agents.map(() => '?').join(',')})`, ...agents)
     expect(laneRows.filter((x) => x.tool !== null)).toHaveLength(5)
-    expect(laneRows.filter((x) => x.kind === 'subagent-summary').length).toBeGreaterThanOrEqual(1)
+    // Three summaries, one in each lane: one plain final message ("done")
+    // and two hand-backs whose stop carried no final message, their reply
+    // kept from the hand-back call's own event (unit 2, D492, D371).
+    expect(laneRows.filter((x) => x.kind === 'subagent-summary')).toHaveLength(3)
+    expect(new Set(laneRows.filter((x) => x.kind === 'subagent-summary').map((x) => x.agent))).toEqual(new Set(agents))
     for (const x of laneRows) {
       expect(x.writer).toBe(`${WORKFLOW_SUBAGENT_TYPE}@${x.agent}`)
       expect(x.run).toBe(run)
@@ -455,12 +459,12 @@ describe('a store that took the first migration 039 gets the launches table (V1)
     try {
       db.exec('DROP TABLE workflow_launches; PRAGMA user_version = 39')
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[40, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[40, 'additive'], [41, 'additive']])
       expect((db.prepare('PRAGMA table_info(workflow_launches)').all() as Array<{ name: string }>).map((c) => c.name))
         .toEqual(['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by'])
       // A second run of 040 on a store that has it changes nothing.
       db.exec('PRAGMA user_version = 39')
-      expect(runMigrations(openNodeSqlite(db), { migrate: true }).applied.map((a) => a.version)).toEqual([40])
+      expect(runMigrations(openNodeSqlite(db), { migrate: true }).applied.map((a) => a.version)).toEqual([40, 41])
     } finally { db.close() }
     const r = recorded('workflow-launch-and-result.ndjson')
     replayRecordedSession(w, r.events)
@@ -556,5 +560,26 @@ describe('the close through the hook, and the open that fails closed (V3)', () =
     expect(rows(w.dbPath!, "SELECT 1 FROM staging WHERE role = 'user'")).toEqual([])
     expect(lanesOf(w, runOf(r.events))).toEqual([])
     expect(rows(w.dbPath!, 'SELECT run FROM workflow_launches')).toEqual([{ run: runOf(r.events) }])
+  })
+
+  it('a subagent whose start lands before the launch joins when the session\'s prompt is already drained, not staged (the drained fallback)', async () => {
+    // The same order as above, but the session's prompt was replayed and
+    // drained, and then left staging (the purge): only the journal holds
+    // it. The open reads the turn from the drained prompt and joins the
+    // subagent that started inside it.
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    const launch = r.launches[0]!
+    const firstStart = r.events.findIndex((e, i) => i > launch && e['hook_event_name'] === 'SubagentStart')
+    replayRecordedSession(w, r.events, { lines: (l) => l < launch })
+    await drainStaging(w)
+    const db = new DatabaseSync(w.dbPath!)
+    try { db.prepare("DELETE FROM staging WHERE role = 'user'").run() } finally { db.close() }
+    expect(rows(w.dbPath!, "SELECT 1 FROM staging WHERE role = 'user'")).toEqual([])
+    expect(rows(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.role') = 'user'")).toHaveLength(1)
+    replayRecordedSession(w, r.events, { lines: (l) => l === firstStart })
+    replayRecordedSession(w, r.events, { lines: (l) => l === launch })
+    expect(lanesOf(w, runOf(r.events))).toEqual([String(r.events[firstStart]!['agent_id'])])
   })
 })

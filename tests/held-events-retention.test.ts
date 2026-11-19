@@ -40,7 +40,7 @@ function raw<T>(name: string, sql: string, ...params: unknown[]): T[] {
 const hex = (chars: number): string => randomBytes(Math.ceil(chars / 2)).toString('hex').slice(0, chars)
 const prose = (s: FlatStore, session: string, at: number, chars = 2_000): Promise<{ nodeId: string }> =>
   s.insert(`the developer asks: ${hex(chars)}`, { metadata: { source: 'auto-capture', role: 'user', session_id: session }, createdAt: at })
-const hold = (s: FlatStore, session: string, kind: string, payload: string, at: number): void =>
+const hold = (s: FlatStore, session: string, kind: string, payload: string, at: number): boolean =>
   insertHeldEvent(s.store.database, { kind, sessionId: session, payload, receivedAt: at })
 
 describe('the retention valve: a session\'s held events leave with the session (S1 a)', () => {

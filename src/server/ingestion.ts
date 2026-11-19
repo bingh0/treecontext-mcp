@@ -44,7 +44,8 @@ import { placedLaneOf } from '../persistence/lane-scope.js'
 import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText } from '../hooks/gap-ledger.js'
-import { settlePendingHeldEvents } from '../persistence/held-events.js'
+import { settlePendingHeldEvents, STOP_FAILURE_KIND, type HeldEvent } from '../persistence/held-events.js'
+import { actOnFailure } from '../subagent-endings.js'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY } from '../workflow-runs.js'
 
@@ -556,7 +557,18 @@ export class IngestionLoop {
     // store) are moved into held_events, never journaled.
     if (this.storePath) {
       try {
-        const moved = settlePendingHeldEvents(this.ctx.store.database, this.storePath, this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {})
+        // D607, D647: a failure event moved in is acted on as its hook
+        // would have acted at receipt, once (it landed once).
+        const db = this.ctx.store.database
+        const act = (e: HeldEvent): void => {
+          if (e.kind !== STOP_FAILURE_KIND) return
+          try {
+            actOnFailure(db, { sessionId: e.sessionId, agentId: e.agentId ?? null, agentType: e.agentType ?? null, payload: e.payload, receivedAt: e.receivedAt })
+          } catch (err) {
+            dbg('ingest', 'a moved failure event was not acted on', { error: err instanceof Error ? err.message : String(err) })
+          }
+        }
+        const moved = settlePendingHeldEvents(db, this.storePath, { ...(this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}), act })
         if (moved > 0) dbg('ingest', 'pending held events moved into the store', { moved })
       } catch (err) {
         dbg('ingest', 'pending held events not moved (read again next tick)', { error: err instanceof Error ? err.message : String(err) })

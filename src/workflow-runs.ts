@@ -41,6 +41,7 @@
  * the run it belongs to (`_writer_run`).
  */
 import { registryChainOf, type RegistryHandle } from './persistence/session-registry.js'
+import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted } from './subagent-endings.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
 // registry's leaf module, so the tools door's stamp reads them too.
@@ -88,6 +89,9 @@ export const WORKFLOW_LABEL_KEY = 'label'
 export const WORKFLOW_TASK_KEY = 'task_id'
 export const WORKFLOW_LAUNCH_CALL_KEY = 'launch_tool_use_id'
 export const WORKFLOW_TRANSCRIPT_DIR_KEY = 'transcript_dir'
+/** The launching session's transcript path, from the launch's payload: the
+ *  client's run file sits beside it (D611, extra detail). */
+export const WORKFLOW_SESSION_TRANSCRIPT_KEY = 'session_transcript'
 /** The client's status word on the result, kept as the client's on the
  *  close row (extra detail, D529). */
 export const CLIENT_STATUS_KEY = 'client_status'
@@ -237,22 +241,46 @@ export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[
  *    `unlisted_by` keeps the trace, `<event> at <moment>, named again by
  *    <event> at <moment>`: a launch with an `unlisted_by` and no
  *    `unlisted_at` was once dropped from a list and named again.
- * Nothing else is written: no close row and no reading (D610 is the
- * continuity unit's). Returns how many launches the list dropped.
+ * No close row and no reading of the run (D610 is the continuity unit's);
+ * the lanes of a run none of whose launches is live any more are settled
+ * (below). Returns how many launches the list dropped.
  */
 export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: readonly string[], at: number, by: string): number {
   if (!hasLaunches(db)) return 0
   const chain = registryChainOf(db, sessionId)
   if (listed.length > 0) {
+    // A run whose lanes an earlier list settled (below) gets them back: the
+    // client still runs it (no settlement is final, D608's rule).
+    const relisted = db.prepare(
+      `SELECT run, unlisted_at, unlisted_by FROM workflow_launches WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL
+          AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
+    ).all(...chain, at, ...listed) as Array<{ run: string; unlisted_at: number; unlisted_by: string }>
     db.prepare(
       `UPDATE workflow_launches SET unlisted_by = unlisted_by || ' at ' || unlisted_at || ', named again by ' || ? || ' at ' || ?, unlisted_at = NULL
         WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
     ).run(by, at, ...chain, at, ...listed)
+    for (const l of relisted) unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: noticedByUnlisted(l.unlisted_by) })
   }
+  const dropped = db.prepare(
+    `SELECT task_id, run, session_id FROM workflow_launches WHERE session_id IN (${inList(chain.length)})
+        AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
+  ).all(...chain, at, ...listed) as Array<{ task_id: string; run: string; session_id: string }>
   const r = db.prepare(
     `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ? WHERE session_id IN (${inList(chain.length)})
         AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
   ).run(at, by, ...chain, at, ...listed) as { changes?: number }
+  // D610's settling, the part of it this unit needs (D536: none left
+  // running): a run none of whose launches is live any more stopped
+  // before finishing, and its lanes still live sent no stop event; they
+  // are settled at the moment the list showed it, by the list. Only where
+  // the list is the launching session's own: a session that began after a
+  // /clear may not list a workflow its predecessor launched (D610, not
+  // probed), and its lanes stay as they were.
+  const runs = new Set(dropped.filter((d) => d.session_id === sessionId).map((d) => d.run))
+  for (const run of runs) {
+    const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1').get(run)
+    if (live === undefined) settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by) })
+  }
   return r.changes ?? 0
 }
 

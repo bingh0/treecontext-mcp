@@ -5,11 +5,11 @@
  * the store's `held_events` table (persistence/held-events.ts, migration
  * 038) as the client sent it, the payload whole as JSON, at the moment the
  * hook received it, under its kind; a failure naming a subagent is kept
- * under that subagent's `agent_id` and `agent_type`. Nothing else: no
- * registration is written, no subagent or run settled, no row written in
- * a lane, and nothing is staged, so no drain of any build journals it. What
- * the journal does with a held event is built by the units that build
- * those rulings.
+ * under that subagent's `agent_id` and `agent_type`. The held event itself
+ * is never staged, so no drain of any build journals it. A failure event is
+ * acted on at receipt (stop-failure.ts, subagent-endings.ts actOnFailure):
+ * the subagent it names is settled, or the main agent's failed turn gets
+ * its row; the session's end is not acted on here (the continuity unit's).
  *
  * Like every capture hook it prints nothing and exits 0 whatever happens
  * (the client ignores a StopFailure hook's output, and shows a SessionEnd
@@ -22,6 +22,7 @@
  * is it a gap record (D314), naming the event and carrying none of its
  * payload.
  */
+import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { resolveDbPath, openHookDb, payloadWriter } from './shared.js'
 import { recordHookGap } from './gap-ledger.js'
 import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
@@ -85,8 +86,14 @@ function longestFittingPrefix(out: Record<string, unknown>, key: string, value: 
   return value.slice(0, fits(bounds[lo]!) ? bounds[lo]! : 0)
 }
 
-/** Hold one event. Never throws: a hook must not fail the client. */
-export function holdEvent(input: Record<string, unknown>, kind: string, hook: string): void {
+/** Hold one event, and act on it where its kind is acted on at receipt
+ *  (`act`, D607, D647: a failure event settles the subagent it names, or
+ *  leaves the main agent's failed turn its row), in the same transaction as
+ *  the insert, so the act lands with the event or neither does. Only the
+ *  event this hook inserted is acted on; one that waits beside the store is
+ *  acted on by the drain that moves it in (held-events.ts). Never throws: a
+ *  hook must not fail the client. */
+export function holdEvent(input: Record<string, unknown>, kind: string, hook: string, act?: (db: DatabaseType, e: HeldEvent) => void): void {
   const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
   if (sessionId === null) {
     // No session, nothing a reader could place it in; the debug log keeps it.
@@ -102,7 +109,18 @@ export function holdEvent(input: Record<string, unknown>, kind: string, hook: st
     const db = openHookDb(dbPath)
     try {
       if (!hasHeldEvents(db)) throw new Error('the store is below schema 038 (no held_events table)')
-      insertHeldEvent(db, event)
+      if (act === undefined) insertHeldEvent(db, event)
+      else {
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          insertHeldEvent(db, event)
+          act(db, event)
+          db.exec('COMMIT')
+        } catch (err) {
+          try { db.exec('ROLLBACK') } catch { /* not in a transaction */ }
+          throw err
+        }
+      }
     } finally { db.close() }
     dbg(`hook:${hook}`, 'event held', { kind, sessionId })
   } catch (err) {

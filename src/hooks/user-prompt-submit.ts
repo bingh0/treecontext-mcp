@@ -2,6 +2,7 @@ import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHookDb, HOOK_STARTED_AT } from './shared.js'
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
+import { settleSubagent, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
 import { taskNotificationOf, workflowRunOfTask, type TaskNotification } from '../workflow-runs.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
@@ -88,8 +89,15 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
   try {
     db = openHookDb(dbPath)
     // The cheap read first: a task no workflow run names costs no journal
-    // open and leaves no gap.
-    if (workflowRunOfTask(db, done.taskId) === null) return
+    // open and leaves no gap. D547: a background Agent-tool subagent's
+    // notification names its agent id as the task: it is over, and one
+    // still live sent no stop event (a turn limit): settled now, by this
+    // event, one UPDATE that changes nothing for any other task.
+    if (workflowRunOfTask(db, done.taskId) === null) {
+      const settled = settleSubagent(db, { sessionId, agentId: done.taskId }, { at, by: NOTICED_BY_AGENT_NOTIFICATION })
+      if (settled) dbg('hook:user-prompt', 'agent-tool subagent settled at its notification', { agent: done.taskId })
+      return
+    }
     const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
     if (!opened) return
     if ('refused' in opened) {

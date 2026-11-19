@@ -36,7 +36,8 @@ import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, type CaptureWorld } from '../capture-harness.js'
-import { recordedSession, replayRecordedSession, RECORDED_HOOK_EVENTS } from '../standins.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from '../standins.js'
+import { OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE } from '../../../src/subagent-endings.js'
 import { MAIN_WRITER, STORE_WRITER } from '../../../src/persistence/session-registry.js'
 import {
   OPENED_VIA_WORKFLOW, CLOSED_VIA_KEY, CLOSED_BY_WORKFLOW_FINISHING, WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY,
@@ -61,6 +62,10 @@ interface RecordedWorkflow {
 
 export interface WorkflowsWorld extends CaptureWorld {
   wf?: RecordedWorkflow
+  /** The scenario's names for recorded subagents ("a1"), by agent id. */
+  named?: Record<string, string>
+  /** What the agent's read of the run returned (the export tool's reply). */
+  runRead?: Record<string, unknown>
 }
 
 /** The recorded session, its launch and its result, read from the events
@@ -137,6 +142,23 @@ async function agentReadsRun(w: WorkflowsWorld, run: string): Promise<Array<{ co
   const nodes = (reply['nodes'] ?? (reply['handoff'] as Record<string, unknown> | undefined)?.['nodes']) as Array<Record<string, unknown>> | undefined
   expect(nodes, `the export of the run ${run} returned no entries: ${JSON.stringify(reply).slice(0, 400)}`).toBeDefined()
   return nodes!.map((n) => ({ content: String(n['content']), metadata: (n['metadata'] ?? {}) as Record<string, unknown> }))
+}
+
+/** The run an agent reads through the tools, the whole reply: its head
+ *  (the lanes, each subagent's outcome, the run file's extra detail) and
+ *  its entries. */
+async function agentReadsRunWhole(w: WorkflowsWorld, run: string): Promise<Record<string, unknown>> {
+  const client = w.client ?? await mcpOver(w)
+  return parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run } }))
+}
+
+interface LaneOfRead { agent_id: string; writer: string; outcome: string; clientWords: string | null; summary: string | null; extra_detail?: { mark: string; from: string; key: string; label: string | null; one_piece_of_work_with: string[] } }
+const laneOfRead = (w: WorkflowsWorld, name: string): LaneOfRead => {
+  const id = w.named![name]!
+  const lanes = (w.runRead!['lanes'] ?? []) as LaneOfRead[]
+  const l = lanes.find((x) => x.agent_id === id)
+  expect(l, `the read of the run lists no lane for "${name}" (${id})`).toBeDefined()
+  return l!
 }
 
 export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
@@ -249,5 +271,69 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
         WHERE json_extract(metadata_json, '$.kind') IN ('run-open', 'run-close')`)
     expect(runs.map((r) => r.run)).toEqual([w.wf!.run])
     expect(sql(w, 'SELECT DISTINCT workflow_run FROM session_registry WHERE workflow_run IS NOT NULL')).toEqual([{ workflow_run: w.wf!.run }])
+  })
+
+  // ── D523 as D611 amends it: a stall's restart joined by the client's run
+  //    file, as extra detail ──
+
+  // Bound from workflow-stall-restarts.ndjson, whose run file gives every
+  // attempt of one piece of work the same key and label. "a1" is the first
+  // attempt of a piece of work the client started exactly twice, which
+  // stalled (no stop event, no failure event), and "a1-retry" its restart,
+  // which ended with a final message: chosen from the run file read as a
+  // file, the only place that joins them, and held to the events.
+  reg.define(/^a stalled workflow subagent "(a1)" and its restart "(a1-retry)", given the same key and label in the client's own run file, and the workflow's result has arrived$/, async (w: WorkflowsWorld, first: unknown, retry: unknown) => {
+    const file = 'workflow-stall-restarts.ndjson'
+    w.wf = recordedWorkflow(file)
+    const base = join(RECORDED_HOOK_EVENTS, VERSION, 'run-files', file.replace(/\.ndjson$/, ''))
+    const session = readdirSync(base)[0]!
+    const started = readFileSync(join(base, session, 'subagents', 'workflows', w.wf.run, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean)
+      .map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l['type'] === 'started')
+    const byKey = new Map<string, Array<Record<string, unknown>>>()
+    for (const s of started) byKey.set(String(s['key']), [...(byKey.get(String(s['key'])) ?? []), s])
+    const stopped = new Set(w.wf.events.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id'])))
+    const failed = new Set(w.wf.events.filter((e) => e['hook_event_name'] === 'StopFailure').map((e) => String(e['agent_id'])))
+    const pair = [...byKey.values()].find((a) => a.length === 2 && !stopped.has(String(a[0]!['agentId'])) && stopped.has(String(a[1]!['agentId'])))
+    expect(pair, 'a piece of work the client started twice, the first stalled, the second stopped').toBeDefined()
+    const [a, b] = pair!.map((x) => String(x['agentId'])) as [string, string]
+    expect(failed.has(a)).toBe(false)
+    expect(pair![0]!['label']).toBe(pair![1]!['label'])
+    // Two subagents by the client's events: two starts, two ids.
+    expect(w.wf.events.filter((e) => e['hook_event_name'] === 'SubagentStart' && (e['agent_id'] === a || e['agent_id'] === b))).toHaveLength(2)
+    w.named = { [String(first)]: a, [String(retry)]: b }
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, VERSION, file)
+    replayUntilResult(w)
+    replayFromResult(w)
+  })
+
+  reg.define(/^an agent reads the workflow's run$/, async (w: WorkflowsWorld) => {
+    w.runRead = await agentReadsRunWhole(w, w.wf!.run)
+  })
+
+  reg.define(/^the agent sees, as extra detail, that "(a1)" and "(a1-retry)" are one piece of work$/, (w: WorkflowsWorld, first: unknown, retry: unknown) => {
+    const x = laneOfRead(w, String(first))
+    const y = laneOfRead(w, String(retry))
+    for (const [l, other] of [[x, y], [y, x]] as const) {
+      expect(l.extra_detail?.mark).toBe(EXTRA_DETAIL_MARK)
+      expect(l.extra_detail?.from).toBe(RUN_FILE_SOURCE)
+      expect(l.extra_detail?.one_piece_of_work_with).toEqual([other.agent_id])
+    }
+    expect(x.extra_detail!.key).toBe(y.extra_detail!.key)
+    expect(w.runRead!['run_file']).toEqual({ mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: true })
+  })
+
+  reg.define(/^the agent sees "(a1)" still read as "ended without a stop event" and "(a1-retry)" with its own lane$/, (w: WorkflowsWorld, first: unknown, retry: unknown) => {
+    const x = laneOfRead(w, String(first))
+    expect([x.outcome, x.summary, x.clientWords]).toEqual([OUTCOME_NO_STOP, null, null])
+    const y = laneOfRead(w, String(retry))
+    expect(y.writer).toBe(`${WORKFLOW_SUBAGENT_TYPE}@${y.agent_id}`)
+    expect(y.writer).not.toBe(x.writer)
+    expect(y.outcome).toBe(OUTCOME_WITH_SUMMARY)
+    // Its own lane: its summary row is in the run's entries, written by it.
+    const nodes = ((w.runRead!['nodes'] ?? []) as Array<{ nodeId: string; metadata: Record<string, unknown> }>)
+    const summary = nodes.find((n) => n.nodeId === y.summary)
+    expect(summary?.metadata['_writer']).toBe(y.writer)
+    expect(nodes.filter((n) => n.metadata['_writer'] === x.writer)).toEqual([])
   })
 }

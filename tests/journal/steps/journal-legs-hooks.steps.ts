@@ -21,6 +21,7 @@ import {
   rawOne, rawMetaOf, rawContentOf, rawRegistration, rawCheckpoints, cpLabel, startContext, sessionStartHook, agentToolReturns, agentToolLaunchesInBackground, lockStore, killAndReap,
 } from '../run-world.js'
 import { hooksLeg, hooksSubagent } from '../standins.js'
+import { ENDED_NO_STOP, OUTCOME_NO_STOP, NOTICED_BY_AGENT_RETURN, subagentOutcomeOf } from '../../../src/subagent-endings.js'
 
 // ── journal-legs, the hooks door (unit 4) ───────────────────────────────
 //
@@ -485,7 +486,8 @@ export function hooksDoorSteps(define: Define): void {
     expect(g.content).toContain('not sent back')
   })
 
-  // ── D279, D328, D334: the cut leg and the recovery leg ──
+  // ── D279, D328 (as D547 amends it), D334: the leg whose stop never came
+  //    and the recovery leg ──
 
   define(/^a builder leg under the key "([^"]+)" that started from checkpoint number (\d+), wrote (\d+) tool calls and was killed before writing any checkpoint$/, async (w, key, num, n) => {
     await openRunWorld(w)
@@ -493,9 +495,10 @@ export function hooksDoorSteps(define: Define): void {
     await hooksLeg(w, 'builder', 'builder', { run: RUN, key: key!, checkpointer: 'builder' })
     await toolCalls(w, 'builder', 'builder', Number(n))
     // Killed: no SubagentStop ever fires; the session it ran in comes back
-    // (resume) and its start is what notices the leg was cut (D328).
+    // (resume) and its start is what notices the leg ended with no stop
+    // event (D328 as D547 amends it).
     sessionStartHook(w, 'resume')
-    expect(rawRegistration(w, w.legs!['builder']!)['ended']).toBe('cut')
+    expect(rawRegistration(w, w.legs!['builder']!)['ended']).toBe(ENDED_NO_STOP)
   })
 
   define(/^the next builder leg starts under the key "([^"]+)"$/, (w, key) => {
@@ -503,10 +506,12 @@ export function hooksDoorSteps(define: Define): void {
     expect(rawRegistration(w, w.legs!['next']!)['run_key']).toBe(key)
   })
 
-  define(/^the context the subagent-start hook emits for the new builder says its predecessor was cut, names its predecessor's lane and the count (\d+), and names checkpoint number (\d+) as the one in effect$/, (w, n, num) => {
+  define(/^the context the subagent-start hook emits for the new builder says its predecessor ended without a stop event, names its predecessor's lane and the count (\d+), and names checkpoint number (\d+) as the one in effect$/, (w, n, num) => {
     const c = contextOf(w, 'next')
     const prev = w.legs!['builder']!
-    expect(c).toContain(recoveryLine({ sessionId: prev.sessionId, agentId: prev.agentId, role: 'builder', ended: 'cut', rows: Number(n) }, 'login-form'))
+    expect(c).toContain(recoveryLine({ sessionId: prev.sessionId, agentId: prev.agentId, role: 'builder', ended: 'no-stop', rows: Number(n) }, 'login-form'))
+    // The words, as a literal (D655), where "was cut" stood (D547).
+    expect(c).toContain(`agent ${prev.agentId}, ${OUTCOME_NO_STOP}, leaving ${n} rows`)
     expect(c).toContain(`Checkpoint number ${num} is in effect under "login-form" on the run "${RUN}".`)
   })
 
@@ -521,7 +526,7 @@ export function hooksDoorSteps(define: Define): void {
     await sessionClient(w)
   })
 
-  define(/^a run "([^"]+)" whose key "([^"]+)" holds checkpoint number (\d+), and a builder leg cut with no checkpoint$/, async (w, run, key, num) => {
+  define(/^a run "([^"]+)" whose key "([^"]+)" holds checkpoint number (\d+), and a builder leg killed with no checkpoint and no stop event sent$/, async (w, run, key, num) => {
     expect(run).toBe(RUN)
     await openRunWorld(w)
     await seedCheckpoints(w, RUN, key!, Number(num))
@@ -535,11 +540,11 @@ export function hooksDoorSteps(define: Define): void {
     legLookup(w, key!)
   })
 
-  define(/^the harness receives checkpoint number (\d+) with the builder leg shown as cut$/, (w, num) => {
+  define(/^the harness receives checkpoint number (\d+) with the builder leg shown as "ended without a stop event"$/, (w, num) => {
     const l = w.lookups![RUN]!
     expect(l.checkpoints.map((c) => c.number)).toEqual([Number(num)])
     const leg = l.legs.find((g) => g.agentId === w.legs!['builder']!.agentId)!
-    expect([leg.state, leg.noticedBy, leg.stoppedAt]).toEqual(['cut', NOTICED_BY_SESSION_START, null])
+    expect([leg.state, leg.noticedBy, leg.stoppedAt]).toEqual([OUTCOME_NO_STOP, NOTICED_BY_SESSION_START, null])
   })
 
   define(/^a reader of the store file finds no checkpoint row under "([^"]+)" newer than number (\d+)$/, (w, key, num) => {
@@ -1021,9 +1026,11 @@ export function hooksDoorSteps(define: Define): void {
     await makeKeyOwn(w, 'builder', 'builder', key!)
   })
 
-  // ── D328: the cut known at the session's next start ──
+  // ── D328 as D547 amends it: a leg whose stop never came, settled at the
+  //    session's next start, or sooner where the client's events show it
+  //    over ──
 
-  define(/^a builder leg under the key "([^"]+)" registered live, whose stop hook never fired$/, async (w, key) => {
+  define(/^a builder leg under the key "([^"]+)" registered live, whose stop hook never fired, and no event of the client's showing it is no longer running$/, async (w, key) => {
     await openRunWorld(w)
     await hooksLeg(w, 'builder', 'builder', { run: RUN, key: key!, checkpointer: 'builder' })
     const r = rawRegistration(w, w.legs!['builder']!)
@@ -1036,18 +1043,41 @@ export function hooksDoorSteps(define: Define): void {
     w.moments!['restarted'] = Date.now() / 1000
   })
 
-  define(/^the builder leg's registration reads cut, with the moment it was noticed and the session start as what noticed it, and no guessed exit time$/, (w) => {
+  define(/^the builder leg's registration reads "ended without a stop event", with the moment it was noticed and the session start as what noticed it, and no guessed exit time$/, (w) => {
     const r = rawRegistration(w, w.legs!['builder']!)
-    expect([r['ended'], r['noticed_by'], r['stopped_at']]).toEqual(['cut', NOTICED_BY_SESSION_START, null])
+    // The store keeps the evidence; the words are its reading (D540, D655).
+    expect([r['ended'], r['noticed_by'], r['stopped_at']]).toEqual([ENDED_NO_STOP, NOTICED_BY_SESSION_START, null])
+    const reading = subagentOutcomeOf({
+      kind: r['kind'] as string | null, startedAt: r['started_at'] as number, resumedAt: (r['resumed_at'] as number | null) ?? null, stoppedAt: r['stopped_at'] as number | null,
+      ended: r['ended'] as string | null, noticedAt: r['noticed_at'] as number | null, noticedBy: r['noticed_by'] as string | null, clientError: (r['client_error'] as string | null) ?? null, summaryAt: null,
+    })
+    expect([reading.outcome, reading.settledBy, reading.clientWords]).toEqual([OUTCOME_NO_STOP, NOTICED_BY_SESSION_START, null])
     expect(r['noticed_at'] as number).toBeGreaterThanOrEqual(w.moments!['restart']!)
     expect(r['noticed_at'] as number).toBeLessThanOrEqual(w.moments!['restarted']!)
   })
 
-  define(/^the context the subagent-start hook emits for the next builder under "([^"]+)" says its predecessor was cut$/, (w, key) => {
+  define(/^the context the subagent-start hook emits for the next builder under "([^"]+)" says its predecessor ended without a stop event$/, (w, key) => {
     hooksSubagent(w, 'next', 'builder')
     expect(rawRegistration(w, w.legs!['next']!)['run_key']).toBe(key)
     const prev = w.legs!['builder']!
-    expect(contextOf(w, 'next')).toContain(`your predecessor, the builder leg in the lane of session ${prev.sessionId}, agent ${prev.agentId}, was cut`)
+    expect(contextOf(w, 'next')).toContain(`your predecessor, the builder leg in the lane of session ${prev.sessionId}, agent ${prev.agentId}, ${OUTCOME_NO_STOP}`)
+  })
+
+  // D547's earlier settling: the Agent tool's return is the client's event
+  // that shows the subagent over; one with no stop event is settled then,
+  // never waiting for a session start (the stand-in's Agent payload,
+  // run-world.ts agentToolReturns, as the legs' other bindings use it).
+  define(/^a second builder leg under "([^"]+)" whose Agent tool call returned with no stop event sent reads "ended without a stop event" from the moment the return was noticed, before any session start$/, async (w, key) => {
+    await hooksLeg(w, 'second', 'builder', { run: RUN, key: key!, checkpointer: 'builder' })
+    const ref = w.legs!['second']!
+    expect([rawRegistration(w, ref)['stopped_at'], rawRegistration(w, ref)['ended']]).toEqual([null, null])
+    const before = Date.now() / 1000
+    agentToolReturns(w, ref.agentId, 'builder', 'wire the submit of the login form', 'stopped at its turn limit')
+    const after = Date.now() / 1000
+    const r = rawRegistration(w, ref)
+    expect([r['ended'], r['noticed_by'], r['stopped_at']]).toEqual([ENDED_NO_STOP, NOTICED_BY_AGENT_RETURN, null])
+    expect(r['noticed_at'] as number).toBeGreaterThanOrEqual(before)
+    expect(r['noticed_at'] as number).toBeLessThanOrEqual(after)
   })
 
   // ── D329: two in effect, handed both ──

@@ -111,6 +111,24 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // launch, which no event tells apart, has no recording of its own (the
     // one nested recording replayed again would be the same run, its run
     // id the same). Units 2 to 4 own the rest.
+    // Unit 2 (a subagent's ending) bound D523/D611's run-file scenario
+    // (workflow-stall-restarts.ndjson and its run files). Its other
+    // scenarios stay unbound for want of a recording (D634), each named in
+    // the unit's report: no hook event carries a subagent's remark before
+    // its structured reply, and the recorded reply's field and text are not
+    // the scenario's (D492, D493); no workflow subagent of 4 calls or with
+    // a chapter (D483, D484); the recorded in-workflow turn limit is a
+    // named type, no lane of the run, and no 3-subagent workflow with one
+    // ending unstopped is recorded (D494/D635 outline, D495, the D494
+    // failure scenario); no failure naming no subagent (D647) or for a
+    // service error (D607); no row of the D536 outline at its sizes, and
+    // the D536 Given of a developer's stop with a stop event is contradicted
+    // by every recorded stop (no stop event is sent); no resume after a
+    // failure or a summary, nor of a workflow subagent, and the recorded
+    // resume makes 1 call, not 3 (D607/D608, D608, D609); the recorded
+    // retries end "a0".."a9", never "no issues found" (D523 outline); the
+    // recorded turn-limited Agent-tool subagent made 1 call, not 6, and no
+    // recording holds a briefed builder leg (D328's three).
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
@@ -146,7 +164,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a resumed subagent's outcome and summary are those of its latest ending",
       "a resumed subagent's work never lands in a second lane, nor reads as ended while it writes",
       "a subagent that stalls after <calls> tool calls and is started again reads as two subagents",
-      "where the client's own run file joins a stalled attempt and its restart, the read says so as extra detail",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
       "until it is settled, a subagent whose stop event never came reads as live with its start and last write",
       "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",

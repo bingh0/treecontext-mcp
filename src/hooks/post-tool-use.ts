@@ -3,6 +3,7 @@ import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirec
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { workflowLaunchOf, type WorkflowLaunch } from '../workflow-runs.js'
+import { replyOfCall, recordReply, settleSubagent, NOTICED_BY_AGENT_RETURN } from '../subagent-endings.js'
 import { legOf, hasLegColumns, legWriterOf } from '../persistence/leg-registry.js'
 import { returnPointerLine } from '../first-moment.js'
 import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
@@ -526,8 +527,24 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       await openWorkflowRunAt(dbPath, session_id, launch, input, toolUseId ?? null, at)
     }
 
+    // D492, D493: a subagent's reply to its caller through its own tool
+    // call (a structured reply, the hand-back tool) is kept on its
+    // registration, the evidence its stop's summary is read from: the stop
+    // event does not carry it.
+    const { agentId: callerAgent } = payloadWriter(input)
+    const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
+    if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
+      noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at, STORE_SAFETY_CAP), 'reply kept')
+    }
+
     // D330: the pointer to a leg's return rides on the Agent tool's result.
     const spawned = failed ? null : agentReturned(tool_name, tool_output)
+    // D547: the Agent tool returned, so the subagent it ran in the
+    // foreground is over; one still live sent no stop event (a turn limit,
+    // a stop the client did not report): settled now, by this event.
+    if (spawned && typeof session_id === 'string' && session_id !== '' && !isCodexHook()) {
+      noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: session_id, agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
+    }
     if (spawned && typeof session_id === 'string') {
       const line = legPointerFor(dbPath, session_id, spawned)
       if (line) {
@@ -540,6 +557,23 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     }
   }
   process.exit(0)
+}
+
+/** One registry write of a subagent's ending evidence, on its own short
+ *  connection and the hook's budget; a store that cannot take it loses only
+ *  this evidence (the call's own row is staged above), said in the debug
+ *  log. */
+function noteOnRegistry(dbPath: string, write: (db: DatabaseType) => boolean, what: string): void {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath)
+    const done = write(db)
+    dbg('hook:post-tool', done ? what : `${what}: nothing to change`)
+  } catch (err) {
+    dbg('hook:post-tool', `${what} FAILED`, { error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
 }
 
 /** What a launch whose open could not be written lost, in the gap row's
@@ -566,7 +600,8 @@ async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: Work
       return
     }
     try {
-      const r = opened.store.openWorkflowRun({ sessionId, launch, at, agentId: agentId ?? null, agentType: agentType ?? null, launchCallId: callId })
+      const sessionTranscript = typeof input['transcript_path'] === 'string' && input['transcript_path'] !== '' ? input['transcript_path'] : null
+      const r = opened.store.openWorkflowRun({ sessionId, launch, at, agentId: agentId ?? null, agentType: agentType ?? null, launchCallId: callId, sessionTranscript })
       dbg('hook:post-tool', 'workflow run opened', { run: launch.run, opened: r.opened, joined: r.joined })
     } finally {
       await opened.store.close()

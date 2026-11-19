@@ -82,9 +82,10 @@ import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
   agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowRunOfLane, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask,
   workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
-  WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
+  WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
 } from './workflow-runs.js'
+import { settleLiveLanesOfRun, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -1430,6 +1431,10 @@ export class FlatStore implements MemoryStore {
     /** The launcher's own agent fields when a subagent launched it. */
     agentId?: string | null; agentType?: string | null
     launchCallId?: string | null
+    /** The launching session's transcript as the client named it: the
+     *  client's run file sits beside it (subagent-endings.ts
+     *  runFileCandidates), extra detail read at a run's read. */
+    sessionTranscript?: string | null
   }): { nodeId: string; opened: boolean; launched: boolean; joined: number } {
     this.ensureOpen()
     return this.db.transaction(() => {
@@ -1467,6 +1472,7 @@ export class FlatStore implements MemoryStore {
             ...(o.launch.taskId !== null ? { [WORKFLOW_TASK_KEY]: o.launch.taskId } : {}),
             ...(o.launchCallId ? { [WORKFLOW_LAUNCH_CALL_KEY]: o.launchCallId } : {}),
             ...(o.launch.transcriptDir !== null ? { [WORKFLOW_TRANSCRIPT_DIR_KEY]: o.launch.transcriptDir } : {}),
+            ...(o.sessionTranscript ? { [WORKFLOW_SESSION_TRANSCRIPT_KEY]: o.sessionTranscript } : {}),
             _cc_session_id: o.sessionId, created_at: o.at,
             ...(by !== null ? { _writer: by, _writer_src: 'hook' } : { _writer_src: 'unregistered' }),
             ...(agent !== null ? { _writer_agent_id: agent } : {}),
@@ -1541,7 +1547,15 @@ export class FlatStore implements MemoryStore {
       if (run === null) return null
       const ended = this.db.prepare(`UPDATE ${WORKFLOW_LAUNCHES_TABLE} SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NULL`)
         .run(o.at, o.status, o.taskId) as { changes?: number }
-      if ((ended.changes ?? 0) === 0 || runClosesOf(this.db, this.treeId, run).length > 0) return null
+      if ((ended.changes ?? 0) === 0) return null
+      // D494/D635, D495, D611: the workflow is over once no launch of its
+      // run is still live; every lane still live then sent no stop event
+      // (a turn limit, a stall, a relaunch's earlier attempt) and is
+      // settled at this moment, by the result. Its outcome is read, never
+      // written (subagent-endings.ts).
+      const live = this.db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1`).get(run)
+      if (live === undefined) settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT })
+      if (runClosesOf(this.db, this.treeId, run).length > 0) return null
       const open = runOpenOf(this.db, this.treeId, run)
       const completed = o.status === CLIENT_COMPLETED_STATUS
       const nodeId = randomUUID().replace(/-/g, '')
@@ -1561,6 +1575,30 @@ export class FlatStore implements MemoryStore {
       if (!inserted) throw new Error(`The close row of the workflow run "${run}" was refused`)
       return { nodeId, run }
     }, { mode: 'immediate' })
+  }
+
+  /**
+   * A workflow run's lanes as a reader reads them (D494/D635, D536, D611):
+   * each subagent's outcome read from its evidence, its summary row, the
+   * three outcomes counted apart, and, where the client's run file is found
+   * beside the launching session's transcript, what it shows as extra
+   * detail (one piece of work across attempts); where it is not found the
+   * read says so ("unknown"), and nothing depends on it. Null for a run no
+   * registration names as a workflow run.
+   */
+  runLanes(run: string): { lanes: LaneRead[]; outcomes: Record<string, number>; run_file: { mark: string; from: string; found: boolean } } | null {
+    this.ensureOpen()
+    const open = runOpenOf(this.db, this.treeId, run)
+    const m = (open?.metadata ?? {}) as Record<string, unknown>
+    const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+    const file = open !== null
+      ? readRunFile(runFileCandidates({
+        run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: str(m['_cc_session_id']),
+      }))
+      : null
+    const lanes = lanesOfRun(this.db, run, file)
+    if (lanes.length === 0 && open === null) return null
+    return { lanes, outcomes: outcomeCounts(lanes), run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: file !== null } }
   }
 
   /** The newest summary row in a leg's lane, the return the pointer names

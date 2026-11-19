@@ -232,6 +232,27 @@ hand-written models, never the client's word.
   are written by `workflow-subagent@<agent id>` with the run as
   `_writer_run` (`agentStampOf` in session-registry.ts, one spelling for the
   drain, the door, the tools and the echo heal)
+- `src/subagent-endings.ts` — what a subagent's ending is (D492, D536,
+  D547, D607, D608, D611, D647): the registry keeps evidence only (its own
+  stop's `stopped_at`; `ended` `no-stop` with `noticed_at`/`noticed_by` when
+  something else showed it over: the failure event, its workflow's result,
+  the client's list no longer naming its workflow, the Agent tool's return
+  or the subagent's task notification, a session's next start; the
+  client's stated error `client_error`; the reply it handed back through
+  its own `StructuredOutput` or `SubagentHandback` call, `reply`; a resume's
+  `resumed_at`; migration 041), and `subagentOutcomeOf` reads one of three
+  outcomes or live from it at read time, never written into a row. An
+  earlier build's `cut` on a subagent reads as "ended without a stop
+  event"; only a worker the door saw ended by a signal reads "cut". A start
+  under an id a registration holds is that subagent live again in its one
+  lane, a `subagent-resumed` row marking the point (`startOrResume`). A
+  failure event is acted on once, by whoever inserted it (the hook at
+  receipt, in the insert's transaction, or the drain moving it from the
+  pending ledger), never one a merge or an archive restored; one naming no
+  subagent stages a `turn-failed` row in the main agent's lane. The
+  client's run file is read only as a file at a run's read (`readRunFile`,
+  beside the session's transcript), extra detail nothing depends on;
+  `FlatStore.runLanes` puts each lane's reading in a run export's head
 - `src/runs.ts` — a run's reads: checkpoints in effect (an imported
   one's supersedes claim believed), the store's numbering, briefs in
   effect and of a key, a run's open and close, and `RUN_ROWS_SQL`, the
@@ -293,14 +314,17 @@ hand-written models, never the client's word.
   ticket a worker, never a self; `stop` sends that worker back once;
   `git-self.ts` reads where a session runs (worktree, branch) for its
   registration; `session-end` and `stop-failure` hold Claude Code's
-  SessionEnd and StopFailure as sent (`held-event.ts`)
+  SessionEnd and StopFailure as sent (`held-event.ts`), the failure acted
+  on in the same transaction
 - `src/persistence/held-events.ts` — the client events held before the
   journal acts on them (migration 038, `held_events`; D519, D607, D637,
   D647): never in staging, which every build's drain journals and purges,
   so no drain of any build reads them; a hook that cannot write the table
   (a store below 038, a refused write) keeps the event pending beside the
   store (`held-events-pending.jsonl`), which this build's drain moves in
-  once by its ledger id. Nothing acts on a held event yet. The valve
+  once by its ledger id. A failure event is acted on by whoever inserted it
+  (subagent-endings.ts `actOnFailure`); a session's end is not acted on
+  yet. The valve
   archives and deletes a session's held events and its ended
   `workflow_launches` with the session (a launch still joinable stays, as
   the registry's rows do: its run may go on across a /clear); held events

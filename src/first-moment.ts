@@ -31,6 +31,7 @@ import { CHECKPOINT_CAP_CHARS, charactersOf, briefsInEffect, checkpointsInEffect
 import { namedCheckpointerOf, isNamedCheckpointer, checkpointerFlag, importFlag, checkpointNameOf, checkpointsWrittenBy, type NamedCheckpointer } from './key-lookup.js'
 import { legsOfRun, isLiveLeg, legOwnsKey, WORKER_AGENT_ID, type LegRegistration } from './persistence/leg-registry.js'
 import type { RegistryHandle } from './persistence/session-registry.js'
+import { ENDED_NO_STOP, OUTCOME_NO_STOP } from './subagent-endings.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND, RUN_META_KEY, KEY_META_KEY } from './run-kinds.js'
 import { activeIndexCap, TOOL_OUTPUT_PREVIEW_CAP } from './persistence/capture-constants.js'
 import { EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
@@ -118,9 +119,12 @@ export interface Predecessor {
   sessionId: string
   agentId: string
   role: string | null
-  /** How it ended: cut, retired (finished, or after its one send-back,
-   *  with no checkpoint), or as a phantom. */
-  ended: 'cut' | 'retired' | 'phantom'
+  /** How it ended: cut (a worker the door saw ended by a signal), with no
+   *  stop event (a subagent whose stop never came, settled when something
+   *  else showed it over, D547; an earlier build's `cut` on a subagent
+   *  reads so too), retired (finished, or after its one send-back, with no
+   *  checkpoint), or as a phantom. */
+  ended: 'cut' | 'no-stop' | 'retired' | 'phantom'
   /** The rows it left in its lane, the door's own rows not counted. */
   rows: number
 }
@@ -195,7 +199,7 @@ export function predecessorOf(
   // nothing under it and is keyless (D326), never recovered from.
   const ended = legsOfRun(db, opts.run).filter((l) =>
     l.role === opts.role && l.key === opts.key
-    && (legOwnsKey(l) || (l.keySrc === 'inferred' && (l.ended === 'cut' || l.ended === 'phantom')))
+    && (legOwnsKey(l) || (l.keySrc === 'inferred' && (l.ended === 'cut' || l.ended === ENDED_NO_STOP || l.ended === 'phantom')))
     && !isLiveLeg(l) && l.ended !== 'invalid'
     && !(opts.except && l.sessionId === opts.except.sessionId && l.agentId === opts.except.agentId))
   if (ended.length === 0) return null
@@ -205,7 +209,8 @@ export function predecessorOf(
   if ((last.ended === null || last.ended === 'retired') && !owesCheckpoint(last)) return null
   return {
     sessionId: last.sessionId, agentId: last.agentId, role: last.role,
-    ended: last.ended === 'cut' ? 'cut' : last.ended === 'phantom' ? 'phantom' : 'retired',
+    ended: last.ended === ENDED_NO_STOP || (last.ended === 'cut' && last.kind !== 'worker') ? 'no-stop'
+      : last.ended === 'cut' ? 'cut' : last.ended === 'phantom' ? 'phantom' : 'retired',
     rows: laneRowsOf(db, last),
   }
 }
@@ -215,7 +220,7 @@ export function predecessorOf(
  *  do. The checkpoint in effect is the in-effect line beside it. */
 export function recoveryLine(p: Predecessor, key: string): string {
   const role = p.role ?? 'unnamed'
-  const how = p.ended === 'cut' ? 'was cut' : p.ended === 'phantom' ? 'was found gone and retired as a phantom' : 'ended without a checkpoint'
+  const how = p.ended === 'cut' ? 'was cut' : p.ended === 'no-stop' ? OUTCOME_NO_STOP : p.ended === 'phantom' ? 'was found gone and retired as a phantom' : 'ended without a checkpoint'
   const lane = p.agentId === WORKER_AGENT_ID ? `the lane of session ${p.sessionId}` : `the lane of session ${p.sessionId}, agent ${p.agentId}`
   return `treecontext: your predecessor, the ${role} leg in ${lane}, ${how}, leaving ${p.rows} ${p.rows === 1 ? 'row' : 'rows'} `
     + `and no checkpoint under "${key}". You start as a recovery leg: read its trail in the store, write the checkpoint it did not, and continue.`

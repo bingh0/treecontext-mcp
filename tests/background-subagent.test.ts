@@ -462,9 +462,12 @@ describe('no subagent survives its session\'s restart (F3)', () => {
       expect(rawAll(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', 'agent-c')).toEqual([{ stopped_at: null }])
       clear(w)
       expect(w.sessionId).not.toBe(first)
-      const [row] = rawAll<{ session_id: string; stopped_at: number | null }>(w, 'SELECT session_id, stopped_at FROM session_registry WHERE agent_id = ?', 'agent-c')
+      // D547: settled as ended with no stop event, noticed by the start,
+      // with no exit time.
+      const [row] = rawAll<{ session_id: string; stopped_at: number | null; ended: string | null; noticed_at: number | null }>(w, 'SELECT session_id, stopped_at, ended, noticed_at FROM session_registry WHERE agent_id = ?', 'agent-c')
       expect(row!.session_id).toBe(first)
-      expect(row!.stopped_at).not.toBeNull()
+      expect([row!.stopped_at, row!.ended]).toEqual([null, 'no-stop'])
+      expect(row!.noticed_at).not.toBeNull()
     } finally { await done(w) }
   }, 120_000)
 
@@ -475,8 +478,9 @@ describe('no subagent survives its session\'s restart (F3)', () => {
       subagentStart(w, 'agent-lost', 'tester')
       expect(rawAll(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', 'agent-lost')).toEqual([{ stopped_at: null }])
       sessionStart(w, 'resume')
-      const [row] = rawAll<{ stopped_at: number | null }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', 'agent-lost')
-      expect(row!.stopped_at).not.toBeNull()
+      const [row] = rawAll<{ stopped_at: number | null; ended: string | null; noticed_at: number | null }>(w, 'SELECT stopped_at, ended, noticed_at FROM session_registry WHERE agent_id = ?', 'agent-lost')
+      expect([row!.stopped_at, row!.ended]).toEqual([null, 'no-stop'])
+      expect(row!.noticed_at).not.toBeNull()
       const r = await insert(w, null, 'orchestrator note after the resume', {})
       expect(r).toMatchObject({ writer: 'main', writer_src: 'self' })
     } finally { await done(w) }

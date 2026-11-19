@@ -60,10 +60,13 @@ export type LegIdentity = 'hook' | 'declared'
  *  settled it). */
 export type KeySource = 'declared' | 'inferred' | 'ambiguous' | 'own'
 
-/** How a leg ended (D279, D292, D297, D303): retired at exit, cut (killed
- *  or interrupted, never sent back), retired as a phantom (gone, noticed
- *  by a reader), or ended with no valid instructions. */
-export type LegEnding = 'retired' | 'cut' | 'phantom' | 'invalid'
+/** How a leg ended (D279, D292, D297, D303, D547): retired at exit, cut (a
+ *  worker the door saw ended by a signal, never sent back; an earlier
+ *  build's word for a subagent whose stop never came too), with no stop
+ *  event (`no-stop`, session-registry.ts ENDED_NO_STOP: a subagent whose
+ *  end something other than its stop event showed), retired as a phantom
+ *  (gone, noticed by a reader), or ended with no valid instructions. */
+export type LegEnding = 'retired' | 'cut' | 'no-stop' | 'phantom' | 'invalid'
 
 /** Who noticed a phantom (D297): the readers of the registry. */
 export const NOTICED_BY_LOOKUP = 'lookup'

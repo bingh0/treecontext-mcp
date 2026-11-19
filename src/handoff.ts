@@ -204,6 +204,10 @@ export interface HandoffExporter {
   /** A run's rows (D300), oldest first: FlatStore.runRows. A store that
    *  keeps no runs leaves it out. */
   runRows?(run: string, form: RunForm, limit?: number): { nodes: unknown[]; total: number; innerRuns?: string[] }
+  /** A workflow run's lanes as a reader reads them (FlatStore.runLanes,
+   *  subagent-endings.ts): each subagent's outcome, its summary, the three
+   *  outcomes counted apart, the client's run file as extra detail. */
+  runLanes?(run: string): { lanes: unknown[]; outcomes: Record<string, number>; run_file: Record<string, unknown> } | null
 }
 
 /** The version of treecontext that wrote a file: this package's own. Both
@@ -341,6 +345,7 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   const innerRunsLine = innerRuns.length > 0
     ? `This run opened the ${innerRuns.length === 1 ? 'run' : 'runs'} ${innerRuns.join(', ')}, which this file does not carry: export ${innerRuns.length === 1 ? 'it' : 'each'} by name.`
     : null
+  const workflowLanes = opts.run !== undefined && typeof store.runLanes === 'function' ? store.runLanes(opts.run) : null
   const at = (opts.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, 'Z')
   const head: Record<string, unknown> = {
     exported_by: exporterName(),
@@ -356,6 +361,13 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     // (`first_moments`, `door_lines`, `error_tails`).
     ...(opts.run !== undefined
       ? { run: opts.run, ...runLines, ...(innerRuns.length > 0 ? { inner_runs: innerRuns } : {}) }
+      : {}),
+    // D494/D635, D536, D611: a workflow run's lanes, each subagent's
+    // outcome read from its evidence when the export was made, the three
+    // outcomes counted apart, and what the client's run file shows, as
+    // extra detail. A reading, never the file's claim on import.
+    ...(workflowLanes !== null && workflowLanes.lanes.length > 0
+      ? { lanes: workflowLanes.lanes, outcomes: workflowLanes.outcomes, run_file: workflowLanes.run_file }
       : {}),
     node_count: nodes.length,
     version: 1,

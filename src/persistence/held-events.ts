@@ -76,15 +76,17 @@ export function hasHeldEvents(db: Prepares): boolean {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(HELD_EVENTS_TABLE as never) !== undefined
 }
 
-/** Hold one event. One autocommit INSERT. */
-export function insertHeldEvent(db: Prepares, e: HeldEvent): void {
-  db.prepare(
+/** Hold one event. One autocommit INSERT. Returns whether it was inserted
+ *  (a ledger id seen before is not). */
+export function insertHeldEvent(db: Prepares, e: HeldEvent): boolean {
+  const r = db.prepare(
     // Only a ledger id seen before is skipped (a pending event moved twice);
     // OR IGNORE would also swallow a NOT NULL refusal.
     `INSERT INTO ${HELD_EVENTS_TABLE} (kind, session_id, agent_id, agent_type, payload, cut, received_at, ledger_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (ledger_id) WHERE ledger_id IS NOT NULL DO NOTHING`,
-  ).run(...([e.kind, e.sessionId, e.agentId ?? null, e.agentType ?? null, e.payload, e.cut ?? null, e.receivedAt, e.ledgerId ?? null] as never[]))
+  ).run(...([e.kind, e.sessionId, e.agentId ?? null, e.agentType ?? null, e.payload, e.cut ?? null, e.receivedAt, e.ledgerId ?? null] as never[])) as { changes?: number | bigint }
+  return Number(r.changes ?? 0) > 0
 }
 
 /**
@@ -147,11 +149,17 @@ export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: num
  *  drain, each tick): each once, by its ledger id; the claimed ledger is let
  *  go only once all of it landed, else read again next tick. A line that
  *  does not parse is kept in the table as it was read, under its own kind
- *  `unreadable`, never dropped. Returns how many were moved. */
-export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number } = {}): number {
+ *  `unreadable`, never dropped. `act` is called for each event this call
+ *  inserted (never one already held): the drain acts on a failure event it
+ *  moved in as its hook would have (D607, D647), once, since a ledger id
+ *  lands once. Returns how many were moved. */
+export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number; act?: (e: HeldEvent) => void } = {}): number {
   if (!hasHeldEvents(db)) return 0
   const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
-  for (const line of lines) insertHeldEvent(db, heldEventOfLine(line))
+  for (const line of lines) {
+    const e = heldEventOfLine(line)
+    if (insertHeldEvent(db, e) && opts.act) opts.act(e)
+  }
   done()
   return lines.length
 }

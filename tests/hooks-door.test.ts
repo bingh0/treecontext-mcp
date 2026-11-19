@@ -22,7 +22,7 @@ import {
   WORKER_AGENT_ID, legOf, linkClientSession, workerLaneOf, settleLegKey, type LegRegistration,
 } from '../src/persistence/leg-registry.js'
 import {
-  fitHookCap, composeFirstMessage, hookCutMarker, HOOK_CONTEXT_CAP, returnPointerLine, STATE_NOT_HISTORY_LINE, predecessorOf,
+  fitHookCap, composeFirstMessage, hookCutMarker, HOOK_CONTEXT_CAP, returnPointerLine, STATE_NOT_HISTORY_LINE, predecessorOf, recoveryLine,
   type FirstMomentFacts,
 } from '../src/first-moment.js'
 import { inEffectLine, charactersOf, type CheckpointRecord } from '../src/runs.js'
@@ -30,6 +30,7 @@ import { owesSendBack } from '../src/hooks/subagent-stop.js'
 import { storeRefusesWrites, blockOutput } from '../src/hooks/shared.js'
 import { recordHookGap, claimHookGaps, gapLedgerPaths, hookGapText } from '../src/hooks/gap-ledger.js'
 import { readTicket, mintTicket } from '../src/ticket.js'
+import { endingOf, OUTCOME_NO_STOP } from '../src/subagent-endings.js'
 
 let tmpDir: string
 beforeEach(() => { tmpDir = mkdtempSync(join(tmpdir(), 'tc-hooks-door-')) })
@@ -257,8 +258,8 @@ describe('the send-back decision at a leg stop (D279, D281, D295, D326)', () => 
   })
 })
 
-describe("the cut known at the session's next start (D328)", () => {
-  it('a leg left live is cut, noticed, with no exit time; a plain subagent is retired as before; a worker is untouched', async () => {
+describe("a subagent whose stop never came, known at the session's next start (D328 as D547 amends it)", () => {
+  it('a leg and a plain subagent left live are settled with no stop event, noticed, with no exit time; a worker is untouched', async () => {
     const s = await open()
     await s.writeBrief('b', { run: 'r1', key: 'k', role: 'builder', by: 'harness' })
     withRaw((db) => registerSelf(db, 's1', MAIN, 1))
@@ -269,16 +270,32 @@ describe("the cut known at the session's next start (D328)", () => {
     expect(withRaw((db) => retireAllSubagents(db, 's1', 100))).toBe(2)
     const rows = raw<Record<string, unknown>>("SELECT agent_id, stopped_at, ended, noticed_at, noticed_by FROM session_registry WHERE agent_id IN ('leg', 'plain') ORDER BY agent_id")
     expect(rows).toEqual([
-      { agent_id: 'leg', stopped_at: null, ended: 'cut', noticed_at: 100, noticed_by: 'session-start hook' },
-      { agent_id: 'plain', stopped_at: 100, ended: null, noticed_at: null, noticed_by: null },
+      { agent_id: 'leg', stopped_at: null, ended: 'no-stop', noticed_at: 100, noticed_by: 'session-start hook' },
+      { agent_id: 'plain', stopped_at: null, ended: 'no-stop', noticed_at: 100, noticed_by: 'session-start hook' },
     ])
-    // A cut leg is no live subagent for the writer stamp.
+    // Each reads "ended without a stop event", never "cut" (D547).
+    for (const a of ['leg', 'plain']) expect(withRaw((db) => endingOf(db, 's1', a))?.outcome).toBe(OUTCOME_NO_STOP)
+    // A settled subagent is no live subagent for the writer stamp.
     expect(withRaw((db) => liveSubagents(db, 's1'))).toHaveLength(0)
     expect(raw<{ ended: string | null }>("SELECT ended FROM session_registry WHERE session_id = 'w1'")[0]!.ended).toBeNull()
     // The next leg of its role recovers from it, its key inferred, since
     // nothing stopped it to settle anything (D328).
     const p = withRaw((db) => predecessorOf(db, null, { run: 'r1', key: 'k', role: 'builder' }))
-    expect(p).toEqual({ sessionId: 's1', agentId: 'leg', role: 'builder', ended: 'cut', rows: 0 })
+    expect(p).toEqual({ sessionId: 's1', agentId: 'leg', role: 'builder', ended: 'no-stop', rows: 0 })
+    expect(recoveryLine(p!, 'k')).toContain('the builder leg in the lane of session s1, agent leg, ended without a stop event, leaving 0 rows')
+    await s.close()
+  })
+
+  it('a leg an earlier build recorded as cut for want of a stop reads as ended without a stop event, nothing rewritten (D547)', async () => {
+    const s = await open()
+    await s.writeBrief('b', { run: 'r1', key: 'k', role: 'builder', by: 'harness' })
+    withRaw((db) => registerSelf(db, 's1', MAIN, 1))
+    start(s, 'leg', 'builder', 2)
+    withRaw((db) => db.prepare("UPDATE session_registry SET ended = 'cut', noticed_at = 50, noticed_by = 'session-start hook' WHERE agent_id = 'leg'").run())
+    expect(withRaw((db) => endingOf(db, 's1', 'leg'))).toMatchObject({ outcome: OUTCOME_NO_STOP, settledAt: 50, settledBy: 'session-start hook', clientWords: null })
+    const p = withRaw((db) => predecessorOf(db, null, { run: 'r1', key: 'k', role: 'builder' }))
+    expect(p?.ended).toBe('no-stop')
+    expect(raw<{ ended: string }>("SELECT ended FROM session_registry WHERE agent_id = 'leg'")[0]!.ended).toBe('cut')
     await s.close()
   })
 

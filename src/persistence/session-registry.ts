@@ -248,36 +248,70 @@ export function retireSubagent(db: RegistryHandle, sessionId: string, agentId: s
   return (r.changes ?? 0) > 0
 }
 
-/** Retire every live subagent of a session (F3 of the chunk-5b review):
- *  none survives the session's (re)start, so a SubagentStop lost to a
- *  crash cannot hold the session's stamp past it. Returns how many.
+/** The registry columns migration 041 adds (D492, D536, D607, D608): the
+ *  evidence a subagent's ending is read from, never an outcome word
+ *  (subagent-endings.ts reads it). `client_error` is the client's own
+ *  stated error from the failure event that settled it; `reply` and
+ *  `reply_at` the reply it handed back through its own tool call (a
+ *  structured reply, the hand-back tool), as JSON `{tool, text}`;
+ *  `resumed_at` the moment a subagent that had ended was started again
+ *  under the same id (its latest life begins there). */
+export const SUBAGENT_ENDING_COLUMNS: Array<[name: string, decl: string]> = [
+  ['client_error', 'TEXT'],
+  ['reply', 'TEXT'],
+  ['reply_at', 'REAL'],
+  ['resumed_at', 'REAL'],
+]
+
+/** `ended` of a subagent whose end was noticed by something other than its
+ *  own stop event (D494/D635, D536, D547, D607): the failure event, its
+ *  workflow's result, the client's events showing it over, or a session's
+ *  next start, the noticer in `noticed_by` and its moment in `noticed_at`.
+ *  A fact, not a word: it reads as "ended without a stop event"
+ *  (subagent-endings.ts subagentOutcomeOf), as does a subagent an earlier
+ *  build recorded `cut` for the same want of a stop (D547). A worker's
+ *  `cut` (the door saw it ended by a signal) is another fact. */
+export const ENDED_NO_STOP = 'no-stop'
+
+/** The agent type a default workflow subagent reports (D612, assumed; the
+ *  workflow-runs.ts name, spelled here for the registry's /clear rule). */
+const WORKFLOW_SUBAGENT_TYPE_NAME = 'workflow-subagent'
+
+/** Settle every live subagent of a session at its (re)start (F3 of the
+ *  chunk-5b review): none survives the session's start, so a SubagentStop
+ *  lost to a crash cannot hold the session's stamp past it. Returns how
+ *  many.
  *
- *  D328: a LEG left live (a subagent the hooks door registered under a
- *  run, kind `subagent`) was killed or interrupted with no stop to see it
- *  end, so it is retired as cut: `ended = 'cut'`, the moment the start
- *  noticed it and the start as what noticed it, and no `stopped_at`, which
- *  would read as an exit time the store never saw (D297's rule). A plain
- *  subagent (D305: exactly as today) keeps today's retirement, its
- *  `stopped_at` set to the start's moment. */
+ *  D328 as D547 amends it: a subagent still registered live (a leg or not,
+ *  whichever tool started it) was killed, interrupted or stopped where no
+ *  stop event came, and the client's events never showed it over: it is
+ *  settled then as ended with no stop event (ENDED_NO_STOP), with the moment
+ *  the start noticed it and the start as what noticed it, and no
+ *  `stopped_at`, which would read as an exit time the store never saw
+ *  (D297's rule). On a store below 031 (no `ended`) a subagent keeps the
+ *  earlier retirement, its `stopped_at` set to the start's moment.
+ *
+ *  D490, D637: at a /clear (`keepWorkflowLanes`) a workflow's subagents go
+ *  on working into the new session and are left not yet ended: a lane of a
+ *  workflow run, and any subagent of the type a default workflow subagent
+ *  reports, a lane or not (one that started while no run was joinable is
+ *  still the workflow's). Only the Agent tool's are settled. */
 export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean } = {}): number {
   if (!hasRegistry(db)) return 0
-  let n = 0
-  // D490, D637: at a /clear a workflow's subagents go on working into the
-  // new session and are left not yet ended; only the Agent tool's are
-  // settled.
-  const keep = opts.keepWorkflowLanes && hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''
-  const legs = registryHasColumn(db, 'ended')
-  if (legs) {
+  const keep = opts.keepWorkflowLanes
+    ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}`
+    : ''
+  if (registryHasColumn(db, 'ended')) {
     const r = db.prepare(
-      `UPDATE session_registry SET ended = 'cut', noticed_at = ?, noticed_by = ?
-        WHERE session_id = ? AND agent_id != '' AND kind = 'subagent' AND stopped_at IS NULL AND ended IS NULL${keep}`,
+      `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?
+        WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}`,
     ).run(at, noticedBy, sessionId) as { changes?: number }
-    n += r.changes ?? 0
+    return r.changes ?? 0
   }
   const r = db.prepare(
-    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${legs ? " AND ended IS NULL AND COALESCE(kind, '') != 'subagent'" : ''}${keep}`,
+    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}`,
   ).run(at, sessionId) as { changes?: number }
-  return n + (r.changes ?? 0)
+  return r.changes ?? 0
 }
 
 export function selfOf(db: RegistryHandle, sessionId: string): RegistryRow | null {

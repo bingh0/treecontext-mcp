@@ -69,6 +69,12 @@ describe('session-start on /clear follows the session chain (D216)', () => {
 // self of the session it continued (stopSelf); that writer is withdrawn,
 // and these pin its absence: through the real hooks, and over the source.
 describe('a /clear records no stop for the self of the session it continues (D396)', () => {
+  const endedOf = (w: CaptureWorld, id: string, agent: string): string | null | undefined => {
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      return (db.prepare('SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ?').get(id, agent) as { ended: string | null } | undefined)?.ended
+    } finally { db.close() }
+  }
   const row = (w: CaptureWorld, id: string, agent: string): { stopped_at: number | null } | undefined => {
     const db = new DatabaseSync(w.dbPath!, { readOnly: true })
     try {
@@ -86,7 +92,8 @@ describe('a /clear records no stop for the self of the session it continues (D39
     clearAs(w, next)
     // The clear read its predecessor: the predecessor's live subagent is
     // retired (D240), so the clear's retire path ran on that session.
-    expect(row(w, w.root, 'a-helper')?.stopped_at, 'the clear did not reach the session it continues').not.toBeNull()
+    // D547: settled with no stop event, never an exit time.
+    expect(endedOf(w, w.root, 'a-helper'), 'the clear did not reach the session it continues').toBe('no-stop')
     // And its self is left as it was, with no stop.
     expect(row(w, w.root, '')).toEqual({ stopped_at: null })
     expect(row(w, next, '')).toEqual({ stopped_at: null })
@@ -145,7 +152,16 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/persistence/session-registry.ts', line: 'cwd = excluded.cwd, toplevel = excluded.toplevel', reason: 're-registration clears the stop (the resume clear)' },
   { file: 'src/persistence/session-registry.ts', line: 'ON CONFLICT (session_id, agent_id) DO UPDATE SET agent_type', reason: 're-registration of a subagent clears the stop (the resume clear)' },
   { file: 'src/persistence/session-registry.ts', line: '"UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != \'\'', reason: 'the subagent retirement; excludes the self\'s agent id' },
-  { file: 'src/persistence/session-registry.ts', line: 'WHERE session_id = ? AND agent_id != \'\' AND kind = \'subagent\' AND stopped_at IS NULL', reason: 'a registry read of live subagents' },
+  { file: 'src/persistence/session-registry.ts', line: 'WHERE session_id = ? AND agent_id != \'\' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}', reason: 'the settling of live subagents at a start (D547): sets ended, never stopped_at; excludes the self\'s agent id' },
+  { file: 'src/subagent-endings.ts', line: 'session_id: string; agent_id: string; agent_type: string | null; kind?: string | null; started_at: number; stopped_at', reason: 'the row type' },
+  { file: 'src/subagent-endings.ts', line: 'kind: r.kind ?? null, startedAt: r.started_at, resumedAt', reason: 'the row read into the evidence' },
+  { file: 'src/subagent-endings.ts', line: 'WHERE session_id = ? AND agent_id = ? AND agent_id != \'\' AND stopped_at IS NULL AND ended IS NULL', reason: 'settling one live subagent: sets ended, never stopped_at; excludes the self\'s agent id' },
+  { file: 'src/subagent-endings.ts', line: 'WHERE workflow_run = ? AND agent_id != \'\' AND stopped_at IS NULL AND ended IS NULL', reason: 'settling a run\'s live lanes: sets ended, never stopped_at; excludes the self\'s agent id' },
+  { file: 'src/subagent-endings.ts', line: 'WHERE workflow_run = ? AND ended = ? AND noticed_at = ? AND noticed_by = ? AND stopped_at IS NULL', reason: 'undoing a run\'s settling: a read of stopped_at, sets none' },
+  { file: 'src/subagent-endings.ts', line: 'const r = db.prepare(\'SELECT stopped_at, ended, kind FROM session_registry', reason: 'a read at a subagent\'s start' },
+  { file: 'src/subagent-endings.ts', line: '{ stopped_at: number | null; ended: string | null; kind: string | null }', reason: 'the read\'s type' },
+  { file: 'src/subagent-endings.ts', line: 'if (r.stopped_at === null && r.ended === null) return', reason: 'a live subagent started again changes nothing' },
+  { file: 'src/subagent-endings.ts', line: '`UPDATE session_registry SET stopped_at = NULL, ended = NULL', reason: 'the resume clear of a subagent started again under its id (D608); a subagent\'s id, never the self\'s' },
   { file: 'src/persistence/session-registry.ts', line: '`UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != \'\'', reason: 'the retirement of live helpers at a start; excludes the self\'s agent id' },
   { file: 'src/persistence/session-registry.ts', line: '`SELECT * FROM session_registry WHERE session_id = ? AND agent_id != \'\' AND stopped_at IS NULL', reason: 'a registry read of the live subagents' },
   { file: 'src/persistence/leg-registry.ts', line: 'cwd: string | null; started_at: number; stopped_at', reason: 'the row type' },

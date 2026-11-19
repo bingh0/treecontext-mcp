@@ -30,7 +30,8 @@ import {
   legsOfRun, legOf, retirePhantoms, isLiveLeg, NOTICED_BY_LOOKUP, WORKER_AGENT_ID,
   type LegRegistration, type PhantomPass,
 } from './persistence/leg-registry.js'
-import { agentWriterOf, type RegistryHandle } from './persistence/session-registry.js'
+import { agentWriterOf, ENDED_NO_STOP, type RegistryHandle } from './persistence/session-registry.js'
+import { OUTCOME_NO_STOP } from './subagent-endings.js'
 import type { ProcessProbe } from './persistence/process-probe.js'
 import { SUBAGENT_SUMMARY_KIND } from './handoff.js'
 import { parseMeta } from './dedup-identity.js'
@@ -97,7 +98,12 @@ export interface LegState {
   kind: LegRegistration['kind']
   key: string | null
   keySrc: LegRegistration['keySrc']
-  state: 'live' | 'retired' | 'cut' | 'phantom' | 'invalid'
+  /** D547: `no-stop`, a subagent whose stop event never came, settled
+   *  when something else showed it over (an earlier build's `cut` on a
+   *  subagent reads so too), its state the outcome's words (D655,
+   *  subagent-endings.ts OUTCOME_NO_STOP); `cut` only a worker the door saw
+   *  ended by a signal. */
+  state: 'live' | 'retired' | 'cut' | typeof OUTCOME_NO_STOP | 'phantom' | 'invalid'
   /** D320, D326, D341: see isKeylessLeg. */
   keyless: boolean
   /** D279, D291, D316: how many checkpoints the leg wrote in its lane
@@ -123,7 +129,9 @@ export interface LegState {
 }
 
 export function legStateOf(leg: LegRegistration, lastWriteAt: number | null = null, checkpointsWritten: number | null = null, imported: ImportedLeg | null = null): LegState {
-  const state: LegState['state'] = isLiveLeg(leg) ? 'live' : (leg.ended ?? 'retired')
+  const state: LegState['state'] = isLiveLeg(leg) ? 'live'
+    : leg.ended === ENDED_NO_STOP || (leg.ended === 'cut' && leg.kind !== 'worker') ? OUTCOME_NO_STOP
+      : ((leg.ended as LegState['state'] | null) ?? 'retired')
   return {
     sessionId: leg.sessionId, agentId: leg.agentId, role: leg.role, kind: leg.kind, key: leg.key, keySrc: leg.keySrc,
     state, keyless: isKeylessLeg(leg), checkpointsWritten, startedAt: leg.startedAt, lastWriteAt, stoppedAt: leg.stoppedAt,
@@ -255,7 +263,7 @@ export interface LegReturn {
 }
 
 const endedWords: Record<Exclude<LegState['state'], 'live'>, string> = {
-  retired: 'retired', cut: 'cut', phantom: 'as a phantom', invalid: 'with no valid instructions',
+  retired: 'retired', cut: 'cut', [OUTCOME_NO_STOP]: 'without a stop event', phantom: 'as a phantom', invalid: 'with no valid instructions',
 }
 
 /**

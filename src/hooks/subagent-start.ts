@@ -43,7 +43,8 @@ import { parseHookInput, resolveDbPath, openHookDb, isDirectInvocation, payloadW
 import { gitSelfOf } from './git-self.js'
 import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
-import { hasRegistry, registerSubagent, selfOf, type GitSelf } from '../persistence/session-registry.js'
+import { hasRegistry, selfOf, type GitSelf } from '../persistence/session-registry.js'
+import { startOrResume } from '../subagent-endings.js'
 import { hookNowSec } from '../checkpoints.js'
 import { hasLegColumns } from '../persistence/leg-registry.js'
 import { briefsInEffect } from '../runs.js'
@@ -96,9 +97,14 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       const where: GitSelf = self
         ? { worktree: self.worktree, branch: self.branch, cwd: cwd ?? self.cwd ?? process.cwd(), toplevel: self.toplevel, commonDir: self.commonDir }
         : gitSelfOf(cwd ?? process.cwd())
-      registerSubagent(db, sessionId, agentId, agentType ?? null, where, at)
+      // D608, D609: a subagent started again under an id a registration
+      // already holds (in this session, or a workflow lane along the /clear
+      // chain) is that one subagent, live again in its one lane, the point
+      // marked; never a second registration, never a new leg or lane.
+      const began = startOrResume(db, { sessionId, agentId, agentType: agentType ?? null, where, at })
       registered = true
-      dbg('hook:subagent-start', 'registered', { sessionId, agentId, agentType: agentType ?? null })
+      dbg('hook:subagent-start', began, { sessionId, agentId, agentType: agentType ?? null })
+      if (began !== 'started') return
       // D487, D488: a default workflow subagent is a lane of the one
       // workflow run its session may hold it (joinableWorkflowRunsOf: a
       // launch with no result that the client still lists). With none yet

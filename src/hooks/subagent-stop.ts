@@ -5,6 +5,12 @@
  * Claude Code fires SubagentStop with the parent's session_id, the
  * subagent's agent_id and agent_type, and its `last_assistant_message`
  * (probe of 2026-09-25) — the report the subagent hands its orchestrator.
+ * D492, D493: a subagent that replies through its own tool call (a
+ * structured reply, `StructuredOutput`; the hand-back tool) sends a stop
+ * with no `last_assistant_message` at all (2.1.327); the reply its call's
+ * PostToolUse kept on its registration (subagent-endings.ts) is its report
+ * first, whole. A workflow subagent with no reply and no final message
+ * leaves no summary (D536): the transcript's last text never stands in.
  * That report is staged as the subagent's summary: an assistant row with
  * kind `subagent-summary`, stamped with the subagent as its writer, so the
  * orchestrator finds it by search marked as that subagent's summary. On
@@ -62,6 +68,7 @@ import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane } from '../workflow-runs.js'
+import { replyOf } from '../subagent-endings.js'
 
 /**
  * What this stop is, read once on the connection the hook writes with
@@ -76,14 +83,16 @@ import { workflowRunOfLane } from '../workflow-runs.js'
  *    silently, the worse error (D3, D238).
  */
 export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string | undefined): {
-  leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null
+  leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null; reply: { tool: string; text: string } | null
 } {
   let leg: LegRegistration | null = null
   let checkpointSinceStart = false
   let internal = false
   let workflowRun: string | null = null
+  let reply: { tool: string; text: string } | null = null
   try {
     if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
+    if (ref) reply = replyOf(db, ref)
     if (ref && hasLegColumns(db)) {
       const l = legOf(db, ref)
       if (l && l.kind === 'subagent' && isLiveLeg(l)) {
@@ -97,7 +106,7 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   } catch (err) {
     dbg('hook:subagent-stop', 'registration read FAILED — stops as a subagent, its report kept a subagent summary', { error: err instanceof Error ? err.message : String(err) })
   }
-  return { leg, checkpointSinceStart, internal, workflowRun }
+  return { leg, checkpointSinceStart, internal, workflowRun, reply }
 }
 
 function retire(db: DatabaseType, sessionId: string, agentId: string, at: number): void {
@@ -228,18 +237,6 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // from its transcript first: Codex's transcript is not Claude Code's.
     const codex = isCodexHook()
     const transcript = !codex && typeof input['agent_transcript_path'] === 'string' && input['agent_transcript_path'] !== '' ? input['agent_transcript_path'] : null
-    let report = transcript ? extractHandbackReport(transcript) : null
-    let reportSrc: 'handback' | 'payload' | 'transcript' | null = report ? 'handback' : null
-    if (!report && typeof input['last_assistant_message'] === 'string' && input['last_assistant_message'].trim() !== '') {
-      report = input['last_assistant_message']
-      reportSrc = 'payload'
-    }
-    if (!report && transcript) {
-      report = extractLastAssistantText(transcript)
-      if (report) reportSrc = 'transcript'
-    }
-    if (reportSrc) dbg('hook:subagent-stop', 'report read', { from: reportSrc, chars: report!.length })
-    const content = report ? report.substring(0, STORE_SAFETY_CAP) : null
 
     const dbPath = resolveDbPath(cwd)
     const at = Date.now() / 1000
@@ -251,7 +248,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // costs one guard wait and then the write's, never more (D163's sum).
     // A lookup that cannot read the store in that budget is no evidence:
     // the stop is a subagent's and the report a subagent summary (D263).
-    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null }
+    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
     if (ref && !codex) {
@@ -265,6 +262,35 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       } finally { if (guard) guard.close() }
     }
     const internal = stop.internal
+    // The report, from where the client put it (D492, D493, D371):
+    //  - the reply the subagent handed back through its own tool call (a
+    //    structured reply, whole, as the script received it; or the
+    //    hand-back tool's message), kept from that call's PostToolUse: the
+    //    stop event does not carry it, and the remark before it is never
+    //    the summary;
+    //  - a hand-back call in its transcript, the payload's text then only
+    //    its closing words (Claude Code 2.1.271 and later, auto mode);
+    //  - the payload's `last_assistant_message`;
+    //  - and, for a subagent of no workflow, the transcript's last
+    //    assistant text standing in (D371). A workflow subagent's stop
+    //    with no reply and no final message leaves no summary (D536: it
+    //    stopped leaving none): the last thing it said is not one.
+    let report: string | null = stop.reply?.text ?? null
+    let reportSrc: 'reply' | 'handback' | 'payload' | 'transcript' | null = report !== null ? 'reply' : null
+    if (!report && transcript) {
+      report = extractHandbackReport(transcript)
+      if (report) reportSrc = 'handback'
+    }
+    if (!report && typeof input['last_assistant_message'] === 'string' && input['last_assistant_message'].trim() !== '') {
+      report = input['last_assistant_message']
+      reportSrc = 'payload'
+    }
+    if (!report && transcript && stop.workflowRun === null) {
+      report = extractLastAssistantText(transcript)
+      if (report) reportSrc = 'transcript'
+    }
+    if (reportSrc) dbg('hook:subagent-stop', 'report read', { from: reportSrc, chars: report!.length })
+    const content = report ? report.substring(0, STORE_SAFETY_CAP) : null
     let legStopped = false
     if (ref && stop.leg) {
       let db: DatabaseType | null = null

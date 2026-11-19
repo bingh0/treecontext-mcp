@@ -5,8 +5,8 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
   in effect under its key, and makes no query. At its end it writes the
   next checkpoint under that key, or is sent back once for the one it
   forgot, never twice, and never when the store cannot be written. A leg
-  that is cut leaves its trail, and the next leg of its role starts as a
-  recovery leg. The main agent never writes a leg's checkpoint and the
+  whose stop event never came leaves its trail, and the next leg of its
+  role starts as a recovery leg. The main agent never writes a leg's checkpoint and the
   store never synthesizes one. A subagent with no brief or no key is a
   subagent exactly as today.
 
@@ -73,10 +73,10 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
     And the store, once writable, carries a capture-gap marker at the builder's stop
 
   @D279
-  Scenario: a cut leg leaves its trail and the next leg of its role starts as a recovery leg
+  Scenario: a leg whose stop event never came leaves its trail and the next leg of its role starts as a recovery leg
     Given a builder leg under the key "login-form" that started from checkpoint number 3, wrote 25 tool calls and was killed before writing any checkpoint
     When the next builder leg starts under the key "login-form"
-    Then the context the subagent-start hook emits for the new builder says its predecessor was cut, names its predecessor's lane and the count 25, and names checkpoint number 3 as the one in effect
+    Then the context the subagent-start hook emits for the new builder says its predecessor ended without a stop event, names its predecessor's lane and the count 25, and names checkpoint number 3 as the one in effect
 
   @D279
   Scenario: a recovery leg writes the checkpoint its predecessor did not
@@ -85,10 +85,10 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
     Then the harness looking up the key "login-form" receives checkpoint number 4 with the writer "builder"
 
   @D279
-  Scenario: a cut leg leaves no checkpoint the store wrote
-    Given a run "r1" whose key "login-form" holds checkpoint number 3, and a builder leg cut with no checkpoint
+  Scenario: a leg whose stop event never came leaves no checkpoint the store wrote
+    Given a run "r1" whose key "login-form" holds checkpoint number 3, and a builder leg killed with no checkpoint and no stop event sent
     When the drain runs and the harness looks up the key "login-form"
-    Then the harness receives checkpoint number 3 with the builder leg shown as cut
+    Then the harness receives checkpoint number 3 with the builder leg shown as "ended without a stop event"
     And a reader of the store file finds no checkpoint row under "login-form" newer than number 3
 
   @D296
@@ -313,11 +313,12 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
     Then the builder's registration carries the run "r2" and the key "search-box", marked inferred, with no ambiguity
 
   @D328
-  Scenario: a leg left live is retired as cut when its session next starts, and the next leg of its role recovers
-    Given a builder leg under the key "login-form" registered live, whose stop hook never fired
+  Scenario: a leg left live is settled as ended without a stop event when its session next starts, or sooner when the client's events show it over, and the next leg of its role recovers
+    Given a builder leg under the key "login-form" registered live, whose stop hook never fired, and no event of the client's showing it is no longer running
     When the session starts again and its session-start hook fires
-    Then the builder leg's registration reads cut, with the moment it was noticed and the session start as what noticed it, and no guessed exit time
-    And the context the subagent-start hook emits for the next builder under "login-form" says its predecessor was cut
+    Then the builder leg's registration reads "ended without a stop event", with the moment it was noticed and the session start as what noticed it, and no guessed exit time
+    And the context the subagent-start hook emits for the next builder under "login-form" says its predecessor ended without a stop event
+    And a second builder leg under "login-form" whose Agent tool call returned with no stop event sent reads "ended without a stop event" from the moment the return was noticed, before any session start
 
   @D328
   Scenario: until its session restarts, a silent leg reads as live with its ages shown

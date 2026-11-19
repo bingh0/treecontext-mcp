@@ -77,6 +77,12 @@
  *  |                                        | 2, saying so), so that a doctor run reads Codex's account   |
  *  |                                        | of its hooks and configuration and never runs Codex's       |
  *  |                                        | sandbox or a model; it adds, drops or edits nothing         |
+ *  | `clientRunFilesBeside`                 | Claude Code writing a workflow's run files beside its       |
+ *  |                                        | session's transcript, as it did on 2.1.327: the recorded    |
+ *  |                                        | run files of one recording (run-files/, never replayed as   |
+ *  |                                        | events) copied byte for byte to where the replayed          |
+ *  |                                        | transcript path points; it writes nothing else and edits    |
+ *  |                                        | no file (D611, D572: extra detail nothing depends on)       |
  *  | `writeFakeGemini`                      | the `gemini` on PATH of a machine with Gemini CLI, which    |
  *  |                                        | install and doctor no longer read (D399): they never run    |
  *  |                                        | it; run, it answers nothing and exits 127, saying so        |
@@ -270,7 +276,7 @@
  * message), `exit`.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
@@ -1084,6 +1090,18 @@ export function agyTranscriptOf(e: object, lines?: number): string[] {
 }
 /** The transcript's length when the event fired (null: not yet written). */
 export function agyTranscriptLinesOf(e: object): number | null { return AGY_META.get(e)?.transcriptLines ?? null }
+
+/** Claude Code's run files of one recorded session where it keeps them
+ *  (`<transcript dir>/<session>/subagents/workflows/<run>/journal.jsonl` and
+ *  `<transcript dir>/<session>/workflows/<run>.json`), the transcript
+ *  directory being where `replayRecordedSession` points a replayed
+ *  `transcript_path` (the world's project): the recorded files copied byte
+ *  for byte, nothing written by hand. */
+export function clientRunFilesBeside(w: CaptureWorld, version: string, file: string): void {
+  const dir = join(RECORDED_DIRS['claude-code'], version, 'run-files', file.replace(/\.ndjson$/, ''))
+  if (!existsSync(dir)) throw new Error(`no run files are recorded for ${version}/${file}`)
+  cpSync(dir, w.proj!, { recursive: true })
+}
 
 /** One recorded session, line by line, each payload exactly as the client
  *  wrote it: Claude Code's by default, Codex CLI's with `'codex'`, each read
