@@ -566,6 +566,11 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   land: (e: HeldEvent) => boolean
   replay: (e: HeldEvent) => Promise<boolean>
   onSessionsDone?: (sessions: string[]) => void
+  /** True once the drain is stopping (a server shutting down): every line
+   *  not yet tried is put back untried, its attempts not counted, and a
+   *  line whose replay failed after the stop began is put back uncounted
+   *  too, the failure being the shutdown's, not the line's (X2). */
+  stopping?: () => boolean
 }): Promise<PendingSettled> {
   const out: PendingSettled = { moved: 0, replayed: 0, setAside: 0, putBack: 0 }
   if (!hasHeldEvents(db)) return out
@@ -581,11 +586,25 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
     }
     if (!first) await yieldToEventLoop()
     first = false
+    // X2: a shutdown met between two lines leaves every line not yet tried
+    // as it was: put back untried, no attempt counted against it.
+    if (opts.stopping?.() === true) {
+      appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify(e))
+      out.putBack++
+      blocked.add(family)
+      continue
+    }
     try {
       if (e.kind === DOOR_EVENT_KIND) { if (await opts.replay(e)) out.replayed++ } else opts.land(e)
       out.moved++
     } catch (err) {
-      if (failPendingLine(dbPath, e, err)) out.setAside++
+      if (opts.stopping?.() === true) {
+        // Failed under the shutdown (the store closing behind it): the
+        // shutdown's failure, not the line's; put back uncounted.
+        appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify(e))
+        out.putBack++
+        blocked.add(family)
+      } else if (failPendingLine(dbPath, e, err)) out.setAside++
       else { out.putBack++; blocked.add(family) }
     }
   }

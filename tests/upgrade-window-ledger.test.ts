@@ -326,6 +326,46 @@ describe('the waiting marks (D9, D10, unit)', () => {
   })
 })
 
+describe('a shutdown in the middle of the replay counts an attempt only against a line tried before it (X2)', () => {
+  const attemptsOf = (w: CaptureWorld): Array<[string, number | undefined]> =>
+    readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).map((e) => [e.sessionId, e.attempts])
+
+  it('unit: the line that failed before the stop is counted; the one failing under it and every untried line are put back uncounted, in order', async () => {
+    const w = await unitStore()
+    for (const s of ['S1', 'S2', 'S3', 'S4', 'S5']) pendHeldEvent(w.dbPath!, line(s, Number(s.slice(1)), 'UserPromptSubmit'))
+    let stopping = false
+    const tried: string[] = []
+    const r = await settlePendingEvents(w.store!.store.database, w.dbPath!, {
+      graceMs: 0, land: () => true, stopping: () => stopping,
+      replay: async (e) => {
+        tried.push(e.sessionId)
+        if (e.sessionId === 'S1') throw new Error('refused for the test')
+        // S2: the server shuts down while this line replays, the store
+        // closing behind it.
+        if (e.sessionId === 'S2') { stopping = true; throw new Error('the database connection is not open') }
+        return true
+      },
+    })
+    expect(tried).toEqual(['S1', 'S2'])
+    expect(r).toMatchObject({ moved: 0, replayed: 0, setAside: 0, putBack: 5 })
+    expect(attemptsOf(w)).toEqual([['S1', 1], ['S2', undefined], ['S3', undefined], ['S4', undefined], ['S5', undefined]])
+  })
+
+  it('a drain stopped before its tick replays nothing and counts no attempt against any waiting line', async () => {
+    const w = await unitStore()
+    // Lines of a hook this build has no replay for: each one tried fails.
+    const odd = (s: string, at: number): HeldEvent => ({ ...line(s, at, 'UserPromptSubmit'), door: { hook: 'no-such-hook', shape: 'door', namespace: null, client: 'claude-code', schema: 37 } })
+    for (const [s, at] of [['S1', 1], ['S2', 2], ['S3', 3]] as const) pendHeldEvent(w.dbPath!, odd(s, at))
+    const loop = new IngestionLoop(w.store!, { batchSize: 50, storePath: w.dbPath!, hookGapGraceMs: 0 })
+    loop.stop()
+    await loop.ingestBatch()
+    expect(attemptsOf(w)).toEqual([['S1', undefined], ['S2', undefined], ['S3', undefined]])
+    // The same lines with the drain running: each tried, each counted once.
+    await new IngestionLoop(w.store!, { batchSize: 50, storePath: w.dbPath!, hookGapGraceMs: 0 }).ingestBatch()
+    expect(attemptsOf(w)).toEqual([['S1', 1], ['S2', 1], ['S3', 1]])
+  })
+})
+
 describe('the replay through the hooks\' own code (D11, D12, D15)', () => {
   it('a subagent\'s batch account, whose own transaction runs inside the replay\'s, lands its calls with no gap (D11)', async () => {
     const w = world()

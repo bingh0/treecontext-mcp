@@ -143,7 +143,7 @@ export class DoorReplayer {
 /** The drain's step: every pending line, held events landed and door events
  *  replayed, in order (persistence/held-events.ts settlePendingEvents). */
 export async function settleWaitingEvents(raw: DatabaseSync, db: Parameters<typeof settlePendingEvents>[0], dbPath: string, opts: {
-  graceMs?: number; land: (e: HeldEvent) => boolean
+  graceMs?: number; land: (e: HeldEvent) => boolean; stopping?: () => boolean
 }): Promise<PendingSettled> {
   const replayer = new DoorReplayer(raw, dbPath)
   try {

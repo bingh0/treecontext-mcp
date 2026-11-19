@@ -184,6 +184,24 @@ export function taskNotificationOf(prompt: unknown): TaskNotification | null {
   return { taskId, toolUseId: tag('tool-use-id'), status: tag('status') }
 }
 
+/** Every task notification a prompt carries, each with its own text, in
+ *  order: the first as taskNotificationOf reads it, and any further
+ *  `<task-notification>` block after it. No recording holds two in one
+ *  prompt; one that did is read as two results, never as one. */
+export function taskNotificationsOf(prompt: unknown): Array<{ done: TaskNotification; text: string }> {
+  if (taskNotificationOf(prompt) === null) return []
+  const text = prompt as string
+  const out: Array<{ done: TaskNotification; text: string }> = []
+  const starts: number[] = []
+  for (let i = text.indexOf('<task-notification>'); i !== -1; i = text.indexOf('<task-notification>', i + 1)) starts.push(i)
+  starts.forEach((s, i) => {
+    const block = text.slice(s, starts[i + 1] ?? text.length)
+    const done = taskNotificationOf(block)
+    if (done !== null) out.push({ done, text: block })
+  })
+  return out
+}
+
 // ── Reads ──────────────────────────────────────────────────────────
 
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[] }

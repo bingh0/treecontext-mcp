@@ -575,7 +575,7 @@ export class IngestionLoop {
           // when a ledger is there: the hooks' modules are no server's
           // until then.
           const { settleWaitingEvents } = await import('../hooks/door-replay.js')
-          const r = await settleWaitingEvents(raw, this.ctx.store.database, this.storePath, { ...grace, land })
+          const r = await settleWaitingEvents(raw, this.ctx.store.database, this.storePath, { ...grace, land, stopping: () => this.isStopped })
           if (r.moved + r.setAside + r.putBack > 0) dbg('ingest', 'pending events landed and replayed', { ...r })
         } else {
           const moved = settlePendingHeldEvents(this.ctx.store.database, this.storePath, { ...grace, ...(land ? { land } : {}) })

@@ -134,9 +134,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // workflow, the Agent-tool "explorer" of agent-tool-turn-limit-6, and
     // main-turn-refused's failure of the main agent's own turn). Still
     // unbound, each named in the unit's report: every Then reading "the
-    // line the journal emits beside the workflow's result" waits for the
-    // unit that builds that line (the D487 outline's rows 1|1 and 3|2, the
-    // D513 outline, the D525 outline's row 3|2, the D536 outline); the
+    // line the journal emits beside the workflow's result" waited for the
+    // unit that builds that line (unit 11, below); the
     // D487 scenario's main agent makes 3 calls, not 5; D651's "as extra
     // detail ... ran in a temporary worktree" is not built (the replay also
     // puts every event in the world's project); D526 reads each subagent
@@ -159,6 +158,20 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // charter by tests/workflow-placement.test.ts (two workflows at once:
     // every row of a waiting lane names its own writer and no run) until
     // D525/D526 bind once the line beside the result exists.
+    // Unit 11 (the line beside the result) bound the D487 outline's rows
+    // 1|1 and 3|2 (workflow-1-subagent-1-call, workflow-3-subagents-2-calls)
+    // and the D536 outline's row 1|0|0 (workflow-1-subagent-1-call); each
+    // outline stays listed for its other rows, whose Given matches no
+    // definition (D487's 0|2: no workflow that starts no subagent; D536's
+    // 1|1|2 and 0|0|1: no recording of those sizes). Defined but held: the
+    // D513 outline's row 1|1 binds its first Then (the line's count) and
+    // leaves the two reading the run "before the next hook event" unbound:
+    // the subagent's captured call waits in staging for the server's drain
+    // when the line is emitted, so the journal has not caught up by then
+    // (D513's own promise, not built). D525's row 3|2 and D526 bind every
+    // Then but the one reading each subagent of "A" as "not yet ended", the
+    // word held for the owner (the run's read says "live"); with that step
+    // stubbed to read "live", both ran green (two-workflows-at-once).
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
@@ -288,6 +301,67 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     feature: 'journal-workflow-reading',
     reason: 'Scoped before its build (D496, D491, D522, D551, D556, D567 and the rulings beside them): the line beside a result, the packet, a read of a run, searches and exports. Leaves when its scenarios bind.',
     ruledOn: '2026-11-18',
+    // Unit 11 (the line beside a workflow's result) bound D497's two
+    // scenarios and D496's after a /clear, from workflow-3-subagents-2-calls
+    // (2.1.328) and terminal-clear-stop-restart's step A (2.1.327). Still
+    // unbound among the line's scenarios, each named in the unit's report:
+    // the D496 outline's Given has the client's result read "3 findings:
+    // CSRF token mismatch in login.ts", which no recording's result reads
+    // (row 3|2|1 also has no recording of its size); D498's runs of 64 and
+    // 68 subagents (no recording holds them; the 68 is a relaunch of 64);
+    // D498's times of opening, /clear and result (14:02, 14:30, 15:10) are
+    // not the recording's; D498's outage and unreadable journal have no
+    // recording, and the outage span (D564) is not built; the D630 cap
+    // outline's rows are at 1000 subagents (extreme sizes, best effort),
+    // and its 400 row is unreachable (the shortest such line is 615
+    // characters); D369's briefed reviewer and builder legs have no
+    // recording. Pinned below the charter by tests/workflow-result-line.test.ts
+    // (the composer) and tests/workflow-result-line-hook.test.ts (each
+    // state, from recordings).
+    scenarios: [
+      "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
+      "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
+      "the line beside a run's result names the subagents worth a look and counts the rest",
+      "the line says when the run was opened before this session's /clear",
+      "the line beside a result says when the journal was down or cannot be read",
+      "the line beside the result stays under 3000 characters where naming every subagent would take <full>",
+      "a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late",
+      "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",
+      "the list of subagents not yet ended has no number of its own",
+      "subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole",
+      "a read of an open run says what the packet says of it",
+      "the briefs give way first, to one line",
+      "when the briefs' one line is not enough, the named subagents give way to counts",
+      "with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line",
+      "the lines that never give way stay while the briefs and the named subagents do",
+      "a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers",
+      "a read of a small run lists the subagents that ended with a summary by pointer, never by text",
+      "a read of a run too large to list counts the subagents that ended with a summary and says how to read them",
+      "a read of a run of <launched> launched subagents counts the <seen> the journal saw start, and says so",
+      "a read of a run says what the journal saw of each subagent",
+      "a default subagent in a workflow of <subagents> searches its own lane and its launch",
+      "a default subagent asking by name reaches its run's other subagents or the whole store",
+      "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
+      "a default subagent's search does not return every default subagent of every workflow",
+      "a match only in a trail of a run of <subagents> leaves breadcrumbs naming the <lanes> lanes that hold it",
+      "the main agent's search returns its own rows and the summaries and points into the trail for the rest",
+      "breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted",
+      "a search with no match anywhere says so",
+      "a match held only in a subagent's trail does not come back as a bare empty result",
+      "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",
+      "the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome",
+      "a search that misses everywhere carries the count line alone, and more words find the record",
+      "the breadcrumbs and the count line go to a session's own agent and to no subagent",
+      "a search whose caller cannot be told is answered as the session's own agent's",
+      "a default handoff from <runs> workflow runs of <subagents> subagents keeps the <briefed> briefed summaries and leaves <left> out",
+      "a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike",
+      "a default handoff does not commit every workflow subagent's structured reply unwarned",
+      "a workflow run's default export of <subagents> subagents says how many replies it holds",
+      "a workflow subagent's prompt travels only in a whole export",
+      "a harness reads a workflow's run by the means it reads its own",
+      "the session after a /clear reads what each subagent of a running workflow was doing, each apart",
+      "no subagent's row reads as another's after a /clear",
+    ],
   },
 ]
 
