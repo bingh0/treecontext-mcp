@@ -32,22 +32,26 @@ import {
 import { runOpenOf, CHECKPOINT_NUMBER_KEY } from '../runs.js'
 import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND } from '../run-kinds.js'
 import {
-  WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, waitingLanesOf,
+  WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, waitingLanesOf, launchSessionsOf,
   type TaskNotification,
 } from '../workflow-runs.js'
 import { hasLegColumns } from '../persistence/leg-registry.js'
+import { HOOK_CONTEXT_CAP } from '../first-moment.js'
 import { workflowResultLine, type LaneOutcome, type ResultLineRun, type ResultLineSubagent } from '../workflow-result-line.js'
 
 /** The client's own count of the subagents a relaunch replayed, from its
  *  notification's diagnostics: `Resume: 2 of the journal's 2 saved results
- *  served from cache.` (recorded, 2.1.327 and 2.1.328). The client sends no
- *  event for a replayed subagent, so this sentence is the only place the
- *  count is stated; where a relaunch's notification carries none, the count
- *  is not known and the line says so (choice 9). */
-const RESUME_RE = /Resume: (\d+) of the journal's \d+ saved results? served from cache/
+ *  served from cache.` (recorded, 2.1.327 and 2.1.328, as the first line of
+ *  the `<diagnostics>` element the client puts right after the result). The
+ *  client sends no event for a replayed subagent, so this sentence is the
+ *  only place the count is stated. It is read only from the client's own
+ *  diagnostics (taskNotificationsOf gives them, never the result's text,
+ *  which a subagent or the workflow's script wrote); where they carry none,
+ *  the count is not known and the line says so (choice 9). */
+const RESUME_RE = /^\s*Resume: (\d+) of the journal's \d+ saved results? served from cache\./
 
-export function replayedCountOf(notificationText: string): number | null {
-  const m = RESUME_RE.exec(notificationText)
+export function replayedCountOf(diagnostics: string | null): number | null {
+  const m = diagnostics !== null ? RESUME_RE.exec(diagnostics) : null
   return m ? Number(m[1]) : null
 }
 
@@ -124,8 +128,12 @@ function briefsByAgent(db: DatabaseType, run: string, agents: readonly string[])
  * the notification names, read in the session the notification arrived in.
  * Null when no launch names the task (no workflow's result).
  */
-export function resultLineInputOf(db: DatabaseType, sessionId: string, done: TaskNotification, notificationText: string): ResultLineRun | null {
-  const launch = db.prepare(`SELECT run, launched_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE task_id = ?`).get(done.taskId) as { run: string; launched_at: number } | undefined
+export function resultLineInputOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): ResultLineRun | null {
+  // Only a launch of the notifying session or of a session it continues
+  // across a /clear: another session's run is never described here.
+  const scope = launchSessionsOf(db, sessionId)
+  const launch = db.prepare(`SELECT run, launched_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE task_id = ? AND session_id IN (${inList(scope.length)})`)
+    .get(done.taskId, ...scope) as { run: string; launched_at: number } | undefined
   if (!launch) return null
   const run = launch.run
   const open = runOpenOf(db, null, run)
@@ -149,7 +157,7 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
   // A relaunch (D524): how many the client replayed, as its notification
   // states it; how many ran, the lanes this launch started (a replayed
   // subagent sends no event, so every lane started since this launch ran).
-  const replayedCount = launches > 1 ? replayedCountOf(notificationText) : null
+  const replayedCount = launches > 1 ? replayedCountOf(diagnostics) : null
   const ran = lanes.filter((l) => l.started_at >= launch.launched_at).length
   return {
     journal: 'readable',
@@ -182,11 +190,40 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
 }
 
 /** The line itself, for the run the notification names. */
-export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNotification, notificationText: string): string | null {
-  const input = resultLineInputOf(db, sessionId, done, notificationText)
+export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): string | null {
+  const input = resultLineInputOf(db, sessionId, done, diagnostics)
   return input === null ? null : workflowResultLine(input)
 }
 
 /** The line when the journal cannot be read when the result arrives (D642,
  *  D588): it says only that, and gives no counts. */
 export const UNAVAILABLE_RESULT_LINE = workflowResultLine({ journal: 'unavailable' })
+
+/** The sentence that closes the prompt hook's added context when lines
+ *  were left out at the client's cap. */
+export function resultLinesLeftOut(n: number): string {
+  return `treecontext: ${n} more ${n === 1 ? 'line' : 'lines'} beside these results left out at the client's ${HOOK_CONTEXT_CAP}-character hook cap.`
+}
+
+/**
+ * The prompt hook's whole added context under the client's cap on one
+ * hook's injection (HOOK_CONTEXT_CAP, D325, the cap every hooks-door
+ * injection keeps to): whole lines, in order, while they fit with room for
+ * the closing sentence; every line after the first that does not fit is
+ * left out, and one closing sentence counts them. Never above the cap.
+ */
+export function fitResultLines(lines: readonly string[]): string {
+  const whole = lines.join('\n')
+  if (whole.length <= HOOK_CONTEXT_CAP) return whole
+  // Room for the closing sentence at its longest (every line left out).
+  const room = HOOK_CONTEXT_CAP - 1 - resultLinesLeftOut(lines.length).length
+  const kept: string[] = []
+  let used = 0
+  for (const line of lines) {
+    const next = used + (kept.length > 0 ? 1 : 0) + line.length
+    if (next > room) break
+    kept.push(line)
+    used = next
+  }
+  return [...kept, resultLinesLeftOut(lines.length - kept.length)].join('\n')
+}

@@ -351,6 +351,37 @@ describe('a shutdown in the middle of the replay counts an attempt only against 
     expect(attemptsOf(w)).toEqual([['S1', 1], ['S2', undefined], ['S3', undefined], ['S4', undefined], ['S5', undefined]])
   })
 
+  it('a hook appends a line of the family during the replay, then the shutdown: the put-back lines keep their place ahead of it', async () => {
+    const w = await unitStore()
+    for (const e of [line('S', 1, 'A'), line('S', 2, 'B'), line('S', 3, 'C')]) pendHeldEvent(w.dbPath!, e)
+    let stopping = false
+    await settlePendingEvents(w.store!.store.database, w.dbPath!, {
+      graceMs: 0, land: () => true, stopping: () => stopping,
+      replay: async (e) => {
+        if (e.ledgerId === 'A-S-1') { pendHeldEvent(w.dbPath!, line('S', 9, 'Z')); stopping = true }
+        return true
+      },
+    })
+    const tried: string[] = []
+    await settlePendingEvents(w.store!.store.database, w.dbPath!, { graceMs: 0, land: () => true, stopping: () => false, replay: async (e) => { tried.push(String(e.ledgerId)); return true } })
+    expect(tried).toEqual(['B-S-2', 'C-S-3', 'Z-S-9'])
+  })
+
+  it('a hook appends a line of the family while a line fails: the failed line and those blocked behind it keep their place ahead of it', async () => {
+    const w = await unitStore()
+    for (const e of [line('S', 1, 'A'), line('S', 2, 'B'), line('S', 3, 'C')]) pendHeldEvent(w.dbPath!, e)
+    await settlePendingEvents(w.store!.store.database, w.dbPath!, {
+      graceMs: 0, land: () => true,
+      replay: async (e) => {
+        if (e.ledgerId === 'A-S-1') { pendHeldEvent(w.dbPath!, line('S', 9, 'Z')); throw new Error('refused for the test') }
+        return true
+      },
+    })
+    const tried: string[] = []
+    await settlePendingEvents(w.store!.store.database, w.dbPath!, { graceMs: 0, land: () => true, replay: async (e) => { tried.push(String(e.ledgerId)); return true } })
+    expect(tried).toEqual(['A-S-1', 'B-S-2', 'C-S-3', 'Z-S-9'])
+  })
+
   it('a drain stopped before its tick replays nothing and counts no attempt against any waiting line', async () => {
     const w = await unitStore()
     // Lines of a hook this build has no replay for: each one tried fails.

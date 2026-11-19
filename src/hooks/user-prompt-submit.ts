@@ -3,9 +3,9 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
-import { taskNotificationsOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, type TaskNotification } from '../workflow-runs.js'
+import { taskNotificationsOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, type TaskNotification } from '../workflow-runs.js'
 import { checkResult } from '../field-check.js'
-import { resultLineOf, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
+import { resultLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
 import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
@@ -82,18 +82,19 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // journal cannot give the run's counts (they would be short), so a
         // workflow's result gets the line that says the journal is
         // unavailable; the doctor says what waits.
-        for (const r of results) if (namesWorkflowWhileWaiting(dbPath, r.done.taskId)) lines.push(UNAVAILABLE_RESULT_LINE)
+        for (const r of results) if (namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId)) lines.push(UNAVAILABLE_RESULT_LINE)
       } else {
         for (const r of results) {
-          const said = await closeWorkflowRunAt(dbPath, session_id, r.done, at, r.text)
-          fieldCheckAtResult(dbPath, input, r.done, at)
+          const said = await closeWorkflowRunAt(dbPath, session_id, r.done, at, r.diagnostics)
+          fieldCheckAtResult(dbPath, session_id, input, r.done, at)
           if (said !== null) lines.push(said.line)
         }
       }
       // D496, D497: the line beside the result, as added context; the
       // client's result is the prompt, which no hook output changes.
-      // Choice 15: two results in one prompt, one line each.
-      if (lines.length > 0) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: lines.join('\n') } }) + '\n')
+      // Choice 15: two results in one prompt, one line each (as far as
+      // taskNotificationsOf reads two), the whole under the client's cap.
+      if (lines.length > 0) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: fitResultLines(lines) } }) + '\n')
     }
 
   } catch (error) {
@@ -114,8 +115,8 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   if (typeof message !== 'string' || typeof sessionId !== 'string' || sessionId === '') return
   for (const r of taskNotificationsOf(message)) {
     const dbPath = resolveDbPath(input['cwd'] as string | undefined)
-    const said = await closeWorkflowRunAt(dbPath, sessionId, r.done, at, r.text)
-    fieldCheckAtResult(dbPath, input, r.done, at)
+    const said = await closeWorkflowRunAt(dbPath, sessionId, r.done, at, r.diagnostics)
+    fieldCheckAtResult(dbPath, sessionId, input, r.done, at)
     // The moment to add a line beside the result has passed. A workflow's
     // result was given the line that says the journal is unavailable then
     // (choice 14), which told the agent, and a clean replay leaves no gap;
@@ -131,16 +132,20 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
 
 /** Whether a task names a workflow's launch while the door waits: a launch
  *  the store already holds, or one still waiting beside it in the ledger. */
-function namesWorkflowWhileWaiting(dbPath: string, taskId: string): boolean {
+function namesWorkflowWhileWaiting(dbPath: string, sessionId: string, taskId: string): boolean {
   let db: DatabaseType | null = null
+  // The launches this session's notification may name: its own and those
+  // of the sessions it continues, where the store can say which.
+  let chain = [sessionId]
   try {
     db = openHookDb(dbPath, { readonly: true })
-    if (workflowRunOfTask(db, taskId) !== null) return true
+    chain = launchSessionsOf(db, sessionId)
+    if (workflowRunOfTask(db, taskId, sessionId) !== null) return true
   } catch { /* not readable: the ledger below */ } finally { if (db) { try { db.close() } catch { /* closed */ } } }
   try {
     return readPendingLines(dbPath).some((l) => {
       const e = heldEventOfLine(l)
-      if (e.kind !== DOOR_EVENT_KIND || e.door?.hook !== 'post-tool-use') return false
+      if (e.kind !== DOOR_EVENT_KIND || e.door?.hook !== 'post-tool-use' || !chain.includes(e.sessionId)) return false
       try {
         const p = JSON.parse(e.payload) as Record<string, unknown>
         return workflowLaunchOf(p['tool_name'], p['tool_response'])?.taskId === taskId
@@ -157,7 +162,7 @@ export const DROPPED_RESULT_LOST =
  *  door on the hook's own budget; a task no workflow run names (a
  *  background Agent-tool subagent, a shell) closes nothing. A store the door
  *  may not write leaves the result to the gap ledger (D314). */
-async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskNotification, at: number, text: string): Promise<{ line: string; workflow: boolean } | null> {
+async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskNotification, at: number, diagnostics: string | null): Promise<{ line: string; workflow: boolean } | null> {
   let db: DatabaseType | null = null
   // Whether the task is a workflow's: from here on a failure leaves the
   // result with the line that says the journal is unavailable (D642).
@@ -169,7 +174,7 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
     // notification names its agent id as the task: it is over, and one
     // still live sent no stop event (a turn limit): settled now, by this
     // event, one UPDATE that changes nothing for any other task.
-    if (workflowRunOfTask(db, done.taskId) === null) {
+    if (workflowRunOfTask(db, done.taskId, sessionId) === null) {
       // R9: the notification carries no moment of its own; one arriving
       // after a resume, before the resumed life showed any event of its
       // own, is taken for the earlier life's late notice (latestLifeActed
@@ -200,8 +205,9 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
       await opened.store.close()
     }
     // D513: read after the close, on the hook's own connection, so the
-    // lanes the result settled read as settled.
-    return { line: resultLineOf(db, sessionId, done, text) ?? UNAVAILABLE_RESULT_LINE, workflow }
+    // lanes the result settled read as settled. A failed read is the line's
+    // alone: the close stands, and no gap says it was lost.
+    return { line: resultLineAfterClose(db, sessionId, done, diagnostics), workflow }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
     dbg('hook:user-prompt', 'workflow run close FAILED — recorded as a capture gap', { task: done.taskId, error })
@@ -217,17 +223,28 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
  *  or stop event came for the run, or none of its subagents reported the
  *  default type. A task no workflow run names is no result of one. Best
  *  effort; the recording does not depend on it. */
-function fieldCheckAtResult(dbPath: string, input: Record<string, unknown>, done: TaskNotification, at: number): void {
+function fieldCheckAtResult(dbPath: string, sessionId: string, input: Record<string, unknown>, done: TaskNotification, at: number): void {
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath)
-    const run = workflowRunOfTask(db, done.taskId)
+    const run = workflowRunOfTask(db, done.taskId, sessionId)
     if (run === null) return
     checkResult(db, { run, task: done.taskId, prompt: input['user_message'] || input['prompt'], transcriptPath: input['transcript_path'], at })
   } catch (err) {
     dbg('hook:user-prompt', 'field check at a result FAILED', { error: err instanceof Error ? err.message : String(err) })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
+/** The line beside a result whose run is closed: the unavailable line when
+ *  the journal's read fails (D642). */
+function resultLineAfterClose(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): string {
+  try {
+    return resultLineOf(db, sessionId, done, diagnostics) ?? UNAVAILABLE_RESULT_LINE
+  } catch (err) {
+    dbg('hook:user-prompt', 'the line beside a workflow result could not be read', { task: done.taskId, error: err instanceof Error ? err.message : String(err) })
+    return UNAVAILABLE_RESULT_LINE
   }
 }
 

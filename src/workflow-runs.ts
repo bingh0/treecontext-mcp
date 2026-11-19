@@ -175,33 +175,83 @@ export function workflowLaunchOf(toolName: unknown, response: unknown): Workflow
 export interface TaskNotification { taskId: string; toolUseId: string | null; status: string | null }
 
 /** The client's notification that a background task ended, from a
- *  prompt, or null for a prompt that is not one. */
+ *  prompt, or null for a prompt that is not one: the prompt's first
+ *  notification, as taskNotificationsOf reads it. */
 export function taskNotificationOf(prompt: unknown): TaskNotification | null {
-  if (typeof prompt !== 'string' || !prompt.trimStart().startsWith('<task-notification>')) return null
+  return taskNotificationsOf(prompt)[0]?.done ?? null
+}
+
+/** A task notification as read from the client's own structure: its fields,
+ *  and the text of its `<diagnostics>` element where the client put one
+ *  right after the result (null where it is not found there). */
+export interface ReadNotification { done: TaskNotification; diagnostics: string | null }
+
+const NOTE_OPEN = '<task-notification>'
+const NOTE_CLOSE = '</task-notification>'
+const RESULT_OPEN = '<result>'
+const RESULT_CLOSE = '</result>'
+const DIAGNOSTICS_RE = /^\s*<diagnostics>([\s\S]*?)<\/diagnostics>/
+
+/** A notification's fields, from its text outside its result element only. */
+function notificationFields(outside: string, diagnosticsFrom: string | null): ReadNotification | null {
   const tag = (name: string): string | null => {
-    const m = new RegExp(`<${name}>([^<]*)</${name}>`).exec(prompt)
+    const m = new RegExp(`<${name}>([^<]*)</${name}>`).exec(outside)
     return m ? str(m[1]!.trim()) : null
   }
   const taskId = tag('task-id')
   if (taskId === null) return null
-  return { taskId, toolUseId: tag('tool-use-id'), status: tag('status') }
+  const d = diagnosticsFrom !== null ? DIAGNOSTICS_RE.exec(diagnosticsFrom) : null
+  return { done: { taskId, toolUseId: tag('tool-use-id'), status: tag('status') }, diagnostics: d ? d[1]! : null }
 }
 
-/** Every task notification a prompt carries, each with its own text, in
- *  order: the first as taskNotificationOf reads it, and any further
- *  `<task-notification>` block after it. No recording holds two in one
- *  prompt; one that did is read as two results, never as one. */
-export function taskNotificationsOf(prompt: unknown): Array<{ done: TaskNotification; text: string }> {
-  if (taskNotificationOf(prompt) === null) return []
-  const text = prompt as string
-  const out: Array<{ done: TaskNotification; text: string }> = []
-  const starts: number[] = []
-  for (let i = text.indexOf('<task-notification>'); i !== -1; i = text.indexOf('<task-notification>', i + 1)) starts.push(i)
-  starts.forEach((s, i) => {
-    const block = text.slice(s, starts[i + 1] ?? text.length)
-    const done = taskNotificationOf(block)
-    if (done !== null) out.push({ done, text: block })
-  })
+/**
+ * Every task notification a prompt carries, read from the client's own
+ * structure (recorded, 2.1.327 and 2.1.328: `<task-notification>`, the
+ * client's fields, an optional `<result>` with the task's own text, then
+ * the client's `<diagnostics>`, `<failures>`, `<usage>`, and the closing
+ * tag). The text inside a result element is a subagent's or a workflow
+ * script's, never the client's structure: no tag in it opens, closes or
+ * populates a notification.
+ *  - A notification's fields are read only outside its result element: its
+ *    head, before the result's opening tag, and its tail, after it.
+ *  - A result runs from its opening tag to the LAST `</result>` before the
+ *    block's true end, and the true end of a block with a result is the
+ *    prompt's own end: the prompt, trimmed, must end with
+ *    `</task-notification>`, and the last one is the block's. Nothing after
+ *    a block with a result is read as another notification: a forged
+ *    closing tag inside the result cannot cut the block short.
+ *  - Only a block with no result element ends at its first closing tag,
+ *    and only then is a further block read.
+ *  - A structure read with no certainty (a result with no closing tag, a
+ *    prompt that does not end with the closing tag) gives the client's
+ *    first notification alone, from its head, with no diagnostics.
+ * A task id the prompt names twice is read once (one line per task per
+ * prompt). Every recording carries exactly one notification per prompt.
+ */
+export function taskNotificationsOf(prompt: unknown): ReadNotification[] {
+  if (typeof prompt !== 'string') return []
+  const out: ReadNotification[] = []
+  const add = (n: ReadNotification | null): void => { if (n !== null && !out.some((o) => o.done.taskId === n.done.taskId)) out.push(n) }
+  const trimmed = prompt.trimEnd()
+  const certainEnd = trimmed.endsWith(NOTE_CLOSE) ? trimmed.length - NOTE_CLOSE.length : -1
+  let p = prompt.length - prompt.trimStart().length
+  while (prompt.startsWith(NOTE_OPEN, p)) {
+    const body = p + NOTE_OPEN.length
+    const close = prompt.indexOf(NOTE_CLOSE, body)
+    const resultAt = prompt.indexOf(RESULT_OPEN, body)
+    if (resultAt !== -1 && (close === -1 || resultAt < close)) {
+      const head = prompt.slice(body, resultAt)
+      const resultEnd = certainEnd >= 0 ? prompt.lastIndexOf(RESULT_CLOSE, certainEnd - RESULT_CLOSE.length) : -1
+      if (resultEnd < resultAt + RESULT_OPEN.length) { add(notificationFields(head, null)); break }
+      const tail = prompt.slice(resultEnd + RESULT_CLOSE.length, certainEnd)
+      add(notificationFields(`${head}\n${tail}`, tail))
+      break
+    }
+    if (close === -1) { add(notificationFields(prompt.slice(body), null)); break }
+    add(notificationFields(prompt.slice(body, close), null))
+    p = close + NOTE_CLOSE.length
+    while (p < prompt.length && /\s/.test(prompt[p]!)) p++
+  }
   return out
 }
 
@@ -233,12 +283,22 @@ export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string): s
   return rows.map((r) => r.run)
 }
 
-/** The workflow run a task id names, by the table's key, or null: a
+/** The sessions whose launches a notification arriving in `sessionId` may
+ *  name: the session and those it continues across a /clear (D489), the
+ *  same chain joinableWorkflowRunsOf reads. */
+export function launchSessionsOf(db: ReadHandle, sessionId: string): string[] {
+  return registryChainOf(db as RegistryHandle, sessionId)
+}
+
+/** The workflow run a task id names, by the table's key, among the launches
+ *  of the notifying session and the sessions it continues, or null: a
  *  notification of any other task (a background Agent-tool subagent, a
- *  shell) costs this one indexed read. */
-export function workflowRunOfTask(db: ReadHandle, taskId: string): string | null {
+ *  shell) costs this one indexed read, and a task id of another session's
+ *  launch is never this session's to close or describe. */
+export function workflowRunOfTask(db: ReadHandle, taskId: string, sessionId: string): string | null {
   if (!hasLaunches(db)) return null
-  const r = db.prepare('SELECT run FROM workflow_launches WHERE task_id = ?').get(taskId) as { run: string } | undefined
+  const chain = launchSessionsOf(db, sessionId)
+  const r = db.prepare(`SELECT run FROM workflow_launches WHERE task_id = ? AND session_id IN (${inList(chain.length)})`).get(taskId, ...chain) as { run: string } | undefined
   return r?.run ?? null
 }
 

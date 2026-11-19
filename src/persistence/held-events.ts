@@ -82,6 +82,10 @@ export interface HeldEvent {
   /** How many times the drain tried to land it from the pending ledger and
    *  failed (T2); absent before the first failure. */
   attempts?: number
+  /** Set on a line the drain put back (untried, blocked, or failed): it was
+   *  in the ledger before any line a hook appended since that tick began,
+   *  and keeps its place ahead of them in its family (inFamilyOrder). */
+  putBack?: true
   /** A door event's own facts (DOOR_EVENT_KIND): what the replay needs that
    *  the payload does not say. */
   door?: DoorFacts
@@ -413,6 +417,13 @@ export function tellOnce(dbPath: string, sessionId: string): boolean {
   return true
 }
 
+/** A line the drain puts back into the pending ledger, marked so (X2): a
+ *  hook may have appended a line of its family meanwhile, and the mark,
+ *  not the ledger's position, keeps the put-back line ahead of it. */
+function putBackLine(dbPath: string, e: HeldEvent, extra: Record<string, unknown> = {}): void {
+  appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify({ ...e, ...extra, putBack: true }))
+}
+
 /** One pending line that would not land: put back with its attempts
  *  counted, or, after HELD_LAND_ATTEMPTS, set aside whole beside the store
  *  with a gap record saying what and why. Returns true when set aside. */
@@ -420,7 +431,7 @@ function failPendingLine(dbPath: string, e: HeldEvent, err: unknown): boolean {
   const error = err instanceof Error ? err.message : String(err)
   const attempts = (e.attempts ?? 0) + 1
   if (attempts < HELD_LAND_ATTEMPTS) {
-    appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify({ ...e, attempts, last_error: error }))
+    putBackLine(dbPath, e, { attempts, last_error: error })
     return false
   }
   // Bounded (setAsideBytes): past SET_ASIDE_MAX_BYTES the event is not
@@ -495,10 +506,14 @@ const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmedi
  * next line's recorded moment. A family is every session linked by a /clear
  * (store_config's `session_chain:` links, either way) and every session a
  * subagent's events arrived under (its agent id), so a subagent's stop
- * after a /clear is its start's family. Returns the lines in order, each
- * with its family.
+ * after a /clear is its start's family. A line an earlier tick put back
+ * (`putBack`) comes ahead of every line not put back, each kind in ledger
+ * order (X2): it was in the ledger when that tick claimed it, so every line
+ * not put back was appended after it, though put back after them. Returns
+ * the lines in order, each with its family.
  */
-function inFamilyOrder(db: Prepares, events: HeldEvent[]): Array<{ e: HeldEvent; family: string }> {
+function inFamilyOrder(db: Prepares, claimed: HeldEvent[]): Array<{ e: HeldEvent; family: string }> {
+  const events = [...claimed.filter((e) => e.putBack === true), ...claimed.filter((e) => e.putBack !== true)]
   const parent = new Map<string, string>()
   const find = (k: string): string => {
     let r = k
@@ -580,7 +595,7 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   let first = true
   for (const { e, family } of ordered) {
     if (blocked.has(family)) {
-      appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify(e))
+      putBackLine(dbPath, e)
       out.putBack++
       continue
     }
@@ -589,7 +604,7 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
     // X2: a shutdown met between two lines leaves every line not yet tried
     // as it was: put back untried, no attempt counted against it.
     if (opts.stopping?.() === true) {
-      appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify(e))
+      putBackLine(dbPath, e)
       out.putBack++
       blocked.add(family)
       continue
@@ -601,7 +616,7 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
       if (opts.stopping?.() === true) {
         // Failed under the shutdown (the store closing behind it): the
         // shutdown's failure, not the line's; put back uncounted.
-        appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify(e))
+        putBackLine(dbPath, e)
         out.putBack++
         blocked.add(family)
       } else if (failPendingLine(dbPath, e, err)) out.setAside++

@@ -284,7 +284,7 @@ describe('what no session takes with it (T1, W1, W2)', () => {
       await prose(s, 'new', NOW - 100)
       s.retentionSweep()
       // the wrongly unlisted launch still names its run: its result can close it
-      expect(workflowRunOfTask(s.store.database as never, 't-unlisted-live')).toBe('run-t-unlisted-live')
+      expect(workflowRunOfTask(s.store.database as never, 't-unlisted-live', 'old')).toBe('run-t-unlisted-live')
     } finally { await s.close() }
     expect(raw<{ task_id: string }>('launches', 'SELECT task_id FROM workflow_launches ORDER BY task_id').map((r) => r.task_id))
       .toEqual(['t-running', 't-unlisted-fresh', 't-unlisted-live'])

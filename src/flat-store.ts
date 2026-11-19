@@ -81,7 +81,7 @@ import { trustedWorkerLane, type TicketReading } from './ticket.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
-  agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask,
+  agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask, launchSessionsOf,
   workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
@@ -1695,13 +1695,17 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     // R6: the client's run files this result may place lanes by are read
     // before the write lock is taken, within RUN_FILES_TOTAL_MAX_BYTES.
-    const runOfTask = workflowRunOfTask(this.db, o.taskId)
+    // A task id of another session's launch closes nothing here: only the
+    // notifying session's launches and those of the sessions it continues.
+    const runOfTask = workflowRunOfTask(this.db, o.taskId, o.sessionId)
     const files = runOfTask !== null ? readRunFilesFor(this.db, runOfTask, o.sessionId) : { files: new Map() }
     return this.db.transaction(() => {
-      const run = workflowRunOfTask(this.db, o.taskId)
+      const run = workflowRunOfTask(this.db, o.taskId, o.sessionId)
       if (run === null) return null
-      const ended = this.db.prepare(`UPDATE ${WORKFLOW_LAUNCHES_TABLE} SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NULL`)
-        .run(o.at, o.status, o.taskId) as { changes?: number }
+      const chain = launchSessionsOf(this.db, o.sessionId)
+      const ended = this.db.prepare(`UPDATE ${WORKFLOW_LAUNCHES_TABLE} SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NULL
+          AND session_id IN (${chain.map(() => '?').join(', ')})`)
+        .run(o.at, o.status, o.taskId, ...chain) as { changes?: number }
       if ((ended.changes ?? 0) === 0) return null
       // D494/D635, D495, D611: the workflow is over once no launch of its
       // run is still live; every lane still live then sent no stop event
