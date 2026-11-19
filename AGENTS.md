@@ -405,12 +405,21 @@ hand-written models, never the client's word.
   at a start, a send-back, a line beside a tool result) is a gap record,
   never attempted. A failed line is put back with its session's later
   lines, set aside after HELD_LAND_ATTEMPTS (bounded, SET_ASIDE_MAX_BYTES,
-  said by doctor's "Held events" row). An event's ledger id is derived from
-  the event (`eventLedgerId`), so one delivered twice within
-  SAME_EVENT_WINDOW_SECS is held once; a SubagentStart or SessionStart,
-  whose payload repeats on a resume, keeps its receipt's own. A merge
-  refuses a source with events still waiting; the first session start
-  after a replay says what came of it in one line (`doorReplayLine`)
+  said by doctor's "Held events" row). Lines are acted on in families
+  (sessions a /clear links, and every session a subagent's events came
+  under), each in ledger order, families interleaved by moment; a failed
+  line holds back its family; the event loop runs between lines. An
+  event's ledger id is derived from the client's own id for its occurrence
+  where the payload has one (a call's `tool_use_id`, a batch's call ids, a
+  task notification's text), so a copy is acted on once; any other event
+  keeps its receipt's own id, and a copy of it is acted on twice (the
+  visible side: a real second stop or failure is never dropped). An event
+  cut past the soft bound carries the mark in its own cut fields; its
+  session gets one gap row when its window ends. A merge refuses a source
+  with events still waiting; a session start says, once, while events wait,
+  and the first one after a replay says how many of how many sessions were
+  replayed (`doorReplayLine`), what could not be only when anything could
+  not
 - `src/hooks/hook-client.ts` — the client a hook runs for (D404): named
   by the command install wrote (`--client <name>`, handed on by the hook
   script), never read from the payload; the clients whose own events state

@@ -45,7 +45,7 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { sessionChainWith } from '../persistence/session-registry.js'
 import {
   DOOR_EVENT_KIND, PENDING_HARD_BYTES, WAITING_SESSIONS_DIR, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes, sessionsWaiting,
-  doorEventName, type HeldEvent,
+  doorEventName, readPendingLines, heldEventOfLine, tellOnce, type HeldEvent,
 } from '../persistence/held-events.js'
 import { existsSync } from 'node:fs'
 import { dbg } from '../debug.js'
@@ -129,4 +129,25 @@ export function waitAtDoor(dbPath: string, input: Record<string, unknown>, o: {
     })
   }
   return kept
+}
+
+/**
+ * The one line a session start says while this build's hooks see events
+ * waiting for an upgrade (what the developer is told, (c)): what waits, and
+ * what lets it in. Null when nothing waits, or when this session was told
+ * already (never twice within a session; the marks go when the window ends).
+ * Reads the ledger, bounded by its own ceiling; any failure says nothing.
+ */
+export function waitingLine(db: { prepare(sql: string): { get(...a: never[]): unknown } }, dbPath: string, sessionId: string): string | null {
+  try {
+    const version = pragmaValue(db as never, 'user_version') as number
+    const below = version > 0 && version < maxSupportedVersion && !emptyJournal(db as never)
+    if (!below && !ledgerPaths(dbPath, WAITING_SESSIONS_DIR).some((p) => existsSync(p))) return null
+    const waiting = readPendingLines(dbPath).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length
+    if (waiting === 0) return null
+    if (!tellOnce(dbPath, sessionId)) return null
+    return below
+      ? `treecontext: this store is still at schema ${version}, served by an older treecontext; ${waiting} event${waiting === 1 ? '' : 's'} of subagents and workflows wait${waiting === 1 ? 's' : ''} beside it and ${waiting === 1 ? 'is' : 'are'} not in searches yet. Restart every session on this version to let ${waiting === 1 ? 'it' : 'them'} in.`
+      : `treecontext: ${waiting} event${waiting === 1 ? '' : 's'} that arrived while this store waited for its upgrade ${waiting === 1 ? 'waits' : 'wait'} for this version's server to replay ${waiting === 1 ? 'it' : 'them'}, and ${waiting === 1 ? 'is' : 'are'} not in searches until then.`
+  } catch { return null }
 }

@@ -202,7 +202,7 @@ describe('the failure event (D607, D647)', () => {
     expect(rows(w.dbPath!, "SELECT agent_id FROM session_registry WHERE agent_id != '' AND stopped_at IS NULL AND ended IS NULL")).toEqual(live)
     expect(rows(w.dbPath!, `SELECT kind, agent_id FROM ${HELD_EVENTS_TABLE}`)).toEqual([{ kind: STOP_FAILURE_KIND, agent_id: null }])
     // T2: the hook made the event's ledger id before it landed it, so a re-pend of it is known as held.
-    expect(rows<{ id: string | null }>(w.dbPath!, `SELECT ledger_id AS id FROM ${HELD_EVENTS_TABLE}`)[0]!.id).toMatch(/^ev:[0-9a-f]{32}$/)
+    expect(rows<{ id: string | null }>(w.dbPath!, `SELECT ledger_id AS id FROM ${HELD_EVENTS_TABLE}`)[0]!.id).toMatch(/^[0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/)
     // The row is in the store when the hook returns, the store's own row:
     // its writer is the store, it has no role, and it is indexed as a note,
     // never ranked as the agent's prose (R10).

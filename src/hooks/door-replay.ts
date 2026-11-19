@@ -26,7 +26,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../flat-store.js'
 import { openNodeSqlite } from '../persistence/node-sqlite.js'
 import {
-  DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, type HeldEvent, type PendingSettled,
+  DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, countCutEvent, cutGapOfSession, type HeldEvent, type PendingSettled,
 } from '../persistence/held-events.js'
 import { recordHookGap } from './gap-ledger.js'
 import { replayHandle, withReplay, unclosable, whyLate, type ReplayContext } from './replay-context.js'
@@ -99,15 +99,12 @@ export class DoorReplayer {
       await withReplay(ctx, () => dispatch(e, input, ctx))
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
       if (e.cut) {
+        // Counted for the session's one gap row, written when its window
+        // ends (cutGapOfSession); the marks are on the rows themselves.
         let cut: Record<string, number> = {}
-        try { cut = JSON.parse(e.cut) as Record<string, number> } catch { /* named generically */ }
-        const fields = Object.entries(cut).filter(([k]) => k !== 'pending_over').map(([k, n]) => `${k === '*' ? 'the whole payload' : k} (${n} characters)`)
-        ctx.gaps.push({
-          hook: e.door.hook, sessionId: e.sessionId, ...(e.agentId ? { agentId: e.agentId } : {}), ...(e.agentType ? { agentType: e.agentType } : {}),
-          at: e.receivedAt, error: `the pending ledger was past its ${cut['pending_over'] ?? 'soft'}-byte bound`,
-          cause: `it waited through the upgrade cut to fit the ledger beside the store, past its ${cut['pending_over'] ?? 'soft'}-byte bound`,
-          lost: `It was replayed as kept; cut were ${fields.join(', ') || 'some of its fields'}.`,
-        })
+        try { cut = JSON.parse(e.cut) as Record<string, number> } catch { /* counted as the whole payload */ }
+        const fields = Object.keys(cut).filter((k) => k !== 'pending_over')
+        countCutEvent(raw, e.sessionId, fields.length > 0 ? fields : ['*'], e.receivedAt)
       }
       // The mark: the event held, its payload cut to what names it.
       let names: Record<string, unknown> = {}
@@ -150,7 +147,12 @@ export async function settleWaitingEvents(raw: DatabaseSync, db: Parameters<type
 }): Promise<PendingSettled> {
   const replayer = new DoorReplayer(raw, dbPath)
   try {
-    const out = await settlePendingEvents(db, dbPath, { ...opts, replay: (e) => replayer.replay(e) })
+    const out = await settlePendingEvents(db, dbPath, {
+      ...opts, replay: (e) => replayer.replay(e),
+      onSessionsDone: (sessions) => {
+        for (const s of sessions) { try { if (cutGapOfSession(raw, dbPath, s)) addToReplayReport(raw, { gaps: 1 }) } catch { /* written when the next window of it ends */ } }
+      },
+    })
     if (out.setAside > 0) { try { addToReplayReport(raw, { setAside: out.setAside }) } catch { /* counted next time */ } }
     return out
   } finally {

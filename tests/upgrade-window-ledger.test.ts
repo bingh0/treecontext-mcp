@@ -26,6 +26,9 @@ import { agentStampOf, registerSubagent } from '../src/persistence/session-regis
 import { hookGapText } from '../src/hooks/gap-ledger.js'
 import { mergeStores } from '../src/tools/store-merge.js'
 import { spawnCli } from './helpers/cli-spawn.js'
+import { settlePendingEvents, clearWaitingMarks, markSessionWaiting, sessionsWaiting, type HeldEvent } from '../src/persistence/held-events.js'
+import { doorWaitOf } from '../src/hooks/door-wait.js'
+import { isStaleRecapture } from '../src/hooks/stop.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -100,16 +103,16 @@ describe('exactly once (a crash mid-replay, a line read twice)', () => {
   }, 300_000)
 })
 
-describe('one event delivered twice is held and acted on once', () => {
-  it('a failure event fired twice gives one turn-failed row (recorded payload, installed hooks)', async () => {
+describe('one event delivered twice: a copy is told apart only by the client\'s own id for its occurrence (W4)', () => {
+  it('a failure event fired twice, which nothing tells from a second failure, is acted on twice: two turn-failed rows, the visible side (recorded payload, installed hooks)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.328', 'main-turn-refused.ndjson')
     const failure = events.findIndex((e) => e['hook_event_name'] === 'StopFailure')
     replayRecordedSession(w, events, { lines: (l) => l <= failure })
     replayRecordedSession(w, events, { lines: (l) => l === failure })
-    expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'turn-failed'")).toHaveLength(1)
-    expect(q(w, 'SELECT 1 FROM held_events')).toHaveLength(1)
+    expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'turn-failed'")).toHaveLength(2)
+    expect(q(w, 'SELECT 1 FROM held_events')).toHaveLength(2)
   }, 120_000)
 
   it('a subagent\'s call fired twice in the window is replayed once; a resumed subagent\'s start, byte for byte its first, is never taken for it', async () => {
@@ -127,6 +130,10 @@ describe('one event delivered twice is held and acted on once', () => {
     const start = events.find((e) => e['hook_event_name'] === 'SubagentStart')!
     expect(eventLedgerId(DOOR_EVENT_KIND, events[call]!, 1)).toBe(eventLedgerId(DOOR_EVENT_KIND, events[call]!, 2))
     expect(eventLedgerId(DOOR_EVENT_KIND, start, 1)).not.toBe(eventLedgerId(DOOR_EVENT_KIND, start, 1))
+    // A stop, byte for byte a second one (a subagent resumed in the same
+    // turn stopping with the same words), is never taken for a copy.
+    const stop = events.find((e) => e['hook_event_name'] === 'SubagentStop')!
+    expect(eventLedgerId(DOOR_EVENT_KIND, stop, 1)).not.toBe(eventLedgerId(DOOR_EVENT_KIND, stop, 1))
   }, 300_000)
 })
 
@@ -173,7 +180,8 @@ describe('the ledger\'s bounds for a waiting event (unit)', () => {
     expect(pendHeldEvent(w.dbPath!, e, { soft: 100_000, hard: 200_000 })).toBe('whole')
     expect(pendHeldEvent(w.dbPath!, { ...e, ledgerId: 'x2' }, { soft: 1000, hard: 200_000 })).toBe('cut')
     const cut = heldEventOfLine(readPendingLines(w.dbPath!)[1]!)
-    expect(cut.payload.length).toBeLessThanOrEqual(DOOR_PENDING_CUT_CAP)
+    expect(cut.payload.length).toBeLessThanOrEqual(DOOR_PENDING_CUT_CAP + 200)
+    expect(JSON.parse(cut.payload)['last_assistant_message']).toMatch(/\[cut while waiting for this version's upgrade: 20000 characters/)
     expect(JSON.parse(cut.cut!)).toMatchObject({ last_assistant_message: 20_000, pending_over: 1000 })
     expect(JSON.parse(cut.payload)['agent_id']).toBe(AGENT)
     expect(pendHeldEvent(w.dbPath!, { ...e, ledgerId: 'x3' }, { soft: 1000, hard: 2000 })).toBe('not-kept')
@@ -204,13 +212,14 @@ describe('what the developer is told, and what a gap row says (U4)', () => {
     const start = recordedSession(ONE[0], ONE[1])
     const first = replayRecordedSession(w, start, { lines: (l) => start[l]!['hook_event_name'] === 'SessionStart' })
     const told = (r: typeof first): string => String((JSON.parse(r[0]!.stdout[0]!.trim().split('\n').at(-1)!) as Record<string, unknown>)['systemMessage'])
-    expect(told(first)).toMatch(/^treecontext: this session journals into store .*\ntreecontext: \d+ events that arrived while the store waited for this version's upgrade were replayed in the order they arrived; 0 could not be \(0 set aside after repeated failures, 0 not kept past the waiting ledger's ceiling\), and 0 capture-gap rows in the journal say what was lost and why\.$/)
+    // A clean upgrade: how many and whose, nothing about what was not lost.
+    expect(told(first)).toMatch(/^treecontext: this session journals into store .*\ntreecontext: \d+ events of 1 session, this one, that waited for this version's upgrade were replayed in order\.$/)
     const second = replayRecordedSession(w, start, { lines: (l) => start[l]!['hook_event_name'] === 'SessionStart' })
     expect(told(second)).not.toContain('replayed')
     // Unit: the line's arithmetic.
     const db = w.store!.store.database
     addToReplayReport(db, { replayed: 3, gaps: 1, setAside: 1, notKept: 2 })
-    expect(doorReplayLine(takeReplayReport(db)!)).toContain('3 events that arrived while the store waited for this version\'s upgrade were replayed in the order they arrived; 3 could not be (1 set aside after repeated failures, 2 not kept past the waiting ledger\'s ceiling), and 4 capture-gap rows')
+    expect(doorReplayLine(takeReplayReport(db, 'someone-else')!)).toMatch(/^treecontext: 3 events[^.]* that waited for this version's upgrade were replayed in order\. 3 could not be, 1 set aside after repeated failures, 2 not kept past the waiting ledger's ceiling\. 4 capture-gap rows say what was lost\.$/)
     expect(takeReplayReport(db)).toBeNull()
   }, 300_000)
 })
@@ -247,5 +256,176 @@ describe('doctor names what waits and what was set aside beside the store', () =
     expect(doctor()).toMatch(new RegExp(`\\[ok\\]\\s+Held events: .*: ${waiting} events that arrived while the store waited for its upgrade still wait beside it, for this version's drain to replay`))
     writeFileSync(join(dirname(w.dbPath!), HELD_SET_ASIDE_FILE), '{"kind":"stop-failure"}\n{"kind":"door-event"}\n')
     expect(doctor()).toMatch(/\[warn\]\s+Held events: .*: 2 events set aside in .*held-events-set-aside\.jsonl after repeated attempts to land them failed; each has a "\[capture gap\]" entry/)
+  }, 300_000)
+})
+
+// ── The gate's findings on the first review (W1 to W5, D9 to D15, (a) to (d)) ──
+
+/** A door event line for the units below (the shape a hook pends). */
+const line = (sessionId: string, at: number, name: string, agentId: string | null = null): HeldEvent => ({
+  kind: DOOR_EVENT_KIND, sessionId, agentId, payload: JSON.stringify({ hook_event_name: name, session_id: sessionId, ...(agentId ? { agent_id: agentId } : {}) }),
+  receivedAt: at, ledgerId: `${name}-${sessionId}-${at}`, door: { hook: 'subagent-stop', shape: 'whole', namespace: null, client: 'claude-code', schema: 37 },
+})
+
+async function unitStore(): Promise<CaptureWorld> {
+  const w = world()
+  await openCaptureWorld(w)
+  return w
+}
+
+describe('the order lines are acted on (W1, W2, unit)', () => {
+  it('within a session ledger order holds, whatever the clock said; across unrelated sessions, the moment', async () => {
+    const w = await unitStore()
+    for (const e of [line('S', 100, 'SubagentStart'), line('S', 50, 'SubagentStop'), line('T', 75, 'UserPromptSubmit')]) pendHeldEvent(w.dbPath!, e)
+    const order: string[] = []
+    await settlePendingEvents(w.store!.store.database, w.dbPath!, { graceMs: 0, land: () => true, replay: async (e) => { order.push(e.ledgerId!); return true } })
+    expect(order).toEqual(['UserPromptSubmit-T-75', 'SubagentStart-S-100', 'SubagentStop-S-50'])
+  })
+
+  it('a failed line holds back its whole family: the sessions a /clear links and a subagent\'s events under another session', async () => {
+    const w = await unitStore()
+    w.store!.store.database.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run('session_chain:B', JSON.stringify('A'))
+    for (const e of [line('A', 1, 'SubagentStart', 'x1'), line('B', 2, 'UserPromptSubmit'), line('C', 3, 'PostToolUse', 'x1'), line('D', 4, 'UserPromptSubmit')]) pendHeldEvent(w.dbPath!, e)
+    const replayed: string[] = []
+    const r = await settlePendingEvents(w.store!.store.database, w.dbPath!, {
+      graceMs: 0, land: () => true,
+      replay: async (e) => { if (e.sessionId === 'A') throw new Error('refused for the test'); replayed.push(e.sessionId); return true },
+    })
+    expect(replayed).toEqual(['D'])
+    expect(r.putBack).toBe(3)
+    expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l).sessionId)).toEqual(['A', 'B', 'C'])
+  })
+
+  it('the event loop runs between two lines (W3)', async () => {
+    const w = await unitStore()
+    for (let i = 0; i < 5; i++) pendHeldEvent(w.dbPath!, line(`S${i}`, i, 'UserPromptSubmit'))
+    let ran = -1
+    let n = 0
+    await settlePendingEvents(w.store!.store.database, w.dbPath!, {
+      graceMs: 0, land: () => true,
+      replay: async () => { if (n === 0) setImmediate(() => { ran = n }); n++; return true },
+    })
+    expect(ran).toBe(1)
+  })
+})
+
+describe('the waiting marks (D9, D10, unit)', () => {
+  it('a mark is put back when a hook appends a line of its session between the drain\'s read and its unlink (D9)', async () => {
+    const w = await unitStore()
+    markSessionWaiting(w.dbPath!, 'S')
+    clearWaitingMarks(w.dbPath!, { beforeUnlink: () => { markSessionWaiting(w.dbPath!, 'S'); pendHeldEvent(w.dbPath!, line('S', 1, 'SubagentStop')) } })
+    expect(sessionsWaiting(w.dbPath!, ['S'])).toBe(true)
+  })
+
+  it('an event of the session a /clear began waits behind its predecessor\'s waiting events (D10)', async () => {
+    const w = await unitStore()
+    w.store!.store.database.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run('session_chain:B', JSON.stringify('A'))
+    markSessionWaiting(w.dbPath!, 'A')
+    expect(doorWaitOf(w.dbPath!, 'B')).toEqual({ schema: null, namespace: null })
+    expect(doorWaitOf(w.dbPath!, 'Z')).toBeNull()
+  })
+})
+
+describe('the replay through the hooks\' own code (D11, D12, D15)', () => {
+  it('a subagent\'s batch account, whose own transaction runs inside the replay\'s, lands its calls with no gap (D11)', async () => {
+    const w = world()
+    openCaptureSandbox(w)
+    storeAtSchema(w.dbPath!, 37)
+    replayRecordedSession(w, recordedSession('2.1.319', 'parallel-batch-hook-block-mcp-errors-subagent.ndjson'))
+    await adoptCaptureStore(w)
+    await ticks(w, 6)
+    for (const id of ['toolu_01M7pR8G3pzPXhq8xQkcfzSY', 'toolu_01VCEYEndqs8NLCYxquxWvuZ']) {
+      expect(q<{ a: string }>(w, "SELECT json_extract(metadata_json, '$._writer_agent_id') AS a FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", id)).toEqual([{ a: 'a9f2af13f809ba211' }])
+    }
+    expect(gapTexts(w)).toEqual([])
+  }, 300_000)
+
+  it('a start whose role had a brief in effect, replayed after its moment, leaves a gap saying the brief was not handed (D12)', async () => {
+    const events = recordedSession('2.1.328', 'agent-tool-resumed-after-summary.ndjson')
+    const w = world()
+    openCaptureSandbox(w)
+    storeAtSchema(w.dbPath!, 37)
+    replayRecordedSession(w, events)
+    await adoptCaptureStore(w)
+    const role = String(events.find((e) => e['hook_event_name'] === 'SubagentStart')!['agent_type'])
+    await w.store!.insert('build the thing', { metadata: { kind: 'brief', run: 'r1', key: 'k', brief_for: role } })
+    await ticks(w, 6)
+    const gaps = gapTexts(w).filter((t) => t.includes('Its role had a brief in effect, which was not handed to it.'))
+    expect(gaps.length).toBeGreaterThan(0)
+    expect(gaps[0]).toContain('waited until this build\'s server had migrated the store')
+    expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'first-moment'")).toEqual([])
+  }, 300_000)
+
+  it('a main agent\'s door event is replayed without its captured row staged again (D15)', async () => {
+    const events = recordedSession(ONE[0], ONE[1])
+    const launch = events.find((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')!
+    const w = await windowWorld()
+    expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(1)
+    await adoptCaptureStore(w)
+    await ticks(w, 6)
+    expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(1)
+    expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", launch['tool_use_id'])).toHaveLength(1)
+  }, 300_000)
+})
+
+describe('what a reply is a re-capture of (W5, unit)', () => {
+  const staged = (w: CaptureWorld, rows: Array<{ role: string; content: string; agentId?: string }>): void => {
+    rows.forEach((r, i) => w.store!.store.insertStaging({ sessionId: 's1', role: r.role as 'user', content: r.content, timestamp: i + 1, ...(r.agentId ? { agentId: r.agentId, agentType: 'general-purpose' } : {}) }))
+  }
+  it('a re-fired Stop repeating the main reply with no turn between is stale', async () => {
+    const w = await unitStore()
+    staged(w, [{ role: 'user', content: 'go' }, { role: 'assistant', content: 'Waiting for the workflow.' }, { role: 'assistant', content: 'done', agentId: 'a1' }])
+    expect(isStaleRecapture(w.dbPath!, 's1', 'Waiting for the workflow.')).toBe(true)
+  })
+  it('the same words in a later turn are a new reply, whatever subagent rows came between', async () => {
+    const w = await unitStore()
+    staged(w, [{ role: 'user', content: 'go' }, { role: 'assistant', content: 'Waiting for the workflow.' }, { role: 'assistant', content: 'r', agentId: 'a1' }, { role: 'user', content: '<task-notification>x</task-notification>' }])
+    expect(isStaleRecapture(w.dbPath!, 's1', 'Waiting for the workflow.')).toBe(false)
+  })
+  it('a main reply that reads as a subagent\'s summary is kept (recorded: 2.1.319 parallel-batch, the main "done" after the subagent\'s "done")', async () => {
+    const w = await unitStore()
+    replayRecordedSession(w, recordedSession('2.1.319', 'parallel-batch-hook-block-mcp-errors-subagent.ndjson'))
+    expect(q(w, "SELECT 1 FROM staging WHERE role = 'assistant' AND tool_name IS NULL AND agent_id IS NULL AND content = 'done'")).toHaveLength(1)
+  }, 300_000)
+})
+
+describe('what the developer is told while events wait, and of events cut to fit ((c), (d))', () => {
+  it('a session start while events wait says so in one line, once per session (recorded payload, installed hooks)', async () => {
+    const events = recordedSession(ONE[0], ONE[1])
+    // The recording's events after its own start: the start replayed below
+    // is the first this session sends while events wait.
+    const w = await windowWorld((l) => l >= 2 && l <= 12)
+    const starts = (l: number): boolean => events[l]!['hook_event_name'] === 'SessionStart'
+    const sys = (r: ReturnType<typeof replayRecordedSession>): string => String((JSON.parse(r[0]!.stdout[0]!.trim().split('\n').at(-1)!) as Record<string, unknown>)['systemMessage'])
+    expect(sys(replayRecordedSession(w, events, { lines: starts }))).toMatch(/\ntreecontext: this store is still at schema 37, served by an older treecontext; \d+ events of subagents and workflows wait beside it and are not in searches yet\. Restart every session on this version to let them in\.$/)
+    expect(sys(replayRecordedSession(w, events, { lines: starts }))).not.toContain('wait beside it')
+  }, 300_000)
+
+  it('events cut to fit leave one gap row for their session, the marks on the rows themselves', async () => {
+    const w = await windowWorld()
+    // The window past its soft bound: every waiting door event as the hook
+    // pends it there.
+    const path = join(dirname(w.dbPath!), HELD_PENDING_FILE)
+    const lines = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l))
+    writeFileSync(path, '')
+    let cut = 0
+    for (const e of lines) {
+      const p = JSON.parse(e.payload) as Record<string, unknown>
+      const field = p['hook_event_name'] === 'PostToolUse' ? 'tool_response' : p['hook_event_name'] === 'SubagentStop' ? 'last_assistant_message' : null
+      if (e.kind === DOOR_EVENT_KIND && e.agentId === AGENT && field !== null) {
+        // A long output, as a busy window's would be.
+        p[field] = field === 'tool_response' ? { ...(p[field] as Record<string, unknown>), stdout: 'o'.repeat(6000) } : `${String(p[field])}${'r'.repeat(6000)}`
+        pendHeldEvent(w.dbPath!, { ...e, payload: JSON.stringify(p) }, { soft: 0, hard: 1 << 30 })
+        cut++
+      } else pendHeldEvent(w.dbPath!, e)
+    }
+    expect(cut).toBeGreaterThan(1)
+    await adoptCaptureStore(w)
+    await ticks(w, 6)
+    const gaps = gapTexts(w)
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]).toContain(`${cut} of its events waited through the upgrade cut to fit the ledger beside the store`)
+    const marked = q<{ content: string }>(w, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", AGENT).map((r) => decodeContent(r.content))
+    expect(marked.some((t) => t.includes('cut while waiting for this version\'s upgrade'))).toBe(true)
   }, 300_000)
 })

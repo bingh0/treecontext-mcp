@@ -22,7 +22,7 @@
  */
 import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap } from '../hooks/gap-ledger.js'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { heldEventContent } from './json-cut.js'
 import { basename, dirname, join } from 'node:path'
 
@@ -112,52 +112,65 @@ export function hasHeldEvents(db: Prepares): boolean {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(HELD_EVENTS_TABLE as never) !== undefined
 }
 
-/** How close two receipts of one event's identity must be for the second
- *  to be the same event delivered again (a hook run twice for it), not a
- *  second event: past the client's own hook timeout (60 s by default), so a
- *  run killed at its timeout and run again is still within it. */
-export const SAME_EVENT_WINDOW_SECS = 120
-
 /** The prefix of a ledger id derived from the event itself. */
 const DERIVED_ID = 'ev:'
 
-/** The client events whose payload says nothing that tells two of them
- *  apart when they are two (recorded, 2.1.327 and 2.1.328: a resumed
- *  subagent's SubagentStart is byte for byte its first one; a session
- *  started again by a resume sends the start it sent before): these keep a
- *  ledger id of their receipt's own, never one derived from the payload. */
-const NOT_DERIVED_EVENTS: ReadonlySet<string> = new Set(['SubagentStart', 'SessionStart'])
-
-/** An event's ledger id (T2), made where the event is first held: derived
- *  from the event itself (its kind and its whole payload, which holds the
- *  session, the agent, and the client's own ids where it carries them: a
- *  call's `tool_use_id`, an agent's `agent_id`, a prompt's text), so the same
- *  event delivered twice, by a hook run twice for it or by one that waited
- *  and one that landed, is held and acted on once (insertHeldEvent: within
- *  SAME_EVENT_WINDOW_SECS); a receipt's own for the events whose payloads
- *  repeat (NOT_DERIVED_EVENTS). */
+/**
+ * An event's ledger id (T2), made where the event is first held.
+ *
+ * Claude Code documents no retry of a hook (its hooks reference, read
+ * 2026-11-19: a handler defined in more than one settings file runs once; a
+ * hook that fails or times out is not run again for that event), and no
+ * recording shows one. A second delivery of one event can still come from a
+ * second copy of the handler (a plugin's or a skill's stays separate). What
+ * tells a copy from a second real event is the client's own id for the
+ * thing the event is about, where the payload carries one that names a
+ * single occurrence:
+ *  - a call's PostToolUse or PostToolUseFailure: its `tool_use_id` (one call
+ *    ends once);
+ *  - a batch's account: the ids of the calls it accounts for;
+ *  - a prompt carrying a task notification: its text, which names the task
+ *    and how it ended (a task ends once).
+ * Those get an id derived from that identity, so a copy is held and acted
+ * on once, however late. Every other event keeps a receipt's own id: a
+ * subagent stopping twice with the same words in one turn (resumed by
+ * SendMessage), two identical failures in one turn, a resumed subagent's
+ * start (byte for byte its first, recorded) are distinct events whose
+ * payloads cannot be told from a copy's. There the honest side is chosen:
+ * a copy acted on twice writes a second, visible line (a duplicate
+ * turn-failed row); a real stop or failure never acted on would leave a
+ * subagent live and its summary lost.
+ */
 export function eventLedgerId(kind: string, input: Record<string, unknown>, receivedAt: number): string {
-  if (NOT_DERIVED_EVENTS.has(String(input['hook_event_name']))) return newHeldLedgerId(receivedAt)
-  const { cwd: _cwd, ...rest } = input
-  return `${DERIVED_ID}${createHash('sha256').update(`${kind}\n${JSON.stringify(rest)}`).digest('hex').slice(0, 32)}`
+  const identity = occurrenceOf(input)
+  if (identity === null) return newHeldLedgerId(receivedAt)
+  return `${DERIVED_ID}${createHash('sha256').update(`${kind}\n${JSON.stringify(identity)}`).digest('hex').slice(0, 32)}`
 }
 
-/** The ledger id an event with a derived id lands under, or null when it
- *  is the same event as one already held (a receipt of its identity within
- *  SAME_EVENT_WINDOW_SECS, or this very line landed before): the derived id
- *  itself, else the first `<id>#<n>` free, for the same identity received
- *  again long after (two events whose payloads happen to match). */
-export function landingLedgerId(db: Prepares, ledgerId: string, receivedAt: number): string | null {
-  if (!ledgerId.startsWith(DERIVED_ID)) return ledgerId
-  const base = ledgerId.replace(/#\d+$/, '')
-  // `<id>` and every `<id>#<n>`, by the ledger id's index: '#' sorts just
-  // below '$'.
-  const held = db.prepare(`SELECT ledger_id, received_at FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ? OR (ledger_id >= ? AND ledger_id < ?)`)
-    .all(...([base, `${base}#`, `${base}$`] as never[])) as Array<{ ledger_id: string; received_at: number }>
-  if (held.some((h) => Math.abs(Number(h.received_at) - receivedAt) <= SAME_EVENT_WINDOW_SECS)) return null
-  const taken = new Set(held.map((h) => h.ledger_id))
-  if (!taken.has(base)) return base
-  for (let n = 2; ; n++) if (!taken.has(`${base}#${n}`)) return `${base}#${n}`
+/** The client's own name for the single occurrence an event is about, or
+ *  null when its payload carries none (eventLedgerId). */
+function occurrenceOf(input: Record<string, unknown>): unknown[] | null {
+  const event = input['hook_event_name']
+  const session = input['session_id']
+  if (typeof session !== 'string') return null
+  if ((event === 'PostToolUse' || event === 'PostToolUseFailure') && typeof input['tool_use_id'] === 'string' && input['tool_use_id'] !== '') {
+    return [event, session, input['tool_use_id']]
+  }
+  if (event === 'PostToolBatch' && Array.isArray(input['tool_calls'])) {
+    const ids = (input['tool_calls'] as unknown[]).map((c) => (c !== null && typeof c === 'object' ? (c as Record<string, unknown>)['tool_use_id'] : null))
+    if (ids.length > 0 && ids.every((i) => typeof i === 'string' && i !== '')) return [event, session, input['agent_id'] ?? null, ...ids]
+  }
+  if (event === 'UserPromptSubmit') {
+    const text = input['prompt'] ?? input['user_message']
+    if (typeof text === 'string' && /<task-notification>/.test(text)) return [event, session, text]
+  }
+  return null
+}
+
+/** The ledger id an event lands under, or null when an event of that id is
+ *  already held (a copy, or this very line landed before). */
+export function landingLedgerId(db: Prepares, ledgerId: string, _receivedAt?: number): string | null {
+  return db.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(...([ledgerId] as never[])) !== undefined ? null : ledgerId
 }
 
 /** Hold one event. One autocommit INSERT. Returns whether it was inserted
@@ -262,7 +275,56 @@ export function doorCutOf(payload: string, soft: number): { payload: string; cut
   let input: Record<string, unknown> = {}
   try { input = JSON.parse(payload) as Record<string, unknown> } catch { /* kept as nothing but the mark */ }
   const c = heldEventContent(input, DOOR_PENDING_CUT_CAP)
-  return { payload: c.payload, cut: JSON.stringify({ ...(c.cut !== null ? JSON.parse(c.cut) as Record<string, number> : {}), pending_over: soft }) }
+  const cut = c.cut !== null ? JSON.parse(c.cut) as Record<string, number> : {}
+  // The mark on the row itself: each cut field says, in the text the row
+  // is composed from, that it was cut and how long it was.
+  const kept = JSON.parse(c.payload) as Record<string, unknown>
+  for (const [k, n] of Object.entries(cut)) {
+    const mark = `[cut while waiting for this version's upgrade: ${n} characters, past the waiting ledger's ${soft}-byte bound]`
+    const v = kept[k]
+    if (typeof v === 'string') kept[k] = `${v}\n${mark}`
+    else if (Array.isArray(v)) kept[k] = [...v, mark]
+    else if (v !== null && typeof v === 'object') kept[k] = { ...(v as Record<string, unknown>), treecontext_cut: mark }
+    else if (v === undefined) kept[k] = mark
+  }
+  return { payload: JSON.stringify(kept), cut: JSON.stringify({ ...cut, pending_over: soft }) }
+}
+
+/** The store_config key a session's events cut to fit the waiting ledger
+ *  are counted under, until the session's window ends and its one gap row
+ *  is written (hooks/door-replay.ts). */
+export const DOOR_CUT_KEY_PREFIX = 'door_cut:'
+
+/** Count one cut event of a session, in the replay's transaction. */
+export function countCutEvent(db: Prepares, sessionId: string, fields: string[], at: number): void {
+  const key = DOOR_CUT_KEY_PREFIX + sessionId
+  const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined
+  let c: { n: number; fields: Record<string, number>; first: number; last: number } = { n: 0, fields: {}, first: at, last: at }
+  try { if (row) c = JSON.parse(row.value) as typeof c } catch { /* counted afresh */ }
+  c.n++
+  c.first = Math.min(c.first, at)
+  c.last = Math.max(c.last, at)
+  for (const f of fields) c.fields[f] = (c.fields[f] ?? 0) + 1
+  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([key, JSON.stringify(c)] as never[]))
+}
+
+/** A session's window ended (its waiting mark let go): its one gap record
+ *  for the events cut to fit, if any, and the count cleared. */
+export function cutGapOfSession(db: Prepares, dbPath: string, sessionId: string): boolean {
+  const key = DOOR_CUT_KEY_PREFIX + sessionId
+  const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined
+  if (!row) return false
+  let c: { n: number; fields: Record<string, number>; first: number; last: number }
+  try { c = JSON.parse(row.value) as typeof c } catch { db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[])); return false }
+  const fields = Object.entries(c.fields).map(([f, n]) => `${f === '*' ? 'the whole payload' : f} in ${n}`).join(', ')
+  recordHookGap(dbPath, {
+    id: `door-cut-${createHash('sha1').update(`${sessionId}\n${c.first}`).digest('hex').slice(0, 16)}`,
+    hook: 'upgrade-window', sessionId, at: c.first, error: `the waiting ledger was past its soft bound`,
+    cause: `${c.n} of its events waited through the upgrade cut to fit the ledger beside the store`,
+    lost: `They were replayed as kept: their ids, names and every short field whole, each cut field (${fields}) kept to its first characters and marked as cut on its row, between ${new Date(c.first * 1000).toISOString()} and ${new Date(c.last * 1000).toISOString()}.`,
+  })
+  db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[]))
+  return true
 }
 
 /** The directory beside the store whose files name the sessions that have
@@ -299,7 +361,7 @@ export function sessionsWaiting(dbPath: string, sessionIds: readonly string[]): 
  *  more loses its mark. The ledger is read again after each unlink, and a
  *  mark whose session a line names again (a hook that appended meanwhile)
  *  is put back. Returns the sessions still marked. */
-export function clearWaitingMarks(dbPath: string): number {
+export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => void } = {}): { remaining: number; freed: string[] } {
   const marked: Array<{ path: string; session: string }> = []
   for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) {
     let names: string[] = []
@@ -308,22 +370,47 @@ export function clearWaitingMarks(dbPath: string): number {
       try { marked.push({ path: join(dir, name), session: readFileSync(join(dir, name), 'utf8') }) } catch { /* gone meanwhile */ }
     }
   }
-  if (marked.length === 0) {
-    for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
-    return 0
+  const windowEnded = (): void => {
+    for (const dir of [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...ledgerPaths(dbPath, WAITING_TOLD_DIR)]) {
+      if (dir.endsWith(WAITING_TOLD_DIR)) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } } else { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
+    }
   }
+  if (marked.length === 0) { windowEnded(); return { remaining: 0, freed: [] } }
   const named = (): Set<string> => new Set(readPendingLines(dbPath).map((l) => heldEventOfLine(l).sessionId))
   const before = named()
   const freed = marked.filter((m) => !before.has(m.session))
+  // A test's seam: a hook marking and appending between the read and the
+  // unlink (D9), which the read below must see.
+  seam.beforeUnlink?.()
   for (const m of freed) { try { unlinkSync(m.path) } catch { /* read again next tick */ } }
   let remaining = marked.length - freed.length
+  const stillFreed: string[] = []
   if (freed.length > 0) {
     const after = named()
-    for (const m of freed) if (after.has(m.session)) { markSessionWaiting(dbPath, m.session); remaining++ }
+    for (const m of freed) {
+      if (after.has(m.session)) { markSessionWaiting(dbPath, m.session); remaining++ } else stillFreed.push(m.session)
+    }
   }
   // An empty directory goes too, so a hook's cheap check finds nothing.
-  if (remaining === 0) for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
-  return remaining
+  if (remaining === 0) windowEnded()
+  return { remaining, freed: stillFreed }
+}
+
+/** Beside the store: the sessions already told at their start that events
+ *  wait for this version's upgrade (session-start.ts), so a session is told
+ *  once; cleared when the window ends. */
+export const WAITING_TOLD_DIR = 'held-events-told'
+
+/** Whether this session was told already; marks it told. */
+export function tellOnce(dbPath: string, sessionId: string): boolean {
+  for (const dir of ledgerPaths(dbPath, WAITING_TOLD_DIR)) {
+    const f = join(dir, waitingNameOf(sessionId))
+    if (existsSync(f)) return false
+    try { mkdirSync(dir, { recursive: true, mode: 0o700 }); writeFileSync(f, sessionId, { mode: 0o600, flag: 'wx' }); return true } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false
+    }
+  }
+  return true
 }
 
 /** One pending line that would not land: put back with its attempts
@@ -396,50 +483,115 @@ export function doorEventName(e: Pick<HeldEvent, 'payload'>): string {
 /** What settlePendingEvents did in one tick. */
 export interface PendingSettled { moved: number; replayed: number; setAside: number; putBack: number }
 
+/** The yield between two lines (W3): each line is its own transaction, so
+ *  the server's event loop runs between them; a tick of thousands of lines
+ *  never holds it for more than one line's replay. */
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+/**
+ * The lines in the order they are acted on (W1, W2): grouped into families
+ * that must keep their order, each in ledger order (the order the hooks
+ * appended them, whatever their clocks said); families interleaved by their
+ * next line's recorded moment. A family is every session linked by a /clear
+ * (store_config's `session_chain:` links, either way) and every session a
+ * subagent's events arrived under (its agent id), so a subagent's stop
+ * after a /clear is its start's family. Returns the lines in order, each
+ * with its family.
+ */
+function inFamilyOrder(db: Prepares, events: HeldEvent[]): Array<{ e: HeldEvent; family: string }> {
+  const parent = new Map<string, string>()
+  const find = (k: string): string => {
+    let r = k
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!
+    parent.set(k, r)
+    return r
+  }
+  const union = (a: string, b: string): void => { const ra = find(a); const rb = find(b); if (ra !== rb) parent.set(ra, rb) }
+  const lookup = (key: string): string | undefined => {
+    try { return (db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined)?.value } catch { return undefined }
+  }
+  const chained = new Set<string>()
+  for (const e of events) {
+    const s = `s:${e.sessionId}`
+    find(s)
+    if (e.agentId) union(`a:${e.agentId}`, s)
+    if (e.sessionId !== '' && !chained.has(e.sessionId)) {
+      chained.add(e.sessionId)
+      let cur = e.sessionId
+      for (let i = 0; i < 64; i++) {
+        let prev: unknown = null
+        try { prev = JSON.parse(lookup(`session_chain:${cur}`) ?? 'null') } catch { prev = null }
+        if (typeof prev !== 'string' || prev === cur) break
+        union(`s:${prev}`, s)
+        cur = prev
+      }
+    }
+  }
+  // Each line's place: the latest moment of its family so far, so a line
+  // never sorts ahead of an earlier line of its family (a clock stepping
+  // back cannot reorder a session), and families interleave by moment. A
+  // stable sort keeps the ledger's order among equals.
+  const latest = new Map<string, number>()
+  const placed = events.map((e, i) => {
+    const family = e.sessionId === '' ? `u:${i}` : find(`s:${e.sessionId}`)
+    const key = Math.max(latest.get(family) ?? -Infinity, e.receivedAt)
+    latest.set(family, key)
+    return { e, family, key, i }
+  })
+  placed.sort((a, b) => (a.key - b.key) || (a.i - b.i))
+  return placed.map(({ e, family }) => ({ e, family }))
+}
+
 /**
  * This build's drain, each tick (hooks/door-replay.ts gives `replay`): the
- * pending ledger's lines in the order their hooks received them (by the
- * recorded moment; lines of one moment in the ledger's order), each acted
- * on once:
+ * pending ledger's lines in their families' order (inFamilyOrder), each
+ * acted on once:
  *  - a held event (a session's end, a failure) is held and acted on in one
  *    transaction (`land`, FlatStore.landHeldEvent), as settlePendingHeldEvents;
  *  - a door event is replayed through its hook's own code in one
  *    transaction with its mark in the table (`replay`), skipped when its
  *    ledger id is already held.
- * A line that throws rolled back whole; it is put back with its attempts
- * counted (HELD_LAND_ATTEMPTS, then set aside whole with a gap record), and
- * every later line of its session is put back untried, so nothing of a
- * session is acted on ahead of an earlier event of it. The claimed ledger is
- * let go once every line was landed, put back or set aside; a session no
- * line names any more loses its waiting mark.
+ * Between two lines the event loop runs (W3). A line that throws rolled
+ * back whole; it is put back with its attempts counted (HELD_LAND_ATTEMPTS,
+ * then set aside whole with a gap record), and every later line of its
+ * family is put back untried, in order, so nothing of a session, the
+ * sessions it continues or a subagent of it is acted on ahead of an earlier
+ * event. The claimed ledger is let go once every line was landed, put back
+ * or set aside; a session no line names any more loses its waiting mark,
+ * and `onSessionDone` hears of it (the window's one gap per session for
+ * events cut to fit).
  */
 export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   graceMs?: number
   land: (e: HeldEvent) => boolean
   replay: (e: HeldEvent) => Promise<boolean>
+  onSessionsDone?: (sessions: string[]) => void
 }): Promise<PendingSettled> {
   const out: PendingSettled = { moved: 0, replayed: 0, setAside: 0, putBack: 0 }
   if (!hasHeldEvents(db)) return out
   const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
-  const events = lines.map((line, i) => ({ e: heldEventOfLine(line), i }))
-    .sort((a, b) => (a.e.receivedAt - b.e.receivedAt) || (a.i - b.i)).map((x) => x.e)
+  const ordered = inFamilyOrder(db, lines.map((line) => heldEventOfLine(line)))
   const blocked = new Set<string>()
-  for (const e of events) {
-    if (blocked.has(e.sessionId) && e.sessionId !== '') {
+  let first = true
+  for (const { e, family } of ordered) {
+    if (blocked.has(family)) {
       appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify(e))
       out.putBack++
       continue
     }
+    if (!first) await yieldToEventLoop()
+    first = false
     try {
       if (e.kind === DOOR_EVENT_KIND) { if (await opts.replay(e)) out.replayed++ } else opts.land(e)
       out.moved++
     } catch (err) {
       if (failPendingLine(dbPath, e, err)) out.setAside++
-      else { out.putBack++; blocked.add(e.sessionId) }
+      else { out.putBack++; blocked.add(family) }
     }
   }
   done()
-  clearWaitingMarks(dbPath)
+  const freed = clearWaitingMarks(dbPath)
+  if (opts.onSessionsDone && freed.freed.length > 0) opts.onSessionsDone(freed.freed)
   return out
 }
 
@@ -749,33 +901,58 @@ export const DOOR_REPLAY_REPORT_KEY = 'door_replay_report'
  *  replayed in order; the gap records those replays made (what a replay
  *  could no longer do); set aside after repeated failures; not kept at all
  *  past the ledger's ceiling. */
-export interface DoorReplayReport { replayed: number; gaps: number; setAside: number; notKept: number }
+export interface DoorReplayReport {
+  replayed: number; gaps: number; setAside: number; notKept: number
+  /** When the first of them was counted (unix seconds). */
+  since?: number
+  /** Read when the report is taken: how many sessions the replayed events
+   *  were of, and whether the session told is one of them. */
+  sessions?: number
+  ownAmong?: boolean
+}
+
+const COUNTS = ['replayed', 'gaps', 'setAside', 'notKept'] as const
 
 /** Add to the report, in the caller's transaction or alone. */
-export function addToReplayReport(db: Prepares, add: Partial<DoorReplayReport>): void {
+export function addToReplayReport(db: Prepares, add: Partial<Pick<DoorReplayReport, (typeof COUNTS)[number]>>): void {
   const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
   let r: DoorReplayReport = { replayed: 0, gaps: 0, setAside: 0, notKept: 0 }
   try { if (row) r = { ...r, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) } } catch { /* counted afresh */ }
-  for (const [k, v] of Object.entries(add) as Array<[keyof DoorReplayReport, number]>) r[k] += v
+  for (const k of COUNTS) r[k] += add[k] ?? 0
+  r.since ??= Date.now() / 1000 - 1
   db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([DOOR_REPLAY_REPORT_KEY, JSON.stringify(r)] as never[]))
 }
 
-/** The report, taken (read and cleared) so it is told once; null when the
- *  window left nothing to tell. */
-export function takeReplayReport(db: Prepares): DoorReplayReport | null {
+/** The report, taken (read and cleared) so it is told once, with the
+ *  sessions its replayed events were of; null when the window left nothing
+ *  to tell. `sessionId`: the session being told. */
+export function takeReplayReport(db: Prepares, sessionId?: string): DoorReplayReport | null {
   const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
   if (!row) return null
   db.prepare('DELETE FROM store_config WHERE key = ?').run(...([DOOR_REPLAY_REPORT_KEY] as never[]))
   try {
-    const r = { replayed: 0, gaps: 0, setAside: 0, notKept: 0, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) }
-    return r.replayed + r.gaps + r.setAside + r.notKept > 0 ? r : null
+    const r: DoorReplayReport = { replayed: 0, gaps: 0, setAside: 0, notKept: 0, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) }
+    if (r.replayed + r.gaps + r.setAside + r.notKept === 0) return null
+    if (r.since !== undefined) {
+      const of = db.prepare(`SELECT DISTINCT session_id AS s FROM ${HELD_EVENTS_TABLE} WHERE kind = ? AND json_extract(cut, '$.replayed_at') >= ?`)
+        .all(...([DOOR_EVENT_KIND, r.since] as never[])) as Array<{ s: string }>
+      r.sessions = of.length
+      r.ownAmong = sessionId !== undefined && of.some((x) => x.s === sessionId)
+    }
+    return r
   } catch { return null }
 }
 
-/** The one line the developer is told about the upgrade's window. */
+/** The one line the developer is told about the upgrade's window: how many
+ *  events were replayed and whose; what could not be only when anything
+ *  could not be. */
 export function doorReplayLine(r: DoorReplayReport): string {
   const notDone = r.setAside + r.notKept
-  return `treecontext: ${r.replayed} event${r.replayed === 1 ? '' : 's'} that arrived while the store waited for this version's upgrade ${r.replayed === 1 ? 'was' : 'were'} replayed in the order they arrived; `
-    + `${notDone} could not be (${r.setAside} set aside after repeated failures, ${r.notKept} not kept past the waiting ledger's ceiling), `
-    + `and ${r.gaps + notDone} capture-gap row${r.gaps + notDone === 1 ? '' : 's'} in the journal say${r.gaps + notDone === 1 ? 's' : ''} what was lost and why.`
+  const lost = r.gaps + notDone
+  const whose = r.sessions !== undefined && r.sessions > 0
+    ? ` of ${r.sessions} session${r.sessions === 1 ? '' : 's'}${r.ownAmong ? (r.sessions === 1 ? ', this one,' : ', this one among them,') : ''}`
+    : ''
+  return `treecontext: ${r.replayed} event${r.replayed === 1 ? '' : 's'}${whose} that waited for this version's upgrade ${r.replayed === 1 ? 'was' : 'were'} replayed in order.`
+    + (notDone > 0 ? ` ${notDone} could not be${r.setAside > 0 ? `, ${r.setAside} set aside after repeated failures` : ''}${r.notKept > 0 ? `, ${r.notKept} not kept past the waiting ledger's ceiling` : ''}.` : '')
+    + (lost > 0 ? ` ${lost} capture-gap row${lost === 1 ? '' : 's'} say${lost === 1 ? 's' : ''} what was lost.` : '')
 }

@@ -128,8 +128,10 @@ export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?:
     let names: string[] = []
     try { names = readdirSync(dirname(path)) } catch { continue }
     const prefix = `${basename(path)}${CLAIMED}`
-    for (const name of names) {
-      if (!name.startsWith(prefix)) continue
+    // Oldest claim first, so the lines are read in the order they were
+    // appended (the pending ledger's order is its events' arrival order).
+    const atOf = (n: string): number => Number(n.slice(prefix.length).split('-')[0])
+    for (const name of names.filter((n) => n.startsWith(prefix)).sort((a, b) => (atOf(a) - atOf(b)) || (a < b ? -1 : a > b ? 1 : 0))) {
       const at = Number(name.slice(prefix.length).split('-')[0])
       if (!Number.isFinite(at) || now - at < grace) continue
       const f = join(dirname(path), name)

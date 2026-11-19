@@ -78,22 +78,27 @@ export function isStaleRecapture(dbPath: string, sessionId: string | undefined, 
 }
 
 function staleOn(db: DatabaseSync, sessionId: string, text: string): boolean {
-  // The main agent's own previous response: a subagent's report staged in
-  // the same session (its summary, carrying its agent id) is not the turn a
-  // re-fired Stop repeats, and a main reply that happens to read as a
-  // subagent's ("done") is a new turn. A staging table from before the
-  // writer columns (027) cannot tell them apart: the newest response there.
-  const newest = (mainOnly: boolean): { content: string } | undefined => db
+  // A re-fired Stop repeats the main agent's own previous response with no
+  // new turn between: stale only when the newest main reply staged for the
+  // session reads the same AND no developer turn (a prompt, a task
+  // notification) was staged after it. A subagent's report is not the main
+  // agent's turn (its row carries the agent id), and the same words in a
+  // later turn ("Waiting for the workflow.") are a new reply. A staging
+  // table from before the writer columns (027) cannot tell a subagent's
+  // report apart: the newest response there.
+  const newest = (mainOnly: boolean): { id: number; content: string } | undefined => db
     .prepare(
-      `SELECT content FROM staging
+      `SELECT id, content FROM staging
        WHERE session_id = ? AND role = 'assistant' AND tool_name IS NULL${mainOnly ? ' AND agent_id IS NULL' : ''}
        ORDER BY id DESC LIMIT 1`,
     )
-    .get(sessionId) as { content: string } | undefined
+    .get(sessionId) as { id: number; content: string } | undefined
   try {
-    let row: { content: string } | undefined
+    let row: { id: number; content: string } | undefined
     try { row = newest(true) } catch { row = newest(false) }
-    return row !== undefined && row.content === text
+    if (row === undefined || row.content !== text) return false
+    const turnSince = db.prepare("SELECT 1 FROM staging WHERE session_id = ? AND role = 'user' AND id > ? LIMIT 1").get(sessionId, row.id)
+    return turnSince === undefined
   } catch {
     return false
   }
