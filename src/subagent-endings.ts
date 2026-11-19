@@ -35,7 +35,7 @@
  * them as extra detail that nothing depends on.
  */
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
-import { dirname, join, join as joinPath, resolve as resolvePath, sep } from 'node:path'
+import { basename, dirname, join, join as joinPath, resolve as resolvePath, sep } from 'node:path'
 import {
   ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, workflowLaneOf, agentStampOf, MAIN_WRITER,
   type GitSelf, type RegistryHandle,
@@ -241,7 +241,13 @@ export interface LaneRead extends EndingReading {
   /** The client's run file, where found (D611): its key and label for this
    *  subagent, and the other subagents it gave the same key. */
   extra_detail?: { mark: typeof EXTRA_DETAIL_MARK; from: string; key: string; label: string | null; one_piece_of_work_with: string[] }
+  /** D533: the prompt the subagent was given, at the start of its lane,
+   *  as extra detail where the client's run record shows it; else the
+   *  lane says it was not found. Nothing depends on it. */
+  prompt: { mark: typeof EXTRA_DETAIL_MARK; from: string; text: string } | { found: false; says: typeof PROMPT_NOT_FOUND }
 }
+
+export const PROMPT_NOT_FOUND = 'the prompt was not found'
 
 /** The ending of one subagent, found along the /clear chain for a workflow
  *  lane (workflowLaneOf) or in its own session. Null when no registration
@@ -319,6 +325,7 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
       placed_by: r.workflow_placed_by != null && Object.hasOwn(PLACED_BY_WORDS, r.workflow_placed_by)
         ? PLACED_BY_WORDS[r.workflow_placed_by as keyof typeof PLACED_BY_WORDS] : PLACED_BY_WORDS.start,
       ...(r.workflow_placed_by === 'run-file' ? { placed_by_mark: EXTRA_DETAIL_MARK } : {}),
+      prompt: ((p) => p !== undefined ? { mark: EXTRA_DETAIL_MARK, from: RUN_RECORD_SOURCE, text: p } : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),
     }
     // D611: the read says what the file shows only where it shows two
     // attempts are one piece of work (a key more than one agent shares);
@@ -622,6 +629,7 @@ export function readClientFile(path: string, maxBytes: number, root: string | nu
 // ── The client's run file (extra detail, D611, D572) ───────────────
 
 export const RUN_FILE_SOURCE = "the client's run file"
+export const RUN_RECORD_SOURCE = "the client's run record"
 /** A run file is read whole only up to this size; a larger one is not read
  *  (extra detail, never worth an unbounded read). */
 export const RUN_FILE_MAX_BYTES = 8 * 1024 * 1024
@@ -630,6 +638,10 @@ export interface RunFileAttempts {
   path: string
   byAgent: Map<string, { key: string; label: string | null }>
   byKey: Map<string, string[]>
+  /** D533: the prompt the client's run record shows each subagent was
+   *  given (`promptPreview`, a preview the client cut as it chose), by
+   *  agent id; empty where the record is absent or unreadable. */
+  prompts: Map<string, string>
 }
 
 /** Where a client file may be read: the paths, in order, and the root
@@ -674,9 +686,31 @@ export function readRunFile(candidates: ClientFileCandidates | null, laneIds: Re
       byKey.set(v['key'], list)
     }
     if (![...byAgent.keys()].some((a) => laneIds.has(a))) continue
-    return { path, byAgent, byKey }
+    return { path, byAgent, byKey, prompts: promptsOfRecord(path, candidates.root, maxBytes) }
   }
   return null
+}
+
+/** D533, extra detail at best effort: the run record the client keeps
+ *  beside a run's file (`<session>/workflows/<run>.json`, the `journal.jsonl`
+ *  being at `<session>/subagents/workflows/<run>/`) lists each subagent with
+ *  the preview of the prompt it was given. Read as a file, confined as every
+ *  client file is; any other shape reads as no prompts, never an error. */
+function promptsOfRecord(journalPath: string, root: string, maxBytes: number): Map<string, string> {
+  const out = new Map<string, string>()
+  const run = basename(dirname(journalPath))
+  const text = readClientFile(join(dirname(journalPath), '..', '..', '..', 'workflows', `${run}.json`), maxBytes, root)
+  if (text === null) return out
+  try {
+    const progress = (JSON.parse(text) as { workflowProgress?: unknown }).workflowProgress
+    if (!Array.isArray(progress)) return out
+    for (const p of progress as Array<Record<string, unknown>>) {
+      if (p !== null && typeof p === 'object' && p['type'] === 'workflow_agent' && typeof p['agentId'] === 'string' && typeof p['promptPreview'] === 'string' && p['promptPreview'] !== '') {
+        out.set(p['agentId'], p['promptPreview'])
+      }
+    }
+  } catch { /* not the client's record: no prompts */ }
+  return out
 }
 
 // ── A subagent's remarks before its reply (extra detail, D690) ─────

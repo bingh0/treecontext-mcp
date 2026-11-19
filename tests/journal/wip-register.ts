@@ -172,6 +172,17 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // Then but the one reading each subagent of "A" as "not yet ended", the
     // word held for the owner (the run's read says "live"); with that step
     // stubbed to read "live", both ran green (two-workflows-at-once).
+
+    // Unit 3 (what a subagent is told at its start) bound D593's outline at
+    // its two sizes (workflow-1-subagent-1-call, workflow-3-subagents-2-
+    // calls). Still unbound, each named in the unit's report: D485's no-brief
+    // scenario (no recording ends with "no issues found", and "reviewer" and
+    // a default subagent are never in one recording), D593's briefed scenario
+    // (no recording holds a workflow subagent of a "builder" type), D594 (its
+    // Given has each subagent told at its start; every recording was made
+    // while no line was said) and D533 (no recording holds subagents of 3
+    // calls given the scenario's prompts). Pinned below the charter by
+    // tests/workflow-start.test.ts.
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
@@ -210,7 +221,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
       "a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary",
-      "each of <subagents> workflow subagents is told in one line it need not run the orientation routine",
       "a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
       "a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it",

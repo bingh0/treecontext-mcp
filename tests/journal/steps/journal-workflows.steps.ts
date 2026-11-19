@@ -16,6 +16,15 @@
  * defined but held open (wip-register.ts says which step and why), the
  * D513 outline's row 1|1, D525's row 3|2 and D526.
  *
+ * Unit 3 (what a subagent is told at its start): D593's outline at the
+ * two sizes the 2.1.328 recordings hold (1 subagent and 3), through the
+ * subagent-start hook the block install writes. Not bound, each named in
+ * the unit's report: D485's no-brief scenario (no recording ends with "no
+ * issues found"), D593's briefed scenario (no recording holds a workflow
+ * subagent of a "builder" type), D594 (the recordings were made when no
+ * line was said, so no subagent in them was told one) and D533's scenario
+ * (no recording holds subagents of 3 calls with the scenario's prompts).
+ *
  * Every Given here is what Claude Code did, and every one is a session
  * recorded from Claude Code 2.1.327 or 2.1.328 (tests/fixtures/claude-code-hooks,
  * README there), replayed event by event through the commands of the block
@@ -52,6 +61,7 @@ import {
   WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf,
 } from '../../../src/workflow-runs.js'
 import { OPENED_BY_KEY, OPENED_VIA_KEY, CLOSED_BY_KEY } from '../../../src/runs.js'
+import { INSTRUCTIONS_CONTENT } from '../../../src/server/installer.js'
 
 const VERSION = '2.1.327'
 
@@ -81,6 +91,9 @@ export interface WorkflowsWorld extends CaptureWorld {
   beside?: string | null
   /** The other workflow's run, where a scenario runs two at once. */
   runA?: string
+
+  /** What the subagent-start hook printed for each recorded subagent, by agent id. */
+  startContext?: Record<string, string[]>
 }
 
 /** The recorded session, its launch and its result, read from the events
@@ -805,5 +818,56 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   reg.define(/^the same agent reading the run for "B" sees exactly 2 subagents listed, "(b1)" and "(b2)"$/, async (w: WorkflowsWorld, ...names: unknown[]) => {
     const read = await agentReadsRunWhole(w, w.wf!.run)
     expect(((read['lanes'] ?? []) as LaneOfRead[]).map((l) => l.agent_id).sort()).toEqual(names.map((n) => w.named![String(n)]!).sort())
+  })
+
+  // ── D593: a workflow subagent is told in one line it need not orient ──
+
+  // Bound at the two sizes a recording holds: workflow-1-subagent-1-call and
+  // workflow-3-subagents-2-calls (2.1.328). The Given's instructions are the
+  // block install writes (its Session Start steps), held to what the
+  // recording shows of the client: it loaded the user's instruction file at
+  // the session's start (InstructionsLoaded), and in the 1-subagent
+  // recording the main agent did run the routine's first call
+  // (treecontext_status). The recording's payloads name no instruction
+  // text, so the routine's steps are the block's.
+  reg.define(/^a session whose instructions tell every session to run the orientation routine first$/, () => {
+    const steps = INSTRUCTIONS_CONTENT.split('## Session Start')[1]!.split('## What to Write Manually')[0]!
+    expect(steps).toContain('treecontext_status')
+    expect(steps).toContain('treecontext_query(')
+  })
+
+  const SIZES: Record<string, string> = { '1': 'workflow-1-subagent-1-call.ndjson', '3': 'workflow-3-subagents-2-calls.ndjson' }
+  reg.define(/^a workflow of (\d+) subagents starts$/, async (w: WorkflowsWorld, n: unknown) => {
+    const file = SIZES[String(n)]
+    expect(file, `no recording holds a workflow of ${String(n)} subagents`).toBeDefined()
+    w.wf = recordedWorkflow(file!, '2.1.328')
+    expect(startedAgents(w.wf)).toHaveLength(Number(n))
+    expect(w.wf.events[0]!['hook_event_name']).toBe('InstructionsLoaded')
+    for (const e of w.wf.events.filter((x) => x['hook_event_name'] === 'SubagentStart')) expect(e['agent_type']).toBe(WORKFLOW_SUBAGENT_TYPE)
+    await openCaptureWorld(w)
+    const fired = replayRecordedSession(w, w.wf.events, { lines: (l) => l < w.wf!.resultLine })
+    w.startContext = {}
+    for (const f of fired.filter((x) => x.event === 'SubagentStart')) {
+      expect(f.hooks, 'a subagent start reached no hook install wires').toContain('subagent-start')
+      w.startContext[String(f.payload['agent_id'])] = f.stdout
+    }
+    expect(Object.keys(w.startContext).sort()).toEqual(startedAgents(w.wf).sort())
+  })
+
+  reg.define(/^the context the subagent-start hook emits for each of the (\d+) subagents carries one line saying it need not run the orientation routine and to begin from its prompt$/, (w: WorkflowsWorld, n: unknown) => {
+    const ids = Object.keys(w.startContext!)
+    expect(ids).toHaveLength(Number(n))
+    for (const id of ids) {
+      const outs = w.startContext![id]!.filter((o) => o.trim() !== '')
+      expect(outs, `${id}: the hook printed once`).toHaveLength(1)
+      const out = JSON.parse(outs[0]!) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } }
+      expect(out.hookSpecificOutput.hookEventName).toBe('SubagentStart')
+      const lines = out.hookSpecificOutput.additionalContext.split('\n').filter((l) => /need not run/i.test(l))
+      expect(lines, `${id}: exactly one line says it need not run the routine`).toHaveLength(1)
+      expect(lines[0]).toMatch(/need not run the Session Start routine/)
+      expect(lines[0]).toMatch(/begin from your prompt/)
+      // It is the whole of what a subagent with no brief is told.
+      expect(out.hookSpecificOutput.additionalContext).toBe(lines[0])
+    }
   })
 }

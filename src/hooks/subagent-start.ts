@@ -60,6 +60,14 @@ export function subagentStartOutput(context: string): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: context } }) + '\n'
 }
 
+/** D593: the one line a workflow subagent is told at its start, as a
+ *  headless worker is told today (D382): the routine every session's
+ *  instructions open with is not its to run, and it begins from its prompt
+ *  (or, under a brief, from the first moment beside this line). It opens
+ *  with "treecontext: ", the mark of the journal's own words. */
+export const WORKFLOW_SUBAGENT_START_LINE =
+  'treecontext: you are a workflow subagent. You need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your prompt.'
+
 /** What a dropped start lost, in the gap row's words (D314). */
 export const DROPPED_START_LOST =
   'No registration, brief or first-moment row was recorded for it, so it started cold: whatever brief its role had in effect was never handed to it.'
@@ -144,14 +152,21 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // joins it. A subagent of a named type started while a workflow of
       // its session runs may be that workflow's (D671) or the Agent tool's:
       // nothing at its start says which, so it waits too.
+      // D593: told in one line that it need not orient. A default workflow
+      // subagent always is; a subagent of a named type is possibly one (the
+      // same doubt that makes it wait above), and the line costs an
+      // Agent-tool subagent nothing it needs.
+      let told = false
       if (hasWorkflowLanes(db)) {
         const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && !isCodexHook()) ? joinableWorkflowRunsOf(db, sessionId) : []
         if (agentType === WORKFLOW_SUBAGENT_TYPE) {
           if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!, PLACED_BY_START, at)
           else markWaiting(db, sessionId, agentId, at, open)
+          told = true
           dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
         } else if (open.length > 0) {
           markWaiting(db, sessionId, agentId, at, open)
+          told = true
           dbg('hook:subagent-start', 'a named type while a workflow runs: its run, if any, not yet known', { open: open.length })
         }
       }
@@ -160,7 +175,13 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // key is inferred from its role's brief, no first moment is written
       // and nothing is printed to Codex. Legs on Codex wait for beta.5.
       if (isCodexHook()) return
-      if (!agentType || !hasLegColumns(db)) return
+      // A start replayed after the upgrade is never printed to (the moment
+      // has passed, replay-context.ts), so the line is never said twice.
+      const say = (context: string | null): void => {
+        const text = [told && replaying() === null ? WORKFLOW_SUBAGENT_START_LINE : null, context].filter((x): x is string => x !== null).join('\n')
+        if (text !== '') process.stdout.write(subagentStartOutput(text))
+      }
+      if (!agentType || !hasLegColumns(db)) { say(null); return }
       // The hooks door: a role with a brief in effect makes the subagent a
       // leg (D305, D320). A store below 031 has no legs. The cheap read
       // first: a role with no brief in effect costs no journal open. The
@@ -168,9 +189,9 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // namespaces fence); every namespace's only when the session's
       // namespace does not resolve.
       const namespace = hookNamespaceOf(db, dbPath, sessionId)
-      if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 0) return
+      if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 0) { say(null); return }
       const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
-      if (!opened) return
+      if (!opened) { say(null); return }
       if (replaying() !== null) {
         // A start replayed after the upgrade: the moment to hand the
         // subagent its brief has passed. It stays a plain subagent, never
@@ -183,6 +204,7 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
         // D265, D314: the start is not lost silently; the drain marks it.
         dbg('hook:subagent-start', 'leg start refused by the schema — recorded as a capture gap', { why: opened.refused })
         recordHookGap(dbPath, { hook: 'subagent-start', sessionId, agentId, agentType, at, error: opened.refused, lost: DROPPED_LEG_START_LOST })
+        say(null)
         return
       }
       const store = opened.store
@@ -193,8 +215,8 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
             run: leg.leg.run, key: leg.leg.key, keySrc: leg.leg.keySrc, firstMoment: leg.firstMomentId,
             chars: leg.message.length, cut: leg.cut !== null,
           })
-          process.stdout.write(subagentStartOutput(leg.message))
-        }
+          say(leg.message)
+        } else say(null)
       } finally {
         await store.close()
       }
