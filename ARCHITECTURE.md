@@ -330,7 +330,7 @@ failing mid-write). Highlights:
 - **Retention valve** (runs synchronously every 50th insert, under
   `sweep:<ns>` lease): hard bounds — 100 sessions / an entry safety
   net of 200 auto entries per configured session (20k at the default
-  cap; an explicit `maxAutoEntries` keeps its figure) / 128 MiB content
+  cap; an explicit `maxAutoEntries` keeps its figure) / 256 MiB content
   bytes (D141, D255; the session cap and the byte budget are set per
   project in the config file's `[retention]` table, §9). Order: archive the victim session
   to disk (fsync) → tombstone → delete, atomically per session; then
@@ -524,7 +524,7 @@ Retention keys (D141), config-file only — no flag shadows them:
 
 ```toml
 [retention]
-max_store_bytes = 268435456   # the byte budget; default 134217728 (128 MiB)
+max_store_bytes = 536870912   # the byte budget; default 268435456 (256 MiB)
 max_sessions = 200            # the session cap; default 100
 ```
 

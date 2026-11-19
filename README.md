@@ -1162,7 +1162,7 @@ your user's permissions — back it up, or don't, accordingly.
 sessions by default) evicts whole sessions: each is archived to JSON and
 tombstoned before any of its rows is deleted, and the newest session is
 never evicted. Behind it sits a safety net of 200 captured entries per
-session the cap allows (20 000 at the default). A byte budget (128 MiB
+session the cap allows (20 000 at the default). A byte budget (256 MiB
 of stored content by default) shrinks old auto-captured rows to a
 bounded preview, after writing their full text to an archive file. With
 no archive destination configured, both refuse rather than lose

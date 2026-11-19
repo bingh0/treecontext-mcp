@@ -2934,7 +2934,7 @@ capture = true
 [retention]
 # The store's byte budget and session cap (D141). A project's own
 # treecontext.toml replaces this file whole for that project.
-# max_store_bytes = 134217728   # 128 MiB, the default
+# max_store_bytes = 268435456   # 256 MiB, the default
 # max_sessions = 100            # the default; the entry safety net is 200 per session
 `
 

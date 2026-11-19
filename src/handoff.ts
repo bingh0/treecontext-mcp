@@ -578,7 +578,7 @@ export function exportRun(store: HandoffExporter, req: RunExportRequest): RunExp
 export function importToldMessage(result: {
   importedCount: number; alreadyPresent: number; idConflicts: number; skippedMalformed: number
   claimsArchivedSessions?: number
-  heldRestored?: { held: number; launches: number; present: number }
+  heldRestored?: { held: number; launches: number; present: number; unplaced: number }
   heldNotRestored?: number
 }): string {
   const landed = result.importedCount
@@ -590,5 +590,6 @@ export function importToldMessage(result: {
     + ((result.claimsArchivedSessions ?? 0) > 0 ? `\n${result.claimsArchivedSessions} entries claim sessions this store archived; restoring an archive is not an import — see the changelog` : '')
     // T4: an archive's held client events and workflow launches.
     + (result.heldRestored ? ` ${result.heldRestored.held} held client event(s) and ${result.heldRestored.launches} workflow launch(es) restored; ${result.heldRestored.present} already held.` : '')
+    + ((result.heldRestored?.unplaced ?? 0) > 0 ? ` ${result.heldRestored!.unplaced} held event(s) or launch(es) were not restored: their session is in no row of this store, so its next sweep would archive them again; they stay in the file.` : '')
     + ((result.heldNotRestored ?? 0) > 0 ? ` ${result.heldNotRestored} held client event(s) or workflow launch(es) the file carries were not restored: a handoff restores entries only.` : '')
 }

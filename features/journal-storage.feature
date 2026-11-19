@@ -150,7 +150,7 @@ Feature: Journal storage — the store is durable, bounded, and honest about los
   Scenario: the byte budget defaults to a size a sprint of subagents can fill
     Given a store opened with no budget configured
     When status is read
-    Then the byte budget it reports is 128 MiB
+    Then the byte budget it reports is 256 MiB
     And the session cap it reports is 100
     # Ruled 2026-09-28 (D141), built 2026-10-08 at the owner's word (the
     # words are in D255's comment): subagents multiply a session's content

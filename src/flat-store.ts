@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
-import { HELD_EVENTS_TABLE, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE } from './persistence/held-events.js'
+import { HELD_EVENTS_TABLE, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
 import { handoffMetadata, claimedSender, exporterName, HANDOFF_LANE_PREFIX, SUBAGENT_SUMMARY_KIND, type HandoffSource } from './handoff.js'
@@ -85,7 +85,7 @@ import {
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
 } from './workflow-runs.js'
-import { settleLiveLanesOfRun, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
+import { settleLiveLanesOfRun, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -154,7 +154,8 @@ export interface FlatStoreOptions {
   /**
    * C3: store-byte budget (sum of stored content byte lengths) before the
    * demotion sweep starts stripping oldest-first non-protected auto-capture
-   * rows back to their index text. Default 128 MiB (D141); the serve path
+   * rows back to their index text. Default 256 MiB (D141, raised from
+   * 128 MiB by the owner's ruling of 2026-11-19); the serve path
    * passes the config file's `[retention] max_store_bytes` when set.
    */
   maxStoreBytes?: number
@@ -2701,7 +2702,7 @@ export class FlatStore implements MemoryStore {
   status(opts?: { lane?: string }): TreeStatus {
     this.ensureOpen()
     // Aggregates SQL-side — status() must not decode (zstd) every row of a
-    // possibly-128MiB store at every session start. totalContentChars is the
+    // possibly-256MiB store at every session start. totalContentChars is the
     // STORED length (compressed bytes for blob rows): a size gauge, not an
     // exact decoded char count.
     const agg = this.db
@@ -3353,7 +3354,7 @@ export class FlatStore implements MemoryStore {
     let skippedEmpty = 0
     let skippedMalformed = 0
     let claimsArchived = 0
-    let heldRestored: { held: number; launches: number; present: number } | null = null
+    let heldRestored: { held: number; launches: number; present: number; unplaced: number } | null = null
     let heldNotRestored = 0
     // One transaction for the whole import: a mid-loop failure (bad row,
     // id collision from a foreign store) must not leave a partial import
@@ -4029,7 +4030,7 @@ export class FlatStore implements MemoryStore {
         // Its workflow launches that have ended (W1); one still joinable
         // stays, as the registry's rows do: its run may go on in a session
         // that continues this one across a /clear.
-        const launches = endedLaunchesOfSessions(this.db, clientSessions)
+        const launches = endedLaunchesOfSessions(this.db, clientSessions, this.launchGate())
         const archivePath = this.writeNodesArchive(s, sessionRows.map((r) => r.node_id), { held_events: held, workflow_launches: launches })
         // Long sweeps must outlive their lease honestly: heartbeat per
         // victim session so a >TTL sweep cannot be joined by a second
@@ -4057,29 +4058,22 @@ export class FlatStore implements MemoryStore {
       }
     }
 
-    // 4. What no session takes with it (T1, W1): held events and ended
-    //    workflow launches whose session is no row's session in any tree,
-    //    older than the oldest session this tree still keeps (by its latest
-    //    activity). Swept in the default namespace's tree, whose gauge
-    //    counts them; archived, then deleted, as a session is.
-    if (this.archiveDir !== null && this.namespace === UNPLACED_HELD_NAMESPACE) {
-      const kept = sessionsNewestFirst.filter((x) => !evictSessions.has(x) && !x.startsWith(HANDOFF_LANE_PREFIX))
-      if (kept.length > 0) {
-        const before = Math.min(...kept.map((x) => sessionLatest.get(x)!))
-        const stranded = strandedHeldRows(this.db, before)
-        if (stranded.held.length + stranded.launches.length > 0) {
-          if (!this.sweepLeaseHeld(lease, 'before the stranded held rows', { evicted })) return { evicted, demoted: 0 }
-          const path = this.writeNodesArchive('held-unplaced', [], {
-            held_events: stranded.held, workflow_launches: stranded.launches,
-            note: `held client events and ended workflow launches whose session is no row's session in this store, older than ${new Date(before * 1000).toISOString()}, the latest activity of the oldest session kept`,
-          })
-          this.db.transaction(() => {
-            for (const h of stranded.held) this.db.prepare(`DELETE FROM ${HELD_EVENTS_TABLE} WHERE id = ?`).run(h['id'] as number)
-            for (const l of stranded.launches) this.db.prepare('DELETE FROM workflow_launches WHERE task_id = ?').run(l['task_id'] as string)
-          })
-          dbg('retention', 'stranded held rows archived', { held: stranded.held.length, launches: stranded.launches.length, path })
-        }
-      }
+    // 4. What no session takes with it (T1, W1, W2): held events and ended
+    //    workflow launches whose session is no row's session in any tree.
+    //    Run from whichever namespace's sweep comes first, once per
+    //    STRANDED_SWEEP_EVERY_SECS for the whole store (its moment kept in
+    //    store_config), under a store-wide lease, so N namespaces sweep it
+    //    once. The cutoff is the later of two moments: the latest activity
+    //    of the oldest session the store keeps, any row of any class in any
+    //    tree counting as kept (a handoff lane's moment is its sender's, so
+    //    those are left out), and STRANDED_MAX_AGE_SECS before now; a store
+    //    keeping no session has the fixed age alone. Archived, then
+    //    deleted, as a session is. What stays: held events and launches
+    //    newer than the cutoff, a launch the gate keeps (launchGate), and
+    //    everything in a store with no archive destination.
+    if (this.archiveDir !== null) {
+      const swept = this.sweepStranded(lease)
+      if (swept === 'lease-lost') return { evicted, demoted: 0 }
     }
 
     if (!this.sweepLeaseHeld(lease, 'before demotion', { evicted })) return { evicted, demoted: 0 }
@@ -4088,6 +4082,47 @@ export class FlatStore implements MemoryStore {
     // the store) — the reclaim check must see both.
     if (evicted > 0 || demoted > 0) this.maybeVacuum()
     return { evicted, demoted }
+  }
+
+  /** What the valve may take of a workflow launch (W1): the gate's moment
+   *  and the registry's own reading of a lane (subagent-endings.ts). */
+  private launchGate(): LaunchGate {
+    const now = Date.now() / 1000
+    return { now, runLive: (run: string) => lanesOfRun(this.db as never, run).some((l) => l.outcome === OUTCOME_LIVE) }
+  }
+
+  /** The stranded pass (step 4 of the sweep): see the comment there. */
+  private sweepStranded(lease: LeaseClient): 'ran' | 'skipped' | 'lease-lost' {
+    const now = Date.now() / 1000
+    const last = this.db.prepare("SELECT value FROM store_config WHERE key = 'held_stranded_swept_at'").get() as { value: string } | undefined
+    if (last !== undefined && now - Number(last.value) < STRANDED_SWEEP_EVERY_SECS) return 'skipped'
+    try { lease.tryAcquire('sweep:held', SWEEP_LEASE_TTL_SECS) } catch { return 'skipped' }
+    try {
+      const oldest = this.db.prepare(
+        `SELECT MIN(latest) AS t FROM (SELECT MAX(created_at) AS latest FROM nodes
+            WHERE tree_id IN (SELECT tree_id FROM trees) AND session_key IS NOT NULL AND session_key != ? AND session_key NOT LIKE ?
+            GROUP BY session_key)`,
+      ).get(NO_SESSION, `${HANDOFF_LANE_PREFIX}%`) as { t: number | null } | undefined
+      const fixed = now - STRANDED_MAX_AGE_SECS
+      const before = oldest?.t != null ? Math.max(oldest.t, fixed) : fixed
+      const stranded = strandedHeldRows(this.db, before, this.launchGate())
+      if (stranded.held.length + stranded.launches.length > 0) {
+        if (!this.sweepLeaseHeld(lease, 'before the stranded held rows')) return 'lease-lost'
+        const path = this.writeNodesArchive('held-unplaced', [], {
+          held_events: stranded.held, workflow_launches: stranded.launches,
+          note: `held client events and ended workflow launches whose session is no row's session in this store, older than ${new Date(before * 1000).toISOString()}: the later of the latest activity of the oldest session kept and ${STRANDED_MAX_AGE_SECS / 86_400} days before the sweep`,
+        })
+        this.db.transaction(() => {
+          for (const h of stranded.held) this.db.prepare(`DELETE FROM ${HELD_EVENTS_TABLE} WHERE id = ?`).run(h['id'] as number)
+          for (const l of stranded.launches) this.db.prepare('DELETE FROM workflow_launches WHERE task_id = ?').run(l['task_id'] as string)
+        })
+        dbg('retention', 'stranded held rows archived', { held: stranded.held.length, launches: stranded.launches.length, path })
+      }
+      this.db.prepare("INSERT INTO store_config (key, value) VALUES ('held_stranded_swept_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(now))
+      return 'ran'
+    } finally {
+      try { lease.release('sweep:held') } catch { /* TTL expiry reclaims it */ }
+    }
   }
 
   /** Full export columns, so an archive imports back verbatim through
@@ -4492,3 +4527,10 @@ interface ArchiveExtra {
   workflow_launches?: Array<Record<string, unknown>>
   note?: string
 }
+
+/** The stranded pass runs at most this often for the whole store. */
+const STRANDED_SWEEP_EVERY_SECS = 300
+/** A stranded held event or launch older than this is taken whatever older
+ *  session the store keeps (W2): a store that keeps an ancient session (a
+ *  curated row lives for ever) still trims them. */
+const STRANDED_MAX_AGE_SECS = 30 * 86_400

@@ -6,7 +6,7 @@
  * translate to camelCase.
  *
  *   [retention]
- *   max_store_bytes = 134217728   # the store-byte budget, in bytes (D141)
+ *   max_store_bytes = 268435456   # the store-byte budget, in bytes (D141)
  *   max_sessions = 100            # the session cap
  *
  * Per store means per project: ./treecontext.toml in the project dir wins

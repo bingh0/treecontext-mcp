@@ -1,5 +1,5 @@
 /**
- * D141 build item (D255): the store-byte budget default is 128 MiB, the
+ * D141 build item (D255): the store-byte budget default is 256 MiB (the owner's ruling of 2026-11-19; 128 MiB before), the
  * budget and the session cap are operator-settable per store through the
  * config file's [retention] table, and the over-budget warning names that
  * key — never the code constant it used to name.
@@ -30,12 +30,12 @@ describe('the store-byte budget and session cap (D141, D255)', () => {
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'tc-retcfg-')) })
   afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
-  it('the default budget is 128 MiB and the default session cap 100', async () => {
-    expect(MAX_STORE_BYTES_DEFAULT).toBe(128 * MiB)
+  it('the default budget is 256 MiB and the default session cap 100', async () => {
+    expect(MAX_STORE_BYTES_DEFAULT).toBe(256 * MiB)
     expect(MAX_SESSIONS_DEFAULT).toBe(100)
     const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 'd.db'))), ownsDatabase: true })
     try {
-      expect(store.status().retention).toMatchObject({ budgetBytes: 128 * MiB, sessionCap: 100 })
+      expect(store.status().retention).toMatchObject({ budgetBytes: 256 * MiB, sessionCap: 100 })
     } finally {
       await store.close()
     }
@@ -43,9 +43,20 @@ describe('the store-byte budget and session cap (D141, D255)', () => {
 
   it('[retention] max_store_bytes and max_sessions load from the config file', () => {
     const p = join(dir, 'treecontext.toml')
-    writeFileSync(p, ['[retention]', 'max_store_bytes = 268435456', 'max_sessions = 12'].join('\n'))
+    // The old default stated explicitly: the developer's value is kept, the
+    // raised default never replaces it.
+    writeFileSync(p, ['[retention]', 'max_store_bytes = 134217728', 'max_sessions = 12'].join('\n'))
     const cfg = loadConfigFile(p)
-    expect(cfg.retention).toEqual({ maxStoreBytes: 256 * MiB, maxSessions: 12 })
+    expect(cfg.retention).toEqual({ maxStoreBytes: 128 * MiB, maxSessions: 12 })
+  })
+
+  it('a store opened with the old default stated keeps it; status reports what it was given', async () => {
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 'old.db'))), ownsDatabase: true, maxStoreBytes: 128 * MiB })
+    try {
+      expect(store.status().retention).toMatchObject({ budgetBytes: 128 * MiB })
+    } finally {
+      await store.close()
+    }
   })
 
   it('a dropped [retention] key is announced on stderr, naming the file and the key', () => {
@@ -73,10 +84,10 @@ describe('the store-byte budget and session cap (D141, D255)', () => {
 
   it('the keys reach the serve options; a silent file leaves the defaults', () => {
     const p = join(dir, 'treecontext.toml')
-    writeFileSync(p, ['[retention]', 'max_store_bytes = 268435456', 'max_sessions = 12'].join('\n'))
+    writeFileSync(p, ['[retention]', 'max_store_bytes = 536870912', 'max_sessions = 12'].join('\n'))
     const args = parseArgs(['node', 'cli', 'serve'])
     applyConfigFile(args, loadConfigFile(p))
-    expect(serveOptionsFrom(args)).toMatchObject({ maxStoreBytes: 256 * MiB, maxSessions: 12 })
+    expect(serveOptionsFrom(args)).toMatchObject({ maxStoreBytes: 512 * MiB, maxSessions: 12 })
 
     const bare = parseArgs(['node', 'cli', 'serve'])
     applyConfigFile(bare, { server: {}, retention: {}, path: null })
@@ -89,11 +100,11 @@ describe('the store-byte budget and session cap (D141, D255)', () => {
     const store = await createMemoryStore({
       database: openNodeSqlite(new DatabaseSync(join(dir, 'f.db'))),
       ownsDatabase: true,
-      maxStoreBytes: 256 * MiB,
+      maxStoreBytes: 512 * MiB,
       maxSessions: 12,
     })
     try {
-      expect(store.status().retention).toMatchObject({ budgetBytes: 256 * MiB, sessionCap: 12 })
+      expect(store.status().retention).toMatchObject({ budgetBytes: 512 * MiB, sessionCap: 12 })
     } finally {
       await store.close()
     }
@@ -206,11 +217,11 @@ describe('the [retention] figures at the real doors (D255)', () => {
     const project = join(root, 'repo')
     mkdirSync(join(project, 'pkg', 'deep'), { recursive: true })
     execFileSync('git', ['init', '-q', project])
-    writeFileSync(join(project, 'treecontext.toml'), '[retention]\nmax_store_bytes = 268435456\nmax_sessions = 12\n')
+    writeFileSync(join(project, 'treecontext.toml'), '[retention]\nmax_store_bytes = 536870912\nmax_sessions = 12\n')
     const client = await serve(join(project, 'pkg', 'deep'), ['--store', join(root, 'sub.db')])
     try {
       const st = parseToolResult(await client.callTool({ name: 'treecontext_status', arguments: {} }))
-      expect(st['storage']).toMatchObject({ budget_bytes: 256 * MiB, session_cap: 12 })
+      expect(st['storage']).toMatchObject({ budget_bytes: 512 * MiB, session_cap: 12 })
     } finally {
       await client.close()
     }

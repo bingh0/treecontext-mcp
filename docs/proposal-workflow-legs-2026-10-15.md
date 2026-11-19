@@ -183,7 +183,7 @@ run is **one session** to the retention valve. The first draft's fear
   the newest**. A run that captures 40 000 events in the live session
   cannot be evicted; it evicts *older* sessions down to the cap and
   reports the remainder as over budget.
-- The byte valve (128 MiB) demotes the oldest auto-captured rows to their
+- The byte valve (128 MiB then; 256 MiB from beta.5) demotes the oldest auto-captured rows to their
   index text, after archiving the full text. Curated rows (a leg's
   checkpoint written with `treecontext_insert`) are never demoted, and
   `decay_exempt: true` protects a row from both mechanisms.

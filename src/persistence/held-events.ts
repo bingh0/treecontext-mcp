@@ -239,7 +239,7 @@ export const UNPLACED_HELD_NAMESPACE = 'project'
  *  session in any tree: a session opened and quit with no prompt, an
  *  `unreadable` line (session ''), a worker child's client session (its
  *  rows sit in the worker's lane). */
-const UNPLACED_HELD_SQL = 'NOT EXISTS (SELECT 1 FROM nodes n WHERE n.session_key = h.session_id)'
+const UNPLACED_HELD_SQL = 'NOT EXISTS (SELECT 1 FROM nodes n WHERE n.tree_id IN (SELECT tree_id FROM trees) AND n.session_key = h.session_id)'
 
 /** The bytes a tree's held events take: those of the sessions the tree
  *  holds rows of, so a store of several namespaces counts each once per
@@ -257,45 +257,79 @@ export function heldBytesOfTree(db: Prepares, treeId: string | number, countsUnp
   return Number(r?.bytes ?? 0)
 }
 
+/** An unlisted mark is taken for the launch's end only once it is this
+ *  old: a later list of the client's background tasks naming the task
+ *  again clears a wrong mark (workflow-runs.ts noteListedTasks), and a
+ *  session that is still working sends such a list at each of its turn
+ *  ends and its subagents' stops, so a mark a day old that no list has
+ *  cleared belongs to a session that has gone quiet. A day is also how
+ *  long staging keeps the events that set it. */
+export const UNLISTED_SETTLED_AFTER_SECS = 86_400
+
+/** How the valve tells a launch it may take: the moment it sweeps at and
+ *  whether a lane of a run is live in the registry (subagent-endings.ts,
+ *  `lanesOfRun`'s reading, never `stopped_at` alone). */
+export interface LaunchGate { now: number; runLive: (run: string) => boolean }
+
+/** A launch the valve may take (W1): one whose result arrived; or one the
+ *  client stopped listing, the mark at least UNLISTED_SETTLED_AFTER_SECS
+ *  old, with no lane of its run live. Any other stays. */
+const LAUNCH_TAKEABLE_SQL = '(w.ended_at IS NOT NULL OR (w.unlisted_at IS NOT NULL AND w.unlisted_at <= ?))'
+const takeable = (rows: Array<Record<string, unknown>>, gate: LaunchGate): Array<Record<string, unknown>> =>
+  rows.filter((r) => r['ended_at'] != null || !gate.runLive(String(r['run'])))
+
+const hasLaunchTable = (db: Prepares): boolean =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined
+
+/** The sessions a store's rows place (W3): read once per sweep, `session_key`
+ *  through its index and every `_client_session_id` in one scan. */
+function placedSessions(db: Prepares, candidates: readonly string[]): Set<string> {
+  const placed = new Set<string>()
+  const byKey = db.prepare('SELECT 1 FROM nodes n WHERE n.tree_id IN (SELECT tree_id FROM trees) AND n.session_key = ? LIMIT 1')
+  for (const c of new Set(candidates)) if (byKey.get(...([c] as never[])) !== undefined) placed.add(c)
+  const unplaced = candidates.filter((c) => !placed.has(c))
+  if (unplaced.length === 0) return placed
+  for (const r of db.prepare("SELECT DISTINCT json_extract(metadata_json, '$._client_session_id') AS s FROM nodes WHERE json_extract(metadata_json, '$._client_session_id') IS NOT NULL")
+    .all(...([] as never[])) as Array<{ s: string }>) placed.add(String(r.s))
+  return placed
+}
+
 /**
  * The held events and the ended workflow launches no session of the store
- * will take with it (T1, W1): their session is no row's session in any
+ * will take with it (T1, W1, W2): their session is no row's session in any
  * tree nor any row's `_client_session_id`, and they are older than
- * `before`, the latest activity of the oldest session the store still
- * keeps. The valve archives and deletes them (FlatStore's sweep, in the
- * default namespace's tree). A launch still joinable (no result, never
- * dropped from the client's list of background tasks) is never one: a run
- * can outlive its launching session across a /clear, and the registry,
- * whose rows the valve never deletes, still places its lanes.
+ * `before` (FlatStore's sweep says how it is read). A launch is taken only
+ * as LaunchGate allows: a run can outlive its launching session across a
+ * /clear, and the registry, whose rows the valve never deletes, still
+ * places its lanes.
  */
-export function strandedHeldRows(db: Prepares, before: number): { held: Array<Record<string, unknown>>; launches: Array<Record<string, unknown>> } {
-  const placedBy = (col: string): string => `NOT EXISTS (SELECT 1 FROM nodes n WHERE n.session_key = ${col})
-      AND NOT EXISTS (SELECT 1 FROM nodes n WHERE json_extract(n.metadata_json, '$._client_session_id') = ${col})`
-  const held = hasHeldEvents(db)
-    ? (db.prepare(`SELECT * FROM ${HELD_EVENTS_TABLE} h WHERE h.received_at < ? AND ${placedBy('h.session_id')} ORDER BY h.id`)
-      .all(...([before] as never[])) as Array<Record<string, unknown>>)
+export function strandedHeldRows(db: Prepares, before: number, gate: LaunchGate): { held: Array<Record<string, unknown>>; launches: Array<Record<string, unknown>> } {
+  const heldCands = hasHeldEvents(db)
+    ? (db.prepare(`SELECT * FROM ${HELD_EVENTS_TABLE} h WHERE h.received_at < ? ORDER BY h.id`).all(...([before] as never[])) as Array<Record<string, unknown>>)
     : []
-  const hasLaunches = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined
-  const launches = hasLaunches
-    ? (db.prepare(`SELECT * FROM workflow_launches w WHERE w.launched_at < ? AND (w.ended_at IS NOT NULL OR w.unlisted_at IS NOT NULL) AND ${placedBy('w.session_id')} ORDER BY w.launched_at`)
-      .all(...([before] as never[])) as Array<Record<string, unknown>>)
+  const launchCands = hasLaunchTable(db)
+    ? (db.prepare(`SELECT * FROM workflow_launches w WHERE w.launched_at < ? AND ${LAUNCH_TAKEABLE_SQL} ORDER BY w.launched_at`)
+      .all(...([before, gate.now - UNLISTED_SETTLED_AFTER_SECS] as never[])) as Array<Record<string, unknown>>)
     : []
-  return { held, launches }
+  if (heldCands.length + launchCands.length === 0) return { held: [], launches: [] }
+  const placed = placedSessions(db, [...heldCands, ...launchCands].map((r) => String(r['session_id'])))
+  return {
+    held: heldCands.filter((r) => !placed.has(String(r['session_id']))),
+    launches: takeable(launchCands.filter((r) => !placed.has(String(r['session_id']))), gate),
+  }
 }
 
 /** A session's ended workflow launches, for the valve's archive: those of
- *  the client sessions given whose launch had its result or was dropped
- *  from the client's list. A launch still joinable stays (strandedHeldRows). */
-export function endedLaunchesOfSessions(db: Prepares, sessionIds: string[]): Array<Record<string, unknown>> {
-  if (sessionIds.length === 0) return []
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) === undefined) return []
+ *  the client sessions given that LaunchGate lets the valve take. */
+export function endedLaunchesOfSessions(db: Prepares, sessionIds: string[], gate: LaunchGate): Array<Record<string, unknown>> {
+  if (sessionIds.length === 0 || !hasLaunchTable(db)) return []
   const out: Array<Record<string, unknown>> = []
   for (let i = 0; i < sessionIds.length; i += 900) {
     const chunk = sessionIds.slice(i, i + 900)
-    const stmt = db.prepare(`SELECT * FROM workflow_launches WHERE session_id IN (${chunk.map(() => '?').join(',')}) AND (ended_at IS NOT NULL OR unlisted_at IS NOT NULL) ORDER BY launched_at`)
-    out.push(...(stmt.all(...(chunk as never[])) as Array<Record<string, unknown>>))
+    const stmt = db.prepare(`SELECT * FROM workflow_launches w WHERE w.session_id IN (${chunk.map(() => '?').join(',')}) AND ${LAUNCH_TAKEABLE_SQL} ORDER BY w.launched_at`)
+    out.push(...(stmt.all(...([...chunk, gate.now - UNLISTED_SETTLED_AFTER_SECS] as never[])) as Array<Record<string, unknown>>))
   }
-  return out
+  return takeable(out, gate)
 }
 
 /** The identity a held event read back from an archive lands under: its
@@ -309,15 +343,23 @@ export function archivedHeldLedgerId(row: Record<string, unknown>): string {
 /** Restore an archive's held events and workflow launches (a plain
  *  import, the archive restore): each once, by its ledger id or its task
  *  id; one already held is counted as present. */
-export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: unknown): { held: number; launches: number; present: number } {
+export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: unknown): { held: number; launches: number; present: number; unplaced: number } {
   let restored = 0
   let launched = 0
   let present = 0
+  let unplaced = 0
+  // W5: only a row whose session this store's rows place is restored; one
+  // the store places nowhere (a held-unplaced archive's) would be archived
+  // again by the next sweep, so it is counted and left in the file.
+  const sessionsOf = (rows: unknown): string[] => (Array.isArray(rows) ? rows : [])
+    .flatMap((r) => (r !== null && typeof r === 'object' && typeof (r as Record<string, unknown>)['session_id'] === 'string' ? [String((r as Record<string, unknown>)['session_id'])] : []))
+  const placed = placedSessions(db, [...sessionsOf(held), ...sessionsOf(launches)])
   if (Array.isArray(held) && hasHeldEvents(db)) {
     for (const raw of held) {
       if (raw === null || typeof raw !== 'object') continue
       const r = raw as Record<string, unknown>
       if (typeof r['kind'] !== 'string' || typeof r['session_id'] !== 'string' || typeof r['payload'] !== 'string' || typeof r['received_at'] !== 'number') continue
+      if (!placed.has(r['session_id'])) { unplaced++; continue }
       const ledgerId = archivedHeldLedgerId(r)
       if (db.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(...([ledgerId] as never[])) !== undefined) { present++; continue }
       insertHeldEvent(db, {
@@ -334,13 +376,14 @@ export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: u
       if (raw === null || typeof raw !== 'object') continue
       const r = raw as Record<string, unknown>
       if (typeof r['task_id'] !== 'string' || typeof r['run'] !== 'string' || typeof r['session_id'] !== 'string' || typeof r['launched_at'] !== 'number') continue
+      if (!placed.has(r['session_id'])) { unplaced++; continue }
       const res = db.prepare(`INSERT INTO workflow_launches (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT (task_id) DO NOTHING`)
         .run(...(cols.map((c) => r[c] ?? null) as never[])) as { changes?: number | bigint }
       if (Number(res.changes ?? 0) > 0) launched++
       else present++
     }
   }
-  return { held: restored, launches: launched, present }
+  return { held: restored, launches: launched, present, unplaced }
 }
 
 /** The held events of a set of client sessions, whole, for the retention

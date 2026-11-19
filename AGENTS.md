@@ -326,12 +326,22 @@ hand-written models, never the client's word.
   (subagent-endings.ts `actOnFailure`); a session's end is not acted on
   yet. The valve
   archives and deletes a session's held events and its ended
-  `workflow_launches` with the session (a launch still joinable stays, as
-  the registry's rows do: its run may go on across a /clear); held events
-  and ended launches whose session is no row's session, older than the
-  oldest session kept, go to a `held-unplaced` archive from the default
-  namespace's sweep, whose gauge counts those held events; an archive's
-  plain import restores both, each once; `stores merge` carries both
+  `workflow_launches` with the session: a launch with its result, or one
+  the client stopped listing whose mark is a day old
+  (`UNLISTED_SETTLED_AFTER_SECS`) with no lane of its run live by
+  subagent-endings.ts's reading; any other launch stays, as the registry's
+  rows do (its run may go on across a /clear, and a later list clears a
+  wrong mark). Held events and launches (gated alike) whose session is no
+  row's session go to a `held-unplaced` archive from whichever namespace's
+  sweep runs first, once per five minutes for the store, older than the
+  later of the oldest kept session's latest activity (any row of any class
+  counts as kept; handoff lanes left out) and 30 days ago; the default
+  namespace's gauge counts those held events. What stays untrimmed:
+  stranded rows newer than that cutoff, a launch the gate keeps, and
+  everything in a store with no archive destination. An archive's plain
+  import restores both, each once, only where a row of the store places
+  their session (else it says how many it left); `stores merge` carries
+  both
 - `src/hooks/hook-client.ts` — the client a hook runs for (D404): named
   by the command install wrote (`--client <name>`, handed on by the hook
   script), never read from the payload; the clients whose own events state

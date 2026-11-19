@@ -36,7 +36,7 @@ export interface ImportResult {
   sender?: string | null
   /** A plain import of an archive: its held client events and workflow
    *  launches restored, and those already held (each lands once). */
-  heldRestored?: { held: number; launches: number; present: number }
+  heldRestored?: { held: number; launches: number; present: number; unplaced: number }
   /** A handoff import: the held events and launches the file carries that
    *  it did not restore (another store's word). */
   heldNotRestored?: number

@@ -21,6 +21,11 @@ import {
   HELD_EVENTS_TABLE, HELD_PENDING_FILE, insertHeldEvent, pendHeldEvent, pendingBytes, settlePendingHeldEvents, heldEventOfLine,
 } from '../src/persistence/held-events.js'
 import { heldEventContent } from '../src/hooks/held-event.js'
+import { registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
+import { joinWorkflowRun, workflowRunOfTask } from '../src/workflow-runs.js'
+import { importToldMessage } from '../src/handoff.js'
+
+const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 import { mergeStores } from '../src/tools/store-merge.js'
 
 let tmpDir: string
@@ -215,56 +220,133 @@ describe('stores merge carries the source\'s held events, each once (S2)', () =>
   })
 })
 
-const launch = (s: FlatStore, task: string, session: string, at: number, ended: boolean): void => {
-  s.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, ended_at, client_status) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(task, `run-${task}`, session, at, ended ? at + 1 : null, ended ? 'completed' : null)
+const launch = (s: FlatStore, task: string, session: string, at: number, ended: boolean, unlistedAt: number | null = null): void => {
+  s.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, ended_at, client_status, unlisted_at, unlisted_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(task, `run-${task}`, session, at, ended ? at + 1 : null, ended ? 'completed' : null, unlistedAt, unlistedAt === null ? null : 'Stop')
 }
+/** A lane of a launch's run in the registry, live or ended as unit 2's
+ *  reading has it (subagent-endings.ts): `no-stop` ends it with no stop. */
+const lane = (s: FlatStore, session: string, agent: string, run: string, at: number, ended: 'live' | 'no-stop' | 'stopped'): void => {
+  registerSubagent(s.store.database as never, session, agent, 'workflow-subagent', MAIN, at)
+  joinWorkflowRun(s.store.database as never, session, agent, run)
+  if (ended === 'no-stop') s.store.database.prepare("UPDATE session_registry SET ended = 'no-stop', noticed_at = ?, noticed_by = 'test' WHERE session_id = ? AND agent_id = ?").run(at + 1, session, agent)
+  if (ended === 'stopped') s.store.database.prepare('UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ?').run(at + 1, session, agent)
+}
+const NOW = Date.now() / 1000
+const DAY = 86_400
 
-describe('what no session takes with it (T1, W1)', () => {
+describe('what no session takes with it (T1, W1, W2)', () => {
   it('a ghost session\'s held event and an unreadable one, older than the oldest session kept, are archived and deleted; a newer ghost stays; the default namespace\'s gauge counts them', async () => {
     const s = await open('ghosts', { maxSessions: 2 })
     try {
-      await prose(s, 'old', 100)
-      await prose(s, 'kept', 200)
-      await prose(s, 'new', 300)
+      await prose(s, 'old', NOW - 300)
+      await prose(s, 'kept', NOW - 200)
+      await prose(s, 'new', NOW - 100)
       const before = s.status().retention!.storeBytes
       const ghost = JSON.stringify({ hook_event_name: 'SessionEnd', session_id: 'ghost', reason: 'prompt_input_exit', pad: 'g'.repeat(50_000) })
-      hold(s, 'ghost', 'session-end', ghost, 150)
-      hold(s, '', 'unreadable', '{"line":"torn"}', 150)
-      hold(s, 'ghost-late', 'session-end', '{"reason":"other"}', 250)
-      // counted in the default namespace's gauge: the three held, none placed
+      hold(s, 'ghost', 'session-end', ghost, NOW - 250)
+      hold(s, '', 'unreadable', '{"line":"torn"}', NOW - 250)
+      hold(s, 'ghost-late', 'session-end', '{"reason":"other"}', NOW - 150)
       expect(s.status().retention!.storeBytes - before).toBe(Buffer.byteLength(ghost) + '{"line":"torn"}'.length + '{"reason":"other"}'.length)
       s.retentionSweep()
     } finally { await s.close() }
-    // 'old' evicted; the oldest kept session is 'kept' (latest activity 200)
+    // 'old' evicted; the oldest kept session is 'kept' (latest activity NOW - 200)
     expect(raw<{ session_id: string }>('ghosts', `SELECT session_id FROM ${HELD_EVENTS_TABLE}`).map((r) => r.session_id)).toEqual(['ghost-late'])
-    const files = readdirSync(archiveOf('ghosts'))
-    const stranded = files.filter((f) => f.startsWith('held-unplaced'))
+    const stranded = readdirSync(archiveOf('ghosts')).filter((f) => f.startsWith('held-unplaced'))
     expect(stranded).toHaveLength(1)
     const a = JSON.parse(readFileSync(join(archiveOf('ghosts'), stranded[0]!), 'utf8')) as { note: string; held_events: Array<Record<string, unknown>>; nodes: unknown[] }
     expect(a.nodes).toEqual([])
     expect(a.held_events.map((h) => h['session_id'])).toEqual(['ghost', ''])
-    expect(a.note).toMatch(/no row's session in this store, older than 1970-01-01T00:03:20/)
+    expect(a.note).toMatch(/the later of the latest activity of the oldest session kept and 30 days before the sweep/)
   })
 
-  it('an evicted session\'s ended launch leaves with it; its still-running launch stays, as its registry rows do; an ended launch of no session is trimmed by age', async () => {
+  it('a launch with a result leaves with its session; an unlisted one only when its mark is a day old and no lane of its run is live (W1)', async () => {
     const s = await open('launches', { maxSessions: 2 })
     try {
-      await prose(s, 'old', 100)
-      launch(s, 't-ended', 'old', 100, true)
-      launch(s, 't-running', 'old', 101, false)
-      launch(s, 't-ghost', 'ghost', 120, true)
-      launch(s, 't-ghost-running', 'ghost', 121, false)
-      await prose(s, 'kept', 200)
-      await prose(s, 'new', 300)
+      await prose(s, 'old', NOW - 300)
+      launch(s, 't-ended', 'old', NOW - 300, true)
+      launch(s, 't-running', 'old', NOW - 299, false)
+      // unlisted a day ago, its lanes ended (one with no stop, one stopped): taken
+      launch(s, 't-unlisted-old', 'old', NOW - 2 * DAY, false, NOW - DAY - 60)
+      lane(s, 'old', 'a1', 'run-t-unlisted-old', NOW - 2 * DAY, 'no-stop')
+      lane(s, 'old', 'a2', 'run-t-unlisted-old', NOW - 2 * DAY, 'stopped')
+      // unlisted a day ago but a lane of its run still live: stays (the mark was wrong)
+      launch(s, 't-unlisted-live', 'old', NOW - 2 * DAY, false, NOW - DAY - 60)
+      lane(s, 'old', 'a3', 'run-t-unlisted-live', NOW - 2 * DAY, 'live')
+      // unlisted an hour ago, no lane live: stays (a later list may clear it)
+      launch(s, 't-unlisted-fresh', 'old', NOW - 2 * DAY, false, NOW - 3600)
+      await prose(s, 'kept', NOW - 200)
+      await prose(s, 'new', NOW - 100)
       s.retentionSweep()
+      // the wrongly unlisted launch still names its run: its result can close it
+      expect(workflowRunOfTask(s.store.database as never, 't-unlisted-live')).toBe('run-t-unlisted-live')
     } finally { await s.close() }
-    expect(raw<{ task_id: string }>('launches', 'SELECT task_id FROM workflow_launches ORDER BY task_id').map((r) => r.task_id)).toEqual(['t-ghost-running', 't-running'])
+    expect(raw<{ task_id: string }>('launches', 'SELECT task_id FROM workflow_launches ORDER BY task_id').map((r) => r.task_id))
+      .toEqual(['t-running', 't-unlisted-fresh', 't-unlisted-live'])
     const files = readdirSync(archiveOf('launches'))
     const session = JSON.parse(readFileSync(join(archiveOf('launches'), files.find((f) => f.startsWith('old'))!), 'utf8')) as { workflow_launches: Array<Record<string, unknown>> }
-    expect(session.workflow_launches.map((l) => l['task_id'])).toEqual(['t-ended'])
-    const stranded = JSON.parse(readFileSync(join(archiveOf('launches'), files.find((f) => f.startsWith('held-unplaced'))!), 'utf8')) as { workflow_launches: Array<Record<string, unknown>> }
-    expect(stranded.workflow_launches.map((l) => l['task_id'])).toEqual(['t-ghost'])
+    expect(session.workflow_launches.map((l) => l['task_id']).sort()).toEqual(['t-ended', 't-unlisted-old'])
+  })
+
+  it('a stranded launch is gated alike: with a result it goes, unlisted with a live lane it stays (W1)', async () => {
+    const s = await open('ghost-launches')
+    try {
+      await prose(s, 'kept', NOW - 100)
+      launch(s, 'g-ended', 'ghost', NOW - 40 * DAY, true)
+      launch(s, 'g-unlisted-live', 'ghost', NOW - 40 * DAY, false, NOW - 39 * DAY)
+      lane(s, 'ghost', 'b1', 'run-g-unlisted-live', NOW - 40 * DAY, 'live')
+      launch(s, 'g-unlisted-ended', 'ghost', NOW - 40 * DAY, false, NOW - 39 * DAY)
+      lane(s, 'ghost', 'b2', 'run-g-unlisted-ended', NOW - 40 * DAY, 'no-stop')
+      s.retentionSweep()
+    } finally { await s.close() }
+    expect(raw<{ task_id: string }>('ghost-launches', 'SELECT task_id FROM workflow_launches').map((r) => r.task_id)).toEqual(['g-unlisted-live'])
+  })
+
+  it('runs from another namespace\'s sweep, with only ghosts ever written, and once per store within its interval (W2)', async () => {
+    mkdirSync(dirname(dbOf('ns')), { recursive: true })
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbOf('ns'))), retentionInterval: 1_000_000_000, archiveDir: archiveOf('ns'), namespace: 'agent-x' })
+    try {
+      // no session row anywhere: the fixed age alone is the cutoff
+      hold(s, 'ghost-old', 'session-end', '{"reason":"other"}', NOW - 31 * DAY)
+      hold(s, 'ghost-young', 'session-end', '{"reason":"other"}', NOW - 29 * DAY)
+      s.retentionSweep()
+      expect(raw<{ session_id: string }>('ns', `SELECT session_id FROM ${HELD_EVENTS_TABLE}`).map((r) => r.session_id)).toEqual(['ghost-young'])
+      // a second sweep within the interval does not run the pass again
+      hold(s, 'ghost-later', 'session-end', '{"reason":"other"}', NOW - 32 * DAY)
+      s.retentionSweep()
+      expect(raw<{ session_id: string }>('ns', `SELECT session_id FROM ${HELD_EVENTS_TABLE} ORDER BY id`).map((r) => r.session_id)).toEqual(['ghost-young', 'ghost-later'])
+    } finally { await s.close() }
+  })
+
+  it('a session holding only protected rows is a kept session for the cutoff (W4)', async () => {
+    const s = await open('protected')
+    try {
+      // a curated note in its own session, 10 days ago: the oldest kept
+      await s.insert('a decision worth keeping', { metadata: { session_id: 'curated-session' }, createdAt: NOW - 10 * DAY })
+      hold(s, 'ghost-older', 'session-end', '{"reason":"other"}', NOW - 11 * DAY)
+      hold(s, 'ghost-newer', 'session-end', '{"reason":"other"}', NOW - 9 * DAY)
+      s.retentionSweep()
+    } finally { await s.close() }
+    expect(raw<{ session_id: string }>('protected', `SELECT session_id FROM ${HELD_EVENTS_TABLE}`).map((r) => r.session_id)).toEqual(['ghost-newer'])
+  })
+})
+
+describe('a stranded set imported back is not restored where no row places it (W5)', () => {
+  it('the import leaves it in the file and says how many, so no sweep archives it again', async () => {
+    const s = await open('w5')
+    try {
+      await prose(s, 'kept', NOW - 100)
+      hold(s, 'ghost', 'session-end', '{"reason":"other"}', NOW - 40 * DAY)
+      s.retentionSweep()
+    } finally { await s.close() }
+    const file = readdirSync(archiveOf('w5')).find((f) => f.startsWith('held-unplaced'))!
+    const t = await open('w5')
+    try {
+      const r = await t.importJson(readFileSync(join(archiveOf('w5'), file), 'utf8'), { fromFile: true })
+      expect(r.heldRestored).toEqual({ held: 0, launches: 0, present: 0, unplaced: 1 })
+      expect(importToldMessage(r)).toMatch(/1 held event\(s\) or launch\(es\) were not restored: their session is in no row of this store/)
+    } finally { await t.close() }
+    expect(raw('w5', `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toEqual([])
   })
 })
 
@@ -284,9 +366,9 @@ describe('importing an archive restores its held events and launches, each once 
     const t = await open('restore')
     try {
       const r1 = await t.importJson(json, { fromFile: true })
-      expect(r1.heldRestored).toEqual({ held: 1, launches: 1, present: 0 })
+      expect(r1.heldRestored).toEqual({ held: 1, launches: 1, present: 0, unplaced: 0 })
       const r2 = await t.importJson(json, { fromFile: true })
-      expect(r2.heldRestored).toEqual({ held: 0, launches: 0, present: 2 })
+      expect(r2.heldRestored).toEqual({ held: 0, launches: 0, present: 2, unplaced: 0 })
       const h = await t.importJson(json, { fromFile: true, handoff: { file: 'x.json', importer: null } })
       expect(h.heldNotRestored).toBe(2)
       expect(h.heldRestored).toBeUndefined()

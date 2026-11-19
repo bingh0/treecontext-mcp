@@ -111,11 +111,13 @@ export function autoEntriesFor(maxSessions: number): number {
 
 /** Default store-byte budget (sum of stored content byte lengths) before the
  *  demotion sweep (C3) starts stripping oldest-first non-protected rows back
- *  to their index text. 128 MiB since D141/D255 (raised from 64 MiB):
- *  subagents multiply a session's content without multiplying the session
- *  count. Operator-settable per store: `[retention] max_store_bytes` in the
+ *  to their index text. 256 MiB since the owner's ruling of 2026-11-19
+ *  ("bump maximum store size to 256 MB now that we support agents"),
+ *  128 MiB since D141/D255 before it (raised from 64 MiB): subagents
+ *  multiply a session's content without multiplying the session count.
+ *  Operator-settable per store: `[retention] max_store_bytes` in the
  *  config file (src/server/config.ts). */
-export const MAX_STORE_BYTES_DEFAULT = 128 * 1024 * 1024
+export const MAX_STORE_BYTES_DEFAULT = 256 * 1024 * 1024
 
 /** Default cap on journaled sessions before the eviction valve archives the
  *  oldest whole session. Operator-settable per store: `[retention]
