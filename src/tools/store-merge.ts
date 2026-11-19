@@ -455,7 +455,7 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
   }
 
   let perNamespace: NamespaceCounts[]
-  let held = { table: 0, pending: 0 }
+  let held = { table: 0, pending: 0, launches: 0 }
   try {
     // ATTACH cannot run inside a transaction, so it happens here and the
     // whole copy runs in ONE immediate transaction below. See
@@ -515,7 +515,7 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
   }
   log(
     `Held client events: ${held.table} copied from ${src}'s table and ${held.pending} from the events pending beside it `
-    + '(each lands once; a re-run copies none again).',
+    + `(each lands once; a re-run copies none again); ${held.launches} workflow launch(es) copied, each once by its task id.`,
   )
   log(
     `Consistency is guaranteed: ${src} was attached and read inside one immediate transaction. `

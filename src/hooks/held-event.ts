@@ -33,8 +33,8 @@ import { dbg } from '../debug.js'
  *  longest string field is cut, then the next, until it fits, each cut
  *  field named in `cut` with its full length in characters. A cut keeps the
  *  longest prefix whose JSON text fits, measured after JSON.stringify (a
- *  quote or a control character takes more than one character there),
- *  which never ends inside a surrogate pair (longestFittingPrefix). Should strings alone not make it
+ *  quote or a control character takes more than one character there), and
+ *  never ending inside a surrogate pair (longestFittingPrefix). Should strings alone not make it
  *  fit, only the payload's non-string scalar fields are kept and `cut` says
  *  so (`*` with the whole payload's length). */
 export function heldEventContent(input: Record<string, unknown>, cap = STORE_SAFETY_CAP): { payload: string; cut: string | null } {
@@ -58,23 +58,31 @@ export function heldEventContent(input: Record<string, unknown>, cap = STORE_SAF
 }
 
 /** The longest prefix of `value` that, put under `key`, makes `out`'s
- *  JSON text fit `cap` (empty when none does). */
+ *  JSON text fit `cap` (empty when none does). The search runs over code
+ *  point boundaries only: there the JSON length only grows with the prefix
+ *  (each code point adds at least one character), so a binary search finds
+ *  the longest. Over every index it would not: a prefix ending on the first
+ *  half of a surrogate pair is escaped as six characters where the whole
+ *  pair costs two, so a shorter prefix can fail where a longer one fits
+ *  (the review's fuzzer, 2026-11-19: up to five characters short). */
 function longestFittingPrefix(out: Record<string, unknown>, key: string, value: string, cap: number): string {
+  const bounds: number[] = [0]
+  for (let k = 1; k <= value.length; k++) {
+    const hi = value.charCodeAt(k - 1)
+    const lo = value.charCodeAt(k)
+    // k splits a pair when it falls between a first half and a second
+    if (hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff) continue
+    bounds.push(k)
+  }
   const fits = (k: number): boolean => JSON.stringify({ ...out, [key]: value.slice(0, k) }).length <= cap
   let lo = 0
-  let hi = value.length - 1
+  let hi = bounds.length - 1
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2)
-    if (fits(mid)) lo = mid
+    if (fits(bounds[mid]!)) lo = mid
     else hi = mid - 1
   }
-  // No guard for a split surrogate pair is needed: JSON.stringify escapes
-  // a lone half as six characters where the whole pair costs two, so a
-  // prefix ending on a first half fits only if the prefix one longer (the
-  // whole pair) fits too, and the search never stops below a prefix that
-  // fits (its every `hi` is one less than a length that did not fit, the
-  // first being the whole value, which did not).
-  return value.slice(0, fits(lo) ? lo : 0)
+  return value.slice(0, fits(bounds[lo]!) ? bounds[lo]! : 0)
 }
 
 /** Hold one event. Never throws: a hook must not fail the client. */

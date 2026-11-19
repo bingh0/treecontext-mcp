@@ -440,7 +440,10 @@ also holds the session ends and failures Claude Code reported
 destination after the entries: a table row keeps its ledger id or is
 identified by the source store and its id there, and a pending line by
 its own ledger id, so a re-run copies none twice. The source's pending
-file is read, never claimed: the source stays as it was.
+file is read, never claimed: the source stays as it was. A store from
+schema 039 on also keeps one row per workflow launch
+(`workflow_launches`); the merge copies those too, each once by its task
+id.
 
 ### 5.1 Mechanics
 

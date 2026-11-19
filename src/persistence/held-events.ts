@@ -190,8 +190,9 @@ export function readPendingLines(dbPath: string): string[] {
  *  there, so a re-run copies nothing twice. The source's pending ledger is
  *  read (not claimed: the source is left as it was) and each line lands
  *  once by its ledger id. Returns what was copied from each. */
-export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string, sourceDbPath: string): { table: number; pending: number } {
-  if (!hasHeldEvents(db)) return { table: 0, pending: 0 }
+export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string, sourceDbPath: string): { table: number; pending: number; launches: number } {
+  let launches = 0
+  if (!hasHeldEvents(db)) return { table: 0, pending: 0, launches }
   let table = 0
   const srcHas = db.prepare(`SELECT 1 FROM ${alias}.sqlite_master WHERE type = 'table' AND name = ?`).get(...([HELD_EVENTS_TABLE] as never[])) !== undefined
   if (srcHas) {
@@ -204,28 +205,134 @@ export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string
     table = Number(r.changes ?? 0)
   }
   let pending = 0
+  launches = 0
+  const srcLaunches = db.prepare(`SELECT 1 FROM ${alias}.sqlite_master WHERE type = 'table' AND name = 'workflow_launches'`).get(...([] as never[])) !== undefined
+  const dstLaunches = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined
+  if (srcLaunches && dstLaunches) {
+    const cols = 'task_id, run, session_id, launched_at, launch_tool_use_id, ended_at, client_status, unlisted_at, unlisted_by'
+    const r = db.prepare(`INSERT INTO workflow_launches (${cols}) SELECT ${cols} FROM ${alias}.workflow_launches WHERE true ON CONFLICT (task_id) DO NOTHING`)
+      .run(...([] as never[])) as { changes?: number | bigint }
+    launches = Number(r.changes ?? 0)
+  }
   for (const line of readPendingLines(sourceDbPath)) {
     const r = db.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(...([heldEventOfLine(line).ledgerId ?? ''] as never[]))
     if (r !== undefined) continue
     insertHeldEvent(db, heldEventOfLine(line))
     pending++
   }
-  return { table, pending }
+  return { table, pending, launches }
 }
+
+/** The namespace whose gauge counts the held events no tree's session
+ *  holds (UNPLACED_HELD_SQL): the store's default one. */
+export const UNPLACED_HELD_NAMESPACE = 'project'
+
+/** SQL true for a held event (alias `h`) whose session is no row's
+ *  session in any tree: a session opened and quit with no prompt, an
+ *  `unreadable` line (session ''), a worker child's client session (its
+ *  rows sit in the worker's lane). */
+const UNPLACED_HELD_SQL = 'NOT EXISTS (SELECT 1 FROM nodes n WHERE n.session_key = h.session_id)'
 
 /** The bytes a tree's held events take: those of the sessions the tree
  *  holds rows of, so a store of several namespaces counts each once per
- *  tree its session writes to. Counted in the byte budget beside the
- *  tree's own rows (FlatStore's status, vitals and demotion read one
- *  gauge). 0 on a store below 038. A held event whose session has no row
- *  in any tree is counted by none. */
-export function heldBytesOfTree(db: Prepares, treeId: string | number): number {
+ *  tree its session writes to; and, for the default namespace's tree
+ *  (`countsUnplaced`), every held event whose session is no row's session
+ *  in any tree. Counted in the byte budget beside the tree's own rows
+ *  (FlatStore's status, vitals and demotion read one gauge). 0 on a store
+ *  below 038. */
+export function heldBytesOfTree(db: Prepares, treeId: string | number, countsUnplaced = false): number {
   if (!hasHeldEvents(db)) return 0
   const r = db.prepare(
     `SELECT COALESCE(SUM(LENGTH(CAST(h.payload AS BLOB)) + COALESCE(LENGTH(CAST(h.cut AS BLOB)), 0)), 0) AS bytes FROM ${HELD_EVENTS_TABLE} h
-      WHERE EXISTS (SELECT 1 FROM nodes n WHERE n.tree_id = ? AND n.session_key = h.session_id)`,
+      WHERE EXISTS (SELECT 1 FROM nodes n WHERE n.tree_id = ? AND n.session_key = h.session_id)${countsUnplaced ? ` OR ${UNPLACED_HELD_SQL}` : ''}`,
   ).get(...([treeId] as never[])) as { bytes: number } | undefined
   return Number(r?.bytes ?? 0)
+}
+
+/**
+ * The held events and the ended workflow launches no session of the store
+ * will take with it (T1, W1): their session is no row's session in any
+ * tree nor any row's `_client_session_id`, and they are older than
+ * `before`, the latest activity of the oldest session the store still
+ * keeps. The valve archives and deletes them (FlatStore's sweep, in the
+ * default namespace's tree). A launch still joinable (no result, never
+ * dropped from the client's list of background tasks) is never one: a run
+ * can outlive its launching session across a /clear, and the registry,
+ * whose rows the valve never deletes, still places its lanes.
+ */
+export function strandedHeldRows(db: Prepares, before: number): { held: Array<Record<string, unknown>>; launches: Array<Record<string, unknown>> } {
+  const placedBy = (col: string): string => `NOT EXISTS (SELECT 1 FROM nodes n WHERE n.session_key = ${col})
+      AND NOT EXISTS (SELECT 1 FROM nodes n WHERE json_extract(n.metadata_json, '$._client_session_id') = ${col})`
+  const held = hasHeldEvents(db)
+    ? (db.prepare(`SELECT * FROM ${HELD_EVENTS_TABLE} h WHERE h.received_at < ? AND ${placedBy('h.session_id')} ORDER BY h.id`)
+      .all(...([before] as never[])) as Array<Record<string, unknown>>)
+    : []
+  const hasLaunches = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined
+  const launches = hasLaunches
+    ? (db.prepare(`SELECT * FROM workflow_launches w WHERE w.launched_at < ? AND (w.ended_at IS NOT NULL OR w.unlisted_at IS NOT NULL) AND ${placedBy('w.session_id')} ORDER BY w.launched_at`)
+      .all(...([before] as never[])) as Array<Record<string, unknown>>)
+    : []
+  return { held, launches }
+}
+
+/** A session's ended workflow launches, for the valve's archive: those of
+ *  the client sessions given whose launch had its result or was dropped
+ *  from the client's list. A launch still joinable stays (strandedHeldRows). */
+export function endedLaunchesOfSessions(db: Prepares, sessionIds: string[]): Array<Record<string, unknown>> {
+  if (sessionIds.length === 0) return []
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) === undefined) return []
+  const out: Array<Record<string, unknown>> = []
+  for (let i = 0; i < sessionIds.length; i += 900) {
+    const chunk = sessionIds.slice(i, i + 900)
+    const stmt = db.prepare(`SELECT * FROM workflow_launches WHERE session_id IN (${chunk.map(() => '?').join(',')}) AND (ended_at IS NOT NULL OR unlisted_at IS NOT NULL) ORDER BY launched_at`)
+    out.push(...(stmt.all(...(chunk as never[])) as Array<Record<string, unknown>>))
+  }
+  return out
+}
+
+/** The identity a held event read back from an archive lands under: its
+ *  ledger id, else a hash of what it is, so the same archive imported
+ *  twice restores it once. */
+export function archivedHeldLedgerId(row: Record<string, unknown>): string {
+  if (typeof row['ledger_id'] === 'string' && row['ledger_id'] !== '') return row['ledger_id']
+  return `archived-${createHash('sha256').update(JSON.stringify([row['kind'], row['session_id'], row['agent_id'], row['agent_type'], row['payload'], row['cut'], row['received_at']])).digest('hex')}`
+}
+
+/** Restore an archive's held events and workflow launches (a plain
+ *  import, the archive restore): each once, by its ledger id or its task
+ *  id; one already held is counted as present. */
+export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: unknown): { held: number; launches: number; present: number } {
+  let restored = 0
+  let launched = 0
+  let present = 0
+  if (Array.isArray(held) && hasHeldEvents(db)) {
+    for (const raw of held) {
+      if (raw === null || typeof raw !== 'object') continue
+      const r = raw as Record<string, unknown>
+      if (typeof r['kind'] !== 'string' || typeof r['session_id'] !== 'string' || typeof r['payload'] !== 'string' || typeof r['received_at'] !== 'number') continue
+      const ledgerId = archivedHeldLedgerId(r)
+      if (db.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(...([ledgerId] as never[])) !== undefined) { present++; continue }
+      insertHeldEvent(db, {
+        kind: r['kind'], sessionId: r['session_id'], agentId: (r['agent_id'] as string | null) ?? null, agentType: (r['agent_type'] as string | null) ?? null,
+        payload: r['payload'], cut: (r['cut'] as string | null) ?? null, receivedAt: r['received_at'], ledgerId,
+      })
+      restored++
+    }
+  }
+  const hasLaunches = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined
+  if (Array.isArray(launches) && hasLaunches) {
+    const cols = ['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by']
+    for (const raw of launches) {
+      if (raw === null || typeof raw !== 'object') continue
+      const r = raw as Record<string, unknown>
+      if (typeof r['task_id'] !== 'string' || typeof r['run'] !== 'string' || typeof r['session_id'] !== 'string' || typeof r['launched_at'] !== 'number') continue
+      const res = db.prepare(`INSERT INTO workflow_launches (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT (task_id) DO NOTHING`)
+        .run(...(cols.map((c) => r[c] ?? null) as never[])) as { changes?: number | bigint }
+      if (Number(res.changes ?? 0) > 0) launched++
+      else present++
+    }
+  }
+  return { held: restored, launches: launched, present }
 }
 
 /** The held events of a set of client sessions, whole, for the retention

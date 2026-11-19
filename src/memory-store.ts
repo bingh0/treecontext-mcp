@@ -34,6 +34,12 @@ export interface ImportResult {
   claimsArchivedSessions?: number
   /** A handoff import's sender, as the file claims it (null: no claim). */
   sender?: string | null
+  /** A plain import of an archive: its held client events and workflow
+   *  launches restored, and those already held (each lands once). */
+  heldRestored?: { held: number; launches: number; present: number }
+  /** A handoff import: the held events and launches the file carries that
+   *  it did not restore (another store's word). */
+  heldNotRestored?: number
 }
 
 export interface MemoryStore {

@@ -20,6 +20,7 @@ import { FlatStore } from '../src/flat-store.js'
 import {
   HELD_EVENTS_TABLE, HELD_PENDING_FILE, insertHeldEvent, pendHeldEvent, pendingBytes, settlePendingHeldEvents, heldEventOfLine,
 } from '../src/persistence/held-events.js'
+import { heldEventContent } from '../src/hooks/held-event.js'
 import { mergeStores } from '../src/tools/store-merge.js'
 
 let tmpDir: string
@@ -87,9 +88,12 @@ describe('the byte budget counts held events (S1 a)', () => {
       const payload = JSON.stringify({ hook_event_name: 'StopFailure', last_assistant_message: 'x'.repeat(10_000) })
       hold(s, 'a', 'stop-failure', payload, 101)
       expect(s.status().retention!.storeBytes - before).toBe(Buffer.byteLength(payload))
-      // a held event of a session with no row in the tree is counted by none
+      // a held event of a session with no row in any tree is counted by the
+      // default namespace's gauge (T1), once
       hold(s, 'nowhere', 'stop-failure', payload, 102)
-      expect(s.status().retention!.storeBytes - before).toBe(Buffer.byteLength(payload))
+      expect(s.status().retention!.storeBytes - before).toBe(2 * Buffer.byteLength(payload))
+      const other = await FlatStore.open({ database: s.store.database, ownsDatabase: false, namespace: 'agent-x', retentionInterval: 1_000_000_000 })
+      expect(other.status().retention!.storeBytes).toBe(0)
     } finally { await s.close() }
   })
 
@@ -123,8 +127,17 @@ describe('the pending ledger is bounded (S1 b)', () => {
     mkdirSync(dirname(dbPath), { recursive: true })
     const bounds = { soft: 4_000, hard: 6_000 }
     const kept: string[] = []
-    for (let i = 0; i < 40; i++) kept.push(pendHeldEvent(dbPath, event(i), bounds))
+    const before: number[] = []
+    for (let i = 0; i < 40; i++) { before.push(pendingBytes(dbPath)); kept.push(pendHeldEvent(dbPath, event(i), bounds)) }
     expect(kept.slice(0, 3)).toEqual(['whole', 'whole', 'whole'])
+    // The first event past the soft bound is the first one cut (T2): the
+    // ledger held no more than the soft bound before it, and that event
+    // whole would have taken it past.
+    const firstCut = kept.indexOf('cut')
+    const wholeLine = JSON.stringify({ ...event(firstCut), ledgerId: 'x'.repeat(20) }).length
+    expect(before[firstCut]!).toBeLessThanOrEqual(bounds.soft)
+    expect(before[firstCut]! + wholeLine).toBeGreaterThan(bounds.soft)
+    expect(before[firstCut - 1]! + wholeLine).toBeLessThanOrEqual(bounds.soft + 40)
     expect(kept).toContain('cut')
     expect(kept.at(-1)).toBe('not-kept')
     // whole, then cut, then not kept: never back
@@ -175,6 +188,7 @@ describe('stores merge carries the source\'s held events, each once (S2)', () =>
       await prose(src, 'a', 100, 100)
       hold(src, 'a', 'session-end', '{"reason":"other"}', 101)
       hold(src, 'a', 'stop-failure', '{"error":"model_not_found"}', 102)
+      launch(src, 'task-1', 'a', 100, false)
     } finally { await src.close() }
     expect(pendHeldEvent(dbOf('src'), { kind: 'stop-failure', sessionId: 'a', agentId: 'ag1', payload: '{"error":"rate_limit"}', receivedAt: 103 })).toBe('whole')
     const pendingBefore = readFileSync(join(dirname(dbOf('src')), HELD_PENDING_FILE), 'utf8')
@@ -187,15 +201,123 @@ describe('stores merge carries the source\'s held events, each once (S2)', () =>
     const held = raw<{ kind: string; session_id: string; agent_id: string | null }>('dst', `SELECT kind, session_id, agent_id FROM ${HELD_EVENTS_TABLE} ORDER BY id`)
     expect(held.map((h) => h.kind)).toEqual(['session-end', 'stop-failure', 'stop-failure'])
     expect(held[2]!.agent_id).toBe('ag1')
-    expect(log.some((l) => /Held client events: 2 copied from src's table and 1 from the events pending beside it/.test(l))).toBe(true)
+    expect(log.some((l) => /Held client events: 2 copied from src's table and 1 from the events pending beside it .*; 1 workflow launch\(es\) copied/.test(l))).toBe(true)
     // a re-run copies none again
     // (today's backups, taken by the first run, satisfy the second)
     const again = await merge(false)
     expect(again.status).toBe('merged')
     expect(raw('dst', `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(3)
+    expect(raw<{ task_id: string; run: string }>('dst', 'SELECT task_id, run FROM workflow_launches')).toEqual([{ task_id: 'task-1', run: 'run-task-1' }])
     // the source as it was: its table and its pending ledger
     expect(raw('src', `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(2)
     expect(readFileSync(join(dirname(dbOf('src')), HELD_PENDING_FILE), 'utf8')).toBe(pendingBefore)
     expect(existsSync(dbOf('src'))).toBe(true)
+  })
+})
+
+const launch = (s: FlatStore, task: string, session: string, at: number, ended: boolean): void => {
+  s.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, ended_at, client_status) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(task, `run-${task}`, session, at, ended ? at + 1 : null, ended ? 'completed' : null)
+}
+
+describe('what no session takes with it (T1, W1)', () => {
+  it('a ghost session\'s held event and an unreadable one, older than the oldest session kept, are archived and deleted; a newer ghost stays; the default namespace\'s gauge counts them', async () => {
+    const s = await open('ghosts', { maxSessions: 2 })
+    try {
+      await prose(s, 'old', 100)
+      await prose(s, 'kept', 200)
+      await prose(s, 'new', 300)
+      const before = s.status().retention!.storeBytes
+      const ghost = JSON.stringify({ hook_event_name: 'SessionEnd', session_id: 'ghost', reason: 'prompt_input_exit', pad: 'g'.repeat(50_000) })
+      hold(s, 'ghost', 'session-end', ghost, 150)
+      hold(s, '', 'unreadable', '{"line":"torn"}', 150)
+      hold(s, 'ghost-late', 'session-end', '{"reason":"other"}', 250)
+      // counted in the default namespace's gauge: the three held, none placed
+      expect(s.status().retention!.storeBytes - before).toBe(Buffer.byteLength(ghost) + '{"line":"torn"}'.length + '{"reason":"other"}'.length)
+      s.retentionSweep()
+    } finally { await s.close() }
+    // 'old' evicted; the oldest kept session is 'kept' (latest activity 200)
+    expect(raw<{ session_id: string }>('ghosts', `SELECT session_id FROM ${HELD_EVENTS_TABLE}`).map((r) => r.session_id)).toEqual(['ghost-late'])
+    const files = readdirSync(archiveOf('ghosts'))
+    const stranded = files.filter((f) => f.startsWith('held-unplaced'))
+    expect(stranded).toHaveLength(1)
+    const a = JSON.parse(readFileSync(join(archiveOf('ghosts'), stranded[0]!), 'utf8')) as { note: string; held_events: Array<Record<string, unknown>>; nodes: unknown[] }
+    expect(a.nodes).toEqual([])
+    expect(a.held_events.map((h) => h['session_id'])).toEqual(['ghost', ''])
+    expect(a.note).toMatch(/no row's session in this store, older than 1970-01-01T00:03:20/)
+  })
+
+  it('an evicted session\'s ended launch leaves with it; its still-running launch stays, as its registry rows do; an ended launch of no session is trimmed by age', async () => {
+    const s = await open('launches', { maxSessions: 2 })
+    try {
+      await prose(s, 'old', 100)
+      launch(s, 't-ended', 'old', 100, true)
+      launch(s, 't-running', 'old', 101, false)
+      launch(s, 't-ghost', 'ghost', 120, true)
+      launch(s, 't-ghost-running', 'ghost', 121, false)
+      await prose(s, 'kept', 200)
+      await prose(s, 'new', 300)
+      s.retentionSweep()
+    } finally { await s.close() }
+    expect(raw<{ task_id: string }>('launches', 'SELECT task_id FROM workflow_launches ORDER BY task_id').map((r) => r.task_id)).toEqual(['t-ghost-running', 't-running'])
+    const files = readdirSync(archiveOf('launches'))
+    const session = JSON.parse(readFileSync(join(archiveOf('launches'), files.find((f) => f.startsWith('old'))!), 'utf8')) as { workflow_launches: Array<Record<string, unknown>> }
+    expect(session.workflow_launches.map((l) => l['task_id'])).toEqual(['t-ended'])
+    const stranded = JSON.parse(readFileSync(join(archiveOf('launches'), files.find((f) => f.startsWith('held-unplaced'))!), 'utf8')) as { workflow_launches: Array<Record<string, unknown>> }
+    expect(stranded.workflow_launches.map((l) => l['task_id'])).toEqual(['t-ghost'])
+  })
+})
+
+describe('importing an archive restores its held events and launches, each once (T4)', () => {
+  it('a plain import restores them and says so; a second import finds them held; a handoff says what it did not restore', async () => {
+    const s = await open('restore', { maxSessions: 1 })
+    try {
+      await prose(s, 'old', 100)
+      hold(s, 'old', 'stop-failure', '{"error":"model_not_found"}', 101)
+      launch(s, 't1', 'old', 100, true)
+      await prose(s, 'new', 300)
+      s.retentionSweep()
+    } finally { await s.close() }
+    expect(raw('restore', `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toEqual([])
+    const file = readdirSync(archiveOf('restore')).find((f) => f.startsWith('old'))!
+    const json = readFileSync(join(archiveOf('restore'), file), 'utf8')
+    const t = await open('restore')
+    try {
+      const r1 = await t.importJson(json, { fromFile: true })
+      expect(r1.heldRestored).toEqual({ held: 1, launches: 1, present: 0 })
+      const r2 = await t.importJson(json, { fromFile: true })
+      expect(r2.heldRestored).toEqual({ held: 0, launches: 0, present: 2 })
+      const h = await t.importJson(json, { fromFile: true, handoff: { file: 'x.json', importer: null } })
+      expect(h.heldNotRestored).toBe(2)
+      expect(h.heldRestored).toBeUndefined()
+    } finally { await t.close() }
+    expect(raw<{ payload: string }>('restore', `SELECT payload FROM ${HELD_EVENTS_TABLE}`).map((r) => r.payload)).toEqual(['{"error":"model_not_found"}'])
+    expect(raw<{ task_id: string }>('restore', 'SELECT task_id FROM workflow_launches').map((r) => r.task_id)).toEqual(['t1'])
+  })
+})
+
+describe('the cut keeps the longest prefix that fits (T7)', () => {
+  it('equals a brute-force search over every cap, on a string of emoji, ordinary and escaped characters', () => {
+    let seed = 11
+    const rnd = (): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const parts = ['😀', 'a', '"', '\\', '\n', '\u0001', 'é', '𝄞']
+    let value = ''
+    for (let i = 0; i < 160; i++) value += parts[Math.floor(rnd() * parts.length)]
+    const base = JSON.stringify({ e: 'StopFailure', m: '' }).length
+    const whole = JSON.stringify({ e: 'StopFailure', m: value }).length
+    let checked = 0
+    for (let cap = base; cap < whole; cap++) {
+      let best = 0
+      for (let k = 0; k <= value.length; k++) {
+        const c = value.charCodeAt(k - 1)
+        const d = value.charCodeAt(k)
+        if (c >= 0xd800 && c <= 0xdbff && d >= 0xdc00 && d <= 0xdfff) continue
+        if (JSON.stringify({ e: 'StopFailure', m: value.slice(0, k) }).length <= cap) best = k
+      }
+      const got = (JSON.parse(heldEventContent({ e: 'StopFailure', m: value }, cap).payload) as { m: string }).m
+      expect(got.length, `cap ${cap}`).toBe(best)
+      checked++
+    }
+    expect(checked).toBeGreaterThan(200)
   })
 })

@@ -566,6 +566,8 @@ export function exportRun(store: HandoffExporter, req: RunExportRequest): RunExp
 export function importToldMessage(result: {
   importedCount: number; alreadyPresent: number; idConflicts: number; skippedMalformed: number
   claimsArchivedSessions?: number
+  heldRestored?: { held: number; launches: number; present: number }
+  heldNotRestored?: number
 }): string {
   const landed = result.importedCount
   return `${landed} ${landed === 1 ? 'entry' : 'entries'} landed; ${result.alreadyPresent} ${result.alreadyPresent === 1 ? 'was' : 'were'} already present.`
@@ -574,4 +576,7 @@ export function importToldMessage(result: {
     // D222: an import cannot tell an archive from a handoff; it says when
     // the file looks like this store's own archive.
     + ((result.claimsArchivedSessions ?? 0) > 0 ? `\n${result.claimsArchivedSessions} entries claim sessions this store archived; restoring an archive is not an import — see the changelog` : '')
+    // T4: an archive's held client events and workflow launches.
+    + (result.heldRestored ? ` ${result.heldRestored.held} held client event(s) and ${result.heldRestored.launches} workflow launch(es) restored; ${result.heldRestored.present} already held.` : '')
+    + ((result.heldNotRestored ?? 0) > 0 ? ` ${result.heldNotRestored} held client event(s) or workflow launch(es) the file carries were not restored: a handoff restores entries only.` : '')
 }

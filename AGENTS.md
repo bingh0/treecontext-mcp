@@ -300,7 +300,14 @@ hand-written models, never the client's word.
   so no drain of any build reads them; a hook that cannot write the table
   (a store below 038, a refused write) keeps the event pending beside the
   store (`held-events-pending.jsonl`), which this build's drain moves in
-  once by its ledger id. Nothing acts on a held event yet
+  once by its ledger id. Nothing acts on a held event yet. The valve
+  archives and deletes a session's held events and its ended
+  `workflow_launches` with the session (a launch still joinable stays, as
+  the registry's rows do: its run may go on across a /clear); held events
+  and ended launches whose session is no row's session, older than the
+  oldest session kept, go to a `held-unplaced` archive from the default
+  namespace's sweep, whose gauge counts those held events; an archive's
+  plain import restores both, each once; `stores merge` carries both
 - `src/hooks/hook-client.ts` — the client a hook runs for (D404): named
   by the command install wrote (`--client <name>`, handed on by the hook
   script), never read from the payload; the clients whose own events state
