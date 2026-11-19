@@ -117,6 +117,10 @@ function q(s: string): string {
   return `"${chars.join('')}"`
 }
 
+/** A client's text quoted as the line quotes it (q), for a reader of the
+ *  run that gives the same words (run-read.ts). */
+export const quoteClientText = (s: string): string => q(s)
+
 /** Choice 7: the moment the run was opened, in ISO UTC. */
 function iso(t: number): string {
   return new Date(t * 1000).toISOString()

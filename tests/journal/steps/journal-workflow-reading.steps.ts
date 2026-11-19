@@ -45,14 +45,17 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   stopped?: string[]
 }
 
+/** A label as the read gives it: quoted, cut, marked as the client's. */
+interface ClientLabel { text: string; mark: string }
+
 /** The shape of a read's `run_read` section, as the steps read it. */
 export interface RunReadOf {
-  facts: { run: string; label: string | null; state: string; launched: string }
+  facts: { run: string; label: ClientLabel | null; state: string; launched: string }
   counts: Record<string, number>
   counts_of: string
   workers: string
-  named: Array<{ agent_id: string; label: string | null; outcome: string; lane_holds: string; saw: Record<string, string> }>
-  under_a_brief: Array<{ agent_id: string; label: string | null; brief_run: string }>
+  named: Array<{ agent_id: string; label: ClientLabel | null; outcome: string; lane_holds: string; saw: Record<string, string> }>
+  under_a_brief: Array<{ agent_id: string; label: ClientLabel | null; brief_run: string }>
   ended_with_a_summary: { count: number; listed: unknown }
 }
 
@@ -187,7 +190,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   reg.define(/^the agent that reads the run sees the run's facts and its counts for the whole run: (1) subagents, (1) ended with a summary, (0) ended without a stop event, (0) under a brief and (0) workers$/, (w: WorkflowReadingWorld, subagents: unknown, summarized: unknown, nostop: unknown, briefed: unknown, workers: unknown) => {
     const rr = runReadOf(w)
     // The facts: the run, its label and whether it is open.
-    expect(rr.facts).toMatchObject({ run: w.run!, label: w.label!, state: 'closed', launched: 'once' })
+    expect(rr.facts).toMatchObject({ run: w.run!, label: { text: `"${w.label!}"`, mark: "the client's words" }, state: 'closed', launched: 'once' })
     expect(rr.counts).toEqual({
       subagents: Number(subagents), ended_with_a_summary: Number(summarized), stopped_leaving_no_summary: 0,
       ended_without_a_stop_event: Number(nostop), 'not yet ended': 0, under_a_brief: Number(briefed), workers: Number(workers),

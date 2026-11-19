@@ -22,6 +22,7 @@ import { registerSelf, registerSubagent, type GitSelf } from '../src/persistence
 import { WORKER_AGENT_ID, legReturnStamp, registerSubagentLeg, retireLeg } from '../src/persistence/leg-registry.js'
 import { KEY_LOOKUP_PARAM, LAST_SIZES_SHOWN, isKeylessLeg, keyLookupReply, type KeyLookupReply } from '../src/key-lookup.js'
 import { charactersOf } from '../src/runs.js'
+import { joinWorkflowRun } from '../src/workflow-runs.js'
 import { REPLY_CEILING_BYTES } from '../src/server/reply-ceiling.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { type RunWorld, openRunWorld, insertEchoed, subagentStartHook } from './journal/run-world.js'
@@ -377,6 +378,32 @@ describe('keyless legs (D320, D326, D341)', () => {
       ['one-off', WORKER_AGENT_ID, true], ['s1', 'a1', false], ['s1', 'a2', true],
     ])
     expect(l.facts).toMatchObject({ legsRun: 3, keylessLegs: 2 })
+  })
+
+  it('a live leg that is a workflow subagent left no return yet and has "not yet ended"; an Agent-tool leg is "live"', async () => {
+    const s = await open()
+    await s.close()
+    withRaw((db) => {
+      registerSelf(db, 's1', MAIN, 1)
+      for (const [agent, type] of [['agt', 'builder'], ['wf', 'builder'], ['wfd', 'workflow-subagent']] as const) {
+        registerSubagent(db, 's1', agent, type, MAIN, 2)
+        registerSubagentLeg(db, { sessionId: 's1', agentId: agent, role: type }, { run: 'r1', key: agent }, { at: 2 })
+      }
+      // The named type's subagent is a workflow's lane (its run named on
+      // its registration); the default one is known by its type.
+      joinWorkflowRun(db as never, 's1', 'wf', 'wf-run', 'start', 1)
+    })
+    const s2 = await open()
+    for (const agent of ['agt', 'wf', 'wfd']) await s2.writeCheckpoint(`state ${agent}`, { run: 'r1', key: agent, leg: { sessionId: 's1', agentId: agent } })
+    const line = (key: string): [string, string | undefined] => {
+      const r = s2.lookupKey({ run: 'r1', key }).checkpoints[0]!.legReturn
+      return [r.line, r.leg?.state]
+    }
+    const [agt, wf, wfd] = [line('agt'), line('wf'), line('wfd')]
+    await s2.close()
+    expect(agt).toEqual(['The builder leg that wrote checkpoint number 1 left no return yet: it is live.', 'live'])
+    expect(wf).toEqual(['The builder leg that wrote checkpoint number 1 left no return yet: it has not yet ended.', 'live'])
+    expect(wfd).toEqual(['The workflow-subagent leg that wrote checkpoint number 1 left no return yet: it has not yet ended.', 'live'])
   })
 
   it('the summary stamp carries the run, and the key only when it is the leg\'s own or declared', async () => {

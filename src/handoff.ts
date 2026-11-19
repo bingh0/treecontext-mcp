@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { sessionOf, NO_SESSION } from './dedup-identity.js'
 import { WRITER_STAMP_KEYS } from './persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND } from './run-kinds.js'
-import { runReadOf, RUN_READ_LIST_LIMIT } from './run-read.js'
+import { runReadOf, lanesReadingOf, RUN_READ_LIST_LIMIT, type RunRead } from './run-read.js'
 import type { RunCensus } from './workflow-run-census.js'
 import { FIRST_MOMENTS_NOTE, doorLineNote, errorTailNote, firstMomentLegName, summaryLegName, type RunForm } from './run-export.js'
 import { PROMPT_FOUND_NOTE } from './subagent-endings.js'
@@ -284,9 +284,9 @@ export interface BuildHandoffOptions {
   /** A run's read, inline (D522): the page of the subagents that ended
    *  with a summary to list, RUN_READ_PAGE of them to a page (1-based). */
   lanesPage?: number
-  /** The size, in bytes, past which an inline run read counts the subagents
-   *  that ended with a summary and does not list them; the reply ceiling
-   *  by default (run-read.ts RUN_READ_LIST_LIMIT). */
+  /** The size, in bytes of the whole inline reply, past which a run read
+   *  counts the subagents that ended with a summary and does not list
+   *  them; RUN_READ_LIST_LIMIT by default (tests set a smaller one). */
   runReadLimit?: number
 }
 
@@ -359,7 +359,8 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   // skeleton) carries no summary's text; each summary is read by its
   // pointer. A file, and the whole form, carry every row.
   const census = opts.run !== undefined && typeof store.runCensus === 'function' ? store.runCensus(opts.run) : null
-  const runRead = census !== null && census.lanes.length > 0 ? runReadOf(census, { ...(inline ? { listLimit: opts.runReadLimit ?? RUN_READ_LIST_LIMIT } : {}), ...(opts.lanesPage !== undefined ? { page: opts.lanesPage } : {}) }) : null
+  const runReadPage = opts.lanesPage !== undefined ? { page: opts.lanesPage } : {}
+  const runRead = census !== null && census.lanes.length > 0 ? runReadOf(census, runReadPage) : null
   let summariesByPointer = false
   if (runRead !== null && inline && form === 'skeleton') {
     const laneAgents = new Set(census!.lanes.map((l) => l.agent_id))
@@ -375,7 +376,11 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   const innerRunsLine = innerRuns.length > 0
     ? `This run opened the ${innerRuns.length === 1 ? 'run' : 'runs'} ${innerRuns.join(', ')}, which this file does not carry: export ${innerRuns.length === 1 ? 'it' : 'each'} by name.`
     : null
-  const workflowLanes = opts.run !== undefined && typeof store.runLanes === 'function' ? store.runLanes(opts.run) : null
+  // The lanes and their outcomes come from the same census as the read of
+  // the run (one reading, so the reply cannot disagree with itself); a
+  // store with no census gives them by runLanes.
+  const workflowLanes = census !== null ? lanesReadingOf(census)
+    : opts.run !== undefined && typeof store.runCensus !== 'function' && typeof store.runLanes === 'function' ? store.runLanes(opts.run) : null
   const at = (opts.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, 'Z')
   const head: Record<string, unknown> = {
     exported_by: exporterName(),
@@ -403,24 +408,36 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     version: 1,
     namespace: store.namespace,
   }
-  if (runRead !== null) {
-    head['run_read'] = runRead.runRead
-    // Counted and not listed: the others only (the way to read the rest is
-    // in run_read's ended_with_a_summary).
-    if (!runRead.summarizedListed) head['lanes'] = (head['lanes'] as Array<{ agent_id: string }>).filter((l) => runRead.laneIds.has(l.agent_id))
-    if (summariesByPointer) {
-      head['holds'] = `${String(head['holds'])}; the subagents' summary rows excepted, each read by its pointer (see summaries)`
-      head['summaries'] = "The subagents' summary rows are left out of this reply: each is a pointer, read with treecontext_export and node_id set to it."
+  const lanesOfHead = head['lanes']
+  const textWith = (read: RunRead | null): string => {
+    const h: Record<string, unknown> = { ...head }
+    if (read !== null) {
+      h['run_read'] = read.runRead
+      // Counted and not listed: the others only (the way to read the rest
+      // is in run_read's ended_with_a_summary).
+      if (!read.summarizedListed && Array.isArray(lanesOfHead)) h['lanes'] = (lanesOfHead as Array<{ agent_id: string }>).filter((l) => read.laneIds.has(l.agent_id))
+      if (summariesByPointer) {
+        h['holds'] = `${String(h['holds'])}; the subagents' summary rows excepted, each read by its pointer (see summaries)`
+        h['summaries'] = "The subagents' summary rows are left out of this reply: each is a pointer, read with treecontext_export and node_id set to it."
+      }
     }
+    if (inline) {
+      h['omitted'] = omitted
+      h['to_reach_the_rest'] = `${omitted} older ${omitted === 1 ? 'entry was' : 'entries were'} omitted: an inline export `
+        + `holds the newest ${opts.inlineLimit} at most. A file carries every entry and nothing of it enters the `
+        + 'conversation: export with path set to a file in the repository, e.g. "handoffs/<name>.json".'
+    }
+    const file = { ...h, nodes }
+    return inline ? JSON.stringify(file) : `${JSON.stringify(file, null, 2)}\n`
   }
-  if (inline) {
-    head['omitted'] = omitted
-    head['to_reach_the_rest'] = `${omitted} older ${omitted === 1 ? 'entry was' : 'entries were'} omitted: an inline export `
-      + `holds the newest ${opts.inlineLimit} at most. A file carries every entry and nothing of it enters the `
-      + 'conversation: export with path set to a file in the repository, e.g. "handoffs/<name>.json".'
+  let text = textWith(runRead)
+  // D522: the subagents that ended with a summary are listed when the whole
+  // reply stays within the size a reply is limited to, else counted. A
+  // file lists them all; a page asked for is that page.
+  if (runRead !== null && runRead.summarizedListed && inline
+    && Buffer.byteLength(text, 'utf8') > (opts.runReadLimit ?? RUN_READ_LIST_LIMIT)) {
+    text = textWith(runReadOf(census!, { list: false }))
   }
-  const file = { ...head, nodes }
-  const text = inline ? JSON.stringify(file) : `${JSON.stringify(file, null, 2)}\n`
   return { text, entries: nodes.length, total, omitted, notes, runLines, innerRuns, innerRunsLine }
 }
 

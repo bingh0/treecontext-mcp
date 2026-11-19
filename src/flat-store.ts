@@ -86,11 +86,12 @@ import {
   workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
-  workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, RUN_NOT_YET_KNOWN,
+  workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH,
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
 import { readRunCensus, type RunCensus } from './workflow-run-census.js'
-import { settleLiveLanesOfRun, laneIdsOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
+import { lanesReadingOf } from './run-read.js'
+import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -1772,22 +1773,10 @@ export class FlatStore implements MemoryStore {
      *  placed them: each may be this run's or another's. */
     run_not_yet_known: { lanes: number; reads: string }
   } | null {
-    this.ensureOpen()
-    const open = runOpenOf(this.db, this.treeId, run)
-    const m = (open?.metadata ?? {}) as Record<string, unknown>
-    const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
-    const file = open !== null
-      ? readRunFile(runFileCandidates({
-        run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: str(m['_cc_session_id']),
-      }), new Set(laneIdsOfRun(this.db, run)))
-      : null
-    const lanes = lanesOfRun(this.db, run, file)
-    if (lanes.length === 0 && open === null) return null
-    const waiting = waitingLanesOf(this.db, run)
-    return {
-      lanes, outcomes: outcomeCounts(lanes), run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: file !== null },
-      run_not_yet_known: { lanes: waiting, reads: RUN_NOT_YET_KNOWN },
-    }
+    // One reading with the read of the run (run-read.ts): both are made
+    // from the census, so a reply carrying both cannot disagree with itself.
+    const census = this.runCensus(run)
+    return census !== null ? lanesReadingOf(census) : null
   }
 
   /** The census of a workflow run, the reading the line beside a result is

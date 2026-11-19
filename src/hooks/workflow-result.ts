@@ -65,14 +65,15 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
   const run = launch.run
   // The census is the reader's too (workflow-run-census.ts): the line and
   // the read of the run are made from one reading, so they cannot disagree.
-  const census = readRunCensus(db, run, { treeId: null, sessionId })
+  const census = readRunCensus(db, run, { treeId: null })
   const m = census.open?.metadata ?? {}
   // Opened before this session's /clear: the run's open row belongs to an
   // earlier session of the chain this one continues. The time is the open
   // row's, the launch's moment (choice 7: given in ISO UTC).
   const openedBeforeClearAt = census.open !== null && census.openSession !== null && census.openSession !== sessionId && census.chain.includes(sessionId) ? census.open.createdAt : null
   const lanes = census.lanes
-  const launches = census.launches
+  // The launch found above is one of them: at least 1.
+  const launches = Math.max(1, census.launches)
   // A relaunch (D524): how many the client replayed, as its notification
   // states it; how many ran, the lanes this launch started (a replayed
   // subagent sends no event, so every lane started since this launch ran).

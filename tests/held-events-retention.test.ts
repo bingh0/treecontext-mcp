@@ -545,6 +545,31 @@ describe('one pending event that will not land holds up no other (T2)', () => {
     } finally { await s.close() }
   })
 
+  it('a set-aside failure names what it leaves unsettled: an Agent-tool subagent "live" until its session next starts, a workflow subagent "not yet ended" until its workflow\'s end', async () => {
+    const s = await open('kinds')
+    const path = dbOf('kinds')
+    try {
+      registerSelf(s.store.database as never, 's1', MAIN, 1)
+      // An Agent-tool subagent; a workflow subagent of a named type, known
+      // as one by its lane; a default workflow subagent, by its type alone.
+      registerSubagent(s.store.database as never, 's1', 'agent-tool', 'Explore', MAIN, 2)
+      registerSubagent(s.store.database as never, 's1', 'wf-named', 'reviewer', MAIN, 2)
+      joinWorkflowRun(s.store.database as never, 's1', 'wf-named', 'r1', 'start', 1)
+      const cases = [['agent-tool', 'Explore'], ['wf-named', 'reviewer'], ['wf-default', 'workflow-subagent']] as const
+      for (const [i, [agent, type]] of cases.entries()) {
+        expect(pendHeldEvent(path, { kind: 'stop-failure', sessionId: 's1', agentId: agent, agentType: type, payload: '{}', receivedAt: 100 + i, ledgerId: `fail-${agent}` })).toBe('whole')
+      }
+      const land = (): boolean => { throw new Error('refused for the test') }
+      for (let tick = 1; tick <= HELD_LAND_ATTEMPTS * cases.length; tick++) settlePendingHeldEvents(s.store.database, path, { graceMs: 0, land })
+      const lost = new Map(claimHookGaps(path, { graceMs: 0 }).gaps.map((g) => [g.agentId, g.lost]))
+      expect(lost.get('agent-tool')).toContain(' The subagent it names (agent agent-tool) reads as live until its session next starts.')
+      for (const agent of ['wf-named', 'wf-default']) {
+        expect(lost.get(agent)).toContain(` The workflow subagent it names (agent ${agent}) reads as not yet ended until its workflow's end settles it.`)
+        expect(lost.get(agent)).not.toMatch(/\blive\b|until its session next starts/)
+      }
+    } finally { await s.close() }
+  })
+
   it('land then pend: an event the hook landed and then pended again, under the ledger id it made first, lands and acts once', async () => {
     const s = await open('twice')
     const path = dbOf('twice')

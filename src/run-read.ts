@@ -11,9 +11,14 @@
  * its stop, its summary, any gap in its lane). It carries no summary's
  * text: a summary is a pointer (the entry's id), read with
  * treecontext_export and node_id. The subagents that ended with a summary
- * are listed too when the listing stays within the size a reply is limited
- * to (RUN_READ_LIST_LIMIT), else counted, with the way to read them
- * RUN_READ_PAGE at a time and the way to read one by its id.
+ * are listed too when the whole reply stays within the size a reply is
+ * limited to (RUN_READ_LIST_LIMIT, measured by handoff.ts on the reply it
+ * builds), else counted, with the way to read them RUN_READ_PAGE at a time
+ * and the way to read one by its id.
+ *
+ * The labels are the client's words (the workflow's name its launch gave,
+ * a subagent's label from the client's run file): each is given quoted and
+ * cut as the line beside the result quotes it, and marked as the client's.
  *
  * Counts are of the subagents the journal saw start, and the read says so
  * (D573); nothing is said of how many the workflow's script meant to
@@ -24,19 +29,35 @@
  * where they are made; the list is in the unit's report.
  */
 import { REPLY_CEILING_BYTES } from './server/reply-ceiling.js'
-import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead } from './subagent-endings.js'
+import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, CLIENT_WORDS_MARK, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, outcomeCounts, type LaneRead } from './subagent-endings.js'
 import type { RunCensus } from './workflow-run-census.js'
-import type { ResultLineSubagent } from './workflow-result-line.js'
+import { quoteClientText, type ResultLineSubagent } from './workflow-result-line.js'
+import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
 
 /** The subagents that ended with a summary a page of the read holds. */
 export const RUN_READ_PAGE = 50
 
-/** The size a reply is limited to, for the listing of the subagents that
- *  ended with a summary (D522): the reply ceiling the tools' replies
- *  already have (reply-ceiling.ts, D287), applied to the listing's text.
- *  Choice 1: the docket asks for "the limit the tools' replies already
- *  have", and the one the server names is that ceiling. */
+/** The size a reply is limited to, past which the subagents that ended
+ *  with a summary are counted and not listed (D522), in bytes of the whole
+ *  inline reply: the reply ceiling the tools' replies already have
+ *  (reply-ceiling.ts, D287). Choice 1: the docket asks for "the limit the
+ *  tools' replies already have", and the one the server names is that
+ *  ceiling; which limit D522 means is the owner's to say, and this is the
+ *  one place it is set (read by handoff.ts buildHandoff alone). */
 export const RUN_READ_LIST_LIMIT = REPLY_CEILING_BYTES
+
+/** A run whose launch the journal never saw (one an earlier build opened):
+ *  how often it was launched is not claimed, and whether it is open is not
+ *  known unless a close was written. */
+export const LAUNCH_NOT_SEEN = 'not seen: the journal saw no launch of this run'
+export const STATE_NOT_KNOWN = 'not known: the journal saw no launch of this run and no close of it'
+
+/** A label as the client gave it: quoted and cut as the line beside the
+ *  result quotes it (workflow-result-line.ts), and marked as the client's
+ *  words; null where none is known. */
+export function clientLabel(label: string | null): { text: string; mark: typeof CLIENT_WORDS_MARK } | null {
+  return label === null ? null : { text: quoteClientText(label), mark: CLIENT_WORDS_MARK }
+}
 
 /** The words saying whose count it is (D573). */
 export const COUNT_OF_WORDS =
@@ -70,7 +91,7 @@ function holdsWords(calls: number): string {
 function entryOf(s: ResultLineSubagent, lane: LaneRead, gaps: number, withSummary: boolean): Record<string, unknown> {
   return {
     agent_id: s.id,
-    label: s.label,
+    label: clientLabel(s.label),
     outcome: lane.outcome,
     lane_holds: holdsWords(s.toolCalls),
     ...(s.clientWords !== null ? { clientWords: s.clientWords, client_words_mark: "the client's words" } : {}),
@@ -81,9 +102,10 @@ function entryOf(s: ResultLineSubagent, lane: LaneRead, gaps: number, withSummar
 }
 
 export interface RunReadOptions {
-  /** The listing's limit in bytes of its text; omitted for a file, which
-   *  lists every subagent. */
-  listLimit?: number
+  /** Whether the subagents that ended with a summary are listed (the
+   *  default) or counted with the way to read them; the caller decides by
+   *  the size of the whole reply (handoff.ts). */
+  list?: boolean
   /** The page of the ended-with-a-summary list asked for (1-based); with
    *  it the read lists that page of RUN_READ_PAGE and no more. */
   page?: number
@@ -119,19 +141,20 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     workers: 0,
   }
 
+  const label = census.open?.metadata[WORKFLOW_LABEL_KEY]
   const facts: Record<string, unknown> = {
     run: census.run,
-    label: typeof census.open?.metadata['label'] === 'string' ? census.open.metadata['label'] : null,
-    state: census.closed ? 'closed' : 'open',
+    label: clientLabel(typeof label === 'string' && label !== '' ? label : null),
+    state: census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed' : 'open',
     ...(census.open !== null ? { opened_at: iso(census.open.createdAt) } : {}),
-    ...(census.closedAt !== null && census.closed ? { closed_at: iso(census.closedAt) } : {}),
-    launched: census.launches === 1 ? 'once' : `${census.launches} times`,
+    ...(census.closedAt !== null && census.closed === true ? { closed_at: iso(census.closedAt) } : {}),
+    launched: census.launches === 0 ? LAUNCH_NOT_SEEN : census.launches === 1 ? 'once' : `${census.launches} times`,
   }
 
   // The entries the read always names: every subagent that did not end with
   // a summary, and every one that worked under a brief.
   const named = others.map((p) => entryOf(p.s, p.lane, p.gaps, false))
-  const underBrief = briefed.map((p) => ({ agent_id: p.s.id, label: p.s.label, brief_run: p.s.brief!.run, brief_key: p.s.brief!.key }))
+  const underBrief = briefed.map((p) => ({ agent_id: p.s.id, label: clientLabel(p.s.label), brief_run: p.s.brief!.run, brief_key: p.s.brief!.key }))
 
   let listed: boolean
   let summarizedPart: Record<string, unknown>
@@ -148,7 +171,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
       listed: all.slice((o.page - 1) * RUN_READ_PAGE, o.page * RUN_READ_PAGE),
       read_one: readOne,
     }
-  } else if (o.listLimit === undefined || Buffer.byteLength(JSON.stringify(all), 'utf8') <= o.listLimit) {
+  } else if (o.list !== false) {
     listed = true
     summarizedPart = { count: summarized.length, listed: all, read_one: readOne }
   } else {
@@ -173,4 +196,23 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
   }
   const laneIds = new Set((listed ? pairs : others).map((p) => p.s.id))
   return { runRead, summarizedListed: listed, laneIds }
+}
+
+/** A workflow run's lanes as a reader reads them, from the census: each
+ *  subagent's outcome and summary, the outcomes counted apart, the client's
+ *  run file as extra detail, and the lanes whose run is not yet known
+ *  (FlatStore.runLanes). Made from the census so a reply that carries both
+ *  this and the read of the run carries one reading. Here, not in
+ *  workflow-run-census.ts, so handoff.ts reaches it without importing the
+ *  census's reads (runs.ts imports handoff.ts). */
+export function lanesReadingOf(census: RunCensus): {
+  lanes: LaneRead[]; outcomes: Record<string, number>; run_file: { mark: string; from: string; found: boolean }
+  run_not_yet_known: { lanes: number; reads: string }
+} {
+  return {
+    lanes: [...census.lanes],
+    outcomes: outcomeCounts(census.lanes),
+    run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: census.runFileFound },
+    run_not_yet_known: { lanes: census.notYetKnown, reads: RUN_NOT_YET_KNOWN },
+  }
 }

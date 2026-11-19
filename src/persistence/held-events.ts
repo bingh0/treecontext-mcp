@@ -24,6 +24,7 @@ import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap, GAP_CLA
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { heldEventContent } from './json-cut.js'
+import { workflowLaneStateOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './session-registry.js'
 import { basename, dirname, join } from 'node:path'
 
 export const SESSION_END_KIND = 'session-end'
@@ -464,7 +465,7 @@ function putBackClaim(dbPath: string, lines: readonly string[], now: number, gra
 /** One pending line that would not land: put back with its attempts
  *  counted, or, after HELD_LAND_ATTEMPTS, set aside whole beside the store
  *  with a gap record saying what and why. Returns true when set aside. */
-function failPendingLine(dbPath: string, e: HeldEvent, err: unknown, back: PutBack = appendPutBack(dbPath)): boolean {
+function failPendingLine(db: Prepares, dbPath: string, e: HeldEvent, err: unknown, back: PutBack = appendPutBack(dbPath)): boolean {
   const error = err instanceof Error ? err.message : String(err)
   const attempts = (e.attempts ?? 0) + 1
   if (attempts < HELD_LAND_ATTEMPTS) {
@@ -479,9 +480,9 @@ function failPendingLine(dbPath: string, e: HeldEvent, err: unknown, back: PutBa
     ? `it is set aside whole beside the store in ${HELD_SET_ASIDE_FILE}`
     : `it was not kept: the set-aside file beside the store already holds ${setAsideBytes(dbPath)} bytes, past its ${SET_ASIDE_MAX_BYTES}-byte ceiling`
   // What stays unsettled: the subagent a failure or a stop would have
-  // settled reads as live until its session next starts.
+  // settled (unsettledLine).
   const settles = e.agentId && (e.kind === STOP_FAILURE_KIND || (e.kind === DOOR_EVENT_KIND && e.door?.hook === 'subagent-stop'))
-    ? ` The subagent it names (agent ${e.agentId}) reads as live until its session next starts.` : ''
+    ? ` ${unsettledLine(db, e.sessionId, e.agentId, e.agentType ?? null)}` : ''
   recordHookGap(dbPath, {
     hook: e.door?.hook ?? 'held-events', sessionId: e.sessionId, ...(e.agentId ? { agentId: e.agentId } : {}), ...(e.agentType ? { agentType: e.agentType } : {}),
     at: e.receivedAt, error,
@@ -493,6 +494,25 @@ function failPendingLine(dbPath: string, e: HeldEvent, err: unknown, back: PutBa
       + `${where}.${settles}`,
   })
   return true
+}
+
+/**
+ * What a set-aside failure or stop leaves of the subagent it names. An
+ * Agent-tool subagent reads as live until its session next starts (D547,
+ * D609). A workflow's subagent (its registration a workflow's lane, placed
+ * or waiting, or the type a workflow's default subagents carry) reads "not
+ * yet ended" (the owner's ruling of 2026-11-19) until the workflow's end
+ * settles it (D615, D519): its result, the client's list no longer naming
+ * it, or its session's end.
+ */
+export function unsettledLine(db: Prepares | null, sessionId: string, agentId: string, agentType: string | null): string {
+  let workflow = agentType === WORKFLOW_SUBAGENT_AGENT_TYPE
+  if (!workflow && db !== null) {
+    try { workflow = workflowLaneStateOf(db as unknown as RegistryHandle, sessionId, agentId) !== null } catch { /* no registry: by its type alone */ }
+  }
+  return workflow
+    ? `The workflow subagent it names (agent ${agentId}) reads as not yet ended until its workflow's end settles it.`
+    : `The subagent it names (agent ${agentId}) reads as live until its session next starts.`
 }
 
 /** The set-aside file's ceiling: a line past it is not kept, its gap row
@@ -664,7 +684,7 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
         putBackLine(back, e)
         out.putBack++
         blocked.add(family)
-      } else if (failPendingLine(dbPath, e, err, back)) out.setAside++
+      } else if (failPendingLine(db, dbPath, e, err, back)) out.setAside++
       else { out.putBack++; blocked.add(family) }
     }
   }
@@ -715,7 +735,7 @@ export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { gr
       // HELD_LAND_ATTEMPTS it is set aside whole beside the store (its own
       // file, HELD_SET_ASIDE_FILE) and a gap record says what and why, so a
       // reader finds it: never retried forever, never silently dropped.
-      failPendingLine(dbPath, e, err)
+      failPendingLine(db, dbPath, e, err)
     }
   }
   done()

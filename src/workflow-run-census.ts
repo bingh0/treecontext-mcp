@@ -115,7 +115,9 @@ export interface RunCensus {
   /** The session the run was opened in, or null. */
   openSession: string | null
   /** The sessions the census read the lanes' rows in: the open row's
-   *  session and the /clear chain from it (else the caller's own). */
+   *  session and the /clear chain from it, else the sessions of the run's
+   *  launches and their chains; never the caller's, so every caller reads
+   *  the same rows (the line beside the result and the read alike). */
   chain: readonly string[]
   /** Whether the client's run file was found beside the launching session. */
   runFileFound: boolean
@@ -126,10 +128,13 @@ export interface RunCensus {
   /** The capture gaps each lane holds, by agent id (none: absent). */
   gaps: ReadonlyMap<string, number>
   /** The moment the run's newest close row was written, else null; and
-   *  whether the run is closed: its newest launch has had its result. */
+   *  whether the run is closed: its newest launch has had its result, or,
+   *  where the journal saw no launch of it, a close row was written; null
+   *  where it saw no launch and no close (not known). */
   closedAt: number | null
-  closed: boolean
-  /** How many launches the run has (1 when it records none). */
+  closed: boolean | null
+  /** How many launches of the run the journal saw (0: none seen, as for a
+   *  run an earlier build opened). */
   launches: number
   /** Lanes whose run is not yet known (D669). */
   notYetKnown: number
@@ -137,15 +142,16 @@ export interface RunCensus {
 
 /**
  * The census of one run. `treeId` is the namespace's tree where the caller
- * holds one (the reader's store), null where the hook reads the file whole;
- * `sessionId` is the session the caller reads in, used for the /clear chain
- * only where the run has no open row naming its own.
+ * holds one (the reader's store), null where the hook reads the file whole.
+ * Nothing of the caller's session is read: the sessions are the run's own
+ * (RunCensus.chain), so the line and the read count the same rows.
  */
-export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: number | null; sessionId?: string | null }): RunCensus {
+export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: number | null }): RunCensus {
   const open = runOpenOf(db as unknown as RunsHandle, o.treeId, run)
   const m = (open?.metadata ?? {}) as Record<string, unknown>
   const openSession = str(m['_cc_session_id'])
-  const chain = openSession !== null ? sessionsContinuing(db, openSession) : (o.sessionId ? [o.sessionId] : [])
+  const launchSessions = openSession !== null ? [] : (db.prepare(`SELECT session_id FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND session_id IS NOT NULL GROUP BY session_id ORDER BY MIN(launched_at)`).all(run) as Array<{ session_id: string }>).map((r) => r.session_id)
+  const chain = openSession !== null ? sessionsContinuing(db, openSession) : [...new Set(launchSessions.flatMap((s) => sessionsContinuing(db, s)))]
   const laneIds = new Set(laneIdsOfRun(db, run))
   const runFile = open !== null
     ? readRunFile(runFileCandidates({ run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: openSession }), laneIds)
@@ -158,7 +164,8 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   // A run is open until its newest launch has had its result (a relaunch
   // reopens it; a launch the client stopped and never reported on is
   // passed over by the relaunch that follows); a run no launch names (an
-  // earlier build's) is closed when it has a close row.
+  // earlier build's) is closed when it has a close row, and otherwise the
+  // journal cannot say whether it is open: not known.
   const launched = db.prepare(`SELECT COUNT(*) AS n FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { n: number }
   const newest = db.prepare(`SELECT ended_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null } | undefined
   const launches = launched.n
@@ -185,8 +192,8 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     })),
     gaps: gapsByAgent(db, sessions, agents),
     closedAt: closes.length > 0 ? closes[closes.length - 1]!.createdAt : null,
-    closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0,
-    launches: Math.max(1, launches),
+    closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0 ? true : null,
+    launches,
     notYetKnown: waitingLanesOf(db, run),
   }
 }
