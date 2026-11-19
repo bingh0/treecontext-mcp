@@ -138,9 +138,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // unit that builds that line (unit 11, below); the
     // D487 scenario's main agent makes 3 calls, not 5; D651's "as extra
     // detail ... ran in a temporary worktree" is not built (the replay also
-    // puts every event in the world's project); D526 reads each subagent
-    // "not yet ended", a word the run's read does not use (it reads "live",
-    // OUTCOME_LIVE), held for the owner; D608's first scenario resumes a
+    // puts every event in the world's project); D608's first scenario resumes a
     // workflow subagent, which 2.1.328 refuses; D608's latest-ending
     // scenario says "found 5 callers" where the recording says "found 3
     // callers" (held for the owner); D609 makes 1 call after the resume,
@@ -156,8 +154,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // workflows-at-once's "wf-a" subagents make 1 call each, not 2;
     // workflow-named-agent-type's are 2 of a named type). Pinned below the
     // charter by tests/workflow-placement.test.ts (two workflows at once:
-    // every row of a waiting lane names its own writer and no run) until
-    // D525/D526 bind once the line beside the result exists.
+    // every row of a waiting lane names its own writer and no run).
     // Unit 11 (the line beside the result) bound the D487 outline's rows
     // 1|1 and 3|2 (workflow-1-subagent-1-call, workflow-3-subagents-2-calls)
     // and the D536 outline's row 1|0|0 (workflow-1-subagent-1-call); each
@@ -168,10 +165,12 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // leaves the two reading the run "before the next hook event" unbound:
     // the subagent's captured call waits in staging for the server's drain
     // when the line is emitted, so the journal has not caught up by then
-    // (D513's own promise, not built). D525's row 3|2 and D526 bind every
-    // Then but the one reading each subagent of "A" as "not yet ended", the
-    // word held for the owner (the run's read says "live"); with that step
-    // stubbed to read "live", both ran green (two-workflows-at-once).
+    // (D513's own promise, not built). D525's row 3|2 and D526 bound every
+    // Then (two-workflows-at-once); unit 13, the read of a run, bound the
+    // one reading each subagent of "A" as "not yet ended", the word the
+    // owner ruled on 2026-11-19 for a subagent with no stop event at the
+    // read. D526 left this register; D525's outline stays for its row 1|2
+    // (workflow "A" of 1 subagent: no recording).
 
     // Unit 3 (what a subagent is told at its start) bound D593's outline at
     // its two sizes (workflow-1-subagent-1-call, workflow-3-subagents-2-
@@ -198,7 +197,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "no row of a headless run appears only when a later session starts",
       "workflows of <a> and <b> subagents running at once keep two runs, each lane naming its own",
       "two overlapping workflows keep identical calls apart and each closes its own run",
-      "one of two overlapping workflows finishing neither lists nor settles the other's subagents",
       "a workflow of <outer> subagents running a workflow of <inner> is one run of <total> subagents",
       "the inner workflow's grouping is extra detail, shown where found and unknown where not",
       "a structured reply or a plain final message is the subagent's summary, found through the run",
@@ -368,6 +366,16 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // recording. Pinned below the charter by tests/workflow-result-line.test.ts
     // (the composer) and tests/workflow-result-line-hook.test.ts (each
     // state, from recordings).
+    // Unit 13 (the read of a run) bound the D522 outline's row 1|0|1|0|0
+    // and the D573 outline's row 1|1, both from workflow-1-subagent-1-call
+    // (2.1.328); each outline stays listed for its other rows (the D522
+    // row of 3 subagents, 1 worker and a brief of another run; the D573
+    // rows of 64 and 1000). Unbound, each named in the unit's report: the
+    // small-run scenario (a run of 3 with 2 summaries and 1 without a stop:
+    // no recording; the names and the summary text are not the recorded
+    // ones), the run too large to list (1000 subagents), and the one on what
+    // the journal saw of a subagent (no recording leaves a gap in a lane).
+    // Pinned below the charter by tests/workflow-run-read.test.ts.
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",

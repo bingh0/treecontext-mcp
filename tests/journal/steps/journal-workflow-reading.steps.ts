@@ -19,10 +19,11 @@
  */
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
-import { openCaptureWorld, type CaptureWorld } from '../capture-harness.js'
+import { openCaptureWorld, drainStaging, rawJournal, type CaptureWorld } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '../standins.js'
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
+import { mcpOver, parseTool } from '../world.js'
 
 export interface WorkflowReadingWorld extends CaptureWorld {
   /** The recorded run the scenario's "r7" stands for. */
@@ -35,7 +36,26 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   launchSession?: string
   /** The line the prompt hook emitted beside the result, or null. */
   beside?: string | null
+  /** What an agent's read of the run returned (the export tool's reply). */
+  read?: Record<string, unknown>
+  /** The recorded file the run is, and its client version. */
+  recorded?: { file: string; version: string }
+  /** The subagents the recording started, and those that sent a stop. */
+  started?: string[]
+  stopped?: string[]
 }
+
+/** The shape of a read's `run_read` section, as the steps read it. */
+export interface RunReadOf {
+  facts: { run: string; label: string | null; state: string; launched: string }
+  counts: Record<string, number>
+  counts_of: string
+  workers: string
+  named: Array<{ agent_id: string; label: string | null; outcome: string; lane_holds: string; saw: Record<string, string> }>
+  under_a_brief: Array<{ agent_id: string; label: string | null; brief_run: string }>
+  ended_with_a_summary: { count: number; listed: unknown }
+}
+
 
 const READING = (run: string): string =>
   ` Read the run: treecontext_export with run "${run}"; one subagent's lane: treecontext_export with writer set to its id.`
@@ -112,5 +132,119 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     const line = oneLineBeside(w)
     expect(line.startsWith(`treecontext: workflow run "${w.run!}" `)).toBe(true)
     expect(line.endsWith(READING(w.run!))).toBe(true)
+  })
+
+  // ── D522, row 1|0|1|0|0: workflow-1-subagent-1-call.ndjson (2.1.328) ──
+  // One default subagent that ran `echo one` and ended with its reply. The
+  // recording holds no worker (every event of an agent is that subagent's
+  // own, and it started nothing), and no brief (checked in the journal
+  // after the replay). Another row of the outline needs a recording with
+  // workers, a subagent with no stop and a brief of another run: none is
+  // recorded, so that row's Given matches no definition and stays held.
+  const startedAndStopped = (events: Array<Record<string, unknown>>): { started: string[]; stopped: string[] } => ({
+    started: events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])),
+    stopped: events.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id'])),
+  })
+  const readTheRun = async (w: WorkflowReadingWorld): Promise<Record<string, unknown>> => {
+    const client = w.client ?? await mcpOver(w)
+    w.read = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run: w.run! } }))
+    return w.read
+  }
+  const runReadOf = (w: WorkflowReadingWorld): RunReadOf => {
+    const rr = w.read!['run_read'] as RunReadOf | undefined
+    expect(rr, 'the read of the run carries no run_read section').toBeDefined()
+    return rr!
+  }
+  const recordedRun = async (w: WorkflowReadingWorld, file: string, version: string): Promise<void> => {
+    const wf = recordedWorkflow(file, version)
+    Object.assign(w, { run: wf.run, label: wf.label, events: wf.events, resultAt: wf.resultLine, recorded: { file, version }, ...startedAndStopped(wf.events) })
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, version, wf.file)
+    replayRecordedSession(w, wf.events, { lines: (l) => l < wf.resultLine })
+    // The result arrives: the line the journal emits beside it is kept, for
+    // the steps that compare the read's counts with the line's.
+    w.beside = emittedBeside(replayRecordedSession(w, wf.events, { lines: (l) => l === wf.resultLine }), wf.resultLine)
+  }
+
+  reg.define(/^the workflow run "r7" of (1) subagents and (0) workers: (1) ended with a summary and (0) ended without a stop event, (0) of the (1) having worked under a brief of the run "r2"$/, async (w: WorkflowReadingWorld, subagents: unknown, workers: unknown, summarized: unknown, nostop: unknown, briefed: unknown, _of: unknown) => {
+    await recordedRun(w, 'workflow-1-subagent-1-call.ndjson', '2.1.328')
+    expect(w.started).toHaveLength(Number(subagents))
+    expect(w.stopped).toHaveLength(Number(summarized))
+    expect(w.started!.filter((id) => !w.stopped!.includes(id))).toHaveLength(Number(nostop))
+    // No worker: no event of the recording is a worker's, and the one
+    // subagent only ran a shell command.
+    expect(w.events!.filter((e) => e['agent_id'] !== undefined && e['hook_event_name'] === 'PostToolUse').map((e) => e['tool_name'])).toEqual(['Bash'])
+    expect(Number(workers)).toBe(0)
+    // No brief anywhere: the recording's session wrote none.
+    await drainStaging(w)
+    expect(rawJournal(w).filter((n) => n.metadata['kind'] === 'brief')).toHaveLength(Number(briefed))
+  })
+
+  reg.define(/^an agent reads the run "r7" in the conversation$/, async (w: WorkflowReadingWorld) => {
+    await readTheRun(w)
+  })
+
+  reg.define(/^the agent that reads the run sees the run's facts and its counts for the whole run: (1) subagents, (1) ended with a summary, (0) ended without a stop event, (0) under a brief and (0) workers$/, (w: WorkflowReadingWorld, subagents: unknown, summarized: unknown, nostop: unknown, briefed: unknown, workers: unknown) => {
+    const rr = runReadOf(w)
+    // The facts: the run, its label and whether it is open.
+    expect(rr.facts).toMatchObject({ run: w.run!, label: w.label!, state: 'closed', launched: 'once' })
+    expect(rr.counts).toEqual({
+      subagents: Number(subagents), ended_with_a_summary: Number(summarized), stopped_leaving_no_summary: 0,
+      ended_without_a_stop_event: Number(nostop), 'not yet ended': 0, under_a_brief: Number(briefed), workers: Number(workers),
+    })
+    // The counts are the line's: the one the hook put beside the result.
+    expect(oneLineBeside(w)).toContain(`: ${String(subagents)} subagent${Number(subagents) === 1 ? '' : 's'}, ${String(summarized)} ended with a summary, 0 stopped leaving no summary, ${String(nostop)} ended without a stop event; ${String(workers)} workers apart from them.`)
+  })
+
+  reg.define(/^the agent sees each of the (0) that ended without a stop event named with its id, its label when known and what its lane holds$/, (w: WorkflowReadingWorld, nostop: unknown) => {
+    const rr = runReadOf(w)
+    const expected = w.started!.filter((id) => !w.stopped!.includes(id))
+    expect(expected).toHaveLength(Number(nostop))
+    expect(rr.named.map((n) => n.agent_id).sort()).toEqual(expected.sort())
+    for (const n of rr.named) expect(Object.keys(n)).toEqual(expect.arrayContaining(['agent_id', 'label', 'lane_holds']))
+  })
+
+  reg.define(/^the agent sees each of the (0) that worked under a brief named with the run "r2"$/, (w: WorkflowReadingWorld, briefed: unknown) => {
+    expect(runReadOf(w).under_a_brief).toHaveLength(Number(briefed))
+  })
+
+  reg.define(/^the agent sees each of the (0) workers under the subagent that started it$/, (w: WorkflowReadingWorld, workers: unknown) => {
+    // The recording holds none (the Given); the read counts none and says
+    // that workers are not built, never listing one it could not know.
+    const rr = runReadOf(w)
+    expect(rr.counts['workers']).toBe(Number(workers))
+    expect(rr.workers).toMatch(/^not built/)
+  })
+
+  // ── D573, row 1|1: the same recording ─────────────────────────────
+
+  reg.define(/^the developer launched a workflow of (1) subagents, and the client's recorded events carried (1) subagent start events for the run "r7"$/, async (w: WorkflowReadingWorld, launched: unknown, seen: unknown) => {
+    await recordedRun(w, 'workflow-1-subagent-1-call.ndjson', '2.1.328')
+    // What the script meant to start: its own agent() calls, as the launch
+    // carries the script; and what the client's events showed start.
+    const launch = w.events!.find((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)!
+    const script = String((launch['tool_input'] as Record<string, unknown>)['script'])
+    expect(script.match(/\bagent\(/g)).toHaveLength(Number(launched))
+    expect(w.started).toHaveLength(Number(seen))
+  })
+
+  reg.define(/^an agent reads the run "r7"$/, async (w: WorkflowReadingWorld) => {
+    await readTheRun(w)
+  })
+
+  reg.define(/^the agent that reads the run sees (1) subagents, and the read says the count is of the subagents the journal saw start$/, (w: WorkflowReadingWorld, seen: unknown) => {
+    const rr = runReadOf(w)
+    expect(rr.counts['subagents']).toBe(Number(seen))
+    expect(rr.counts_of).toMatch(/^the subagents the journal saw start;/)
+  })
+
+  reg.define(/^the agent sees no number of subagents the workflow's script meant to start$/, (w: WorkflowReadingWorld) => {
+    // The read gives one count of subagents, the journal's: the facts and
+    // the counts hold exactly the fields below, none of them a number the
+    // script meant, and the words that say whose count it is disown one.
+    const rr = runReadOf(w)
+    expect(rr.counts_of).toContain("nothing is said of how many subagents the workflow's script meant to start")
+    expect(Object.keys(rr.counts).sort()).toEqual(['ended_with_a_summary', 'ended_without_a_stop_event', 'not yet ended', 'stopped_leaving_no_summary', 'subagents', 'under_a_brief', 'workers'])
+    expect(Object.keys(rr.facts).sort()).toEqual(['closed_at', 'label', 'launched', 'opened_at', 'run', 'state'])
   })
 }

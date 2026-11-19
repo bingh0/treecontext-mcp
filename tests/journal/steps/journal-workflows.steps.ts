@@ -399,17 +399,21 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     expect(w.runRead!['run_file']).toEqual({ mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: true })
   })
 
-  reg.define(/^the agent sees "(a1)" still read as "ended without a stop event" and "(a1-retry)" with its own lane$/, (w: WorkflowsWorld, first: unknown, retry: unknown) => {
+  reg.define(/^the agent sees "(a1)" still read as "ended without a stop event" and "(a1-retry)" with its own lane$/, async (w: WorkflowsWorld, first: unknown, retry: unknown) => {
     const x = laneOfRead(w, String(first))
     expect([x.outcome, x.summary, x.clientWords]).toEqual([OUTCOME_NO_STOP, null, null])
     const y = laneOfRead(w, String(retry))
     expect(y.writer).toBe(`${WORKFLOW_SUBAGENT_TYPE}@${y.agent_id}`)
     expect(y.writer).not.toBe(x.writer)
     expect(y.outcome).toBe(OUTCOME_WITH_SUMMARY)
-    // Its own lane: its summary row is in the run's entries, written by it.
+    // Its own lane: its summary is a pointer in the read (never its text,
+    // D522), and the row the pointer names was written by it.
     const nodes = ((w.runRead!['nodes'] ?? []) as Array<{ nodeId: string; metadata: Record<string, unknown> }>)
-    const summary = nodes.find((n) => n.nodeId === y.summary)
-    expect(summary?.metadata['_writer']).toBe(y.writer)
+    expect(y.summary).toEqual(expect.any(String))
+    expect(nodes.find((n) => n.nodeId === y.summary)).toBeUndefined()
+    const client = w.client ?? await mcpOver(w)
+    const row = (parseTool(await client.callTool({ name: 'treecontext_export', arguments: { node_id: y.summary! } }))['nodes'] as Array<{ metadata: Record<string, unknown> }>)[0]!
+    expect(row.metadata['_writer']).toBe(y.writer)
     expect(nodes.filter((n) => n.metadata['_writer'] === x.writer)).toEqual([])
   })
 
@@ -735,8 +739,10 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // message launching "wf-a" (3 subagents labelled a1..a3 in the client's
   // run file, sleeping 8 s) and "wf-b" (2 quick ones, b1 and b2). The
   // scenario's "A" and "B" are those. The Thens reading each subagent of
-  // "A" as "not yet ended" are not bound: the run's read says "live"
-  // (OUTCOME_LIVE), a word held for the owner; both scenarios stay held.
+  // "A" as "not yet ended" are bound below (the owner's ruling of
+  // 2026-11-19: that is the one word for a subagent with no stop event
+  // at the read). Row 1|2 of D525's outline has no recording (workflow "A"
+  // of 1 subagent), so that outline stays listed in the register.
   const twoAtOnce = async (w: WorkflowsWorld): Promise<void> => {
     const file = 'two-workflows-at-once.ndjson'
     const events = recordedSession('2.1.328', file)
@@ -868,6 +874,34 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
       expect(lines[0]).toMatch(/begin from your prompt/)
       // It is the whole of what a subagent with no brief is told.
       expect(out.hookSpecificOutput.additionalContext).toBe(lines[0])
+    }
+  })
+
+  /** The read's section of a run: its facts and counts, as the steps read it. */
+  interface RunReadHead { facts: { state: string }; counts: Record<string, number>; named: Array<{ agent_id: string; outcome: string }> }
+
+  reg.define(/^an agent that reads the run for "A" sees it open, listing (3) subagents, each "not yet ended"$/, async (w: WorkflowsWorld, n: unknown) => {
+    const read = await agentReadsRunWhole(w, w.runA!)
+    const lanes = (read['lanes'] ?? []) as LaneOfRead[]
+    expect(lanes).toHaveLength(Number(n))
+    for (const l of lanes) expect(l.outcome, l.agent_id).toBe('not yet ended')
+    // The run is open (its result has not arrived), and its counts say so
+    // in the same word: all of them "not yet ended", none settled.
+    const rr = read['run_read'] as RunReadHead
+    expect(rr.facts.state).toBe('open')
+    expect(rr.counts).toMatchObject({ subagents: Number(n), ended_with_a_summary: 0, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 0, 'not yet ended': Number(n) })
+    expect(read['outcomes']).toMatchObject({ 'not yet ended': Number(n) })
+    expect(rr.named.map((x) => x.outcome)).toEqual(Array.from({ length: Number(n) }, () => 'not yet ended'))
+  })
+
+  reg.define(/^an agent that reads the run for "A" sees each of "(a1)", "(a2)" and "(a3)" "not yet ended"$/, async (w: WorkflowsWorld, ...names: unknown[]) => {
+    const read = await agentReadsRunWhole(w, w.runA!)
+    const lanes = (read['lanes'] ?? []) as LaneOfRead[]
+    const named = (read['run_read'] as RunReadHead).named
+    for (const name of names) {
+      const id = w.named![String(name)]!
+      expect(lanes.find((l) => l.agent_id === id)?.outcome, String(name)).toBe('not yet ended')
+      expect(named.find((x) => x.agent_id === id)?.outcome, String(name)).toBe('not yet ended')
     }
   })
 }

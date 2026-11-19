@@ -89,6 +89,7 @@ import {
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, RUN_NOT_YET_KNOWN,
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
+import { readRunCensus, type RunCensus } from './workflow-run-census.js'
 import { settleLiveLanesOfRun, laneIdsOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
@@ -1787,6 +1788,15 @@ export class FlatStore implements MemoryStore {
       lanes, outcomes: outcomeCounts(lanes), run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: file !== null },
       run_not_yet_known: { lanes: waiting, reads: RUN_NOT_YET_KNOWN },
     }
+  }
+
+  /** The census of a workflow run, the reading the line beside a result is
+   *  made from and the read of the run too (workflow-run-census.ts). Null
+   *  for a run no registration or open row names. */
+  runCensus(run: string): RunCensus | null {
+    this.ensureOpen()
+    const census = readRunCensus(this.db, run, { treeId: this.treeId })
+    return census.lanes.length === 0 && census.open === null ? null : census
   }
 
   /** The newest summary row in a leg's lane, the return the pointer names

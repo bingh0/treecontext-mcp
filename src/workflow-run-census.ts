@@ -1,0 +1,192 @@
+/**
+ * The census of a workflow's run, read once for both who report it: the
+ * line beside the result (hooks/workflow-result.ts) and a reader's read of
+ * the run (the export tool's `run`, run-read.ts through FlatStore.runCensus).
+ * One function and two callers, so the line's counts and the read's counts
+ * can never disagree (D498, D522).
+ *
+ * Read from what units 1, 2 and 2b store: the run's open row and its label,
+ * each lane and how it ended (lanesOfRun, oldest start first, D536), what
+ * each lane holds (its tool calls, drained or still staged), the lane's
+ * brief where the hooks door registered it as a leg under one (D320), how
+ * often the run was launched, and the lanes whose run is not yet known
+ * (D669). Not read, because not built: workers a workflow's subagents
+ * started (D507, D530) and the span the journal was down (D564).
+ */
+import {
+  lanesOfRun, readRunFile, runFileCandidates, sessionsContinuing, laneIdsOfRun,
+  OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
+} from './subagent-endings.js'
+import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
+import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND } from './run-kinds.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, waitingLanesOf } from './workflow-runs.js'
+import { hasLegColumns } from './persistence/leg-registry.js'
+import type { RegistryHandle } from './persistence/session-registry.js'
+import type { LaneOutcome, ResultLineSubagent } from './workflow-result-line.js'
+
+/** A lane's outcome in the composer's terms. A workflow lane is never a
+ *  worker, so the worker-only readings (cut, found gone, invalid) do not
+ *  arise; one that did would have sent no stop event and is read so. */
+export function laneOutcomeOf(outcome: string): LaneOutcome {
+  switch (outcome) {
+    case OUTCOME_WITH_SUMMARY: return 'summary'
+    case OUTCOME_NO_SUMMARY: return 'no-summary'
+    case OUTCOME_LIVE: return 'live'
+    case OUTCOME_NO_STOP:
+    default: return 'no-stop'
+  }
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
+
+/** What each lane holds: its captured tool calls by agent id, the drained
+ *  rows and those still staged, each call once (by the client's call id,
+ *  else by its row). Counting the staged ones gives the same number whether
+ *  or not the drain has run when the result arrives (D513: the line's
+ *  counts are of the whole run). */
+function toolCallsByAgent(db: RegistryHandle, sessions: readonly string[], agents: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>()
+  if (agents.length === 0 || sessions.length === 0) return out
+  const sq = inList(sessions.length)
+  const aq = inList(agents.length)
+  let stagedSql = ''
+  try {
+    const cols = (db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).map((c) => c.name)
+    if (cols.includes('agent_id') && cols.includes('tool_use_id')) {
+      stagedSql = ` UNION ALL SELECT agent_id AS agent, COALESCE(tool_use_id, 's:' || id) AS k FROM staging
+          WHERE processed = 0 AND session_id IN (${sq}) AND tool_name IS NOT NULL AND agent_id IN (${aq})`
+    }
+  } catch { /* no staging: the drained rows alone */ }
+  const rows = db.prepare(
+    `SELECT agent, COUNT(DISTINCT k) AS n FROM (
+        SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, COALESCE(json_extract(metadata_json, '$.tool_use_id'), 'n:' || node_id) AS k
+          FROM nodes WHERE session_key IN (${sq}) AND json_extract(metadata_json, '$.tool_name') IS NOT NULL
+            AND json_extract(metadata_json, '$._writer_agent_id') IN (${aq})${stagedSql}
+      ) GROUP BY agent`,
+  ).all(...sessions, ...agents, ...(stagedSql ? [...sessions, ...agents] : [])) as Array<{ agent: string; n: number }>
+  for (const r of rows) out.set(r.agent, r.n)
+  return out
+}
+
+/** A lane's brief, where the hooks door registered it as a leg under one
+ *  (its role's brief, D320): the brief's run and key, and the numbers of
+ *  the checkpoints its lane wrote there. */
+function briefsByAgent(db: RegistryHandle, run: string, agents: readonly string[]): Map<string, NonNullable<ResultLineSubagent['brief']>> {
+  const out = new Map<string, NonNullable<ResultLineSubagent['brief']>>()
+  if (agents.length === 0 || !hasLegColumns(db)) return out
+  const legs = db.prepare(
+    `SELECT agent_id, run, run_key FROM session_registry WHERE workflow_run = ? AND run IS NOT NULL AND agent_id IN (${inList(agents.length)})`,
+  ).all(run, ...agents) as Array<{ agent_id: string; run: string; run_key: string | null }>
+  const numbers = db.prepare(
+    `SELECT DISTINCT json_extract(metadata_json, '$.${CHECKPOINT_NUMBER_KEY}') AS n FROM nodes
+      WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
+        AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ? AND (? IS NULL OR json_extract(metadata_json, '$.${KEY_META_KEY}') = ?)
+        AND json_extract(metadata_json, '$.${CHECKPOINT_NUMBER_KEY}') IS NOT NULL`,
+  )
+  for (const l of legs) {
+    const ns = (numbers.all(CHECKPOINT_KIND, l.agent_id, l.run, l.run_key, l.run_key) as Array<{ n: unknown }>)
+      .map((r) => Number(r.n)).filter((n) => Number.isInteger(n) && n >= 0)
+    out.set(l.agent_id, { run: l.run, key: l.run_key, checkpoints: ns })
+  }
+  return out
+}
+
+/** The capture gaps each lane holds, by agent id: the store's own
+ *  capture-gap rows (a hook event it could not write, gap-ledger.ts) filed
+ *  under the subagent they name. */
+function gapsByAgent(db: RegistryHandle, sessions: readonly string[], agents: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>()
+  if (agents.length === 0 || sessions.length === 0) return out
+  const rows = db.prepare(
+    `SELECT json_extract(metadata_json, '$.agent_id') AS agent, COUNT(*) AS n FROM nodes
+      WHERE session_key IN (${inList(sessions.length)}) AND json_extract(metadata_json, '$.source') = 'capture-gap'
+        AND json_extract(metadata_json, '$.agent_id') IN (${inList(agents.length)}) GROUP BY agent`,
+  ).all(...sessions, ...agents) as Array<{ agent: string; n: number }>
+  for (const r of rows) out.set(r.agent, r.n)
+  return out
+}
+
+export interface RunCensus {
+  run: string
+  /** The run's open row's metadata (empty where the run has no open row)
+   *  and the moment it was written. */
+  open: { metadata: Record<string, unknown>; createdAt: number } | null
+  /** The session the run was opened in, or null. */
+  openSession: string | null
+  /** The sessions the census read the lanes' rows in: the open row's
+   *  session and the /clear chain from it (else the caller's own). */
+  chain: readonly string[]
+  /** Whether the client's run file was found beside the launching session. */
+  runFileFound: boolean
+  /** The lanes as the store reads them, and the line's subagent for each,
+   *  in the same order (oldest start first). */
+  lanes: readonly LaneRead[]
+  subagents: readonly ResultLineSubagent[]
+  /** The capture gaps each lane holds, by agent id (none: absent). */
+  gaps: ReadonlyMap<string, number>
+  /** The moment the run's newest close row was written, else null; and
+   *  whether the run is closed: its newest launch has had its result. */
+  closedAt: number | null
+  closed: boolean
+  /** How many launches the run has (1 when it records none). */
+  launches: number
+  /** Lanes whose run is not yet known (D669). */
+  notYetKnown: number
+}
+
+/**
+ * The census of one run. `treeId` is the namespace's tree where the caller
+ * holds one (the reader's store), null where the hook reads the file whole;
+ * `sessionId` is the session the caller reads in, used for the /clear chain
+ * only where the run has no open row naming its own.
+ */
+export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: number | null; sessionId?: string | null }): RunCensus {
+  const open = runOpenOf(db as unknown as RunsHandle, o.treeId, run)
+  const m = (open?.metadata ?? {}) as Record<string, unknown>
+  const openSession = str(m['_cc_session_id'])
+  const chain = openSession !== null ? sessionsContinuing(db, openSession) : (o.sessionId ? [o.sessionId] : [])
+  const laneIds = new Set(laneIdsOfRun(db, run))
+  const runFile = open !== null
+    ? readRunFile(runFileCandidates({ run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: openSession }), laneIds)
+    : null
+  const lanes = lanesOfRun(db, run, runFile)
+  const agents = lanes.map((l) => l.agent_id)
+  const sessions = [...new Set([...chain, ...lanes.flatMap((l) => sessionsContinuing(db, l.session_id))])]
+  const calls = toolCallsByAgent(db, sessions, agents)
+  const briefs = briefsByAgent(db, run, agents)
+  // A run is open until its newest launch has had its result (a relaunch
+  // reopens it; a launch the client stopped and never reported on is
+  // passed over by the relaunch that follows); a run no launch names (an
+  // earlier build's) is closed when it has a close row.
+  const launched = db.prepare(`SELECT COUNT(*) AS n FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { n: number }
+  const newest = db.prepare(`SELECT ended_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null } | undefined
+  const launches = launched.n
+  const closes = runClosesOf(db as unknown as RunsHandle, o.treeId, run)
+  return {
+    run,
+    open: open !== null ? { metadata: m, createdAt: open.createdAt } : null,
+    openSession,
+    chain,
+    runFileFound: runFile !== null,
+    lanes,
+    subagents: lanes.map((l) => ({
+      id: l.agent_id,
+      // Choice 10: a subagent's label is the one the client's run file gave
+      // its attempt, where the file is found; else none is known.
+      label: runFile?.byAgent.get(l.agent_id)?.label ?? null,
+      outcome: laneOutcomeOf(l.outcome),
+      toolCalls: calls.get(l.agent_id) ?? 0,
+      // Choice 11: the client's stated error, as the client's words; a
+      // reason the client did not state is never given (the reading's
+      // clientWords is null then).
+      clientWords: l.clientWords,
+      brief: briefs.get(l.agent_id) ?? null,
+    })),
+    gaps: gapsByAgent(db, sessions, agents),
+    closedAt: closes.length > 0 ? closes[closes.length - 1]!.createdAt : null,
+    closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0,
+    launches: Math.max(1, launches),
+    notYetKnown: waitingLanesOf(db, run),
+  }
+}

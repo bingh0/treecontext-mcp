@@ -25,19 +25,13 @@
  * outage.
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import {
-  lanesOfRun, readRunFile, runFileCandidates, sessionsContinuing, laneIdsOfRun,
-  OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE,
-} from '../subagent-endings.js'
-import { runOpenOf, CHECKPOINT_NUMBER_KEY } from '../runs.js'
-import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND } from '../run-kinds.js'
-import {
-  WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, waitingLanesOf, launchSessionsOf,
-  type TaskNotification,
-} from '../workflow-runs.js'
-import { hasLegColumns } from '../persistence/leg-registry.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, type TaskNotification } from '../workflow-runs.js'
+import { readRunCensus } from '../workflow-run-census.js'
 import { HOOK_CONTEXT_CAP } from '../first-moment.js'
-import { workflowResultLine, type LaneOutcome, type ResultLineRun, type ResultLineSubagent } from '../workflow-result-line.js'
+import { workflowResultLine, type ResultLineRun } from '../workflow-result-line.js'
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
 
 /** The client's own count of the subagents a relaunch replayed, from its
  *  notification's diagnostics: `Resume: 2 of the journal's 2 saved results
@@ -56,74 +50,6 @@ export function replayedCountOf(diagnostics: string | null): number | null {
   return m ? Number(m[1]) : null
 }
 
-/** A lane's outcome in the composer's terms. A workflow lane is never a
- *  worker, so the worker-only readings (cut, found gone, invalid) do not
- *  arise; one that did would have sent no stop event and is read so. */
-function laneOutcomeOf(outcome: string): LaneOutcome {
-  switch (outcome) {
-    case OUTCOME_WITH_SUMMARY: return 'summary'
-    case OUTCOME_NO_SUMMARY: return 'no-summary'
-    case OUTCOME_LIVE: return 'live'
-    case OUTCOME_NO_STOP:
-    default: return 'no-stop'
-  }
-}
-
-const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
-const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
-
-/** What each lane holds: its captured tool calls by agent id, the drained
- *  rows and those still staged, each call once (by the client's call id,
- *  else by its row). Counting the staged ones gives the same number whether
- *  or not the drain has run when the result arrives (D513: the line's
- *  counts are of the whole run). */
-function toolCallsByAgent(db: DatabaseType, sessions: readonly string[], agents: readonly string[]): Map<string, number> {
-  const out = new Map<string, number>()
-  if (agents.length === 0 || sessions.length === 0) return out
-  const sq = inList(sessions.length)
-  const aq = inList(agents.length)
-  let stagedSql = ''
-  try {
-    const cols = (db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).map((c) => c.name)
-    if (cols.includes('agent_id') && cols.includes('tool_use_id')) {
-      stagedSql = ` UNION ALL SELECT agent_id AS agent, COALESCE(tool_use_id, 's:' || id) AS k FROM staging
-          WHERE processed = 0 AND session_id IN (${sq}) AND tool_name IS NOT NULL AND agent_id IN (${aq})`
-    }
-  } catch { /* no staging: the drained rows alone */ }
-  const rows = db.prepare(
-    `SELECT agent, COUNT(DISTINCT k) AS n FROM (
-        SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, COALESCE(json_extract(metadata_json, '$.tool_use_id'), 'n:' || node_id) AS k
-          FROM nodes WHERE session_key IN (${sq}) AND json_extract(metadata_json, '$.tool_name') IS NOT NULL
-            AND json_extract(metadata_json, '$._writer_agent_id') IN (${aq})${stagedSql}
-      ) GROUP BY agent`,
-  ).all(...sessions, ...agents, ...(stagedSql ? [...sessions, ...agents] : [])) as Array<{ agent: string; n: number }>
-  for (const r of rows) out.set(r.agent, r.n)
-  return out
-}
-
-/** A lane's brief, where the hooks door registered it as a leg under one
- *  (its role's brief, D320): the brief's run and key, and the numbers of
- *  the checkpoints its lane wrote there. */
-function briefsByAgent(db: DatabaseType, run: string, agents: readonly string[]): Map<string, NonNullable<ResultLineSubagent['brief']>> {
-  const out = new Map<string, NonNullable<ResultLineSubagent['brief']>>()
-  if (agents.length === 0 || !hasLegColumns(db)) return out
-  const legs = db.prepare(
-    `SELECT agent_id, run, run_key FROM session_registry WHERE workflow_run = ? AND run IS NOT NULL AND agent_id IN (${inList(agents.length)})`,
-  ).all(run, ...agents) as Array<{ agent_id: string; run: string; run_key: string | null }>
-  const numbers = db.prepare(
-    `SELECT DISTINCT json_extract(metadata_json, '$.${CHECKPOINT_NUMBER_KEY}') AS n FROM nodes
-      WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
-        AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ? AND (? IS NULL OR json_extract(metadata_json, '$.${KEY_META_KEY}') = ?)
-        AND json_extract(metadata_json, '$.${CHECKPOINT_NUMBER_KEY}') IS NOT NULL`,
-  )
-  for (const l of legs) {
-    const ns = (numbers.all(CHECKPOINT_KIND, l.agent_id, l.run, l.run_key, l.run_key) as Array<{ n: unknown }>)
-      .map((r) => Number(r.n)).filter((n) => Number.isInteger(n) && n >= 0)
-    out.set(l.agent_id, { run: l.run, key: l.run_key, checkpoints: ns })
-  }
-  return out
-}
-
 /**
  * The record the line is composed from, for the run whose launch's task
  * the notification names, read in the session the notification arrived in.
@@ -137,24 +63,16 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
     .get(done.taskId, ...scope) as { run: string; launched_at: number } | undefined
   if (!launch) return null
   const run = launch.run
-  const open = runOpenOf(db, null, run)
-  const m = (open?.metadata ?? {}) as Record<string, unknown>
-  const openSession = str(m['_cc_session_id'])
+  // The census is the reader's too (workflow-run-census.ts): the line and
+  // the read of the run are made from one reading, so they cannot disagree.
+  const census = readRunCensus(db, run, { treeId: null, sessionId })
+  const m = census.open?.metadata ?? {}
   // Opened before this session's /clear: the run's open row belongs to an
   // earlier session of the chain this one continues. The time is the open
   // row's, the launch's moment (choice 7: given in ISO UTC).
-  const chain = openSession !== null ? sessionsContinuing(db, openSession) : [sessionId]
-  const openedBeforeClearAt = open !== null && openSession !== null && openSession !== sessionId && chain.includes(sessionId) ? open.createdAt : null
-  const laneIds = new Set(laneIdsOfRun(db, run))
-  const runFile = open !== null
-    ? readRunFile(runFileCandidates({ run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: openSession }), laneIds)
-    : null
-  const lanes = lanesOfRun(db, run, runFile)
-  const agents = lanes.map((l) => l.agent_id)
-  const sessions = [...new Set([...chain, ...lanes.flatMap((l) => sessionsContinuing(db, l.session_id))])]
-  const calls = toolCallsByAgent(db, sessions, agents)
-  const briefs = briefsByAgent(db, run, agents)
-  const launches = (db.prepare(`SELECT COUNT(*) AS n FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { n: number }).n
+  const openedBeforeClearAt = census.open !== null && census.openSession !== null && census.openSession !== sessionId && census.chain.includes(sessionId) ? census.open.createdAt : null
+  const lanes = census.lanes
+  const launches = census.launches
   // A relaunch (D524): how many the client replayed, as its notification
   // states it; how many ran, the lanes this launch started (a replayed
   // subagent sends no event, so every lane started since this launch ran).
@@ -166,27 +84,15 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
     label: str(m[WORKFLOW_LABEL_KEY]),
     openedBeforeClearAt,
     status: done.status,
-    subagents: lanes.map((l) => ({
-      id: l.agent_id,
-      // Choice 10: a subagent's label is the one the client's run file gave
-      // its attempt, where the file is found; else none is known.
-      label: runFile?.byAgent.get(l.agent_id)?.label ?? null,
-      outcome: laneOutcomeOf(l.outcome),
-      toolCalls: calls.get(l.agent_id) ?? 0,
-      // Choice 11: the client's stated error, as the client's words; a
-      // reason the client did not state is never given (the reading's
-      // clientWords is null then).
-      clientWords: l.clientWords,
-      brief: briefs.get(l.agent_id) ?? null,
-    })),
+    subagents: census.subagents,
     // Workers a workflow's subagents started (D507, D530): not built; none
     // is counted.
     workers: [],
-    launches: Math.max(1, launches),
+    launches,
     replayed: replayedCount !== null ? { replayed: replayedCount, ran } : null,
     // The span the journal was down during the run (D564): not built.
     down: null,
-    notYetKnown: waitingLanesOf(db, run),
+    notYetKnown: census.notYetKnown,
   }
 }
 

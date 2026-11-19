@@ -25,6 +25,8 @@ import { fileURLToPath } from 'node:url'
 import { sessionOf, NO_SESSION } from './dedup-identity.js'
 import { WRITER_STAMP_KEYS } from './persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND } from './run-kinds.js'
+import { runReadOf, RUN_READ_LIST_LIMIT } from './run-read.js'
+import type { RunCensus } from './workflow-run-census.js'
 import { FIRST_MOMENTS_NOTE, doorLineNote, errorTailNote, firstMomentLegName, summaryLegName, type RunForm } from './run-export.js'
 import { PROMPT_FOUND_NOTE } from './subagent-endings.js'
 
@@ -209,6 +211,10 @@ export interface HandoffExporter {
    *  subagent-endings.ts): each subagent's outcome, its summary, the three
    *  outcomes counted apart, the client's run file as extra detail. */
   runLanes?(run: string): { lanes: unknown[]; outcomes: Record<string, number>; run_file: Record<string, unknown> } | null
+  /** The census of a workflow run (FlatStore.runCensus), the reading the
+   *  line beside a result is made from, which the read of the run is made
+   *  from too (run-read.ts). */
+  runCensus?(run: string): RunCensus | null
 }
 
 /** The version of treecontext that wrote a file: this package's own. Both
@@ -275,6 +281,13 @@ export interface BuildHandoffOptions {
   /** A run's export (D300): the run named. The form is then `skeleton`
    *  or `whole`; any other is refused. */
   run?: string
+  /** A run's read, inline (D522): the page of the subagents that ended
+   *  with a summary to list, RUN_READ_PAGE of them to a page (1-based). */
+  lanesPage?: number
+  /** The size, in bytes, past which an inline run read counts the subagents
+   *  that ended with a summary and does not list them; the reply ceiling
+   *  by default (run-read.ts RUN_READ_LIST_LIMIT). */
+  runReadLimit?: number
 }
 
 /** A run export's reply lines by their keys (BuiltHandoff.runLines). */
@@ -338,9 +351,25 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   } else {
     rows = store.handoffRows(form as 'summaries' | 'whole', inline ? opts.inlineLimit : undefined)
   }
-  const { nodes, total } = rows
+  const { total } = rows
+  let nodes = rows.nodes
   const innerRuns = rows.innerRuns ?? []
   const omitted = total - nodes.length
+  // D522: the read of a workflow's run in the conversation (inline, the
+  // skeleton) carries no summary's text; each summary is read by its
+  // pointer. A file, and the whole form, carry every row.
+  const census = opts.run !== undefined && typeof store.runCensus === 'function' ? store.runCensus(opts.run) : null
+  const runRead = census !== null && census.lanes.length > 0 ? runReadOf(census, { ...(inline ? { listLimit: opts.runReadLimit ?? RUN_READ_LIST_LIMIT } : {}), ...(opts.lanesPage !== undefined ? { page: opts.lanesPage } : {}) }) : null
+  let summariesByPointer = false
+  if (runRead !== null && inline && form === 'skeleton') {
+    const laneAgents = new Set(census!.lanes.map((l) => l.agent_id))
+    const kept = nodes.filter((n) => {
+      const md = (n as { metadata?: Record<string, unknown> | null }).metadata
+      return !(md?.['kind'] === SUBAGENT_SUMMARY_KIND && typeof md['_writer_agent_id'] === 'string' && laneAgents.has(md['_writer_agent_id']))
+    })
+    summariesByPointer = kept.length < nodes.length
+    nodes = kept
+  }
   const runLines = opts.run !== undefined ? runNotes(nodes, form) : {}
   const notes = Object.values(runLines)
   const innerRunsLine = innerRuns.length > 0
@@ -373,6 +402,16 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     node_count: nodes.length,
     version: 1,
     namespace: store.namespace,
+  }
+  if (runRead !== null) {
+    head['run_read'] = runRead.runRead
+    // Counted and not listed: the others only (the way to read the rest is
+    // in run_read's ended_with_a_summary).
+    if (!runRead.summarizedListed) head['lanes'] = (head['lanes'] as Array<{ agent_id: string }>).filter((l) => runRead.laneIds.has(l.agent_id))
+    if (summariesByPointer) {
+      head['holds'] = `${String(head['holds'])}; the subagents' summary rows excepted, each read by its pointer (see summaries)`
+      head['summaries'] = "The subagents' summary rows are left out of this reply: each is a pointer, read with treecontext_export and node_id set to it."
+    }
   }
   if (inline) {
     head['omitted'] = omitted
@@ -547,6 +586,8 @@ export interface RunExportRequest {
    *  built text is returned (an inline export, with `inlineLimit`). */
   abs?: string
   inlineLimit?: number
+  /** An inline run read's page of the subagents that ended with a summary. */
+  lanesPage?: number
 }
 
 export type RunExportResult =
@@ -581,6 +622,7 @@ export function exportRun(store: HandoffExporter, req: RunExportRequest): RunExp
     form, run: req.run, project: req.project, path: req.path,
     ...(req.outsideProject !== undefined ? { outsideProject: req.outsideProject } : {}),
     ...(req.inlineLimit !== undefined && req.abs === undefined ? { inlineLimit: req.inlineLimit } : {}),
+    ...(req.lanesPage !== undefined && req.abs === undefined ? { lanesPage: req.lanesPage } : {}),
   })
   if (req.abs !== undefined) writeHandoffFile(req.abs, built.text)
   return { status: 'built', form, built, written: req.abs !== undefined }

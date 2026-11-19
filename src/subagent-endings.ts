@@ -52,7 +52,10 @@ export { ENDED_NO_STOP } from './persistence/session-registry.js'
 export const OUTCOME_WITH_SUMMARY = 'ended with a summary'
 export const OUTCOME_NO_SUMMARY = 'stopped leaving no summary'
 export const OUTCOME_NO_STOP = 'ended without a stop event'
-export const OUTCOME_LIVE = 'live'
+/** A subagent with no stop event at the read (the owner's ruling of
+ *  2026-11-19: "not yet ended" everywhere a reader reads it; the code's
+ *  name for it stays LIVE). */
+export const OUTCOME_LIVE = 'not yet ended'
 /** A worker the ticket door saw ended by a signal: the one state "cut"
  *  still names (D547). */
 export const OUTCOME_CUT = 'cut'

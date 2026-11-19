@@ -1,0 +1,451 @@
+/**
+ * The read of a workflow's run (unit 13, src/run-read.ts through the export
+ * tool's `run`), in each state the earlier units brought in. Every session
+ * here is a recording of Claude Code (tests/fixtures/claude-code-hooks),
+ * replayed through the commands install wires; where a test composes an
+ * order or a row no recording holds, it says so. Two things hold in every
+ * test that fires a result: the read's counts are the line's (one census,
+ * workflow-run-census.ts, read by both), and the read carries no summary's
+ * text, only its pointer (D522).
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS, type ReplayedEvent } from './journal/standins.js'
+import { mcpOver, parseTool } from './journal/world.js'
+import { IngestionLoop } from '../src/server/ingestion.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { runMigrations } from '../src/persistence/migrations.js'
+import { migrations } from '../src/persistence/migrations/index.js'
+import { workflowLaunchOf, taskNotificationOf } from '../src/workflow-runs.js'
+import { runReadOf, RUN_READ_PAGE, RUN_READ_LIST_LIMIT } from '../src/run-read.js'
+import { buildHandoff, type HandoffExporter } from '../src/handoff.js'
+import { OUTCOME_WITH_SUMMARY, OUTCOME_LIVE, PROMPT_NOT_FOUND, type LaneRead } from '../src/subagent-endings.js'
+import type { RunCensus } from '../src/workflow-run-census.js'
+import type { ResultLineSubagent } from '../src/workflow-result-line.js'
+
+const defers: Array<() => unknown> = []
+afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
+const world = (): CaptureWorld => ({ defer: (f) => { defers.push(f) } })
+
+type Events = Array<Record<string, unknown>>
+
+const launchesOf = (events: Events): Array<{ run: string; taskId: string; label: string }> =>
+  events.flatMap((e) => {
+    const l = e['hook_event_name'] === 'PostToolUse' ? workflowLaunchOf(e['tool_name'], e['tool_response']) : null
+    return l ? [{ run: l.run, taskId: l.taskId!, label: l.label! }] : []
+  })
+const resultLines = (events: Events): number[] =>
+  events.flatMap((e, i) => (e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null ? [i] : []))
+
+function addedContext(fired: ReplayedEvent[], line: number): string | null {
+  const f = fired.find((x) => x.line === line)
+  expect(f, `line ${line} was fired`).toBeDefined()
+  const out = f!.stdout.join('').trim()
+  if (out === '') return null
+  return (JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext
+}
+
+interface RunReadHead {
+  facts: { run: string; label: string | null; state: string; launched: string }
+  counts: Record<string, number>
+  counts_of: string
+  workers: string
+  run_not_yet_known?: { lanes: number; reads: string }
+  named: Array<{ agent_id: string; label: string | null; outcome: string; lane_holds: string; clientWords?: string; saw: Record<string, string> }>
+  under_a_brief: Array<{ agent_id: string; brief_run: string; brief_key: string | null }>
+  ended_with_a_summary: { count: number; listed: Array<{ agent_id: string; summary_pointer?: string; label: string | null; saw: Record<string, string>; brief?: { run: string } }> | string; read_them?: string; read_one: string }
+}
+type Reply = Record<string, unknown> & { run_read: RunReadHead; lanes: Array<{ agent_id: string; outcome: string; summary: string | null }>; outcomes: Record<string, number>; nodes: Array<{ nodeId: string; content: string; metadata: Record<string, unknown> }> }
+
+async function readRun(w: CaptureWorld, run: string, extra: Record<string, unknown> = {}): Promise<Reply> {
+  const client = w.client ?? await mcpOver(w)
+  return parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run, ...extra } })) as Reply
+}
+
+/** The counts the line states, in the read's words. */
+function countsOfLine(line: string): Record<string, number> {
+  const m = /: (\d+) subagents?, (\d+) ended with a summary, (\d+) stopped leaving no summary, (\d+) ended without a stop event(?:, (\d+) not yet ended)?; (\d+) workers? apart from them\./.exec(line)
+  expect(m, `the line's counts: ${line}`).not.toBeNull()
+  return {
+    subagents: Number(m![1]), ended_with_a_summary: Number(m![2]), stopped_leaving_no_summary: Number(m![3]),
+    ended_without_a_stop_event: Number(m![4]), 'not yet ended': Number(m![5] ?? 0), workers: Number(m![6]),
+  }
+}
+/** The read's counts are the line's, the two being one census. */
+function expectSameAsLine(rr: RunReadHead, line: string | null): void {
+  expect(line, 'a line beside the result').not.toBeNull()
+  const { under_a_brief: _u, ...counts } = rr.counts
+  void _u
+  expect(counts).toEqual(countsOfLine(line!))
+}
+
+const q = <T>(w: CaptureWorld, sql: string, ...args: unknown[]): T[] => {
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try { return db.prepare(sql).all(...(args as never[])) as T[] } finally { db.close() }
+}
+
+/** The summary texts of a run's lanes, and the pointer of each. */
+const summariesOf = (w: CaptureWorld): Array<{ id: string; text: string }> =>
+  q<{ id: string; text: string }>(w, "SELECT node_id AS id, content AS text FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")
+
+async function replayedWhole(version: string, file: string): Promise<{ w: CaptureWorld; events: Events; fired: ReplayedEvent[] }> {
+  const w = world()
+  await openCaptureWorld(w)
+  const events = recordedSession(version, file)
+  if (existsSync(join(RECORDED_HOOK_EVENTS, version, 'run-files', file.replace(/\.ndjson$/, '')))) clientRunFilesBeside(w, version, file)
+  return { w, events, fired: replayRecordedSession(w, events) }
+}
+
+describe('what the read gives of a run (D522, D573)', () => {
+  it('a run whose every subagent ended with a summary: facts, counts, each by pointer and never by text; the counts are the line\'s', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const [wf] = launchesOf(events)
+    const reply = await readRun(w, wf!.run)
+    const rr = reply.run_read
+    expect(rr.facts).toEqual({ run: wf!.run, label: 'w3x2', state: 'closed', opened_at: expect.any(String), closed_at: expect.any(String), launched: 'once' })
+    expect(rr.counts).toEqual({ subagents: 3, ended_with_a_summary: 3, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 0, 'not yet ended': 0, under_a_brief: 0, workers: 0 })
+    expectSameAsLine(rr, addedContext(fired, resultLines(events)[0]!))
+    expect(rr.counts_of).toBe("the subagents the journal saw start; nothing is said of how many subagents the workflow's script meant to start")
+    expect(rr.workers).toMatch(/^not built/)
+    expect(rr.named).toEqual([])
+    const listed = rr.ended_with_a_summary.listed as Array<{ agent_id: string; label: string | null; summary_pointer: string; saw: Record<string, string> }>
+    expect(listed.map((l) => l.label)).toEqual(['a1', 'a2', 'a3'])
+    for (const l of listed) expect(l.saw).toEqual({ start: 'arrived', stop: 'arrived', summary: 'left', lane: 'has no gap' })
+    // By pointer, never by text: no summary's text anywhere in the reply, no
+    // summary row among its entries; each pointer fetches its text.
+    const texts = summariesOf(w)
+    expect(texts).toHaveLength(3)
+    const wholeReply = JSON.stringify(reply)
+    for (const t of texts) {
+      expect(wholeReply).not.toContain(`"content": "${t.text}"`)
+      expect(reply.nodes.map((n) => n.nodeId)).not.toContain(t.id)
+      expect(listed.map((l) => l.summary_pointer)).toContain(t.id)
+      const fetched = parseTool(await (await mcpOver(w)).callTool({ name: 'treecontext_export', arguments: { node_id: t.id } })) as { nodes: Array<{ content: string }> }
+      expect(fetched.nodes[0]!.content).toBe(t.text)
+    }
+    expect(reply['summaries']).toMatch(/left out of this reply/)
+    // A file carries every row, the summaries too.
+    const file = JSON.parse((await import('../src/handoff.js')).buildHandoff(w.store! as never, { form: 'skeleton', project: 'p', path: 'x.json', run: wf!.run }).text) as { nodes: Array<{ nodeId: string }> }
+    for (const t of texts) expect(file.nodes.map((n) => n.nodeId)).toContain(t.id)
+  }, 120_000)
+
+  it('a run stopped by the tool: the one with a summary by pointer, the two without a stop event named with id, label and what the lane holds', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    const [wf] = launchesOf(events)
+    const rs = resultLines(events)
+    await drainStaging(w)
+    const reply = await readRun(w, wf!.run)
+    const rr = reply.run_read
+    expect(rr.counts).toMatchObject({ subagents: 3, ended_with_a_summary: 1, ended_without_a_stop_event: 2 })
+    const noStop = events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])).filter((id) => !events.some((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === id))
+    expect(rr.named.map((n) => n.agent_id).sort()).toEqual(noStop.sort())
+    for (const n of rr.named) {
+      expect(n.outcome).toBe('ended without a stop event')
+      expect(n.lane_holds).toMatch(/^its lane (is empty|holds \d+ tool calls?)$/)
+      expect(n.saw).toMatchObject({ start: 'arrived', stop: 'did not arrive', summary: 'none' })
+    }
+    // The lanes list the same three, each outcome in its own words.
+    expect(reply.lanes.map((l) => l.outcome).sort()).toEqual(['ended without a stop event', 'ended without a stop event', 'ended with a summary'].sort())
+    // When the result of this run is the last event, the line says the same.
+    const line = rs.length > 0 ? addedContext(fired, rs[rs.length - 1]!) : null
+    if (line !== null) expectSameAsLine(rr, line)
+  }, 120_000)
+
+  it('a held reply: the refused subagent named with the client\'s words, the structured reply\'s subagent ended with a summary; the counts are the line\'s', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.327', 'workflow-subagent-endings.ndjson')
+    const [wf] = launchesOf(events)
+    const [result] = resultLines(events)
+    const reply = await readRun(w, wf!.run)
+    const rr = reply.run_read
+    expect(rr.counts).toMatchObject({ subagents: 8, ended_with_a_summary: 6, ended_without_a_stop_event: 2 })
+    expectSameAsLine(rr, addedContext(fired, result!))
+    const refused = String(events.find((e) => e['hook_event_name'] === 'StopFailure')!['agent_id'])
+    const named = rr.named.find((n) => n.agent_id === refused)!
+    expect(named.clientWords).toBe('model_not_found')
+    expect(named.label).toBe('bad-model')
+    expect(named.lane_holds).toBe('its lane is empty')
+  }, 120_000)
+
+  it('a stopped subagent that left no summary is counted and named apart', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.327', 'workflow-structured-reply-fails-validation.ndjson')
+    const [wf] = launchesOf(events)
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.counts).toMatchObject({ subagents: 2, ended_with_a_summary: 1, stopped_leaving_no_summary: 1 })
+    expect(reply.run_read.named).toHaveLength(1)
+    expect(reply.run_read.named[0]!.saw).toEqual({ start: 'arrived', stop: 'arrived', summary: 'none', lane: 'has no gap' })
+    expectSameAsLine(reply.run_read, addedContext(fired, resultLines(events)[0]!))
+  }, 120_000)
+
+  it('a lane\'s gap is said: a capture-gap row in the subagent\'s lane reads as a gap (COMPOSED: no recording leaves a gap in a lane, so the store\'s own row is written)', async () => {
+    const { w, events } = await replayedWhole('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const [wf] = launchesOf(events)
+    const agent = String(events.find((e) => e['hook_event_name'] === 'SubagentStart')!['agent_id'])
+    const session = String(events[0]!['session_id'])
+    await w.store!.insert('[capture hook event] a hook event this subagent sent was dropped', {
+      metadata: { source: 'capture-gap', event: 'hook_dropped', hook: 'post-tool-use', session_id: session, agent_id: agent },
+    } as never)
+    const reply = await readRun(w, wf!.run)
+    const listed = reply.run_read.ended_with_a_summary.listed as Array<{ saw: Record<string, string> }>
+    expect(listed[0]!.saw).toEqual({ start: 'arrived', stop: 'arrived', summary: 'left', lane: 'has 1 gap' })
+  }, 120_000)
+})
+
+describe('the count of the subagents the journal saw start (D573)', () => {
+  it('a script of 2 subagents whose second never started: the read counts the 1 the journal saw start, says so, and names no number the script meant', async () => {
+    // workflow-worktree-create-hook-prints-no-path.ndjson (2.1.328): the
+    // script has two agent() calls; the worktree subagent failed before it
+    // started, so the client sent one SubagentStart.
+    const { w, events } = await replayedWhole('2.1.328', 'workflow-worktree-create-hook-prints-no-path.ndjson')
+    const [wf] = launchesOf(events)
+    const launch = events.find((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)!
+    expect(String((launch['tool_input'] as Record<string, unknown>)['script']).match(/\bagent\(/g)).toHaveLength(2)
+    expect(events.filter((e) => e['hook_event_name'] === 'SubagentStart')).toHaveLength(1)
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.counts['subagents']).toBe(1)
+    expect(reply.run_read.counts_of).toMatch(/^the subagents the journal saw start;/)
+    expect(Object.keys(reply.run_read.counts).sort()).toEqual(['ended_with_a_summary', 'ended_without_a_stop_event', 'not yet ended', 'stopped_leaving_no_summary', 'subagents', 'under_a_brief', 'workers'])
+  }, 120_000)
+})
+
+describe('the word "not yet ended" (the owner\'s ruling of 2026-11-19)', () => {
+  it('two workflows at once: the read of the one still running says open and every subagent "not yet ended", never "live"', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    clientRunFilesBeside(w, '2.1.328', 'two-workflows-at-once.ndjson')
+    const [a, b] = launchesOf(events)
+    const [rb, ra] = resultLines(events)
+    replayRecordedSession(w, events, { lines: (l) => l < rb! })
+    const firedB = replayRecordedSession(w, events, { lines: (l) => l === rb })
+    const lineB = addedContext(firedB, rb!)
+    const readA = await readRun(w, a!.run)
+    expect(readA.run_read.facts.state).toBe('open')
+    expect(readA.run_read.counts).toEqual({ subagents: 3, ended_with_a_summary: 0, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 0, 'not yet ended': 3, under_a_brief: 0, workers: 0 })
+    expect(readA.lanes.map((l) => l.outcome)).toEqual(['not yet ended', 'not yet ended', 'not yet ended'])
+    expect(readA.outcomes).toEqual({ 'ended with a summary': 0, 'stopped leaving no summary': 0, 'ended without a stop event': 0, 'not yet ended': 3 })
+    expect(JSON.stringify(readA)).not.toMatch(/\blive\b/)
+    expect(readA.run_read.named.map((n) => n.outcome)).toEqual(['not yet ended', 'not yet ended', 'not yet ended'])
+    for (const n of readA.run_read.named) expect(n.saw).toMatchObject({ start: 'arrived', stop: 'did not arrive', summary: 'none' })
+    // B's read counts B's own two, and the line beside B's result says the same.
+    const readB = await readRun(w, b!.run)
+    expect(readB.run_read.facts.state).toBe('closed')
+    expect(readB.run_read.counts['subagents']).toBe(2)
+    expectSameAsLine(readB.run_read, lineB)
+    // Neither read names the other's subagents.
+    const idsA = new Set(readA.lanes.map((l) => l.agent_id))
+    expect(readB.lanes.some((l) => idsA.has(l.agent_id))).toBe(false)
+    // When A's result arrives its read closes and says what the line says.
+    const firedA = replayRecordedSession(w, events, { lines: (l) => l >= ra! })
+    const closed = await readRun(w, a!.run)
+    expect(closed.run_read.facts.state).toBe('closed')
+    expectSameAsLine(closed.run_read, addedContext(firedA, ra!))
+  }, 180_000)
+
+  it('the word is one: nothing a reader reads of a run says "live" for a subagent', () => {
+    expect(OUTCOME_LIVE).toBe('not yet ended')
+  })
+})
+
+describe('the states earlier units brought in', () => {
+  it('after a /clear: the next session reads the run its predecessor launched, its counts the line\'s', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const [wf] = launchesOf(events)
+    const [result] = resultLines(events)
+    expect(events[result!]!['session_id']).not.toBe(events.find((e) => e['tool_name'] === 'Workflow')!['session_id'])
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.counts).toMatchObject({ subagents: 3, ended_with_a_summary: 3 })
+    expect(reply.run_read.facts.label).toBe('sleep-marker-a')
+    expectSameAsLine(reply.run_read, addedContext(fired, result!))
+  }, 120_000)
+
+  it('a relaunch: launched twice, the replayed and the re-run counted as the line counts them', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.328', 'workflow-relaunch-2-replayed-1-ran.ndjson')
+    const [wf] = launchesOf(events)
+    const [result] = resultLines(events)
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.facts).toMatchObject({ launched: '2 times', state: 'closed' })
+    expect(reply.run_read.counts).toMatchObject({ subagents: 4, ended_with_a_summary: 3, ended_without_a_stop_event: 1 })
+    expectSameAsLine(reply.run_read, addedContext(fired, result!))
+  }, 120_000)
+
+  it('a finished run relaunched: launched twice, closed again at the second result, the same three subagents', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.328', 'workflow-relaunch-of-finished-run.ndjson')
+    const [wf] = launchesOf(events)
+    const results = resultLines(events)
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.facts).toMatchObject({ launched: '2 times', state: 'closed' })
+    expect(reply.run_read.counts).toMatchObject({ subagents: 3, ended_with_a_summary: 3 })
+    expectSameAsLine(reply.run_read, addedContext(fired, results[1]!))
+  }, 120_000)
+
+  it('a relaunch that replayed none: nine lanes of three launches, six without a stop event, named', async () => {
+    const { w, events, fired } = await replayedWhole('2.1.328', 'workflow-relaunched-twice-none-replayed.ndjson')
+    const [wf] = launchesOf(events)
+    const [result] = resultLines(events)
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.facts['launched']).toBe('3 times')
+    expect(reply.run_read.counts).toMatchObject({ subagents: 9, ended_with_a_summary: 3, ended_without_a_stop_event: 6 })
+    expect(reply.run_read.named).toHaveLength(6)
+    expectSameAsLine(reply.run_read, addedContext(fired, result!))
+  }, 120_000)
+
+  it('a lane whose run is not yet known: the read says so beside the run\'s own count and never guesses a run (COMPOSED as workflow-result-line-hook.test.ts R2)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const host = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const session = String(host[0]!['session_id'])
+    const [wf] = launchesOf(host)
+    const [result] = resultLines(host)
+    const failures = recordedSession('2.1.327', 'agent-tool-failures-and-turn-limits.ndjson')
+    const refusal = failures.findIndex((e) => e['hook_event_name'] === 'PostToolUseFailure' && e['tool_name'] === 'Agent')
+    replayRecordedSession(w, host, { lines: (l) => l < result! })
+    replayRecordedSession(w, failures, { sessionId: session, lines: (l, e) => l <= refusal && !['SessionStart', 'SessionEnd', 'InstructionsLoaded'].includes(String(e['hook_event_name'])) })
+    const fired = replayRecordedSession(w, host, { lines: (l) => l === result })
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.counts['subagents']).toBe(1)
+    expect(reply.run_read.run_not_yet_known).toEqual({ lanes: 1, reads: 'run not yet known', note: expect.stringContaining('may be this run') })
+    expect(reply.lanes).toHaveLength(1)
+    expectSameAsLine(reply.run_read, addedContext(fired, result!))
+  }, 120_000)
+
+  it('a launch the client\'s list dropped before its result: the read has the lanes as they read, the run still open until the result (COMPOSED as the line\'s test)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'workflow-launch-and-result.ndjson')
+    clientRunFilesBeside(w, '2.1.327', 'workflow-launch-and-result.ndjson')
+    const [wf] = launchesOf(events)
+    const [result] = resultLines(events)
+    const stop = events.findIndex((e, i) => i > result! && e['hook_event_name'] === 'Stop')
+    replayRecordedSession(w, events, { lines: (l) => l < result! })
+    replayRecordedSession(w, events, { lines: (l) => l === stop })
+    const before = await readRun(w, wf!.run)
+    expect(before.run_read.facts.state).toBe('open')
+    expect(before.run_read.counts).toMatchObject({ subagents: 2, ended_with_a_summary: 2 })
+    const fired = replayRecordedSession(w, events, { lines: (l) => l === result })
+    const after = await readRun(w, wf!.run)
+    expect(after.run_read.facts.state).toBe('closed')
+    expectSameAsLine(after.run_read, addedContext(fired, result!))
+  }, 120_000)
+
+  it('a subagent of a named agent type: under its role\'s brief, named with the brief\'s run (COMPOSED: the brief written through the library, then the recording)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.writeBrief('review the login form', { run: 'r2', key: 'login-form', role: 'reviewer', by: 'main' })
+    clientRunFilesBeside(w, '2.1.328', 'workflow-named-agent-type.ndjson')
+    const events = recordedSession('2.1.328', 'workflow-named-agent-type.ndjson')
+    const [wf] = launchesOf(events)
+    const [result] = resultLines(events)
+    const fired = replayRecordedSession(w, events)
+    const reply = await readRun(w, wf!.run)
+    expect(reply.run_read.counts).toMatchObject({ subagents: 2, ended_with_a_summary: 2, under_a_brief: 2 })
+    expect(reply.run_read.under_a_brief).toHaveLength(2)
+    for (const b of reply.run_read.under_a_brief) expect(b).toMatchObject({ brief_run: 'r2', brief_key: 'login-form' })
+    for (const l of reply.run_read.ended_with_a_summary.listed as Array<{ brief?: { run: string } }>) expect(l.brief?.run).toBe('r2')
+    expectSameAsLine(reply.run_read, addedContext(fired, result!))
+  }, 120_000)
+})
+
+// ── The upgrade's window: a store below this build's schema ──────────
+
+function storeAtSchema(dbPath: string, version: number): void {
+  mkdirSync(dirname(dbPath), { recursive: true })
+  const all = migrations.slice()
+  migrations.length = migrations.findIndex((m) => m.version === version) + 1
+  try {
+    const db = openNodeSqlite(new DatabaseSync(dbPath))
+    try { runMigrations(db, {}) } finally { db.close() }
+  } finally { migrations.splice(0, migrations.length, ...all) }
+  const raw = new DatabaseSync(dbPath)
+  try { raw.prepare("INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at) VALUES ('before', 'user', 'a turn from before', 1, 1, 1, 1)").run() } finally { raw.close() }
+}
+
+describe('the upgrade\'s window', () => {
+  it('events waiting for the new build: the read in the window says the store holds no row of the run; after the replay it reads as any run, its counts the line\'s', async () => {
+    const w = world()
+    openCaptureSandbox(w)
+    storeAtSchema(w.dbPath!, 37)
+    const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    clientRunFilesBeside(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const [wf] = launchesOf(events)
+    replayRecordedSession(w, events)
+    // The window: the new build opens the store, its held events not yet replayed.
+    await adoptCaptureStore(w)
+    const during = await readRun(w, wf!.run)
+    expect(during['written']).toBe(false)
+    expect(during['entries']).toBe(0)
+    expect(String(during['message'])).toContain('holds no row of the run')
+    expect(during.run_read).toBeUndefined()
+    const loop = new IngestionLoop(w.store!, { batchSize: 50, storePath: w.dbPath!, hookGapGraceMs: 0 })
+    for (let i = 0; i < 6; i++) await loop.ingestBatch()
+    const after = await readRun(w, wf!.run)
+    expect(after.run_read.facts).toMatchObject({ run: wf!.run, state: 'closed' })
+    expect(after.run_read.counts).toEqual({ subagents: 1, ended_with_a_summary: 1, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 0, 'not yet ended': 0, under_a_brief: 0, workers: 0 })
+  }, 300_000)
+})
+
+// ── Size: counted and not listed, a page at a time (synthetic) ───────
+
+describe('a run too large to list (D522: SYNTHETIC, no recording holds a run of this size)', () => {
+  const lane = (i: number, outcome: string): LaneRead => ({
+    agent_id: `agent-${String(i).padStart(4, '0')}`, writer: `workflow-subagent@agent-${i}`, session_id: 's', started_at: i, resumed_at: null,
+    outcome: outcome as LaneRead['outcome'], settledAt: null, settledBy: null, clientWords: null,
+    summary: outcome === OUTCOME_WITH_SUMMARY ? `node-${String(i).padStart(4, '0')}` : null, placed_by: 'its start, the one workflow its session could hold it in',
+    prompt: { found: false, says: PROMPT_NOT_FOUND },
+  })
+  const census = (n: number, noStop: number): RunCensus => {
+    const lanes = Array.from({ length: n }, (_, i) => lane(i, i < noStop ? 'ended without a stop event' : OUTCOME_WITH_SUMMARY))
+    const subagents: ResultLineSubagent[] = lanes.map((l) => ({ id: l.agent_id, label: null, outcome: l.outcome === OUTCOME_WITH_SUMMARY ? 'summary' : 'no-stop', toolCalls: 1, clientWords: null, brief: null }))
+    return {
+      run: 'r7', open: { metadata: {}, createdAt: 1 }, openSession: 's', chain: ['s'], runFileFound: false, lanes, subagents,
+      gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0,
+    }
+  }
+
+  it('listed whole under the limit; over it the ended-with-a-summary are counted, with the way to read them 50 at a time and one by its id', () => {
+    const c = census(1000, 9)
+    const small = runReadOf(c, { listLimit: RUN_READ_LIST_LIMIT })
+    expect(small.summarizedListed).toBe(true)
+    const big = runReadOf(c, { listLimit: 20_000 })
+    expect(big.summarizedListed).toBe(false)
+    const part = big.runRead['ended_with_a_summary'] as Record<string, unknown>
+    expect(part['count']).toBe(991)
+    expect(part['listed']).toMatch(/^no/)
+    expect(String(part['read_them'])).toContain('50 at a time')
+    expect(String(part['read_one'])).toContain('writer set to its id')
+    // The ones worth a look stay named at every size.
+    expect((big.runRead['named'] as unknown[]).length).toBe(9)
+    expect((big.runRead['counts'] as Record<string, number>)['subagents']).toBe(1000)
+    // A page: 50 of the 991, in order, and the pages counted.
+    const page = runReadOf(c, { listLimit: 20_000, page: 3 }).runRead['ended_with_a_summary'] as { listed: Array<{ agent_id: string }>; of_pages: number; page: number }
+    expect(RUN_READ_PAGE).toBe(50)
+    expect(page.of_pages).toBe(20)
+    expect(page.listed).toHaveLength(50)
+    expect(page.listed[0]!.agent_id).toBe('agent-0109')
+    expect(runReadOf(c, { page: 20 }).runRead['ended_with_a_summary'] as { listed: unknown[] }).toMatchObject({ listed: expect.any(Array) })
+  })
+
+  it('the reply\'s lanes hold only the others once the summarized are counted, and every lane when they are listed', () => {
+    const c = census(1000, 9)
+    const exporter: HandoffExporter = {
+      namespace: 'project', handoffRows: () => ({ nodes: [], total: 0 }), runRows: () => ({ nodes: [], total: 0 }),
+      runLanes: () => ({ lanes: c.lanes as unknown[], outcomes: {}, run_file: {} }), runCensus: () => c,
+    }
+    type Head = { lanes: unknown[]; run_read: { ended_with_a_summary: { listed: unknown; count: number } } }
+    const read = (o: { runReadLimit?: number; path?: string | null }): Head => JSON.parse(buildHandoff(exporter, { form: 'skeleton', project: 'p', path: o.path ?? null, ...(o.path === undefined || o.path === null ? { inlineLimit: 10 } : {}), ...(o.runReadLimit !== undefined ? { runReadLimit: o.runReadLimit } : {}), run: 'r7' }).text) as Head
+    // 1000 lanes of this shape fit the reply ceiling, so they are listed.
+    const whole = read({})
+    expect(whole.lanes).toHaveLength(1000)
+    expect(Array.isArray(whole.run_read.ended_with_a_summary.listed)).toBe(true)
+    // Over a smaller limit they are counted: the reply's lanes are the 9 worth a look.
+    const counted = read({ runReadLimit: 20_000 })
+    expect(counted.lanes).toHaveLength(9)
+    expect(counted.run_read.ended_with_a_summary).toMatchObject({ count: 991, listed: expect.stringMatching(/^no/) })
+    // A file lists every subagent whatever the limit: no reply is limited there.
+    const file = read({ path: 'x.json', runReadLimit: 20_000 })
+    expect(file.lanes).toHaveLength(1000)
+    expect(Array.isArray(file.run_read.ended_with_a_summary.listed)).toBe(true)
+  })
+})

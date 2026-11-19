@@ -1616,6 +1616,10 @@ export function createServer(
         'Required true for form "whole": captured tool output can hold secrets, tokens and '
         + 'keys. Without it a whole export writes nothing and returns the warning.',
       ),
+      lanes_page: z.number().int().min(1).optional().describe(
+        'With run: a workflow run\'s read lists the subagents that ended with a summary 50 to a page; '
+        + 'this asks for that page (1, 2, ...), whatever the size of the run. Ignored with path.',
+      ),
       max_export_nodes: z.number().int().min(1).max(INLINE_EXPORT_CAP).default(INLINE_EXPORT_CAP).describe(
         'Inline only: the newest this many entries are returned; the reply states how many '
         + 'were omitted. Ignored with path.',
@@ -1630,7 +1634,7 @@ export function createServer(
       ),
       }),
     },
-    async ({ node_id, form, run, path, secrets_acknowledged, max_export_nodes, writer }) => {
+    async ({ node_id, form, run, path, secrets_acknowledged, max_export_nodes, writer, lanes_page }) => {
       try {
         await ensureReady()
         if (node_id) {
@@ -1696,7 +1700,7 @@ export function createServer(
           // journal, and the reply says what the first moments are (D318).
           const out = exportRun(store, {
             run, form: chosen, project: projectName, path: target?.rel ?? null, acknowledged: secrets_acknowledged,
-            ...(target !== null ? { abs: target.abs } : { inlineLimit: max_export_nodes }),
+            ...(target !== null ? { abs: target.abs } : { inlineLimit: max_export_nodes, ...(lanes_page !== undefined ? { lanesPage: lanes_page } : {}) }),
           })
           const text = (o: Record<string, unknown>): { content: Array<{ type: 'text'; text: string }> } =>
             ({ content: [{ type: 'text' as const, text: JSON.stringify(o, null, 2) }] })
