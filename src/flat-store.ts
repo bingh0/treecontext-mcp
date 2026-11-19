@@ -1319,6 +1319,9 @@ export class FlatStore implements MemoryStore {
      *  namespace's alone: the multi-agent story is namespaces of one store,
      *  and a brief in another namespace is never this subagent's. */
     allNamespaces?: boolean
+    /** Characters the hook puts in front of the message; the message is
+     *  fitted so the two together stay at the client's cap (D325). */
+    reserve?: number
   }): {
     leg: LegRegistration; message: string; firstMomentId: string; facts: FirstMomentFacts | null; cut: HookCut | null
   } | null {
@@ -1341,7 +1344,7 @@ export class FlatStore implements MemoryStore {
         const facts = firstMomentFactsOf(this.db, scope, {
           run: b.run, key: b.key, role: input.role, checkpointer: b.checkpointer, checkpointedBy: b.checkpointedBy, self: ref,
         })
-        const fitted = fitHookCap(facts)
+        const fitted = fitHookCap(facts, { reserve: input.reserve ?? 0 })
         const whole = fitted.cut === null ? fitted.message : composeFirstMessage(facts, null, { door: 'hooks' })
         const content = hooksFirstMomentText(input.role, input.agentId, b.run, b.key, facts.briefs.length, facts.checkpoints.length)
         const meta = {
@@ -1360,9 +1363,9 @@ export class FlatStore implements MemoryStore {
       if (run !== null) this.openRunOnRegistrationSync(leg)
       let message = ambiguousFirstMessage(input.role, briefs)
       let cut: HookCut | null = null
-      if (message.length > HOOK_CONTEXT_CAP) {
+      if (message.length > HOOK_CONTEXT_CAP - (input.reserve ?? 0)) {
         const fitted = fitHookCap({ run: run ?? '', key: null, role: input.role, noKey: false, briefs, checkpoints: [], inEffect: null, named: { names: [], by: null }, flags: [], checkpointer: null, checkpointedBy: null, predecessor: null },
-          { compose: () => message })
+          { compose: () => message, reserve: input.reserve ?? 0 })
         message = fitted.message
         cut = fitted.cut
       }

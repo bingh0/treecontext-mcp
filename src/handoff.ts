@@ -26,6 +26,7 @@ import { sessionOf, NO_SESSION } from './dedup-identity.js'
 import { WRITER_STAMP_KEYS } from './persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND } from './run-kinds.js'
 import { FIRST_MOMENTS_NOTE, doorLineNote, errorTailNote, firstMomentLegName, summaryLegName, type RunForm } from './run-export.js'
+import { PROMPT_FOUND_NOTE } from './subagent-endings.js'
 
 /** Where an import came from and who ran it — the importer's own marks. */
 export interface HandoffSource {
@@ -367,7 +368,7 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     // outcomes counted apart, and what the client's run file shows, as
     // extra detail. A reading, never the file's claim on import.
     ...(workflowLanes !== null && workflowLanes.lanes.length > 0
-      ? { lanes: workflowLanes.lanes, outcomes: workflowLanes.outcomes, run_file: workflowLanes.run_file }
+      ? { lanes: lanesForForm(workflowLanes.lanes, form), outcomes: workflowLanes.outcomes, run_file: workflowLanes.run_file }
       : {}),
     node_count: nodes.length,
     version: 1,
@@ -382,6 +383,17 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   const file = { ...head, nodes }
   const text = inline ? JSON.stringify(file) : `${JSON.stringify(file, null, 2)}\n`
   return { text, entries: nodes.length, total, omitted, notes, runLines, innerRuns, innerRunsLine }
+}
+
+/** D591: a subagent's prompt travels only in a whole export, behind its
+ *  warning. In any other form a lane that holds one says only that it was
+ *  found. */
+function lanesForForm(lanes: unknown[], form: HandoffForm): unknown[] {
+  if (form === 'whole') return lanes
+  return lanes.map((l) => {
+    const p = (l as { prompt?: { text?: unknown } } | null)?.prompt
+    return p !== undefined && p !== null && typeof p.text === 'string' ? { ...(l as object), prompt: { found: true, says: PROMPT_FOUND_NOTE } } : l
+  })
 }
 
 /** The lines a run export's reply carries (D318, D368, D398): one that

@@ -60,13 +60,31 @@ export function subagentStartOutput(context: string): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: context } }) + '\n'
 }
 
-/** D593: the one line a workflow subagent is told at its start, as a
- *  headless worker is told today (D382): the routine every session's
+/** D593: the one line a default workflow subagent is told at its start, as
+ *  a headless worker is told today (D382): the routine every session's
  *  instructions open with is not its to run, and it begins from its prompt
- *  (or, under a brief, from the first moment beside this line). It opens
- *  with "treecontext: ", the mark of the journal's own words. */
+ *  (or, where a brief follows the line, from "your brief", the brief and
+ *  checkpoint that come after it: briefedLine). It opens with "treecontext: ",
+ *  the mark of the journal's own words. */
 export const WORKFLOW_SUBAGENT_START_LINE =
   'treecontext: you are a workflow subagent. You need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your prompt.'
+
+/** D593, the owner's ruling of 2026-11-19: a subagent of a NAMED agent type
+ *  started while a workflow of its session is open may be one of the
+ *  workflow's or an Agent-tool subagent, and nothing at its start says
+ *  which, so it is told this instead. True for either: the first sentence
+ *  is a fact about the session, the second is addressed to a workflow
+ *  subagent only. */
+export const WORKFLOW_RUNNING_START_LINE =
+  'treecontext: a workflow is running in this session. If you are one of its subagents, you need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your prompt.'
+
+const BEGIN_FROM_PROMPT = 'begin from your prompt.'
+
+/** Either line as said to a subagent that has a brief: it begins from its
+ *  brief (the brief and checkpoint that follow the line), not its prompt. */
+export function briefedLine(line: string): string {
+  return line.endsWith(BEGIN_FROM_PROMPT) ? line.slice(0, -BEGIN_FROM_PROMPT.length) + 'begin from your brief.' : line
+}
 
 /** What a dropped start lost, in the gap row's words (D314). */
 export const DROPPED_START_LOST =
@@ -152,21 +170,22 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // joins it. A subagent of a named type started while a workflow of
       // its session runs may be that workflow's (D671) or the Agent tool's:
       // nothing at its start says which, so it waits too.
-      // D593: told in one line that it need not orient. A default workflow
-      // subagent always is; a subagent of a named type is possibly one (the
-      // same doubt that makes it wait above), and the line costs an
-      // Agent-tool subagent nothing it needs.
-      let told = false
+      // D593: a default workflow subagent is told in one line that it need
+      // not orient; a subagent of a named type, started while a workflow
+      // of its session is open, is told the conditional line (the same
+      // doubt that makes it wait above, and the line is true of an
+      // Agent-tool subagent too); a named type with none open, nothing.
+      let told: string | null = null
       if (hasWorkflowLanes(db)) {
         const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && !isCodexHook()) ? joinableWorkflowRunsOf(db, sessionId) : []
         if (agentType === WORKFLOW_SUBAGENT_TYPE) {
           if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!, PLACED_BY_START, at)
           else markWaiting(db, sessionId, agentId, at, open)
-          told = true
+          told = WORKFLOW_SUBAGENT_START_LINE
           dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
         } else if (open.length > 0) {
           markWaiting(db, sessionId, agentId, at, open)
-          told = true
+          told = WORKFLOW_RUNNING_START_LINE
           dbg('hook:subagent-start', 'a named type while a workflow runs: its run, if any, not yet known', { open: open.length })
         }
       }
@@ -178,7 +197,8 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // A start replayed after the upgrade is never printed to (the moment
       // has passed, replay-context.ts), so the line is never said twice.
       const say = (context: string | null): void => {
-        const text = [told && replaying() === null ? WORKFLOW_SUBAGENT_START_LINE : null, context].filter((x): x is string => x !== null).join('\n')
+        const line = told !== null && replaying() === null ? (context !== null ? briefedLine(told) : told) : null
+        const text = [line, context].filter((x): x is string => x !== null).join('\n')
         if (text !== '') process.stdout.write(subagentStartOutput(text))
       }
       if (!agentType || !hasLegColumns(db)) { say(null); return }
@@ -209,7 +229,9 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       }
       const store = opened.store
       try {
-        const leg = store.startHooksLeg({ sessionId, agentId, role: agentType, at, where, allNamespaces: opened.namespace === null })
+        // The line goes in front of the brief and the two stay at the cap.
+        const reserve = told !== null ? briefedLine(told).length + 1 : 0
+        const leg = store.startHooksLeg({ sessionId, agentId, role: agentType, at, where, allNamespaces: opened.namespace === null, reserve })
         if (leg) {
           dbg('hook:subagent-start', 'a leg', {
             run: leg.leg.run, key: leg.leg.key, keySrc: leg.leg.keySrc, firstMoment: leg.firstMomentId,

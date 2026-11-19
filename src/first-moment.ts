@@ -387,12 +387,15 @@ function headOf(text: string, max: number): string {
  * ending in its row's id and the count left out, so the leg fetches the
  * rest by export. Never above the cap.
  */
-export function fitHookCap(f: FirstMomentFacts, opts: { door?: 'hooks'; compose?: (o: ComposeOptions) => string } = {}): { message: string; cut: HookCut | null } {
+export function fitHookCap(f: FirstMomentFacts, opts: { door?: 'hooks'; compose?: (o: ComposeOptions) => string; reserve?: number } = {}): { message: string; cut: HookCut | null } {
+  // `reserve`: characters the hook puts in front of the message (the
+  // workflow line and its newline), so the combined text stays at the cap.
+  const cap = HOOK_CONTEXT_CAP - Math.max(0, opts.reserve ?? 0)
   const compose = opts.compose ?? ((o: ComposeOptions): string => composeFirstMessage(f, null, { door: 'hooks', ...o }))
   const whole = compose({})
-  if (whole.length <= HOOK_CONTEXT_CAP) return { message: whole, cut: null }
+  if (whole.length <= cap) return { message: whole, cut: null }
   const base = compose({ contentOf: (cp) => hookCutMarker(cp.nodeId, cp.size) })
-  let budget = HOOK_CONTEXT_CAP - base.length
+  let budget = cap - base.length
   if (budget < 0 || f.checkpoints.length === 0) {
     // D332: treecontext's own line is in every first moment, a cut one
     // too: it and the marker are reserved before the cut, and the line
@@ -402,7 +405,7 @@ export function fitHookCap(f: FirstMomentFacts, opts: { door?: 'hooks'; compose?
     const at = whole.lastIndexOf(STATE_NOT_HISTORY_LINE)
     const body = at >= 0 ? whole.slice(0, at).replace(/\n+$/, '') + whole.slice(at + STATE_NOT_HISTORY_LINE.length) : whole
     const probe = hookWholeCutMarker(charactersOf(body), ids)
-    const kept = headOf(body, HOOK_CONTEXT_CAP - probe.length - tail.length)
+    const kept = headOf(body, cap - probe.length - tail.length)
     const leftOut = charactersOf(body) - charactersOf(kept)
     return {
       message: kept + hookWholeCutMarker(leftOut, ids) + tail,

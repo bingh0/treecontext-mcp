@@ -244,10 +244,14 @@ export interface LaneRead extends EndingReading {
   /** D533: the prompt the subagent was given, at the start of its lane,
    *  as extra detail where the client's run record shows it; else the
    *  lane says it was not found. Nothing depends on it. */
-  prompt: { mark: typeof EXTRA_DETAIL_MARK; from: string; text: string } | { found: false; says: typeof PROMPT_NOT_FOUND }
+  prompt: { mark: typeof EXTRA_DETAIL_MARK; from: string; text: string; cut?: string } | { found: false; says: typeof PROMPT_NOT_FOUND }
+    | { found: true; says: typeof PROMPT_FOUND_NOTE }
 }
 
 export const PROMPT_NOT_FOUND = 'the prompt was not found'
+/** D591: a prompt travels only in a whole export, behind its warning; the
+ *  default form of a run's export says only that one was found. */
+export const PROMPT_FOUND_NOTE = 'a prompt was found; export the run whole to read it'
 
 /** The ending of one subagent, found along the /clear chain for a workflow
  *  lane (workflowLaneOf) or in its own session. Null when no registration
@@ -325,7 +329,13 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
       placed_by: r.workflow_placed_by != null && Object.hasOwn(PLACED_BY_WORDS, r.workflow_placed_by)
         ? PLACED_BY_WORDS[r.workflow_placed_by as keyof typeof PLACED_BY_WORDS] : PLACED_BY_WORDS.start,
       ...(r.workflow_placed_by === 'run-file' ? { placed_by_mark: EXTRA_DETAIL_MARK } : {}),
-      prompt: ((p) => p !== undefined ? { mark: EXTRA_DETAIL_MARK, from: RUN_RECORD_SOURCE, text: p } : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),
+      prompt: ((p) => p !== undefined
+        ? {
+          mark: EXTRA_DETAIL_MARK, from: RUN_RECORD_SOURCE, text: p.text,
+          // Cut at the limit the remarks use, and said.
+          ...(p.text.length < p.chars ? { cut: `the prompt was cut at ${REMARKS_MAX_CHARS} characters; ${p.chars - p.text.length} characters left out` } : {}),
+        }
+        : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),
     }
     // D611: the read says what the file shows only where it shows two
     // attempts are one piece of work (a key more than one agent shares);
@@ -640,8 +650,9 @@ export interface RunFileAttempts {
   byKey: Map<string, string[]>
   /** D533: the prompt the client's run record shows each subagent was
    *  given (`promptPreview`, a preview the client cut as it chose), by
-   *  agent id; empty where the record is absent or unreadable. */
-  prompts: Map<string, string>
+   *  agent id, kept to REMARKS_MAX_CHARS with its length before the cut;
+   *  empty where the record is absent or unreadable. */
+  prompts: Map<string, { text: string; chars: number }>
 }
 
 /** Where a client file may be read: the paths, in order, and the root
@@ -696,8 +707,8 @@ export function readRunFile(candidates: ClientFileCandidates | null, laneIds: Re
  *  being at `<session>/subagents/workflows/<run>/`) lists each subagent with
  *  the preview of the prompt it was given. Read as a file, confined as every
  *  client file is; any other shape reads as no prompts, never an error. */
-function promptsOfRecord(journalPath: string, root: string, maxBytes: number): Map<string, string> {
-  const out = new Map<string, string>()
+function promptsOfRecord(journalPath: string, root: string, maxBytes: number): Map<string, { text: string; chars: number }> {
+  const out = new Map<string, { text: string; chars: number }>()
   const run = basename(dirname(journalPath))
   const text = readClientFile(join(dirname(journalPath), '..', '..', '..', 'workflows', `${run}.json`), maxBytes, root)
   if (text === null) return out
@@ -706,7 +717,7 @@ function promptsOfRecord(journalPath: string, root: string, maxBytes: number): M
     if (!Array.isArray(progress)) return out
     for (const p of progress as Array<Record<string, unknown>>) {
       if (p !== null && typeof p === 'object' && p['type'] === 'workflow_agent' && typeof p['agentId'] === 'string' && typeof p['promptPreview'] === 'string' && p['promptPreview'] !== '') {
-        out.set(p['agentId'], p['promptPreview'])
+        out.set(p['agentId'], { text: prefixWithin(p['promptPreview'], REMARKS_MAX_CHARS), chars: p['promptPreview'].length })
       }
     }
   } catch { /* not the client's record: no prompts */ }
