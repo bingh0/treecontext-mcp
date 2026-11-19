@@ -185,55 +185,59 @@ export function taskNotificationOf(prompt: unknown): TaskNotification | null {
  *  element: how many it ran, and how many gave a reply. */
 export interface NotificationUsage { count: number | null; done: number | null }
 
-/** A task notification as read from the client's own structure: its head
- *  fields, and what the code trusts beyond them (the `<diagnostics>` text,
- *  the `<usage>` counts) only where the structure is `certain`. */
+/** A task notification as read from what only the client can write: its
+ *  head, and its tail usage (readTaskNotificationOf). */
 export interface ReadNotification {
   done: TaskNotification
-  /** Whether the notification's structure is the recorded one, unambiguous. */
-  certain: boolean
-  /** The client's diagnostics, right after the result; null where there
-   *  are none or the structure is not certain. */
-  diagnostics: string | null
-  /** The client's usage counts; null where the structure is not certain. */
+  /** The client's usage, the tail's (null where the prompt has none). */
   usage: NotificationUsage | null
+  /** A workflow's notification by the client's tail usage alone: it holds
+   *  `<agent_count>`, which no Agent-tool subagent's usage does. */
+  workflow: boolean
+  /** The text of the prompt's one `<diagnostics>` element, where it has
+   *  exactly one and ends with the client's closing tag; null otherwise.
+   *  Trusted only for a workflow's notification (by its launch, or by
+   *  `workflow`): the client always writes one there, so a forged copy
+   *  makes two and this reads null. */
+  diagnostics: string | null
 }
 
 const NOTE_OPEN = '<task-notification>'
 const NOTE_CLOSE = '</task-notification>'
+const USAGE_OPEN = '<usage>'
+const USAGE_CLOSE = '</usage>'
 /** Where a notification's head ends: the first element whose text is not
  *  the client's own fields (the summary quotes the workflow script's
  *  description; the result, the failures, a subagent's or the script's
  *  words), or the client's later elements, or the closing tag. */
-const HEAD_ENDS = ['<summary>', '<note>', '<result>', '<diagnostics>', '<failures>', '<usage>', NOTE_CLOSE]
-/** The client's diagnostics, read only where they open right after the
- *  result's closing tag (recorded, 2.1.327 and 2.1.328). */
-const DIAGNOSTICS_RE = /^\s*<diagnostics>([\s\S]*?)<\/diagnostics>/
+const HEAD_ENDS = ['<summary>', '<note>', '<result>', '<diagnostics>', '<failures>', USAGE_OPEN, NOTE_CLOSE]
 
 const occurrences = (s: string, tag: string): number => s.split(tag).length - 1
 
 /**
- * A prompt's task notification, read from the client's own structure
- * (recorded, 2.1.327 and 2.1.328: a workflow's notification is
- * `<task-notification>`, task-id, tool-use-id, output-file, status, then
- * summary, result, diagnostics, [failures], usage, and the closing tag; an
- * Agent-tool subagent's is the same head, summary, [note], [result],
- * usage). Null for a prompt that does not open with one.
+ * A prompt's task notification, read only from the two regions the client
+ * alone writes (recorded, 2.1.327 and 2.1.328, all 32 notifications: a
+ * workflow's is `<task-notification>`, task-id, tool-use-id, output-file,
+ * status, then summary, result, diagnostics, [failures], usage, and the
+ * closing tag; an Agent-tool subagent's the same head, summary, [note],
+ * [result], [usage]). Model-written text (the summary's description, a
+ * note, a result, the failures) sits between them, never before the head
+ * or after the client's usage. Null for a prompt that does not open with
+ * the notification's tag.
  *  - One notification per prompt: nothing after the first is ever read as
- *    another (no recording holds two, and one the client sent could not be
- *    told from one a subagent or a workflow script wrote).
- *  - The task id, tool-use id and status come only from the head, before
- *    the summary (HEAD_ENDS), the first of each there: the summary quotes
- *    the script's own description, and nothing in or after it supplies
- *    them.
- *  - The diagnostics and the usage counts are trusted only where the
- *    structure is unambiguous (`certain`): one opening and one closing
- *    notification tag, the closing one the prompt's end; one `<result>`
- *    and one `</result>`, or neither; at most one `<diagnostics>`, opening
- *    right after the result's close; exactly one `<usage>`, after them,
- *    closed before the notification's end. Any tag of these in text the
- *    client quotes (a result, a summary, the failures) makes the structure
- *    uncertain: the diagnostics and the usage then read as not given.
+ *    another.
+ *  - The head: the task id, tool-use id and status, the first of each
+ *    before the summary (HEAD_ENDS).
+ *  - The tail: the client's usage is the LAST `<usage>` opening in the
+ *    prompt whose `</usage>` is followed by nothing but whitespace and the
+ *    closing tag at the prompt's end; its fields are read inside it alone.
+ *    A usage written in model text is followed by the client's own
+ *    elements, so it is never the tail. A prompt not ending with the
+ *    closing tag (text after it) has no tail.
+ *  - Whether it is a workflow's: its tail usage holds `<agent_count>`.
+ *  - The diagnostics: the one element, where the prompt holds exactly one
+ *    opening and one closing tag and has its tail anchor (see
+ *    ReadNotification.diagnostics).
  */
 export function readTaskNotificationOf(prompt: unknown): ReadNotification | null {
   if (typeof prompt !== 'string') return null
@@ -241,7 +245,8 @@ export function readTaskNotificationOf(prompt: unknown): ReadNotification | null
   if (!prompt.startsWith(NOTE_OPEN, start)) return null
   const body = start + NOTE_OPEN.length
   const ends = HEAD_ENDS.map((t) => prompt.indexOf(t, body)).filter((i) => i !== -1)
-  const head = prompt.slice(body, ends.length > 0 ? Math.min(...ends) : prompt.length)
+  const headEnd = ends.length > 0 ? Math.min(...ends) : prompt.length
+  const head = prompt.slice(body, headEnd)
   const tag = (name: string): string | null => {
     const m = new RegExp(`<${name}>([^<]*)</${name}>`).exec(head)
     return m ? str(m[1]!.trim()) : null
@@ -249,64 +254,47 @@ export function readTaskNotificationOf(prompt: unknown): ReadNotification | null
   const taskId = tag('task-id')
   if (taskId === null) return null
   const done: TaskNotification = { taskId, toolUseId: tag('tool-use-id'), status: tag('status') }
-  const structure = certainStructureOf(prompt)
-  return structure === null
-    ? { done, certain: false, diagnostics: null, usage: null }
-    : { done, certain: true, ...structure }
+  const trimmed = prompt.trimEnd()
+  if (!trimmed.endsWith(NOTE_CLOSE) || trimmed.length - NOTE_CLOSE.length < headEnd) return { done, usage: null, workflow: false, diagnostics: null }
+  const inner = trimmed.slice(0, trimmed.length - NOTE_CLOSE.length).trimEnd()
+  let usageText: string | null = null
+  if (inner.endsWith(USAGE_CLOSE)) {
+    const open = inner.lastIndexOf(USAGE_OPEN)
+    const text = open >= headEnd ? inner.slice(open + USAGE_OPEN.length, inner.length - USAGE_CLOSE.length) : null
+    if (text !== null && !text.includes(USAGE_CLOSE)) usageText = text
+  }
+  const num = (t: string): number | null => {
+    const m = usageText !== null ? new RegExp(`<${t}>\\s*(\\d+)\\s*</${t}>`).exec(usageText) : null
+    return m ? Number(m[1]) : null
+  }
+  const dOpen = prompt.indexOf('<diagnostics>')
+  const dClose = prompt.indexOf('</diagnostics>')
+  const diagnostics = occurrences(prompt, '<diagnostics>') === 1 && occurrences(prompt, '</diagnostics>') === 1 && dOpen >= headEnd && dClose > dOpen
+    ? prompt.slice(dOpen + '<diagnostics>'.length, dClose) : null
+  return {
+    done,
+    usage: usageText !== null ? { count: num('agent_count'), done: num('agents_done') } : null,
+    workflow: usageText !== null && usageText.includes('<agent_count>'),
+    diagnostics,
+  }
 }
 
-/** Whether a notification is a workflow's, read from the client's own
- *  structure alone, as a hint: certain, and carrying the `<diagnostics>`
- *  element (recorded, 2.1.327 and 2.1.328: every workflow's notification
- *  carries one, no Agent-tool subagent's does). The summary, whose words
- *  quote the workflow script's description, never decides it. */
+/** Whether a notification is a workflow's where no launch row decides it:
+ *  by the client's tail usage alone (readTaskNotificationOf). Nothing in
+ *  the summary, a note, the result, the diagnostics or the failures makes
+ *  it one. */
 export function isWorkflowNotification(r: ReadNotification): boolean {
-  return r.certain && r.diagnostics !== null
+  return r.workflow
 }
 
 /** The run id the client's diagnostics name (recorded, 2.1.327 and 2.1.328:
  *  the per-agent results file `…/subagents/workflows/<run>/journal.jsonl`,
- *  else `resumeFromRunId: '<run>'`), or null where they name none. */
+ *  else `resumeFromRunId: '<run>'`), or null where they name none. Read
+ *  only from a workflow's notification's diagnostics. */
 export function workflowRunIdOfDiagnostics(diagnostics: string | null): string | null {
   if (diagnostics === null) return null
   const m = /\/subagents\/workflows\/([A-Za-z0-9_.-]{1,200})\/journal\.jsonl/.exec(diagnostics) ?? /resumeFromRunId: '([A-Za-z0-9_.-]{1,200})'/.exec(diagnostics)
   return m ? m[1]! : null
-}
-
-/** The diagnostics and usage of a notification whose structure is the
- *  recorded one (readTaskNotificationOf), or null where it is not. */
-function certainStructureOf(prompt: string): { diagnostics: string | null; usage: NotificationUsage } | null {
-  const count = (t: string): number => occurrences(prompt, t)
-  const trimmed = prompt.trimEnd()
-  if (count(NOTE_OPEN) !== 1 || count(NOTE_CLOSE) !== 1 || !trimmed.endsWith(NOTE_CLOSE)) return null
-  const end = trimmed.length - NOTE_CLOSE.length
-  const results = count('<result>')
-  if (results !== count('</result>') || results > 1) return null
-  const diagnosticsN = count('<diagnostics>')
-  if (diagnosticsN !== count('</diagnostics>') || diagnosticsN > 1) return null
-  if (count('<usage>') !== 1 || count('</usage>') !== 1) return null
-  const resultAt = prompt.indexOf('<result>')
-  const resultEnd = prompt.indexOf('</result>')
-  if (results === 1 && resultEnd < resultAt) return null
-  // The client's diagnostics open right after the result; none without one.
-  let after = results === 1 ? resultEnd + '</result>'.length : 0
-  let diagnostics: string | null = null
-  if (diagnosticsN === 1) {
-    if (results === 0) return null
-    const d = DIAGNOSTICS_RE.exec(prompt.slice(after))
-    if (d === null) return null
-    diagnostics = d[1]!
-    after += d[0].length
-  }
-  const usageAt = prompt.indexOf('<usage>')
-  const usageEnd = prompt.indexOf('</usage>')
-  if (usageAt < after || usageEnd < usageAt || usageEnd > end) return null
-  const usage = prompt.slice(usageAt, usageEnd)
-  const num = (t: string): number | null => {
-    const m = new RegExp(`<${t}>\\s*(\\d+)\\s*</${t}>`).exec(usage)
-    return m ? Number(m[1]) : null
-  }
-  return { diagnostics, usage: { count: num('agent_count'), done: num('agents_done') } }
 }
 
 // ── Reads ──────────────────────────────────────────────────────────

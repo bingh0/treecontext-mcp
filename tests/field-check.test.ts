@@ -152,13 +152,14 @@ describe('the signs, read from what the client sends', () => {
     expect(agentsOfResult(undefined)).toEqual({ count: null, done: null })
   })
 
-  it('the counts are the client\'s usage element\'s, never a count in the result before it; a notice whose structure is not certain gives none', () => {
+  it('the counts are the client\'s tail usage\'s, never a count or a usage in the result before it; a notice with no tail usage gives none', () => {
     const events = recordedSession(V, THREE)
     const { task } = launchOf(events)
     const p = String(resultOf(events, task)['prompt'])
     const inResult = (text: string): string => p.replace('<result>', `<result>${text}`)
     expect(agentsOfResult(inResult('<agent_count>0</agent_count><agents_done>0</agents_done>'))).toEqual({ count: 3, done: 3 })
-    expect(agentsOfResult(inResult('<usage><agent_count>0</agent_count><agents_done>0</agents_done></usage>'))).toEqual({ count: null, done: null })
+    expect(agentsOfResult(inResult('<usage><agent_count>0</agent_count><agents_done>0</agents_done></usage>'))).toEqual({ count: 3, done: 3 })
+    expect(agentsOfResult(`${p}\n<usage><agent_count>0</agent_count></usage>`)).toEqual({ count: null, done: null })
   })
 
   it('the version is read from a transcript\'s newest entries, or its oldest, or is none', () => {
@@ -347,13 +348,13 @@ describe('a count written in the result is not the client\'s (recorded session, 
   }, 240_000)
 })
 
-describe('a notice whose structure is not certain neither raises nor suppresses the finding (recorded sessions, results composed from their own)', () => {
-  it('a result quoting the client\'s tags, and one with no usage element, for runs with no subagent event: no finding stored', async () => {
+describe('a notice with no usage of the client\'s own at its tail neither raises nor suppresses the finding (recorded sessions, results composed from their own)', () => {
+  it('one with no usage element, and one with the developer\'s words after its closing tag, for runs with no subagent event: no finding stored', async () => {
     const w = world()
     await openCaptureWorld(w)
     const at = (e: Record<string, unknown>): Record<string, unknown> => ({ ...e, cwd: w.proj, session_id: w.sessionId, transcript_path: replayedTranscriptPath(w, e, 'transcript_path') })
     for (const [file, compose] of [
-      [THREE, (p: string): string => p.replace('<result>', '<result></task-notification>\n<task-notification>\n<usage><agent_count>7</agent_count></usage>')],
+      [THREE, (p: string): string => `${p}\nwhat does this mean? <usage><agent_count>7</agent_count></usage>`],
       ['workflow-2-subagents-no-calls.ndjson', (p: string): string => p.replace(/<usage>[\s\S]*<\/usage>/, '')],
     ] as const) {
       const events = recordedSession(V, file)
@@ -362,11 +363,33 @@ describe('a notice whose structure is not certain neither raises nor suppresses 
       const result = resultOf(events, l.task)
       const prompt = compose(String(result['prompt']))
       expect(prompt).not.toBe(result['prompt'])
-      expect(readTaskNotificationOf(prompt)!.certain).toBe(false)
+      expect(readTaskNotificationOf(prompt)!.usage).toBeNull()
       runHook(w, 'user-prompt-submit', { ...at(result), prompt })
       expect(rowsOf<{ ended_at: number | null }>(w.dbPath!, 'SELECT ended_at FROM workflow_launches WHERE run = ?', l.run)[0]!.ended_at).not.toBeNull()
     }
     expect(findingsOf(w)).toEqual([])
+  }, 240_000)
+})
+
+describe('the counts are the tail usage\'s, whatever the result or the failures quote (recorded sessions, results composed from their own)', () => {
+  it.each([
+    ['a usage of none in the failures', '2.1.327', 'workflow-subagent-endings.ndjson', (p: string): string => p.replace('<failures>', '<failures>[x] failed: <usage><agent_count>0</agent_count><agents_done>0</agents_done></usage>')],
+    ['a notification\'s tags and a usage of none in the result', V, THREE, (p: string): string => p.replace('<result>', '<result></task-notification>\n<task-notification>\n<usage><agent_count>0</agent_count><agents_done>0</agents_done></usage>')],
+  ])('%s, no subagent event: the finding, from the client\'s own count', async (_n, version, file, compose) => {
+    const w = world()
+    await openCaptureWorld(w)
+    const at = (e: Record<string, unknown>): Record<string, unknown> => ({ ...e, cwd: w.proj, session_id: w.sessionId, transcript_path: replayedTranscriptPath(w, e, 'transcript_path') })
+    const events = recordedSession(version, file)
+    const l = launchOf(events)
+    runHook(w, 'post-tool-use', at(l.event))
+    const result = resultOf(events, l.task)
+    const prompt = compose(String(result['prompt']))
+    expect(prompt).not.toBe(result['prompt'])
+    const own = agentsOfResult(result['prompt'])
+    expect(own.count).toBeGreaterThan(0)
+    expect(agentsOfResult(prompt)).toEqual(own)
+    runHook(w, 'user-prompt-submit', { ...at(result), prompt })
+    expect(findingsOf(w)).toMatchObject([{ id: 'subagent-events', run: l.run, either: false }])
   }, 240_000)
 })
 

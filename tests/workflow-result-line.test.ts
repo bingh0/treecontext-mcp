@@ -529,6 +529,13 @@ describe('the line beside a workflow\'s result whose launch the journal never sa
     expect(unseenLaunchLine({ run: 'r', task: 't', status: null })).toMatch(/ The client gave its result no status\.$/)
   })
 
+  it('a relaunch whose own launch was not seen: the label of the launch the journal saw, and this launch not seen; with no run id, no earlier launch is claimed', () => {
+    expect(unseenLaunchLine({ run: 'wf_37c65fb5-40a', task: 'wx', status: 'completed', earlier: { label: 'wrel21' } })).toBe(
+      'treecontext: workflow run "wf_37c65fb5-40a" (label "wrel21"): the journal saw an earlier launch of this run but not this one, so it cannot say which of the subagents it saw were this launch\'s, and gives no counts.')
+    expect(unseenLaunchLine({ run: 'r', task: 'wx', status: 'completed', earlier: { label: null } })).toMatch(/^treecontext: workflow run "r" \(label unknown\): the journal saw an earlier launch of this run but not this one,/)
+    expect(unseenLaunchLine({ run: null, task: 'wx', status: 'completed', earlier: { label: 'l' } })).toBe(unseenLaunchLine({ run: null, task: 'wx', status: 'completed' }))
+  })
+
   it('quotes and cuts the client\'s text as the line does, and stays one line under the limit', () => {
     const long = `a"b\n${'x'.repeat(5000)}`
     const line = unseenLaunchLine({ run: long, task: long, status: long })

@@ -25,10 +25,11 @@
  * outage.
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, type TaskNotification } from '../workflow-runs.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, workflowRunIdOfDiagnostics, workflowOfOtherSession, type TaskNotification } from '../workflow-runs.js'
+import { runOpenOf } from '../runs.js'
 import { readRunCensus } from '../workflow-run-census.js'
 import { HOOK_CONTEXT_CAP } from '../first-moment.js'
-import { workflowResultLine, type ResultLineRun } from '../workflow-result-line.js'
+import { workflowResultLine, unseenLaunchLine, type ResultLineRun } from '../workflow-result-line.js'
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
 const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
@@ -39,8 +40,9 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
  *  the `<diagnostics>` element the client puts right after the result). The
  *  client sends no event for a replayed subagent, so this sentence is the
  *  only place the count is stated. It is read only from the client's own
- *  diagnostics (readTaskNotificationOf gives them where the notification's
- *  structure is certain, never the result's text,
+ *  diagnostics (readTaskNotificationOf gives them where the prompt holds
+ *  exactly one such element, read for a workflow's notification only; never
+ *  the result's text,
  *  which a subagent or the workflow's script wrote); where they carry none,
  *  the count is not known and the line says so (choice 9). */
 const RESUME_RE = /^\s*Resume: (\d+) of the journal's \d+ saved results? served from cache\./
@@ -95,6 +97,29 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
     down: null,
     notYetKnown: census.notYetKnown,
   }
+}
+
+/**
+ * The line beside a workflow's result (a workflow's by the client's tail
+ * usage) whose launch no launch of this session's /clear chain names
+ * (D497): the run the client's diagnostics name, where they may be trusted
+ * (readTaskNotificationOf: exactly one element), else the task. Null when
+ * the task or the run is another session's (workflowOfOtherSession): not
+ * this session's result, never one whose launch the journal did not see.
+ * Where this chain holds an earlier launch of the run, its label is given
+ * and the line says this launch was not seen. Reads only.
+ */
+export function unseenLaunchLineOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): string | null {
+  const run = workflowRunIdOfDiagnostics(diagnostics)
+  if (workflowOfOtherSession(db, sessionId, done.taskId, run)) return null
+  let earlier: { label: string | null } | null = null
+  if (run !== null) {
+    const scope = launchSessionsOf(db, sessionId)
+    let seen = false
+    try { seen = db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND session_id IN (${inList(scope.length)}) LIMIT 1`).get(run, ...scope) !== undefined } catch { /* no table: none */ }
+    if (seen) earlier = { label: str((runOpenOf(db, null, run)?.metadata ?? {})[WORKFLOW_LABEL_KEY]) }
+  }
+  return unseenLaunchLine({ run, task: done.taskId, status: done.status, earlier })
 }
 
 /** The line itself, for the run the notification names. */

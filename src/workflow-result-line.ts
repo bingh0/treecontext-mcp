@@ -253,16 +253,25 @@ function restTextLength(subagentsRemaining: number, workersRemaining: number): n
  * The line beside a workflow's result whose launch the journal never saw
  * (D497: no workflow's result arrives with nothing beside it). Built only
  * from what the journal holds: the run as the client's diagnostics name it
- * (else the task the notification names), the label unknown, the launch not
- * seen, and no counts: with no launch, the journal cannot say which of the
- * subagents it saw were this run's (D573: it claims no count it cannot
- * explain). A status other than "completed" as choice 6 gives it.
+ * (else the task the notification names), the launch not seen, and no
+ * counts: with no launch, the journal cannot say which of the subagents it
+ * saw were this run's (D573: it claims no count it cannot explain). The
+ * label is unknown, unless the journal saw an earlier launch of the run
+ * (`earlier`, a relaunch whose own launch it missed): then that launch's
+ * label, where known, and the line says it is this launch it did not see.
+ * A status other than "completed" as choice 6 gives it.
  */
-export function unseenLaunchLine(input: { run: string | null; task: string; status: string | null }): string {
-  let line = input.run !== null
-    ? `treecontext: workflow run ${q(input.run)} (label unknown): the journal did not see this run's launch`
-    : `treecontext: the workflow result of the task ${q(input.task)} (label unknown): the journal did not see its launch`
-  line += ', so it cannot say which of the subagents it saw were this run\'s, and gives no counts.'
+export function unseenLaunchLine(input: { run: string | null; task: string; status: string | null; earlier?: { label: string | null } | null }): string {
+  const earlier = input.run !== null ? input.earlier ?? null : null
+  const label = earlier !== null && earlier.label !== null ? `label ${q(earlier.label)}` : 'label unknown'
+  let line: string
+  if (input.run === null) {
+    line = `treecontext: the workflow result of the task ${q(input.task)} (${label}): the journal did not see its launch, so it cannot say which of the subagents it saw were this run's, and gives no counts.`
+  } else if (earlier !== null) {
+    line = `treecontext: workflow run ${q(input.run)} (${label}): the journal saw an earlier launch of this run but not this one, so it cannot say which of the subagents it saw were this launch's, and gives no counts.`
+  } else {
+    line = `treecontext: workflow run ${q(input.run)} (${label}): the journal did not see this run's launch, so it cannot say which of the subagents it saw were this run's, and gives no counts.`
+  }
   if (input.status !== 'completed') {
     line += input.status === null ? ' The client gave its result no status.' : ` The client gave its result the status ${q(input.status)} (the client's words).`
   }

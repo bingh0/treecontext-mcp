@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
@@ -26,7 +26,7 @@ import { agentStampOf, registerSubagent } from '../src/persistence/session-regis
 import { hookGapText, GAP_CLAIM_GRACE_MS } from '../src/hooks/gap-ledger.js'
 import { mergeStores } from '../src/tools/store-merge.js'
 import { spawnCli } from './helpers/cli-spawn.js'
-import { settlePendingEvents, clearWaitingMarks, markSessionWaiting, sessionsWaiting, type HeldEvent } from '../src/persistence/held-events.js'
+import { settlePendingEvents, PUTBACK_TEMP_STALE_MS, clearWaitingMarks, markSessionWaiting, sessionsWaiting, type HeldEvent } from '../src/persistence/held-events.js'
 import { doorWaitOf } from '../src/hooks/door-wait.js'
 import { isStaleRecapture } from '../src/hooks/stop.js'
 
@@ -401,6 +401,22 @@ describe('a shutdown in the middle of the replay counts an attempt only against 
     for (const at of [t + 2000, t + 4000, t + 6000, t + 8000]) await tick(at)
     expect(tried).toEqual(['A-S-1', 'A-S-1', 'B-S-2'])
     expect(readPendingLines(w.dbPath!)).toEqual([])
+  })
+
+  it('a put-back temp file a crash left between its write and its rename is swept at a tick; one being written now is kept', async () => {
+    const w = await unitStore()
+    const pending = join(dirname(w.dbPath!), HELD_PENDING_FILE)
+    const stray = `${pending}.putback-1234-bdeadbeef`
+    const fresh = `${pending}.putback-1234-bfeedface`
+    writeFileSync(stray, `${JSON.stringify(line('S', 1, 'A'))}\n`)
+    writeFileSync(fresh, `${JSON.stringify(line('S', 2, 'B'))}\n`)
+    const old = (Date.now() - PUTBACK_TEMP_STALE_MS - 5000) / 1000
+    utimesSync(stray, old, old)
+    pendHeldEvent(w.dbPath!, line('S', 3, 'C'))
+    const tried: string[] = []
+    await settlePendingEvents(w.store!.store.database, w.dbPath!, { graceMs: 0, land: () => true, replay: async (e) => { tried.push(String(e.ledgerId)); return true } })
+    expect(tried).toEqual(['C-S-3'])
+    expect([existsSync(stray), existsSync(fresh)]).toEqual([false, true])
   })
 
   it('a drain stopped before its tick replays nothing and counts no attempt against any waiting line', async () => {

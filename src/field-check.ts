@@ -282,7 +282,7 @@ export function scriptLeavesAgentsDefault(toolInput: unknown): boolean {
  *  own count, and how many gave a reply, from the notice's `<usage>`
  *  element as readTaskNotificationOf reads it, never from the prompt's
  *  text at large (a result a subagent wrote comes before the usage). Null
- *  where a notice names none, or its structure is not certain. */
+ *  where a notice has no usage of the client's own at its tail. */
 export function agentsOfResult(prompt: unknown): NotificationUsage {
   return readTaskNotificationOf(prompt)?.usage ?? { count: null, done: null }
 }
@@ -343,10 +343,10 @@ export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string;
     // The run file's sign, whatever the lanes: the file the close read.
     if (runFileMissingBesideSubagents(db, e.run)) noteSighting(db, { id: 'run-file', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
     if (lanes.length === 0) {
-      // A notice whose structure is not certain (e.usage null: tags in the
-      // text it quotes, or no usage element) neither raises nor suppresses
-      // the finding: only the client's own usage, read with certainty, can
-      // raise one that nothing clears.
+      // A notice with no usage of the client's own at its tail (e.usage
+      // null: none there, or text after the closing tag) neither raises nor
+      // suppresses the finding: only the client's tail usage can raise one
+      // that nothing clears.
       if (e.usage === null) return
       // The client's own count of subagents it ran: none is a workflow that
       // started no subagents (D521), the journal can tell and says nothing;

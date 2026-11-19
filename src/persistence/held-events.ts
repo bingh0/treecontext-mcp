@@ -24,6 +24,7 @@ import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap, GAP_CLA
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { heldEventContent } from './json-cut.js'
+import { dbg } from '../debug.js'
 import { workflowLaneStateOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './session-registry.js'
 import { basename, dirname, join } from 'node:path'
 
@@ -459,7 +460,38 @@ function putBackClaim(dbPath: string, lines: readonly string[], now: number, gra
       try { unlinkSync(temp) } catch { /* not there */ }
     }
   }
+  // Appended to the live ledger, the lines are claimed after any claim
+  // still within its grace: a later line of their session may be acted on
+  // ahead of them.
+  dbg('held-events', 'put-back claim file not written; lines appended to the live ledger, where their order ahead of later lines may not hold', { lines: lines.length })
   for (const l of lines) appendLedgerLine(dbPath, HELD_PENDING_FILE, l)
+}
+
+/** How old a put-back temp file must be before it is taken for a crash's
+ *  leftover: far past the moment between its write and its rename. */
+export const PUTBACK_TEMP_STALE_MS = 60_000
+
+/** Remove put-back temp files (`<pending>.putback-*`) a crash left between
+ *  their write and their rename (putBackClaim): no claim reads them, and
+ *  their lines are still in the claimed file that was not let go. Only
+ *  those older than PUTBACK_TEMP_STALE_MS, so a tick writing one now keeps
+ *  it. Returns how many were removed. */
+export function sweepStrayPutBacks(dbPath: string, nowMs: number = Date.now()): number {
+  let removed = 0
+  for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
+    let names: string[] = []
+    try { names = readdirSync(dirname(path)) } catch { continue }
+    for (const name of names) {
+      if (!name.startsWith(`${basename(path)}.putback-`)) continue
+      const f = join(dirname(path), name)
+      try {
+        if (nowMs - statSync(f).mtimeMs < PUTBACK_TEMP_STALE_MS) continue
+        unlinkSync(f)
+        removed++
+      } catch { /* gone meanwhile */ }
+    }
+  }
+  return removed
 }
 
 /** One pending line that would not land: put back with its attempts
@@ -698,6 +730,7 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   }
   putBackClaim(dbPath, putBack, now, graceMs)
   done()
+  sweepStrayPutBacks(dbPath)
   const freed = clearWaitingMarks(dbPath)
   if (opts.onSessionsDone && freed.freed.length > 0) opts.onSessionsDone(freed.freed)
   return out

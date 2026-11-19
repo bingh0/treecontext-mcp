@@ -3,10 +3,9 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
-import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, workflowRunIdOfDiagnostics, workflowOfOtherSession, type TaskNotification, type NotificationUsage, type ReadNotification } from '../workflow-runs.js'
+import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type NotificationUsage, type ReadNotification } from '../workflow-runs.js'
 import { checkResult } from '../field-check.js'
-import { unseenLaunchLine } from '../workflow-result-line.js'
-import { resultLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
+import { resultLineOf, unseenLaunchLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
 import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
@@ -183,9 +182,8 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
       // nothing. A task or run of another session's chain is not this
       // session's: no line.
       if (isWorkflowNotification(read)) {
-        const run = workflowRunIdOfDiagnostics(diagnostics)
-        if (workflowOfOtherSession(db, sessionId, done.taskId, run)) return null
-        return { line: unseenLaunchLine({ run, task: done.taskId, status: done.status }), workflow: true }
+        const line = unseenLaunchLineOf(db, sessionId, done, diagnostics)
+        return line !== null ? { line, workflow: true } : null
       }
       // R9: the notification carries no moment of its own; one arriving
       // after a resume, before the resumed life showed any event of its
