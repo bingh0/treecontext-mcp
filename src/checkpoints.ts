@@ -473,7 +473,7 @@ const HANDOFF_CHAPTER_CHARS = 60
 /** How far ahead of this machine's clock a sender's timestamp may sit
  *  before the packet calls it the future: ordinary clock jitter is not
  *  skew worth a sentence. */
-const FUTURE_SLACK_SECS = 5 * 60
+export const FUTURE_SLACK_SECS = 5 * 60
 
 /** The one-line reminder, verbatim wherever it appears. */
 export const CHAPTER_HOWTO =

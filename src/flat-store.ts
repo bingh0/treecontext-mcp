@@ -727,17 +727,21 @@ export class FlatStore implements MemoryStore {
   subagentScopeFor(sessionId: string, role: string): { writers: string[]; ids: string[] } {
     this.ensureOpen()
     const spawner = laneWriterOf({ _writer: selfWriterOf(selfOf(this.db, sessionId)) })
+    // D545, D532: the briefs of the catch-all role are every default
+    // workflow subagent's and no one's: a default subagent's search does not
+    // reach them (`= NULL` matches no row).
+    const briefRole = role === CATCH_ALL_BRIEF_ROLE ? null : role
     const rows = this.db.prepare(
       `SELECT node_id, metadata_json, session_key FROM nodes WHERE tree_id = ? AND COALESCE(source_label, '') != 'auto-capture' AND (
          json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active'
          OR json_extract(metadata_json, '$.brief_for') = ?)`,
-    ).all(this.treeId, role) as Array<{ node_id: string; metadata_json: string | null; session_key: string | null }>
+    ).all(this.treeId, briefRole) as Array<{ node_id: string; metadata_json: string | null; session_key: string | null }>
     // D379: the spawning lane's pointers as status lists them.
     const placed = placementsOf(this.db, rows.map((r) => r.session_key))
     const ids = new Set<string>()
     for (const r of rows) {
       const meta = parseMeta(r.metadata_json)
-      const brief = meta?.['brief_for'] === role
+      const brief = briefRole !== null && meta?.['brief_for'] === briefRole
       if (!brief && laneOfRow(meta, placed.get(r.session_key ?? '')) !== spawner) continue
       ids.add(r.node_id)
       for (const ref of refIdsOf(meta)) ids.add(ref)

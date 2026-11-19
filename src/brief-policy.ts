@@ -14,6 +14,8 @@
  * The role's name rests on a name the client never promised (D504).
  */
 import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
+import { ageText } from './references.js'
+import { FUTURE_SLACK_SECS } from './checkpoints.js'
 import { briefsNotHandedOut, allBriefsInEffect, type BriefRecord, type RunReadHandle } from './runs.js'
 
 /** The role every default subagent of every workflow shares. */
@@ -84,7 +86,10 @@ export function lastHandedOutOf(db: RunReadHandle, briefs: BriefRecord[]): Map<s
  *  written by a client or a model, and one line must not grow with them. */
 export const BRIEF_NAME_CHARS = 60
 
-const clipName = (text: string): string => (text.length <= BRIEF_NAME_CHARS ? text : `${text.slice(0, BRIEF_NAME_CHARS - 1)}…`)
+/** A name as a reader shows it: whole, or (the packet) cut. */
+type Names = (text: string) => string
+const whole: Names = (text) => text
+const clipName: Names = (text) => (text.length <= BRIEF_NAME_CHARS ? text : `${text.slice(0, BRIEF_NAME_CHARS - 1)}…`)
 
 /** The room the lines of briefs no longer handed out may take in the packet,
  *  past the lines before them (D643: they never give way to the budget, but
@@ -103,23 +108,33 @@ export interface PacketBriefs {
   oneLine: string | null
 }
 
-function liveLine(b: BriefRecord, last: number | null, nowSec: number): string {
-  const role = roleWords(clipName(b.role)), run = clipName(b.run), key = clipName(b.key)
-  return `Brief in effect: role ${role}, run "${run}", key "${key}", written ${daysAgo(daysBetween(nowSec, b.createdAt))}, `
+/** When a brief was written: its age, or, where its time is ahead of this
+ *  machine's clock by more than the slack the packet allows a sender's
+ *  clock (D184), said so and not corrected. */
+function writtenWords(nowSec: number, createdAt: number): string {
+  return createdAt - nowSec > FUTURE_SLACK_SECS
+    ? `${ageText(nowSec, createdAt)} in the future by the writer's clock, shown as written, not corrected`
+    : daysAgo(daysBetween(nowSec, createdAt))
+}
+
+function liveLine(b: BriefRecord, last: number | null, nowSec: number, names: Names): string {
+  const role = roleWords(names(b.role)), run = names(b.run), key = names(b.key)
+  return `Brief in effect: role ${role}, run "${run}", key "${key}", written ${writtenWords(nowSec, b.createdAt)}, `
     + `${last === null ? 'never handed out' : `last handed out ${daysAgo(daysBetween(nowSec, last))}`}. `
     + `Closing the run "${run}" ends the brief${BUILT_IN_AGENT_TYPES.includes(b.role) ? ` for ${role}` : ''}.`
 }
 
-const asideLine = (b: BriefRecord, nowSec: number, whole: boolean): string =>
-  `Brief no longer handed out: role "${clipName(b.role)}", run "${clipName(b.run)}", key "${clipName(b.key)}", written ${daysAgo(daysBetween(nowSec, b.createdAt))}`
-  + (whole ? `; it is addressed to every default subagent of every workflow, so it is kept as written and handed to none. ${BRIEF_A_WORKFLOW_THROUGH_A_NAMED_TYPE}` : '.')
+const asideLine = (b: BriefRecord, nowSec: number, full: boolean, names: Names): string =>
+  `Brief no longer handed out: role "${names(b.role)}", run "${names(b.run)}", key "${names(b.key)}", written ${writtenWords(nowSec, b.createdAt)}`
+  + (full ? `; it is addressed to every default subagent of every workflow, so it is kept as written and handed to none. ${BRIEF_A_WORKFLOW_THROUGH_A_NAMED_TYPE}` : '.')
 
 /**
  * The lines every reader of briefs shows (D505, D532): each brief in effect
  * with its role, run and key, when it was written and when it was last
  * handed out, and that closing its run ends it; each stored brief no longer
  * handed out, named as such with the way to brief a workflow. Empty when
- * the store holds neither. Names are cut at BRIEF_NAME_CHARS.
+ * the store holds neither. Names are whole: a developer types the run's
+ * name to close it.
  */
 export function briefLines(db: RunReadHandle, treeId: number | null, nowSec: number): string[] {
   const live = allBriefsInEffect(db, treeId)
@@ -127,8 +142,8 @@ export function briefLines(db: RunReadHandle, treeId: number | null, nowSec: num
   if (live.length === 0 && aside.length === 0) return []
   const handed = lastHandedOutOf(db, live)
   return [
-    ...live.map((b) => liveLine(b, handed.get(b.nodeId) ?? null, nowSec)),
-    ...aside.map((b) => asideLine(b, nowSec, true)),
+    ...live.map((b) => liveLine(b, handed.get(b.nodeId) ?? null, nowSec, whole)),
+    ...aside.map((b) => asideLine(b, nowSec, true, whole)),
   ]
 }
 
@@ -140,7 +155,7 @@ export function briefsForPacket(db: RunReadHandle, treeId: number | null, nowSec
   const aside: string[] = []
   let used = 0
   for (const [i, b] of asideRows.entries()) {
-    const line = asideLine(b, nowSec, i === 0)
+    const line = asideLine(b, nowSec, i === 0, clipName)
     const rest = asideRows.length - i
     // The line that says how many more is kept inside the room too.
     const more = `…and ${rest - 1} more briefs no longer handed out; the status lists them.`
@@ -154,7 +169,7 @@ export function briefsForPacket(db: RunReadHandle, treeId: number | null, nowSec
   const oldest = liveRows.reduce((m, b) => Math.min(m, b.createdAt), Infinity)
   return {
     aside,
-    live: liveRows.map((b) => liveLine(b, handed.get(b.nodeId) ?? null, nowSec)),
+    live: liveRows.map((b) => liveLine(b, handed.get(b.nodeId) ?? null, nowSec, clipName)),
     oneLine: liveRows.length === 0 ? null
       : `Briefs in effect: ${liveRows.length}, the oldest written ${daysAgo(daysBetween(nowSec, oldest))}; the status lists them.`,
   }
@@ -164,6 +179,6 @@ export function briefsForPacket(db: RunReadHandle, treeId: number | null, nowSec
  *  when they would not all fit, the one line (kept whatever the room). */
 export function liveBriefLinesWithin(b: PacketBriefs, room: number): string[] {
   if (b.oneLine === null) return []
-  const whole = b.live.reduce((n, l) => n + l.length + 1, 0)
-  return whole <= room ? b.live : [b.oneLine]
+  const total = b.live.reduce((n, l) => n + l.length + 1, 0)
+  return total <= room ? b.live : [b.oneLine]
 }

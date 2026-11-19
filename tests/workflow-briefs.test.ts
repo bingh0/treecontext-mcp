@@ -19,7 +19,7 @@ import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations, maxSupportedVersion } from '../src/persistence/migrations/index.js'
-import { briefLines } from '../src/brief-policy.js'
+import { briefLines, briefsForPacket } from '../src/brief-policy.js'
 import { briefsInEffect, briefsNotHandedOut, allBriefsInEffect } from '../src/runs.js'
 import { spawnCli } from './helpers/cli-spawn.js'
 import { openRunWorld, briefFor, type RunWorld } from './journal/run-world.js'
@@ -265,4 +265,57 @@ describe('the doctor\'s Briefs row', () => {
     expect(row).toMatch(/^\[warn\]\s+Briefs: /)
     expect(row).toContain('Brief no longer handed out: role "workflow-subagent", run "login-rework"')
   }, 120_000)
+})
+
+describe('a default subagent\'s search scope (D545, D532, D150)', () => {
+  it('does not reach the stored catch-all brief, and a named type still finds its own brief', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const stored = await storedCatchAllBrief(w, 'old-run')
+    await w.store!.openRun({ run: 'login-rework', by: 'harness' })
+    const named = await w.store!.writeBrief('review the login form', { run: 'login-rework', key: 'login-form', role: 'reviewer', by: 'harness' })
+    expect(w.store!.subagentScopeFor('s', 'workflow-subagent').ids).not.toContain(stored)
+    expect(w.store!.subagentScopeFor('s', 'reviewer').ids).toContain(named.nodeId)
+    expect(w.store!.subagentScopeFor('s', 'reviewer').ids).not.toContain(stored)
+  })
+})
+
+describe('a brief dated ahead of the clock says so (D184)', () => {
+  const lineAt = async (createdOffset: number): Promise<string> => {
+    const w = world()
+    await openCaptureWorld(w)
+    const now = 2_000_000_000
+    await w.store!.openRun({ run: 'r1', by: 'harness', at: now - 100 })
+    await w.store!.writeBrief('b', { run: 'r1', key: 'k', role: 'reviewer', by: 'harness', at: now + createdOffset })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    defers.push(() => db.close())
+    return briefLines(db, null, now)[0]!
+  }
+
+  it('one hour ahead reads as ahead, shown as written, not corrected, and not as "0 days ago"', async () => {
+    const line = await lineAt(3_600)
+    expect(line).toContain('written 60 minutes in the future by the writer\'s clock, shown as written, not corrected, never handed out')
+    expect(line).not.toContain('0 days ago')
+  })
+
+  it('exactly now reads as 0 days ago', async () => {
+    expect(await lineAt(0)).toContain('written 0 days ago, never handed out')
+  })
+})
+
+describe('names in the status and the doctor lines are whole', () => {
+  it('keeps a 200-character run whole, the packet cutting it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const run = 'r'.repeat(200)
+    await w.store!.openRun({ run, by: 'harness' })
+    await w.store!.writeBrief('b', { run, key: 'k', role: 'reviewer', by: 'harness' })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    defers.push(() => db.close())
+    const line = briefLines(db, null, Date.now() / 1000)[0]!
+    expect(line).toContain(`run "${run}"`)
+    expect(line).toContain(`Closing the run "${run}" ends the brief`)
+    const packet = briefsForPacket(db, null, Date.now() / 1000)
+    expect(packet.live[0]).not.toContain('r'.repeat(61))
+  })
 })
