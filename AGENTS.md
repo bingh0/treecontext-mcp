@@ -245,12 +245,20 @@ hand-written models, never the client's word.
   outranks a join by counting; two files naming it place it nowhere); the
   Agent tool naming a subagent (return, background launch, notification)
   ends its wait. Both signals are assumptions (D670): absent, nothing is
-  placed, and `FlatStore.runLanes` counts the session's waiting lanes
-  (`run_not_yet_known`); each lane says what placed it
-  (`workflow_placed_by`). A placement after rows were stamped marks
-  `workflow_restamp`; the drain stamps those rows anew, a bounded page a
-  tick, keeping the replaced stamp (`restampPlacedLanes`,
-  `_writer_restamped`)
+  placed. A waiting lane names the runs it may belong to
+  (`workflow_candidates`, migration 043); `FlatStore.runLanes` counts, as
+  `run_not_yet_known`, only the waiting lanes naming that run, and a lane
+  whose every candidate run ended with its file found naming it nowhere
+  stops waiting (no workflow's). The files are read before the write lock,
+  at most `RUN_FILES_TOTAL_MAX_BYTES` (16 MiB) at one result or drop
+  (`readRunFilesFor`). Each lane says what placed it
+  (`workflow_placed_by`). Every placement change (a join, a wait, a stop's
+  or a file's placement, the Agent tool's claim) marks `workflow_restamp`;
+  the drain stamps the lane's rows anew, a bounded page a tick, the run its
+  summary, remarks and resume mark carry included, keeping the replaced
+  stamp (`restampPlacedLanes`, `_writer_restamped`); a failed read leaves
+  the mark. The valve keeps every launch of a run a lane waits on
+  (`LaunchGate.runAwaited`)
 - `src/subagent-endings.ts` — what a subagent's ending is (D492, D536,
   D547, D607, D608, D611, D647): the registry keeps evidence only (its own
   stop's `stopped_at`; `ended` `no-stop` with `noticed_at`/`noticed_by` when

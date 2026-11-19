@@ -84,10 +84,10 @@ import {
   workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
-  workflowLaneStateOf, markWaiting, placeFromRunFile, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, RUN_NOT_YET_KNOWN,
+  workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, RUN_NOT_YET_KNOWN,
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
-import { settleLiveLanesOfRun, laneIdsOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, sessionsContinuing, type LaneRead } from './subagent-endings.js'
+import { settleLiveLanesOfRun, laneIdsOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -1508,16 +1508,17 @@ export class FlatStore implements MemoryStore {
             if (lane?.run != null) {
               if (sameTurn.has(lane.run) && (lane.placedBy === null || lane.placedBy === PLACED_BY_START || lane.placedBy === PLACED_BY_LAUNCH)) {
                 this.db.prepare('UPDATE session_registry SET workflow_run = NULL, workflow_placed_by = NULL WHERE session_id = ? AND agent_id = ?').run(lane.sessionId, a.agentId)
-                markWaiting(this.db, lane.sessionId, a.agentId, o.at)
+                markWaiting(this.db, lane.sessionId, a.agentId, o.at, joinable)
               }
               continue
             }
-            if (alone) { joinWorkflowRun(this.db, o.sessionId, a.agentId, o.launch.run, PLACED_BY_LAUNCH); joined++ }
-            else markWaiting(this.db, o.sessionId, a.agentId, o.at)
-          } else if (a.agentType && lane === null) {
+            if (alone) { joinWorkflowRun(this.db, o.sessionId, a.agentId, o.launch.run, PLACED_BY_LAUNCH, o.at); joined++ }
+            else markWaiting(this.db, o.sessionId, a.agentId, o.at, joinable)
+          } else if (a.agentType && lane?.run == null) {
             // D671: a named type started in the launch's turn may be its
-            // script's or the Agent tool's: its run is not yet known.
-            markWaiting(this.db, o.sessionId, a.agentId, o.at)
+            // script's or the Agent tool's: its run is not yet known, this
+            // run among those it may belong to.
+            markWaiting(this.db, o.sessionId, a.agentId, o.at, joinable)
           }
         }
       }
@@ -1680,6 +1681,10 @@ export class FlatStore implements MemoryStore {
    */
   closeWorkflowRun(o: { sessionId: string; taskId: string; status: string | null; at: number }): { nodeId: string; run: string } | null {
     this.ensureOpen()
+    // R6: the client's run files this result may place lanes by are read
+    // before the write lock is taken, within RUN_FILES_TOTAL_MAX_BYTES.
+    const runOfTask = workflowRunOfTask(this.db, o.taskId)
+    const files = runOfTask !== null ? readRunFilesFor(this.db, runOfTask, o.sessionId) : { files: new Map() }
     return this.db.transaction(() => {
       const run = workflowRunOfTask(this.db, o.taskId)
       if (run === null) return null
@@ -1696,7 +1701,7 @@ export class FlatStore implements MemoryStore {
       // run file of this run names is a lane of it, placed by the file,
       // before the run's live lanes are settled.
       if (live === undefined) {
-        placeFromRunFile(this.db, run, o.sessionId, o.at)
+        placeFromRunFile(this.db, o.sessionId, o.at, run === runOfTask ? files : { files: new Map() })
         settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT })
       }
       if (runClosesOf(this.db, this.treeId, run).length > 0) return null
@@ -1748,8 +1753,7 @@ export class FlatStore implements MemoryStore {
       : null
     const lanes = lanesOfRun(this.db, run, file)
     if (lanes.length === 0 && open === null) return null
-    const session = str(m['_cc_session_id'])
-    const waiting = session !== null ? waitingLanesOf(this.db, sessionsContinuing(this.db, session)) : 0
+    const waiting = waitingLanesOf(this.db, run)
     return {
       lanes, outcomes: outcomeCounts(lanes), run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: file !== null },
       run_not_yet_known: { lanes: waiting, reads: RUN_NOT_YET_KNOWN },
@@ -4242,7 +4246,13 @@ export class FlatStore implements MemoryStore {
    *  and the registry's own reading of a lane (subagent-endings.ts). */
   private launchGate(): LaunchGate {
     const now = Date.now() / 1000
-    return { now, runLive: (run: string) => lanesOfRun(this.db as never, run).some((l) => l.outcome === OUTCOME_LIVE) }
+    // R7: a run a lane still waits on (its candidates, D669) keeps its
+    // launches, whatever the run's own lanes read: a later stop's path or
+    // run file can place that lane only while the launch is in the store.
+    return {
+      now, runLive: (run: string) => lanesOfRun(this.db as never, run).some((l) => l.outcome === OUTCOME_LIVE),
+      runAwaited: (run: string) => waitingLanesOf(this.db, run) > 0,
+    }
   }
 
   /** The stranded pass (step 4 of the sweep): see the comment there. */

@@ -27,7 +27,7 @@ import { registerSubagent, registerSelf, type GitSelf } from '../src/persistence
 import { laneOfRow, MAIN_LANE, UNKNOWN_LANE } from '../src/references.js'
 import { placementsOf } from '../src/persistence/lane-scope.js'
 import { hostname } from 'node:os'
-import { joinWorkflowRun, workflowRunOfTask } from '../src/workflow-runs.js'
+import { joinWorkflowRun, markWaiting, workflowRunOfTask } from '../src/workflow-runs.js'
 import { importToldMessage } from '../src/handoff.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
@@ -233,7 +233,7 @@ const launch = (s: FlatStore, task: string, session: string, at: number, ended: 
  *  reading has it (subagent-endings.ts): `no-stop` ends it with no stop. */
 const lane = (s: FlatStore, session: string, agent: string, run: string, at: number, ended: 'live' | 'no-stop' | 'stopped'): void => {
   registerSubagent(s.store.database as never, session, agent, 'workflow-subagent', MAIN, at)
-  joinWorkflowRun(s.store.database as never, session, agent, run)
+  joinWorkflowRun(s.store.database as never, session, agent, run, 'start', 1)
   if (ended === 'no-stop') s.store.database.prepare("UPDATE session_registry SET ended = 'no-stop', noticed_at = ?, noticed_by = 'test' WHERE session_id = ? AND agent_id = ?").run(at + 1, session, agent)
   if (ended === 'stopped') s.store.database.prepare('UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ?').run(at + 1, session, agent)
 }
@@ -291,6 +291,25 @@ describe('what no session takes with it (T1, W1, W2)', () => {
     const files = readdirSync(archiveOf('launches'))
     const session = JSON.parse(readFileSync(join(archiveOf('launches'), files.find((f) => f.startsWith('old'))!), 'utf8')) as { workflow_launches: Array<Record<string, unknown>> }
     expect(session.workflow_launches.map((l) => l['task_id']).sort()).toEqual(['t-ended', 't-unlisted-old'])
+  })
+
+  it('R7: a launch whose run a lane still waits on stays, ended or unlisted a day ago, while one no lane waits on leaves (D669)', async () => {
+    const s = await open('awaited', { maxSessions: 2 })
+    try {
+      await prose(s, 'old', NOW - 300)
+      launch(s, 't-ended-awaited', 'old', NOW - 300, true)
+      launch(s, 't-unlisted-awaited', 'old', NOW - 2 * DAY, false, NOW - DAY - 60)
+      launch(s, 't-ended-plain', 'old', NOW - 300, true)
+      // A subagent of the session waiting for its run, the two awaited runs
+      // the ones its session could hold it in when it began to wait.
+      registerSubagent(s.store.database as never, 'old', 'w1', 'reviewer', MAIN, NOW - 2 * DAY)
+      markWaiting(s.store.database as never, 'old', 'w1', NOW - 2 * DAY, ['run-t-ended-awaited', 'run-t-unlisted-awaited'])
+      await prose(s, 'kept', NOW - 200)
+      await prose(s, 'new', NOW - 100)
+      s.retentionSweep()
+    } finally { await s.close() }
+    expect(raw<{ task_id: string }>('awaited', 'SELECT task_id FROM workflow_launches ORDER BY task_id').map((r) => r.task_id))
+      .toEqual(['t-ended-awaited', 't-unlisted-awaited'])
   })
 
   it('a stranded launch is gated alike: with a result it goes, unlisted with a live lane it stays (W1)', async () => {
@@ -444,7 +463,7 @@ describe('the cut of nested values, at every cap (T6, T7)', () => {
 describe('the journal\'s own lines and a subagent\'s remarks are captured events (T3, T1)', () => {
   const laneIn = (s: FlatStore, session: string, agent: string, run: string, at: number): void => {
     registerSubagent(s.store.database as never, session, agent, 'workflow-subagent', MAIN, at)
-    joinWorkflowRun(s.store.database as never, session, agent, run)
+    joinWorkflowRun(s.store.database as never, session, agent, run, 'start', 1)
   }
   const rowsOfKind = (name: string, kind: string): Array<{ dedup_class: string; index_col: number; source_label: string | null; session_key: string }> =>
     raw(name, "SELECT dedup_class, index_col, source_label, session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? ORDER BY rowid", kind)

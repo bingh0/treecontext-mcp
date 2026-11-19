@@ -15,8 +15,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
+import { registerSubagent } from '../src/persistence/session-registry.js'
+import { RUN_ROWS_SQL } from '../src/runs.js'
 import {
-  workflowRunOfTranscriptPath, placementOf, placeAtStop, workflowLaunchOf, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, PLACED_BY_START, PLACED_BY_LAUNCH,
+  workflowRunOfTranscriptPath, placementOf, placeAtStop, joinWorkflowRun, restampPlacedLanes, workflowLaunchOf, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, PLACED_BY_START, PLACED_BY_LAUNCH,
   RUN_NOT_YET_KNOWN, WORKFLOW_SUBAGENT_TYPE,
 } from '../src/workflow-runs.js'
 import { OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_STOP as X, PLACED_BY_WORDS, EXTRA_DETAIL_MARK } from '../src/subagent-endings.js'
@@ -52,8 +54,18 @@ describe('the run a transcript path names (D669, D670: assumed, never documented
     expect(workflowRunOfTranscriptPath('')).toBeNull()
     expect(workflowRunOfTranscriptPath(undefined)).toBeNull()
     expect(workflowRunOfTranscriptPath(42)).toBeNull()
-    // The last pair counts: a project directory that happens to hold the words.
+    // The LAST `subagents` name alone decides: an outer directory that
+    // happens to hold the words is never read (R3).
     expect(workflowRunOfTranscriptPath('/w/subagents/workflows/old/p/s/subagents/workflows/wf_2/agent-a.jsonl')).toBe('wf_2')
+    expect(workflowRunOfTranscriptPath('/w/subagents/workflows/old/a/subagents/workflows')).toBeNull()
+    expect(workflowRunOfTranscriptPath('/w/subagents/workflows/old/a/subagents/workflows/')).toBeNull()
+    // An Agent-tool subagent's transcript under a project directory that
+    // itself holds `subagents/workflows`: its own `subagents` is the last,
+    // followed by its file, so no run.
+    expect(workflowRunOfTranscriptPath('/home/u/subagents/workflows/proj/s/subagents/agent-x.jsonl')).toBeNull()
+    // Repeated separators count as one; a trailing one leaves no file.
+    expect(workflowRunOfTranscriptPath('/p//s/subagents//workflows//wf_3///agent-a.jsonl')).toBe('wf_3')
+    expect(workflowRunOfTranscriptPath('/p/s/subagents/workflows/wf_3/')).toBeNull()
   })
 
   it('places by the path over a start\'s count, by one run file, never by a guess', () => {
@@ -266,19 +278,279 @@ describe('an Agent-tool subagent started while a workflow runs is never placed i
           if (r.workflow_wait !== 1) expect(x.writer).toBe(r.agent_type)
         }
       }
-      // Only a subagent nothing of the Agent tool's names afterwards (one the
-      // client refused in the foreground: its failure, then the Agent call's
-      // failure, which names no agent) is left waiting, counted by the run's
-      // read; every other is the Agent tool's again.
-      const left = tool.filter((a) => byId.get(a)!.workflow_wait === 1)
-      expect(read.run_not_yet_known.lanes).toBe(left.length)
-      const namedByAgentTool = new Set(inserted.flatMap((e) => {
-        const r = e['tool_response'] as Record<string, unknown> | undefined
-        const fromReturn = e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent' && typeof r?.['agentId'] === 'string' ? [String(r['agentId'])] : []
-        const fromNote = e['hook_event_name'] === 'UserPromptSubmit' ? [/<task-id>([^<]+)<\/task-id>/.exec(String(e['prompt']))?.[1]].filter((x): x is string => x !== undefined) : []
-        return [...fromReturn, ...fromNote]
-      }))
-      expect(left.sort()).toEqual(tool.filter((a) => !namedByAgentTool.has(a)).sort())
+      // None is left waiting: the Agent tool named each of its own, and one
+      // nothing of the Agent tool's names (one the client refused in the
+      // foreground: its failure, then the Agent call's failure, naming no
+      // agent) is ruled out once the workflow ended with its run file found
+      // naming it nowhere (R2). The run's read counts none.
+      expect(tool.filter((a) => byId.get(a)!.workflow_wait === 1)).toEqual([])
+      expect(read.run_not_yet_known.lanes).toBe(0)
     }, 180_000)
   }
+})
+
+// ── Unit 2b's review: R1, R2, R5, R4's probes ──────────────────────────
+
+/** Fire events one at a time, the drain run after each, as a serving
+ *  process drains between hooks: the order is the array's. */
+async function replayDraining(w: CaptureWorld, events: Array<Record<string, unknown>>, opts: { sessionId?: string } = {}): Promise<void> {
+  for (let i = 0; i < events.length; i++) {
+    replayRecordedSession(w, events, { ...opts, lines: (l) => l === i })
+    await drainStaging(w)
+  }
+}
+const without = (events: Array<Record<string, unknown>>, names: string[]): Array<Record<string, unknown>> =>
+  events.filter((e) => !names.includes(String(e['hook_event_name'])))
+
+describe('R1: a lane its launch\'s open joins after a row of it drained keeps no row without its run', () => {
+  // COMPOSED, said as such: workflow-3-subagents-2-calls.ndjson (2.1.328)
+  // with its first SubagentStart and that subagent's first Bash call moved
+  // ahead of the Workflow tool's PostToolUse, the drain run after every
+  // event. The client runs the hooks of a launch and of its subagents at
+  // once (README, 2.1.327: several starts in one millisecond), so a
+  // subagent's start and first call reaching the store before its launch's
+  // hook is an order it can produce; every payload is the client's own.
+  it('every row of every lane names the run once the drain has run', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, 'workflow-3-subagents-2-calls.ndjson')
+    const launch = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const agent = String(events[start]!['agent_id'])
+    const call = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === agent)
+    expect(start).toBeGreaterThan(launch)
+    const moved = [...events.slice(0, launch), events[start]!, events[call]!, ...events.slice(launch).filter((e) => e !== events[start] && e !== events[call])]
+    await replayDraining(w, moved)
+    const [wf] = launchesOf(events)
+    const lanes = regs(w)
+    expect(lanes.map((r) => r.workflow_run)).toEqual([wf.run, wf.run, wf.run])
+    expect(lanes.find((r) => r.agent_id === agent)!.workflow_placed_by).toBe(PLACED_BY_LAUNCH)
+    for (const r of lanes) {
+      const xs = laneRows(w, r.agent_id)
+      expect(xs.length).toBeGreaterThan(0)
+      for (const x of xs) expect([x.writer, x.run], r.agent_id).toEqual([`${WORKFLOW_SUBAGENT_TYPE}@${r.agent_id}`, wf.run])
+      expect(r.workflow_restamp).toBeNull()
+    }
+  }, 300_000)
+})
+
+describe('R5: a lane\'s rows follow the lane, the run its summary carries included', () => {
+  it('a lane with a summary row re-placed by a later stop\'s path: the summary\'s run and stamp are the new run\'s, the old run kept beside', async () => {
+    // Library level, the store's own inputs: two launches of one session,
+    // a lane joined to the first at its start and ended with its summary,
+    // then a stop naming the second run (a path no recording holds for a
+    // lane already summarized: the rule, not the client, is under test).
+    const w = world()
+    await openCaptureWorld(w)
+    const s = w.store!
+    const db = s.store.database
+    for (const r of ['wf_A', 'wf_B']) s.openWorkflowRun({ sessionId: 's1', launch: { run: r, taskId: `t-${r}`, label: r, transcriptDir: null }, at: 10 })
+    registerSubagent(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }, 11)
+    joinWorkflowRun(db as never, 's1', 'a1', 'wf_A', PLACED_BY_START, 11)
+    expect(s.retireWorkflowLane({ sessionId: 's1', agentId: 'a1' }, { report: 'found 3 callers', at: 12 })?.summaryId).toBeTruthy()
+    expect(placeAtStop(db as never, 's1', 'a1', '/p/s1/subagents/workflows/wf_B/agent-a1.jsonl', 13)).toBe('wf_B')
+    db.transaction(() => restampPlacedLanes(db as never), { mode: 'immediate' })
+    const [row] = rows<{ run: string; wrun: string; was: string }>(w.dbPath!,
+      "SELECT json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$._writer_run') AS wrun, json_extract(metadata_json, '$._writer_restamped') AS was FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")
+    expect([row!.run, row!.wrun]).toEqual(['wf_B', 'wf_B'])
+    expect(JSON.parse(row!.was)).toMatchObject({ run: 'wf_A', row_run: 'wf_A' })
+    // The plain-SQL read of each run (RUN_ROWS_SQL reads `$.run` first).
+    const kinds = (run: string): string[] => rows<{ kind: string }>(w.dbPath!, `SELECT kind FROM (${RUN_ROWS_SQL})`, run, run).map((r) => String(r.kind))
+    expect(kinds('wf_B')).toContain('subagent-summary')
+    expect(kinds('wf_A')).not.toContain('subagent-summary')
+  })
+
+  it('a read error leaves a lane\'s restamp mark for the next tick (the shadow review\'s (i))', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const db = w.store!.store.database
+    registerSubagent(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }, 11)
+    joinWorkflowRun(db as never, 's1', 'a1', 'wf_A', PLACED_BY_START, 11)
+    // A handle whose read of the journal's rows fails, as a busy or damaged
+    // store's would; every other statement is the store's own.
+    const failing = { prepare: (sql: string) => (/FROM nodes/.test(sql) ? { all: () => { throw new Error('disk I/O error') }, get: () => undefined, run: () => ({}) } : db.prepare(sql)) }
+    expect(restampPlacedLanes(failing as never)).toBe(0)
+    expect(rows(w.dbPath!, "SELECT workflow_restamp FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ workflow_restamp: 11 }])
+    // The store's own handle then clears it (no row is out of step).
+    db.transaction(() => restampPlacedLanes(db as never), { mode: 'immediate' })
+    expect(rows(w.dbPath!, "SELECT workflow_restamp FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ workflow_restamp: null }])
+  })
+})
+
+describe('R2: a run counts only the lanes that waited on it; one its runs\' files rule out is no workflow\'s', () => {
+  // COMPOSED, said as such: workflow-1-subagent-1-call.ndjson (2.1.328) as
+  // the session; while its workflow runs, the foreground Agent-tool
+  // subagent `broken` the client refused (2.1.327
+  // agent-tool-failures-and-turn-limits.ndjson, its prompt, the Agent
+  // call, the start, the failure and the call's failure); after the
+  // workflow's result, a later workflow (2.1.328
+  // workflow-2-subagents-no-calls.ndjson). Every payload is the client's
+  // own, the inserted ones under the host's session id; their own session
+  // start, end and instruction events are the host's and left out.
+  const build = async (files: boolean): Promise<{ w: CaptureWorld; first: string; later: string; broken: string; counts: number[] }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    const host = recordedSession(V, 'workflow-1-subagent-1-call.ndjson')
+    const session = String(host[0]!['session_id'])
+    const [first] = launchesOf(host)
+    const result = host.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith('<task-notification>'))
+    const failures = recordedSession('2.1.327', 'agent-tool-failures-and-turn-limits.ndjson')
+    const refusal = failures.findIndex((e) => e['hook_event_name'] === 'PostToolUseFailure' && e['tool_name'] === 'Agent')
+    const brokenStart = failures.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const broken = String(failures[brokenStart]!['agent_id'])
+    expect(failures.slice(brokenStart, refusal + 1).map((e) => e['hook_event_name'])).toEqual(['SubagentStart', 'StopFailure', 'PostToolUseFailure'])
+    const later = recordedSession(V, 'workflow-2-subagents-no-calls.ndjson')
+    const [second] = launchesOf(later)
+    if (files) clientRunFilesBeside(w, V, 'workflow-1-subagent-1-call.ndjson')
+    const counts: number[] = []
+    const count = (): number => w.store!.runLanes(first.run)!.run_not_yet_known.lanes
+    replayRecordedSession(w, host, { lines: (l) => l < result })
+    replayRecordedSession(w, failures, { sessionId: session, lines: (l, e) => l <= refusal && !['SessionStart', 'SessionEnd', 'InstructionsLoaded'].includes(String(e['hook_event_name'])) })
+    counts.push(count())
+    replayRecordedSession(w, host, { lines: (l, e) => l >= result && e['hook_event_name'] !== 'SessionEnd' })
+    counts.push(count())
+    replayRecordedSession(w, without(later, ['SessionStart', 'SessionEnd', 'InstructionsLoaded']), { sessionId: session })
+    expect(w.store!.runLanes(second.run)!.run_not_yet_known.lanes).toBe(0)
+    return { w, first: first.run, later: second.run, broken, counts }
+  }
+
+  it('with the first run\'s file where the client keeps it: 1 until its result, then 0, the refused subagent no workflow\'s', async () => {
+    const r = await build(true)
+    expect(r.counts).toEqual([1, 0])
+    const b = regs(r.w).find((x) => x.agent_id === r.broken)!
+    expect([b.workflow_run, b.workflow_wait]).toEqual([null, null])
+  }, 180_000)
+
+  it('with no run file: 1 before and after its result (D670: an absent file rules nothing out)', async () => {
+    const r = await build(false)
+    expect(r.counts).toEqual([1, 1])
+    expect(regs(r.w).find((x) => x.agent_id === r.broken)!.workflow_wait).toBe(1)
+  }, 180_000)
+})
+
+describe('R4: the review\'s silent probes, one composed session each', () => {
+  it('M5: at one run\'s result a still-running sibling\'s lanes are placed by the sibling\'s run file', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const file = 'two-workflows-at-once.ndjson'
+    const events = recordedSession(V, file)
+    const [a, b] = launchesOf(events)
+    const bResult = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<task-notification>'))
+    clientRunFilesBeside(w, V, file)
+    replayRecordedSession(w, events, { lines: (l) => l <= bResult })
+    const stoppedAlready = new Set(events.slice(0, bResult).filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id'])))
+    const aLanes = regs(w).filter((r) => !stoppedAlready.has(r.agent_id))
+    expect(aLanes).toHaveLength(3)
+    for (const r of aLanes) expect([r.workflow_run, r.workflow_placed_by], r.agent_id).toEqual([a.run, PLACED_BY_RUN_FILE])
+    expect(w.store!.runLanes(b.run)!.lanes).toHaveLength(2)
+  }, 180_000)
+
+  // COMPOSED, said as such: the terminal session of 2.1.327
+  // (terminal-clear-stop-restart.ndjson), whose first workflow runs across a
+  // /clear, with a second workflow launched in the same turn right after the
+  // first (2.1.328 workflow-turn-limits-3-and-6.ndjson's launch and its two
+  // subagents of the named types `limited3` and `limited6`): one message may
+  // launch two workflows (two-workflows-at-once). So every subagent of
+  // either waits for its run. Payloads are the client's own, the inserted
+  // ones under the terminal session's id.
+  const terminalWithSecondWorkflow = (): { host: Array<Record<string, unknown>>; inserted: Array<Record<string, unknown>>; hostLaunch: number; clearStart: number; firstSession: string; tl: Array<Record<string, unknown>> } => {
+    const host = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const hostLaunch = host.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const clearStart = host.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'clear')
+    const tl = recordedSession(V, 'workflow-turn-limits-3-and-6.ndjson')
+    const tlLaunch = tl.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const inserted = tl.filter((e, i) => i === tlLaunch || (i > tlLaunch && e['hook_event_name'] === 'SubagentStart'))
+    expect(inserted.map((e) => e['hook_event_name'])).toEqual(['PostToolUse', 'SubagentStart', 'SubagentStart'])
+    return { host, inserted, hostLaunch, clearStart, firstSession: String(host[0]!['session_id']), tl }
+  }
+
+  it('M18: a lane waiting for its run is left as it is at a /clear', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const c = terminalWithSecondWorkflow()
+    replayRecordedSession(w, c.host, { lines: (l) => l <= c.hostLaunch })
+    replayRecordedSession(w, c.inserted, { sessionId: c.firstSession })
+    replayRecordedSession(w, c.host, { lines: (l) => l > c.hostLaunch && l <= c.clearStart })
+    const named = c.inserted.slice(1).map((e) => String(e['agent_id']))
+    for (const a of named) {
+      const [r] = rows<{ ended: string | null; wait: number | null }>(w.dbPath!, 'SELECT ended, workflow_wait AS wait FROM session_registry WHERE agent_id = ?', a)
+      expect(r, a).toEqual({ ended: null, wait: 1 })
+    }
+  }, 180_000)
+
+  it('M22: a stop in the session after the /clear places its lane by a run the session before it launched', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const c = terminalWithSecondWorkflow()
+    replayRecordedSession(w, c.host, { lines: (l) => l <= c.hostLaunch })
+    replayRecordedSession(w, c.inserted, { sessionId: c.firstSession })
+    const firstStop = c.host.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && workflowRunOfTranscriptPath(e['agent_transcript_path']) !== null)
+    replayRecordedSession(w, c.host, { lines: (l) => l > c.hostLaunch && l < firstStop })
+    const [hostRun] = launchesOf(c.host)
+    const stops = c.host.filter((e) => e['hook_event_name'] === 'SubagentStop' && workflowRunOfTranscriptPath(e['agent_transcript_path']) === hostRun.run)
+    expect(stops.length).toBe(3)
+    // Its subagents wait across the /clear, the stops come in the new session.
+    for (const e of stops) {
+      expect(e['session_id']).not.toBe(c.firstSession)
+      expect(regs(w).find((r) => r.agent_id === e['agent_id'])!.workflow_wait).toBe(1)
+    }
+    replayRecordedSession(w, c.host, { lines: (l) => l >= firstStop })
+    for (const e of stops) {
+      const r = regs(w).find((x) => x.agent_id === e['agent_id'])!
+      expect([r.workflow_run, r.workflow_placed_by]).toEqual([hostRun.run, PLACED_BY_STOP_PATH])
+    }
+  }, 180_000)
+
+  it('M21: a lane its start joined, demoted by a second launch of its turn and never placed again, keeps no row in the first run', async () => {
+    // COMPOSED, said as such: two-workflows-at-once.ndjson with `wf-a`'s
+    // first subagent's first Bash call moved ahead of `wf-b`'s launch (the
+    // client runs a launch's hook and a subagent's beside each other), and
+    // that subagent's stop left out, so nothing places it again (no run
+    // files either); the drain runs after every event.
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, 'two-workflows-at-once.ndjson')
+    const launches = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow' ? [i] : []))
+    const first = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    expect(first).toBeLessThan(launches[1]!)
+    const agent = String(events[first]!['agent_id'])
+    const call = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === agent)
+    const stop = events.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === agent)
+    const before = events.slice(0, launches[1]!).concat([events[call]!])
+    const after = events.slice(launches[1]!).filter((e) => e !== events[call] && e !== events[stop])
+    await replayDraining(w, before)
+    const [a] = launchesOf(events)
+    expect(laneRows(w, agent).map((x) => x.run)).toEqual([a.run])
+    await replayDraining(w, after)
+    const r = regs(w).find((x) => x.agent_id === agent)!
+    expect([r.workflow_run, r.workflow_wait]).toEqual([null, 1])
+    const xs = laneRows(w, agent)
+    expect(xs.length).toBeGreaterThan(0)
+    for (const x of xs) expect([x.writer, x.run]).toEqual([`${WORKFLOW_SUBAGENT_TYPE}@${agent}`, null])
+  }, 300_000)
+
+  it('M23: a live subagent no run names and none marked is placed by the run file at the result', async () => {
+    // COMPOSED, said as such: workflow-turn-limits-3-and-6.ndjson with its
+    // two subagents' starts moved ahead of the Workflow tool's PostToolUse
+    // (the hooks run beside each other) and the session's prompt never
+    // reaching the store (its hook's write lost: the launch's open then
+    // finds no turn to join a start in, D669's fail-closed), so the two
+    // named-type subagents are live, in no run and not marked; the client's
+    // run file names both.
+    const w = world()
+    await openCaptureWorld(w)
+    const file = 'workflow-turn-limits-3-and-6.ndjson'
+    const events = recordedSession(V, file)
+    const launch = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const starts = events.filter((e) => e['hook_event_name'] === 'SubagentStart')
+    const prompt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit')
+    const moved = [...events.slice(0, launch).filter((_e, i) => i !== prompt), ...starts, ...events.slice(launch).filter((e) => !starts.includes(e))]
+    clientRunFilesBeside(w, V, file)
+    const result = moved.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit')
+    replayRecordedSession(w, moved, { lines: (l) => l < result })
+    for (const s of starts) expect(regs(w).find((r) => r.agent_id === s['agent_id'])).toMatchObject({ workflow_run: null, workflow_wait: null })
+    replayRecordedSession(w, moved, { lines: (l) => l >= result })
+    const [wf] = launchesOf(events)
+    for (const s of starts) expect(regs(w).find((r) => r.agent_id === s['agent_id'])).toMatchObject({ workflow_run: wf.run, workflow_placed_by: PLACED_BY_RUN_FILE })
+  }, 180_000)
 })

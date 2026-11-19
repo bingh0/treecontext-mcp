@@ -150,7 +150,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // needs a store an earlier build wrote "cut" into, which no recording
     // or fixture holds; the D494 outline, D495, D523's outline, D536's
     // stalled/developer-stopped scenario, D483, D484, D509, D511 as unit 2
-    // left them.
+    // left them. What D488 does not drive: its recording is one workflow
+    // whose lanes all join at their start, so a lane whose run is not yet
+    // known (agentStampOf's waiting branch: its own writer, no run) is not
+    // reached by it; no recording fits its Given with waiting lanes (two-
+    // workflows-at-once's "wf-a" subagents make 1 call each, not 2;
+    // workflow-named-agent-type's are 2 of a named type). Pinned below the
+    // charter by tests/workflow-placement.test.ts (two workflows at once:
+    // every row of a waiting lane names its own writer and no run) until
+    // D525/D526 bind once the line beside the result exists.
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",

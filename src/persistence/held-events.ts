@@ -321,14 +321,23 @@ export const UNLISTED_SETTLED_AFTER_SECS = 86_400
 /** How the valve tells a launch it may take: the moment it sweeps at and
  *  whether a lane of a run is live in the registry (subagent-endings.ts,
  *  `lanesOfRun`'s reading, never `stopped_at` alone). */
-export interface LaunchGate { now: number; runLive: (run: string) => boolean }
+export interface LaunchGate {
+  now: number; runLive: (run: string) => boolean
+  /** Whether a lane whose run is not yet known names the run among those it
+   *  may belong to (workflow-runs.ts waitingLanesOf, R7 of unit 2b's
+   *  review): such a run's launches are kept, ended or not, since the
+   *  lane's later stop or the run's file places it only by a launch the
+   *  store still holds. Bounded: a launch is a few hundred bytes, and a lane
+   *  stops waiting once placed or ruled out. */
+  runAwaited?: (run: string) => boolean
+}
 
 /** A launch the valve may take (W1): one whose result arrived; or one the
  *  client stopped listing, the mark at least UNLISTED_SETTLED_AFTER_SECS
  *  old, with no lane of its run live. Any other stays. */
 const LAUNCH_TAKEABLE_SQL = '(w.ended_at IS NOT NULL OR (w.unlisted_at IS NOT NULL AND w.unlisted_at <= ?))'
 const takeable = (rows: Array<Record<string, unknown>>, gate: LaunchGate): Array<Record<string, unknown>> =>
-  rows.filter((r) => r['ended_at'] != null || !gate.runLive(String(r['run'])))
+  rows.filter((r) => gate.runAwaited?.(String(r['run'])) !== true && (r['ended_at'] != null || !gate.runLive(String(r['run']))))
 
 const hasLaunchTable = (db: Prepares): boolean =>
   db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined

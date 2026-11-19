@@ -127,11 +127,11 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       if (hasWorkflowLanes(db)) {
         const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && !isCodexHook()) ? joinableWorkflowRunsOf(db, sessionId) : []
         if (agentType === WORKFLOW_SUBAGENT_TYPE) {
-          if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!, PLACED_BY_START)
-          else markWaiting(db, sessionId, agentId, at)
+          if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!, PLACED_BY_START, at)
+          else markWaiting(db, sessionId, agentId, at, open)
           dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
         } else if (open.length > 0) {
-          markWaiting(db, sessionId, agentId, at)
+          markWaiting(db, sessionId, agentId, at, open)
           dbg('hook:subagent-start', 'a named type while a workflow runs: its run, if any, not yet known', { open: open.length })
         }
       }

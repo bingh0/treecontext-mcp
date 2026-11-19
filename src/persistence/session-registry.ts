@@ -426,6 +426,20 @@ export const WORKFLOW_PLACEMENT_COLUMNS: Array<[name: string, decl: string]> = [
   ['workflow_placed_by', 'TEXT'],
   ['workflow_restamp', 'REAL'],
 ]
+/** Migration 043 (D669 as the gate ruled at unit 2b's review, R2): the
+ *  runs a waiting lane could belong to, as a JSON array of run ids: those
+ *  its session could hold a subagent in when it began to wait (its start,
+ *  or the open of a launch of its turn). A run counts as "not yet known"
+ *  only the lanes that name it here; a lane every one of whose runs has
+ *  ended and whose every run file was found naming it nowhere is no
+ *  workflow's lane (workflow-runs.ts settleWaitingFromRunFiles). */
+export const WORKFLOW_CANDIDATES_COLUMN: [name: string, decl: string] = ['workflow_candidates', 'TEXT']
+
+/** Whether the registry carries the candidates column (migration 043). */
+export function hasWorkflowCandidates(db: RegistryHandle): boolean {
+  return registryHasColumn(db, 'workflow_candidates')
+}
+
 export const WORKFLOW_RESTAMP_INDEX_DDL =
   'CREATE INDEX IF NOT EXISTS idx_session_registry_workflow_restamp ON session_registry (workflow_restamp) WHERE workflow_restamp IS NOT NULL;'
 

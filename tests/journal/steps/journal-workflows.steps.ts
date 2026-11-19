@@ -448,17 +448,23 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // workflow-3-subagents-2-calls.ndjson (2.1.328: 3 default subagents,
   // labelled "a1".."a3" by the client's run file), fired up to its
   // subagents' first stop, so all three are still working; into it the
-  // recorded Agent-tool session agent-tool-turn-limit-6.ndjson (2.1.328,
-  // its Agent call described "explorer") is fired up to its subagent's
-  // first calls, before the Agent tool's return, its own session start and
-  // instructions left out as the host's; then the recorded failure of the
-  // main agent's own turn (main-turn-refused.ndjson, 2.1.328: `StopFailure`
-  // with no agent fields, `error` "model_not_found"). Every payload is the
-  // client's own, the two inserted ones carrying the host's session id (the
-  // replay's one rewrite); only the order is composed. Honest because what
-  // the journal does with a failure event reads that event's own fields
-  // alone (no agent named: the main agent's turn), and the live subagents
-  // are the client's own events.
+  // recorded Agent-tool session agent-tool-background-return.ndjson
+  // (2.1.327: a subagent the Agent tool started in the BACKGROUND, the
+  // scenario's "explorer") is fired up to the Agent tool's own result
+  // (`async_launched`, naming the subagent), before the subagent's stop,
+  // its own session start and instructions left out as the host's; then
+  // the recorded failure of the main agent's own turn (main-turn-refused,
+  // 2.1.328: `StopFailure` with no agent fields, `error`
+  // "model_not_found"). An order the client can produce: a background
+  // Agent call returns at once and the workflow runs in the background, so
+  // the main agent goes on making model calls while both work, and its
+  // next turn's call can fail then (a foreground Agent call would hold the
+  // main agent's turn, making no model call that could fail). Every
+  // payload is the client's own, the inserted ones carrying the host's
+  // session id (the replay's one rewrite); only the order is composed.
+  // Honest because what the journal does with a failure event reads that
+  // event's own fields alone (no agent named: the main agent's turn), and
+  // the live subagents are the client's own events.
   reg.define(/^a session whose main agent launched the workflow "(audit)" of (3) subagents, "(a1)", "(a2)" and "(a3)", all still working, and started the subagent "(explorer)" with the Agent tool, still working$/, async (w: WorkflowsWorld, _name: unknown, n: unknown, a1: unknown, a2: unknown, a3: unknown, explorer: unknown) => {
     const version = '2.1.328'
     w.wf = recordedWorkflow('workflow-3-subagents-2-calls.ndjson', version)
@@ -467,13 +473,18 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     w.named = namedByLabel(version, w.wf, [String(a1), String(a2), String(a3)])
     const firstStop = w.wf.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
     expect(w.wf.events.slice(0, firstStop).filter((e) => e['hook_event_name'] === 'SubagentStart')).toHaveLength(Number(n))
-    const tool = recordedSession(version, 'agent-tool-turn-limit-6.ndjson')
-    const call = tool.find((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Agent')!
-    expect((call['tool_input'] as Record<string, unknown>)['description']).toBe(String(explorer))
-    const ret = tool.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent')
+    const tool = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
+    // The Agent tool's own result: launched in the background, naming the
+    // subagent it started; the subagent's stop comes after it.
+    const launched = tool.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent')
+    const result = tool[launched]!['tool_response'] as Record<string, unknown>
+    expect([result['isAsync'], result['status']]).toEqual([true, 'async_launched'])
     const toolStart = tool.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
     expect(toolStart).toBeGreaterThan(-1)
-    expect(toolStart).toBeLessThan(ret)
+    expect(result['agentId']).toBe(tool[toolStart]!['agent_id'])
+    const toolStop = tool.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    expect(toolStop).toBeGreaterThan(launched)
+    const ret = launched + 1
     w.named[String(explorer)] = String(tool[toolStart]!['agent_id'])
     const session = String(w.wf.events[0]!['session_id'])
     await openCaptureWorld(w)

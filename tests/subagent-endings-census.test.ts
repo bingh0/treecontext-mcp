@@ -18,11 +18,12 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from './journal/standins.js'
 import type { FlatStore } from '../src/flat-store.js'
+import { workflowRunOfTranscriptPath } from '../src/workflow-runs.js'
 import { endingOf, NOTICED_BY_FAILURE_EVENT, OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_SUMMARY as N, OUTCOME_NO_STOP as X, OUTCOME_LIVE as L } from '../src/subagent-endings.js'
 
 const defers: Array<() => unknown> = []
@@ -66,6 +67,11 @@ const EXPECTED: Record<string, Row[]> = {
   '2.1.327/workflow-stopped-by-tool.ndjson': [['a894bdea', S, 'quick'], ['a3776675', X, null], ['ab8f6ecf', X, null]],
   '2.1.327/workflow-structured-reply-fails-validation.ndjson': [['aa26a05c', N, null], ['ab5fdbba', S, 'fine']],
   '2.1.327/workflow-subagent-endings.ndjson': [
+    // a48961e0, of the named type `limited` (maxTurns 1), read as live until
+    // unit 2b: a named type a workflow's script starts is a lane of its run
+    // (D671), placed here by the client's run file (D669), and the run's
+    // result settles its live lanes as ended without a stop event
+    // (D494 as D635 amends it).
     ['ab3a5708', S, '{"answer":"x"}'], ['a0911c81', S, 'zebra-quartz-71'], ['a48961e0', X, null], ['a1eb4c6f', X, null],
     ['a5438e79', S, null], ['abc91545', S, null], ['aa3c80bb', S, null], ['a541d5e6', S, '{"answer":"y"}'],
   ],
@@ -138,6 +144,27 @@ describe('every recorded subagent reads as one of the three outcomes, or live, b
       const db = new DatabaseSync(w.dbPath!, { readOnly: true })
       const got: Row[] = []
       const census: string[] = []
+      // Which run the client's own record puts each subagent in (R9): the
+      // run its stop's transcript path names, else the one run file that
+      // names it among the agents it started; none for any other.
+      const recordedRun = new Map<string, string>()
+      const runFiles = join(RECORDED_HOOK_EVENTS, version, 'run-files', name.replace(/\.ndjson$/, ''))
+      if (existsSync(runFiles)) {
+        for (const f of readdirSync(runFiles, { recursive: true }).map(String).filter((p) => p.endsWith('journal.jsonl'))) {
+          const run = workflowRunOfTranscriptPath(join(runFiles, f))!
+          for (const l of readFileSync(join(runFiles, f), 'utf8').split('\n').filter(Boolean)) {
+            const v = JSON.parse(l) as Record<string, unknown>
+            if (v['type'] === 'started' && typeof v['agentId'] === 'string') {
+              expect(recordedRun.get(v['agentId']) ?? run, `${v['agentId']} named by two run files`).toBe(run)
+              recordedRun.set(v['agentId'], run)
+            }
+          }
+        }
+      }
+      for (const e of events) {
+        const run = e['hook_event_name'] === 'SubagentStop' ? workflowRunOfTranscriptPath(e['agent_transcript_path']) : null
+        if (run !== null) recordedRun.set(String(e['agent_id']), run)
+      }
       try {
         const agents = new Map<string, { session: string; seen: string[]; type: string }>()
         for (const e of events) {
@@ -177,6 +204,7 @@ describe('every recorded subagent reads as one of the three outcomes, or live, b
           if (placed) expect([reg?.workflow_placed_by, reg?.workflow_wait], `${a}: placed`).toEqual([placed[1], null])
           else if (reg && reg.workflow_run !== null) expect(['start', 'launch'], `${a}: placed by ${reg.workflow_placed_by}`).toContain(reg.workflow_placed_by)
           if (reg) expect(reg.workflow_wait, `${a}: left waiting for its run`).toBeNull()
+          if (reg) expect(reg.workflow_run, `${a}: not the run the client's own record puts it in`).toBe(recordedRun.get(a) ?? null)
           if (reg && g.type !== 'workflow-subagent' && !placed) expect(reg.workflow_run, `${a}: a subagent of no workflow placed in a run`).toBeNull()
           census.push([file, a.slice(0, 8), g.type || '(no type)', reg ? (reg.workflow_run !== null ? `${reg.workflow_placed_by ?? 'start'}:${reg.workflow_run}` : reg.workflow_wait === 1 ? 'not placed (waiting)' : 'no workflow') : 'unregistered', g.seen.join(','), outcome, e?.settledBy ?? '', e?.clientWords ?? '', sums[0] ? JSON.stringify(sums[0].content.slice(0, 40)) : 'none'].join('\t'))
         }

@@ -42,9 +42,9 @@
  * never the agent type every default subagent shares, and the row carries
  * the run it belongs to (`_writer_run`).
  */
-import { registryChainOf, hasWorkflowPlacement, workflowLaneStateOf, agentStampOf, type RegistryHandle } from './persistence/session-registry.js'
-import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readRunFile, runFileCandidates, sessionsContinuing, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN } from './subagent-endings.js'
-import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND } from './run-kinds.js'
+import { registryChainOf, hasWorkflowPlacement, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, type RegistryHandle } from './persistence/session-registry.js'
+import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readClientFile, runFileCandidates, sessionsContinuing, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
+import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
 // registry's leaf module, so the tools door's stamp reads them too.
@@ -284,17 +284,20 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1').get(run)
     if (live !== undefined) continue
     // D669: a subagent its run file names is placed before the settling.
-    placeFromRunFile(db, run, sessionId, at)
+    placeFromRunFile(db, sessionId, at, readRunFilesFor(db, run, sessionId))
     settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by) })
   }
   return r.changes ?? 0
 }
 
 /** Name the run a subagent is a lane of, on its registration, and what
- *  named it (migration 042, where the store has it). */
-export function joinWorkflowRun(db: RegistryHandle, sessionId: string, agentId: string, run: string, by: PlacedBy = PLACED_BY_START): void {
+ *  named it (migration 042, where the store has it). Every placement change
+ *  marks the lane for the drain to stamp its rows anew (R1): a lane joined
+ *  at its launch's open may already have drained rows stamped with no run,
+ *  and nothing later need change its placement again. */
+export function joinWorkflowRun(db: RegistryHandle, sessionId: string, agentId: string, run: string, by: PlacedBy, at: number): void {
   if (hasWorkflowPlacement(db)) {
-    db.prepare('UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ? WHERE session_id = ? AND agent_id = ?').run(run, by, sessionId, agentId)
+    db.prepare('UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ?, workflow_restamp = ? WHERE session_id = ? AND agent_id = ?').run(run, by, at, sessionId, agentId)
     return
   }
   db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, sessionId, agentId)
@@ -324,20 +327,23 @@ export { PLACED_BY_WORDS, RUN_NOT_YET_KNOWN }
  * stop event gives `agent_transcript_path` as
  * `<project dir>/<session>/subagents/workflows/<runId>/agent-<id>.jsonl`; an
  * Agent-tool subagent's sits at `.../<session>/subagents/agent-<id>.jsonl`,
- * under no run. The run is the directory right below the LAST
- * `subagents/workflows` pair, with a file below it; either separator; a
- * `.`, `..` or empty name is none.
+ * under no run. The rule: the path is split on `/` or `\`, a run of
+ * separators counting as one (so `a//b` is `a/b`; a trailing separator
+ * leaves an empty last name); the LAST `subagents` name alone decides
+ * (no earlier one is ever read: an outer directory that happens to be
+ * named so is never taken for a run); it must be followed by `workflows`,
+ * then the run, then at least one more non-empty name (the file). Null
+ * otherwise, and for a run named empty, `.` or `..`.
  */
 export function workflowRunOfTranscriptPath(path: unknown): string | null {
   if (typeof path !== 'string' || path === '') return null
   const parts = path.split(/[\\/]+/)
-  for (let i = parts.length - 3; i >= 0; i--) {
-    if (parts[i] !== 'subagents' || parts[i + 1] !== 'workflows') continue
-    const run = parts[i + 2]!
-    if (run === '' || run === '.' || run === '..' || i + 3 >= parts.length || parts[i + 3] === '') return null
-    return run
-  }
-  return null
+  const i = parts.lastIndexOf('subagents')
+  if (i === -1 || parts[i + 1] !== 'workflows') return null
+  const run = parts[i + 2]
+  if (run === undefined || run === '' || run === '.' || run === '..') return null
+  if (!parts.slice(i + 3).some((x) => x !== '')) return null
+  return run
 }
 
 /** The evidence a lane's placement is decided from. */
@@ -383,15 +389,30 @@ export function launchedRunsOf(db: RegistryHandle, sessionId: string): Set<strin
 }
 
 /** Mark a subagent a lane whose run is not yet known (D669): its rows are
- *  stamped with its own writer and no run until something places it. One
- *  that names a run already is left as it is. */
-export function markWaiting(db: RegistryHandle, sessionId: string, agentId: string, at: number): boolean {
-  if (!hasWorkflowPlacement(db)) return false
-  const r = db.prepare(
-    `UPDATE session_registry SET workflow_wait = 1, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND agent_id != ''
-        AND workflow_run IS NULL AND COALESCE(workflow_wait, 0) != 1 AND COALESCE(kind, '') != 'worker'`,
-  ).run(at, sessionId, agentId) as { changes?: number }
-  return (r.changes ?? 0) > 0
+ *  stamped with its own writer and no run until something places it, and
+ *  the lane is marked for the drain to stamp anew whatever drained before
+ *  (a type's writer, or a run a demoted join had named). `candidates`, the
+ *  runs its session could hold it in now (R2), join those it names already
+ *  (migration 043). One that names a run is left as it is: the caller
+ *  clears a demoted join first. */
+export function markWaiting(db: RegistryHandle, sessionId: string, agentId: string, at: number, candidates: readonly string[]): boolean {
+  if (!hasWorkflowPlacement(db) || agentId === '') return false
+  const withCandidates = hasWorkflowCandidates(db)
+  const r = db.prepare(`SELECT workflow_run, workflow_wait, kind${withCandidates ? ', workflow_candidates' : ''} FROM session_registry WHERE session_id = ? AND agent_id = ?`)
+    .get(sessionId, agentId) as { workflow_run: string | null; workflow_wait: number | null; kind: string | null; workflow_candidates?: string | null } | undefined
+  if (!r || r.workflow_run !== null || r.kind === 'worker') return false
+  const merged = [...new Set([...candidatesOf(r.workflow_candidates ?? null), ...candidates])]
+  const was = r.workflow_wait === 1
+  db.prepare(
+    `UPDATE session_registry SET workflow_wait = 1${was ? '' : ', workflow_restamp = ?'}${withCandidates ? ', workflow_candidates = ?' : ''} WHERE session_id = ? AND agent_id = ?`,
+  ).run(...(was ? [] : [at]), ...(withCandidates ? [JSON.stringify(merged)] : []), sessionId, agentId)
+  return !was
+}
+
+/** The runs a waiting lane names as its candidates (migration 043). */
+function candidatesOf(json: string | null): string[] {
+  if (json === null) return []
+  try { const v = JSON.parse(json) as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] }
 }
 
 /** Put a lane in a run on the evidence (placementOf), marking its earlier
@@ -436,11 +457,26 @@ export function placeAtStop(db: RegistryHandle, sessionId: string, agentId: stri
   return to.run
 }
 
-/** The client's run file of a run, read as a file where its open row says
- *  the client keeps it (subagent-endings.ts runFileCandidates), counted
- *  only where it names one of `agents`. */
-function runFileOf(db: RegistryHandle, run: string, agents: ReadonlySet<string>): ReturnType<typeof readRunFile> {
-  let meta: Record<string, unknown> = {}
+/** The client's run files read at one result or drop are bounded together
+ *  (R6): at most this many bytes in all, each file at most
+ *  RUN_FILE_MAX_BYTES; the closing run's file first, then the session's
+ *  other joinable runs', then the other runs a waiting lane names. A file
+ *  past what is left of the bound is not read: it is "unknown", as an
+ *  absent one is. */
+export const RUN_FILES_TOTAL_MAX_BYTES = 16 * 1024 * 1024
+
+/** A run file as the placement reads it: the agents it says the run
+ *  started. Null where it was not found (absent, unreadable, outside the
+ *  session's own transcript directory, past the bound): unknown. */
+export interface RunFileRead { run: string; started: ReadonlySet<string> }
+
+/** What one result or drop read of the session's run files, before any
+ *  write lock (R6): each run read, found or not. */
+export interface RunFilesRead { files: Map<string, RunFileRead | null> }
+
+/** The candidates where the client keeps a run's file, read from its open
+ *  row (subagent-endings.ts runFileCandidates), or null. */
+function runFileCandidatesOf(db: RegistryHandle, run: string): ReturnType<typeof runFileCandidates> {
   try {
     const r = db.prepare(
       `SELECT metadata_json FROM nodes WHERE json_valid(metadata_json) AND json_extract(metadata_json, '$.run') IS NOT NULL
@@ -448,52 +484,118 @@ function runFileOf(db: RegistryHandle, run: string, agents: ReadonlySet<string>)
           AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:') ORDER BY created_at, rowid LIMIT 1`,
     ).get(run, RUN_OPEN_KIND) as { metadata_json: string } | undefined
     if (!r) return null
-    meta = JSON.parse(r.metadata_json) as Record<string, unknown>
+    const meta = JSON.parse(r.metadata_json) as Record<string, unknown>
+    const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+    return runFileCandidates({
+      run, transcriptDir: str(meta[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(meta[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: str(meta['_cc_session_id']),
+    })
   } catch { return null }
-  const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
-  return readRunFile(runFileCandidates({
-    run, transcriptDir: str(meta[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(meta[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: str(meta['_cc_session_id']),
-  }), agents)
+}
+
+/** One run's file, read as a file (readClientFile, under the session's own
+ *  transcript directory) at a path whose run directory is the run's own
+ *  (`.../workflows/<run>/journal.jsonl`), so another run's file is never
+ *  taken for it; the agents its `started` lines name. A file found that
+ *  names nobody is found: evidence that it names nobody (R2). */
+function readOneRunFile(db: RegistryHandle, run: string, maxBytes: number): { read: RunFileRead; bytes: number } | null {
+  const c = runFileCandidatesOf(db, run)
+  if (c === null || maxBytes <= 0) return null
+  for (const path of c.paths) {
+    if (workflowRunOfTranscriptPath(path) !== run) continue
+    const text = readClientFile(path, maxBytes, c.root)
+    if (text === null) continue
+    const started = new Set<string>()
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue
+      try {
+        const v = JSON.parse(line) as Record<string, unknown>
+        if (v['type'] === 'started' && typeof v['agentId'] === 'string') started.add(v['agentId'])
+      } catch { /* a line the client is still writing */ }
+    }
+    return { read: { run, started }, bytes: Buffer.byteLength(text) }
+  }
+  return null
+}
+
+/** The session's waiting lanes and unplaced live subagents a run file may
+ *  place (D669): its chain's, never a worker. */
+function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: string; agent_id: string; workflow_wait: number | null; workflow_candidates: string | null }> {
+  const chain = registryChainOf(db, sessionId)
+  const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'
+  return db.prepare(
+    `SELECT session_id, agent_id, workflow_wait, ${cand} FROM session_registry WHERE session_id IN (${inList(chain.length)}) AND agent_id != '' AND workflow_run IS NULL
+        AND COALESCE(kind, '') != 'worker' AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL))`,
+  ).all(...chain) as Array<{ session_id: string; agent_id: string; workflow_wait: number | null; workflow_candidates: string | null }>
+}
+
+/**
+ * The read half of a result's or a drop's placement (R6): every file it may
+ * need, read as files with no write lock held, within
+ * RUN_FILES_TOTAL_MAX_BYTES in all. Nothing is read where the session has
+ * no subagent a file could place or rule out. The runs read: the one whose
+ * result or drop this is, the session's other joinable runs (a lane of a
+ * workflow still running is placed at its sibling's result too), and every
+ * run a waiting lane names (to rule it out, R2).
+ */
+export function readRunFilesFor(db: RegistryHandle, run: string, sessionId: string): RunFilesRead {
+  const files = new Map<string, RunFileRead | null>()
+  if (!hasWorkflowPlacement(db)) return { files }
+  let unplaced: ReturnType<typeof unplacedOf>
+  try { unplaced = unplacedOf(db, sessionId) } catch { return { files } }
+  if (unplaced.length === 0) return { files }
+  const runs = new Set([run, ...joinableWorkflowRunsOf(db, sessionId)])
+  for (const u of unplaced) if (u.workflow_wait === 1) for (const c of candidatesOf(u.workflow_candidates)) runs.add(c)
+  let left = RUN_FILES_TOTAL_MAX_BYTES
+  for (const r of runs) {
+    let one: ReturnType<typeof readOneRunFile> = null
+    try { one = readOneRunFile(db, r, Math.min(RUN_FILE_MAX_BYTES, left)) } catch { one = null }
+    files.set(r, one?.read ?? null)
+    if (one) left -= one.bytes
+  }
+  return { files }
 }
 
 /**
  * The moment a run's result arrived or the client's list dropped it, before
- * its live lanes are settled (D669): a subagent of the session (or one it
- * continues) that no run names yet, waiting or still live, and that the
- * client's run file of exactly one of these runs names among the agents it
- * started, is a lane of that run, placed by the file, the lane saying it
- * rests on the file. The runs read are the one whose result or drop this
- * is and those of the session a new subagent may still join (its other
- * open workflows), so a lane of a workflow still running is placed at its
- * sibling's result too; each file is read only where such a subagent
- * exists. An Agent-tool subagent is in no workflow's run file and is never
- * placed. Absent, unreadable or naming nobody: nothing is placed and
- * nothing throws (D670). Returns how many lanes it placed.
+ * its live lanes are settled (D669), from the files read beforehand
+ * (readRunFilesFor, R6):
+ *  - a subagent of the session (or one it continues) that no run names yet,
+ *    waiting or still live, and that exactly one launched run's file names
+ *    among the agents it started, is a lane of that run, placed by the
+ *    file, the lane saying it rests on the file;
+ *  - a waiting lane every one of whose candidate runs (R2) has no live
+ *    launch left, each of whose files was found naming it nowhere, is no
+ *    workflow's lane: it stops waiting and its rows are stamped anew as a
+ *    plain subagent's (the gate's ruling at unit 2b's review). Any file
+ *    absent or unread leaves it waiting (D670).
+ * An Agent-tool subagent is in no workflow's run file and is never placed.
+ * Nothing throws. Returns how many lanes it placed.
  */
-export function placeFromRunFile(db: RegistryHandle, run: string, sessionId: string, at: number): number {
-  if (!hasWorkflowPlacement(db)) return 0
-  const chain = registryChainOf(db, sessionId)
-  const unplaced = db.prepare(
-    `SELECT session_id, agent_id FROM session_registry WHERE session_id IN (${inList(chain.length)}) AND agent_id != '' AND workflow_run IS NULL
-        AND COALESCE(kind, '') != 'worker' AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL))`,
-  ).all(...chain) as Array<{ session_id: string; agent_id: string }>
+export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: number, read: RunFilesRead): number {
+  if (!hasWorkflowPlacement(db) || read.files.size === 0) return 0
+  const unplaced = unplacedOf(db, sessionId)
   if (unplaced.length === 0) return 0
-  const ids = new Set(unplaced.map((u) => u.agent_id))
-  const named = new Map<string, string[]>()
-  for (const r of new Set([run, ...joinableWorkflowRunsOf(db, sessionId)])) {
-    let file: ReturnType<typeof readRunFile>
-    try { file = runFileOf(db, r, ids) } catch { file = null }
-    if (file === null) continue
-    for (const a of file.byAgent.keys()) if (ids.has(a)) named.set(a, [...(named.get(a) ?? []), r])
-  }
-  if (named.size === 0) return 0
   const launched = launchedRunsOf(db, sessionId)
+  const liveRun = db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1`)
   let placed = 0
   for (const u of unplaced) {
-    const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named.get(u.agent_id) ?? [], launched })
-    if (to === null) continue
-    placeLane(db, u.session_id, u.agent_id, to.run, to.by, at)
-    placed++
+    const named = [...read.files.values()].filter((f): f is RunFileRead => f !== null && f.started.has(u.agent_id)).map((f) => f.run)
+    const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched })
+    if (to !== null) {
+      placeLane(db, u.session_id, u.agent_id, to.run, to.by, at)
+      placed++
+      continue
+    }
+    if (u.workflow_wait !== 1) continue
+    const cands = candidatesOf(u.workflow_candidates)
+    const ruledOut = cands.length > 0 && named.length === 0 && cands.every((c) => {
+      const f = read.files.get(c)
+      return f !== undefined && f !== null && !f.started.has(u.agent_id) && liveRun.get(c) === undefined
+    })
+    if (ruledOut) {
+      db.prepare('UPDATE session_registry SET workflow_wait = NULL, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND workflow_wait = 1 AND workflow_run IS NULL')
+        .run(at, u.session_id, u.agent_id)
+    }
   }
   return placed
 }
@@ -512,13 +614,15 @@ export function unwaitAgentToolSubagent(db: RegistryHandle, sessionId: string, a
   return (r.changes ?? 0) > 0
 }
 
-/** How many lanes of these sessions wait for their run (D669: the run's
- *  read says so). */
-export function waitingLanesOf(db: RegistryHandle, sessions: readonly string[]): number {
-  if (!hasWorkflowPlacement(db) || sessions.length === 0) return 0
+/** How many lanes wait for their run with `run` among the runs they could
+ *  belong to (D669, R2: a lane that began to wait while the run was not
+ *  one its session could hold it in is not one of the run's unknowns). */
+export function waitingLanesOf(db: RegistryHandle, run: string): number {
+  if (!hasWorkflowPlacement(db) || !hasWorkflowCandidates(db)) return 0
   const r = db.prepare(
-    `SELECT COUNT(*) AS n FROM session_registry WHERE session_id IN (${inList(sessions.length)}) AND workflow_wait = 1 AND workflow_run IS NULL`,
-  ).get(...sessions) as { n: number }
+    `SELECT COUNT(*) AS n FROM session_registry WHERE workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL
+        AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,
+  ).get(run) as { n: number }
   return r.n
 }
 
@@ -528,6 +632,10 @@ export function lanesAwaitingRestamp(db: RegistryHandle): boolean {
   if (!hasWorkflowPlacement(db)) return false
   try { return db.prepare('SELECT 1 FROM session_registry WHERE workflow_restamp IS NOT NULL LIMIT 1').get() !== undefined } catch { return false }
 }
+
+/** The kinds of a lane's own rows that carry its run in `$.run` too: its
+ *  summary, its remarks, the mark of a resume (R5). */
+const LANE_RUN_KINDS = [SUBAGENT_SUMMARY_KIND, 'subagent-remarks', RESUMED_KIND] as const
 
 /** How many rows of a lane's the drain stamps anew in one tick, at most. */
 export const RESTAMP_ROWS_PER_TICK = 500
@@ -556,30 +664,55 @@ export function restampPlacedLanes(db: RegistryHandle, budget: number = RESTAMP_
     const stamp = agentStampOf(db, m.session_id, m.agent_type, m.agent_id)
     const sessions = sessionsContinuing(db, m.session_id)
     const left = budget - stamped
-    let rows: Array<{ node_id: string; metadata_json: string }> = []
+    let rows: Array<{ node_id: string; metadata_json: string }>
     try {
+      // A row is out of step when its stamp differs from the lane's, or,
+      // for the lane's own rows that carry the run themselves (its summary,
+      // its remarks, the mark of a resume: RUN_ROWS_SQL reads `$.run`
+      // first), when that `$.run` was the lane's workflow run (it equalled
+      // its `_writer_run`, or it had none) and differs now (R5). A leg's
+      // own run on such a row (D499: a briefed subagent of a workflow) is
+      // left as it is.
       rows = db.prepare(
         `SELECT node_id, metadata_json FROM nodes WHERE tree_id IN (SELECT tree_id FROM trees) AND session_key IN (${inList(sessions.length)})
             AND created_at >= ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
             AND json_extract(metadata_json, '$._merge_label') IS NULL
             AND COALESCE(json_extract(metadata_json, '$.kind'), '') NOT IN (?, ?)
-            AND (COALESCE(json_extract(metadata_json, '$._writer'), '') != ? OR COALESCE(json_extract(metadata_json, '$._writer_run'), '') != ?)
+            AND (COALESCE(json_extract(metadata_json, '$._writer'), '') != ? OR COALESCE(json_extract(metadata_json, '$._writer_run'), '') != ?
+              OR (COALESCE(json_extract(metadata_json, '$.kind'), '') IN (${inList(LANE_RUN_KINDS.length)})
+                  AND COALESCE(json_extract(metadata_json, '$.run'), '') != ?
+                  AND (json_extract(metadata_json, '$.run') IS NULL OR json_extract(metadata_json, '$.run') = json_extract(metadata_json, '$._writer_run'))))
           LIMIT ?`,
-      ).all(...sessions, m.started_at, m.agent_id, FIRST_MOMENT_KIND, SEND_BACK_KIND, stamp.writer, stamp.run ?? '', left + 1) as Array<{ node_id: string; metadata_json: string }>
-    } catch { rows = [] }
+      ).all(...sessions, m.started_at, m.agent_id, FIRST_MOMENT_KIND, SEND_BACK_KIND, stamp.writer, stamp.run ?? '', ...LANE_RUN_KINDS, stamp.run ?? '', left + 1) as Array<{ node_id: string; metadata_json: string }>
+    } catch {
+      // A read that failed says nothing of the lane's rows: its mark stays
+      // for the next tick, never cleared on no evidence.
+      continue
+    }
     const upd = db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?')
     const now = Date.now() / 1000
+    let skipped = 0
     for (const r of rows.slice(0, left)) {
       let meta: Record<string, unknown>
-      try { meta = JSON.parse(r.metadata_json) as Record<string, unknown> } catch { continue }
+      try { meta = JSON.parse(r.metadata_json) as Record<string, unknown> } catch { skipped++; continue }
       const next: Record<string, unknown> = { ...meta, _writer: stamp.writer }
       if (stamp.run !== null) next[WRITER_RUN_KEY] = stamp.run
       else delete next[WRITER_RUN_KEY]
-      next['_writer_restamped'] = { writer: meta['_writer'] ?? null, run: meta[WRITER_RUN_KEY] ?? null, at: m.workflow_restamp }
+      const ownRun = typeof meta['kind'] === 'string' && (LANE_RUN_KINDS as readonly string[]).includes(meta['kind'])
+        && (meta['run'] === undefined || meta['run'] === null || meta['run'] === meta[WRITER_RUN_KEY])
+      if (ownRun) {
+        if (stamp.run !== null) next['run'] = stamp.run
+        else delete next['run']
+      }
+      next['_writer_restamped'] = {
+        writer: meta['_writer'] ?? null, run: meta[WRITER_RUN_KEY] ?? null,
+        ...(ownRun && (meta['run'] ?? null) !== stamp.run ? { row_run: meta['run'] ?? null } : {}),
+        at: m.workflow_restamp,
+      }
       upd.run(JSON.stringify(next), now, r.node_id)
       stamped++
     }
-    if (rows.length <= left) {
+    if (rows.length <= left && skipped === 0) {
       db.prepare('UPDATE session_registry SET workflow_restamp = NULL WHERE session_id = ? AND agent_id = ? AND workflow_restamp = ?').run(m.session_id, m.agent_id, m.workflow_restamp)
     }
   }
