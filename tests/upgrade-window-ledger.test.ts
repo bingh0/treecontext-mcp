@@ -23,7 +23,7 @@ import {
   readPendingLines, heldEventOfLine, pendHeldEvent, eventLedgerId, takeReplayReport, doorReplayLine, addToReplayReport, setAsideLines,
 } from '../src/persistence/held-events.js'
 import { agentStampOf, registerSubagent } from '../src/persistence/session-registry.js'
-import { hookGapText } from '../src/hooks/gap-ledger.js'
+import { hookGapText, GAP_CLAIM_GRACE_MS } from '../src/hooks/gap-ledger.js'
 import { mergeStores } from '../src/tools/store-merge.js'
 import { spawnCli } from './helpers/cli-spawn.js'
 import { settlePendingEvents, clearWaitingMarks, markSessionWaiting, sessionsWaiting, type HeldEvent } from '../src/persistence/held-events.js'
@@ -380,6 +380,27 @@ describe('a shutdown in the middle of the replay counts an attempt only against 
     const tried: string[] = []
     await settlePendingEvents(w.store!.store.database, w.dbPath!, { graceMs: 0, land: () => true, replay: async (e) => { tried.push(String(e.ledgerId)); return true } })
     expect(tried).toEqual(['A-S-1', 'B-S-2', 'C-S-3', 'Z-S-9'])
+  })
+
+  it('at the production grace, a failed line keeps its place ahead of a later line of its session claimed in an earlier tick', async () => {
+    // GAP_CLAIM_GRACE_MS: a claim is read only once the grace has passed
+    // since its rename, so A's put-back and B's claim are never read in the
+    // same tick; the put-back must still come first.
+    const w = await unitStore()
+    const db = w.store!.store.database
+    const t = 1_900_000_000_000
+    const tried: string[] = []
+    let fail = true
+    const tick = (now: number): Promise<unknown> => settlePendingEvents(db, w.dbPath!, {
+      graceMs: GAP_CLAIM_GRACE_MS, now, land: () => true,
+      replay: async (e) => { tried.push(String(e.ledgerId)); if (fail && e.ledgerId === 'A-S-1') { fail = false; throw new Error('refused for the test') } return true },
+    })
+    pendHeldEvent(w.dbPath!, line('S', 1, 'A'))
+    await tick(t)
+    pendHeldEvent(w.dbPath!, line('S', 2, 'B'))
+    for (const at of [t + 2000, t + 4000, t + 6000, t + 8000]) await tick(at)
+    expect(tried).toEqual(['A-S-1', 'A-S-1', 'B-S-2'])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
   })
 
   it('a drain stopped before its tick replays nothing and counts no attempt against any waiting line', async () => {

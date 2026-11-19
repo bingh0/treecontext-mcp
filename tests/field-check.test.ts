@@ -152,6 +152,15 @@ describe('the signs, read from what the client sends', () => {
     expect(agentsOfResult(undefined)).toEqual({ count: null, done: null })
   })
 
+  it('the counts are the client\'s usage element\'s, never a count in the result before it; a notice whose structure is not certain gives none', () => {
+    const events = recordedSession(V, THREE)
+    const { task } = launchOf(events)
+    const p = String(resultOf(events, task)['prompt'])
+    const inResult = (text: string): string => p.replace('<result>', `<result>${text}`)
+    expect(agentsOfResult(inResult('<agent_count>0</agent_count><agents_done>0</agents_done>'))).toEqual({ count: 3, done: 3 })
+    expect(agentsOfResult(inResult('<usage><agent_count>0</agent_count><agents_done>0</agents_done></usage>'))).toEqual({ count: null, done: null })
+  })
+
   it('the version is read from a transcript\'s newest entries, or its oldest, or is none', () => {
     const w = world()
     openCaptureSandbox(w)
@@ -311,6 +320,30 @@ describe('a result with no subagent event, in the states earlier units introduce
     expect(f).toMatchObject({ id: 'subagent-events', either: true, run: again.run })
     const out = doctor(w)
     expect(runsRow(out)[0]).toContain(`the result may be either a workflow that started no subagents or the assumption that ${ASSUMPTION_WORDS['subagent-events']} looking broken, since ${new Date(f!.at * 1000).toISOString()}`)
+  }, 240_000)
+})
+
+describe('a count written in the result is not the client\'s (recorded session, a result composed from its own)', () => {
+  it('a result whose text says 5 subagents, the client\'s usage none: no finding; one whose text says none, the client\'s usage 3, with no subagent event: the finding', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const at = (e: Record<string, unknown>): Record<string, unknown> => ({ ...e, cwd: w.proj, session_id: w.sessionId, transcript_path: replayedTranscriptPath(w, e, 'transcript_path') })
+    // The client's own count of none, a count of 5 in the result's text.
+    const first = recordedSession(V, 'workflow-2-subagents-no-calls.ndjson')
+    const one = launchOf(first)
+    runHook(w, 'post-tool-use', at(one.event))
+    const notice = String(resultOf(first, one.task)['prompt'])
+    const none = notice.replace(/<agent_count>\d+<\/agent_count>/, '<agent_count>0</agent_count>').replace(/<agents_done>\d+<\/agents_done>/, '<agents_done>0</agents_done>')
+      .replace('<result>', '<result><agent_count>5</agent_count><agents_done>5</agents_done>')
+    expect(none).not.toBe(notice)
+    runHook(w, 'user-prompt-submit', { ...at(resultOf(first, one.task)), prompt: none })
+    expect(findingsOf(w)).toEqual([])
+    // The client's count of 3, a count of none in the result's text.
+    const events = recordedSession(V, THREE)
+    const two = launchOf(events)
+    runHook(w, 'post-tool-use', at(two.event))
+    runHook(w, 'user-prompt-submit', { ...at(resultOf(events, two.task)), prompt: String(resultOf(events, two.task)['prompt']).replace('<result>', '<result><agent_count>0</agent_count><agents_done>0</agents_done>') })
+    expect(findingsOf(w)).toMatchObject([{ id: 'subagent-events', run: two.run, either: false }])
   }, 240_000)
 })
 

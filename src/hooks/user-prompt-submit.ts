@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
-import { taskNotificationsOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, type TaskNotification } from '../workflow-runs.js'
+import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, type TaskNotification, type NotificationUsage } from '../workflow-runs.js'
 import { checkResult } from '../field-check.js'
 import { resultLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
 import { legPointerFor } from './post-tool-use.js'
@@ -70,8 +70,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // D487, D517: a background task's result arrives as this prompt; the
     // workflow run whose launch gave the client that task closes now, by
     // nobody's call. The prompt itself is staged above as any prompt is.
-    const results = taskNotificationsOf(userMessage)
-    if (results.length > 0 && typeof session_id === 'string' && session_id !== '') {
+    // One notification per prompt, its fields from its head only.
+    const r = readTaskNotificationOf(userMessage)
+    if (r !== null && typeof session_id === 'string' && session_id !== '') {
       // At a store this build's door cannot act on yet (door-wait.ts), what
       // the notification closes or settles waits, the prompt staged above.
       const wait = doorWaitOf(dbPath, session_id)
@@ -82,18 +83,16 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // journal cannot give the run's counts (they would be short), so a
         // workflow's result gets the line that says the journal is
         // unavailable; the doctor says what waits.
-        for (const r of results) if (namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId)) lines.push(UNAVAILABLE_RESULT_LINE)
+        if (namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId)) lines.push(UNAVAILABLE_RESULT_LINE)
       } else {
-        for (const r of results) {
-          const said = await closeWorkflowRunAt(dbPath, session_id, r.done, at, r.diagnostics)
-          fieldCheckAtResult(dbPath, session_id, input, r.done, at)
-          if (said !== null) lines.push(said.line)
-        }
+        const said = await closeWorkflowRunAt(dbPath, session_id, r.done, at, r.diagnostics)
+        fieldCheckAtResult(dbPath, session_id, r.usage, input, r.done, at)
+        if (said !== null) lines.push(said.line)
       }
       // D496, D497: the line beside the result, as added context; the
       // client's result is the prompt, which no hook output changes.
-      // Choice 15: two results in one prompt, one line each (as far as
-      // taskNotificationsOf reads two), the whole under the client's cap.
+      // One line per prompt (readTaskNotificationOf reads one notification),
+      // under the client's cap.
       if (lines.length > 0) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: fitResultLines(lines) } }) + '\n')
     }
 
@@ -113,10 +112,11 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   const message = input['user_message'] || input['prompt']
   const sessionId = input['session_id']
   if (typeof message !== 'string' || typeof sessionId !== 'string' || sessionId === '') return
-  for (const r of taskNotificationsOf(message)) {
+  const r = readTaskNotificationOf(message)
+  if (r !== null) {
     const dbPath = resolveDbPath(input['cwd'] as string | undefined)
     const said = await closeWorkflowRunAt(dbPath, sessionId, r.done, at, r.diagnostics)
-    fieldCheckAtResult(dbPath, sessionId, input, r.done, at)
+    fieldCheckAtResult(dbPath, sessionId, r.usage, input, r.done, at)
     // The moment to add a line beside the result has passed. A workflow's
     // result was given the line that says the journal is unavailable then
     // (choice 14), which told the agent, and a clean replay leaves no gap;
@@ -223,13 +223,13 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
  *  or stop event came for the run, or none of its subagents reported the
  *  default type. A task no workflow run names is no result of one. Best
  *  effort; the recording does not depend on it. */
-function fieldCheckAtResult(dbPath: string, sessionId: string, input: Record<string, unknown>, done: TaskNotification, at: number): void {
+function fieldCheckAtResult(dbPath: string, sessionId: string, usage: NotificationUsage | null, input: Record<string, unknown>, done: TaskNotification, at: number): void {
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath)
     const run = workflowRunOfTask(db, done.taskId, sessionId)
     if (run === null) return
-    checkResult(db, { run, task: done.taskId, prompt: input['user_message'] || input['prompt'], transcriptPath: input['transcript_path'], at })
+    checkResult(db, { run, task: done.taskId, usage, transcriptPath: input['transcript_path'], at })
   } catch (err) {
     dbg('hook:user-prompt', 'field check at a result FAILED', { error: err instanceof Error ? err.message : String(err) })
   } finally {

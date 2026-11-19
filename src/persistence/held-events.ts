@@ -20,9 +20,9 @@
  * once (by its ledger id), when the store has it. So no event is lost to an
  * upgrade, and no drain journals one.
  */
-import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap } from '../hooks/gap-ledger.js'
+import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap, GAP_CLAIM_GRACE_MS } from '../hooks/gap-ledger.js'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { heldEventContent } from './json-cut.js'
 import { basename, dirname, join } from 'node:path'
 
@@ -417,21 +417,58 @@ export function tellOnce(dbPath: string, sessionId: string): boolean {
   return true
 }
 
+/** Where a line the drain puts back goes: by default appended to the live
+ *  pending ledger; settlePendingEvents gathers its tick's put-back lines
+ *  instead (putBackClaim). */
+type PutBack = (line: string) => void
+const appendPutBack = (dbPath: string): PutBack => (line) => { appendLedgerLine(dbPath, HELD_PENDING_FILE, line) }
+
 /** A line the drain puts back into the pending ledger, marked so (X2): a
  *  hook may have appended a line of its family meanwhile, and the mark,
- *  not the ledger's position, keeps the put-back line ahead of it. */
-function putBackLine(dbPath: string, e: HeldEvent, extra: Record<string, unknown> = {}): void {
-  appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify({ ...e, ...extra, putBack: true }))
+ *  not the ledger's position, keeps the put-back line ahead of it when the
+ *  two are claimed together (putBackClaim keeps it ahead when they are not). */
+function putBackLine(back: PutBack, e: HeldEvent, extra: Record<string, unknown> = {}): void {
+  back(JSON.stringify({ ...e, ...extra, putBack: true }))
+}
+
+/**
+ * A tick's put-back lines, written as one claimed file of the pending
+ * ledger (X2) dated before every claim not yet read: a claim is read only
+ * once the grace has passed since its rename (claimLedgerLines, oldest
+ * claim first), so a claim still within it, holding a line a hook appended
+ * after the put-back line, is dated after `now - grace`. A put-back line
+ * appended to the live ledger would be claimed after that claim and acted
+ * on behind it; dated `now - grace - 1`, it is read at the next tick, ahead
+ * of it. Written whole under another name, then renamed, so no claim reads
+ * it half written. Where it cannot be written, the lines are appended to
+ * the live ledger, as before.
+ */
+function putBackClaim(dbPath: string, lines: readonly string[], now: number, graceMs: number): void {
+  if (lines.length === 0) return
+  const text = lines.map((l) => `${l}\n`).join('')
+  const tag = `${process.pid}-b${createHash('sha1').update(`${now}:${Math.random()}`).digest('hex').slice(0, 8)}`
+  const stamp = Math.floor(now - graceMs - 1)
+  for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
+    const temp = `${path}.putback-${tag}`
+    try {
+      writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
+      renameSync(temp, `${path}.claimed-${stamp}-${tag}`)
+      return
+    } catch {
+      try { unlinkSync(temp) } catch { /* not there */ }
+    }
+  }
+  for (const l of lines) appendLedgerLine(dbPath, HELD_PENDING_FILE, l)
 }
 
 /** One pending line that would not land: put back with its attempts
  *  counted, or, after HELD_LAND_ATTEMPTS, set aside whole beside the store
  *  with a gap record saying what and why. Returns true when set aside. */
-function failPendingLine(dbPath: string, e: HeldEvent, err: unknown): boolean {
+function failPendingLine(dbPath: string, e: HeldEvent, err: unknown, back: PutBack = appendPutBack(dbPath)): boolean {
   const error = err instanceof Error ? err.message : String(err)
   const attempts = (e.attempts ?? 0) + 1
   if (attempts < HELD_LAND_ATTEMPTS) {
-    putBackLine(dbPath, e, { attempts, last_error: error })
+    putBackLine(back, e, { attempts, last_error: error })
     return false
   }
   // Bounded (setAsideBytes): past SET_ASIDE_MAX_BYTES the event is not
@@ -578,6 +615,8 @@ function inFamilyOrder(db: Prepares, claimed: HeldEvent[]): Array<{ e: HeldEvent
  */
 export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   graceMs?: number
+  /** The tick's moment, ms (tests); now by default. */
+  now?: number
   land: (e: HeldEvent) => boolean
   replay: (e: HeldEvent) => Promise<boolean>
   onSessionsDone?: (sessions: string[]) => void
@@ -589,13 +628,19 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
 }): Promise<PendingSettled> {
   const out: PendingSettled = { moved: 0, replayed: 0, setAside: 0, putBack: 0 }
   if (!hasHeldEvents(db)) return out
-  const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
+  const now = opts.now ?? Date.now()
+  const graceMs = opts.graceMs ?? GAP_CLAIM_GRACE_MS
+  const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, { graceMs, now })
   const ordered = inFamilyOrder(db, lines.map((line) => heldEventOfLine(line)))
   const blocked = new Set<string>()
+  // The tick's put-back lines, written together once every line was tried
+  // (putBackClaim), before the claimed ledger is let go.
+  const putBack: string[] = []
+  const back: PutBack = (line) => { putBack.push(line) }
   let first = true
   for (const { e, family } of ordered) {
     if (blocked.has(family)) {
-      putBackLine(dbPath, e)
+      putBackLine(back, e)
       out.putBack++
       continue
     }
@@ -604,7 +649,7 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
     // X2: a shutdown met between two lines leaves every line not yet tried
     // as it was: put back untried, no attempt counted against it.
     if (opts.stopping?.() === true) {
-      putBackLine(dbPath, e)
+      putBackLine(back, e)
       out.putBack++
       blocked.add(family)
       continue
@@ -616,13 +661,14 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
       if (opts.stopping?.() === true) {
         // Failed under the shutdown (the store closing behind it): the
         // shutdown's failure, not the line's; put back uncounted.
-        putBackLine(dbPath, e)
+        putBackLine(back, e)
         out.putBack++
         blocked.add(family)
-      } else if (failPendingLine(dbPath, e, err)) out.setAside++
+      } else if (failPendingLine(dbPath, e, err, back)) out.setAside++
       else { out.putBack++; blocked.add(family) }
     }
   }
+  putBackClaim(dbPath, putBack, now, graceMs)
   done()
   const freed = clearWaitingMarks(dbPath)
   if (opts.onSessionsDone && freed.freed.length > 0) opts.onSessionsDone(freed.freed)

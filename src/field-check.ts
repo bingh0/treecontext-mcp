@@ -50,7 +50,7 @@
 import { dirname } from 'node:path'
 import { hasWorkflowCandidates, hasWorkflowLanes, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { readClientFile } from './subagent-endings.js'
-import { runFileMissingBesideSubagents, workflowRunOfTranscriptPath } from './workflow-runs.js'
+import { runFileMissingBesideSubagents, workflowRunOfTranscriptPath, readTaskNotificationOf, type NotificationUsage } from './workflow-runs.js'
 import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
 
 export { FIELD_SCRIPT_PREFIX }
@@ -279,14 +279,12 @@ export function scriptLeavesAgentsDefault(toolInput: unknown): boolean {
 }
 
 /** What the client's completion notice says of the subagents it ran: its
- *  own count, and how many gave a reply. Null where a notice names none. */
-export function agentsOfResult(prompt: unknown): { count: number | null; done: number | null } {
-  if (typeof prompt !== 'string') return { count: null, done: null }
-  const num = (tag: string): number | null => {
-    const m = new RegExp(`<${tag}>\\s*(\\d+)\\s*</${tag}>`).exec(prompt)
-    return m ? Number(m[1]) : null
-  }
-  return { count: num('agent_count'), done: num('agents_done') }
+ *  own count, and how many gave a reply, from the notice's `<usage>`
+ *  element as readTaskNotificationOf reads it, never from the prompt's
+ *  text at large (a result a subagent wrote comes before the usage). Null
+ *  where a notice names none, or its structure is not certain. */
+export function agentsOfResult(prompt: unknown): NotificationUsage {
+  return readTaskNotificationOf(prompt)?.usage ?? { count: null, done: null }
 }
 
 /**
@@ -337,7 +335,7 @@ function laneTypesOf(db: RegistryHandle, run: string, defaultOnly: boolean): Arr
  * run; or subagents did, and no default one reported the expected type.
  * Best effort and never throws.
  */
-export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string; task: string; prompt: unknown; transcriptPath: unknown; at: number }): void {
+export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string; task: string; usage: NotificationUsage | null; transcriptPath: unknown; at: number }): void {
   try {
     const asked = db.prepare('SELECT value FROM store_config WHERE key = ?').get(`${FIELD_SCRIPT_PREFIX}${e.run}`) as { value: string } | undefined
     const lanes = laneTypesOf(db, e.run, asked !== undefined)
@@ -345,9 +343,11 @@ export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string;
     // The run file's sign, whatever the lanes: the file the close read.
     if (runFileMissingBesideSubagents(db, e.run)) noteSighting(db, { id: 'run-file', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
     if (lanes.length === 0) {
-      const { count, done } = agentsOfResult(e.prompt)
-      // The client's own count of subagents it ran: none is a workflow that
-      // started no subagents (D521), the journal can tell and says nothing.
+      // The client's own count of subagents it ran, from its notice's usage
+      // (null where the notice's structure is not certain: raised, nothing
+      // suppressed): none is a workflow that started no subagents (D521),
+      // the journal can tell and says nothing.
+      const { count, done } = e.usage ?? { count: null, done: null }
       if (count === 0 && (done === null || done === 0)) return
       const replies = (count ?? 0) > 0 || (done ?? 0) > 0
       noteSighting(db, { id: 'subagent-events', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task, agents: count === null && done === null ? null : Math.max(count ?? 0, done ?? 0), either: !replies })

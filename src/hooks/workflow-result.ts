@@ -45,7 +45,8 @@ import { workflowResultLine, type LaneOutcome, type ResultLineRun, type ResultLi
  *  the `<diagnostics>` element the client puts right after the result). The
  *  client sends no event for a replayed subagent, so this sentence is the
  *  only place the count is stated. It is read only from the client's own
- *  diagnostics (taskNotificationsOf gives them, never the result's text,
+ *  diagnostics (readTaskNotificationOf gives them where the notification's
+ *  structure is certain, never the result's text,
  *  which a subagent or the workflow's script wrote); where they carry none,
  *  the count is not known and the line says so (choice 9). */
 const RESUME_RE = /^\s*Resume: (\d+) of the journal's \d+ saved results? served from cache\./
