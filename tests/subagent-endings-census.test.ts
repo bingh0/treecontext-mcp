@@ -95,12 +95,16 @@ describe('every recorded subagent reads as one of the three outcomes, or live, b
         }
         for (const [a, g] of agents) {
           const e = endingOf(db as never, g.session, a)
-          const sums = db.prepare("SELECT content FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'").all(a) as Array<{ content: string }>
-          // At most one summary row in a lane: no ending is told twice.
-          expect(sums.length, `${a}: summary rows`).toBeLessThanOrEqual(1)
+          // The summary of its latest ending (D608): a lane's summary rows
+          // newest first; an earlier life's stay in the lane as history,
+          // so the count is no rule, the reading is.
+          const sums = db.prepare("SELECT content, created_at FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary' ORDER BY created_at DESC, rowid DESC").all(a) as Array<{ content: string; created_at: number }>
           const outcome = e?.outcome ?? 'unregistered'
-          // A summary row exists exactly where the reading says so.
-          expect(sums.length === 1, `${a}: a summary row beside "${outcome}"`).toBe(outcome === S)
+          const life = e ? (e.evidence.resumedAt ?? e.evidence.startedAt) : -Infinity
+          const ofLife = sums.filter((x) => x.created_at >= life)
+          // A summary row of its latest life exists exactly where the
+          // reading says it ended with one, and then it is one row.
+          expect(ofLife.length, `${a}: summary rows of its latest life beside "${outcome}"`).toBe(outcome === S ? 1 : 0)
           // A subagent the client's failure event named was settled by that
           // event, at once, its stated error kept as the client's words
           // (D607), whatever came after it.
@@ -146,6 +150,12 @@ describe('the run read: each lane\'s outcome, and the client\'s run file as extr
     expect(others).toHaveLength(2)
     expect(others.map((a) => byAgent.get(a)!.extra_detail!.label)).toEqual(['try-1-395', 'try-1-395'])
     expect(others.map((a) => byAgent.get(a)!.outcome).sort()).toEqual([S, X].sort())
+    // A piece of work the client started once (try-0-390, ended at its
+    // first attempt): the file shows no join, and the read says nothing.
+    const once = [...byAgent.values()].find((l) => l.agent_id.startsWith('a4322340'))!
+    expect(once.outcome).toBe(S)
+    expect(once).not.toHaveProperty('extra_detail')
+    expect(withFile.lanes.filter((l) => l.extra_detail !== undefined).every((l) => l.extra_detail!.one_piece_of_work_with.length > 0)).toBe(true)
     // Identical outcomes with the file or without: nothing depends on it.
     expect(withFile.outcomes).toEqual(bare.outcomes)
     expect(withFile.lanes.map((l) => [l.agent_id, l.outcome])).toEqual(bare.lanes.map((l) => [l.agent_id, l.outcome]))

@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
-import { HELD_EVENTS_TABLE, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
+import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
 import { handoffMetadata, claimedSender, exporterName, HANDOFF_LANE_PREFIX, SUBAGENT_SUMMARY_KIND, type HandoffSource } from './handoff.js'
@@ -85,7 +85,7 @@ import {
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
 } from './workflow-runs.js'
-import { settleLiveLanesOfRun, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
+import { settleLiveLanesOfRun, laneIdsOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -1392,6 +1392,7 @@ export class FlatStore implements MemoryStore {
           { kind: SUBAGENT_SUMMARY_KIND, ...legReturnStamp(this.db, ref), ...this.hooksDoorStamp(ref, 'hooks') }, at)
       }
       retireLeg(this.db, ref, 'retired', at)
+      releaseReply(this.db, ref)
       return { summaryId }
     }, { mode: 'immediate' })
   }
@@ -1509,7 +1510,17 @@ export class FlatStore implements MemoryStore {
    * the session the stop's continues, D489). Null when no registration
    * names a workflow run: a subagent outside a workflow stops as before.
    */
-  retireWorkflowLane(ref: LegRef, o: { report: string | null; at: number }): { summaryId: string | null } | null {
+  retireWorkflowLane(ref: LegRef, o: {
+    report: string | null; at: number
+    /** Where the report was a held reply cut to its cap (subagent-endings.ts
+     *  replyOfCall): each cut field and its full length, kept on the row. */
+    replyCut?: Record<string, number> | null
+    /** D690: the subagent's remarks before its reply, read from its
+     *  transcript at its stop, as extra detail; null where the transcript
+     *  could not be read (the summary row then says the remarks are
+     *  unknown), undefined where no reply was given (nothing to say). */
+    remarks?: string[] | null
+  }): { summaryId: string | null; remarksId: string | null } | null {
     this.ensureOpen()
     return this.db.transaction(() => {
       const lane = workflowLaneOf(this.db, ref.sessionId, ref.agentId)
@@ -1517,19 +1528,91 @@ export class FlatStore implements MemoryStore {
       const row = this.db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?')
         .get(lane.sessionId, ref.agentId) as { agent_type: string | null } | undefined
       const writer = workflowSubagentWriterOf(row?.agent_type ?? null, ref.agentId)
+      const stamp = {
+        session_id: ref.sessionId, created_at: o.at,
+        _writer: writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,
+        [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+      }
+      // D690: its remarks before its reply, its own words, kept in its lane
+      // as extra detail ahead of the summary; nothing depends on them.
+      let remarksId: string | null = null
+      if (o.remarks && o.remarks.length > 0) {
+        const text = o.remarks.join('\n\n')
+        remarksId = this.insertDoorRowSync(text, {
+          kind: SUBAGENT_REMARKS_KIND, run: lane.run, role: 'assistant', [EXTRA_DETAIL_KEY]: EXTRA_DETAIL_MARK, remarks_from: REMARKS_SOURCE,
+          _index_len: Math.min(activeIndexCap('assistant'), text.length), ...stamp,
+        }, o.at)
+      }
       let summaryId: string | null = null
       if (o.report !== null) {
         summaryId = this.insertDoorRowSync(o.report, {
           kind: SUBAGENT_SUMMARY_KIND, run: lane.run, role: 'assistant', event: 'response',
-          session_id: ref.sessionId, created_at: o.at,
           _index_len: Math.min(activeIndexCap('assistant'), o.report.length),
-          _writer: writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,
-          [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+          ...(o.replyCut ? { reply_cut: o.replyCut, reply_cut_mark: replyCutMark(o.replyCut) } : {}),
+          ...(o.remarks === null ? { remarks: REMARKS_UNKNOWN } : remarksId !== null ? { remarks: remarksId } : {}),
+          ...stamp,
         }, o.at)
       }
       retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)
-      return { summaryId }
+      releaseReply(this.db, ref)
+      return { summaryId, remarksId }
     }, { mode: 'immediate' })
+  }
+
+  /**
+   * A held client event landed in the store (held-events.ts) and, for a
+   * failure event, acted on, in ONE immediate transaction: the act lands
+   * with the event or neither does, so a crash or a refused act leaves the
+   * event to land again (from the pending ledger, which its caller keeps
+   * until every line landed) and be acted on then, exactly once (D607,
+   * D647). An event already held (its ledger id seen) is neither held nor
+   * acted on again. A failure naming a subagent settles it
+   * (subagent-endings.ts settleByFailure); one naming none is the store's
+   * row in the main agent's lane saying the turn failed, the client's
+   * error as the client's words, settling nothing. Returns whether the
+   * event was newly held.
+   */
+  landHeldEvent(e: HeldEvent): boolean {
+    this.ensureOpen()
+    return this.db.transaction(() => {
+      if (!insertHeldEvent(this.db, e)) return false
+      if (e.kind !== STOP_FAILURE_KIND) return true
+      if (e.agentId) {
+        settleByFailure(this.db, { sessionId: e.sessionId, agentId: e.agentId, payload: e.payload, receivedAt: e.receivedAt })
+        return true
+      }
+      // D647: in the main agent's lane (its session's self: the main
+      // checkout or its worktree), written by the store (`_writer_src`
+      // `store`), with no role and a kind of its own, so it is indexed as
+      // the journal's note and never read as the agent's response (R10).
+      const error = failureErrorOf(e.payload)
+      const self = selfOf(this.db, e.sessionId)
+      this.insertDoorRowSync(turnFailedLine(error, e.receivedAt), {
+        kind: TURN_FAILED_KIND, session_id: e.sessionId, created_at: e.receivedAt,
+        ...(error !== null ? { client_error: error } : {}),
+        _writer: selfWriterOf(self), _writer_src: 'store', ...(self?.worktree ? { _worktree: self.worktree } : {}),
+        [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+      }, e.receivedAt)
+      return true
+    }, { mode: 'immediate' })
+  }
+
+  /**
+   * The mark of the point where a subagent was started again under its id
+   * (D608, D609): in the subagent's own lane (its writer, its id, its run),
+   * at the start's moment, in the session whose event started it, written
+   * by the store (`_writer_src` `store`), with no role and a kind of its
+   * own, so no reader takes it for the subagent's words: it is indexed as
+   * the journal's note, never as assistant prose (R10).
+   */
+  markResumed(o: { sessionId: string; agentId: string; agentType: string | null; run: string | null; at: number }): string {
+    this.ensureOpen()
+    const writer = o.run !== null ? workflowSubagentWriterOf(o.agentType, o.agentId) : agentWriterOf(o.agentType, o.agentId)
+    return this.db.transaction(() => this.insertDoorRowSync(resumedLine(writer, o.at), {
+      kind: RESUMED_KIND, session_id: o.sessionId, created_at: o.at,
+      _writer: writer, _writer_agent_id: o.agentId, _writer_src: 'store', ...(o.run !== null ? { run: o.run, [WRITER_RUN_KEY]: o.run } : {}),
+      [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+    }, o.at), { mode: 'immediate' })
   }
 
   /**
@@ -1595,7 +1678,7 @@ export class FlatStore implements MemoryStore {
     const file = open !== null
       ? readRunFile(runFileCandidates({
         run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: str(m['_cc_session_id']),
-      }))
+      }), new Set(laneIdsOfRun(this.db, run)))
       : null
     const lanes = lanesOfRun(this.db, run, file)
     if (lanes.length === 0 && open === null) return null

@@ -103,8 +103,17 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       // marked; never a second registration, never a new leg or lane.
       const began = startOrResume(db, { sessionId, agentId, agentType: agentType ?? null, where, at })
       registered = true
-      dbg('hook:subagent-start', began, { sessionId, agentId, agentType: agentType ?? null })
-      if (began !== 'started') return
+      dbg('hook:subagent-start', began.began, { sessionId, agentId, agentType: agentType ?? null })
+      if (began.began === 'resumed') {
+        // The mark of the point, the store's own row (FlatStore.markResumed),
+        // through the hooks door; a store the door may not write keeps the
+        // resume on the registration and no mark.
+        const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
+        if (opened && !('refused' in opened)) {
+          try { opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at }) } finally { await opened.store.close() }
+        }
+      }
+      if (began.began !== 'started') return
       // D487, D488: a default workflow subagent is a lane of the one
       // workflow run its session may hold it (joinableWorkflowRunsOf: a
       // launch with no result that the client still lists). With none yet

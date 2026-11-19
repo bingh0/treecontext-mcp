@@ -8,9 +8,9 @@ import { parseHookInput, isDirectInvocation } from './shared.js'
 import { holdEvent } from './held-event.js'
 import { SESSION_END_KIND } from '../persistence/held-events.js'
 
-export function main(preParsed?: Record<string, unknown>): void {
-  holdEvent((preParsed ?? parseHookInput() ?? {}) as Record<string, unknown>, SESSION_END_KIND, 'session-end')
+export async function main(preParsed?: Record<string, unknown>): Promise<void> {
+  await holdEvent((preParsed ?? parseHookInput() ?? {}) as Record<string, unknown>, SESSION_END_KIND, 'session-end')
   process.exit(0)
 }
 
-if (isDirectInvocation(import.meta.url)) main()
+if (isDirectInvocation(import.meta.url)) void main()

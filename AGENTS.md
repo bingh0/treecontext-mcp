@@ -245,13 +245,21 @@ hand-written models, never the client's word.
   earlier build's `cut` on a subagent reads as "ended without a stop
   event"; only a worker the door saw ended by a signal reads "cut". A start
   under an id a registration holds is that subagent live again in its one
-  lane, a `subagent-resumed` row marking the point (`startOrResume`). A
-  failure event is acted on once, by whoever inserted it (the hook at
-  receipt, in the insert's transaction, or the drain moving it from the
-  pending ledger), never one a merge or an archive restored; one naming no
-  subagent stages a `turn-failed` row in the main agent's lane. The
-  client's run file is read only as a file at a run's read (`readRunFile`,
-  beside the session's transcript), extra detail nothing depends on;
+  lane, a `subagent-resumed` row (`FlatStore.markResumed`: the lane's
+  writer, `_writer_src` `store`, no role) marking the point. A failure event
+  is held and acted on in ONE transaction (`FlatStore.landHeldEvent`), by
+  the hook at receipt or by the drain moving it from the pending ledger,
+  which keeps the ledger when a land fails; never one a merge or an archive
+  restored. It outranks another noticer's settling, and an undo never
+  brings back a subagent it named; one naming no subagent is a
+  `turn-failed` row in the main agent's lane (written by the store, no
+  role). The reply held on the registration (cut at `REPLY_HOLD_CAP` by
+  the held events' rule, valid JSON, marked) is released at the stop or
+  the settling. The client's files (a workflow's run file at a run's read,
+  a subagent's transcript at its stop for its remarks before its reply,
+  D690) are read only through `readClientFile`: no blocking, no final
+  symlink, regular files within a cap; a run file counts only where its
+  lines name one of the run's subagents; extra detail nothing depends on.
   `FlatStore.runLanes` puts each lane's reading in a run export's head
 - `src/runs.ts` — a run's reads: checkpoints in effect (an imported
   one's supersedes claim believed), the store's numbering, briefs in

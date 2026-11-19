@@ -11,15 +11,26 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { openCaptureWorld, drainStaging, runHook, adoptCaptureStore, type CaptureWorld } from './journal/capture-harness.js'
+import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import {
-  subagentOutcomeOf, outcomeCounts, endingOf, settleSubagent, replyOfCall, readRunFile,
+  subagentOutcomeOf, outcomeCounts, endingOf, settleSubagent, replyOfCall, lanesOfRun, startOrResume, remarksBeforeReply, REMARKS_TRANSCRIPT_MAX_BYTES, REMARKS_UNKNOWN, EXTRA_DETAIL_MARK, readRunFile, readClientFile, recordReply, replyOf, releaseReply, replyCutMark,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_CUT, ENDED_NO_STOP,
-  NOTICED_BY_FAILURE_EVENT, RESUMED_KIND, RESUMED_MARK, TURN_FAILED_KIND, CLIENT_WORDS_MARK, noticedByUnlisted, type EndingEvidence,
+  NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, RESUMED_KIND, RESUMED_MARK, TURN_FAILED_KIND, CLIENT_WORDS_MARK, noticedByUnlisted, type EndingEvidence,
 } from '../src/subagent-endings.js'
-import { registerSubagent, retireAllSubagents, type GitSelf } from '../src/persistence/session-registry.js'
-import { HELD_EVENTS_TABLE, pendHeldEvent, STOP_FAILURE_KIND } from '../src/persistence/held-events.js'
+import { registerSubagent, retireAllSubagents, MAIN_WRITER, type GitSelf } from '../src/persistence/session-registry.js'
+import { placementsOf } from '../src/persistence/lane-scope.js'
+import { laneOfRow, MAIN_LANE } from '../src/references.js'
+import { columnIndex } from '../src/persistence/fts-columns.js'
+import { endedLineOf, registrationText } from '../src/run-export.js'
+import type { LegRegistration } from '../src/persistence/leg-registry.js'
+import { runMigrations } from '../src/persistence/migrations.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { HELD_EVENTS_TABLE, pendHeldEvent, readPendingLines, heldEventOfLine, STOP_FAILURE_KIND } from '../src/persistence/held-events.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { noteListedTasks } from '../src/workflow-runs.js'
 
@@ -73,15 +84,68 @@ describe('the reading of an ending from its evidence (pure)', () => {
 
   it('a reply is the structured reply\'s input whole, or the hand-back\'s message; any other call is none', () => {
     const input = { verdict: 'CSRF token mismatch', n: 2 }
-    expect(replyOfCall('StructuredOutput', input)).toEqual({ tool: 'StructuredOutput', text: JSON.stringify(input) })
-    expect(replyOfCall('SubagentHandback', { message: 'done' })).toEqual({ tool: 'SubagentHandback', text: 'done' })
+    expect(replyOfCall('StructuredOutput', input)).toEqual({ tool: 'StructuredOutput', text: JSON.stringify(input), cut: null })
+    expect(replyOfCall('SubagentHandback', { message: 'done' })).toEqual({ tool: 'SubagentHandback', text: 'done', cut: null })
     expect(replyOfCall('SubagentHandback', { message: '  ' })).toBeNull()
     expect(replyOfCall('Bash', { command: 'ls' })).toBeNull()
     expect(replyOfCall('toString', {})).toBeNull()
   })
 
-  it('a run file joins attempts by key; a line that is no start, or does not parse, is passed over; no file is null', () => {
-    expect(readRunFile(['/nonexistent/journal.jsonl'])).toBeNull()
+  it('a reply past the hold\'s cap is cut at it, stays valid JSON where it was JSON, and the cut is named (R8)', () => {
+    const big = { verdict: 'x'.repeat(5_000), n: 2 }
+    const r = replyOfCall('StructuredOutput', big, 1_000)!
+    expect(r.text.length).toBeLessThanOrEqual(1_000)
+    expect(JSON.parse(r.text)).toMatchObject({ n: 2 })
+    expect(r.cut).toEqual({ verdict: 5_000 })
+    const h = replyOfCall('SubagentHandback', { message: 'y'.repeat(3_000) }, 1_000)!
+    expect([h.text.length, h.cut]).toEqual([1_000, { message: 3_000 }])
+    expect(replyCutMark(h.cut!, 1_000)).toBe("[the reply was cut at the store's 1000-character cap: message held 3000 characters]")
+  })
+
+  it('a reply held is released once read: a held reply from before a resume is no reply of the resumed life (M26)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      registerSubagent(db, 's1', 'a1', 'workflow-subagent', MAIN, 10)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, { tool: 'SubagentHandback', text: 'first', cut: null }, 20)).toBe(true)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })?.text).toBe('first')
+      db.prepare("UPDATE session_registry SET resumed_at = 30 WHERE agent_id = 'a1'").run()
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toBeNull()
+      releaseReply(db, { sessionId: 's1', agentId: 'a1' })
+      expect(db.prepare("SELECT reply, reply_at FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ reply: null, reply_at: null })
+    })
+  })
+
+  it('a run file is read only as a regular file of this run\'s, never a FIFO, a symlink or another run\'s, within its cap (R7, M29)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'runfile-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const lines = [{ type: 'launched' }, { type: 'started', key: 'k1', agentId: 'a1', label: 'L' }, { type: 'started', key: 'k1', agentId: 'a2', label: 'L' }]
+      .map((l) => JSON.stringify(l)).join('\n') + '\n'
+    const ok = join(dir, 'ok.jsonl')
+    writeFileSync(ok, lines)
+    expect(readRunFile([ok], new Set(['a1']))?.byKey.get('k1')).toEqual(['a1', 'a2'])
+    // Some other run's file: none of its subagents is a lane of this run.
+    expect(readRunFile([ok], new Set(['z9']))).toBeNull()
+    // Past the cap: not read.
+    expect(readRunFile([ok], new Set(['a1']), 10)).toBeNull()
+    // A symlink, even to a file this run's lines would match, is never followed.
+    const link = join(dir, 'link.jsonl')
+    symlinkSync(ok, link)
+    expect(readRunFile([link], new Set(['a1']))).toBeNull()
+    const secret = join(dir, 'passwd')
+    writeFileSync(secret, 'root:x:0:0:root:/root:/bin/bash\n')
+    const out = join(dir, 'out.jsonl')
+    symlinkSync(secret, out)
+    expect(readClientFile(out, 1_000)).toBeNull()
+    // A FIFO with no writer: answered at once, never waited on.
+    const fifo = join(dir, 'fifo.jsonl')
+    execFileSync('mkfifo', [fifo])
+    const t0 = Date.now()
+    expect(readRunFile([fifo], new Set(['a1']))).toBeNull()
+    expect(readClientFile(fifo, 1_000)).toBeNull()
+    expect(readClientFile(dir, 1_000)).toBeNull()
+    expect(Date.now() - t0).toBeLessThan(1_000)
+    expect(readRunFile(['/nonexistent/journal.jsonl'], new Set(['a1']))).toBeNull()
   })
 })
 
@@ -104,7 +168,7 @@ describe('the structured reply is the summary, whole (D492, D493), from the reco
 })
 
 describe('the failure event (D607, D647)', () => {
-  it('a failure naming no subagent leaves one row in the main agent\'s lane, the error as the client\'s words, and settles nothing (payload: the recorded failure with its agent fields taken out; no recording holds this case)', async () => {
+  it('(constructed: the recorded subagent failure with its agent fields taken out; a real main-turn failure is among 2.1.328\'s recordings, not yet committed) a failure naming no subagent leaves one row of the store\'s in the main agent\'s session, the error as the client\'s words, and settles nothing', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession(VERSION, 'workflow-subagent-endings.ndjson')
@@ -119,14 +183,25 @@ describe('the failure event (D607, D647)', () => {
     // Nothing settled: every subagent live before is live still.
     expect(rows(w.dbPath!, "SELECT agent_id FROM session_registry WHERE agent_id != '' AND stopped_at IS NULL AND ended IS NULL")).toEqual(live)
     expect(rows(w.dbPath!, `SELECT kind, agent_id FROM ${HELD_EVENTS_TABLE}`)).toEqual([{ kind: STOP_FAILURE_KIND, agent_id: null }])
-    await drainStaging(w)
-    const turn = rows<{ content: string; writer: string | null; agent: string | null; session: string }>(w.dbPath!,
-      `SELECT content, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_agent_id') AS agent, session_key AS session
+    // The row is in the store when the hook returns, the store's own row:
+    // its writer is the store, it has no role, and it is indexed as a note,
+    // never ranked as the agent's prose (R10).
+    const turn = rows<{ content: string; writer: string | null; src: string | null; agent: string | null; role: string | null; session: string; col: number }>(w.dbPath!,
+      `SELECT content, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_src') AS src,
+              json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$.role') AS role, session_key AS session, index_col AS col
          FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?`, TURN_FAILED_KIND)
     expect(turn).toHaveLength(1)
     expect(turn[0]!.content).toContain(`"model_not_found" (${CLIENT_WORDS_MARK})`)
-    expect(turn[0]!.agent).toBeNull()
+    expect([turn[0]!.writer, turn[0]!.src, turn[0]!.agent, turn[0]!.role]).toEqual([MAIN_WRITER, 'store', null, null])
+    expect(turn[0]!.col).not.toBe(columnIndex('assistant_text'))
     expect(turn[0]!.session).toBe(String(mainFailure['session_id']))
+    // The lane a reader reads it in (references.ts laneOfRow over the
+    // session's placement, the one rule status, the packet and search use):
+    // the main agent's (A).
+    const meta = JSON.parse(rows<{ m: string }>(w.dbPath!, 'SELECT metadata_json AS m FROM nodes WHERE json_extract(metadata_json, \'$.kind\') = ?', TURN_FAILED_KIND)[0]!.m) as Record<string, unknown>
+    const placement = withDb(w.dbPath!, (db) => placementsOf(db as never, [turn[0]!.session]).get(turn[0]!.session) ?? null)
+    expect(placement).toBe(MAIN_WRITER)
+    expect(laneOfRow(meta, placement)).toBe(MAIN_LANE)
   }, 60_000)
 
   it('a failure the hook could not hold is acted on by the drain that moves it in, once', async () => {
@@ -146,6 +221,56 @@ describe('the failure event (D607, D647)', () => {
     expect([read.outcome, read.settledBy, read.clientWords, read.settledAt]).toEqual([OUTCOME_NO_STOP, NOTICED_BY_FAILURE_EVENT, 'model_not_found', e.receivedAt])
     await loop.ingestBatch()
     expect(rows(w.dbPath!, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(1)
+  }, 60_000)
+
+  it('a failure whose act the store refuses once lands with its act, or not at all: the ledger is kept and the next drain settles it, exactly once (R3, probes A and B)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'workflow-subagent-endings.ndjson')
+    const failure = events.findIndex((e) => e['hook_event_name'] === 'StopFailure')
+    replayRecordedSession(w, events, { lines: (l) => l < failure })
+    const p = events[failure]!
+    const agent = String(p['agent_id'])
+    const e = { kind: STOP_FAILURE_KIND, sessionId: String(p['session_id']), agentId: agent, agentType: String(p['agent_type']), payload: JSON.stringify(p), receivedAt: Date.now() / 1000 }
+    expect(pendHeldEvent(w.dbPath!, e)).toBe('whole')
+    // The act refused (a write of the registry aborts): the event's insert
+    // is rolled back with it, nothing of it lands, the ledger stays.
+    withDb(w.dbPath!, (db) => { db.exec("CREATE TRIGGER refuse_settle BEFORE UPDATE OF ended ON session_registry BEGIN SELECT RAISE(ABORT, 'refused'); END") })
+    const loop = new IngestionLoop(w.store!, { batchSize: 50, storePath: w.dbPath!, hookGapGraceMs: 0 })
+    await loop.ingestBatch()
+    expect(rows(w.dbPath!, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toEqual([])
+    expect(endingOf(w.store!.store.database as never, e.sessionId, agent)?.outcome).toBe(OUTCOME_LIVE)
+    expect(readPendingLines(w.dbPath!)).toHaveLength(1)
+    // The store takes writes again: the next drain lands and acts, once.
+    withDb(w.dbPath!, (db) => { db.exec('DROP TRIGGER refuse_settle') })
+    await loop.ingestBatch()
+    const read = endingOf(w.store!.store.database as never, e.sessionId, agent)!
+    expect([read.outcome, read.settledBy, read.clientWords]).toEqual([OUTCOME_NO_STOP, NOTICED_BY_FAILURE_EVENT, 'model_not_found'])
+    expect(rows(w.dbPath!, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(1)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    // Landing the same ledger id again holds and acts on nothing.
+    expect(w.store!.landHeldEvent({ ...heldEventOfLine(JSON.stringify({ ...e, ledgerId: rows<{ ledger_id: string }>(w.dbPath!, `SELECT ledger_id FROM ${HELD_EVENTS_TABLE}`)[0]!.ledger_id })) })).toBe(false)
+  }, 60_000)
+
+  it('the client\'s failure event outranks a list\'s settling: a later list naming the task again brings back no subagent the failure named (R4; constructed order: the stopped-by-tool recording, then a failure event naming one of its settled lanes)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'workflow-stopped-by-tool.ndjson')
+    replayRecordedSession(w, events)
+    const session = String(events[0]!['session_id'])
+    const settled = rows<{ agent_id: string; noticed_at: number }>(w.dbPath!, "SELECT agent_id, noticed_at FROM session_registry WHERE ended = ? ORDER BY agent_id", ENDED_NO_STOP)
+    expect(settled).toHaveLength(2)
+    const named = settled[0]!.agent_id
+    const at = settled[0]!.noticed_at + 1
+    expect(w.store!.landHeldEvent({ kind: STOP_FAILURE_KIND, sessionId: session, agentId: named, agentType: 'workflow-subagent', payload: JSON.stringify({ error: 'model_not_found' }), receivedAt: at })).toBe(true)
+    let read = endingOf(w.store!.store.database as never, session, named)!
+    expect([read.settledBy, read.clientWords, read.settledAt]).toEqual([NOTICED_BY_FAILURE_EVENT, 'model_not_found', at])
+    const task = rows<{ task_id: string }>(w.dbPath!, 'SELECT task_id FROM workflow_launches')[0]!.task_id
+    withDb(w.dbPath!, (db) => { noteListedTasks(db, session, [task], at + 1, 'Stop') })
+    read = endingOf(w.store!.store.database as never, session, named)!
+    expect([read.outcome, read.settledBy, read.clientWords]).toEqual([OUTCOME_NO_STOP, NOTICED_BY_FAILURE_EVENT, 'model_not_found'])
+    // The other lane, settled by the list alone, is live again.
+    expect(endingOf(w.store!.store.database as never, session, settled[1]!.agent_id)?.outcome).toBe(OUTCOME_LIVE)
   }, 60_000)
 
   it('a failure received before the subagent was started again ends nothing of its resumed life', async () => {
@@ -182,14 +307,37 @@ describe('a subagent started again under the same id (D608, D609), from the reco
     expect(endingOf(w.store!.store.database as never, session, agent)?.outcome).toBe(OUTCOME_LIVE)
     expect(rows(w.dbPath!, 'SELECT COUNT(*) AS n FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ n: 1 }])
     await drainStaging(w)
-    const lane = rows<{ kind: string | null; tool: string | null; content: string }>(w.dbPath!,
-      `SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$.tool_name') AS tool, content FROM nodes
-        WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid`, agent)
+    const lane = rows<{ kind: string | null; tool: string | null; content: string; writer: string | null; role: string | null; col: number }>(w.dbPath!,
+      `SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$.tool_name') AS tool, content,
+              json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.role') AS role, index_col AS col FROM nodes
+        WHERE json_extract(metadata_json, '$._writer_agent_id') = ? OR json_extract(metadata_json, '$.resumed_agent_id') = ? ORDER BY created_at, rowid`, agent, agent)
     expect(lane.map((r) => r.kind === RESUMED_KIND ? 'resumed' : r.tool)).toEqual(['Bash', 'resumed', 'Bash'])
     expect(lane[1]!.content).toContain(RESUMED_MARK)
+    // In its lane, written by the store, never the subagent's words (R10).
+    expect([lane[1]!.writer, lane[1]!.role]).toEqual([`limited`, null])
+    expect(rows(w.dbPath!, "SELECT json_extract(metadata_json, '$._writer_src') AS src FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?", RESUMED_KIND)).toEqual([{ src: 'store' }])
+    expect(lane[1]!.col).not.toBe(columnIndex('assistant_text'))
     replayRecordedSession(w, events, { lines: (l) => l > secondCall })
     expect(endingOf(w.store!.store.database as never, session, agent)?.outcome).toBe(OUTCOME_NO_STOP)
     expect(rows(w.dbPath!, 'SELECT COUNT(*) AS n FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ n: 1 }])
+  }, 60_000)
+})
+
+describe('a notification arriving after a resume (R9)', () => {
+  it('(constructed: the recorded resume with its notification moved to just after the second start) a notification before the resumed life acted settles nothing; the resumed subagent reads live', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'agent-tool-resumed-subagent.ndjson')
+    const starts = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' ? [i] : []))
+    const agent = String(events[starts[0]!]!['agent_id'])
+    const session = String(events[0]!['session_id'])
+    const note = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith('<task-notification>'))
+    expect(note).toBeGreaterThan(starts[1]!)
+    replayRecordedSession(w, events, { lines: (l) => l <= starts[1]! })
+    replayRecordedSession(w, events, { lines: (l) => l === note })
+    expect(endingOf(w.store!.store.database as never, session, agent)?.outcome).toBe(OUTCOME_LIVE)
+    // In the recorded order, after its resumed life acted, the same
+    // notification settles it (the census holds that order).
   }, 60_000)
 })
 
@@ -244,12 +392,162 @@ describe('a run the client stops listing settles its live lanes, and a list nami
   }, 60_000)
 })
 
-describe('a store an earlier build left below 041 still opens and climbs', () => {
-  it('this build\'s server takes it to 041 with the ending columns', async () => {
+describe('a store an earlier build left below 041 still opens and climbs (R11 a)', () => {
+  it('a store at 040 without the ending columns climbs to 041 with them, its registrations kept with NULLs', async () => {
     const w = world()
     await openCaptureWorld(w)
-    const cols = rows<{ name: string }>(w.dbPath!, 'PRAGMA table_info(session_registry)').map((c) => c.name)
-    expect(cols).toEqual(expect.arrayContaining(['client_error', 'reply', 'reply_at', 'resumed_at']))
-    await adoptCaptureStore(w)
+    withDb(w.dbPath!, (db) => {
+      registerSubagent(db, 's1', 'a1', 'Explore', MAIN, 10)
+      for (const c of ['client_error', 'reply', 'reply_at', 'resumed_at']) db.exec(`ALTER TABLE session_registry DROP COLUMN ${c}`)
+      db.exec('PRAGMA user_version = 40')
+      expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).not.toContain('resumed_at')
+      const report = runMigrations(openNodeSqlite(db), { migrate: true })
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[41, 'additive']])
+      expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).toEqual(expect.arrayContaining(['client_error', 'reply', 'reply_at', 'resumed_at']))
+      expect(db.prepare("SELECT agent_type, client_error, reply, resumed_at FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ agent_type: 'Explore', client_error: null, reply: null, resumed_at: null })
+    })
+  })
+})
+
+describe('the review\'s survivors, each pinned', () => {
+  const launch = (db: DatabaseSync, task: string, run: string, session: string, at: number): void => {
+    db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(task, run, session, at)
+  }
+  const lane = (db: DatabaseSync, session: string, agent: string, run: string, at: number): void => {
+    registerSubagent(db, session, agent, 'workflow-subagent', MAIN, at)
+    db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, session, agent)
+  }
+
+  it('M15: only the launching session\'s own list settles a run\'s lanes; a list of a session that continues it across a /clear does not', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:s2', '\"s1\"')").run()
+      expect(noteListedTasks(db, 's2', [], 20, 'Stop')).toBe(1)
+      expect(db.prepare("SELECT ended FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ ended: null })
+      // The launching session's own list does.
+      db.prepare("UPDATE workflow_launches SET unlisted_at = NULL, unlisted_by = NULL").run()
+      expect(noteListedTasks(db, 's1', [], 21, 'Stop')).toBe(1)
+      expect(db.prepare("SELECT ended FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ ended: ENDED_NO_STOP })
+    })
+  })
+
+  it('M17: a result settles nothing while another launch of the run is live; the last launch\'s result settles its lanes', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      launch(db, 't2', 'r1', 's1', 12)
+      lane(db, 's1', 'a1', 'r1', 13)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't1', status: 'completed', at: 20 })
+    expect(endingOf(w.store!.store.database as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't2', status: 'completed', at: 30 })
+    expect(endingOf(w.store!.store.database as never, 's1', 'a1')).toMatchObject({ outcome: OUTCOME_NO_STOP, settledAt: 30 })
+  })
+
+  it('M31: a lane\'s summary pointer is its latest ending\'s only: a summary from before a resume is no pointer of the live lane', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => { launch(db, 't1', 'r1', 's1', 10); lane(db, 's1', 'a1', 'r1', 11) })
+    expect(w.store!.retireWorkflowLane({ sessionId: 's1', agentId: 'a1' }, { report: 'found 2 callers', at: 20 })?.summaryId).toBeTruthy()
+    expect(lanesOfRun(w.store!.store.database as never, 'r1')[0]).toMatchObject({ outcome: OUTCOME_WITH_SUMMARY })
+    withDb(w.dbPath!, (db) => { startOrResume(db as never, { sessionId: 's1', agentId: 'a1', agentType: 'workflow-subagent', where: MAIN, at: 30 }) })
+    expect(lanesOfRun(w.store!.store.database as never, 'r1')[0]).toMatchObject({ outcome: OUTCOME_LIVE, summary: null })
+  })
+
+  it('M24: a workflow subagent that stopped with no reply and no final message leaves no summary, whatever its transcript\'s last text (constructed transcript beside the validation recording)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'workflow-structured-reply-fails-validation.ndjson')
+    const stop = events.find((e) => e['hook_event_name'] === 'SubagentStop' && !Object.hasOwn(e, 'last_assistant_message'))!
+    const agent = String(stop['agent_id'])
+    writeFileSync(join(w.proj!, basename(String(stop['agent_transcript_path']))),
+      `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'the reply did not validate, giving up' }] } })}\n`)
+    replayRecordedSession(w, events)
+    expect(rows(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", agent)).toEqual([])
+    expect(endingOf(w.store!.store.database as never, String(stop['session_id']), agent)?.outcome).toBe(OUTCOME_NO_SUMMARY)
+  }, 60_000)
+})
+
+describe('a subagent\'s remarks before its reply, from its transcript, as extra detail (D690)', () => {
+  it('(constructed transcript: the recordings hold none) the remarks land in the lane as extra detail, apart from the summary; a transcript that cannot be read leaves them "unknown"', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'workflow-subagent-endings.ndjson')
+    const replies = events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'StructuredOutput')
+    const [withT, without] = replies.map((r) => events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === r['agent_id'])!) as [Record<string, unknown>, Record<string, unknown>]
+    const transcript = [
+      { type: 'user', message: { content: 'check the login form' } },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'checking the login form' }, { type: 'tool_use', name: 'Bash', input: {} }] } },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'the token is not compared' }, { type: 'tool_use', name: 'StructuredOutput', input: { answer: 'x' } }] } },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'after the reply: not a remark before it' }] } },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n'
+    writeFileSync(join(w.proj!, basename(String(withT['agent_transcript_path']))), transcript)
+    replayRecordedSession(w, events)
+    const of = (agent: unknown): Array<{ kind: string; content: string; extra: string | null; remarks: string | null; writer: string }> => rows(w.dbPath!,
+      `SELECT json_extract(metadata_json, '$.kind') AS kind, content, json_extract(metadata_json, '$.extra_detail') AS extra,
+              json_extract(metadata_json, '$.remarks') AS remarks, json_extract(metadata_json, '$._writer') AS writer FROM nodes
+        WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') IN ('subagent-summary', 'subagent-remarks') ORDER BY created_at, rowid`, String(agent))
+    const a = of(withT['agent_id'])
+    expect(a.map((r) => r.kind)).toEqual(['subagent-remarks', 'subagent-summary'])
+    expect(a[0]!.content).toBe('checking the login form\n\nthe token is not compared')
+    expect(a[0]!.extra).toBe(EXTRA_DETAIL_MARK)
+    expect(a[1]!.content).toBe('{"answer":"x"}')
+    expect(a[1]!.content).not.toContain('checking')
+    const b = of(without['agent_id'])
+    expect(b.map((r) => [r.kind, r.remarks])).toEqual([['subagent-summary', REMARKS_UNKNOWN]])
+  }, 60_000)
+
+  it('reading a transcript at the cap costs little inside a hook: a 4 MiB transcript of realistic lines is read and parsed well under a second', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'remarks-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const line = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'r'.repeat(900) }, { type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } })
+    const n = Math.floor((REMARKS_TRANSCRIPT_MAX_BYTES - 1024) / (line.length + 1))
+    const p = join(dir, 't.jsonl')
+    writeFileSync(p, `${Array.from({ length: n }, () => line).join('\n')}\n`)
+    const t0 = performance.now()
+    const r = remarksBeforeReply(p)
+    const ms = performance.now() - t0
+    expect(r).not.toBeNull()
+    expect(r!.join('').length).toBeLessThanOrEqual(16_000)
+    if (process.env['REMARKS_COST_OUT']) writeFileSync(process.env['REMARKS_COST_OUT'], `${ms.toFixed(1)} ms for ${n} lines\n`)
+    expect(ms).toBeLessThan(1_000)
+    // Past the cap: unknown, not read.
+    writeFileSync(p, 'x'.repeat(REMARKS_TRANSCRIPT_MAX_BYTES + 1))
+    expect(remarksBeforeReply(p)).toBeNull()
+  })
+})
+
+describe('a stop that comes after its lane was settled decides its reading (C: the latest ending decides)', () => {
+  it('(constructed: the launch-and-result recording with the second subagent\'s stop moved after the result) settled by the result, then its stop with its final message: it reads ended with a summary, by its stop', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'workflow-launch-and-result.ndjson')
+    const result = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith('<task-notification>'))
+    const lateStop = events.findIndex((e, i) => i < result && e['hook_event_name'] === 'SubagentStop' && e['last_assistant_message'] === 'beta')
+    const agent = String(events[lateStop]!['agent_id'])
+    const session = String(events[0]!['session_id'])
+    replayRecordedSession(w, events, { lines: (l) => l <= result && l !== lateStop })
+    expect(endingOf(w.store!.store.database as never, session, agent)).toMatchObject({ outcome: OUTCOME_NO_STOP, settledBy: NOTICED_BY_WORKFLOW_RESULT })
+    replayRecordedSession(w, events, { lines: (l) => l === lateStop })
+    expect(endingOf(w.store!.store.database as never, session, agent)).toMatchObject({ outcome: OUTCOME_WITH_SUMMARY, settledBy: 'its stop event' })
+    const run = String((events.find((e) => e['tool_name'] === 'Workflow' && e['hook_event_name'] === 'PostToolUse')!['tool_response'] as Record<string, unknown>)['runId'])
+    const l = lanesOfRun(w.store!.store.database as never, run).find((x) => x.agent_id === agent)!
+    expect(rows(w.dbPath!, 'SELECT content FROM nodes WHERE node_id = ?', l.summary!)).toEqual([{ content: 'beta' }])
+  }, 60_000)
+})
+
+describe('a leg\'s ending put into words reads as its ending is read (R5, D547, D655)', () => {
+  it('an earlier build\'s cut on a subagent and this build\'s no-stop both say "ended without a stop event"; only a worker the door cut "was cut"', () => {
+    expect(endedLineOf({ ended: 'cut', kind: 'subagent', stoppedAt: null })).toBe(`it ${OUTCOME_NO_STOP}`)
+    expect(endedLineOf({ ended: 'cut', kind: null, stoppedAt: null })).toBe(`it ${OUTCOME_NO_STOP}`)
+    expect(endedLineOf({ ended: ENDED_NO_STOP, kind: 'subagent', stoppedAt: null })).toBe(`it ${OUTCOME_NO_STOP}`)
+    expect(endedLineOf({ ended: 'cut', kind: 'worker', stoppedAt: 7 })).toBe('it was cut')
+    const text = registrationText({ ended: 'cut', kind: 'subagent', stoppedAt: null, key: 'k', run: 'r1', role: 'builder', agentId: 'a1', door: 'hooks', parentSession: null } as unknown as LegRegistration)
+    expect(text).toMatch(/; it ended without a stop event\.$/)
+    expect(text).not.toMatch(/ended cut|ended no-stop/)
   })
 })

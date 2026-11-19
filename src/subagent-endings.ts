@@ -34,13 +34,15 @@
  * read as a file where it is found, never replayed as events, it joins
  * them as extra detail that nothing depends on.
  */
-import { readFileSync, statSync } from 'node:fs'
+import { closeSync, constants as fsConstants, fstatSync, openSync, readSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
   ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, workflowLaneOf, agentStampOf, MAIN_WRITER,
   type GitSelf, type RegistryHandle,
 } from './persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from './run-kinds.js'
+import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
+import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
 
@@ -86,6 +88,15 @@ export const noticedByUnlisted = (event: string): string => `the client's list o
  *  leaves in its lane (D647). */
 export const RESUMED_KIND = 'subagent-resumed'
 export const TURN_FAILED_KIND = 'turn-failed'
+
+/** D690: a subagent's remarks before its reply, read from its transcript
+ *  at its stop: the row's kind, the extra-detail key and where they came
+ *  from, and what a summary row says where the transcript could not be
+ *  read. */
+export const SUBAGENT_REMARKS_KIND = 'subagent-remarks'
+export const EXTRA_DETAIL_KEY = 'extra_detail'
+export const REMARKS_SOURCE = "the subagent's transcript"
+export const REMARKS_UNKNOWN = 'unknown: the transcript could not be read'
 
 /** The resumed mark's words (D655). */
 export const RESUMED_MARK = 'resumed under the same id'
@@ -246,6 +257,12 @@ function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
   return out
 }
 
+/** The agent ids of a workflow run's lanes. */
+export function laneIdsOfRun(db: RegistryHandle, run: string): string[] {
+  if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
+  return (db.prepare('SELECT agent_id FROM session_registry WHERE workflow_run = ?').all(run) as Array<{ agent_id: string }>).map((r) => r.agent_id)
+}
+
 /** Every lane of a workflow run, oldest start first, as a reader reads it
  *  (D494/D635, D536, D611). `runFile` is the client's run file read as a
  *  file (readRunFile), or null where none was found. */
@@ -277,8 +294,11 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
       started_at: r.started_at, resumed_at: r.resumed_at ?? null, ...reading,
       summary: summary !== null && summary.at >= life && reading.outcome === OUTCOME_WITH_SUMMARY ? summary.nodeId : null,
     }
+    // D611: the read says what the file shows only where it shows two
+    // attempts are one piece of work (a key more than one agent shares);
+    // of a key no other agent has, it says nothing.
     const attempt = runFile?.byAgent.get(r.agent_id)
-    if (runFile && attempt) {
+    if (runFile && attempt && (runFile.byKey.get(attempt.key)?.length ?? 0) > 1) {
       read.extra_detail = {
         mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, key: attempt.key, label: attempt.label,
         one_piece_of_work_with: (runFile.byKey.get(attempt.key) ?? []).filter((a) => a !== r.agent_id),
@@ -290,32 +310,51 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
 
 // ── Writes (evidence only) ─────────────────────────────────────────
 
+/** The reply column cleared with a settlement: once a subagent is settled
+ *  without a stop, nothing will ever read its held reply (R8). */
+const releaseClause = (db: RegistryHandle): string => (hasEndingColumns(db) ? ', reply = NULL, reply_at = NULL' : '')
+
 /** Settle one subagent whose end something other than its stop event
- *  showed (D547, D607): only a live registration, and only for an event of
- *  its latest life (a failure received before it was started again ends
- *  nothing). Never an exit time, never a reason the client did not state.
- *  Returns whether it was settled. */
-export function settleSubagent(db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { at: number; by: string; clientError?: string | null }): boolean {
+ *  showed (D547, D607): only one whose stop event never came, and only for
+ *  an event of its latest life (a failure received before it was started
+ *  again ends nothing). Never an exit time, never a reason the client did
+ *  not state. Returns whether it was settled.
+ *
+ *  The client's failure event (`failure`) is the stronger evidence: it
+ *  settles a subagent another noticer settled first too, putting itself
+ *  and the client's stated error in their place, so a later undo of the
+ *  other noticer's settlement (unsettleLanesOfRun) never brings back a
+ *  subagent the client said had failed, and the client's words are never
+ *  lost. Any other noticer settles only a live one. */
+export function settleSubagent(db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { at: number; by: string; clientError?: string | null; failure?: boolean }): boolean {
   if (!hasRegistry(db) || !hasLegEnded(db)) return false
   const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
   const ending = hasEndingColumns(db)
+  const which = o.failure === true
+    ? `(ended IS NULL OR (ended = '${ENDED_NO_STOP}' AND COALESCE(noticed_by, '') != ?))`
+    : 'ended IS NULL'
   const r = db.prepare(
-    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${ending ? ', client_error = ?' : ''}
-      WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL
+    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${ending ? ', client_error = ?' : ''}${releaseClause(db)}
+      WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at IS NULL AND ${which}
         AND COALESCE(kind, '') != 'worker' AND ${ending ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,
-  ).run(ENDED_NO_STOP, o.at, o.by, ...(ending ? [o.clientError ?? null] : []), s, ref.agentId, o.at) as { changes?: number }
+  ).run(ENDED_NO_STOP, o.at, o.by, ...(ending ? [o.clientError ?? null] : []), s, ref.agentId, ...(o.failure === true ? [NOTICED_BY_FAILURE_EVENT] : []), o.at) as { changes?: number }
   return (r.changes ?? 0) > 0
 }
 
 /** Settle every lane of a workflow run still live when the run's result
  *  arrives or the client stops listing it (D494/D635, D495, D523/D611):
  *  turn-limited, stalled and never-stopped subagents alike, at that moment
- *  and by that event. Returns how many. */
+ *  and by that event. Returns how many.
+ *
+ *  Accepted for now and said so: an attempt of a launch the client stopped
+ *  and then relaunched under the same run is settled at the relaunch's
+ *  result, since the run still has a live launch when the Stop's list
+ *  drops the first; its reading is right and the moment recorded is late. */
 export function settleLiveLanesOfRun(db: RegistryHandle, run: string, o: { at: number; by: string }): number {
   if (!hasRegistry(db) || !hasLegEnded(db) || !registryHasColumn(db, 'workflow_run')) return 0
   const r = db.prepare(
-    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?
+    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${releaseClause(db)}
       WHERE workflow_run = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,
   ).run(ENDED_NO_STOP, o.at, o.by, run, o.at) as { changes?: number }
   return r.changes ?? 0
@@ -323,7 +362,9 @@ export function settleLiveLanesOfRun(db: RegistryHandle, run: string, o: { at: n
 
 /** Undo a settlement a later event showed wrong (a launch the client's list
  *  named again, workflow-runs.ts noteListedTasks): the run's lanes settled
- *  by exactly that noticer at exactly that moment are live again. */
+ *  by exactly that noticer at exactly that moment are live again. One the
+ *  client's failure event settled meanwhile names another noticer and is
+ *  left as it is. */
 export function unsettleLanesOfRun(db: RegistryHandle, run: string, o: { at: number; by: string }): number {
   if (!hasRegistry(db) || !hasLegEnded(db) || !registryHasColumn(db, 'workflow_run')) return 0
   const r = db.prepare(
@@ -338,35 +379,70 @@ export function unsettleLanesOfRun(db: RegistryHandle, run: string, o: { at: num
  *  whole, as the script receives it (D492); the hand-back tool's is its
  *  message (D371). */
 export const REPLY_TOOLS: Readonly<Record<string, (input: unknown) => string | null>> = {
-  StructuredOutput: (input) => (input !== null && typeof input === 'object' ? JSON.stringify(input) : null),
+  StructuredOutput: (input) => (input !== null && typeof input === 'object' && !Array.isArray(input) ? JSON.stringify(input) : null),
   SubagentHandback: (input) => {
     const m = input !== null && typeof input === 'object' ? (input as Record<string, unknown>)['message'] : null
     return typeof m === 'string' && m.trim() !== '' ? m : null
   },
 }
 
+/** A reply as held: the tool, its text, and where it was cut to the hold's
+ *  cap (`cut`: each cut field with its full length, as a held event's;
+ *  null when whole). */
+export interface HeldReply { tool: string; text: string; cut: Record<string, number> | null }
+
+/** The cap a held reply is cut at (R8): the store's per-row cap, the one
+ *  the summary row it becomes is held to anyway. */
+export const REPLY_HOLD_CAP = STORE_SAFETY_CAP
+
 /** The reply a subagent's own successful tool call carried, or null for
- *  any other call. */
-export function replyOfCall(toolName: unknown, input: unknown): { tool: string; text: string } | null {
+ *  any other call; cut to `cap` where longer, by the held events' rule: a
+ *  structured reply stays valid JSON (its longest string fields cut to the
+ *  longest prefix that fits, json-cut.ts), the hand-back's message is cut
+ *  to its longest fitting prefix, and the cut is named. */
+export function replyOfCall(toolName: unknown, input: unknown, cap: number = REPLY_HOLD_CAP): HeldReply | null {
   if (typeof toolName !== 'string' || !Object.hasOwn(REPLY_TOOLS, toolName)) return null
   const text = REPLY_TOOLS[toolName]!(input)
-  return text === null ? null : { tool: toolName, text }
+  if (text === null) return null
+  if (text.length <= cap) return { tool: toolName, text, cut: null }
+  if (toolName === 'StructuredOutput') {
+    const fitted = heldEventContent(input as Record<string, unknown>, cap)
+    return { tool: toolName, text: fitted.payload, cut: fitted.cut !== null ? JSON.parse(fitted.cut) as Record<string, number> : null }
+  }
+  return { tool: toolName, text: prefixWithin(text, cap), cut: { message: text.length } }
 }
 
-/** Keep a subagent's reply on its registration (its newest replaces an
- *  earlier one): evidence its stop reads (D492, D493). Bounded: one per
- *  registration, at most `cap` characters. */
-export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }, reply: { tool: string; text: string }, at: number, cap: number): boolean {
+/** The mark a cut reply carries where it is read as text (D655). */
+export function replyCutMark(cut: Record<string, number>, cap: number = REPLY_HOLD_CAP): string {
+  return `[the reply was cut at the store's ${cap}-character cap: ${Object.entries(cut).map(([k, n]) => `${k === '*' ? 'the whole reply' : k} held ${n} characters`).join(', ')}]`
+}
+
+/** Hold a subagent's reply on its registration until its stop reads it
+ *  (D492, D493): a holding place, not a second copy. Its newest replaces an
+ *  earlier one; it is released once the stop has written the summary row
+ *  or the subagent is settled without one (releaseReply, the settles), so
+ *  it is bounded by one reply per live subagent, each at most the cap. */
+export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }, reply: HeldReply, at: number): boolean {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return false
   const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
   const r = db.prepare('UPDATE session_registry SET reply = ?, reply_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != \'\'')
-    .run(JSON.stringify({ tool: reply.tool, text: reply.text.slice(0, cap) }), at, s, ref.agentId) as { changes?: number }
+    .run(JSON.stringify({ tool: reply.tool, text: reply.text, cut: reply.cut }), at, s, ref.agentId) as { changes?: number }
   return (r.changes ?? 0) > 0
 }
 
-/** The reply a subagent handed back in its latest life, or null. */
-export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }): { tool: string; text: string } | null {
+/** Release a subagent's held reply: its stop wrote what it holds into the
+ *  summary row (or found nothing to write). */
+export function releaseReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }): void {
+  if (!hasRegistry(db) || !hasEndingColumns(db)) return
+  const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
+  db.prepare('UPDATE session_registry SET reply = NULL, reply_at = NULL WHERE session_id = ? AND agent_id = ? AND agent_id != \'\'')
+    .run(lane?.sessionId ?? ref.sessionId, ref.agentId)
+}
+
+/** The reply a subagent handed back in its latest life, or null: one held
+ *  from before it was started again is an earlier ending's. */
+export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }): HeldReply | null {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return null
   const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
@@ -374,8 +450,9 @@ export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: s
     .get(s, ref.agentId) as { reply: string | null; reply_at: number | null; started_at: number; resumed_at: number | null } | undefined
   if (!r || r.reply === null || r.reply_at === null || r.reply_at < (r.resumed_at ?? r.started_at)) return null
   try {
-    const v = JSON.parse(r.reply) as { tool?: unknown; text?: unknown }
-    return typeof v.tool === 'string' && typeof v.text === 'string' ? { tool: v.tool, text: v.text } : null
+    const v = JSON.parse(r.reply) as { tool?: unknown; text?: unknown; cut?: unknown }
+    if (typeof v.tool !== 'string' || typeof v.text !== 'string') return null
+    return { tool: v.tool, text: v.text, cut: v.cut !== null && typeof v.cut === 'object' ? v.cut as Record<string, number> : null }
   } catch { return null }
 }
 
@@ -383,16 +460,17 @@ export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: s
  * A subagent's start (SubagentStart): registered as before when no
  * registration holds its id; when one does (in its session, or for a
  * workflow lane along the /clear chain) and it had ended, it is live again
- * in that one registration (D608, D609), its latest life beginning now,
- * and a row marks the point in its lane, staged as its own; a start for a
- * subagent still live changes nothing. Returns what it was.
+ * in that one registration (D608, D609), its latest life beginning now; a
+ * start for a subagent still live changes nothing. Returns what it was,
+ * and for a resume where its lane is (its registration's session and run),
+ * so the caller writes the mark of the point (FlatStore.markResumed).
  */
 export function startOrResume(
   db: RegistryHandle, o: { sessionId: string; agentId: string; agentType: string | null; where: GitSelf; at: number },
-): 'started' | 'resumed' | 'again' {
+): { began: 'started' | 'again' } | { began: 'resumed'; laneSession: string; run: string | null } {
   if (!hasEndingColumns(db)) {
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
-    return 'started'
+    return { began: 'started' }
   }
   const lane = workflowLaneOf(db, o.sessionId, o.agentId)
   const s = lane?.sessionId ?? o.sessionId
@@ -400,57 +478,94 @@ export function startOrResume(
     { stopped_at: number | null; ended: string | null; kind: string | null } | undefined
   if (!r || r.kind === 'worker') {
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
-    return 'started'
+    return { began: 'started' }
   }
-  if (r.stopped_at === null && r.ended === null) return 'again'
+  if (r.stopped_at === null && r.ended === null) return { began: 'again' }
   db.prepare(
     `UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL, noticed_by = NULL, client_error = NULL, resumed_at = ?,
         agent_type = COALESCE(?, agent_type) WHERE session_id = ? AND agent_id = ?`,
   ).run(o.at, o.agentType, s, o.agentId)
-  const writer = agentStampOf(db, s, o.agentType, o.agentId).writer
-  stageRow(db, { sessionId: o.sessionId, agentId: o.agentId, agentType: o.agentType, kind: RESUMED_KIND, content: resumedLine(writer, o.at), at: o.at })
-  return 'resumed'
+  return { began: 'resumed', laneSession: s, run: lane?.run ?? null }
 }
 
-/** One row staged on the caller's own connection (inside its
- *  transaction), as a hook stages a capture: the drain journals it in the
- *  lane its writer fields name. Only on a store at 041 or later, whose
- *  staging carries every column named. */
-function stageRow(db: RegistryHandle, o: { sessionId: string; agentId: string | null; agentType: string | null; kind: string; content: string; at: number }): void {
-  db.prepare(
-    `INSERT INTO staging (session_id, role, content, timestamp, priority, created_at, index_len, agent_id, agent_type, kind)
-     VALUES (?, 'assistant', ?, ?, 1, ?, ?, ?, ?, ?)`,
-  ).run(o.sessionId, o.content, o.at, Date.now() / 1000, o.content.length, o.agentId, o.agentType, o.kind)
+/** Whether the subagent's latest life has shown an event of its own: a
+ *  captured call, staged or drained, at or after its resume. Always true
+ *  for a subagent never resumed. The client's task notification carries no
+ *  moment of its own (2.1.327: the task id, its status, a summary, a
+ *  result and usage, no time), so which life a notification is for is
+ *  ASSUMED here: one that arrives after a resume and before the resumed
+ *  life has shown any event of its own is the earlier life's late notice
+ *  and settles nothing (R9); one that arrives after the resumed life acted
+ *  is that life's. A resumed life that ends having done nothing is then
+ *  settled at the session's next start, not at its notification. */
+export function latestLifeActed(db: RegistryHandle, ref: { sessionId: string; agentId: string }): boolean {
+  if (!hasRegistry(db) || !hasEndingColumns(db)) return true
+  const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
+  const s = lane?.sessionId ?? ref.sessionId
+  const r = db.prepare('SELECT resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, ref.agentId) as { resumed_at: number | null } | undefined
+  if (!r || r.resumed_at === null) return true
+  try {
+    if (db.prepare('SELECT 1 FROM staging WHERE agent_id = ? AND timestamp >= ? LIMIT 1').get(ref.agentId, r.resumed_at) !== undefined) return true
+  } catch { /* no staging */ }
+  try {
+    return db.prepare(
+      `SELECT 1 FROM nodes WHERE session_key IN (?, ?) AND created_at >= ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
+          AND COALESCE(json_extract(metadata_json, '$.kind'), '') != ? LIMIT 1`,
+    ).get(s, ref.sessionId, r.resumed_at, ref.agentId, RESUMED_KIND) !== undefined
+  } catch { return false }
+}
+
+/** The client's stated error in a failure event's payload, or null. */
+export function failureErrorOf(payload: string): string | null {
+  try {
+    const p = JSON.parse(payload) as Record<string, unknown>
+    return typeof p['error'] === 'string' && p['error'].trim() !== '' ? p['error'] : null
+  } catch { return null }
 }
 
 /**
- * Act on one held failure event (D607, D647), once: the caller inserted it
- * just now, on this connection, in this transaction (a hook at receipt, or
- * the drain moving it in from the pending ledger), so no event is acted on
- * twice and none that a merge or an archive restored is acted on at all.
- *  - naming a subagent: that subagent is settled as ended with no stop
- *    event, at the moment the event was received, by the failure event,
- *    the client's stated error kept as the client's;
- *  - naming none: the main agent's turn failed; one row in its lane says
- *    so, with the client's error as the client's words, and nothing is
- *    settled or retired.
+ * Act on one held failure event (D607) naming a subagent: that subagent is
+ * settled as ended with no stop event, at the moment the event was
+ * received, by the failure event, the client's stated error kept as the
+ * client's. A failure naming no subagent (D647) is the store's row in the
+ * main agent's lane, written by FlatStore.landHeldEvent, which calls this
+ * in the same transaction as the event's insert. Returns what it did.
  */
-export function actOnFailure(db: RegistryHandle, e: { sessionId: string; agentId: string | null; agentType: string | null; payload: string; receivedAt: number }): 'settled' | 'not-live' | 'turn-failed' | 'none' {
-  let error: string | null = null
-  try {
-    const p = JSON.parse(e.payload) as Record<string, unknown>
-    if (typeof p['error'] === 'string' && p['error'].trim() !== '') error = p['error']
-  } catch { /* a cut payload: no error read */ }
-  if (e.agentId !== null && e.agentId !== '') {
-    return settleSubagent(db, { sessionId: e.sessionId, agentId: e.agentId }, { at: e.receivedAt, by: NOTICED_BY_FAILURE_EVENT, clientError: error }) ? 'settled' : 'not-live'
-  }
-  if (!hasEndingColumns(db)) return 'none'
-  stageRow(db, { sessionId: e.sessionId, agentId: null, agentType: null, kind: TURN_FAILED_KIND, content: turnFailedLine(error, e.receivedAt), at: e.receivedAt })
-  return 'turn-failed'
+export function settleByFailure(db: RegistryHandle, e: { sessionId: string; agentId: string; payload: string; receivedAt: number }): boolean {
+  return settleSubagent(db, { sessionId: e.sessionId, agentId: e.agentId }, { at: e.receivedAt, by: NOTICED_BY_FAILURE_EVENT, clientError: failureErrorOf(e.payload), failure: true })
 }
 
 /** The main agent's lane the D647 row lands in, named for a reader. */
 export const MAIN_LANE_WRITER = MAIN_WRITER
+
+// ── Reading a client's file as extra detail (D611, D572, D690) ─────
+
+/** A file the client wrote, read as a file and never followed, opened or
+ *  waited on beyond what it is: opened without blocking (a FIFO or a device
+ *  never stalls the reader) and without following a final symlink (one
+ *  pointing out of the directory the client named is never read), checked
+ *  on its own descriptor to be a regular file of at most `maxBytes`, then
+ *  read whole. Null otherwise, or on any error. */
+export function readClientFile(path: string, maxBytes: number): string | null {
+  let fd: number | null = null
+  try {
+    fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | (fsConstants.O_NOFOLLOW ?? 0))
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.size > maxBytes) return null
+    const buf = Buffer.alloc(st.size)
+    let off = 0
+    while (off < st.size) {
+      const n = readSync(fd, buf, off, st.size - off, off)
+      if (n <= 0) break
+      off += n
+    }
+    return buf.subarray(0, off).toString('utf8')
+  } catch {
+    return null
+  } finally {
+    if (fd !== null) { try { closeSync(fd) } catch { /* closed */ } }
+  }
+}
 
 // ── The client's run file (extra detail, D611, D572) ───────────────
 
@@ -476,15 +591,16 @@ export function runFileCandidates(o: { run: string; transcriptDir: string | null
   return out
 }
 
-/** The client's run file, read as a file: each started agent's key and
- *  label. Null where no candidate is a readable file within the bound. */
-export function readRunFile(candidates: readonly string[]): RunFileAttempts | null {
+/** The client's run file of one run, read as a file (readClientFile): each
+ *  started agent's key and label. A file counts as this run's only when its
+ *  own lines name one of the run's subagents (`laneIds`): the client's run
+ *  file names no run id on its lines (2.1.327), so another run's file at
+ *  the place this one's should be is never taken for it. Null where no
+ *  candidate is such a file. */
+export function readRunFile(candidates: readonly string[], laneIds: ReadonlySet<string>, maxBytes: number = RUN_FILE_MAX_BYTES): RunFileAttempts | null {
   for (const path of candidates) {
-    let text: string
-    try {
-      if (statSync(path).size > RUN_FILE_MAX_BYTES) continue
-      text = readFileSync(path, 'utf8')
-    } catch { continue }
+    const text = readClientFile(path, maxBytes)
+    if (text === null) continue
     const byAgent = new Map<string, { key: string; label: string | null }>()
     const byKey = new Map<string, string[]>()
     for (const line of text.split('\n')) {
@@ -497,7 +613,53 @@ export function readRunFile(candidates: readonly string[]): RunFileAttempts | nu
       if (!list.includes(v['agentId'])) list.push(v['agentId'])
       byKey.set(v['key'], list)
     }
+    if (![...byAgent.keys()].some((a) => laneIds.has(a))) continue
     return { path, byAgent, byKey }
   }
   return null
+}
+
+// ── A subagent's remarks before its reply (extra detail, D690) ─────
+
+/** A transcript is read for remarks only up to this size (a subagent's
+ *  transcript is tens to hundreds of kilobytes; the read and parse of one at
+ *  this cap is measured in subagent-endings.test.ts), and the remarks kept
+ *  are at most REMARKS_MAX_CHARS. */
+export const REMARKS_TRANSCRIPT_MAX_BYTES = 4 * 1024 * 1024
+export const REMARKS_MAX_CHARS = 16_000
+
+/**
+ * The remarks a subagent wrote before its reply, from its transcript (the
+ * stop event's `agent_transcript_path`): the text blocks of its assistant
+ * messages, in order, up to the message whose tool call is the reply (a
+ * structured reply or a hand-back), kept to REMARKS_MAX_CHARS. An empty list
+ * where it wrote none; null where the transcript cannot be read as a
+ * regular file within the cap (the reading is then "unknown"). The
+ * transcript's shape is the client's and undocumented: extra detail that
+ * nothing depends on.
+ */
+export function remarksBeforeReply(transcriptPath: string, maxBytes: number = REMARKS_TRANSCRIPT_MAX_BYTES): string[] | null {
+  const text = readClientFile(transcriptPath, maxBytes)
+  if (text === null) return null
+  const out: string[] = []
+  let chars = 0
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue
+    let v: Record<string, unknown>
+    try { v = JSON.parse(line) as Record<string, unknown> } catch { continue }
+    if (v['type'] !== 'assistant') continue
+    const msg = v['message'] as { content?: unknown } | undefined
+    const content = Array.isArray(msg?.content) ? msg!.content as Array<Record<string, unknown>> : []
+    let replied = false
+    for (const b of content) {
+      if (b['type'] === 'text' && typeof b['text'] === 'string' && b['text'].trim() !== '' && chars < REMARKS_MAX_CHARS) {
+        const t = prefixWithin(b['text'], REMARKS_MAX_CHARS - chars)
+        out.push(t)
+        chars += t.length
+      }
+      if (b['type'] === 'tool_use' && typeof b['name'] === 'string' && Object.hasOwn(REPLY_TOOLS, b['name'])) replied = true
+    }
+    if (replied) break
+  }
+  return out
 }

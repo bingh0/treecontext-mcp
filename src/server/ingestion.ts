@@ -44,8 +44,7 @@ import { placedLaneOf } from '../persistence/lane-scope.js'
 import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText } from '../hooks/gap-ledger.js'
-import { settlePendingHeldEvents, STOP_FAILURE_KIND, type HeldEvent } from '../persistence/held-events.js'
-import { actOnFailure } from '../subagent-endings.js'
+import { settlePendingHeldEvents, type HeldEvent } from '../persistence/held-events.js'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY } from '../workflow-runs.js'
 
@@ -557,18 +556,12 @@ export class IngestionLoop {
     // store) are moved into held_events, never journaled.
     if (this.storePath) {
       try {
-        // D607, D647: a failure event moved in is acted on as its hook
-        // would have acted at receipt, once (it landed once).
-        const db = this.ctx.store.database
-        const act = (e: HeldEvent): void => {
-          if (e.kind !== STOP_FAILURE_KIND) return
-          try {
-            actOnFailure(db, { sessionId: e.sessionId, agentId: e.agentId ?? null, agentType: e.agentType ?? null, payload: e.payload, receivedAt: e.receivedAt })
-          } catch (err) {
-            dbg('ingest', 'a moved failure event was not acted on', { error: err instanceof Error ? err.message : String(err) })
-          }
-        }
-        const moved = settlePendingHeldEvents(db, this.storePath, { ...(this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}), act })
+        // D607, D647: each event moved in is held and, a failure event,
+        // acted on in one transaction (FlatStore.landHeldEvent); one that
+        // fails rolls back and keeps the ledger for the next tick.
+        const lander = this.ctx as Partial<{ landHeldEvent(e: HeldEvent): boolean }>
+        const land = typeof lander.landHeldEvent === 'function' ? (e: HeldEvent): boolean => lander.landHeldEvent!.call(this.ctx, e) : undefined
+        const moved = settlePendingHeldEvents(this.ctx.store.database, this.storePath, { ...(this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}), ...(land ? { land } : {}) })
         if (moved > 0) dbg('ingest', 'pending held events moved into the store', { moved })
       } catch (err) {
         dbg('ingest', 'pending held events not moved (read again next tick)', { error: err instanceof Error ? err.message : String(err) })

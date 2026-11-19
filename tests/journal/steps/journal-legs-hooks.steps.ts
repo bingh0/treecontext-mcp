@@ -20,7 +20,7 @@ import {
   type RunWorld, openRunWorld, briefFor, seedCheckpoints, sessionClient, insertEchoed, subagentStopHook, blocks,
   rawOne, rawMetaOf, rawContentOf, rawRegistration, rawCheckpoints, cpLabel, startContext, sessionStartHook, agentToolReturns, agentToolLaunchesInBackground, lockStore, killAndReap,
 } from '../run-world.js'
-import { hooksLeg, hooksSubagent } from '../standins.js'
+import { hooksLeg, hooksSubagent, recordedSession, replayRecordedSession } from '../standins.js'
 import { ENDED_NO_STOP, OUTCOME_NO_STOP, NOTICED_BY_AGENT_RETURN, subagentOutcomeOf } from '../../../src/subagent-endings.js'
 
 // ── journal-legs, the hooks door (unit 4) ───────────────────────────────
@@ -1063,21 +1063,55 @@ export function hooksDoorSteps(define: Define): void {
     expect(contextOf(w, 'next')).toContain(`your predecessor, the builder leg in the lane of session ${prev.sessionId}, agent ${prev.agentId}, ${OUTCOME_NO_STOP}`)
   })
 
-  // D547's earlier settling: the Agent tool's return is the client's event
-  // that shows the subagent over; one with no stop event is settled then,
-  // never waiting for a session start (the stand-in's Agent payload,
-  // run-world.ts agentToolReturns, as the legs' other bindings use it).
-  define(/^a second builder leg under "([^"]+)" whose Agent tool call returned with no stop event sent reads "ended without a stop event" from the moment the return was noticed, before any session start$/, async (w, key) => {
-    await hooksLeg(w, 'second', 'builder', { run: RUN, key: key!, checkpointer: 'builder' })
-    const ref = w.legs!['second']!
-    expect([rawRegistration(w, ref)['stopped_at'], rawRegistration(w, ref)['ended']]).toEqual([null, null])
-    const before = Date.now() / 1000
-    agentToolReturns(w, ref.agentId, 'builder', 'wire the submit of the login form', 'stopped at its turn limit')
-    const after = Date.now() / 1000
+  // D547's earlier settling, bound from the recorded turn-limited
+  // foreground subagent of the Agent tool (2.1.327,
+  // agent-tool-failures-and-turn-limits.ndjson, the `limited` agent the
+  // Agent tool returned "stopped at its 1-turn limit" with no stop event):
+  // its start, its one call and the Agent tool's return, as the client
+  // sent them, into this world's session. A brief for its recorded role
+  // makes it a leg (the harness's, as the legs' other Givens write one).
+  const TURN_LIMITED = 'agent-tool-failures-and-turn-limits.ndjson'
+  const turnLimited = (): { events: Array<Record<string, unknown>>; start: number; ret: number; agent: string } => {
+    const events = recordedSession('2.1.327', TURN_LIMITED)
+    const ret = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent'
+      && (e['tool_response'] as Record<string, unknown> | undefined)?.['status'] === 'completed')
+    const agent = String((events[ret]!['tool_response'] as Record<string, unknown>)['agentId'])
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_id'] === agent)
+    expect(events.some((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === agent), 'the recording sends no stop for it').toBe(false)
+    return { events, start, ret, agent }
+  }
+
+  define(/^a leg of the role "(limited)" under the key "([^"]+)", started by the Agent tool, whose stop event never came$/, async (w, role, key) => {
+    const rec = turnLimited()
+    expect(rec.events[rec.start]!['agent_type']).toBe(role)
+    await openRunWorld(w)
+    await briefFor(w, role!, RUN, key!)
+    replayRecordedSession(w, rec.events, { sessionId: w.sessionId!, lines: (l) => l >= rec.start && l < rec.ret })
+    const ref = { sessionId: w.sessionId!, agentId: rec.agent }
+    w.legs!['limited'] = ref
     const r = rawRegistration(w, ref)
+    expect([r['kind'], r['run_key'], r['stopped_at'], r['ended']]).toEqual(['subagent', key, null, null])
+    w.facts!['turn-limited'] = rec
+  })
+
+  define(/^the Agent tool call that started it returns$/, (w) => {
+    const rec = w.facts!['turn-limited'] as ReturnType<typeof turnLimited>
+    w.moments!['return'] = Date.now() / 1000
+    const fired = replayRecordedSession(w, rec.events, { sessionId: w.sessionId!, lines: (l) => l === rec.ret })
+    expect(fired[0]!.hooks).toContain('post-tool-use')
+    w.moments!['returned'] = Date.now() / 1000
+  })
+
+  define(/^the leg's registration reads "ended without a stop event", with the moment it was noticed and the Agent tool's return as what noticed it, and no guessed exit time$/, (w) => {
+    const r = rawRegistration(w, w.legs!['limited']!)
     expect([r['ended'], r['noticed_by'], r['stopped_at']]).toEqual([ENDED_NO_STOP, NOTICED_BY_AGENT_RETURN, null])
-    expect(r['noticed_at'] as number).toBeGreaterThanOrEqual(before)
-    expect(r['noticed_at'] as number).toBeLessThanOrEqual(after)
+    expect(r['noticed_at'] as number).toBeGreaterThanOrEqual(w.moments!['return']!)
+    expect(r['noticed_at'] as number).toBeLessThanOrEqual(w.moments!['returned']!)
+    const reading = subagentOutcomeOf({
+      kind: r['kind'] as string | null, startedAt: r['started_at'] as number, resumedAt: (r['resumed_at'] as number | null) ?? null, stoppedAt: r['stopped_at'] as number | null,
+      ended: r['ended'] as string | null, noticedAt: r['noticed_at'] as number | null, noticedBy: r['noticed_by'] as string | null, clientError: (r['client_error'] as string | null) ?? null, summaryAt: null,
+    })
+    expect([reading.outcome, reading.settledBy]).toEqual([OUTCOME_NO_STOP, NOTICED_BY_AGENT_RETURN])
   })
 
   // ── D329: two in effect, handed both ──

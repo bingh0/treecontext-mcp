@@ -221,7 +221,7 @@ Feature: Runs — a run is a unit the harness reads by key and anyone reconstruc
 
   @D336 @D289
   Scenario: a leg that left no return is said so, never guessed
-    Given a run "r1" whose key "login-form" holds checkpoint number 4, written by a builder leg that was cut after writing it and left no summary row
+    Given a run "r1" whose key "login-form" holds checkpoint number 4, written by a builder leg whose stop event never came after writing it and that left no summary row
     When a harness with no model asks for the checkpoint in effect under the key "login-form" on the run "r1"
     Then the harness receives checkpoint number 4 and a line saying the builder leg left no return
 

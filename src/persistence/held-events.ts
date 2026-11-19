@@ -147,18 +147,32 @@ export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: num
 
 /** Move the store's pending held events into the table (this build's
  *  drain, each tick): each once, by its ledger id; the claimed ledger is let
- *  go only once all of it landed, else read again next tick. A line that
- *  does not parse is kept in the table as it was read, under its own kind
- *  `unreadable`, never dropped. `act` is called for each event this call
- *  inserted (never one already held): the drain acts on a failure event it
- *  moved in as its hook would have (D607, D647), once, since a ledger id
- *  lands once. Returns how many were moved. */
-export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number; act?: (e: HeldEvent) => void } = {}): number {
+ *  go only once every line of it landed, else read again next tick. A line
+ *  that does not parse is kept in the table as it was read, under its own
+ *  kind `unreadable`, never dropped. `land` holds one event and acts on it
+ *  in one transaction (FlatStore.landHeldEvent: a failure event settles the
+ *  subagent it names, or leaves the main agent's failed turn its row, D607,
+ *  D647); when it throws (a crash, a refused act) its transaction rolled
+ *  back, nothing of that event landed, and the error goes up with the
+ *  ledger kept, so the next drain lands and acts on it then. A line whose
+ *  ledger id is already held is skipped, never acted on twice. Without
+ *  `land` an event is only held. Returns how many were moved.
+ *
+ *  Merge and archive import, by design, copy or restore failure events and
+ *  act in neither store (mergeHeldEvents, restoreArchivedHeldRows). That
+ *  leaves no subagent live that this store could have settled: an event
+ *  is acted on in the store whose hook or drain first held it, the same
+ *  store whose registry holds the subagent it names; the registry is not
+ *  carried by a merge or an import, so the other store holds no
+ *  registration the copy could settle, and a main agent's failed-turn row
+ *  is an ordinary row that travels with its session's rows. */
+export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number; land?: (e: HeldEvent) => boolean } = {}): number {
   if (!hasHeldEvents(db)) return 0
   const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
   for (const line of lines) {
     const e = heldEventOfLine(line)
-    if (insertHeldEvent(db, e) && opts.act) opts.act(e)
+    if (opts.land) opts.land(e)
+    else insertHeldEvent(db, e)
   }
   done()
   return lines.length

@@ -12,12 +12,13 @@ import { WRITER_STAMP_KEYS } from '../../../src/persistence/session-registry.js'
 import { RUN_ROWS_SQL, charactersOf } from '../../../src/runs.js'
 import { KEY_LOOKUP_PARAM, keyLookupReply, type KeyLookup, type KeyLookupReply } from '../../../src/key-lookup.js'
 import { SUBAGENT_SUMMARY_KIND } from '../../../src/handoff.js'
-import { STORE_WRITER } from '../../../src/persistence/session-registry.js'
+import { STORE_WRITER, ENDED_NO_STOP } from '../../../src/persistence/session-registry.js'
+import { OUTCOME_NO_STOP } from '../../../src/subagent-endings.js'
 import {
   type RunWorld, openRunWorld, seedCheckpoints, sessionClient, localMoment, readerOf,
   rawOne, rawMetaOf, rawContentOf, rawRowOf, rawRegistration, rawCheckpoints, cpLabel, stringSteps, insertEchoed, subagentStopHook, sessionStartHook,
 } from '../run-world.js'
-import { runWorker, hooksLeg, hooksSubagent, workerLeg, retiredWithoutReturn, cutByTimeout, exitedWithSummary, harnessRetiresLeg } from '../standins.js'
+import { runWorker, hooksLeg, hooksSubagent, workerLeg, retiredWithoutReturn, exitedWithSummary, harnessRetiresLeg } from '../standins.js'
 
 // ── journal-runs ────────────────────────────────────────────────────────
 //
@@ -923,16 +924,23 @@ export const runsDefiner = (reg: Registry<RunsWorld>): void => {
     expect(rawRowOf(w, id)['session_key']).toBe(w.sessionId)
   })
 
-  define(/^a run "([^"]+)" whose key "([^"]+)" holds checkpoint number (\d+), written by a builder leg that was cut after writing it and left no summary row$/, async (w, run, key, num) => {
-    await openRunWorld(w, { sessionStart: false })
+  // D547's rewording (the fence's Sanctioned changes): a hooks-door leg,
+  // started by the real SubagentStart hook under the run's brief, writes
+  // the checkpoint through the tools with its echo, and is never stopped:
+  // its session's next start settles it with no stop event.
+  define(/^a run "([^"]+)" whose key "([^"]+)" holds checkpoint number (\d+), written by a builder leg whose stop event never came after writing it and that left no summary row$/, async (w, run, key, num) => {
+    await openRunWorld(w)
     const n = Number(num)
-    const ids = await seedCheckpoints(w, run!, key!, n - 1)
-    const ref = await workerLeg(w, 'builder', { role: 'builder', run: run!, key: key!, startCheckpoints: [ids.at(-1)!] })
-    const r = await w.store!.writeCheckpoint('state: half the submit wired; next: the other half', { run: run!, key: key!, leg: ref })
-    expect(r.checkpoint!.number).toBe(n)
-    w.cps![cpLabel(run!, key!, n)] = r.nodeId
-    // The harness's timeout cut it (D292): retired as cut, no summary row.
-    expect(cutByTimeout(w, ref)).toBe(true)
+    await seedCheckpoints(w, run!, key!, n - 1)
+    const leg = await hooksLeg(w, 'builder', 'builder', { run: run!, key: key!, checkpointer: 'builder' })
+    await sessionClient(w)
+    const wrote = await insertEchoed(w, { agentId: leg.agentId, agentType: 'builder' }, 'state: half the submit wired; next: the other half', { kind: 'checkpoint', run: run!, key: key! })
+    expect((wrote['checkpoint'] as Record<string, unknown>)['number']).toBe(n)
+    w.cps![cpLabel(run!, key!, n)] = wrote['node_id'] as string
+    await drainStaging(w)
+    // No SubagentStop ever fires; the session's next start notices it.
+    sessionStartHook(w, 'resume')
+    expect(rawRegistration(w, leg)['ended']).toBe(ENDED_NO_STOP)
   })
 
   define(/^the harness receives checkpoint number (\d+) and a line saying the builder leg left no return$/, (w, num) => {
@@ -940,12 +948,12 @@ export const runsDefiner = (reg: Registry<RunsWorld>): void => {
     expect(l.checkpoints.map((c) => [c.nodeId, c.number])).toEqual([[w.cps![cpLabel(l.run, l.key, Number(num))], Number(num)]])
     const ret = l.checkpoints[0]!.legReturn
     expect(ret.summary).toBeNull()
-    expect(ret.line).toBe(`The builder leg that wrote checkpoint number ${num} left no return: it ended cut, with no summary row.`)
+    expect(ret.line).toBe(`The builder leg that wrote checkpoint number ${num} left no return: it ${OUTCOME_NO_STOP}, with no summary row.`)
     // Never guessed: the file holds no summary row in the builder's lane,
-    // and the registration says it was cut.
-    const lane = w.legs!['builder']!.sessionId
-    expect(rawAll(w, "SELECT 1 FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = ?", lane, SUBAGENT_SUMMARY_KIND)).toHaveLength(0)
-    expect(rawRegistration(w, w.legs!['builder']!)['ended']).toBe('cut')
+    // and the registration holds the evidence the line reads.
+    const leg = w.legs!['builder']!
+    expect(rawAll(w, "SELECT 1 FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ?", leg.sessionId, leg.agentId, SUBAGENT_SUMMARY_KIND)).toHaveLength(0)
+    expect([rawRegistration(w, leg)['ended'], rawRegistration(w, leg)['stopped_at']]).toEqual([ENDED_NO_STOP, null])
   })
 
   // ── D337: the agent's door to the same reply, and to a run's close ──

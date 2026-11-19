@@ -38,7 +38,8 @@ import {
   RUN_OPEN_KIND, RUN_CLOSE_KIND, BRIEF_KIND, CHECKPOINT_KIND, FIRST_MOMENT_KIND, SUBAGENT_SUMMARY_KIND,
   LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, RUN_META_KEY, KEY_META_KEY, HANDOFF_CLAIMS_KEY,
 } from './run-kinds.js'
-import { STORE_WRITER } from './persistence/session-registry.js'
+import { STORE_WRITER, ENDED_NO_STOP } from './persistence/session-registry.js'
+import { OUTCOME_NO_STOP, OUTCOME_PHANTOM, OUTCOME_INVALID } from './subagent-endings.js'
 import { legWriterOf, WORKER_AGENT_ID, type LegRegistration, type LegKind, type LegDoor, type LegIdentity, type KeySource, type LegEnding } from './persistence/leg-registry.js'
 
 /** The forms of a run's export (D300). */
@@ -230,10 +231,24 @@ export function legNameOf(leg: Pick<LegRegistration, 'role' | 'kind' | 'agentId'
   return leg.kind === 'worker' ? `${role} worker` : `${role} leg (agent ${leg.agentId})`
 }
 
+/** How a leg's registration says it ended, in the words its ending is read
+ *  with (subagent-endings.ts, D547, D655): a subagent whose stop never came
+ *  "ended without a stop event", whether this build recorded it so or an
+ *  earlier one wrote `cut`; only a worker the door saw ended by a signal
+ *  "was cut". */
+export function endedLineOf(leg: Pick<LegRegistration, 'ended' | 'kind' | 'stoppedAt'>): string {
+  if (leg.ended === null) return leg.stoppedAt !== null ? 'it was retired' : 'it was live when this was exported'
+  if (leg.ended === ENDED_NO_STOP || (leg.ended === 'cut' && leg.kind !== 'worker')) return `it ${OUTCOME_NO_STOP}`
+  if (leg.ended === 'cut') return 'it was cut'
+  if (leg.ended === 'phantom') return `it was ${OUTCOME_PHANTOM}`
+  if (leg.ended === 'invalid') return `it ${OUTCOME_INVALID}`
+  return 'it was retired'
+}
+
 /** The text of a registration row: one line a person and a search read. */
 export function registrationText(leg: LegRegistration): string {
   const key = leg.key !== null ? ` under the key "${leg.key}"` : ' with no key'
-  const end = leg.ended !== null ? `it ended ${leg.ended}` : leg.stoppedAt !== null ? 'it was retired' : 'it was live when this was exported'
+  const end = endedLineOf(leg)
   return `treecontext: registration of the ${legNameOf(leg)} of the run "${leg.run ?? ''}"${key}, through the ${leg.door ?? 'unrecorded'} door`
     + `${leg.parentSession !== null ? `, spawned from session ${leg.parentSession}` : ''}; ${end}.`
 }

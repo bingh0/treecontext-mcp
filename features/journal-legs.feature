@@ -313,12 +313,17 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
     Then the builder's registration carries the run "r2" and the key "search-box", marked inferred, with no ambiguity
 
   @D328
-  Scenario: a leg left live is settled as ended without a stop event when its session next starts, or sooner when the client's events show it over, and the next leg of its role recovers
+  Scenario: a leg left live is settled as ended without a stop event when its session next starts, and the next leg of its role recovers
     Given a builder leg under the key "login-form" registered live, whose stop hook never fired, and no event of the client's showing it is no longer running
     When the session starts again and its session-start hook fires
     Then the builder leg's registration reads "ended without a stop event", with the moment it was noticed and the session start as what noticed it, and no guessed exit time
     And the context the subagent-start hook emits for the next builder under "login-form" says its predecessor ended without a stop event
-    And a second builder leg under "login-form" whose Agent tool call returned with no stop event sent reads "ended without a stop event" from the moment the return was noticed, before any session start
+
+  @D328
+  Scenario: a leg whose stop event never came is settled when the Agent tool's return shows it over, before any session start
+    Given a leg of the role "limited" under the key "login-form", started by the Agent tool, whose stop event never came
+    When the Agent tool call that started it returns
+    Then the leg's registration reads "ended without a stop event", with the moment it was noticed and the Agent tool's return as what noticed it, and no guessed exit time
 
   @D328
   Scenario: until its session restarts, a silent leg reads as live with its ages shown

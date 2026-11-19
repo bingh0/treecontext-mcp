@@ -57,12 +57,12 @@ export async function dispatchHook(event: string): Promise<void> {
       }
       case 'session-end': {
         const mod = await import('../hooks/session-end.js')
-        mod.main()
+        await mod.main()
         break
       }
       case 'stop-failure': {
         const mod = await import('../hooks/stop-failure.js')
-        mod.main()
+        await mod.main()
         break
       }
       default:

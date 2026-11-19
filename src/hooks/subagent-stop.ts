@@ -68,7 +68,7 @@ import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane } from '../workflow-runs.js'
-import { replyOf } from '../subagent-endings.js'
+import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
 
 /**
  * What this stop is, read once on the connection the hook writes with
@@ -83,13 +83,13 @@ import { replyOf } from '../subagent-endings.js'
  *    silently, the worse error (D3, D238).
  */
 export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string | undefined): {
-  leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null; reply: { tool: string; text: string } | null
+  leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null; reply: HeldReply | null
 } {
   let leg: LegRegistration | null = null
   let checkpointSinceStart = false
   let internal = false
   let workflowRun: string | null = null
-  let reply: { tool: string; text: string } | null = null
+  let reply: HeldReply | null = null
   try {
     if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
     if (ref) reply = replyOf(db, ref)
@@ -115,9 +115,12 @@ function retire(db: DatabaseType, sessionId: string, agentId: string, at: number
   // retired as finished all the same.
   if (hasLegColumns(db) && legOf(db, { sessionId, agentId })?.kind === 'subagent') {
     retireLeg(db, { sessionId, agentId }, 'retired', at)
+    releaseReply(db, { sessionId, agentId })
     return
   }
   const retired = retireSubagent(db, sessionId, agentId, at)
+  // The held reply was read into this stop's report: released (R8).
+  releaseReply(db, { sessionId, agentId })
   dbg('hook:subagent-stop', retired ? 'retired' : 'no live registration to retire', { sessionId, agentId })
 }
 
@@ -290,7 +293,22 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       if (report) reportSrc = 'transcript'
     }
     if (reportSrc) dbg('hook:subagent-stop', 'report read', { from: reportSrc, chars: report!.length })
-    const content = report ? report.substring(0, STORE_SAFETY_CAP) : null
+    // A held reply cut to its cap (R8) is marked: on the summary row the
+    // door writes, and, for a reply that is not JSON, in the text a staged
+    // report carries (a structured reply stays valid JSON there).
+    const replyCut = reportSrc === 'reply' ? stop.reply!.cut : null
+    const content = report
+      ? (replyCut !== null && stop.workflowRun === null && stop.reply!.tool !== 'StructuredOutput'
+        ? `${report}\n${replyCutMark(replyCut)}` : report).substring(0, STORE_SAFETY_CAP)
+      : null
+    // D690: a workflow subagent that replied through its own call wrote
+    // remarks before the reply only in its transcript: read there now, as
+    // extra detail (a regular file within its cap, never followed or
+    // waited on, subagent-endings.ts readClientFile), unknown where it
+    // cannot be read.
+    const remarks = stop.workflowRun !== null && (reportSrc === 'reply' || reportSrc === 'handback')
+      ? (transcript !== null ? remarksBeforeReply(transcript) : null)
+      : undefined
     let legStopped = false
     if (ref && stop.leg) {
       let db: DatabaseType | null = null
@@ -314,7 +332,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // write takes the report staged, as below, and the drain stamps it the
     // same way from the registration.
     if (ref && !stop.leg && stop.workflowRun !== null) {
-      if (await workflowLaneStop(dbPath, ref, content, at)) return
+      if (await workflowLaneStop(dbPath, ref, content, at, { replyCut, ...(remarks !== undefined ? { remarks } : {}) })) return
     }
 
     // A subagent exactly as today (D305), one whose start was dropped
@@ -356,7 +374,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
 /** A workflow subagent's stop through the hooks door (FlatStore
  *  retireWorkflowLane); false when the door could not write it, so the
  *  report is staged as any subagent's. */
-async function workflowLaneStop(dbPath: string, ref: LegRef, content: string | null, at: number): Promise<boolean> {
+async function workflowLaneStop(dbPath: string, ref: LegRef, content: string | null, at: number, extra: { replyCut: Record<string, number> | null; remarks?: string[] | null }): Promise<boolean> {
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath)
@@ -366,7 +384,7 @@ async function workflowLaneStop(dbPath: string, ref: LegRef, content: string | n
       return false
     }
     try {
-      const r = opened.store.retireWorkflowLane(ref, { report: content, at })
+      const r = opened.store.retireWorkflowLane(ref, { report: content, at, replyCut: extra.replyCut, ...(extra.remarks !== undefined ? { remarks: extra.remarks } : {}) })
       dbg('hook:subagent-stop', 'workflow lane stopped', { summary: r?.summaryId ?? null })
       return r !== null
     } finally {

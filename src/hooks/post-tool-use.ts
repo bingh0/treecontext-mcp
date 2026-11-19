@@ -534,7 +534,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     const { agentId: callerAgent } = payloadWriter(input)
     const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
     if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
-      noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at, STORE_SAFETY_CAP), 'reply kept')
+      noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at), 'reply held')
     }
 
     // D330: the pointer to a leg's return rides on the Agent tool's result.
