@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { removeIfHolding, updateInstallState } from '../../src/server/install-state.js'
+import { updateInstallState } from '../../src/server/install-state.js'
+import { removeIfHolding } from '../../src/server/lock-file.js'
 import { redirectHome } from '../helpers/home.js'
 
 // The install record's lock under the interleaving that lost updates in a

@@ -2,8 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
-import { removeIfHolding, writeAtomic } from '../../src/server/install-state.js'
+import { writeAtomic } from '../../src/server/install-state.js'
+import { removeIfHolding } from '../../src/server/lock-file.js'
 import { sandboxedEnv } from '../helpers/home.js'
 
 // The install record's two corners (D361, D390): a crash's leftover
@@ -47,7 +50,8 @@ describe('taking over a stale lock', () => {
     const code = `import { updateInstallState } from ${JSON.stringify(mod)}
 for (let i = 0; i < 5; i++) updateInstallState(s => { const w = (s.toolApprovals ??= {}).written ??= {}; const c = (w.n ??= { f: { items: [], at: '' } }); c.f.items.push('x') })`
     const run = (): Promise<number | null> => new Promise((res) => {
-      const c = spawn(process.execPath, ['--input-type=module', '-e', code], { env: sandboxedEnv(d), stdio: 'ignore' })
+      // tsx: the module imports its siblings by their .js names.
+      const c = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--input-type=module', '-e', code], { env: sandboxedEnv(d), stdio: 'ignore' })
       c.on('close', res)
     })
     const codes = await Promise.all(Array.from({ length: 6 }, run))

@@ -306,7 +306,8 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     // A FRESH lock file: below the stale bound, so the resolver waits
     // its bounded deadline and then defers — this scenario pays those
     // ~2 seconds on purpose.
-    writeFileSync(`${w.bindingsPath!}.lock`, '424242')
+    // A live holder's pid: a lock whose pid is gone is broken at once.
+    writeFileSync(`${w.bindingsPath!}.lock`, String(process.pid))
   })
 
   reg.define(/^no binding is persisted while the lock is held$/, (w) => {

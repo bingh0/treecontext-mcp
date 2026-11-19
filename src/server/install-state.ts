@@ -1,7 +1,7 @@
-import { randomBytes } from 'node:crypto'
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { acquireLock, processAlive, releaseLock } from './lock-file.js'
 
 // ── Install's own record (D361, D390) ──────────────────────────────────
 //
@@ -127,106 +127,20 @@ function stamp(): string {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
-function sleepMs(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
-
-/** How long a lock may stand before it is read as left behind by a process that died. */
+/** How long a lock may stand before it is read as left behind, even when its pid reads as alive. */
 const LOCK_STALE_MS = 30_000
 const LOCK_WAIT_MS = 10_000
 
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
-/**
- * Unlink the lock only while it still holds `token`: 'removed', 'other' when
- * it holds another's token or is gone, 'busy' when another process is
- * removing it at this moment.
- *
- * A read and then an unlink are two steps, and between them a waiter that
- * judged the same lock stale can remove it and take a fresh one, which the
- * unlink would then remove: two holders, and an update lost (six processes
- * over one stale lock kept 26 updates of 30). So every removal of the lock,
- * a takeover's and a holder's own, runs holding a guard file beside it
- * (`<lock>.guard`, taken exclusively): no other removal can come between the
- * read and the unlink, and no lock is created while the read one stands.
- * Only a guard whose holder died (or held it past LOCK_STALE_MS) is taken
- * over, so the read-then-unlink gap is left only to a process dying inside
- * a guard of a few file operations while another takes the guard over.
- */
-function removeHolding(lock: string, token: string): 'removed' | 'other' | 'busy' {
-  const guard = `${lock}.guard`
-  const mine = `${process.pid} ${randomBytes(8).toString('hex')}\n`
-  try {
-    writeFileSync(guard, mine, { flag: 'wx', mode: 0o600 })
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return 'busy'
-    try {
-      const held = readFileSync(guard, 'utf8')
-      const pid = Number.parseInt(held, 10)
-      if (Date.now() - statSync(guard).mtimeMs > LOCK_STALE_MS || (Number.isInteger(pid) && pid > 0 && !processAlive(pid))) {
-        if (readFileSync(guard, 'utf8') === held) unlinkSync(guard)
-      }
-    } catch { /* gone: try again */ }
-    return 'busy'
-  }
-  try {
-    let held: string
-    try { held = readFileSync(lock, 'utf8') } catch { return 'other' /* gone */ }
-    if (held !== token) return 'other'
-    try { unlinkSync(lock) } catch { return 'other' }
-    return 'removed'
-  } finally {
-    try { if (readFileSync(guard, 'utf8') === mine) unlinkSync(guard) } catch { /* taken over as stale */ }
-  }
-}
-
-/** Unlink the lock only while it still holds `token`: a fresh lock another waiter took after the stale one was judged stays. False also while another process is removing it. */
-export function removeIfHolding(lock: string, token: string): boolean {
-  return removeHolding(lock, token) === 'removed'
-}
-
-/** Run `fn` holding the record's lock: an exclusive lock file beside it, taken over only when stale. */
+/** Run `fn` holding the record's lock: an exclusive lock file beside it, taken over only when stale (lock-file.ts). */
 function withLock<T>(fn: () => T): T {
   const lock = `${installStatePath()}.lock`
   mkdirSync(dirname(lock), { recursive: true })
-  const deadline = Date.now() + LOCK_WAIT_MS
-  // pid, then a random value: a lock is one holder's, whoever else reads it.
-  const token = `${process.pid} ${randomBytes(8).toString('hex')}`
-  for (;;) {
-    try {
-      const fd = openSync(lock, 'wx', 0o600)
-      writeFileSync(fd, `${token}\n`)
-      closeSync(fd)
-      break
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-      let stale: string | null = null
-      try {
-        const held = readFileSync(lock, 'utf8')
-        const pid = Number.parseInt(held, 10)
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS || (Number.isInteger(pid) && pid > 0 && !processAlive(pid))) stale = held
-      } catch { /* gone between the two reads: try again */ }
-      // Take over only the lock that was judged stale (removeHolding): a
-      // fresh lock another waiter took in between is never removed.
-      if (stale !== null && removeHolding(lock, stale) !== 'busy') continue
-      if (Date.now() > deadline) throw new Error(`the install record ${installStatePath()} is locked by another treecontext (${lock}); try again when it has finished`)
-      sleepMs(stale !== null ? 5 : 50)
-    }
-  }
+  const token = acquireLock(lock, { staleMs: LOCK_STALE_MS, waitMs: LOCK_WAIT_MS, pollMs: 50 })
+  if (token === null) throw new Error(`the install record ${installStatePath()} is locked by another treecontext (${lock}); try again when it has finished`)
   try {
     return fn()
   } finally {
-    // Only this holder's lock: one another took over (judged stale by its
-    // age) is that one's to remove.
-    const until = Date.now() + LOCK_WAIT_MS
-    while (removeHolding(lock, `${token}\n`) === 'busy' && Date.now() < until) sleepMs(5)
+    releaseLock(lock, token, LOCK_WAIT_MS)
   }
 }
 

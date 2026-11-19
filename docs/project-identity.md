@@ -370,8 +370,14 @@ file and writes only its own delta over what is on disk at that
 moment. The lock is bounded, not load-bearing: a waiter gives up
 after ~2s and skips the write — unpersisted degradation, the same
 posture as the symlink and unreadable refusals, and the next
-resolution retries. A lock file older than ~5s is broken as stale
-(its holder held it for milliseconds or died). The under-lock re-read
+resolution retries. The lock names its holder's pid: one whose holder
+died is broken at once, a live holder's only past ~30s (a reused pid;
+until beta.5 any lock older than ~5s was broken, which let a merely
+slow holder and the waiter that broke it both hold it). Every removal,
+a break's and a holder's own release, re-reads and unlinks the lock
+under a guard file, so it removes only the lock it judged, never a
+fresh one another took in between (src/server/lock-file.ts, shared
+with the install record). The under-lock re-read
 also subsumes the corrupt-recheck rule (F review 2026-08-15): a
 concurrent repair can no longer be renamed away, because the verdict
 and the rename now happen under the same exclusion.

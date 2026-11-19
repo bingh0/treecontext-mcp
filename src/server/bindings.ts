@@ -36,6 +36,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath }
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { dbg } from '../debug.js'
+import { acquireLock, releaseLock } from './lock-file.js'
 
 import { SAFE_STORE_RE } from '../tools/store-name.js'
 
@@ -289,49 +290,33 @@ function validProjects(projects: Bindings['projects']): Bindings['projects'] {
  *
  * Bounded, never load-bearing: a waiter gives up after ~2s and skips
  * the write — unpersisted degradation, the same posture as the symlink
- * and unreadable refusals, and the next resolution retries. A lock file
- * older than ~5s is stale (a healthy holder keeps it for milliseconds)
- * and is broken; two waiters racing the break is the pre-lock status
- * quo for one interval, not a new hazard.
+ * and unreadable refusals, and the next resolution retries. The lock is
+ * the install record's (lock-file.ts): it names its holder's pid, a lock
+ * whose holder died is broken at once, a live holder's only past 30 s
+ * (a pid reused, never a holder merely slow: breaking a live holder at
+ * the old 5 s bound let two writers hold it), and every removal of it, a
+ * break's and a holder's own release, removes only the lock it judged,
+ * never a fresh one another took in between. An older build's lock (a
+ * bare pid) reads the same way.
  */
 const BINDINGS_LOCK_WAIT_MS = 2_000
-const BINDINGS_LOCK_STALE_MS = 5_000
-
-/** Synchronous sleep: the resolver is synchronous end-to-end (hooks
- *  call it inside their own budget), so the wait must not yield. */
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
+const BINDINGS_LOCK_STALE_MS = 30_000
 
 function acquireBindingsLock(): (() => void) | null {
   const lockPath = `${bindingsFilePath()}.lock`
   mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 })
-  const deadline = Date.now() + BINDINGS_LOCK_WAIT_MS
-  while (true) {
-    try {
-      const fd = openSync(lockPath, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, 0o600)
-      try { writeSync(fd, String(process.pid)) } finally { closeSync(fd) }
-      return () => { try { unlinkSync(lockPath) } catch { /* already reclaimed as stale */ } }
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
-        dbg('bindings', 'bindings lock unacquirable; skipping write', { error: String(err) })
-        return null
-      }
-    }
-    try {
-      if (Date.now() - statSync(lockPath).mtimeMs > BINDINGS_LOCK_STALE_MS) {
-        dbg('bindings', 'breaking stale bindings lock', { lockPath })
-        try { unlinkSync(lockPath) } catch { /* another waiter won the break */ }
-        continue
-      }
-    } catch { /* released between attempts — fall through to the bounded
-                 retry rather than looping past the deadline forever */ }
-    if (Date.now() >= deadline) {
-      dbg('bindings', 'bindings lock still held; deferring write to the next resolution', { lockPath })
-      return null
-    }
-    sleepSync(25)
+  let token: string | null
+  try {
+    token = acquireLock(lockPath, { staleMs: BINDINGS_LOCK_STALE_MS, waitMs: BINDINGS_LOCK_WAIT_MS, pollMs: 25 })
+  } catch (err) {
+    dbg('bindings', 'bindings lock unacquirable; skipping write', { error: String(err) })
+    return null
   }
+  if (token === null) {
+    dbg('bindings', 'bindings lock still held; deferring write to the next resolution', { lockPath })
+    return null
+  }
+  return () => { releaseLock(lockPath, token, BINDINGS_LOCK_WAIT_MS) }
 }
 
 /**
