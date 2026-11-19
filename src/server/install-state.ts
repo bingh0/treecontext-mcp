@@ -144,13 +144,52 @@ function processAlive(pid: number): boolean {
   }
 }
 
-/** Unlink the lock only while it still holds `token`: a fresh lock another waiter took after the stale one was judged stays. */
-export function removeIfHolding(lock: string, token: string): boolean {
+/**
+ * Unlink the lock only while it still holds `token`: 'removed', 'other' when
+ * it holds another's token or is gone, 'busy' when another process is
+ * removing it at this moment.
+ *
+ * A read and then an unlink are two steps, and between them a waiter that
+ * judged the same lock stale can remove it and take a fresh one, which the
+ * unlink would then remove: two holders, and an update lost (six processes
+ * over one stale lock kept 26 updates of 30). So every removal of the lock,
+ * a takeover's and a holder's own, runs holding a guard file beside it
+ * (`<lock>.guard`, taken exclusively): no other removal can come between the
+ * read and the unlink, and no lock is created while the read one stands.
+ * Only a guard whose holder died (or held it past LOCK_STALE_MS) is taken
+ * over, so the read-then-unlink gap is left only to a process dying inside
+ * a guard of a few file operations while another takes the guard over.
+ */
+function removeHolding(lock: string, token: string): 'removed' | 'other' | 'busy' {
+  const guard = `${lock}.guard`
+  const mine = `${process.pid} ${randomBytes(8).toString('hex')}\n`
   try {
-    if (readFileSync(lock, 'utf8') !== token) return false
-    unlinkSync(lock)
-    return true
-  } catch { return false /* another took it over */ }
+    writeFileSync(guard, mine, { flag: 'wx', mode: 0o600 })
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return 'busy'
+    try {
+      const held = readFileSync(guard, 'utf8')
+      const pid = Number.parseInt(held, 10)
+      if (Date.now() - statSync(guard).mtimeMs > LOCK_STALE_MS || (Number.isInteger(pid) && pid > 0 && !processAlive(pid))) {
+        if (readFileSync(guard, 'utf8') === held) unlinkSync(guard)
+      }
+    } catch { /* gone: try again */ }
+    return 'busy'
+  }
+  try {
+    let held: string
+    try { held = readFileSync(lock, 'utf8') } catch { return 'other' /* gone */ }
+    if (held !== token) return 'other'
+    try { unlinkSync(lock) } catch { return 'other' }
+    return 'removed'
+  } finally {
+    try { if (readFileSync(guard, 'utf8') === mine) unlinkSync(guard) } catch { /* taken over as stale */ }
+  }
+}
+
+/** Unlink the lock only while it still holds `token`: a fresh lock another waiter took after the stale one was judged stays. False also while another process is removing it. */
+export function removeIfHolding(lock: string, token: string): boolean {
+  return removeHolding(lock, token) === 'removed'
 }
 
 /** Run `fn` holding the record's lock: an exclusive lock file beside it, taken over only when stale. */
@@ -174,21 +213,20 @@ function withLock<T>(fn: () => T): T {
         const pid = Number.parseInt(held, 10)
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS || (Number.isInteger(pid) && pid > 0 && !processAlive(pid))) stale = held
       } catch { /* gone between the two reads: try again */ }
-      // Take over only the lock that was judged stale: re-read it just
-      // before unlinking, so a fresh lock another waiter took in between is
-      // never removed.
-      if (stale !== null) {
-        removeIfHolding(lock, stale)
-        continue
-      }
+      // Take over only the lock that was judged stale (removeHolding): a
+      // fresh lock another waiter took in between is never removed.
+      if (stale !== null && removeHolding(lock, stale) !== 'busy') continue
       if (Date.now() > deadline) throw new Error(`the install record ${installStatePath()} is locked by another treecontext (${lock}); try again when it has finished`)
-      sleepMs(50)
+      sleepMs(stale !== null ? 5 : 50)
     }
   }
   try {
     return fn()
   } finally {
-    try { unlinkSync(lock) } catch { /* already gone */ }
+    // Only this holder's lock: one another took over (judged stale by its
+    // age) is that one's to remove.
+    const until = Date.now() + LOCK_WAIT_MS
+    while (removeHolding(lock, `${token}\n`) === 'busy' && Date.now() < until) sleepMs(5)
   }
 }
 
