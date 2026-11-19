@@ -51,7 +51,7 @@ import { metadataFilterSql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
-import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
+import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
   retireLeg, retirePhantoms, settleLegKey, legWriterOf, workerLaneOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
@@ -1662,7 +1662,7 @@ export class FlatStore implements MemoryStore {
    */
   markResumed(o: { sessionId: string; agentId: string; agentType: string | null; run: string | null; at: number }): string {
     this.ensureOpen()
-    const writer = o.run !== null ? workflowSubagentWriterOf(o.agentType, o.agentId) : agentWriterOf(o.agentType, o.agentId)
+    const writer = o.run !== null ? workflowSubagentWriterOf(o.agentType, o.agentId) : laneWriterOfAgent(o.agentType, o.agentId)
     return this.db.transaction(() => this.insertDoorRowSync(resumedLine(writer, o.at), {
       kind: RESUMED_KIND, source: 'auto-capture', session_id: o.sessionId, created_at: o.at,
       _writer: writer, _writer_agent_id: o.agentId, _writer_src: 'store', ...(o.run !== null ? { run: o.run, [WRITER_RUN_KEY]: o.run } : {}),

@@ -17,6 +17,7 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hostname } from 'node:os'
 import { dbg, enableDebug } from '../debug.js'
 import { hookHandle, withHookDeadline, hookDeadlineOf, busySliceUntil, openWriteDeadline, HOOK_BUSY_SLICE_MS, HOOK_DEADLINE_FLOOR_MS } from './hook-deadline.js'
+import { replaying } from './replay-context.js'
 
 export { withHookDeadline, hookHandle, hookDeadlineOf, narrowHookDeadline, busySliceUntil, isHookBusy, openWriteDeadline, HOOK_BUSY_SLICE_MS, HOOK_DEADLINE_FLOOR_MS } from './hook-deadline.js'
 
@@ -111,6 +112,10 @@ export const STOP_GUARD_TIMEOUT_MS = 1000
  *  is left of that one (openWriteDeadline), whatever it asked for: a
  *  second phase never gets a fresh budget. */
 export function openHookDb(dbPath: string, opts?: { readonly?: boolean; timeoutMs?: number; deadlineAt?: number }): DatabaseType {
+  // A replayed event (hooks/replay-context.ts): every open is the drain's
+  // connection, inside the replay's one transaction.
+  const replay = replaying()
+  if (replay !== null) return replay.handle
   const readonly = opts?.readonly ?? false
   const asked = opts?.deadlineAt ?? Date.now() + (opts?.timeoutMs ?? HOOK_DB_TIMEOUT_MS)
   const inherited = readonly ? null : openWriteDeadline()
@@ -274,6 +279,9 @@ export function bootstrapFreshStore(db: DatabaseType, dbPath: string, deadlineAt
 }
 
 export function resolveDbPath(cwd?: string): string {
+  // A replayed event's store is the one it was received for.
+  const replay = replaying()
+  if (replay !== null) return replay.dbPath
   const effectiveCwd = cwd || process.cwd()
   const { storeName, source } = resolveStoreName(effectiveCwd)
   const path = resolveStorePath(storeName)
@@ -310,8 +318,11 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
     // preempt the session's own proof (see resolveHookNamespace).
     // Unresolved stays NULL: the drain routes NULL into its own serving
     // namespace visibly at drain time; the hook never guesses.
+    const replay = replaying()
     const namespace = entry.namespace !== undefined
       ? entry.namespace
+      // A replayed event's namespace is the one resolved at its receipt.
+      : replay !== null ? replay.namespace
       // Corroboration is one primary-key lookup on a database this hook
       // already has open, so the first rung costs a SELECT rather than
       // a pid probe — and answers the right question.
@@ -548,7 +559,8 @@ export function stageBatchAccount(dbPath: string, sessionId: string | null, call
       dbg('hook', 'batch account: every call already captured', { dbPath, calls: calls.length })
       return { staged: [], captured: [...seen] }
     }
-    const namespace = resolveHookNamespace(dbPath, process.ppid, sessionId,
+    const replay = replaying()
+    const namespace = replay !== null ? replay.namespace : resolveHookNamespace(dbPath, process.ppid, sessionId,
       (a) => nsLeaseLiveFor(handle, a.namespace, a.server_pid, hostname()))
     const result = withHookDeadline(handle, hookDeadlineOf(handle) ?? Date.now() + HOOK_DB_TIMEOUT_MS, () => {
       handle.exec('BEGIN IMMEDIATE')

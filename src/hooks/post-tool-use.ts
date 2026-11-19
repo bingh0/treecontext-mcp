@@ -15,6 +15,8 @@ import {
   activeIndexCap,
 } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
+import { eventNowSec, replaying, replayGap } from './replay-context.js'
+import { doorWaitOf, waitAtDoor } from './door-wait.js'
 import { hookClientFrom, clientStatesOutcome, isCodexHook } from './hook-client.js'
 import { stagePreToolUse } from './codex-calls.js'
 import { ECHO_LABEL_PREFIX, echoToolOf } from '../persistence/echo-index.js'
@@ -455,59 +457,119 @@ export function batchCallsOf(input: Record<string, unknown>, at: number): BatchC
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
-    const input = preParsed ?? parseHookInput()
-    const event = input.hook_event_name
-
-    // D408: Codex's PreToolUse is the account of a call that may end with
-    // no result; it is held in staging until the call's PostToolUse or its
-    // turn's end. Only for a hook whose command names Codex: Claude Code's
-    // block does not wire the event, and a payload never says its client.
-    if (event === PRE_TOOL_USE) {
-      if (isCodexHook()) stagePreToolUse(resolveDbPath(input.cwd), input, Date.now() / 1000)
-      process.exit(0)
-      return
-    }
-
-    // D401: the batch's account of every call it resolved, after each
-    // call's own hooks have finished; it adds only the calls no event of
-    // their own captured.
-    if (event === POST_TOOL_BATCH) {
-      const calls = batchCallsOf(input, Date.now() / 1000)
-      dbg('hook:post-tool', 'batch', { calls: calls.length })
-      if (calls.length > 0) {
-        stageBatchAccount(resolveDbPath(input.cwd), typeof input.session_id === 'string' ? input.session_id : null, calls)
+    const input = (preParsed ?? parseHookInput()) as Record<string, unknown>
+    // An event this build's door would act on, met at a store below this
+    // build's schema (or behind an earlier event of its session that still
+    // waits), waits whole beside the store for this build's drain
+    // (door-wait.ts): a subagent's event entirely, its captured row
+    // included; the main agent's with its row staged as today.
+    const shape = doorShapeOfToolEvent(input)
+    if (shape !== null) {
+      const sessionId = input['session_id'] as string
+      const dbPath = resolveDbPath(input['cwd'] as string | undefined)
+      const at = eventNowSec()
+      const wait = doorWaitOf(dbPath, sessionId)
+      if (wait !== null) {
+        if (shape === 'door') await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)
+        waitAtDoor(dbPath, input, { hook: 'post-tool-use', shape, at, wait })
+        process.exit(0)
+        return
       }
-      process.exit(0)
-      return
     }
-
-    // Claude Code's PostToolUse payload carries the result as
-    // `tool_response`; the codex/cursor normalizers map their shapes to
-    // `tool_output`. Accept both — reading only `tool_output` left the
-    // flagship platform's journal INPUT-ONLY (verified: hundreds of
-    // captured tool events, zero genuine Output sections). D400: a failed
-    // call's PostToolUseFailure carries no response; the client's `error`
-    // text is its Output.
-    const failed = event === POST_TOOL_USE_FAILURE
-    const { session_id, cwd, tool_name, tool_input } = input
-    const tool_output = failed ? input.error : (input.tool_output ?? input.tool_response)
-
-    dbg('hook:post-tool', 'invoked', { event: event ?? null, tool_name: tool_name ?? null, cwd: cwd ?? null, hasInput: !!tool_input, hasOutput: !!tool_output })
-
-    if (!tool_name) {
-      dbg('hook:post-tool', 'no tool_name — skipping')
-      process.exit(0)
-      return
+    // Synchronous unless a workflow's launch opens its run (the one wait),
+    // so the hook exits as soon as its row is staged.
+    const pending = handlePostToolUse(input, 'all')
+    if (pending) await pending
+  } catch (error) {
+    if (error instanceof Error) {
+      console.error(error.message)
     }
+  }
+  process.exit(0)
+}
 
+/** How a tool event waits when the door cannot act on it now
+ *  (door-wait.ts), or null when nothing of it waits: `whole` for a
+ *  subagent's PostToolUse, PostToolUseFailure or PostToolBatch (its
+ *  captured rows would otherwise be staged where an older server's drain
+ *  journals them under a writer every subagent of its type shares); `door`
+ *  for the main agent's PostToolUse of a workflow's launch or of the Agent
+ *  tool (its row staged as today, what the door does with it waits). A
+ *  failed call of the main agent's (the Agent tool's included) has no door
+ *  act: staged as today. */
+export function doorShapeOfToolEvent(input: Record<string, unknown>): 'whole' | 'door' | null {
+  const event = input['hook_event_name']
+  if (typeof input['session_id'] !== 'string' || input['session_id'] === '') return null
+  if (event !== POST_TOOL_USE && event !== POST_TOOL_USE_FAILURE && event !== POST_TOOL_BATCH && event !== undefined) return null
+  if (payloadWriter(input).agentId !== undefined) return 'whole'
+  if (event !== POST_TOOL_USE && event !== undefined) return null
+  const output = input['tool_output'] ?? input['tool_response']
+  return workflowLaunchOf(input['tool_name'], output) !== null || agentToolNamed(input['tool_name'], output) !== null ? 'door' : null
+}
+
+/**
+ * One tool event, as the hook handles it: `all` at receipt; `stage` only
+ * its captured row (the door part waits); `door` only what the door does
+ * with it (the replay of an event whose row was staged at receipt). `at`
+ * is the event's moment: the clock's at receipt, the recorded one when
+ * replayed (replay-context.ts).
+ */
+export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 'stage' | 'door', at: number = eventNowSec()): Promise<void> | undefined {
+  const event = input['hook_event_name']
+  const stage = part !== 'door'
+  const door = part !== 'stage'
+
+  // D408: Codex's PreToolUse is the account of a call that may end with
+  // no result; it is held in staging until the call's PostToolUse or its
+  // turn's end. Only for a hook whose command names Codex: Claude Code's
+  // block does not wire the event, and a payload never says its client.
+  if (event === PRE_TOOL_USE) {
+    if (isCodexHook() && stage) stagePreToolUse(resolveDbPath(input['cwd'] as string | undefined), input, at)
+    return
+  }
+
+  // D401: the batch's account of every call it resolved, after each
+  // call's own hooks have finished; it adds only the calls no event of
+  // their own captured.
+  if (event === POST_TOOL_BATCH) {
+    if (!stage) return
+    const calls = batchCallsOf(input, at)
+    dbg('hook:post-tool', 'batch', { calls: calls.length })
+    if (calls.length > 0) {
+      stageBatchAccount(resolveDbPath(input['cwd'] as string | undefined), typeof input['session_id'] === 'string' ? input['session_id'] : null, calls)
+    }
+    return
+  }
+
+  // Claude Code's PostToolUse payload carries the result as
+  // `tool_response`; the codex/cursor normalizers map their shapes to
+  // `tool_output`. Accept both — reading only `tool_output` left the
+  // flagship platform's journal INPUT-ONLY (verified: hundreds of
+  // captured tool events, zero genuine Output sections). D400: a failed
+  // call's PostToolUseFailure carries no response; the client's `error`
+  // text is its Output.
+  const failed = event === POST_TOOL_USE_FAILURE
+  const session_id = input['session_id']
+  const cwd = input['cwd'] as string | undefined
+  const tool_name = input['tool_name']
+  const tool_input = input['tool_input']
+  const tool_output = failed ? input['error'] : (input['tool_output'] ?? input['tool_response'])
+
+  dbg('hook:post-tool', 'invoked', { event: event ?? null, tool_name: tool_name ?? null, cwd: cwd ?? null, hasInput: !!tool_input, hasOutput: !!tool_output, part })
+
+  if (typeof tool_name !== 'string' || tool_name === '') {
+    dbg('hook:post-tool', 'no tool_name — skipping')
+    return
+  }
+
+  const dbPath = resolveDbPath(cwd)
+  const toolUseId = callIdOf(input['tool_use_id'])
+
+  if (stage) {
     const { content, indexLen, previewLen, priority } = composeToolEntry(tool_name, tool_input, tool_output)
-    const dbPath = resolveDbPath(cwd)
-    const toolUseId = callIdOf(input.tool_use_id)
     const stated = statedSuccessBy(event, hookClientFrom())
-
-    const at = Date.now() / 1000
     writeStaging(dbPath, {
-      sessionId: session_id,
+      sessionId: session_id as string,
       role: 'assistant',
       content,
       toolName: tool_name,
@@ -528,52 +590,55 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // event that this call succeeded.
       ...(stated !== null ? { statedBy: stated } : {}),
     })
+  }
+  if (!door) return
 
-    // D487, D517: a workflow's launch opens its run, by the agent that
-    // launched it, at the launch's moment, through the hooks door.
-    const launch = failed ? null : workflowLaunchOf(tool_name, tool_output)
-    if (launch !== null && typeof session_id === 'string' && session_id !== '') {
-      await openWorkflowRunAt(dbPath, session_id, launch, input, toolUseId ?? null, at)
-    }
+  // D487, D517: a workflow's launch opens its run, by the agent that
+  // launched it, at the launch's moment, through the hooks door.
+  const launch = failed ? null : workflowLaunchOf(tool_name, tool_output)
+  // The one wait of the hook: nothing below applies to the Workflow tool's
+  // own call (a reply, the Agent tool's result), so the hook ends with it.
+  if (launch !== null && typeof session_id === 'string' && session_id !== '') {
+    return openWorkflowRunAt(dbPath, session_id, launch, input, toolUseId ?? null, at)
+  }
 
-    // D492, D493: a subagent's reply to its caller through its own tool
-    // call (a structured reply, the hand-back tool) is kept on its
-    // registration, the evidence its stop's summary is read from: the stop
-    // event does not carry it.
-    const { agentId: callerAgent } = payloadWriter(input)
-    const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
-    if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
-      noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at), 'reply held')
-    }
+  // D492, D493: a subagent's reply to its caller through its own tool
+  // call (a structured reply, the hand-back tool) is kept on its
+  // registration, the evidence its stop's summary is read from: the stop
+  // event does not carry it.
+  const { agentId: callerAgent } = payloadWriter(input)
+  const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
+  if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
+    noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at), 'reply held')
+  }
 
-    // D669: the Agent tool's result names the subagent it ran (its return,
-    // or its background launch): that subagent is the Agent tool's, no
-    // workflow's, and a lane that waited for its run is a plain one again.
-    const named = failed || isCodexHook() ? null : agentToolNamed(tool_name, tool_output)
-    if (named && typeof session_id === 'string' && session_id !== '') {
-      noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, session_id, named, at), 'agent-tool subagent is no workflow\'s')
-    }
+  // D669: the Agent tool's result names the subagent it ran (its return,
+  // or its background launch): that subagent is the Agent tool's, no
+  // workflow's, and a lane that waited for its run is a plain one again.
+  const named = failed || isCodexHook() ? null : agentToolNamed(tool_name, tool_output)
+  if (named && typeof session_id === 'string' && session_id !== '') {
+    noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, session_id, named, at), 'agent-tool subagent is no workflow\'s')
+  }
 
-    // D330: the pointer to a leg's return rides on the Agent tool's result.
-    const spawned = failed ? null : agentReturned(tool_name, tool_output)
-    // D547: the Agent tool returned, so the subagent it ran in the
-    // foreground is over; one still live sent no stop event (a turn limit,
-    // a stop the client did not report): settled now, by this event.
-    if (spawned && typeof session_id === 'string' && session_id !== '' && !isCodexHook()) {
-      noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: session_id, agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
-    }
-    if (spawned && typeof session_id === 'string') {
-      const line = legPointerFor(dbPath, session_id, spawned)
-      if (line) {
-        process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: line } }) + '\n')
-      }
-    }
-  } catch (error) {
-    if (error instanceof Error) {
-      console.error(error.message)
+  // D330: the pointer to a leg's return rides on the Agent tool's result.
+  const spawned = failed ? null : agentReturned(tool_name, tool_output)
+  // D547: the Agent tool returned, so the subagent it ran in the
+  // foreground is over; one still live sent no stop event (a turn limit,
+  // a stop the client did not report): settled now, by this event.
+  if (spawned && typeof session_id === 'string' && session_id !== '' && !isCodexHook()) {
+    noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: session_id, agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
+  }
+  if (spawned && typeof session_id === 'string') {
+    const line = legPointerFor(dbPath, session_id, spawned)
+    if (line && replaying() !== null) {
+      // The moment to add a line beside the tool's result has passed.
+      replayGap({
+        hook: 'post-tool-use', sessionId: session_id, lost: `The line pointing the main agent to the summary of the leg it ran (agent ${spawned}) was not added beside the Agent tool's result.`,
+      })
+    } else if (line) {
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: line } }) + '\n')
     }
   }
-  process.exit(0)
 }
 
 /** One registry write of a subagent's ending evidence, on its own short
@@ -596,7 +661,7 @@ function noteOnRegistry(dbPath: string, write: (db: DatabaseType) => boolean, wh
 /** What a launch whose open could not be written lost, in the gap row's
  *  words (D314). */
 export const DROPPED_LAUNCH_LOST =
-  'The workflow\'s run was not opened, so its subagents\' lanes name no run until it is.'
+  'Its workflow\'s run was not opened and its launch was not recorded, so no subagent of that workflow is placed in its run.'
 
 /**
  * Open a workflow's run at its launch (workflow-runs.ts), through the hooks

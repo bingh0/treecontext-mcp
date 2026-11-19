@@ -14,6 +14,8 @@
  */
 
 /** The flag the command carries the client's name under. */
+import { replaying } from './replay-context.js'
+
 export const HOOK_CLIENT_FLAG = '--client'
 
 /** Claude Code's name in its hook commands. */
@@ -32,6 +34,10 @@ export const CLIENTS_STATING_OUTCOME: ReadonlySet<string> = new Set([CLAUDE_CODE
 /** The client named by `--client <name>` (or `--client=<name>`) in a hook
  *  process's arguments, or null when none is named. */
 export function hookClientFrom(argv: readonly string[] = process.argv): string | null {
+  // A replayed event's client is the one its hook's command named at
+  // receipt, never the server's own arguments (hooks/replay-context.ts).
+  const replay = replaying()
+  if (replay !== null && argv === process.argv) return replay.client
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!
     if (a === HOOK_CLIENT_FLAG) {

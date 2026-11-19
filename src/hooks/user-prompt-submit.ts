@@ -5,6 +5,8 @@ import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
 import { taskNotificationOf, workflowRunOfTask, unwaitAgentToolSubagent, type TaskNotification } from '../workflow-runs.js'
 import { dbg } from '../debug.js'
+import { eventNowSec } from './replay-context.js'
+import { doorWaitOf, waitAtDoor } from './door-wait.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 
@@ -51,7 +53,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // by default the whole message is indexed (activeIndexCap('user') is
     // Infinity unless TREECONTEXT_INDEX_CAP narrows it).
     const content = userMessage.substring(0, STORE_SAFETY_CAP)
-    const at = Date.now() / 1000
+    const at = eventNowSec()
     writeStaging(dbPath, {
       sessionId: session_id,
       role: 'user',
@@ -65,7 +67,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // workflow run whose launch gave the client that task closes now, by
     // nobody's call. The prompt itself is staged above as any prompt is.
     const done = taskNotificationOf(userMessage)
-    if (done !== null && typeof session_id === 'string' && session_id !== '') await closeWorkflowRunAt(dbPath, session_id, done, at)
+    if (done !== null && typeof session_id === 'string' && session_id !== '') {
+      // At a store this build's door cannot act on yet (door-wait.ts), what
+      // the notification closes or settles waits, the prompt staged above.
+      const wait = doorWaitOf(dbPath, session_id)
+      if (wait !== null) waitAtDoor(dbPath, input, { hook: 'user-prompt-submit', shape: 'door', at, wait })
+      else await closeWorkflowRunAt(dbPath, session_id, done, at)
+    }
 
   } catch (error) {
     if (error instanceof Error) {
@@ -75,6 +83,17 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   process.exit(0)
 }
 
+
+/** What the door does with a prompt that waited (door-wait.ts), replayed
+ *  by this build's drain at the prompt's own moment: the task notification
+ *  it carries closes its workflow's run, or settles the subagent it names. */
+export async function promptDoor(input: Record<string, unknown>, at: number): Promise<void> {
+  const message = input['user_message'] || input['prompt']
+  const sessionId = input['session_id']
+  if (typeof message !== 'string' || typeof sessionId !== 'string' || sessionId === '') return
+  const done = taskNotificationOf(message)
+  if (done !== null) await closeWorkflowRunAt(resolveDbPath(input['cwd'] as string | undefined), sessionId, done, at)
+}
 
 /** What a result whose close could not be written lost (D314). */
 export const DROPPED_RESULT_LOST =

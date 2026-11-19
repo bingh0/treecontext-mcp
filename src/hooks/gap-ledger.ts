@@ -36,6 +36,7 @@ import { appendFileSync, readFileSync, renameSync, unlinkSync, existsSync, readd
 import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { replaying } from './replay-context.js'
 
 /** The ledger's file name beside the store. */
 export const GAP_LEDGER_FILE = 'hook-gaps.jsonl'
@@ -64,6 +65,13 @@ export interface HookGap {
   at: number
   /** Why the write was refused, as the store said it. */
   error: string
+  /** What happened to the event, in the gap row's words, where it is not
+   *  that the store could not be written (an event set aside after its
+   *  attempts to land failed, one replayed after its moment had passed). */
+  cause?: string
+  /** An event that could not even wait for this build's door (door-wait.ts,
+   *  held-event.ts): counted in the upgrade window's report. */
+  notKept?: boolean
   /** What was lost, in words (no registration, no first moment, no
    *  summary row). */
   lost: string
@@ -137,6 +145,10 @@ export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?:
 /** Record a dropped event. Best-effort: a ledger nobody can write leaves
  *  the debug log's line as the only trace, and the hook still exits 0. */
 export function recordHookGap(dbPath: string, gap: HookGap): boolean {
+  // A replayed event's gaps are written by the replay, once, under ids made
+  // from its ledger id (hooks/door-replay.ts).
+  const replay = replaying()
+  if (replay !== null) { replay.gaps.push(gap); return true }
   const id = gap.id ?? `${Math.round(gap.at * 1000).toString(36)}-${process.pid.toString(36)}-${randomBytes(4).toString('hex')}`
   return appendLedgerLine(dbPath, GAP_LEDGER_FILE, JSON.stringify({ ...gap, id, ...(gap.text ? { text: gap.text.slice(0, GAP_TEXT_PREFIX) } : {}) }))
 }
@@ -170,8 +182,8 @@ export function claimHookGaps(dbPath: string, opts: { graceMs?: number; now?: nu
 /** The capture-gap row's text for a dropped hook event. */
 export function hookGapText(g: HookGap): string {
   const who = g.agentId ? `the ${g.agentType ?? 'untyped'} subagent (agent ${g.agentId}) of session ${g.sessionId ?? 'unknown'}` : `session ${g.sessionId ?? 'unknown'}`
-  return `[capture gap] The ${g.hook} event of ${who} at ${new Date(g.at * 1000).toISOString()} was dropped: `
-    + `the store could not be written (${g.error}). ${g.lost}`
+  return `[capture gap] The ${g.hook} event of ${who} at ${new Date(g.at * 1000).toISOString()}: `
+    + `${g.cause ?? `the store could not be written (${g.error})`}. ${g.lost}`
     + (g.text ? `\nText prefix: ${g.text}` : '')
 }
 

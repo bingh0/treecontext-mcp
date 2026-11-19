@@ -13,8 +13,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import { openHookDb, hookDeadlineLeft, HOOK_STARTED_AT } from './shared.js'
 import { listedWorkflowTasksOf, noteListedTasks } from '../workflow-runs.js'
 import { dbg } from '../debug.js'
+import { replaying } from './replay-context.js'
 
-export function noteBackgroundTasks(dbPath: string, input: Record<string, unknown>, at: number = HOOK_STARTED_AT / 1000): void {
+export function noteBackgroundTasks(dbPath: string, input: Record<string, unknown>, at: number = replaying()?.at ?? HOOK_STARTED_AT / 1000): void {
   const sessionId = typeof input['session_id'] === 'string' ? input['session_id'] : null
   const listed = listedWorkflowTasksOf(input)
   if (sessionId === null || listed === null) return

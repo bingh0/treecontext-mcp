@@ -22,12 +22,20 @@
  */
 import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap } from '../hooks/gap-ledger.js'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { heldEventContent } from './json-cut.js'
 import { basename, dirname, join } from 'node:path'
 
 export const SESSION_END_KIND = 'session-end'
 export const STOP_FAILURE_KIND = 'stop-failure'
-export const HELD_EVENT_KINDS: readonly string[] = [SESSION_END_KIND, STOP_FAILURE_KIND]
+/** A client event that waited through an upgrade for this build's door
+ *  (hooks/door-wait.ts): kept whole in the pending ledger in arrival order,
+ *  replayed by this build's drain through the hook's own code
+ *  (hooks/door-replay.ts), and held in the table, its payload cut to what
+ *  names it, as the mark that it was replayed (exactly once, by its ledger
+ *  id). Nothing reads the table by this kind to act on it. */
+export const DOOR_EVENT_KIND = 'door-event'
+export const HELD_EVENT_KINDS: readonly string[] = [SESSION_END_KIND, STOP_FAILURE_KIND, DOOR_EVENT_KIND]
 
 export const HELD_EVENTS_TABLE = 'held_events'
 
@@ -74,6 +82,29 @@ export interface HeldEvent {
   /** How many times the drain tried to land it from the pending ledger and
    *  failed (T2); absent before the first failure. */
   attempts?: number
+  /** A door event's own facts (DOOR_EVENT_KIND): what the replay needs that
+   *  the payload does not say. */
+  door?: DoorFacts
+}
+
+/** What a door event's replay reads beside its payload. */
+export interface DoorFacts {
+  /** The hook that received it (`post-tool-use`, `subagent-start`, ...). */
+  hook: string
+  /** `whole`: the hook did nothing with it, its captured row included (a
+   *  subagent's event, which an older server's drain would journal under a
+   *  writer every subagent of its type shares); `door`: its captured row was
+   *  staged at receipt and only what the door does with it waited. */
+  shape: 'whole' | 'door'
+  /** The namespace the hook resolved at receipt (null: unresolved). */
+  namespace: string | null
+  /** The client the hook's command named. */
+  client: string | null
+  /** The store's schema when it waited (null: the store was at this
+   *  build's schema and an earlier event of its session still waited). */
+  schema: number | null
+  /** Anything else only the receipt could read (a /clear's predecessor). */
+  extra?: Record<string, unknown>
 }
 
 /** True when the store has the table (schema 038 or later). */
@@ -81,16 +112,67 @@ export function hasHeldEvents(db: Prepares): boolean {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(HELD_EVENTS_TABLE as never) !== undefined
 }
 
+/** How close two receipts of one event's identity must be for the second
+ *  to be the same event delivered again (a hook run twice for it), not a
+ *  second event: past the client's own hook timeout (60 s by default), so a
+ *  run killed at its timeout and run again is still within it. */
+export const SAME_EVENT_WINDOW_SECS = 120
+
+/** The prefix of a ledger id derived from the event itself. */
+const DERIVED_ID = 'ev:'
+
+/** The client events whose payload says nothing that tells two of them
+ *  apart when they are two (recorded, 2.1.327 and 2.1.328: a resumed
+ *  subagent's SubagentStart is byte for byte its first one; a session
+ *  started again by a resume sends the start it sent before): these keep a
+ *  ledger id of their receipt's own, never one derived from the payload. */
+const NOT_DERIVED_EVENTS: ReadonlySet<string> = new Set(['SubagentStart', 'SessionStart'])
+
+/** An event's ledger id (T2), made where the event is first held: derived
+ *  from the event itself (its kind and its whole payload, which holds the
+ *  session, the agent, and the client's own ids where it carries them: a
+ *  call's `tool_use_id`, an agent's `agent_id`, a prompt's text), so the same
+ *  event delivered twice, by a hook run twice for it or by one that waited
+ *  and one that landed, is held and acted on once (insertHeldEvent: within
+ *  SAME_EVENT_WINDOW_SECS); a receipt's own for the events whose payloads
+ *  repeat (NOT_DERIVED_EVENTS). */
+export function eventLedgerId(kind: string, input: Record<string, unknown>, receivedAt: number): string {
+  if (NOT_DERIVED_EVENTS.has(String(input['hook_event_name']))) return newHeldLedgerId(receivedAt)
+  const { cwd: _cwd, ...rest } = input
+  return `${DERIVED_ID}${createHash('sha256').update(`${kind}\n${JSON.stringify(rest)}`).digest('hex').slice(0, 32)}`
+}
+
+/** The ledger id an event with a derived id lands under, or null when it
+ *  is the same event as one already held (a receipt of its identity within
+ *  SAME_EVENT_WINDOW_SECS, or this very line landed before): the derived id
+ *  itself, else the first `<id>#<n>` free, for the same identity received
+ *  again long after (two events whose payloads happen to match). */
+export function landingLedgerId(db: Prepares, ledgerId: string, receivedAt: number): string | null {
+  if (!ledgerId.startsWith(DERIVED_ID)) return ledgerId
+  const base = ledgerId.replace(/#\d+$/, '')
+  // `<id>` and every `<id>#<n>`, by the ledger id's index: '#' sorts just
+  // below '$'.
+  const held = db.prepare(`SELECT ledger_id, received_at FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ? OR (ledger_id >= ? AND ledger_id < ?)`)
+    .all(...([base, `${base}#`, `${base}$`] as never[])) as Array<{ ledger_id: string; received_at: number }>
+  if (held.some((h) => Math.abs(Number(h.received_at) - receivedAt) <= SAME_EVENT_WINDOW_SECS)) return null
+  const taken = new Set(held.map((h) => h.ledger_id))
+  if (!taken.has(base)) return base
+  for (let n = 2; ; n++) if (!taken.has(`${base}#${n}`)) return `${base}#${n}`
+}
+
 /** Hold one event. One autocommit INSERT. Returns whether it was inserted
- *  (a ledger id seen before is not). */
+ *  (a ledger id seen before is not, nor the same event received again,
+ *  landingLedgerId). */
 export function insertHeldEvent(db: Prepares, e: HeldEvent): boolean {
+  const ledgerId = e.ledgerId ? landingLedgerId(db, e.ledgerId, e.receivedAt) : null
+  if (e.ledgerId && ledgerId === null) return false
   const r = db.prepare(
     // Only a ledger id seen before is skipped (a pending event moved twice);
     // OR IGNORE would also swallow a NOT NULL refusal.
     `INSERT INTO ${HELD_EVENTS_TABLE} (kind, session_id, agent_id, agent_type, payload, cut, received_at, ledger_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (ledger_id) WHERE ledger_id IS NOT NULL DO NOTHING`,
-  ).run(...([e.kind, e.sessionId, e.agentId ?? null, e.agentType ?? null, e.payload, e.cut ?? null, e.receivedAt, e.ledgerId ?? null] as never[])) as { changes?: number | bigint }
+  ).run(...([e.kind, e.sessionId, e.agentId ?? null, e.agentType ?? null, e.payload, e.cut ?? null, e.receivedAt, ledgerId] as never[])) as { changes?: number | bigint }
   return Number(r.changes ?? 0) > 0
 }
 
@@ -123,6 +205,17 @@ export function pendingBytes(dbPath: string): number {
   return total
 }
 
+/** Whether a pending ledger, live or claimed, is there at all: one
+ *  directory read per place, so a tick with nothing pending costs no more. */
+export function pendingLedgerExists(dbPath: string): boolean {
+  for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
+    let names: string[] = []
+    try { names = readdirSync(dirname(path)) } catch { continue }
+    if (names.some((n) => n === basename(path) || n.startsWith(`${basename(path)}.claimed-`))) return true
+  }
+  return false
+}
+
 /** The cut form of a held event's payload: what names it, each string at
  *  most 200 characters. */
 export function pendingCutPayload(payload: string): string {
@@ -151,8 +244,203 @@ export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: num
   const whole = JSON.stringify({ ...e, ledgerId })
   if (now + Buffer.byteLength(whole) <= soft) return appendLedgerLine(dbPath, HELD_PENDING_FILE, whole) ? 'whole' : 'not-kept'
   if (now >= hard) return 'not-kept'
-  const cut = JSON.stringify({ ...e, payload: pendingCutPayload(e.payload), cut: JSON.stringify({ '*': e.payload.length, pending_over: soft }), ledgerId })
+  const cut = JSON.stringify(e.kind === DOOR_EVENT_KIND
+    ? { ...e, ...doorCutOf(e.payload, soft), ledgerId }
+    : { ...e, payload: pendingCutPayload(e.payload), cut: JSON.stringify({ '*': e.payload.length, pending_over: soft }), ledgerId })
   return appendLedgerLine(dbPath, HELD_PENDING_FILE, cut) ? 'cut' : 'not-kept'
+}
+
+/** How long a door event's payload is kept once the pending ledger is past
+ *  its soft bound: the largest fields cut first (json-cut.ts), the ids and
+ *  names a replay reads kept, each cut field named with its full length. */
+export const DOOR_PENDING_CUT_CAP = 4096
+
+/** A door event's payload cut to DOOR_PENDING_CUT_CAP, still valid JSON,
+ *  and its `cut` mark: each cut field with its full length, and the bound
+ *  it was cut past. */
+export function doorCutOf(payload: string, soft: number): { payload: string; cut: string } {
+  let input: Record<string, unknown> = {}
+  try { input = JSON.parse(payload) as Record<string, unknown> } catch { /* kept as nothing but the mark */ }
+  const c = heldEventContent(input, DOOR_PENDING_CUT_CAP)
+  return { payload: c.payload, cut: JSON.stringify({ ...(c.cut !== null ? JSON.parse(c.cut) as Record<string, number> : {}), pending_over: soft }) }
+}
+
+/** The directory beside the store whose files name the sessions that have
+ *  an event waiting in the pending ledger (hooks/door-wait.ts): an event of
+ *  such a session waits too, behind it, whatever the store's schema, so no
+ *  event is acted on ahead of one its session received earlier. */
+export const WAITING_SESSIONS_DIR = 'held-events-waiting'
+
+const waitingNameOf = (sessionId: string): string => createHash('sha1').update(sessionId).digest('hex').slice(0, 20)
+
+/** Mark a session as having an event waiting. Best-effort: a mark that
+ *  cannot be written leaves only the order across the window to the drain's
+ *  sort by moment. */
+export function markSessionWaiting(dbPath: string, sessionId: string): void {
+  for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) {
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      writeFileSync(join(dir, waitingNameOf(sessionId)), sessionId, { mode: 0o600 })
+      return
+    } catch { /* the next place */ }
+  }
+}
+
+/** Whether any of these sessions (a session and the ones it continues
+ *  across a /clear) has an event waiting. One stat per session and place. */
+export function sessionsWaiting(dbPath: string, sessionIds: readonly string[]): boolean {
+  for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) {
+    for (const s of sessionIds) if (existsSync(join(dir, waitingNameOf(s)))) return true
+  }
+  return false
+}
+
+/** The drain's last step each tick: a session no pending line names any
+ *  more loses its mark. The ledger is read again after each unlink, and a
+ *  mark whose session a line names again (a hook that appended meanwhile)
+ *  is put back. Returns the sessions still marked. */
+export function clearWaitingMarks(dbPath: string): number {
+  const marked: Array<{ path: string; session: string }> = []
+  for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) {
+    let names: string[] = []
+    try { names = readdirSync(dir) } catch { continue }
+    for (const name of names) {
+      try { marked.push({ path: join(dir, name), session: readFileSync(join(dir, name), 'utf8') }) } catch { /* gone meanwhile */ }
+    }
+  }
+  if (marked.length === 0) {
+    for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
+    return 0
+  }
+  const named = (): Set<string> => new Set(readPendingLines(dbPath).map((l) => heldEventOfLine(l).sessionId))
+  const before = named()
+  const freed = marked.filter((m) => !before.has(m.session))
+  for (const m of freed) { try { unlinkSync(m.path) } catch { /* read again next tick */ } }
+  let remaining = marked.length - freed.length
+  if (freed.length > 0) {
+    const after = named()
+    for (const m of freed) if (after.has(m.session)) { markSessionWaiting(dbPath, m.session); remaining++ }
+  }
+  // An empty directory goes too, so a hook's cheap check finds nothing.
+  if (remaining === 0) for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
+  return remaining
+}
+
+/** One pending line that would not land: put back with its attempts
+ *  counted, or, after HELD_LAND_ATTEMPTS, set aside whole beside the store
+ *  with a gap record saying what and why. Returns true when set aside. */
+function failPendingLine(dbPath: string, e: HeldEvent, err: unknown): boolean {
+  const error = err instanceof Error ? err.message : String(err)
+  const attempts = (e.attempts ?? 0) + 1
+  if (attempts < HELD_LAND_ATTEMPTS) {
+    appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify({ ...e, attempts, last_error: error }))
+    return false
+  }
+  // Bounded (setAsideBytes): past SET_ASIDE_MAX_BYTES the event is not
+  // kept, and its gap row says so.
+  const line = JSON.stringify({ ...e, attempts, last_error: error, set_aside_at: Date.now() / 1000 })
+  const kept = setAsideBytes(dbPath) + Buffer.byteLength(line) <= SET_ASIDE_MAX_BYTES && appendLedgerLine(dbPath, HELD_SET_ASIDE_FILE, line)
+  const where = kept
+    ? `it is set aside whole beside the store in ${HELD_SET_ASIDE_FILE}`
+    : `it was not kept: the set-aside file beside the store already holds ${setAsideBytes(dbPath)} bytes, past its ${SET_ASIDE_MAX_BYTES}-byte ceiling`
+  // What stays unsettled: the subagent a failure or a stop would have
+  // settled reads as live until its session next starts.
+  const settles = e.agentId && (e.kind === STOP_FAILURE_KIND || (e.kind === DOOR_EVENT_KIND && e.door?.hook === 'subagent-stop'))
+    ? ` The subagent it names (agent ${e.agentId}) reads as live until its session next starts.` : ''
+  recordHookGap(dbPath, {
+    hook: e.door?.hook ?? 'held-events', sessionId: e.sessionId, ...(e.agentId ? { agentId: e.agentId } : {}), ...(e.agentType ? { agentType: e.agentType } : {}),
+    at: e.receivedAt, error,
+    cause: `it was set aside after ${attempts} attempts to ${e.kind === DOOR_EVENT_KIND ? 'replay' : 'land'} it failed (${error})`,
+    lost: (e.kind === DOOR_EVENT_KIND
+      ? `The ${doorEventName(e)} Claude Code sent waited through the upgrade and was not replayed: `
+        + `${e.door?.shape === 'door' ? 'its captured row was kept, but nothing the journal does with the event was done' : 'nothing it carried was journaled and nothing the journal does with it was done'}; `
+      : `The ${e.kind === STOP_FAILURE_KIND ? 'failure' : e.kind === SESSION_END_KIND ? 'session end' : e.kind} event Claude Code reported was not held and not acted on; `)
+      + `${where}.${settles}`,
+  })
+  return true
+}
+
+/** The set-aside file's ceiling: a line past it is not kept, its gap row
+ *  saying so. Lines land there only after HELD_LAND_ATTEMPTS failures each,
+ *  so 8 MiB, the pending ledger's own soft bound, is thousands of them. */
+export const SET_ASIDE_MAX_BYTES = 8 * 1024 * 1024
+
+/** The bytes the set-aside file holds, in every place it may be kept. */
+export function setAsideBytes(dbPath: string): number {
+  let total = 0
+  for (const path of ledgerPaths(dbPath, HELD_SET_ASIDE_FILE)) { try { total += statSync(path).size } catch { /* none there */ } }
+  return total
+}
+
+/** How many events are set aside beside a store (doctor), and where. */
+export function setAsideLines(dbPath: string): { lines: number; paths: string[] } {
+  let lines = 0
+  const paths: string[] = []
+  for (const path of ledgerPaths(dbPath, HELD_SET_ASIDE_FILE)) {
+    let text = ''
+    try { text = readFileSync(path, 'utf8') } catch { continue }
+    const n = text.split('\n').filter((l) => l.trim() !== '').length
+    if (n > 0) { lines += n; paths.push(path) }
+  }
+  return { lines, paths }
+}
+
+/** A door event's name in a gap's words: the client's event and its tool. */
+export function doorEventName(e: Pick<HeldEvent, 'payload'>): string {
+  let p: Record<string, unknown> = {}
+  try { p = JSON.parse(e.payload) as Record<string, unknown> } catch { /* named generically */ }
+  const name = typeof p['hook_event_name'] === 'string' ? p['hook_event_name'] : 'event'
+  return typeof p['tool_name'] === 'string' ? `${name} event of its ${p['tool_name']} call` : `${name} event`
+}
+
+/** What settlePendingEvents did in one tick. */
+export interface PendingSettled { moved: number; replayed: number; setAside: number; putBack: number }
+
+/**
+ * This build's drain, each tick (hooks/door-replay.ts gives `replay`): the
+ * pending ledger's lines in the order their hooks received them (by the
+ * recorded moment; lines of one moment in the ledger's order), each acted
+ * on once:
+ *  - a held event (a session's end, a failure) is held and acted on in one
+ *    transaction (`land`, FlatStore.landHeldEvent), as settlePendingHeldEvents;
+ *  - a door event is replayed through its hook's own code in one
+ *    transaction with its mark in the table (`replay`), skipped when its
+ *    ledger id is already held.
+ * A line that throws rolled back whole; it is put back with its attempts
+ * counted (HELD_LAND_ATTEMPTS, then set aside whole with a gap record), and
+ * every later line of its session is put back untried, so nothing of a
+ * session is acted on ahead of an earlier event of it. The claimed ledger is
+ * let go once every line was landed, put back or set aside; a session no
+ * line names any more loses its waiting mark.
+ */
+export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
+  graceMs?: number
+  land: (e: HeldEvent) => boolean
+  replay: (e: HeldEvent) => Promise<boolean>
+}): Promise<PendingSettled> {
+  const out: PendingSettled = { moved: 0, replayed: 0, setAside: 0, putBack: 0 }
+  if (!hasHeldEvents(db)) return out
+  const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
+  const events = lines.map((line, i) => ({ e: heldEventOfLine(line), i }))
+    .sort((a, b) => (a.e.receivedAt - b.e.receivedAt) || (a.i - b.i)).map((x) => x.e)
+  const blocked = new Set<string>()
+  for (const e of events) {
+    if (blocked.has(e.sessionId) && e.sessionId !== '') {
+      appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify(e))
+      out.putBack++
+      continue
+    }
+    try {
+      if (e.kind === DOOR_EVENT_KIND) { if (await opts.replay(e)) out.replayed++ } else opts.land(e)
+      out.moved++
+    } catch (err) {
+      if (failPendingLine(dbPath, e, err)) out.setAside++
+      else { out.putBack++; blocked.add(e.sessionId) }
+    }
+  }
+  done()
+  clearWaitingMarks(dbPath)
+  return out
 }
 
 /** Move the store's pending held events into the table (this build's
@@ -182,6 +470,9 @@ export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { gr
   let moved = 0
   for (const line of lines) {
     const e = heldEventOfLine(line)
+    // A door event is replayed only by settlePendingEvents (this build's
+    // drain): here it is put back as it was, never held unreplayed.
+    if (e.kind === DOOR_EVENT_KIND) { appendLedgerLine(dbPath, HELD_PENDING_FILE, line); continue }
     try {
       if (opts.land) opts.land(e)
       else insertHeldEvent(db, e)
@@ -192,18 +483,7 @@ export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { gr
       // HELD_LAND_ATTEMPTS it is set aside whole beside the store (its own
       // file, HELD_SET_ASIDE_FILE) and a gap record says what and why, so a
       // reader finds it: never retried forever, never silently dropped.
-      const error = err instanceof Error ? err.message : String(err)
-      const attempts = (e.attempts ?? 0) + 1
-      if (attempts < HELD_LAND_ATTEMPTS) {
-        appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify({ ...e, attempts, last_error: error }))
-        continue
-      }
-      appendLedgerLine(dbPath, HELD_SET_ASIDE_FILE, JSON.stringify({ ...e, attempts, last_error: error, set_aside_at: Date.now() / 1000 }))
-      recordHookGap(dbPath, {
-        hook: 'held-events', sessionId: e.sessionId, ...(e.agentId ? { agentId: e.agentId } : {}), ...(e.agentType ? { agentType: e.agentType } : {}),
-        at: e.receivedAt, error,
-        lost: `The ${e.kind === STOP_FAILURE_KIND ? 'failure' : e.kind === SESSION_END_KIND ? 'session end' : e.kind} event Claude Code reported could not be held after ${attempts} attempts and was not acted on; it is set aside whole beside the store in ${HELD_SET_ASIDE_FILE}.`,
-      })
+      failPendingLine(dbPath, e, err)
     }
   }
   done()
@@ -275,10 +555,11 @@ export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string
     launches = Number(r.changes ?? 0)
   }
   for (const line of readPendingLines(sourceDbPath)) {
-    const r = db.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(...([heldEventOfLine(line).ledgerId ?? ''] as never[]))
-    if (r !== undefined) continue
-    insertHeldEvent(db, heldEventOfLine(line))
-    pending++
+    const e = heldEventOfLine(line)
+    // A door event is replayed only by its own store's drain: a merge
+    // refuses a source that still has one waiting (store-merge.ts).
+    if (e.kind === DOOR_EVENT_KIND) continue
+    if (insertHeldEvent(db, e)) pending++
   }
   return { table, pending, launches }
 }
@@ -458,4 +739,43 @@ export function heldEventsOfSessions(db: Prepares, sessionIds: string[]): Array<
     out.push(...(stmt.all(...(chunk as never[])) as Array<Record<string, unknown>>))
   }
   return out
+}
+
+/** The store_config key the drain counts what the upgrade's window left
+ *  under, read once by the first session start after it (session-start.ts). */
+export const DOOR_REPLAY_REPORT_KEY = 'door_replay_report'
+
+/** What the window's events came to since the developer was last told:
+ *  replayed in order; the gap records those replays made (what a replay
+ *  could no longer do); set aside after repeated failures; not kept at all
+ *  past the ledger's ceiling. */
+export interface DoorReplayReport { replayed: number; gaps: number; setAside: number; notKept: number }
+
+/** Add to the report, in the caller's transaction or alone. */
+export function addToReplayReport(db: Prepares, add: Partial<DoorReplayReport>): void {
+  const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
+  let r: DoorReplayReport = { replayed: 0, gaps: 0, setAside: 0, notKept: 0 }
+  try { if (row) r = { ...r, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) } } catch { /* counted afresh */ }
+  for (const [k, v] of Object.entries(add) as Array<[keyof DoorReplayReport, number]>) r[k] += v
+  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([DOOR_REPLAY_REPORT_KEY, JSON.stringify(r)] as never[]))
+}
+
+/** The report, taken (read and cleared) so it is told once; null when the
+ *  window left nothing to tell. */
+export function takeReplayReport(db: Prepares): DoorReplayReport | null {
+  const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
+  if (!row) return null
+  db.prepare('DELETE FROM store_config WHERE key = ?').run(...([DOOR_REPLAY_REPORT_KEY] as never[]))
+  try {
+    const r = { replayed: 0, gaps: 0, setAside: 0, notKept: 0, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) }
+    return r.replayed + r.gaps + r.setAside + r.notKept > 0 ? r : null
+  } catch { return null }
+}
+
+/** The one line the developer is told about the upgrade's window. */
+export function doorReplayLine(r: DoorReplayReport): string {
+  const notDone = r.setAside + r.notKept
+  return `treecontext: ${r.replayed} event${r.replayed === 1 ? '' : 's'} that arrived while the store waited for this version's upgrade ${r.replayed === 1 ? 'was' : 'were'} replayed in the order they arrived; `
+    + `${notDone} could not be (${r.setAside} set aside after repeated failures, ${r.notKept} not kept past the waiting ledger's ceiling), `
+    + `and ${r.gaps + notDone} capture-gap row${r.gaps + notDone === 1 ? '' : 's'} in the journal say${r.gaps + notDone === 1 ? 's' : ''} what was lost and why.`
 }

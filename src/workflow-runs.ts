@@ -42,7 +42,7 @@
  * never the agent type every default subagent shares, and the row carries
  * the run it belongs to (`_writer_run`).
  */
-import { registryChainOf, hasWorkflowPlacement, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, hasWorkflowPlacement, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readClientFile, runFileCandidates, sessionsContinuing, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
@@ -57,7 +57,7 @@ export const WORKFLOW_TOOL_NAME = 'Workflow'
 
 /** The agent type a default workflow subagent reports (D612: assumed,
  *  seen on Claude Code 2.1.327, not documented). */
-export const WORKFLOW_SUBAGENT_TYPE = 'workflow-subagent'
+export const WORKFLOW_SUBAGENT_TYPE = WORKFLOW_SUBAGENT_AGENT_TYPE
 
 /** How a workflow's run was opened (runs.ts OPENED_VIA_KEY): at its
  *  launch, seen by the hooks. */

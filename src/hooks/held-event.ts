@@ -25,7 +25,7 @@
 import { resolveDbPath, openHookDb, payloadWriter, HOOK_STARTED_AT } from './shared.js'
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
-import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, newHeldLedgerId, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
+import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, eventLedgerId, markSessionWaiting, sessionsWaiting, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
 
 import { heldEventContent } from '../persistence/json-cut.js'
@@ -50,7 +50,7 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
   // T2: the ledger id is made here, before any land: a re-pend of the same
   // event conflicts on it, so the drain recognises it as already held.
   const receivedAt = Date.now() / 1000
-  const event: HeldEvent = { kind, sessionId, agentId: writer.agentId ?? null, agentType: writer.agentType ?? null, payload, cut, receivedAt, ledgerId: newHeldLedgerId(receivedAt) }
+  const event: HeldEvent = { kind, sessionId, agentId: writer.agentId ?? null, agentType: writer.agentType ?? null, payload, cut, receivedAt, ledgerId: eventLedgerId(kind, input, receivedAt) }
   let dbPath: string | null = null
   // Every handle this hook opens, closed after the land, never inside the
   // try whose failure pends the event: nothing after the commit can turn a
@@ -61,6 +61,9 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
     const db = openHookDb(dbPath)
     toClose.push(() => db.close())
     if (!hasHeldEvents(db)) throw new Error('the store is below schema 038 (no held_events table)')
+    // An earlier event of its session waits beside the store for this
+    // build's door (door-wait.ts): this one waits behind it, in order.
+    if (sessionsWaiting(dbPath, [sessionId])) throw new Error('an earlier event of its session waits beside the store')
     if (opts.viaStore !== true) insertHeldEvent(db, event)
     else {
       const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
@@ -77,6 +80,9 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
     // Pending beside the store, whole, until this build's drain moves it
     // into the table; only a ledger nobody can write is a gap.
     try {
+      // Its session marked as waiting first (door-wait.ts): nothing of it is
+      // acted on ahead of this event.
+      if (dbPath !== null) markSessionWaiting(dbPath, sessionId)
       const kept = dbPath !== null ? pendHeldEvent(dbPath, event) : 'not-kept'
       if (kept !== 'not-kept') {
         dbg(`hook:${hook}`, `event pending beside the store (${kept})`, { kind, error })
@@ -87,7 +93,7 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
         const pending = pendingBytes(dbPath)
         recordHookGap(dbPath, {
           hook, sessionId, ...(writer.agentId ? { agentId: writer.agentId } : {}), ...(writer.agentType ? { agentType: writer.agentType } : {}),
-          at: event.receivedAt, error,
+          at: event.receivedAt, error, notKept: true,
           lost: `The ${kind === 'session-end' ? 'session end' : 'failure'} Claude Code reported was not kept`
             + (pending >= PENDING_HARD_BYTES ? `: ${pending} bytes of held events already wait beside the store, past its ${PENDING_HARD_BYTES}-byte ceiling, for a drain of this build.` : '.'),
         })

@@ -366,6 +366,22 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
     }
   }
 
+  // ── The upgrade's window: events still waiting for the source's door ─
+  // An event that waited through an upgrade (hooks/door-wait.ts) is
+  // replayed only by its own store's drain, through the registry its
+  // earlier events built there; a merge would leave it behind, and with it
+  // the rows it carries, while the source looked safe to remove.
+  const { readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } = await import('../persistence/held-events.js')
+  const waiting = readPendingLines(srcDbPath).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length
+  if (waiting > 0) {
+    return {
+      status: 'refused',
+      message: `stores merge refuses ${src}: ${waiting} event(s) that arrived while it waited for an upgrade are still waiting `
+        + 'beside it to be replayed by its own drain. Open ' + src + ' with a normal command (or wait for its drain) so they are '
+        + 'replayed, then re-run the merge.',
+    }
+  }
+
   // ── R6: a backup of both, or take them ────────────────────────────
   if (!opts.backup) {
     const missing = ([[src, srcDir], [dst, dstDir]] as const)

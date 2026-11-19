@@ -6540,6 +6540,33 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     // anything, and the schema section already says so.
     if (!existsSync(dbPath)) return
 
+    // Events kept beside the store (read before the store itself, which an
+    // older schema may not let the debt read below open): those set aside after their attempts to
+    // land failed (each has its "[capture gap]" entry), and those still
+    // waiting from an upgrade's window for this version's drain to replay
+    // them (hooks/door-wait.ts). Silent when there are none.
+    const { setAsideLines, readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } = await import('../persistence/held-events.js')
+    const aside = setAsideLines(dbPath)
+    let waiting = 0
+    try { waiting = readPendingLines(dbPath).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length } catch { /* unreadable: not counted */ }
+    if (aside.lines > 0 || waiting > 0) {
+      const parts: string[] = []
+      if (aside.lines > 0) {
+        parts.push(`${aside.lines} event${aside.lines !== 1 ? 's' : ''} set aside in ${aside.paths.join(' and ')} after repeated attempts to land ${aside.lines !== 1 ? 'them' : 'it'} failed; `
+          + `each has a "[capture gap]" entry saying what was not done, and nothing replays ${aside.lines !== 1 ? 'them' : 'it'}`)
+      }
+      if (waiting > 0) {
+        parts.push(`${waiting} event${waiting !== 1 ? 's' : ''} that arrived while the store waited for its upgrade still wait${waiting !== 1 ? '' : 's'} beside it, for this version's drain to replay`)
+      }
+      results.push({
+        check: 'Held events', status: aside.lines > 0 ? 'warn' : 'ok',
+        detail: `${boundStore}: ${parts.join('; ')}`,
+        ...(aside.lines > 0
+          ? { fix: `Read the "[capture gap]" entries in ${dbPath}; each set-aside line keeps the event whole, as the client sent it, for a reader` }
+          : {}),
+      })
+    }
+
     const { captureDebt, humanAge, runawayStaging, RUNAWAY_ATTEMPTS_FACTOR } = await import('./store-audit.js')
     const { MAX_INGEST_ATTEMPTS } = await import('../persistence/capture-constants.js')
     const { openRaw } = await import('../persistence/node-sqlite.js')

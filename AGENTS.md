@@ -384,6 +384,33 @@ hand-written models, never the client's word.
   import restores both, each once, only where a row of the store places
   their session (else it says how many it left); `stores merge` carries
   both
+- `src/hooks/door-wait.ts`, `src/hooks/door-replay.ts`,
+  `src/hooks/replay-context.ts` — the upgrade's window (D265, D563, D564):
+  a hook of this build meeting a store below its schema (an older server
+  still serves it; hooks never migrate) keeps every event its door acts on
+  whole in the held events' pending ledger, in arrival order with its
+  moment (`DOOR_EVENT_KIND`): a subagent's event entirely, its captured row
+  included, so no older drain journals it under a shared writer; the main
+  agent's door events (a launch, the Agent tool's result, a task
+  notification, a stop's list, a session start's settling) with their row
+  staged as today. An event of a session that has one waiting waits too,
+  whatever the schema (`held-events-waiting/` marks, cleared by the drain).
+  This build's drain replays them in order through the hooks' own code
+  (`handlePostToolUse`, `handleSubagentStart`, `handleSubagentStop`,
+  `promptDoor`, `noteBackgroundTasks`, `sessionStartDoor`), each in ONE
+  transaction with its mark (a `door-event` row in held_events by its
+  ledger id): every hook open is the drain's connection
+  (`replayHandle`), the moment, store, namespace and client the ones
+  recorded at receipt, nothing printed; what the moment decided (a brief
+  at a start, a send-back, a line beside a tool result) is a gap record,
+  never attempted. A failed line is put back with its session's later
+  lines, set aside after HELD_LAND_ATTEMPTS (bounded, SET_ASIDE_MAX_BYTES,
+  said by doctor's "Held events" row). An event's ledger id is derived from
+  the event (`eventLedgerId`), so one delivered twice within
+  SAME_EVENT_WINDOW_SECS is held once; a SubagentStart or SessionStart,
+  whose payload repeats on a resume, keeps its receipt's own. A merge
+  refuses a source with events still waiting; the first session start
+  after a replay says what came of it in one line (`doorReplayLine`)
 - `src/hooks/hook-client.ts` — the client a hook runs for (D404): named
   by the command install wrote (`--client <name>`, handed on by the hook
   script), never read from the payload; the clients whose own events state

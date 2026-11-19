@@ -504,8 +504,24 @@ export function agentStampOf(db: RegistryHandle | null, sessionId: string | null
   // D669: a lane whose run is not yet known is still its own lane, its
   // writer its own (never the type every subagent of it shares), its run
   // stamped once something places it.
-  return lane !== null && agentId ? { writer: workflowSubagentWriterOf(agentType, agentId), run: lane.run } : { writer: agentWriterOf(agentType, agentId), run: null }
+  if (lane !== null && agentId) return { writer: workflowSubagentWriterOf(agentType, agentId), run: lane.run }
+  // D488: a default workflow subagent is always its own writer, whatever
+  // its lane and whatever the store's schema: a registration an older
+  // schema could not place in a run, or none at all, never makes it the
+  // type every subagent of a workflow shares.
+  return { writer: laneWriterOfAgent(agentType, agentId), run: null }
 }
+
+/** The writer a subagent's rows carry where no workflow lane of its names a
+ *  run: a default workflow subagent's own (`workflow-subagent@<id>`), any
+ *  other subagent's its type's. */
+export function laneWriterOfAgent(agentType: string | null | undefined, agentId: string | null | undefined): string {
+  return agentId && agentType === WORKFLOW_SUBAGENT_AGENT_TYPE ? workflowSubagentWriterOf(agentType, agentId) : agentWriterOf(agentType, agentId)
+}
+
+/** The agent type Claude Code gives a workflow's default subagents
+ *  (workflow-runs.ts WORKFLOW_SUBAGENT_TYPE, spelled there from here). */
+export const WORKFLOW_SUBAGENT_AGENT_TYPE = 'workflow-subagent'
 
 /**
  * The newest moment the session's OWN agent was seen by a hook — a staged

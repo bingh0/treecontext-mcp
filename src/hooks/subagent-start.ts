@@ -50,6 +50,8 @@ import { hasLegColumns } from '../persistence/leg-registry.js'
 import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
+import { replaying, replayGap } from './replay-context.js'
+import { doorWaitOf, waitAtDoor } from './door-wait.js'
 import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, joinableWorkflowRunsOf, joinWorkflowRun, markWaiting, PLACED_BY_START } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
@@ -68,11 +70,29 @@ export const DROPPED_LEG_START_LOST =
   'It was registered as a subagent, but no leg facts, brief or first-moment row were recorded for it, so it started cold.'
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
-  await run(preParsed)
+  let input: Record<string, unknown> | null = null
+  try { input = (preParsed ?? parseHookInput()) as Record<string, unknown> } catch { /* nothing to register */ }
+  if (input !== null && !(await waited(input))) await handleSubagentStart(input)
   process.exit(0)
 }
 
-async function run(preParsed?: Record<string, unknown>): Promise<void> {
+/** A subagent's start at a store this build's door cannot act on yet
+ *  (door-wait.ts) waits whole, for this build's drain to replay. */
+async function waited(input: Record<string, unknown>): Promise<boolean> {
+  try {
+    const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
+    if (sessionId === null || !payloadWriter(input).agentId) return false
+    const dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
+    const wait = doorWaitOf(dbPath, sessionId)
+    if (wait === null) return false
+    waitAtDoor(dbPath, input, { hook: 'subagent-start', shape: 'whole', at: hookNowSec(), wait })
+    return true
+  } catch { return false }
+}
+
+/** The start as the hook handles it (and as this build's drain replays a
+ *  start that waited, replay-context.ts). */
+export async function handleSubagentStart(preParsed?: Record<string, unknown>): Promise<void> {
   let db: DatabaseType | null = null
   try {
     const input = (preParsed ?? parseHookInput()) as Record<string, unknown>
@@ -151,6 +171,14 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 0) return
       const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
       if (!opened) return
+      if (replaying() !== null) {
+        // A start replayed after the upgrade: the moment to hand the
+        // subagent its brief has passed. It stays a plain subagent, never
+        // a leg whose first moment no one received.
+        replayGap({ hook: 'subagent-start', sessionId, agentId, agentType, lost: `${DROPPED_LEG_START_LOST} Its role had a brief in effect, which was not handed to it.` })
+        if (!('refused' in opened)) await opened.store.close()
+        return
+      }
       if ('refused' in opened) {
         // D265, D314: the start is not lost silently; the drain marks it.
         dbg('hook:subagent-start', 'leg start refused by the schema — recorded as a capture gap', { why: opened.refused })

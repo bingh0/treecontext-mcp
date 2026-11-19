@@ -66,6 +66,8 @@ import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
+import { eventNowSec, replaying, whyLate } from './replay-context.js'
+import { doorWaitOf, waitAtDoor } from './door-wait.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
@@ -200,11 +202,30 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try { input = (preParsed ?? parseHookInput()) as Record<string, unknown> } catch (error) {
     if (error instanceof Error) console.error(`[treecontext-hook] subagent-stop error: ${error.message}`)
   }
-  if (input) {
-    await run(input)
-    try { noteListAtStop(input) } catch { /* best-effort */ }
-  }
+  if (input && !waited(input)) await handleSubagentStop(input)
   process.exit(0)
+}
+
+/** A subagent's stop at a store this build's door cannot act on yet
+ *  (door-wait.ts) waits whole, its report and its list included, for this
+ *  build's drain to replay. */
+function waited(input: Record<string, unknown>): boolean {
+  try {
+    const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
+    if (sessionId === null || !payloadWriter(input).agentId) return false
+    const dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
+    const wait = doorWaitOf(dbPath, sessionId)
+    if (wait === null) return false
+    waitAtDoor(dbPath, input, { hook: 'subagent-stop', shape: 'whole', at: eventNowSec(), wait })
+    return true
+  } catch { return false }
+}
+
+/** The stop as the hook handles it, its client's list after it (and as
+ *  this build's drain replays a stop that waited, replay-context.ts). */
+export async function handleSubagentStop(input: Record<string, unknown>): Promise<void> {
+  await run(input)
+  try { noteListAtStop(input) } catch { /* best-effort */ }
 }
 
 /** The stop's placement (workflow-runs.ts placeAtStop), on its own short
@@ -227,7 +248,7 @@ function placeAtStopOn(dbPath: string, ref: LegRef, transcript: string, at: numb
  *  (background-tasks.ts), after the stop itself is written. */
 function noteListAtStop(input: Record<string, unknown>): void {
   if (isCodexHook()) return
-  noteBackgroundTasks(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input)
+  noteBackgroundTasks(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, replaying()?.at)
 }
 
 /** What a leg's stop could not record, in the gap row's words: only what
@@ -258,7 +279,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     const transcript = !codex && typeof input['agent_transcript_path'] === 'string' && input['agent_transcript_path'] !== '' ? input['agent_transcript_path'] : null
 
     const dbPath = resolveDbPath(cwd)
-    const at = Date.now() / 1000
+    const at = eventNowSec()
     const ref = sessionId && agentId ? { sessionId, agentId } : null
 
     // The guard read, once, on its own budget (STOP_GUARD_TIMEOUT_MS, by
@@ -471,7 +492,12 @@ async function legStop(
     }
     const owed = owesSendBack(leg, checkpointSinceStart) && o.input['stop_hook_active'] !== true
     const refusal = owed ? storeRefusesWrites(dbPath) : null
-    if (owed && refusal !== null) {
+    const replay = replaying()
+    if (owed && replay !== null) {
+      // A stop replayed after the upgrade: the subagent has stopped, and the
+      // moment to send it back has passed. Retired with its return.
+      if (!lost.includes('sendBack')) { lost.push('sendBack'); errors.push(whyLate(replay)) }
+    } else if (owed && refusal !== null) {
       if (!lost.includes('sendBack')) { lost.push('sendBack'); errors.push(refusal) }
     } else if (owed) {
       stage = 'sendBack'

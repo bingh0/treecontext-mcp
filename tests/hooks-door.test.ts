@@ -376,7 +376,7 @@ describe('the gap ledger (D314)', () => {
     expect(again.gaps.map((g) => g.id)).toEqual([second.gaps[0]!.id])
     again.done()
     expect(claimHookGaps(db, { graceMs: 0 }).gaps).toEqual([])
-    expect(hookGapText(second.gaps[0]!)).toBe('[capture gap] The subagent-start event of the builder subagent (agent a1) of session s1 at 1970-01-01T00:00:05.000Z was dropped: the store could not be written (locked). its start')
+    expect(hookGapText(second.gaps[0]!)).toBe('[capture gap] The subagent-start event of the builder subagent (agent a1) of session s1 at 1970-01-01T00:00:05.000Z: the store could not be written (locked). its start')
   })
 
   it('two hooks writing while the drain claims lose no line and duplicate none', async () => {

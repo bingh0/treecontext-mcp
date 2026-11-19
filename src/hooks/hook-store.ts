@@ -26,6 +26,7 @@ import { resolveHookNamespace } from '../session-beacon.js'
 import { nsLeaseLiveFor } from '../persistence/leases.js'
 import { hookDeadlineLeft } from './shared.js'
 import { narrowHookDeadline, busySliceUntil, hookDeadlineOf } from './hook-deadline.js'
+import { replaying, unclosable } from './replay-context.js'
 
 /** The hooks door's journal, or why the hook may not write one. */
 export type HookStore =
@@ -52,6 +53,10 @@ export type HookStore =
 export async function hookStoreOn(
   db: DatabaseType, dbPath: string, sessionId: string | null, since: number = Date.now(),
 ): Promise<HookStore | null> {
+  // A replayed event: the journal over the drain's connection, for the
+  // namespace resolved at the event's receipt (hooks/replay-context.ts).
+  const replay = replaying()
+  if (replay !== null) return { store: unclosable(replay.store), namespace: replay.namespace }
   if (!hasLegColumns(db)) return null
   const version = pragmaValue(db, 'user_version') as number
   if (version !== maxSupportedVersion) {
@@ -103,6 +108,8 @@ export function hookTreeOf(db: DatabaseType, namespace: string | null): number |
 /** The namespace a hook's session resolves to, without opening the
  *  journal, or null when it does not resolve. */
 export function hookNamespaceOf(db: DatabaseType, dbPath: string, sessionId: string | null): string | null {
+  const replay = replaying()
+  if (replay !== null) return replay.namespace
   try {
     return resolveHookNamespace(dbPath, process.ppid, sessionId ?? undefined, (a) => nsLeaseLiveFor(db, a.namespace, a.server_pid, hostname()))
   } catch { return null }

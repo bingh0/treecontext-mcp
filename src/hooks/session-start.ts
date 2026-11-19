@@ -16,6 +16,8 @@ import { hasLegColumns, legOf, linkClientSession, workerOfSession, recordWorkerP
 import { hostProbe, processReadings } from '../persistence/process-probe.js'
 import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomentFactsOf } from '../first-moment.js'
 import { isCodexHook } from './hook-client.js'
+import { doorWaitOf, waitAtDoor } from './door-wait.js'
+import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/held-events.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -170,6 +172,28 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
   if (Object.keys(json).length > 0) process.stdout.write(JSON.stringify(json) + '\n')
 }
 
+/** F3: no subagent survives its session's (re)start: every subagent still
+ *  registered live under the session (and, on a clear, under the one it
+ *  continues) is retired. D490, D637: a /clear leaves a workflow's
+ *  subagents not yet ended; they work on into the new session. */
+export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
+  for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
+    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
+    if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
+  }
+}
+
+/** What a start that waited (door-wait.ts) settles, replayed by this
+ *  build's drain at the start's own moment. */
+export function sessionStartDoor(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
+  const sessionId = input['session_id']
+  if (typeof sessionId !== 'string' || sessionId === '') return
+  const db = openHookDb(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined))
+  if (!hasRegistry(db)) return
+  const predecessor = typeof extra?.['predecessor'] === 'string' ? extra['predecessor'] : null
+  retireLeftLive(db, sessionId, predecessor, typeof extra?.['source'] === 'string' ? extra['source'] : normalizeSource(input['source']), at)
+}
+
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
     const input = preParsed ?? parseHookInput()
@@ -292,12 +316,12 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // a SubagentStop lost to a crash cannot hold the stamp. A compact
         // runs mid-session beside a working subagent and retires none.
         if (source !== 'compact') {
-          for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
-            // D490, D637: a /clear leaves a workflow's subagents not yet
-            // ended; they work on into the new session.
-            const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
-            if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
-          }
+          // At a store this build's door cannot act on yet (door-wait.ts),
+          // what this start settles waits behind the events its session
+          // (or the one it continues) received earlier.
+          const wait = doorWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])
+          if (wait !== null) waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'door', at, wait, extra: { predecessor, source } })
+          else retireLeftLive(db, sessionId, predecessor, source, at)
           // D396: the self of the session a clear continues is left as it
           // was; the store records no stop for a self until beta.5.
         }
@@ -367,7 +391,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0 })
         payload = [...own, ...(rest ? [rest] : [])].join('\n')
       }
-      emit({ systemMessage: sign, additionalContext: payload })
+      // The upgrade's window, told once (door-wait.ts): how many events
+      // waited and were replayed, how many could not be, and the gap rows.
+      let told: string | null = null
+      try { if (hasHeldEvents(db)) { const r = takeReplayReport(db); if (r !== null) told = doorReplayLine(r) } } catch (err) {
+        dbg('hook:session-start', 'the upgrade window\'s report could not be read — told at a later start', { error: messageOf(err) })
+      }
+      emit({ systemMessage: told !== null ? `${sign}\n${told}` : sign, additionalContext: payload })
 
       dbg('hook:session-start', 'complete', { source, payloadChars: payload.length })
       console.error(`[treecontext-hook] session-start: source=${source}, payload=${payload.length} chars`)

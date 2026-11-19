@@ -23,6 +23,8 @@
  * flat-store.ts `insert`) is what prevents double-capture, not this hook.
  */
 import { noteBackgroundTasks } from './background-tasks.js'
+import { listedWorkflowTasksOf } from '../workflow-runs.js'
+import { doorWaitOf, waitAtDoor } from './door-wait.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -76,14 +78,21 @@ export function isStaleRecapture(dbPath: string, sessionId: string | undefined, 
 }
 
 function staleOn(db: DatabaseSync, sessionId: string, text: string): boolean {
+  // The main agent's own previous response: a subagent's report staged in
+  // the same session (its summary, carrying its agent id) is not the turn a
+  // re-fired Stop repeats, and a main reply that happens to read as a
+  // subagent's ("done") is a new turn. A staging table from before the
+  // writer columns (027) cannot tell them apart: the newest response there.
+  const newest = (mainOnly: boolean): { content: string } | undefined => db
+    .prepare(
+      `SELECT content FROM staging
+       WHERE session_id = ? AND role = 'assistant' AND tool_name IS NULL${mainOnly ? ' AND agent_id IS NULL' : ''}
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .get(sessionId) as { content: string } | undefined
   try {
-    const row = db
-      .prepare(
-        `SELECT content FROM staging
-         WHERE session_id = ? AND role = 'assistant' AND tool_name IS NULL
-         ORDER BY id DESC LIMIT 1`,
-      )
-      .get(sessionId) as { content: string } | undefined
+    let row: { content: string } | undefined
+    try { row = newest(true) } catch { row = newest(false) }
     return row !== undefined && row.content === text
   } catch {
     return false
@@ -500,7 +509,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 
     // D487: the client's list of background tasks at this stop: a workflow
     // launch it no longer names is no run a new subagent joins.
-    noteBackgroundTasks(dbPath, input)
+    // At a store this build's door cannot act on yet (door-wait.ts), the
+    // list waits, the turn's text staged above.
+    if (listedWorkflowTasksOf(input) !== null && typeof session_id === 'string' && session_id !== '') {
+      const wait = doorWaitOf(dbPath, session_id)
+      if (wait !== null) waitAtDoor(dbPath, input, { hook: 'stop', shape: 'door', at: HOOK_STARTED_AT / 1000, wait })
+      else noteBackgroundTasks(dbPath, input)
+    } else noteBackgroundTasks(dbPath, input)
 
     if (due && refusal === null) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: bookmarkRequest(due) }) + '\n')

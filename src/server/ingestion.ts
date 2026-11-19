@@ -37,14 +37,15 @@ import {
   buildRecoveryContent, recoverySnapshotBoundaries, RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY,
   RECOVERY_HITS_PER_QUERY, RECOVERY_SNAPSHOT_ID_KEY, RECOVERY_STAGING_ID_KEY, type RecoveryHit,
 } from '../persistence/recovery-snapshot.js'
-import { agentWriterOf, INTERNAL_SUMMARY_KIND, CLIENT_WRITER } from '../persistence/session-registry.js'
+import { laneWriterOfAgent, INTERNAL_SUMMARY_KIND, CLIENT_WRITER } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { workerLaneOf, legWriterOf } from '../persistence/leg-registry.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText } from '../hooks/gap-ledger.js'
-import { settlePendingHeldEvents, type HeldEvent } from '../persistence/held-events.js'
+import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, type HeldEvent } from '../persistence/held-events.js'
+import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
 
@@ -499,6 +500,9 @@ export class IngestionLoop {
         // no-turn-end entry landed first is one call: that entry is marked
         // resolved by this gap row, never deleted.
         if (g.toolUseId) this.resolveCall(g.toolUseId, g.sessionId, gap.nodeId, 'capture-gap')
+        // An event that could not wait through the upgrade is counted in the
+        // window's report, told once at a session's start.
+        if (g.notKept) { try { addToReplayReport(db, { notKept: 1 }) } catch { /* the gap row says it */ } }
       } catch (err) {
         all = false
         warn('[IngestionLoop] A dropped hook event could not be recorded as a capture gap (retried next tick):', err)
@@ -561,8 +565,25 @@ export class IngestionLoop {
         // fails rolls back and keeps the ledger for the next tick.
         const lander = this.ctx as Partial<{ landHeldEvent(e: HeldEvent): boolean }>
         const land = typeof lander.landHeldEvent === 'function' ? (e: HeldEvent): boolean => lander.landHeldEvent!.call(this.ctx, e) : undefined
-        const moved = settlePendingHeldEvents(this.ctx.store.database, this.storePath, { ...(this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}), ...(land ? { land } : {}) })
-        if (moved > 0) dbg('ingest', 'pending held events moved into the store', { moved })
+        const grace = this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}
+        const raw = (this.ctx.store.database as { raw?: DatabaseSync }).raw
+        if (land && raw && pendingLedgerExists(this.storePath)) {
+          // The events that waited through an upgrade for this build's door
+          // (hooks/door-wait.ts) are replayed in order through the hooks'
+          // own code, each with its moment, before this tick's staged rows
+          // drain; held events land among them in the same order. Loaded
+          // when a ledger is there: the hooks' modules are no server's
+          // until then.
+          const { settleWaitingEvents } = await import('../hooks/door-replay.js')
+          const r = await settleWaitingEvents(raw, this.ctx.store.database, this.storePath, { ...grace, land })
+          if (r.moved + r.setAside + r.putBack > 0) dbg('ingest', 'pending events landed and replayed', { ...r })
+        } else {
+          const moved = settlePendingHeldEvents(this.ctx.store.database, this.storePath, { ...grace, ...(land ? { land } : {}) })
+          if (moved > 0) dbg('ingest', 'pending held events moved into the store', { moved })
+          // A waiting mark no pending line names (an event that could not
+          // be kept) is let go here too.
+          clearWaitingMarks(this.storePath)
+        }
       } catch (err) {
         dbg('ingest', 'pending held events not moved (read again next tick)', { error: err instanceof Error ? err.message : String(err) })
       }
@@ -771,7 +792,7 @@ export class IngestionLoop {
             // from its registration: its rows name it, never the type every
             // default subagent shares, and the run they belong to.
             const stamp = (() => {
-              try { return agentStampOf(this.ctx.store.database, row.sessionId, row.agentType, row.agentId) } catch { return { writer: agentWriterOf(row.agentType, row.agentId), run: null } }
+              try { return agentStampOf(this.ctx.store.database, row.sessionId, row.agentType, row.agentId) } catch { return { writer: laneWriterOfAgent(row.agentType, row.agentId), run: null } }
             })()
             meta._writer = stamp.writer
             if (row.agentId != null) meta._writer_agent_id = row.agentId

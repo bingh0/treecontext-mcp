@@ -20,6 +20,7 @@ import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
 import { MAIN_WRITER, SESSION_LINK_PREFIX, sessionChainWith } from './persistence/session-registry.js'
 import { placementsOf } from './persistence/lane-scope.js'
+import { replaying } from './hooks/replay-context.js'
 import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, resolvedCallEntrySql } from './persistence/capture-marks.js'
 
 export { ageText, plural }
@@ -448,6 +449,9 @@ export function bookmarkRequest(d: CheckpointDue): string {
  *  minute boundary can be bound exactly; production always reads the
  *  wall clock. */
 export function hookNowSec(): number {
+  // A replayed event's moment is the one recorded at its receipt.
+  const replay = replaying()
+  if (replay !== null) return replay.at
   const injected = process.env['VITEST'] ? Number(process.env['TREECONTEXT_TEST_NOW']) : NaN
   return Number.isFinite(injected) && injected > 0 ? injected : Date.now() / 1000
 }
