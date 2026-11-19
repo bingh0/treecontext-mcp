@@ -25,7 +25,7 @@
 import { resolveDbPath, openHookDb, payloadWriter, HOOK_STARTED_AT } from './shared.js'
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
-import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
+import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, newHeldLedgerId, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
 
 import { heldEventContent } from '../persistence/json-cut.js'
@@ -47,22 +47,32 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
   }
   const writer = payloadWriter(input)
   const { payload, cut } = heldEventContent(input)
-  const event: HeldEvent = { kind, sessionId, agentId: writer.agentId ?? null, agentType: writer.agentType ?? null, payload, cut, receivedAt: Date.now() / 1000 }
+  // T2: the ledger id is made here, before any land: a re-pend of the same
+  // event conflicts on it, so the drain recognises it as already held.
+  const receivedAt = Date.now() / 1000
+  const event: HeldEvent = { kind, sessionId, agentId: writer.agentId ?? null, agentType: writer.agentType ?? null, payload, cut, receivedAt, ledgerId: newHeldLedgerId(receivedAt) }
   let dbPath: string | null = null
+  // Every handle this hook opens, closed after the land, never inside the
+  // try whose failure pends the event: nothing after the commit can turn a
+  // landed event into a pended one (T2).
+  const toClose: Array<() => unknown> = []
   try {
     dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
     const db = openHookDb(dbPath)
-    try {
-      if (!hasHeldEvents(db)) throw new Error('the store is below schema 038 (no held_events table)')
-      if (opts.viaStore !== true) insertHeldEvent(db, event)
-      else {
-        const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
-        if (!opened || 'refused' in opened) throw new Error(`the hooks door may not write this store (${opened && 'refused' in opened ? opened.refused : 'no registry for legs'})`)
-        try { opened.store.landHeldEvent(event) } finally { await opened.store.close() }
-      }
-    } finally { db.close() }
+    toClose.push(() => db.close())
+    if (!hasHeldEvents(db)) throw new Error('the store is below schema 038 (no held_events table)')
+    if (opts.viaStore !== true) insertHeldEvent(db, event)
+    else {
+      const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
+      if (!opened || 'refused' in opened) throw new Error(`the hooks door may not write this store (${opened && 'refused' in opened ? opened.refused : 'no registry for legs'})`)
+      toClose.unshift(() => opened.store.close())
+      opened.store.landHeldEvent(event)
+    }
     dbg(`hook:${hook}`, 'event held', { kind, sessionId })
+    await closeAll(toClose)
+    return
   } catch (err) {
+    await closeAll(toClose)
     const error = err instanceof Error ? err.message : String(err)
     // Pending beside the store, whole, until this build's drain moves it
     // into the table; only a ledger nobody can write is a gap.
@@ -84,4 +94,9 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
       }
     } catch { /* the exit code stays 0 */ }
   }
+}
+
+/** Close each handle, in order, swallowing what a close throws. */
+async function closeAll(fns: Array<() => unknown>): Promise<void> {
+  for (const f of fns.splice(0)) { try { await f() } catch { /* closed, or gone */ } }
 }

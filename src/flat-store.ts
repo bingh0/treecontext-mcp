@@ -54,7 +54,7 @@ import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
 import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
-  retireLeg, retirePhantoms, settleLegKey, legWriterOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
+  retireLeg, retirePhantoms, settleLegKey, legWriterOf, workerLaneOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
   NOTICED_BY_TICKET_DOOR, capRefusalsOf, recordCapRefusal, setCapRefusals, confirmedCapRefusal, isConfirmedRefusal,
   type LegRef, type CapCandidate, type LegFacts, type LegDoor, type LegIdentity, type LegRegistration, type LegEnding, type WorkerStart,
   type WorkerProcess, type PhantomPass,
@@ -1554,7 +1554,7 @@ export class FlatStore implements MemoryStore {
     remarks?: string[] | null
   }): { summaryId: string | null; remarksId: string | null } | null {
     this.ensureOpen()
-    return this.db.transaction(() => {
+    const done = this.db.transaction(() => {
       const lane = workflowLaneOf(this.db, ref.sessionId, ref.agentId)
       if (lane === null) return null
       const row = this.db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?')
@@ -1565,30 +1565,43 @@ export class FlatStore implements MemoryStore {
         _writer: writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,
         [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
       }
-      // D690: its remarks before its reply, its own words, kept in its lane
-      // as extra detail ahead of the summary; nothing depends on them.
-      let remarksId: string | null = null
-      if (o.remarks && o.remarks.length > 0) {
-        const text = o.remarks.join('\n\n')
-        remarksId = this.insertDoorRowSync(text, {
-          kind: SUBAGENT_REMARKS_KIND, run: lane.run, role: 'assistant', [EXTRA_DETAIL_KEY]: EXTRA_DETAIL_MARK, remarks_from: REMARKS_SOURCE,
-          _index_len: Math.min(activeIndexCap('assistant'), text.length), ...stamp,
-        }, o.at)
-      }
       let summaryId: string | null = null
       if (o.report !== null) {
         summaryId = this.insertDoorRowSync(o.report, {
           kind: SUBAGENT_SUMMARY_KIND, run: lane.run, role: 'assistant', event: 'response',
           _index_len: Math.min(activeIndexCap('assistant'), o.report.length),
           ...(o.replyCut ? { reply_cut: o.replyCut, reply_cut_mark: replyCutMark(o.replyCut) } : {}),
-          ...(o.remarks === null ? { remarks: REMARKS_UNKNOWN } : remarksId !== null ? { remarks: remarksId } : {}),
+          ...(o.remarks === null ? { remarks: REMARKS_UNKNOWN } : {}),
           ...stamp,
         }, o.at)
       }
       retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)
       releaseReply(this.db, ref)
-      return { summaryId, remarksId }
+      return { summaryId, stamp, run: lane.run }
     }, { mode: 'immediate' })
+    if (done === null) return null
+    // D690: its remarks before its reply, its own words, kept in its lane as
+    // extra detail. Written AFTER the summary and the retirement have
+    // committed, in a transaction of their own whose failure is swallowed:
+    // nothing depends on them (T1), so a refused or failed remarks row never
+    // costs the lane its summary or its end. Captured (`auto-capture`, role
+    // assistant): ranked, deduplicated in its own lane, demoted and evicted
+    // like any captured assistant text (T3).
+    let remarksId: string | null = null
+    if (o.remarks && o.remarks.length > 0) {
+      const text = o.remarks.join('\n\n')
+      try {
+        remarksId = this.db.transaction(() => this.insertDoorRowSync(text, {
+          kind: SUBAGENT_REMARKS_KIND, source: 'auto-capture', role: 'assistant', run: done.run,
+          [EXTRA_DETAIL_KEY]: EXTRA_DETAIL_MARK, remarks_from: REMARKS_SOURCE,
+          ...(done.summaryId !== null ? { refs: [done.summaryId] } : {}),
+          _index_len: Math.min(activeIndexCap('assistant'), text.length), ...done.stamp,
+        }, o.at), { mode: 'immediate' })
+      } catch (err) {
+        dbg('flat-store', 'a subagent\'s remarks were not kept (extra detail; its summary and end stand)', { agent: ref.agentId, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    return { summaryId: done.summaryId, remarksId }
   }
 
   /**
@@ -1613,17 +1626,26 @@ export class FlatStore implements MemoryStore {
         settleByFailure(this.db, { sessionId: e.sessionId, agentId: e.agentId, payload: e.payload, receivedAt: e.receivedAt })
         return true
       }
-      // D647: in the main agent's lane (its session's self: the main
-      // checkout or its worktree), written by the store (`_writer_src`
-      // `store`), with no role and a kind of its own, so it is indexed as
-      // the journal's note and never read as the agent's response (R10).
+      // D647: in the lane of the agent whose turn failed: a ticket-door
+      // worker's where the registry holds one for the session (its lane is
+      // its whole session, never main's), else the session's self (the
+      // main checkout or its worktree), else the unknown lane (a session no
+      // hook registered: never main's by a guess, T4). Written by the store
+      // as a captured event of a kind of its own (T3): evicted and demoted
+      // with its session, deduplicated in its own lane, ranked as a tool
+      // event, never as the agent's note or prose.
       const error = failureErrorOf(e.payload)
-      const self = selfOf(this.db, e.sessionId)
+      const worker = workerLaneOf(this.db, e.sessionId)
+      const self = worker === null ? selfOf(this.db, e.sessionId) : null
+      const lane: Record<string, unknown> = worker !== null
+        ? { session_id: worker.sessionId, ...(worker.sessionId !== e.sessionId ? { _client_session_id: e.sessionId } : {}), _writer: legWriterOf(worker), _writer_agent_id: worker.agentId, _writer_src: 'store' }
+        : self !== null
+          ? { session_id: e.sessionId, _writer: selfWriterOf(self), _writer_src: 'store', ...(self.worktree ? { _worktree: self.worktree } : {}) }
+          : { session_id: e.sessionId, _writer_src: UNREGISTERED_SRC }
       this.insertDoorRowSync(turnFailedLine(error, e.receivedAt), {
-        kind: TURN_FAILED_KIND, session_id: e.sessionId, created_at: e.receivedAt,
+        kind: TURN_FAILED_KIND, source: 'auto-capture', created_at: e.receivedAt,
         ...(error !== null ? { client_error: error } : {}),
-        _writer: selfWriterOf(self), _writer_src: 'store', ...(self?.worktree ? { _worktree: self.worktree } : {}),
-        [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+        ...lane, [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
       }, e.receivedAt)
       return true
     }, { mode: 'immediate' })
@@ -1641,7 +1663,7 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     const writer = o.run !== null ? workflowSubagentWriterOf(o.agentType, o.agentId) : agentWriterOf(o.agentType, o.agentId)
     return this.db.transaction(() => this.insertDoorRowSync(resumedLine(writer, o.at), {
-      kind: RESUMED_KIND, session_id: o.sessionId, created_at: o.at,
+      kind: RESUMED_KIND, source: 'auto-capture', session_id: o.sessionId, created_at: o.at,
       _writer: writer, _writer_agent_id: o.agentId, _writer_src: 'store', ...(o.run !== null ? { run: o.run, [WRITER_RUN_KEY]: o.run } : {}),
       [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
     }, o.at), { mode: 'immediate' })

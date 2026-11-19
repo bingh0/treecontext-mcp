@@ -29,7 +29,7 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { HELD_EVENTS_TABLE, pendHeldEvent, readPendingLines, heldEventOfLine, STOP_FAILURE_KIND } from '../src/persistence/held-events.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { noteListedTasks } from '../src/workflow-runs.js'
@@ -123,29 +123,47 @@ describe('the reading of an ending from its evidence (pure)', () => {
       .map((l) => JSON.stringify(l)).join('\n') + '\n'
     const ok = join(dir, 'ok.jsonl')
     writeFileSync(ok, lines)
-    expect(readRunFile([ok], new Set(['a1']))?.byKey.get('k1')).toEqual(['a1', 'a2'])
+    const at = (...paths: string[]): { root: string; paths: string[] } => ({ root: dir, paths })
+    expect(readRunFile(at(ok), new Set(['a1']))?.byKey.get('k1')).toEqual(['a1', 'a2'])
     // Some other run's file: none of its subagents is a lane of this run.
-    expect(readRunFile([ok], new Set(['z9']))).toBeNull()
+    expect(readRunFile(at(ok), new Set(['z9']))).toBeNull()
     // Past the cap: not read.
-    expect(readRunFile([ok], new Set(['a1']), 10)).toBeNull()
+    expect(readRunFile(at(ok), new Set(['a1']), 10)).toBeNull()
     // A symlink, even to a file this run's lines would match, is never followed.
     const link = join(dir, 'link.jsonl')
     symlinkSync(ok, link)
-    expect(readRunFile([link], new Set(['a1']))).toBeNull()
+    expect(readRunFile(at(link), new Set(['a1']))).toBeNull()
     const secret = join(dir, 'passwd')
     writeFileSync(secret, 'root:x:0:0:root:/root:/bin/bash\n')
     const out = join(dir, 'out.jsonl')
     symlinkSync(secret, out)
-    expect(readClientFile(out, 1_000)).toBeNull()
+    expect(readClientFile(out, 1_000, dir)).toBeNull()
     // A FIFO with no writer: answered at once, never waited on.
     const fifo = join(dir, 'fifo.jsonl')
     execFileSync('mkfifo', [fifo])
     const t0 = Date.now()
-    expect(readRunFile([fifo], new Set(['a1']))).toBeNull()
-    expect(readClientFile(fifo, 1_000)).toBeNull()
-    expect(readClientFile(dir, 1_000)).toBeNull()
+    expect(readRunFile(at(fifo), new Set(['a1']))).toBeNull()
+    expect(readClientFile(fifo, 1_000, dir)).toBeNull()
+    expect(readClientFile(dir, 1_000, dir)).toBeNull()
     expect(Date.now() - t0).toBeLessThan(1_000)
-    expect(readRunFile(['/nonexistent/journal.jsonl'], new Set(['a1']))).toBeNull()
+    expect(readRunFile(at(join(dir, 'nonexistent', 'journal.jsonl')), new Set(['a1']))).toBeNull()
+    // T8: confined to the root, the directory of the session's own
+    // transcript: a path outside it is never read, nor one reached through
+    // a symlinked parent directory, nor one with no root at all.
+    expect(readClientFile(ok, 1_000, dir)).toBe(lines)
+    const elsewhere = mkdtempSync(join(tmpdir(), 'elsewhere-'))
+    defers.push(() => rmSync(elsewhere, { recursive: true, force: true }))
+    const outside = join(elsewhere, 'journal.jsonl')
+    writeFileSync(outside, lines)
+    expect(readClientFile(outside, 1_000, dir)).toBeNull()
+    expect(readClientFile(join(dir, '..', basename(elsewhere), 'journal.jsonl'), 1_000, dir)).toBeNull()
+    symlinkSync(elsewhere, join(dir, 'linked-dir'))
+    expect(readClientFile(join(dir, 'linked-dir', 'journal.jsonl'), 1_000, dir)).toBeNull()
+    expect(readClientFile(ok, 1_000, null)).toBeNull()
+    expect(readRunFile(null, new Set(['a1']))).toBeNull()
+    mkdirSync(join(dir, 'real-dir'))
+    writeFileSync(join(dir, 'real-dir', 'journal.jsonl'), lines)
+    expect(readClientFile(join(dir, 'real-dir', 'journal.jsonl'), 1_000, dir)).toBe(lines)
   })
 })
 
@@ -183,6 +201,8 @@ describe('the failure event (D607, D647)', () => {
     // Nothing settled: every subagent live before is live still.
     expect(rows(w.dbPath!, "SELECT agent_id FROM session_registry WHERE agent_id != '' AND stopped_at IS NULL AND ended IS NULL")).toEqual(live)
     expect(rows(w.dbPath!, `SELECT kind, agent_id FROM ${HELD_EVENTS_TABLE}`)).toEqual([{ kind: STOP_FAILURE_KIND, agent_id: null }])
+    // T2: the hook made the event's ledger id before it landed it, so a re-pend of it is known as held.
+    expect(rows<{ id: string | null }>(w.dbPath!, `SELECT ledger_id AS id FROM ${HELD_EVENTS_TABLE}`)[0]!.id).toMatch(/^[0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/)
     // The row is in the store when the hook returns, the store's own row:
     // its writer is the store, it has no role, and it is indexed as a note,
     // never ranked as the agent's prose (R10).
@@ -494,11 +514,13 @@ describe('a subagent\'s remarks before its reply, from its transcript, as extra 
               json_extract(metadata_json, '$.remarks') AS remarks, json_extract(metadata_json, '$._writer') AS writer FROM nodes
         WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') IN ('subagent-summary', 'subagent-remarks') ORDER BY created_at, rowid`, String(agent))
     const a = of(withT['agent_id'])
-    expect(a.map((r) => r.kind)).toEqual(['subagent-remarks', 'subagent-summary'])
-    expect(a[0]!.content).toBe('checking the login form\n\nthe token is not compared')
-    expect(a[0]!.extra).toBe(EXTRA_DETAIL_MARK)
-    expect(a[1]!.content).toBe('{"answer":"x"}')
-    expect(a[1]!.content).not.toContain('checking')
+    // The summary first, the remarks after it (T1: written once the summary
+    // and the end have committed), at the stop's moment.
+    expect(a.map((r) => r.kind)).toEqual(['subagent-summary', 'subagent-remarks'])
+    expect(a[1]!.content).toBe('checking the login form\n\nthe token is not compared')
+    expect(a[1]!.extra).toBe(EXTRA_DETAIL_MARK)
+    expect(a[0]!.content).toBe('{"answer":"x"}')
+    expect(a[0]!.content).not.toContain('checking')
     const b = of(without['agent_id'])
     expect(b.map((r) => [r.kind, r.remarks])).toEqual([['subagent-summary', REMARKS_UNKNOWN]])
   }, 60_000)
@@ -511,7 +533,7 @@ describe('a subagent\'s remarks before its reply, from its transcript, as extra 
     const p = join(dir, 't.jsonl')
     writeFileSync(p, `${Array.from({ length: n }, () => line).join('\n')}\n`)
     const t0 = performance.now()
-    const r = remarksBeforeReply(p)
+    const r = remarksBeforeReply(p, join(dir, 'session.jsonl'))
     const ms = performance.now() - t0
     expect(r).not.toBeNull()
     expect(r!.join('').length).toBeLessThanOrEqual(16_000)
@@ -519,7 +541,7 @@ describe('a subagent\'s remarks before its reply, from its transcript, as extra 
     expect(ms).toBeLessThan(1_000)
     // Past the cap: unknown, not read.
     writeFileSync(p, 'x'.repeat(REMARKS_TRANSCRIPT_MAX_BYTES + 1))
-    expect(remarksBeforeReply(p)).toBeNull()
+    expect(remarksBeforeReply(p, join(dir, 'session.jsonl'))).toBeNull()
   })
 })
 
@@ -552,4 +574,52 @@ describe('a leg\'s ending put into words reads as its ending is read (R5, D547, 
     expect(text).toMatch(/; it ended without a stop event\.$/)
     expect(text).not.toMatch(/ended cut|ended no-stop/)
   })
+})
+
+describe('the remarks kept are held to their cap (T8)', () => {
+  it('remarks past REMARKS_MAX_CHARS are cut at it exactly, the last one to the prefix that fits', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'remarks-cap-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const p = join(dir, 'agent.jsonl')
+    const block = (i: number): string => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: String(i % 10).repeat(900) }] } })
+    writeFileSync(p, `${Array.from({ length: 30 }, (_, i) => block(i)).join('\n')}\n`)
+    const r = remarksBeforeReply(p, join(dir, 'session.jsonl'))!
+    expect(r.join('').length).toBe(16_000)
+    expect(r).toHaveLength(18)
+    expect(r[17]!.length).toBe(700)
+    // Outside the session transcript's directory: unknown, not read.
+    expect(remarksBeforeReply(p, join(tmpdir(), 'elsewhere', 'session.jsonl'))).toBeNull()
+  })
+})
+
+describe('a held reply is released wherever the subagent ends, and none is held after (T5)', () => {
+  it('(a) the session start that settles a subagent releases its reply; (b) a reply recorded after the stop or a settling is refused', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      registerSubagent(db, 's1', 'a1', 'Explore', MAIN, 10)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, { tool: 'SubagentHandback', text: 'held', cut: null }, 20)).toBe(true)
+      expect(retireAllSubagents(db, 's1', 30)).toBe(1)
+      expect(db.prepare("SELECT reply, reply_at FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ reply: null, reply_at: null })
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, { tool: 'SubagentHandback', text: 'late', cut: null }, 40)).toBe(false)
+      registerSubagent(db, 's1', 'a2', 'Explore', MAIN, 10)
+      db.prepare("UPDATE session_registry SET stopped_at = 25 WHERE agent_id = 'a2'").run()
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a2' }, { tool: 'SubagentHandback', text: 'after its stop', cut: null }, 40)).toBe(false)
+      expect(db.prepare("SELECT reply FROM session_registry WHERE agent_id = 'a2'").get()).toEqual({ reply: null })
+    })
+  })
+
+  it('(c) a workflow lane stopped through the door releases its held reply: none is held once the recorded endings are replayed', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'workflow-subagent-endings.ndjson')
+    const reply = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'StructuredOutput')
+    const agent = String(events[reply]!['agent_id'])
+    const stop = events.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === agent)
+    replayRecordedSession(w, events, { lines: (l) => l < stop })
+    expect(rows(w.dbPath!, 'SELECT reply IS NOT NULL AS held FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ held: 1 }])
+    replayRecordedSession(w, events, { lines: (l) => l === stop })
+    expect(rows(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", agent)).toHaveLength(1)
+    expect(rows(w.dbPath!, 'SELECT reply, reply_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ reply: null, reply_at: null }])
+  }, 60_000)
 })

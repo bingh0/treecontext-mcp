@@ -270,12 +270,15 @@ describe('the kept payload: always valid JSON under the cap, what was cut named 
     expect(JSON.parse(cut!)).toEqual({ transcript_path: STORE_SAFETY_CAP + 10 })
     expect((JSON.parse(payload) as Record<string, unknown>)['last_assistant_message']).toBe('short')
   })
-  it('keeps the scalar fields when strings alone cannot make it fit (constructed)', () => {
+  it('keeps what can be kept when the bulk is not a string: the array keeps its leading elements, every other field whole (constructed; T6)', () => {
     const big = Array.from({ length: STORE_SAFETY_CAP }, (_, i) => i)
     const input = { hook_event_name: 'SessionEnd', count: 3, flag: true, list: big }
     const { payload, cut } = heldEventContent(input)
     fits(payload)
-    expect(JSON.parse(payload)).toEqual({ count: 3, flag: true })
-    expect(JSON.parse(cut!)).toEqual({ '*': JSON.stringify(input).length })
+    const kept = JSON.parse(payload) as { hook_event_name: string; count: number; flag: boolean; list: number[] }
+    expect([kept.hook_event_name, kept.count, kept.flag]).toEqual(['SessionEnd', 3, true])
+    expect(kept.list.length).toBeGreaterThan(1000)
+    expect(kept.list).toEqual(big.slice(0, kept.list.length))
+    expect(JSON.parse(cut!)).toEqual({ list: JSON.stringify(big).length })
   })
 })

@@ -303,8 +303,13 @@ export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: nu
     ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}${hasWorkflowPlacement(db) ? ' AND COALESCE(workflow_wait, 0) != 1' : ''}`
     : ''
   if (registryHasColumn(db, 'ended')) {
+    // T5: a held reply of a subagent settled here will never be read: it is
+    // released with the settling (subagent-endings.ts recordReply). A
+    // session killed and never started again keeps its subagents' held
+    // replies until the continuity unit settles them (D528).
+    const release = registryHasColumn(db, 'reply') ? ', reply = NULL, reply_at = NULL' : ''
     const r = db.prepare(
-      `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?
+      `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?${release}
         WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}`,
     ).run(at, noticedBy, sessionId) as { changes?: number }
     return r.changes ?? 0

@@ -10,6 +10,8 @@
  * target the wrong column and leave ghost index entries (FG-2).
  */
 
+import { JOURNAL_LINE_KINDS } from '../run-kinds.js'
+
 export const FTS_COLUMNS = ['user_text', 'assistant_text', 'tool_text', 'note_text'] as const
 
 export type FtsColumn = (typeof FTS_COLUMNS)[number]
@@ -21,10 +23,13 @@ export type FtsColumn = (typeof FTS_COLUMNS)[number]
  *   3. role === 'assistant' AND tool_name present       -> tool_text
  *   4. role === 'assistant'                             -> assistant_text
  *   5. anything else (legacy/unknown)                   -> user_text (conservative)
+ *  The journal's own captured lines (run-kinds.ts JOURNAL_LINE_KINDS: a
+ *  resume's mark, a failed turn's row) rank as a tool event does (T3).
  */
 export function attributeColumn(meta: Record<string, unknown> | null | undefined): FtsColumn {
   if (!meta) return 'user_text'
   if (meta['source'] !== 'auto-capture') return 'note_text'
+  if (typeof meta['kind'] === 'string' && JOURNAL_LINE_KINDS.includes(meta['kind'])) return 'tool_text'
   const role = meta['role']
   if (role === 'user') return 'user_text'
   if (role === 'assistant') return meta['tool_name'] != null ? 'tool_text' : 'assistant_text'

@@ -328,7 +328,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // waited on, subagent-endings.ts readClientFile), unknown where it
     // cannot be read.
     const remarks = stop.workflowRun !== null && (reportSrc === 'reply' || reportSrc === 'handback')
-      ? (transcript !== null ? remarksBeforeReply(transcript) : null)
+      ? (transcript !== null ? remarksBeforeReply(transcript, typeof input['transcript_path'] === 'string' && input['transcript_path'] !== '' ? input['transcript_path'] : null) : null)
       : undefined
     let legStopped = false
     if (ref && stop.leg) {

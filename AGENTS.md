@@ -265,19 +265,26 @@ hand-written models, never the client's word.
   event"; only a worker the door saw ended by a signal reads "cut". A start
   under an id a registration holds is that subagent live again in its one
   lane, a `subagent-resumed` row (`FlatStore.markResumed`: the lane's
-  writer, `_writer_src` `store`, no role) marking the point. A failure event
+  writer, `_writer_src` `store`, captured, no role, ranked as a tool event:
+  run-kinds.ts JOURNAL_LINE_KINDS, fts-columns.ts) marking the point. A failure event
   is held and acted on in ONE transaction (`FlatStore.landHeldEvent`), by
   the hook at receipt or by the drain moving it from the pending ledger,
-  which keeps the ledger when a land fails; never one a merge or an archive
-  restored. It outranks another noticer's settling, and an undo never
+  line by line: a line that fails is put back, the rest land, and after
+  HELD_LAND_ATTEMPTS it is set aside whole (`held-events-set-aside.jsonl`)
+  with a gap record; the hook makes the ledger id before it lands, so a
+  re-pend is known as held; never one a merge or an archive restored. It outranks another noticer's settling, and an undo never
   brings back a subagent it named; one naming no subagent is a
-  `turn-failed` row in the main agent's lane (written by the store, no
-  role). The reply held on the registration (cut at `REPLY_HOLD_CAP` by
+  `turn-failed` row (captured, no role, ranked as a tool event) in the lane
+  of the agent whose turn failed: a worker's, the session's self, else the
+  unknown lane. The reply held on the registration (cut at `REPLY_HOLD_CAP` by
   the held events' rule, valid JSON, marked) is released at the stop or
   the settling. The client's files (a workflow's run file at a run's read,
   a subagent's transcript at its stop for its remarks before its reply,
-  D690) are read only through `readClientFile`: no blocking, no final
-  symlink, regular files within a cap; a run file counts only where its
+  D690) are read only through `readClientFile`: under the directory of
+  the session's own transcript, no symlinked directory on the way, no
+  blocking, no final symlink, regular files within a cap; remarks are a
+  captured assistant row written after the summary and the end, never able
+  to cost them; a run file counts only where its
   lines name one of the run's subagents; extra detail nothing depends on.
   `FlatStore.runLanes` puts each lane's reading in a run export's head
 - `src/runs.ts` — a run's reads: checkpoints in effect (an imported

@@ -20,7 +20,7 @@
  * once (by its ledger id), when the store has it. So no event is lost to an
  * upgrade, and no drain journals one.
  */
-import { appendLedgerLine, claimLedgerLines, ledgerPaths } from '../hooks/gap-ledger.js'
+import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap } from '../hooks/gap-ledger.js'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -67,8 +67,13 @@ export interface HeldEvent {
   payload: string
   cut?: string | null
   receivedAt: number
-  /** Set on an event moved from the pending ledger: its id there. */
+  /** Its ledger id: made by the hook before it lands the event, so a
+   *  re-pend of the same event is recognised as already held (T2); set on
+   *  an event moved from the pending ledger. */
   ledgerId?: string | null
+  /** How many times the drain tried to land it from the pending ledger and
+   *  failed (T2); absent before the first failure. */
+  attempts?: number
 }
 
 /** True when the store has the table (schema 038 or later). */
@@ -131,12 +136,17 @@ export function pendingCutPayload(payload: string): string {
   return JSON.stringify(keep)
 }
 
+/** A held event's ledger id, made where the event is first held (T2). */
+export function newHeldLedgerId(receivedAt: number): string {
+  return `${Math.round(receivedAt * 1000).toString(36)}-${process.pid.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
 /** Keep an event pending beside the store, within the bounds above.
  *  `kept` says how: whole, cut, or not at all (the caller's gap). */
 export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: number; hard?: number } = {}): 'whole' | 'cut' | 'not-kept' {
   const soft = bounds.soft ?? PENDING_SOFT_BYTES
   const hard = bounds.hard ?? PENDING_HARD_BYTES
-  const ledgerId = `${Math.round(e.receivedAt * 1000).toString(36)}-${process.pid.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  const ledgerId = e.ledgerId ?? newHeldLedgerId(e.receivedAt)
   const now = pendingBytes(dbPath)
   const whole = JSON.stringify({ ...e, ledgerId })
   if (now + Buffer.byteLength(whole) <= soft) return appendLedgerLine(dbPath, HELD_PENDING_FILE, whole) ? 'whole' : 'not-kept'
@@ -169,14 +179,42 @@ export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: num
 export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number; land?: (e: HeldEvent) => boolean } = {}): number {
   if (!hasHeldEvents(db)) return 0
   const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
+  let moved = 0
   for (const line of lines) {
     const e = heldEventOfLine(line)
-    if (opts.land) opts.land(e)
-    else insertHeldEvent(db, e)
+    try {
+      if (opts.land) opts.land(e)
+      else insertHeldEvent(db, e)
+      moved++
+    } catch (err) {
+      // T2: one line that will not land never holds up the rest. It is put
+      // back, its attempts counted, for the next tick; after
+      // HELD_LAND_ATTEMPTS it is set aside whole beside the store (its own
+      // file, HELD_SET_ASIDE_FILE) and a gap record says what and why, so a
+      // reader finds it: never retried forever, never silently dropped.
+      const error = err instanceof Error ? err.message : String(err)
+      const attempts = (e.attempts ?? 0) + 1
+      if (attempts < HELD_LAND_ATTEMPTS) {
+        appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify({ ...e, attempts, last_error: error }))
+        continue
+      }
+      appendLedgerLine(dbPath, HELD_SET_ASIDE_FILE, JSON.stringify({ ...e, attempts, last_error: error, set_aside_at: Date.now() / 1000 }))
+      recordHookGap(dbPath, {
+        hook: 'held-events', sessionId: e.sessionId, ...(e.agentId ? { agentId: e.agentId } : {}), ...(e.agentType ? { agentType: e.agentType } : {}),
+        at: e.receivedAt, error,
+        lost: `The ${e.kind === STOP_FAILURE_KIND ? 'failure' : e.kind === SESSION_END_KIND ? 'session end' : e.kind} event Claude Code reported could not be held after ${attempts} attempts and was not acted on; it is set aside whole beside the store in ${HELD_SET_ASIDE_FILE}.`,
+      })
+    }
   }
   done()
-  return lines.length
+  return moved
 }
+
+/** How many times the drain tries to land one pending event before setting
+ *  it aside (T2). */
+export const HELD_LAND_ATTEMPTS = 5
+/** Where an event that would not land is set aside, whole, beside the store. */
+export const HELD_SET_ASIDE_FILE = 'held-events-set-aside.jsonl'
 
 /** A pending ledger line as the event it holds; a line that does not
  *  parse as one is kept as it was read, kind `unreadable`, identified by a

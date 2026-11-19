@@ -1,41 +1,77 @@
 /**
- * A JSON object cut to fit a cap, kept valid JSON (held-events, a
- * subagent's held reply): the longest string field is cut first, then the
- * next, each to the longest prefix that fits, never inside a surrogate
- * pair; `cut` names each cut field with its full length, or `*` with the
- * whole text's length when strings alone could not make it fit (then only
- * the non-string scalars are kept). Moved here unchanged from
- * hooks/held-event.ts so the registry's reply hold reuses it.
+ * A JSON object cut to fit a cap, kept valid JSON (held events, a
+ * subagent's held reply). Shared by both: what can be kept is kept.
  */
 import { STORE_SAFETY_CAP } from './capture-constants.js'
 
-/** The payload as kept, always valid JSON, and what was cut to fit the
- *  store's per-row cap: the client's JSON whole while it fits; past it, the
- *  longest string field is cut, then the next, until it fits, each cut
- *  field named in `cut` with its full length in characters. A cut keeps the
- *  longest prefix whose JSON text fits, measured after JSON.stringify (a
- *  quote or a control character takes more than one character there), and
- *  never ending inside a surrogate pair (longestFittingPrefix). Should strings alone not make it
- *  fit, only the payload's non-string scalar fields are kept and `cut` says
- *  so (`*` with the whole payload's length). */
+/** The smallest cap the cut honours: `{}`, the shortest valid object. A
+ *  smaller cap is read as this one. */
+export const MIN_JSON_CUT_CAP = 2
+
+/** The payload as kept, always valid JSON and never longer than the cap,
+ *  and what was cut (`cut`, a JSON object naming each cut top-level field
+ *  with its full size in characters; null when nothing was):
+ *  1. the client's JSON whole while it fits;
+ *  2. past it, the largest top-level value is cut first, then the next
+ *     largest, until the text fits: a string to its longest prefix whose
+ *     JSON text fits, measured after JSON.stringify (an escaped character
+ *     takes more than one) and never ending inside a surrogate pair; an
+ *     array to its longest run of leading elements that fits, an object to
+ *     its leading keys that fit (each named with the full size of the
+ *     value's JSON text); a value cut to nothing stays, empty;
+ *  3. should every value be cut to nothing and the text still not fit (a
+ *     cap smaller than the field names themselves), top-level fields are
+ *     dropped from the end, each named, down to `{}`, which always fits
+ *     (MIN_JSON_CUT_CAP). */
 export function heldEventContent(input: Record<string, unknown>, cap = STORE_SAFETY_CAP): { payload: string; cut: string | null } {
+  const limit = Math.max(cap, MIN_JSON_CUT_CAP)
   const whole = JSON.stringify(input)
-  if (whole.length <= cap) return { payload: whole, cut: null }
+  if (whole.length <= limit) return { payload: whole, cut: null }
   const out: Record<string, unknown> = { ...input }
   const cut: Record<string, number> = {}
-  for (;;) {
-    const text = JSON.stringify(out)
-    if (text.length <= cap) return { payload: text, cut: JSON.stringify(cut) }
-    const longest = Object.entries(out)
-      .filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].length > 0)
-      .sort((a, b) => b[1].length - a[1].length)[0]
-    if (longest === undefined) break
-    const [key, value] = longest
-    if (cut[key] === undefined) cut[key] = (input[key] as string).length
-    out[key] = longestFittingPrefix(out, key, value, cap)
+  const sizeOf = (v: unknown): number => (typeof v === 'string' ? v.length : (JSON.stringify(v) ?? '').length)
+  const name = (key: string): void => { if (cut[key] === undefined) cut[key] = sizeOf(input[key]) }
+  const fits = (): boolean => JSON.stringify(out).length <= limit
+  const done = new Set<string>()
+  while (!fits()) {
+    // The largest value not yet cut to nothing.
+    const next = Object.entries(out)
+      .filter(([k, v]) => !done.has(k) && (typeof v === 'string' ? v.length > 0 : Array.isArray(v) ? v.length > 0 : v !== null && typeof v === 'object' && Object.keys(v).length > 0))
+      .sort((a, b) => sizeOf(b[1]) - sizeOf(a[1]))[0]
+    if (next === undefined) break
+    const [key, value] = next
+    name(key)
+    if (typeof value === 'string') out[key] = longestFittingPrefix(out, key, value, limit)
+    else if (Array.isArray(value)) out[key] = value.slice(0, longestFittingCount(out, key, value.length, (n) => value.slice(0, n), limit))
+    else {
+      const entries = Object.entries(value as Record<string, unknown>)
+      out[key] = Object.fromEntries(entries.slice(0, longestFittingCount(out, key, entries.length, (n) => Object.fromEntries(entries.slice(0, n)), limit)))
+    }
+    done.add(key)
   }
-  const scalars = Object.fromEntries(Object.entries(input).filter(([, v]) => v === null || ['number', 'boolean'].includes(typeof v)))
-  return { payload: JSON.stringify(scalars), cut: JSON.stringify({ '*': whole.length }) }
+  // 3. Drop fields from the end until it fits; `{}` always does.
+  const keys = Object.keys(out)
+  while (!fits() && keys.length > 0) {
+    const key = keys.pop()!
+    name(key)
+    delete out[key]
+  }
+  return { payload: JSON.stringify(out), cut: JSON.stringify(cut) }
+}
+
+/** The most leading items `n` (of `total`) such that `out` with `key` set to
+ *  `take(n)` fits the cap; 0 when none does. The JSON length only grows
+ *  with `n`, so a binary search finds it. */
+function longestFittingCount(out: Record<string, unknown>, key: string, total: number, take: (n: number) => unknown, cap: number): number {
+  const fitsAt = (n: number): boolean => JSON.stringify({ ...out, [key]: take(n) }).length <= cap
+  let lo = 0
+  let hi = total
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (fitsAt(mid)) lo = mid
+    else hi = mid - 1
+  }
+  return lo
 }
 
 /** The longest prefix of `value` that, put under `key`, makes `out`'s

@@ -34,13 +34,13 @@
  * read as a file where it is found, never replayed as events, it joins
  * them as extra detail that nothing depends on.
  */
-import { closeSync, constants as fsConstants, fstatSync, openSync, readSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
+import { dirname, join, join as joinPath, resolve as resolvePath, sep } from 'node:path'
 import {
   ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, workflowLaneOf, agentStampOf, MAIN_WRITER,
   type GitSelf, type RegistryHandle,
 } from './persistence/session-registry.js'
-import { SUBAGENT_SUMMARY_KIND } from './run-kinds.js'
+import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
 
@@ -86,8 +86,7 @@ export const noticedByUnlisted = (event: string): string => `the client's list o
 /** The kind of the row that marks where a subagent was resumed in its
  *  lane (D608, D609), and of the row a failed turn of the main agent
  *  leaves in its lane (D647). */
-export const RESUMED_KIND = 'subagent-resumed'
-export const TURN_FAILED_KIND = 'turn-failed'
+export { RESUMED_KIND, TURN_FAILED_KIND } from './run-kinds.js'
 
 /** D690: a subagent's remarks before its reply, read from its transcript
  *  at its stop: the row's kind, the extra-detail key and where they came
@@ -453,7 +452,9 @@ export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentI
   if (!hasRegistry(db) || !hasEndingColumns(db)) return false
   const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
-  const r = db.prepare('UPDATE session_registry SET reply = ?, reply_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != \'\'')
+  // Only a live subagent's: one that stopped or was settled will never
+  // have its reply read (T5), so a reply recorded after its end is refused.
+  const r = db.prepare('UPDATE session_registry SET reply = ?, reply_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != \'\' AND stopped_at IS NULL AND ended IS NULL')
     .run(JSON.stringify({ tool: reply.tool, text: reply.text, cut: reply.cut }), at, s, ref.agentId) as { changes?: number }
   return (r.changes ?? 0) > 0
 }
@@ -568,12 +569,36 @@ export const MAIN_LANE_WRITER = MAIN_WRITER
 // ── Reading a client's file as extra detail (D611, D572, D690) ─────
 
 /** A file the client wrote, read as a file and never followed, opened or
- *  waited on beyond what it is: opened without blocking (a FIFO or a device
- *  never stalls the reader) and without following a final symlink (one
- *  pointing out of the directory the client named is never read), checked
- *  on its own descriptor to be a regular file of at most `maxBytes`, then
- *  read whole. Null otherwise, or on any error. */
-export function readClientFile(path: string, maxBytes: number): string | null {
+ *  waited on beyond what it is (R7, T8): only a path under `root`, the
+ *  directory of the session's own transcript (the client's project
+ *  directory for that session), every directory between them a real
+ *  directory and never a symlink (a symlinked parent never leads the read
+ *  out of it); opened without blocking (a FIFO or a device never stalls the
+ *  reader) and without following a final symlink; checked on its own
+ *  descriptor to be a regular file of at most `maxBytes`; then read whole.
+ *  Null otherwise (outside the root, no root, any error): the read is then
+ *  "unknown". */
+
+/** Whether `path`, resolved lexically (never through a link), lies under
+ *  `root` with every directory between them a directory and not a link. */
+export function confinedUnder(path: string, root: string): boolean {
+  const r = resolvePath(root)
+  const p = resolvePath(path)
+  if (p === r || !p.startsWith(r.endsWith(sep) ? r : r + sep)) return false
+  const parts = p.slice(r.length).split(sep).filter((x) => x !== '')
+  let cur = r
+  for (const part of parts.slice(0, -1)) {
+    cur = joinPath(cur, part)
+    try {
+      const st = lstatSync(cur)
+      if (st.isSymbolicLink() || !st.isDirectory()) return false
+    } catch { return false }
+  }
+  return true
+}
+
+export function readClientFile(path: string, maxBytes: number, root: string | null): string | null {
+  if (root === null || !confinedUnder(path, root)) return null
   let fd: number | null = null
   try {
     fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | (fsConstants.O_NOFOLLOW ?? 0))
@@ -607,15 +632,22 @@ export interface RunFileAttempts {
   byKey: Map<string, string[]>
 }
 
+/** Where a client file may be read: the paths, in order, and the root
+ *  every one of them must lie under (readClientFile). */
+export interface ClientFileCandidates { root: string; paths: string[] }
+
 /** Where the client keeps a workflow run's file: under the directory the
  *  launch's result named (`transcriptDir`), else beside the launching
  *  session's transcript (`<dir>/<session>/subagents/workflows/<run>`), the
- *  layout the client used on 2.1.327. Candidates, in that order. */
-export function runFileCandidates(o: { run: string; transcriptDir: string | null; sessionTranscript: string | null; sessionId: string | null }): string[] {
-  const out: string[] = []
-  if (o.transcriptDir) out.push(join(o.transcriptDir, 'journal.jsonl'))
-  if (o.sessionTranscript && o.sessionId) out.push(join(dirname(o.sessionTranscript), o.sessionId, 'subagents', 'workflows', o.run, 'journal.jsonl'))
-  return out
+ *  layout the client used on 2.1.327; either only under the directory of
+ *  the launching session's own transcript (T8). Null where the launch named
+ *  no session transcript: nothing is read, the file is "unknown". */
+export function runFileCandidates(o: { run: string; transcriptDir: string | null; sessionTranscript: string | null; sessionId: string | null }): ClientFileCandidates | null {
+  if (!o.sessionTranscript) return null
+  const paths: string[] = []
+  if (o.transcriptDir) paths.push(join(o.transcriptDir, 'journal.jsonl'))
+  if (o.sessionId) paths.push(join(dirname(o.sessionTranscript), o.sessionId, 'subagents', 'workflows', o.run, 'journal.jsonl'))
+  return { root: dirname(o.sessionTranscript), paths }
 }
 
 /** The client's run file of one run, read as a file (readClientFile): each
@@ -624,9 +656,10 @@ export function runFileCandidates(o: { run: string; transcriptDir: string | null
  *  file names no run id on its lines (2.1.327), so another run's file at
  *  the place this one's should be is never taken for it. Null where no
  *  candidate is such a file. */
-export function readRunFile(candidates: readonly string[], laneIds: ReadonlySet<string>, maxBytes: number = RUN_FILE_MAX_BYTES): RunFileAttempts | null {
-  for (const path of candidates) {
-    const text = readClientFile(path, maxBytes)
+export function readRunFile(candidates: ClientFileCandidates | null, laneIds: ReadonlySet<string>, maxBytes: number = RUN_FILE_MAX_BYTES): RunFileAttempts | null {
+  if (candidates === null) return null
+  for (const path of candidates.paths) {
+    const text = readClientFile(path, maxBytes, candidates.root)
     if (text === null) continue
     const byAgent = new Map<string, { key: string; label: string | null }>()
     const byKey = new Map<string, string[]>()
@@ -665,8 +698,8 @@ export const REMARKS_MAX_CHARS = 16_000
  * transcript's shape is the client's and undocumented: extra detail that
  * nothing depends on.
  */
-export function remarksBeforeReply(transcriptPath: string, maxBytes: number = REMARKS_TRANSCRIPT_MAX_BYTES): string[] | null {
-  const text = readClientFile(transcriptPath, maxBytes)
+export function remarksBeforeReply(transcriptPath: string, sessionTranscript: string | null, maxBytes: number = REMARKS_TRANSCRIPT_MAX_BYTES): string[] | null {
+  const text = readClientFile(transcriptPath, maxBytes, sessionTranscript !== null ? dirname(sessionTranscript) : null)
   if (text === null) return null
   const out: string[] = []
   let chars = 0

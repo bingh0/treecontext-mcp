@@ -19,9 +19,14 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import {
   HELD_EVENTS_TABLE, HELD_PENDING_FILE, insertHeldEvent, pendHeldEvent, pendingBytes, settlePendingHeldEvents, heldEventOfLine,
+  readPendingLines, newHeldLedgerId, HELD_LAND_ATTEMPTS, HELD_SET_ASIDE_FILE, type HeldEvent,
 } from '../src/persistence/held-events.js'
+import { claimHookGaps } from '../src/hooks/gap-ledger.js'
 import { heldEventContent } from '../src/hooks/held-event.js'
-import { registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
+import { registerSubagent, registerSelf, type GitSelf } from '../src/persistence/session-registry.js'
+import { laneOfRow, MAIN_LANE, UNKNOWN_LANE } from '../src/references.js'
+import { placementsOf } from '../src/persistence/lane-scope.js'
+import { hostname } from 'node:os'
 import { joinWorkflowRun, workflowRunOfTask } from '../src/workflow-runs.js'
 import { importToldMessage } from '../src/handoff.js'
 
@@ -401,5 +406,157 @@ describe('the cut keeps the longest prefix that fits (T7)', () => {
       checked++
     }
     expect(checked).toBeGreaterThan(200)
+  })
+})
+
+describe('the cut of nested values, at every cap (T6, T7)', () => {
+  const shapes: Array<Record<string, unknown>> = [
+    { verdict: 'ok', findings: Array.from({ length: 4000 }, (_, i) => ({ file: `src/f${i}.ts`, line: i, note: 'unchecked token' })) },
+    { a: { b: { c: 'deep'.repeat(50) }, d: [1, 2, 3] }, e: 'tail', f: [[1, 2], [3, 4], ['x'.repeat(40)]] },
+    { k: '😀'.repeat(30), list: ['"', '\\', 'é'.repeat(20)], n: null, t: true },
+  ]
+  it('a structured reply whose bulk is nested keeps its top-level strings and the leading elements of its arrays, naming what it pruned', () => {
+    const r = heldEventContent(shapes[0]!, 20_000)
+    expect(r.payload.length).toBeLessThanOrEqual(20_000)
+    const kept = JSON.parse(r.payload) as { verdict: string; findings: unknown[] }
+    expect(kept.verdict).toBe('ok')
+    expect(kept.findings.length).toBeGreaterThan(100)
+    expect(kept.findings).toEqual((shapes[0]!['findings'] as unknown[]).slice(0, kept.findings.length))
+    expect(JSON.parse(r.cut!)).toEqual({ findings: JSON.stringify(shapes[0]!['findings']).length })
+  })
+  it('is valid JSON within the cap at every cap from the smallest up, on nested shapes', () => {
+    let checked = 0
+    for (const shape of shapes) {
+      const whole = JSON.stringify(shape).length
+      for (let cap = 0; cap <= Math.min(whole, 600); cap++) {
+        const r = heldEventContent(shape, cap)
+        expect(r.payload.length, `cap ${cap}`).toBeLessThanOrEqual(Math.max(cap, 2))
+        expect(() => JSON.parse(r.payload), `cap ${cap}`).not.toThrow()
+        expect(r.payload, `cap ${cap}`).not.toMatch(/\\ud[89ab][0-9a-f]{2}(?!\\ud[c-f])/i)
+        checked++
+      }
+    }
+    expect(heldEventContent(shapes[1]!, 1).payload).toBe('{}')
+    expect(checked).toBeGreaterThan(1000)
+  })
+})
+
+describe('the journal\'s own lines and a subagent\'s remarks are captured events (T3, T1)', () => {
+  const laneIn = (s: FlatStore, session: string, agent: string, run: string, at: number): void => {
+    registerSubagent(s.store.database as never, session, agent, 'workflow-subagent', MAIN, at)
+    joinWorkflowRun(s.store.database as never, session, agent, run)
+  }
+  const rowsOfKind = (name: string, kind: string): Array<{ dedup_class: string; index_col: number; source_label: string | null; session_key: string }> =>
+    raw(name, "SELECT dedup_class, index_col, source_label, session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? ORDER BY rowid", kind)
+
+  it('remarks are the subagent\'s assistant text, the marks rank as a tool event; each dedups in its lane as capture, and the valve takes all three with their session', async () => {
+    const s = await open('lines', { maxSessions: 1 })
+    try {
+      laneIn(s, 'old', 'a1', 'r1', 100)
+      expect(s.retireWorkflowLane({ sessionId: 'old', agentId: 'a1' }, { report: '{"answer":"x"}', at: 101, remarks: ['checking the login form'] })?.remarksId).toBeTruthy()
+      s.markResumed({ sessionId: 'old', agentId: 'a1', agentType: 'workflow-subagent', run: 'r1', at: 102 })
+      s.landHeldEvent({ kind: 'stop-failure', sessionId: 'old', payload: '{"error":"model_not_found"}', receivedAt: 103, ledgerId: 'l-1' })
+      const assistant = 1, tool = 2
+      for (const [kind, col] of [['subagent-remarks', assistant], ['subagent-resumed', tool], ['turn-failed', tool]] as const) {
+        const r = rowsOfKind('lines', kind)
+        expect(r, kind).toHaveLength(1)
+        expect([r[0]!.dedup_class, r[0]!.index_col, r[0]!.source_label], kind).toEqual(['auto', col, 'auto-capture'])
+      }
+      await prose(s, 'new', 300)
+      s.retentionSweep()
+    } finally { await s.close() }
+    for (const kind of ['subagent-remarks', 'subagent-resumed', 'turn-failed']) expect(rowsOfKind('lines', kind), kind).toEqual([])
+  })
+
+  it('T1: two lanes whose remarks read alike each end with their summary row and keep their own remarks', async () => {
+    const s = await open('alike')
+    try {
+      laneIn(s, 's1', 'a1', 'r1', 100)
+      laneIn(s, 's1', 'a2', 'r1', 100)
+      const one = s.retireWorkflowLane({ sessionId: 's1', agentId: 'a1' }, { report: 'same', at: 101, remarks: ['the same remark'] })
+      const two = s.retireWorkflowLane({ sessionId: 's1', agentId: 'a2' }, { report: 'same', at: 101, remarks: ['the same remark'] })
+      for (const r of [one, two]) expect([r?.summaryId != null, r?.remarksId != null]).toEqual([true, true])
+    } finally { await s.close() }
+    expect(raw('alike', "SELECT json_extract(metadata_json, '$._writer_agent_id') AS a, json_extract(metadata_json, '$.kind') AS k FROM nodes WHERE json_extract(metadata_json, '$.kind') IN ('subagent-summary', 'subagent-remarks') ORDER BY a, k"))
+      .toEqual([{ a: 'a1', k: 'subagent-remarks' }, { a: 'a1', k: 'subagent-summary' }, { a: 'a2', k: 'subagent-remarks' }, { a: 'a2', k: 'subagent-summary' }])
+    expect(raw('alike', "SELECT agent_id FROM session_registry WHERE stopped_at IS NOT NULL ORDER BY agent_id")).toEqual([{ agent_id: 'a1' }, { agent_id: 'a2' }])
+  })
+
+  it('T1: a remarks row the store refuses costs the lane neither its summary nor its end', async () => {
+    const s = await open('refused')
+    try {
+      laneIn(s, 's1', 'a1', 'r1', 100)
+      const db = new DatabaseSync(dbOf('refused'))
+      try { db.exec("CREATE TRIGGER no_remarks BEFORE INSERT ON nodes WHEN json_extract(NEW.metadata_json, '$.kind') = 'subagent-remarks' BEGIN SELECT RAISE(ABORT, 'refused'); END") } finally { db.close() }
+      const r = s.retireWorkflowLane({ sessionId: 's1', agentId: 'a1' }, { report: 'done', at: 101, remarks: ['a remark'] })
+      expect([r?.summaryId != null, r?.remarksId]).toEqual([true, null])
+    } finally { await s.close() }
+    expect(raw('refused', "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")).toEqual([{ content: 'done' }])
+    expect(raw('refused', "SELECT stopped_at FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ stopped_at: 101 }])
+  })
+})
+
+describe('one pending event that will not land holds up no other (T2)', () => {
+  it('head of line: the failing line is put back and the rest land; after the stated attempts it is set aside with a gap record, never retried forever', async () => {
+    const s = await open('hol')
+    const path = dbOf('hol')
+    try {
+      for (const [i, kind] of [[1, 'stop-failure'], [2, 'session-end'], [3, 'session-end']] as const) {
+        expect(pendHeldEvent(path, { kind, sessionId: `s${i}`, payload: `{"n":${i}}`, receivedAt: 100 + i, ledgerId: `bad-or-good-${i}` })).toBe('whole')
+      }
+      const land = (e: HeldEvent): boolean => {
+        if (e.ledgerId === 'bad-or-good-1') throw new Error('this one will not land')
+        return s.landHeldEvent(e)
+      }
+      expect(settlePendingHeldEvents(s.store.database, path, { graceMs: 0, land })).toBe(2)
+      expect(raw<{ session_id: string }>('hol', `SELECT session_id FROM ${HELD_EVENTS_TABLE} ORDER BY session_id`).map((r) => r.session_id)).toEqual(['s2', 's3'])
+      for (let tick = 2; tick <= HELD_LAND_ATTEMPTS; tick++) settlePendingHeldEvents(s.store.database, path, { graceMs: 0, land })
+      // Set aside after the stated attempts: out of the pending ledger,
+      // whole in its own file, and a gap record saying what and why.
+      expect(readPendingLines(path)).toEqual([])
+      const aside = readFileSync(join(dirname(path), HELD_SET_ASIDE_FILE), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
+      expect(aside.map((a) => [a['ledgerId'], a['attempts'], a['last_error']])).toEqual([['bad-or-good-1', HELD_LAND_ATTEMPTS, 'this one will not land']])
+      const gaps = claimHookGaps(path, { graceMs: 0 }).gaps
+      expect(gaps.map((g) => [g.hook, g.sessionId])).toEqual([['held-events', 's1']])
+      expect(gaps[0]!.lost).toContain(HELD_SET_ASIDE_FILE)
+      settlePendingHeldEvents(s.store.database, path, { graceMs: 0, land })
+      expect(raw(`hol`, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(2)
+    } finally { await s.close() }
+  })
+
+  it('land then pend: an event the hook landed and then pended again, under the ledger id it made first, lands and acts once', async () => {
+    const s = await open('twice')
+    const path = dbOf('twice')
+    try {
+      const e = { kind: 'stop-failure', sessionId: 's1', payload: '{"error":"model_not_found"}', receivedAt: 100, ledgerId: newHeldLedgerId(100) }
+      expect(s.landHeldEvent(e)).toBe(true)
+      expect(pendHeldEvent(path, e)).toBe('whole')
+      expect(settlePendingHeldEvents(s.store.database, path, { graceMs: 0, land: (x) => s.landHeldEvent(x) })).toBe(1)
+      expect(readPendingLines(path)).toEqual([])
+    } finally { await s.close() }
+    expect(raw(`twice`, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(1)
+    expect(raw(`twice`, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'turn-failed'")).toHaveLength(1)
+  })
+})
+
+describe('a failed turn lands in the lane of the agent whose turn it was (T4)', () => {
+  it('a ticket-door worker\'s session: the worker\'s lane, never main\'s; a session no hook registered: the unknown lane; a registered self: main', async () => {
+    const s = await open('turns')
+    try {
+      await s.registerWorker({ sessionId: 'w1', door: 'library', ticket: { parent: { id: 's1' }, run: 'r1', key: 'k', role: 'reviewer' }, process: { pid: process.pid, start: null, host: hostname() } })
+      registerSelf(s.store.database as never, 's1', MAIN, 90)
+      for (const [session, id] of [['w1', 'l-w'], ['nobody', 'l-n'], ['s1', 'l-s']] as const) {
+        s.landHeldEvent({ kind: 'stop-failure', sessionId: session, payload: '{"error":"model_not_found"}', receivedAt: 100, ledgerId: id })
+      }
+    } finally { await s.close() }
+    const rows = raw<{ m: string; session_key: string }>('turns', "SELECT metadata_json AS m, session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'turn-failed' ORDER BY session_key")
+    const db = new DatabaseSync(dbOf('turns'), { readOnly: true })
+    try {
+      const lanes = rows.map((r) => {
+        const meta = JSON.parse(r.m) as Record<string, unknown>
+        return [r.session_key, laneOfRow(meta, placementsOf(db as never, [r.session_key]).get(r.session_key) ?? null)]
+      })
+      expect(lanes).toEqual([['nobody', UNKNOWN_LANE], ['s1', MAIN_LANE], ['w1', 'reviewer']])
+    } finally { db.close() }
   })
 })

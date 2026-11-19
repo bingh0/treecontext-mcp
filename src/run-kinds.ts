@@ -141,3 +141,13 @@ export function isRunAuthored(meta: Record<string, unknown> | null | undefined):
 /** Where an imported row keeps its file's claims (handoff.ts, D165): a
  *  leaf here, so the run export can read a claim without a cycle. */
 export const HANDOFF_CLAIMS_KEY = '_handoff_claims'
+
+/** The journal's own lines written into a lane as captured events (T3):
+ *  the mark of a subagent resumed under its id (D608) and the row of the
+ *  main agent's failed turn (D647). Captured (`auto-capture`), so the valve
+ *  evicts and demotes them with their session and they dedup in their own
+ *  lane; indexed in the tool column (fts-columns.ts attributeColumn), so a
+ *  search ranks them as a tool event, never as an agent's note or prose. */
+export const RESUMED_KIND = 'subagent-resumed'
+export const TURN_FAILED_KIND = 'turn-failed'
+export const JOURNAL_LINE_KINDS: readonly string[] = [RESUMED_KIND, TURN_FAILED_KIND]

@@ -159,6 +159,7 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/subagent-endings.ts', line: 'WHERE workflow_run = ? AND agent_id != \'\' AND stopped_at IS NULL AND ended IS NULL', reason: 'settling a run\'s live lanes: sets ended, never stopped_at; excludes the self\'s agent id' },
   { file: 'src/subagent-endings.ts', line: 'WHERE workflow_run = ? AND ended = ? AND noticed_at = ? AND noticed_by = ? AND stopped_at IS NULL', reason: 'undoing a run\'s settling: a read of stopped_at, sets none' },
   { file: 'src/subagent-endings.ts', line: 'const r = db.prepare(\'SELECT stopped_at, ended, kind FROM session_registry', reason: 'a read at a subagent\'s start' },
+  { file: 'src/subagent-endings.ts', line: 'const r = db.prepare(\'UPDATE session_registry SET reply = ?, reply_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != ', reason: 'a reply held only for a live subagent: reads stopped_at, sets none (T5)' },
   { file: 'src/subagent-endings.ts', line: '{ stopped_at: number | null; ended: string | null; kind: string | null }', reason: 'the read\'s type' },
   { file: 'src/subagent-endings.ts', line: 'if (r.stopped_at === null && r.ended === null) return', reason: 'a live subagent started again changes nothing' },
   { file: 'src/subagent-endings.ts', line: '`UPDATE session_registry SET stopped_at = NULL, ended = NULL', reason: 'the resume clear of a subagent started again under its id (D608); a subagent\'s id, never the self\'s' },
