@@ -195,4 +195,6 @@ workflow subagent resumed; a `StopFailure` with no `agent_id` (the main
 agent's turn), or for a service error rather than a refusal; a `/restart`
 that changes the session id; `SessionEnd` reasons `resume` and `logout`; a
 compaction while a workflow runs; a workflow subagent in a worktree of its
-own; a session killed with no end event.
+own; a session killed with no end event; a `StopFailure` with any error
+but `model_not_found` (all three recorded carry it, so a failure matcher of
+that value would reach every recorded failure).

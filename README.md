@@ -106,7 +106,10 @@ store `0.1.0-beta.3` has migrated stops draining until you restart it. A
 `0.1.0-beta.2` migrated, it kept draining, but without beta.2's
 re-indexing of treecontext's own echoes, so the echoes it drained were
 indexed with their results until a beta.2 server healed them. Quit first
-and none of it happens.
+and none of it happens. Upgrading to `0.1.0-beta.5`: after `treecontext
+install --force`, restart every open Claude Code session; a beta.4
+server still running steps aside once beta.5 has moved the store to its
+schema, and drains nothing until its session restarts.
 
 Install the new beta over the old one:
 
@@ -422,7 +425,10 @@ the existing journal forward to the new identity and tells you it did,
 rather than starting an empty one. If two journals were already split
 this way before you upgraded, `treecontext doctor` names the pair and
 `treecontext stores merge <src> <dst>` reunites them (backups first;
-the source is never deleted for you).
+the source is never deleted for you). The merge carries the source's
+entries and the session ends and failures Claude Code reported to it
+(held events, including any still waiting beside the source store), each
+once.
 
 ## 5. Using it day to day
 

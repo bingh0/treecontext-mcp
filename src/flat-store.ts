@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
+import { HELD_EVENTS_TABLE, heldBytesOfTree, heldEventsOfSessions } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
 import { handoffMetadata, claimedSender, exporterName, HANDOFF_LANE_PREFIX, SUBAGENT_SUMMARY_KIND, type HandoffSource } from './handoff.js'
@@ -2583,11 +2584,12 @@ export class FlatStore implements MemoryStore {
       ...(opts?.lane !== undefined ? { resumePointerOtherLanes: allPointers - pointerRows.length, otherLanes: otherLanes ?? [] } : {}),
       ...(pendingSupersessions.length > 0 ? { pendingSupersessions } : {}),
       // Same stored-bytes gauge demoteOverBudget() steers by, so status
-      // and the valve can never disagree about "over budget".
+      // and the valve can never disagree about "over budget": the tree's
+      // rows and its sessions' held events (D519, D607).
       retention: {
-        storeBytes: agg.bytes,
+        storeBytes: agg.bytes + heldBytesOfTree(this.db, this.treeId),
         budgetBytes: this.maxStoreBytes,
-        overBudget: agg.bytes > this.maxStoreBytes,
+        overBudget: agg.bytes + heldBytesOfTree(this.db, this.treeId) > this.maxStoreBytes,
         sessionCap: this.maxSessions,
       },
     }
@@ -2877,9 +2879,9 @@ export class FlatStore implements MemoryStore {
         sessions: shape.sessions,
       },
       retention: {
-        storeBytes: agg.bytes,
+        storeBytes: agg.bytes + heldBytesOfTree(this.db, this.treeId),
         budgetBytes: this.maxStoreBytes,
-        overBudget: agg.bytes > this.maxStoreBytes,
+        overBudget: agg.bytes + heldBytesOfTree(this.db, this.treeId) > this.maxStoreBytes,
       },
     }
   }
@@ -3804,7 +3806,13 @@ export class FlatStore implements MemoryStore {
         // metadata session ids, SQL comparison does not, and a numeric
         // session_id once produced an empty archive under a tombstone
         // that claimed otherwise (round-3 review, S2).
-        const archivePath = this.writeNodesArchive(s, sessionRows.map((r) => r.node_id))
+        // A session's held events (D519, D607) leave with it, archived in
+        // the same file and deleted in the same transaction: the client
+        // session the rows name and any client session a worker's rows
+        // keep beside it.
+        const clientSessions = [...new Set([s, ...sessionRows.map((r) => parseMeta(r.metadata_json)?.['_client_session_id']).filter((x): x is string => typeof x === 'string')])]
+        const held = heldEventsOfSessions(this.db, clientSessions)
+        const archivePath = this.writeNodesArchive(s, sessionRows.map((r) => r.node_id), held)
         // Long sweeps must outlive their lease honestly: heartbeat per
         // victim session so a >TTL sweep cannot be joined by a second
         // sweeper mid-interleaving (G4 review, finding 4). renewAll
@@ -3817,7 +3825,8 @@ export class FlatStore implements MemoryStore {
         // next trigger.
         if (!this.sweepLeaseHeld(lease, 'mid-eviction', { evicted })) return { evicted, demoted: 0 }
         this.db.transaction(() => {
-          this.insertTombstone(s, sessionRows, archivePath)
+          this.insertTombstone(s, sessionRows, archivePath, held.length)
+          for (const h of held) this.db.prepare(`DELETE FROM ${HELD_EVENTS_TABLE} WHERE id = ?`).run(h['id'] as number)
           // Dedup state follows the rows out in this same transaction
           // (G2): the curated index entries and — via the FK cascade —
           // the window anchors, so no post-commit window exists where a
@@ -3863,7 +3872,7 @@ export class FlatStore implements MemoryStore {
    *  export format (importJson-compatible), fsynced before return so the
    *  file durably exists before the caller's delete/shrink transaction.
    *  Used by eviction (session victim set) and demotion (pre-shrink). */
-  private writeNodesArchive(base: string, nodeIds: string[]): string {
+  private writeNodesArchive(base: string, nodeIds: string[], heldEvents: Array<Record<string, unknown>> = []): string {
     const path = this.nextArchivePath(base)
     // Chunked IN clause: SQLite caps bound parameters at 32,766 and a
     // plan can exceed that on stores with a raised maxAutoEntries.
@@ -3878,11 +3887,11 @@ export class FlatStore implements MemoryStore {
       )
     }
     full.sort((a, b) => Number(a['created_at']) - Number(b['created_at']))
-    this.writeArchiveFile(path, full)
+    this.writeArchiveFile(path, full, heldEvents)
     return path
   }
 
-  private writeArchiveFile(path: string, full: Array<Record<string, unknown>>): void {
+  private writeArchiveFile(path: string, full: Array<Record<string, unknown>>, heldEvents: Array<Record<string, unknown>> = []): void {
     const nodes = full.map((r) => ({
       nodeId: r['node_id'],
       parentId: r['parent_id'],
@@ -3903,7 +3912,9 @@ export class FlatStore implements MemoryStore {
     // and lands 0600 on create, never umask-default (docs/security.md §3).
     const fd = openSync(path, 'wx', 0o600)
     try {
-      writeSync(fd, JSON.stringify({ version: 1, namespace: this.namespace, nodes }))
+      // held_events: the evicted sessions' held client events (D519,
+      // D607), whole, as their table holds them; absent when none.
+      writeSync(fd, JSON.stringify({ version: 1, namespace: this.namespace, nodes, ...(heldEvents.length > 0 ? { held_events: heldEvents } : {}) }))
       fsyncSync(fd)
     } finally {
       closeSync(fd)
@@ -3924,6 +3935,7 @@ export class FlatStore implements MemoryStore {
     session: string,
     sessionRows: Array<{ created_at: number }>,
     archivePath: string,
+    heldEvents = 0,
   ): void {
     const now = Date.now() / 1000
     const first = new Date(sessionRows[0]!.created_at * 1000).toISOString()
@@ -3935,7 +3947,8 @@ export class FlatStore implements MemoryStore {
       depth: 0,
       isLeaf: true,
       content:
-        `[session archived] ${session}: ${sessionRows.length} entries (${first} — ${last}) ` +
+        `[session archived] ${session}: ${sessionRows.length} entries (${first} — ${last})` +
+        `${heldEvents > 0 ? ` and ${heldEvents} held client event${heldEvents === 1 ? '' : 's'}` : ''} ` +
         `evicted by session-count retention → ${archivePath}`,
       summary: '',
       createdAt: now,
@@ -3950,6 +3963,7 @@ export class FlatStore implements MemoryStore {
         _archived_session: session,
         _archive_path: archivePath,
         _archive_entries: sessionRows.length,
+        ...(heldEvents > 0 ? { _archive_held_events: heldEvents } : {}),
       },
     })
     if (!inserted) {
@@ -4050,7 +4064,10 @@ export class FlatStore implements MemoryStore {
     const totalRow = this.db
       .prepare('SELECT SUM(LENGTH(CAST(content AS BLOB))) AS total FROM nodes WHERE tree_id = ?')
       .get(this.treeId) as { total: number | null }
-    let total = totalRow.total ?? 0
+    // The tree's sessions' held events count too (D519, D607): they leave
+    // with their sessions at eviction, and are never shrunk here, so the
+    // rows' demotion makes room for them.
+    let total = (totalRow.total ?? 0) + heldBytesOfTree(this.db, this.treeId)
     if (total <= this.maxStoreBytes) return 0
     if (this.archiveDir === null) return 0 // never destroy what cannot be archived
 

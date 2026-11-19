@@ -24,7 +24,7 @@
  */
 import { resolveDbPath, openHookDb, payloadWriter } from './shared.js'
 import { recordHookGap } from './gap-ledger.js'
-import { hasHeldEvents, insertHeldEvent, pendHeldEvent, type HeldEvent } from '../persistence/held-events.js'
+import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
 import { STORE_SAFETY_CAP } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
 
@@ -33,8 +33,8 @@ import { dbg } from '../debug.js'
  *  longest string field is cut, then the next, until it fits, each cut
  *  field named in `cut` with its full length in characters. A cut keeps the
  *  longest prefix whose JSON text fits, measured after JSON.stringify (a
- *  quote or a control character takes more than one character there), and
- *  never ends inside a surrogate pair. Should strings alone not make it
+ *  quote or a control character takes more than one character there),
+ *  which never ends inside a surrogate pair (longestFittingPrefix). Should strings alone not make it
  *  fit, only the payload's non-string scalar fields are kept and `cut` says
  *  so (`*` with the whole payload's length). */
 export function heldEventContent(input: Record<string, unknown>, cap = STORE_SAFETY_CAP): { payload: string; cut: string | null } {
@@ -58,8 +58,7 @@ export function heldEventContent(input: Record<string, unknown>, cap = STORE_SAF
 }
 
 /** The longest prefix of `value` that, put under `key`, makes `out`'s
- *  JSON text fit `cap` (empty when none does), never ending on the first
- *  half of a surrogate pair. */
+ *  JSON text fit `cap` (empty when none does). */
 function longestFittingPrefix(out: Record<string, unknown>, key: string, value: string, cap: number): string {
   const fits = (k: number): boolean => JSON.stringify({ ...out, [key]: value.slice(0, k) }).length <= cap
   let lo = 0
@@ -69,10 +68,13 @@ function longestFittingPrefix(out: Record<string, unknown>, key: string, value: 
     if (fits(mid)) lo = mid
     else hi = mid - 1
   }
-  let k = fits(lo) ? lo : 0
-  const last = value.charCodeAt(k - 1)
-  if (k > 0 && last >= 0xd800 && last <= 0xdbff) k--
-  return value.slice(0, k)
+  // No guard for a split surrogate pair is needed: JSON.stringify escapes
+  // a lone half as six characters where the whole pair costs two, so a
+  // prefix ending on a first half fits only if the prefix one longer (the
+  // whole pair) fits too, and the search never stops below a prefix that
+  // fits (its every `hi` is one less than a length that did not fit, the
+  // first being the whole value, which did not).
+  return value.slice(0, fits(lo) ? lo : 0)
 }
 
 /** Hold one event. Never throws: a hook must not fail the client. */
@@ -100,16 +102,19 @@ export function holdEvent(input: Record<string, unknown>, kind: string, hook: st
     // Pending beside the store, whole, until this build's drain moves it
     // into the table; only a ledger nobody can write is a gap.
     try {
-      if (dbPath !== null && pendHeldEvent(dbPath, event)) {
-        dbg(`hook:${hook}`, 'event pending beside the store', { kind, error })
+      const kept = dbPath !== null ? pendHeldEvent(dbPath, event) : 'not-kept'
+      if (kept !== 'not-kept') {
+        dbg(`hook:${hook}`, `event pending beside the store (${kept})`, { kind, error })
         return
       }
       dbg(`hook:${hook}`, 'event not held', { kind, error })
       if (dbPath !== null) {
+        const pending = pendingBytes(dbPath)
         recordHookGap(dbPath, {
           hook, sessionId, ...(writer.agentId ? { agentId: writer.agentId } : {}), ...(writer.agentType ? { agentType: writer.agentType } : {}),
           at: event.receivedAt, error,
-          lost: `The ${kind === 'session-end' ? 'session end' : 'failure'} Claude Code reported was not kept.`,
+          lost: `The ${kind === 'session-end' ? 'session end' : 'failure'} Claude Code reported was not kept`
+            + (pending >= PENDING_HARD_BYTES ? `: ${pending} bytes of held events already wait beside the store, past its ${PENDING_HARD_BYTES}-byte ceiling, for a drain of this build.` : '.'),
         })
       }
     } catch { /* the exit code stays 0 */ }

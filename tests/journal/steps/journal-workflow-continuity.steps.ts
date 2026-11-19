@@ -242,6 +242,11 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     expect(ownUnder(w.wcSettings!, event, w.ihome!)[0]!.timeout ?? 0).toBeGreaterThan(1.5)
   })
 
+  // Limit, stated: every StopFailure recorded (2.1.327, three of them)
+  // carries the error `model_not_found`, the only one the probes could make
+  // the client produce. A failure matcher of that value would reach every
+  // recorded failure and this step would stay green; only a recording of
+  // another error (a rate limit, a server error) closes that.
   reg.define(/^the client's failure event is wired$/, async (w: WorkflowContinuityWorld) => {
     const held = await expectWired(w, failureEvent(), STOP_FAILURE_KIND)
     for (const { row, recorded } of held) {
@@ -257,7 +262,10 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     const r = isThisRelease(String(release))
     expect(r.ok, `this build is not cut for ${String(release)}: ${r.why}`).toBe(true)
     // The hooks block and the hook scripts a published 0.1.0-beta.4 install
-    // wrote, recorded (tests/fixtures/installs/0.1.0-beta.4/README.md).
+    // wrote, recorded (tests/fixtures/installs/0.1.0-beta.4/README.md). It
+    // was recorded on Linux: on Windows this lays POSIX commands under the
+    // world's home, which the doctor's row reads by the scripts they name;
+    // CI's Windows leg is this step's first run there.
     const recorded = JSON.parse(readFileSync(join(TS_ROOT, 'tests', 'fixtures', 'installs', '0.1.0-beta.4', 'claude-settings-hooks.json'), 'utf8')) as { hooks: HookBlock; hook_scripts: string[] }
     for (const event of [sessionEndEvent(), failureEvent()]) expect(Object.keys(recorded.hooks)).not.toContain(event)
     await openInstallWorld(w, ['.claude'])
@@ -299,14 +307,14 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     expect(items.get(event)).toBe(missed)
   })
 
-  reg.define(/^the developer running the doctor sees the command that wires them$/, (w: WorkflowContinuityWorld) => {
+  reg.define(/^the developer running the doctor sees the command that wires them$/, async (w: WorkflowContinuityWorld) => {
     const { fix } = unwiredItems(w.wcDoctor!.stdout)
     expect(fix).toBe('treecontext install --force --agent claude')
     // Claude Code's own row, which prints the same fix for the scripts the
     // earlier install lacks, says its approvals' "nothing to do" is the
     // approvals', never the row's.
     const lines = w.wcDoctor!.stdout.split('\n')
-    const row = lines.findIndex((l) => /^\[warn\] Claude Code: MCP configured/.test(l))
+    const row = lines.findIndex((l) => l.startsWith('[warn] Claude Code: MCP configured'))
     expect(row, `doctor printed no Claude Code row:\n${w.wcDoctor!.stdout}`).toBeGreaterThanOrEqual(0)
     expect(lines[row]).toMatch(/hooks incomplete \(missing: [^)]*\)/)
     expect(lines[row]).toMatch(/; remedy: nothing to do for the approvals$/)
@@ -322,5 +330,11 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     }
     // step-lint: allow unearned-absence -- the step's own first read found the row by this same text (unwiredItems): the needle fires
     expect(tcCli(w, ['doctor']).stdout).not.toMatch(/capture events/)
+    // And the re-wired hooks hold what the client sends: every recorded
+    // session end and failure, fired through the block now installed.
+    w.wcSettings = settingsOf(w)
+    w.wcList = readEventList()
+    await expectWired(w, sessionEndEvent(), SESSION_END_KIND)
+    await expectWired(w, failureEvent(), STOP_FAILURE_KIND)
   })
 }

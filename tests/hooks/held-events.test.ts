@@ -32,7 +32,7 @@ import { IngestionLoop } from '../../src/server/ingestion.js'
 import { maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import { STORE_SAFETY_CAP } from '../../src/persistence/capture-constants.js'
 import { openCaptureWorld, adoptCaptureStore, runHook, type CaptureWorld } from '../journal/capture-harness.js'
-import { recordedSession, replayRecordedSession } from '../journal/standins.js'
+import { recordedSession, replayRecordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from '../journal/standins.js'
 import { sandboxedSpawnEnv, nodeTsArgs, CLI_TS } from '../helpers/cli-spawn.js'
 import { TS_ROOT } from '../journal/proc.js'
 
@@ -150,7 +150,7 @@ describe('a store an earlier build\'s server left below schema 038: the event wa
     const w = world()
     await openCaptureWorld(w)
     const e = { kind: 'session-end', sessionId: 's1', payload: '{"reason":"other"}', receivedAt: 100 }
-    expect(pendHeldEvent(w.dbPath!, e)).toBe(true)
+    expect(pendHeldEvent(w.dbPath!, e)).toBe('whole')
     const line = readFileSync(join(dirname(w.dbPath!), HELD_PENDING_FILE), 'utf8')
     expect(settlePendingHeldEvents(w.store!.store.database, w.dbPath!, { graceMs: 0 })).toBe(1)
     writeFileSync(join(dirname(w.dbPath!), HELD_PENDING_FILE), line)
@@ -175,6 +175,36 @@ describe('a payload with no session id', () => {
     expect(rows(w.dbPath!, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toEqual([])
     expect(gaps(w.dbPath!)).toEqual([])
     expect(existsSync(join(dirname(w.dbPath!), HELD_PENDING_FILE))).toBe(false)
+  })
+})
+
+describe('a failure past the per-row cap, through the installed command', () => {
+  it('is held as valid JSON under the cap, its last message cut and marked with its full length (a recorded StopFailure, its last_assistant_message the recorded text repeated past the cap: constructed from the recording)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const recorded = ENDINGS[FAILURE]!
+    const text = String(recorded['last_assistant_message'])
+    const long = text.repeat(Math.ceil((STORE_SAFETY_CAP + 1000) / text.length))
+    const payload = { ...recorded, cwd: w.proj, last_assistant_message: long }
+    // the command the block install writes runs for this event
+    const [command] = installedCommandsFor(recorded)
+    expect(command).toBeDefined()
+    const r = spawnSync(process.execPath, nodeTsArgs(CLI_TS, ['hook', hookDispatchOf(command!)!, ...hookArgsOf(command!)]), {
+      input: JSON.stringify(payload),
+      env: sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') }),
+      cwd: TS_ROOT, encoding: 'utf8', timeout: 30_000,
+    })
+    expect(r.status).toBe(0)
+    expect(r.stdout).toBe('')
+    const held = rows(w.dbPath!, `SELECT payload, cut, json_valid(payload) AS valid FROM ${HELD_EVENTS_TABLE}`)
+    expect(held).toHaveLength(1)
+    expect(held[0]!['valid']).toBe(1)
+    expect(String(held[0]!['payload']).length).toBeLessThanOrEqual(STORE_SAFETY_CAP)
+    expect(JSON.parse(String(held[0]!['cut']))).toEqual({ last_assistant_message: long.length })
+    const kept = JSON.parse(String(held[0]!['payload'])) as Record<string, unknown>
+    expect(kept['error']).toBe('model_not_found')
+    expect(long.startsWith(String(kept['last_assistant_message']))).toBe(true)
+    expect(String(kept['last_assistant_message']).length).toBeGreaterThan(STORE_SAFETY_CAP - 2000)
   })
 })
 

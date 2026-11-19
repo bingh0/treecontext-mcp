@@ -20,7 +20,10 @@
  * once (by its ledger id), when the store has it. So no event is lost to an
  * upgrade, and no drain journals one.
  */
-import { appendLedgerLine, claimLedgerLines } from '../hooks/gap-ledger.js'
+import { appendLedgerLine, claimLedgerLines, ledgerPaths } from '../hooks/gap-ledger.js'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 
 export const SESSION_END_KIND = 'session-end'
 export const STOP_FAILURE_KIND = 'stop-failure'
@@ -30,7 +33,7 @@ export const HELD_EVENTS_TABLE = 'held_events'
 
 /** What these functions need of a connection: a hook's own handle or the
  *  library's Database wrapper. */
-interface Prepares { prepare(sql: string): { get(...args: never[]): unknown; run(...args: never[]): unknown } }
+interface Prepares { prepare(sql: string): { get(...args: never[]): unknown; run(...args: never[]): unknown; all(...args: never[]): unknown } }
 
 /** The table, spelled once: the migration and the hook's existence check
  *  read it. `payload` is the client's JSON, always valid JSON; `cut` names
@@ -84,10 +87,60 @@ export function insertHeldEvent(db: Prepares, e: HeldEvent): void {
   ).run(...([e.kind, e.sessionId, e.agentId ?? null, e.agentType ?? null, e.payload, e.cut ?? null, e.receivedAt, e.ledgerId ?? null] as never[]))
 }
 
-/** Keep an event pending beside the store. True when a ledger took it. */
-export function pendHeldEvent(dbPath: string, e: HeldEvent): boolean {
+/**
+ * The pending ledger's bounds. While no drain of this build runs (an
+ * outage, a store an earlier build still serves), every event a hook could
+ * not put in the table waits here. A failure's payload is about a
+ * kilobyte as recorded (2.1.327); a long outage with a workflow of a
+ * thousand failing subagents is a few megabytes. Past PENDING_SOFT_BYTES a
+ * new event is kept cut (pendingCutPayload: the session, the event, the
+ * agent and the client's reason or error, each bounded, and `cut` naming
+ * the whole payload's length); past PENDING_HARD_BYTES it is not kept and
+ * the hook records a gap saying so. Never silently dropped, never
+ * unbounded: the file stays under the hard ceiling plus one cut line.
+ */
+export const PENDING_SOFT_BYTES = 8 * 1024 * 1024
+export const PENDING_HARD_BYTES = 32 * 1024 * 1024
+
+/** The bytes a store's pending ledgers hold now, live and claimed. */
+export function pendingBytes(dbPath: string): number {
+  let total = 0
+  for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
+    let names: string[] = []
+    try { names = readdirSync(dirname(path)) } catch { continue }
+    for (const name of names) {
+      if (name !== basename(path) && !name.startsWith(`${basename(path)}.claimed-`)) continue
+      try { total += statSync(join(dirname(path), name)).size } catch { /* gone meanwhile */ }
+    }
+  }
+  return total
+}
+
+/** The cut form of a held event's payload: what names it, each string at
+ *  most 200 characters. */
+export function pendingCutPayload(payload: string): string {
+  let p: Record<string, unknown> = {}
+  try { p = JSON.parse(payload) as Record<string, unknown> } catch { /* the names below stay absent */ }
+  const keep: Record<string, unknown> = {}
+  for (const k of ['hook_event_name', 'session_id', 'agent_id', 'agent_type', 'reason', 'error']) {
+    const v = p[k]
+    if (typeof v === 'string') keep[k] = v.slice(0, 200)
+  }
+  return JSON.stringify(keep)
+}
+
+/** Keep an event pending beside the store, within the bounds above.
+ *  `kept` says how: whole, cut, or not at all (the caller's gap). */
+export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: number; hard?: number } = {}): 'whole' | 'cut' | 'not-kept' {
+  const soft = bounds.soft ?? PENDING_SOFT_BYTES
+  const hard = bounds.hard ?? PENDING_HARD_BYTES
   const ledgerId = `${Math.round(e.receivedAt * 1000).toString(36)}-${process.pid.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-  return appendLedgerLine(dbPath, HELD_PENDING_FILE, JSON.stringify({ ...e, ledgerId }))
+  const now = pendingBytes(dbPath)
+  const whole = JSON.stringify({ ...e, ledgerId })
+  if (now + Buffer.byteLength(whole) <= soft) return appendLedgerLine(dbPath, HELD_PENDING_FILE, whole) ? 'whole' : 'not-kept'
+  if (now >= hard) return 'not-kept'
+  const cut = JSON.stringify({ ...e, payload: pendingCutPayload(e.payload), cut: JSON.stringify({ '*': e.payload.length, pending_over: soft }), ledgerId })
+  return appendLedgerLine(dbPath, HELD_PENDING_FILE, cut) ? 'cut' : 'not-kept'
 }
 
 /** Move the store's pending held events into the table (this build's
@@ -98,19 +151,92 @@ export function pendHeldEvent(dbPath: string, e: HeldEvent): boolean {
 export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number } = {}): number {
   if (!hasHeldEvents(db)) return 0
   const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
-  let moved = 0
-  for (const line of lines) {
-    let e: HeldEvent
-    try {
-      const raw = JSON.parse(line) as HeldEvent
-      if (typeof raw.kind !== 'string' || typeof raw.sessionId !== 'string' || typeof raw.payload !== 'string' || typeof raw.receivedAt !== 'number') throw new Error('not a held event')
-      e = raw
-    } catch {
-      e = { kind: 'unreadable', sessionId: '', payload: JSON.stringify({ line }), receivedAt: Date.now() / 1000, ledgerId: `unreadable-${line.length}-${line.slice(0, 64)}` }
-    }
-    insertHeldEvent(db, e)
-    moved++
-  }
+  for (const line of lines) insertHeldEvent(db, heldEventOfLine(line))
   done()
-  return moved
+  return lines.length
+}
+
+/** A pending ledger line as the event it holds; a line that does not
+ *  parse as one is kept as it was read, kind `unreadable`, identified by a
+ *  hash of the whole line (two torn lines are two events). */
+export function heldEventOfLine(line: string): HeldEvent {
+  try {
+    const raw = JSON.parse(line) as HeldEvent
+    if (typeof raw.kind !== 'string' || typeof raw.sessionId !== 'string' || typeof raw.payload !== 'string' || typeof raw.receivedAt !== 'number') throw new Error('not a held event')
+    return raw
+  } catch {
+    return { kind: 'unreadable', sessionId: '', payload: JSON.stringify({ line }), receivedAt: Date.now() / 1000, ledgerId: `unreadable-${createHash('sha256').update(line).digest('hex')}` }
+  }
+}
+
+/** A store's pending ledger lines, live and claimed, read without claiming
+ *  them (stores merge reads a source it never writes). */
+export function readPendingLines(dbPath: string): string[] {
+  const lines: string[] = []
+  for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
+    let names: string[] = []
+    try { names = readdirSync(dirname(path)) } catch { continue }
+    for (const name of names.sort()) {
+      if (name !== basename(path) && !name.startsWith(`${basename(path)}.claimed-`)) continue
+      try { lines.push(...readFileSync(join(dirname(path), name), 'utf8').split('\n').filter((l) => l.trim() !== '')) } catch { /* gone meanwhile */ }
+    }
+  }
+  return lines
+}
+
+/** stores merge: the source's held events into the destination, each once.
+ *  `db` is the destination with the source attached as `alias`; a source
+ *  row keeps its ledger id, or is identified by the source store and its id
+ *  there, so a re-run copies nothing twice. The source's pending ledger is
+ *  read (not claimed: the source is left as it was) and each line lands
+ *  once by its ledger id. Returns what was copied from each. */
+export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string, sourceDbPath: string): { table: number; pending: number } {
+  if (!hasHeldEvents(db)) return { table: 0, pending: 0 }
+  let table = 0
+  const srcHas = db.prepare(`SELECT 1 FROM ${alias}.sqlite_master WHERE type = 'table' AND name = ?`).get(...([HELD_EVENTS_TABLE] as never[])) !== undefined
+  if (srcHas) {
+    const r = db.prepare(
+      `INSERT INTO ${HELD_EVENTS_TABLE} (kind, session_id, agent_id, agent_type, payload, cut, received_at, ledger_id)
+       SELECT kind, session_id, agent_id, agent_type, payload, cut, received_at, COALESCE(ledger_id, 'merge:' || ? || ':' || id)
+         FROM ${alias}.${HELD_EVENTS_TABLE} WHERE true ORDER BY id
+       ON CONFLICT (ledger_id) WHERE ledger_id IS NOT NULL DO NOTHING`,
+    ).run(...([sourceStore] as never[])) as { changes?: number | bigint }
+    table = Number(r.changes ?? 0)
+  }
+  let pending = 0
+  for (const line of readPendingLines(sourceDbPath)) {
+    const r = db.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(...([heldEventOfLine(line).ledgerId ?? ''] as never[]))
+    if (r !== undefined) continue
+    insertHeldEvent(db, heldEventOfLine(line))
+    pending++
+  }
+  return { table, pending }
+}
+
+/** The bytes a tree's held events take: those of the sessions the tree
+ *  holds rows of, so a store of several namespaces counts each once per
+ *  tree its session writes to. Counted in the byte budget beside the
+ *  tree's own rows (FlatStore's status, vitals and demotion read one
+ *  gauge). 0 on a store below 038. A held event whose session has no row
+ *  in any tree is counted by none. */
+export function heldBytesOfTree(db: Prepares, treeId: string | number): number {
+  if (!hasHeldEvents(db)) return 0
+  const r = db.prepare(
+    `SELECT COALESCE(SUM(LENGTH(CAST(h.payload AS BLOB)) + COALESCE(LENGTH(CAST(h.cut AS BLOB)), 0)), 0) AS bytes FROM ${HELD_EVENTS_TABLE} h
+      WHERE EXISTS (SELECT 1 FROM nodes n WHERE n.tree_id = ? AND n.session_key = h.session_id)`,
+  ).get(...([treeId] as never[])) as { bytes: number } | undefined
+  return Number(r?.bytes ?? 0)
+}
+
+/** The held events of a set of client sessions, whole, for the retention
+ *  valve's archive (a session's held events leave with the session). */
+export function heldEventsOfSessions(db: Prepares, sessionIds: string[]): Array<Record<string, unknown>> {
+  if (sessionIds.length === 0 || !hasHeldEvents(db)) return []
+  const out: Array<Record<string, unknown>> = []
+  for (let i = 0; i < sessionIds.length; i += 900) {
+    const chunk = sessionIds.slice(i, i + 900)
+    const stmt = db.prepare(`SELECT * FROM ${HELD_EVENTS_TABLE} WHERE session_id IN (${chunk.map(() => '?').join(',')}) ORDER BY id`)
+    out.push(...(stmt.all(...(chunk as never[])) as Array<Record<string, unknown>>))
+  }
+  return out
 }

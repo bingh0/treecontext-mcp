@@ -455,6 +455,7 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
   }
 
   let perNamespace: NamespaceCounts[]
+  let held = { table: 0, pending: 0 }
   try {
     // ATTACH cannot run inside a transaction, so it happens here and the
     // whole copy runs in ONE immediate transaction below. See
@@ -473,6 +474,10 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
       const store = await FlatStore.open({ database: dstDb, ownsDatabase: false })
       const result = store.mergeFromAttachedStore({ label: `store-merge:${src}`, sourceStore: src })
       perNamespace = result.perNamespace
+      // The source's held client events (D519, D607): its table and the
+      // events still pending beside it, each landing once.
+      const { mergeHeldEvents } = await import('../persistence/held-events.js')
+      held = mergeHeldEvents(dstDb, MERGE_SRC_ALIAS, src, srcDbPath)
     } finally {
       dstDb.prepare(`DETACH DATABASE ${MERGE_SRC_ALIAS}`).run()
     }
@@ -508,6 +513,10 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
       + `they remain in ${src}.`,
     )
   }
+  log(
+    `Held client events: ${held.table} copied from ${src}'s table and ${held.pending} from the events pending beside it `
+    + '(each lands once; a re-run copies none again).',
+  )
   log(
     `Consistency is guaranteed: ${src} was attached and read inside one immediate transaction. `
     + `Completeness assumes a quiet source — anything written to ${src} while the merge ran is not included.`,
