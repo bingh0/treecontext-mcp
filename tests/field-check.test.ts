@@ -11,10 +11,14 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, appendFileSync, symlinkSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
-import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, runHook, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession, replayRecordedSession, replayedTranscriptPath } from './journal/standins.js'
+import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, runHook, hookJson, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession, replayedTranscriptPath, clientRunFilesBeside } from './journal/standins.js'
+import { FlatStore } from '../src/flat-store.js'
+import { writeSessionBeacon } from '../src/session-beacon.js'
 import { spawnCli } from './helpers/cli-spawn.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
@@ -25,8 +29,10 @@ import { workflowLaunchOf, taskNotificationOf } from '../src/workflow-runs.js'
 import { recordHookGap } from '../src/hooks/gap-ledger.js'
 import {
   noteSighting, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
-  scriptNamesAgentType, ASSUMPTION_WORDS, TRANSCRIPT_HEAD_BYTES, type FieldFinding, type ConfigHandle,
+  scriptNamesAgentType, ASSUMPTION_WORDS, TRANSCRIPT_HEAD_BYTES, TRANSCRIPT_TAIL_BYTES, checkLaunch, readWorkflowRuns, workflowRunsRow,
+  FIELD_SCRIPT_PREFIX, type FieldFinding, type ConfigHandle, type WorkflowRunsReading,
 } from '../src/field-check.js'
+import { markDefaultAgents, FIELD_SCRIPT_MARKS_MAX } from '../src/field-check-marks.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -146,7 +152,7 @@ describe('the signs, read from what the client sends', () => {
     expect(agentsOfResult(undefined)).toEqual({ count: null, done: null })
   })
 
-  it('the version is read from the head of a transcript, or is none', () => {
+  it('the version is read from a transcript\'s newest entries, or its oldest, or is none', () => {
     const w = world()
     openCaptureSandbox(w)
     const file = join(w.proj!, 't.jsonl')
@@ -154,8 +160,8 @@ describe('the signs, read from what the client sends', () => {
     expect(clientVersionOf(file)).toBe('2.1.330')
     writeFileSync(file, `${JSON.stringify({ type: 'user' })}\n`)
     expect(clientVersionOf(file)).toBeNull()
-    // an entry past the head is not read
-    writeFileSync(file, `${'x'.repeat(TRANSCRIPT_HEAD_BYTES + 10)}\n${JSON.stringify({ version: '1.2.3' })}\n`)
+    // an entry in the middle, past the head and before the tail, is not read
+    writeFileSync(file, `${'x'.repeat(TRANSCRIPT_HEAD_BYTES)}\n${JSON.stringify({ version: '1.2.3' })}\n${'y'.repeat(TRANSCRIPT_TAIL_BYTES + 10)}\n`)
     expect(clientVersionOf(file)).toBeNull()
     expect(clientVersionOf(join(w.proj!, 'absent.jsonl'))).toBeNull()
     expect(clientVersionOf(undefined)).toBeNull()
@@ -209,8 +215,11 @@ describe('a workflow whose default subagents report another type (derived from a
     expect(scriptNamesAgentType((event['tool_input'] as Record<string, unknown>)['script'])).toBe(false)
     runHook(w, 'post-tool-use', at(event))
     // the subagents start under a type the client renamed
+    // the stops arrive as recorded, their transcript paths naming the run
+    // (so each lane is placed in it, whatever its type)
     for (const s of events.filter((e) => e['hook_event_name'] === 'SubagentStart')) runHook(w, 'subagent-start', { ...at(s), agent_type: 'workflow-agent' })
-    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM session_registry WHERE agent_type = 'workflow-agent'")[0]).toEqual({ n: 3 })
+    for (const s of events.filter((e) => e['hook_event_name'] === 'SubagentStop')) runHook(w, 'subagent-stop', { ...at(s), agent_transcript_path: replayedTranscriptPath(w, s, 'agent_transcript_path'), agent_type: 'workflow-agent' })
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM session_registry WHERE agent_type = 'workflow-agent' AND workflow_run = ?", run)[0]).toEqual({ n: 3 })
     runHook(w, 'user-prompt-submit', at(resultOf(events, task)))
     const [f] = findingsOf(w)
     expect(findingsOf(w)).toHaveLength(1)
@@ -330,12 +339,11 @@ describe('the packet carries a finding once (the session-start hook)', () => {
     expect(findingsOf(w)[0]!.carriedAt).not.toBeNull()
   }, 240_000)
 
-  it('the line is outside the clear packet\'s own budget cut, after what it keeps', async () => {
+  it('a clear whose predecessor is unknown says so and still carries the line', async () => {
     const w = world()
     await openCaptureWorld(w)
     replayRecordedSession(w, recordedSession(V, THREE), { lines: silent })
     const text = start(w, 'clear')
-    // a clear whose predecessor is unknown says so and still carries the line
     expect(text).toContain('looks broken')
   }, 240_000)
 })
@@ -456,4 +464,338 @@ describe('a run still open (a recorded workflow, replayed up to its result)', ()
     expect(row[0]).not.toContain('finding:')
     expect(row[0]!.startsWith('[ok]')).toBe(true)
   }, 120_000)
+})
+
+// ── The unit's fixes (the review of 2026-11-19) ──────────────────────────
+
+const asAt = (w: CaptureWorld) => (e: Record<string, unknown>): Record<string, unknown> => ({ ...e, cwd: w.proj, session_id: w.sessionId, transcript_path: replayedTranscriptPath(w, e, 'transcript_path') })
+const marksOf = (w: CaptureWorld): string[] => rowsOf<{ key: string }>(w.dbPath!, `SELECT key FROM store_config WHERE key LIKE '${FIELD_SCRIPT_PREFIX}%' ORDER BY key`).map((r) => r.key)
+const withoutRunId = (event: Record<string, unknown>): Record<string, unknown> => {
+  const response = { ...(event['tool_response'] as Record<string, unknown>) }
+  delete response['runId']
+  return response
+}
+
+describe('the client\'s version is read as every client file is read (F1, F8)', () => {
+  it('a FIFO at the transcript path stalls nothing: the hook exits at once, the version is unknown, and the finding is still raised', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const { event } = launchOf(recordedSession(V, THREE))
+    const fifo = join(w.proj!, 'session.jsonl')
+    expect(spawnSync('mkfifo', [fifo]).status).toBe(0)
+    const r = runHook(w, 'post-tool-use', { ...event, cwd: w.proj, session_id: w.sessionId, transcript_path: fifo, tool_response: withoutRunId(event) })
+    expect(r.ms).toBeLessThan(15_000)
+    expect(findingsOf(w)).toMatchObject([{ id: 'launch-run-id', version: null }])
+  }, 120_000)
+
+  it('a link at the transcript path that leads out of the session\'s directory is never followed, a missing file is unknown', () => {
+    const w = world()
+    openCaptureSandbox(w)
+    const outside = join(w.home!, 'outside.jsonl')
+    writeFileSync(outside, `${JSON.stringify({ type: 'user', version: '6.6.6' })}\n`)
+    const link = join(w.proj!, 'link.jsonl')
+    symlinkSync(outside, link)
+    expect(clientVersionOf(outside)).toBe('6.6.6')
+    expect(clientVersionOf(link)).toBeNull()
+    expect(clientVersionOf(join(w.proj!, 'absent.jsonl'))).toBeNull()
+  })
+
+  it('a session started on an older client and resumed on a newer one names the newer: the newest entry that names a version, the head only where the tail names none', () => {
+    const w = world()
+    openCaptureSandbox(w)
+    const file = join(w.proj!, 't.jsonl')
+    writeFileSync(file, `${JSON.stringify({ type: 'user', version: '2.1.320' })}\n${'x'.repeat(TRANSCRIPT_TAIL_BYTES + 10)}\n${JSON.stringify({ type: 'user', version: '2.1.328' })}\n${JSON.stringify({ type: 'assistant' })}\n`)
+    expect(clientVersionOf(file)).toBe('2.1.328')
+    // a file all of whose entries past the head name none: the head's
+    writeFileSync(file, `${JSON.stringify({ type: 'user', version: '2.1.320' })}\n${'x'.repeat(TRANSCRIPT_TAIL_BYTES + 10)}\n`)
+    expect(clientVersionOf(file)).toBe('2.1.320')
+  })
+})
+
+describe('a script the journal cannot read as naming no agent type arms nothing (F2)', () => {
+  it('a nested workflow\'s launch (the script calls workflow() on a script file) raises no finding over a healthy run of named-type subagents', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, 'workflow-named-agent-type.ndjson')
+    // the one change: the launch's script is the nested form, which names no type itself
+    ;(launchOf(events).event['tool_input'] as Record<string, unknown>)['script'] = "return await workflow({ scriptPath: '/probe/work/reviewers.js' })"
+    replayRecordedSession(w, events)
+    expect(findingsOf(w)).toEqual([])
+    expect(marksOf(w)).toEqual([])
+  }, 180_000)
+
+  it('only a launch whose script text is there, names no type, calls no workflow() and names no script file arms the sign', () => {
+    const db = memoryConfig()
+    const launch = (toolInput: unknown, run: string): void => checkLaunch(db, { toolName: 'Workflow', response: { runId: run }, toolInput, transcriptPath: null, at: 1, run })
+    launch({ script: "agent('x')" }, 'wf_plain')
+    launch({ script: "await workflow({ scriptPath: 'a.js' })" }, 'wf_nested')
+    launch({ scriptPath: '/p/a.js' }, 'wf_file')
+    launch({ script: "agent('x')", scriptPath: '/p/a.js' }, 'wf_both')
+    launch({ script: "agent('x', { agentType: 'reviewer' })" }, 'wf_named')
+    launch(undefined, 'wf_none')
+    const keys = ((db as unknown as DatabaseSync).prepare(`SELECT key FROM store_config WHERE key LIKE '${FIELD_SCRIPT_PREFIX}%'`).all() as Array<{ key: string }>).map((r) => r.key)
+    expect(keys).toEqual([`${FIELD_SCRIPT_PREFIX}wf_plain`])
+  })
+})
+
+describe('an Agent-tool subagent still waiting for its run at a result is no lane of the run (F3)', () => {
+  it('a client that sent no workflow subagent events is a subagent-events finding, whatever the Agent tool\'s subagent is doing', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    const { task } = launchOf(events)
+    const resultLine = events.indexOf(resultOf(events, task))
+    const sid = String(events[0]!['session_id'])
+    replayRecordedSession(w, events, { lines: (l, e) => l < resultLine && silent(l, e) })
+    // the Agent tool's call and its subagent's start, in the same session (lines 3 and 4 of the recording)
+    replayRecordedSession(w, recordedSession('2.1.327', 'agent-tool-background-return.ndjson'), { sessionId: sid, lines: (l) => l === 3 || l === 4 })
+    expect(rowsOf(w.dbPath!, "SELECT agent_type, workflow_wait FROM session_registry WHERE agent_id = 'a20b207a77fac4df5'")).toEqual([{ agent_type: 'general-purpose', workflow_wait: 1 }])
+    replayRecordedSession(w, events, { lines: (l) => l === resultLine })
+    expect(findingsOf(w).map((f) => f.id)).toEqual(['subagent-events'])
+  }, 240_000)
+})
+
+describe('the doctor\'s read of the runs is one pass over the nodes (F4)', () => {
+  it('200 open launches in a store of 200,000 nodes read in well under the seconds a scan per launch took', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec(`CREATE TABLE store_config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE nodes (node_id TEXT PRIMARY KEY, metadata_json TEXT, created_at REAL, source_label TEXT);
+      CREATE TABLE workflow_launches (run TEXT, launched_at REAL, ended_at REAL, unlisted_at REAL)`)
+    const node = db.prepare('INSERT INTO nodes (node_id, metadata_json, created_at, source_label) VALUES (?, ?, ?, NULL)')
+    const launch = db.prepare('INSERT INTO workflow_launches (run, launched_at, ended_at, unlisted_at) VALUES (?, ?, NULL, NULL)')
+    db.exec('BEGIN')
+    for (let i = 0; i < 200_000; i++) node.run(`n${i}`, JSON.stringify({ kind: i % 50 === 0 ? 'checkpoint' : 'note', _cc_session_id: 's1', run: `wf_${i % 1000}` }), 1000 + i)
+    for (let i = 0; i < 200; i++) launch.run(`wf_${i}`, 10)
+    // five of the launches closed by hand afterwards, one closed before it was launched
+    for (let i = 0; i < 5; i++) node.run(`c${i}`, JSON.stringify({ kind: 'run-close', run: `wf_${i}` }), 500_000 + i)
+    node.run('cold', JSON.stringify({ kind: 'run-close', run: 'wf_5' }), 5)
+    db.exec('COMMIT')
+    const t0 = Date.now()
+    const read = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0])
+    const ms = Date.now() - t0
+    console.log(`readWorkflowRuns: 200 open launches, 200,000 nodes: ${ms} ms`)
+    expect(read.open).toHaveLength(195)
+    expect(read.open).not.toContain('wf_0')
+    expect(read.open).toContain('wf_5')
+    expect(ms).toBeLessThan(3000)
+    db.close()
+  }, 120_000)
+})
+
+describe('the packet line sits where D643 puts it: after the chapter summary and the bookmark, before the rest (F6)', () => {
+  it('a clear\'s packet opens with the chapter, then the bookmark, then the finding\'s one line, then the turns', async () => {
+    const w = world()
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true })
+    defers.push(() => store.close())
+    w.store = store
+    const root = w.sessionId!
+    await store.insert('plan: the chapter before the clear; next: its tests', { metadata: { next_session: true, _cc_session_id: root }, createdAt: Date.now() / 1000 - 600 })
+    await store.insert('where I am: the bookmark', { metadata: { kind: 'bookmark', _cc_session_id: root }, createdAt: Date.now() / 1000 - 300 })
+    await store.insert('a developer turn after them', { metadata: { _cc_session_id: root, role: 'user' }, createdAt: Date.now() / 1000 - 100 })
+    const raw = new DatabaseSync(w.dbPath!)
+    try { noteSighting(raw as unknown as ConfigHandle, { id: 'launch-run-id', at: 1000, version: '9.9.0' }) } finally { raw.close() }
+    writeSessionBeacon(w.dbPath!, process.pid, root, w.proj!, { rewrite: true })
+    w.sessionId = `cc-${randomBytes(6).toString('hex')}`
+    const run = runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'clear', transcript_path: join(w.proj!, 't.jsonl') })
+    const out = hookJson(run.stdout)?.['hookSpecificOutput'] as Record<string, unknown> | undefined
+    const lines = String(out?.['additionalContext'] ?? '').split('\n')
+    const at = (re: RegExp): number => lines.findIndex((l) => re.test(l))
+    const chapter = at(/^Chapter summary,/)
+    const bookmark = at(/^Bookmark,/)
+    const finding = at(/looks broken/)
+    const rest = at(/^(Since|No developer turn|Your newest)/)
+    expect(chapter).toBe(0)
+    expect(bookmark).toBeGreaterThan(chapter)
+    expect(finding).toBeGreaterThan(bookmark)
+    expect(rest).toBeGreaterThan(finding)
+    expect(lines.filter((l) => l.includes('looks broken'))).toHaveLength(1)
+  }, 120_000)
+})
+
+describe('the field check\'s mark of a launch is kept until the run\'s result, and no longer (F7)', () => {
+  it('is forgotten at the result (a hook run on a recorded launch and its result)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    const { event, run, task } = launchOf(events)
+    const at = asAt(w)
+    runHook(w, 'post-tool-use', at(event))
+    expect(marksOf(w)).toEqual([`${FIELD_SCRIPT_PREFIX}${run}`])
+    for (const s of events.filter((e) => EDGES.includes(String(e['hook_event_name'])))) runHook(w, s['hook_event_name'] === 'SubagentStart' ? 'subagent-start' : 'subagent-stop', { ...at(s), agent_transcript_path: s['agent_transcript_path'] === undefined ? undefined : replayedTranscriptPath(w, s, 'agent_transcript_path') })
+    runHook(w, 'user-prompt-submit', at(resultOf(events, task)))
+    expect(marksOf(w)).toEqual([])
+    expect(findingsOf(w)).toEqual([])
+  }, 240_000)
+
+  it('is forgotten when the run is seen unlisted with no result (stopped unfinished), the other run\'s mark kept', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, 'two-workflows-one-name-one-stopped.ndjson')
+    const resultLines = new Set(events.flatMap((e, i) => (e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null ? [i] : [])))
+    replayRecordedSession(w, events, { lines: (l) => !resultLines.has(l) })
+    const launches = rowsOf<{ run: string; unlisted_at: number | null }>(w.dbPath!, 'SELECT run, unlisted_at FROM workflow_launches')
+    const stopped = launches.filter((l) => l.unlisted_at !== null).map((l) => l.run)
+    const open = launches.filter((l) => l.unlisted_at === null).map((l) => l.run)
+    expect(stopped.length).toBeGreaterThan(0)
+    for (const r of stopped) expect(marksOf(w)).not.toContain(`${FIELD_SCRIPT_PREFIX}${r}`)
+    for (const r of open) expect(marksOf(w)).toContain(`${FIELD_SCRIPT_PREFIX}${r}`)
+  }, 240_000)
+
+  it('is forgotten when a later launch of the same run names a type; the marks kept are bounded, the newest staying', () => {
+    const db = memoryConfig()
+    const launch = (script: string, at: number): void => checkLaunch(db, { toolName: 'Workflow', response: { runId: 'wf_a' }, toolInput: { script }, transcriptPath: null, at, run: 'wf_a' })
+    launch("agent('x')", 1)
+    expect((db as unknown as DatabaseSync).prepare('SELECT COUNT(*) AS n FROM store_config').get()).toEqual({ n: 1 })
+    launch("agent('x', { agentType: 'reviewer' })", 2)
+    expect((db as unknown as DatabaseSync).prepare('SELECT COUNT(*) AS n FROM store_config').get()).toEqual({ n: 0 })
+    for (let i = 0; i < FIELD_SCRIPT_MARKS_MAX + 50; i++) markDefaultAgents(db, `wf_${i}`, 100 + i)
+    const keys = ((db as unknown as DatabaseSync).prepare('SELECT key FROM store_config').all() as Array<{ key: string }>).map((r) => r.key)
+    expect(keys).toHaveLength(FIELD_SCRIPT_MARKS_MAX)
+    expect(keys).toContain(`${FIELD_SCRIPT_PREFIX}wf_${FIELD_SCRIPT_MARKS_MAX + 49}`)
+    expect(keys).not.toContain(`${FIELD_SCRIPT_PREFIX}wf_0`)
+  })
+})
+
+describe('what the surviving mutants of the review lacked', () => {
+  it('a result that says it ran no subagents and had replies from some is no workflow that started none: a firm finding', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    const { event, task } = launchOf(events)
+    const at = asAt(w)
+    runHook(w, 'post-tool-use', at(event))
+    const notice = String(resultOf(events, task)['prompt'])
+    const odd = notice.replace(/<agent_count>\d+<\/agent_count>/, '<agent_count>0</agent_count>').replace(/<agents_done>\d+<\/agents_done>/, '<agents_done>3</agents_done>')
+    runHook(w, 'user-prompt-submit', { ...at(resultOf(events, task)), prompt: odd })
+    expect(findingsOf(w)).toMatchObject([{ id: 'subagent-events', either: false, agents: 3 }])
+  }, 120_000)
+
+  it('a failed Workflow call checks nothing at its launch', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const { event } = launchOf(recordedSession(V, THREE))
+    runHook(w, 'post-tool-use', { ...asAt(w)(event), hook_event_name: 'PostToolUseFailure', tool_response: undefined, error: withoutRunId(event) })
+    expect(findingsOf(w)).toEqual([])
+    runHook(w, 'post-tool-use', { ...asAt(w)(event), tool_response: withoutRunId(event) })
+    expect(findingsOf(w).map((f) => f.id)).toEqual(['launch-run-id'])
+  }, 120_000)
+
+  it('the check runs after the run\'s close: lanes only the client\'s run file places, at the result, are lanes of the run', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    const { event, task } = launchOf(events)
+    clientRunFilesBeside(w, V, THREE)
+    const at = (e: Record<string, unknown>): Record<string, unknown> => ({ ...e, cwd: w.proj, transcript_path: replayedTranscriptPath(w, e, 'transcript_path') })
+    runHook(w, 'post-tool-use', at(event))
+    // the subagents start under a type the client renamed: no start places them, no stop arrives
+    for (const s of events.filter((e) => e['hook_event_name'] === 'SubagentStart')) runHook(w, 'subagent-start', { ...at(s), agent_type: 'workflow-agent' })
+    expect(rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM session_registry WHERE workflow_run IS NOT NULL')[0]).toEqual({ n: 0 })
+    runHook(w, 'user-prompt-submit', at(resultOf(events, task)))
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM session_registry WHERE workflow_placed_by = 'run-file'")[0]).toEqual({ n: 3 })
+    // the events did arrive; what the check can say is that no default subagent reported the type
+    expect(findingsOf(w).map((f) => f.id)).toEqual(['default-type'])
+  }, 240_000)
+})
+
+describe('the doctor\'s row, below the charter (mutants of the review)', () => {
+  const reading = (o: Partial<WorkflowRunsReading>): WorkflowRunsReading => ({ open: [], stopped: [], gaps: [], findings: [], any: true, ...o })
+
+  it('a gap in a lane alone makes the row warn; an open run alone does not; the names are capped at ten', () => {
+    expect(workflowRunsRow(reading({ gaps: ['wf_a'] }))).toMatchObject({ status: 'warn', detail: 'with a gap in a lane: wf_a' })
+    expect(workflowRunsRow(reading({ open: ['wf_a'] }))).toMatchObject({ status: 'ok', detail: 'open: wf_a' })
+    const runs = (n: number): string[] => Array.from({ length: n }, (_v, i) => `wf_${i + 1}`)
+    expect(workflowRunsRow(reading({ open: runs(10) }))!.detail).toBe(`open: ${runs(10).join(', ')}`)
+    expect(workflowRunsRow(reading({ open: runs(12) }))!.detail).toBe(`open: ${runs(10).join(', ')} and 2 more`)
+  })
+
+  it('a run closed by hand after its launch is not listed as open', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    const { run, task } = launchOf(events)
+    replayRecordedSession(w, events, { lines: (l) => l < events.indexOf(resultOf(events, task)) })
+    expect(runsRow(doctor(w))[0]).toContain(`open: ${run}`)
+    await w.store!.closeRun({ run, reason: 'closed by the developer', by: 'the developer' })
+    expect(runsRow(doctor(w))[0]).not.toContain('open:')
+  }, 240_000)
+})
+
+describe('the two signals the join of two workflows rests on, watched (the owner\'s ruling of 2026-11-19)', () => {
+  const startedLanes = (w: CaptureWorld, events: Array<Record<string, unknown>>): void => {
+    const at = asAt(w)
+    runHook(w, 'post-tool-use', at(launchOf(events).event))
+    for (const s of events.filter((e) => e['hook_event_name'] === 'SubagentStart')) runHook(w, 'subagent-start', at(s))
+  }
+
+  it('a workflow subagent stops with a transcript path that names no run, while its run is open: a finding at the stop, on the version', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    transcriptWithVersion(w, events, '9.9.0')
+    startedLanes(w, events)
+    expect(rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM session_registry WHERE workflow_run IS NOT NULL')[0]).toEqual({ n: 3 })
+    const [stop] = events.filter((e) => e['hook_event_name'] === 'SubagentStop')
+    // as recorded: the path names the run, no sign
+    runHook(w, 'subagent-stop', { ...asAt(w)(stop!), agent_transcript_path: replayedTranscriptPath(w, stop!, 'agent_transcript_path') })
+    expect(findingsOf(w)).toEqual([])
+    const [again] = events.filter((e) => e['hook_event_name'] === 'SubagentStop').slice(1)
+    runHook(w, 'subagent-stop', { ...asAt(w)(again!), agent_transcript_path: join(w.proj!, `agent-${String(again!['agent_id'])}.jsonl`) })
+    expect(findingsOf(w)).toMatchObject([{ id: 'stop-path', run: launchOf(events).run, version: '9.9.0' }])
+    expect(runsRow(doctor(w))[0]).toContain(`the assumption that ${ASSUMPTION_WORDS['stop-path']} looks broken`)
+  }, 240_000)
+
+  it('is silent for a path that is absent, for a subagent no run names (the Agent tool\'s), and for a run already over', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    startedLanes(w, events)
+    const stops = events.filter((e) => e['hook_event_name'] === 'SubagentStop')
+    const plain = (e: Record<string, unknown>, path: string | undefined): Record<string, unknown> => ({ ...asAt(w)(e), agent_transcript_path: path })
+    runHook(w, 'subagent-stop', plain(stops[0]!, undefined))
+    runHook(w, 'subagent-stop', plain(stops[1]!, ''))
+    // the Agent tool's subagent, in the same session, under no run
+    const agent = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
+    replayRecordedSession(w, agent, { sessionId: w.sessionId!, lines: (l) => l === 4 || l === 12 })
+    expect(findingsOf(w)).toEqual([])
+    // the run over: its result arrives, then a late stop with a path naming none
+    const { task } = launchOf(events)
+    runHook(w, 'user-prompt-submit', asAt(w)(resultOf(events, task)))
+    runHook(w, 'subagent-stop', plain(stops[2]!, join(w.proj!, 'agent-late.jsonl')))
+    expect(findingsOf(w)).toEqual([])
+  }, 240_000)
+
+  const agentFilesOf = (w: CaptureWorld, events: Array<Record<string, unknown>>): void => {
+    for (const s of events.filter((e) => e['hook_event_name'] === 'SubagentStop')) {
+      const p = replayedTranscriptPath(w, s, 'agent_transcript_path')
+      mkdirSync(dirname(p), { recursive: true })
+      writeFileSync(p, '{}\n')
+    }
+  }
+
+  it('a result with no run file where the journal looks for it, the files of the run\'s subagents plainly there: a finding; with the run file beside, none', async () => {
+    const lost = world()
+    await openCaptureWorld(lost)
+    const events = recordedSession(V, THREE)
+    agentFilesOf(lost, events)
+    replayRecordedSession(lost, events)
+    expect(findingsOf(lost)).toMatchObject([{ id: 'run-file', run: launchOf(events).run }])
+    expect(runsRow(doctor(lost))[0]).toContain(`the assumption that ${ASSUMPTION_WORDS['run-file']} looks broken`)
+
+    const kept = world()
+    await openCaptureWorld(kept)
+    agentFilesOf(kept, events)
+    clientRunFilesBeside(kept, V, THREE)
+    replayRecordedSession(kept, recordedSession(V, THREE))
+    expect(findingsOf(kept)).toEqual([])
+  }, 300_000)
+
+  it('is silent where nothing shows the client still writes beside the run file: a replay without the run files and without the subagents\' files', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    replayRecordedSession(w, recordedSession(V, THREE))
+    expect(findingsOf(w)).toEqual([])
+  }, 240_000)
 })

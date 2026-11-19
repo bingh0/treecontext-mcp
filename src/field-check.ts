@@ -21,10 +21,17 @@
  *  - no default subagent of a workflow reports the type
  *    "workflow-subagent" (at the result: the run has lanes, none of the
  *    type, the script having named no agent type of its own).
- * The two undocumented signals that tell two workflows at once apart (the
- * transcript path at a subagent's stop, the client's run file, D669 to
- * D671) are NOT signs of this check: D656 does not name them; whether it
- * should is the owner's question.
+ * The owner's ruling of 2026-11-19 adds the two undocumented signals that
+ * tell two workflows at once apart (D669 to D671), each watched and
+ * reported when it stops working:
+ *  - a subagent placed in a run stops with a transcript path that names
+ *    no run, while that run is open (subagent-stop.ts, at the stop);
+ *  - at a workflow's result no run file is found where the journal looks
+ *    for it, though the files of the run's subagents are plainly there
+ *    (the evidence that the client still writes into that directory; a
+ *    replay without the run files has none, so raises nothing).
+ * Where the journal is unsure, it says nothing: a missed finding is
+ * acceptable, a false one is not.
  *
  * Where it is kept: a row of the store's own `store_config` per assumption
  * (`field_finding:<id>`), no table of its own. One finding per assumption:
@@ -40,22 +47,26 @@
  * Nothing here clears a finding: the journal has no sign that the client
  * went back, and the rulings do not say one should.
  */
-import { closeSync, openSync, readSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { hasWorkflowCandidates, hasWorkflowLanes, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { readClientFile } from './subagent-endings.js'
+import { runFileMissingBesideSubagents, workflowRunOfTranscriptPath } from './workflow-runs.js'
+import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
+
+export { FIELD_SCRIPT_PREFIX }
 
 /** The store_config key prefix of a finding. */
 export const FIELD_FINDING_PREFIX = 'field_finding:'
-/** The store_config key prefix of a launch whose script named no agent
- *  type, so every subagent of the run is a default one. */
-export const FIELD_SCRIPT_PREFIX = 'field_check_default_agents:'
 
-export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type'
+export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file'
 
 /** The assumption each finding is about, in the scenarios' words. */
 export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
   'subagent-events': 'the client sends the subagent start and stop events for a workflow',
   'launch-run-id': 'the launch\'s result carries the run\'s id',
   'default-type': `a default subagent reports the type "${WORKFLOW_SUBAGENT_AGENT_TYPE}"`,
+  'stop-path': 'the transcript path at a workflow subagent\'s stop names its run',
+  'run-file': 'the client\'s run file of a workflow is found where the journal looks for it',
 }
 
 export const ASSUMPTION_IDS = Object.keys(ASSUMPTION_WORDS) as AssumptionId[]
@@ -67,6 +78,8 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
     + (f.agents !== null && f.agents > 0 ? `, whose result carried the replies of ${f.agents} subagents` : ''),
   'launch-run-id': (f) => `a launch's result${f.task !== null ? ` (task ${f.task})` : ''} carried no run id`,
   'default-type': (f) => `no default subagent of the run ${f.run ?? 'unknown'} reported the type "${WORKFLOW_SUBAGENT_AGENT_TYPE}"`,
+  'stop-path': (f) => `a subagent placed in the open run ${f.run ?? 'unknown'} stopped with a transcript path that names no run`,
+  'run-file': (f) => `the result of the run ${f.run ?? 'unknown'} came with no run file where the journal looks for it, though the files of its subagents are there`,
 }
 
 export interface FieldFinding {
@@ -196,29 +209,40 @@ export function takeNewFindings(db: ConfigHandle, at: number): FieldFinding[] {
 
 // ── The client's version ─────────────────────────────────────────────
 
-/** How much of the head of the session's transcript is read for the
- *  version: the client writes it on every entry. */
+/** How much of the head and of the tail of the session's transcript is
+ *  read for the version: the client writes it on every entry. */
 export const TRANSCRIPT_HEAD_BYTES = 64 * 1024
+export const TRANSCRIPT_TAIL_BYTES = 256 * 1024
+
+const VERSION_RE = /"version"\s*:\s*"(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)"/g
 
 /**
- * The version of the client that wrote a session's transcript, read from
- * the head of the file the event's `transcript_path` names (the client
- * stamps its version on each entry; no event payload names one, D634).
- * Null where the file cannot be read or names none: the finding then says
- * so. Not verified against a recorded transcript: the recordings hold none.
+ * The version of the client that wrote a session's newest entries, read
+ * from the tail of the file the event's `transcript_path` names (the
+ * client stamps its version on each entry; no event payload names one,
+ * D634): a session started on an older client and resumed on a newer one
+ * names the newer. Where the tail names none, the head's. Read as the
+ * journal reads every file of the client's (readClientFile: only a path
+ * confined to its own directory, opened without blocking and without
+ * following a link, a regular file, a bounded window), so a FIFO or a
+ * link out of the directory is "unknown" and never stalls the hook. Null
+ * where the file cannot be read or names none: the finding then says so.
+ * Not verified against a recorded transcript: the recordings hold none.
  */
 export function clientVersionOf(transcriptPath: unknown): string | null {
   if (typeof transcriptPath !== 'string' || transcriptPath === '') return null
-  let fd: number | null = null
-  try {
-    fd = openSync(transcriptPath, 'r')
-    const buf = Buffer.alloc(TRANSCRIPT_HEAD_BYTES)
-    const n = readSync(fd, buf, 0, buf.length, 0)
-    const m = /"version"\s*:\s*"(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)"/.exec(buf.subarray(0, n).toString('utf8'))
-    return m ? m[1]! : null
-  } catch { return null } finally {
-    if (fd !== null) { try { closeSync(fd) } catch { /* closed */ } }
+  const root = dirname(transcriptPath)
+  const lastIn = (text: string | null): string | null => {
+    if (text === null) return null
+    let last: string | null = null
+    for (const m of text.matchAll(VERSION_RE)) last = m[1]!
+    return last
   }
+  const tail = lastIn(readClientFile(transcriptPath, TRANSCRIPT_TAIL_BYTES, root, 'tail'))
+  if (tail !== null) return tail
+  const head = readClientFile(transcriptPath, TRANSCRIPT_HEAD_BYTES, root, 'head')
+  const m = head === null ? null : new RegExp(VERSION_RE.source).exec(head)
+  return m ? m[1]! : null
 }
 
 // ── The signs ─────────────────────────────────────────────────────────
@@ -238,6 +262,20 @@ export function launchWithoutRunId(toolName: unknown, response: unknown): { task
  *  subagent; without one every subagent of the run is a default one. */
 export function scriptNamesAgentType(script: unknown): boolean {
   return typeof script !== 'string' || /\bagentType\b/.test(script)
+}
+
+/** Whether a launch's script is the whole of what its subagents are
+ *  started by, and starts every one of them with the default type: the
+ *  script text is there, names no agent type, calls no other workflow
+ *  (`workflow(`, whose script may name types the launch never shows) and
+ *  the launch names no script file (`scriptPath`, whose text the launch
+ *  does not carry). Where the journal cannot tell, it is not. */
+export function scriptLeavesAgentsDefault(toolInput: unknown): boolean {
+  if (toolInput === null || typeof toolInput !== 'object' || Array.isArray(toolInput)) return false
+  const t = toolInput as Record<string, unknown>
+  if (typeof t['script'] !== 'string') return false
+  if (t['scriptPath'] !== undefined && t['scriptPath'] !== null) return false
+  return !scriptNamesAgentType(t['script']) && !/\bworkflow\s*\(/.test(t['script'])
 }
 
 /** What the client's completion notice says of the subagents it ran: its
@@ -265,23 +303,29 @@ export function checkLaunch(db: ConfigHandle, e: { toolName: unknown; response: 
       noteSighting(db, { id: 'launch-run-id', at: e.at, version: clientVersionOf(e.transcriptPath), task: none.task })
       return
     }
-    const script = e.toolInput !== null && typeof e.toolInput === 'object' ? (e.toolInput as Record<string, unknown>)['script'] : undefined
-    if (typeof script === 'string' && !scriptNamesAgentType(script) && hasConfig(db)) {
-      db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(`${FIELD_SCRIPT_PREFIX}${e.run}`, String(e.at))
-    }
+    if (!hasConfig(db)) return
+    // A later launch of the same run that names a type (or whose script the
+    // journal cannot read as naming none) leaves the run with no mark.
+    if (scriptLeavesAgentsDefault(e.toolInput)) markDefaultAgents(db, e.run, e.at)
+    else forgetDefaultAgents(db, e.run)
   } catch { /* the check never costs the recording */ }
 }
 
-/** The lanes of a run for the check: those the registry places in it and
- *  those waiting for a run among whose candidates it is. Their types. */
-function laneTypesOf(db: RegistryHandle, run: string): Array<string | null> {
+/** The lanes of a run for the check, their types: those the registry
+ *  places in it, and those waiting for a run among whose candidates it is.
+ *  Where the launch's script named no agent type (`defaultOnly`), every
+ *  subagent of the run is a default one, so a waiting lane of another type
+ *  is no lane of it: the Agent tool's subagent waiting for its run is
+ *  evidence for neither sign (D669). Where the script may name types, a
+ *  waiting lane of any type may be the run's, and counts. */
+function laneTypesOf(db: RegistryHandle, run: string, defaultOnly: boolean): Array<string | null> {
   if (!hasWorkflowLanes(db)) return []
   const types: Array<string | null> = (db.prepare("SELECT agent_type FROM session_registry WHERE workflow_run = ? AND agent_id != ''").all(run) as Array<{ agent_type: string | null }>).map((r) => r.agent_type)
   if (hasWorkflowCandidates(db)) {
     const waiting = db.prepare(
-      `SELECT agent_type FROM session_registry WHERE workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL
+      `SELECT agent_type FROM session_registry WHERE workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL${defaultOnly ? ' AND agent_type = ?' : ''}
           AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,
-    ).all(run) as Array<{ agent_type: string | null }>
+    ).all(...(defaultOnly ? [WORKFLOW_SUBAGENT_AGENT_TYPE, run] : [run])) as Array<{ agent_type: string | null }>
     types.push(...waiting.map((r) => r.agent_type))
   }
   return types
@@ -295,22 +339,52 @@ function laneTypesOf(db: RegistryHandle, run: string): Array<string | null> {
  */
 export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string; task: string; prompt: unknown; transcriptPath: unknown; at: number }): void {
   try {
-    const lanes = laneTypesOf(db, e.run)
     const asked = db.prepare('SELECT value FROM store_config WHERE key = ?').get(`${FIELD_SCRIPT_PREFIX}${e.run}`) as { value: string } | undefined
-    if (asked) db.prepare('DELETE FROM store_config WHERE key = ?').run(`${FIELD_SCRIPT_PREFIX}${e.run}`)
+    const lanes = laneTypesOf(db, e.run, asked !== undefined)
+    if (asked) forgetDefaultAgents(db, e.run)
+    // The run file's sign, whatever the lanes: the file the close read.
+    if (runFileMissingBesideSubagents(db, e.run)) noteSighting(db, { id: 'run-file', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
     if (lanes.length === 0) {
       const { count, done } = agentsOfResult(e.prompt)
       // The client's own count of subagents it ran: none is a workflow that
       // started no subagents (D521), the journal can tell and says nothing.
       if (count === 0 && (done === null || done === 0)) return
       const replies = (count ?? 0) > 0 || (done ?? 0) > 0
-      noteSighting(db, { id: 'subagent-events', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task, agents: count ?? done, either: !replies })
+      noteSighting(db, { id: 'subagent-events', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task, agents: count === null && done === null ? null : Math.max(count ?? 0, done ?? 0), either: !replies })
       return
     }
     if (asked && !lanes.some((t) => t === WORKFLOW_SUBAGENT_AGENT_TYPE)) {
       noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
     }
   } catch { /* the check never costs the recording */ }
+}
+
+/**
+ * The stop's sign (the owner's ruling of 2026-11-19): a subagent the
+ * registry already places in a run by something other than a stop's path
+ * (its start, its launch's open, a run file) stops with a transcript path
+ * that names no run, while that run has a launch with no result and still
+ * listed. A path absent or empty, a lane no run names (the Agent tool's
+ * subagents, whose paths name none by design), a worker, a run already over:
+ * no sign. Read only; the hook raises the sighting on a writable
+ * connection (`raiseStopPath`) only for a store that shows it.
+ */
+export function stopLosesItsRun(db: RegistryHandle, e: { sessionId: string; agentId: string; agentTranscriptPath: unknown }): string | null {
+  try {
+    if (typeof e.agentTranscriptPath !== 'string' || e.agentTranscriptPath === '') return null
+    if (workflowRunOfTranscriptPath(e.agentTranscriptPath) !== null) return null
+    if (!hasWorkflowLanes(db)) return null
+    const lane = db.prepare("SELECT workflow_run, workflow_placed_by, kind FROM session_registry WHERE session_id = ? AND agent_id = ?").get(e.sessionId, e.agentId) as
+      { workflow_run: string | null; workflow_placed_by: string | null; kind: string | null } | undefined
+    if (!lane || lane.workflow_run === null || lane.workflow_placed_by === 'stop-path' || lane.kind === 'worker') return null
+    const open = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1').get(lane.workflow_run)
+    return open !== undefined ? lane.workflow_run : null
+  } catch { return null }
+}
+
+/** Raise the stop's sighting (see stopLosesItsRun) at the stop's own moment. */
+export function raiseStopPath(db: ConfigHandle, e: { run: string; transcriptPath: unknown; at: number }): void {
+  try { noteSighting(db, { id: 'stop-path', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run }) } catch { /* the check never costs the recording */ }
 }
 
 // ── The doctor's section on workflow runs (D574) ──────────────────────
@@ -339,13 +413,26 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle): WorkflowRun
     ).all() as typeof launches
   } catch { return out }
   if (launches.length > 0) out.any = true
+  // Closed by hand after the launch (D544's close of a run by a caller):
+  // the newest close row of each run, read once for all of them (a read per
+  // launch scanned every node each time). Only where a launch is open.
+  let closedAt: Map<string, number> | null = null
+  const newestCloses = (): Map<string, number> => {
+    if (closedAt !== null) return closedAt
+    closedAt = new Map()
+    try {
+      const rows = db.prepare(
+        `SELECT json_extract(metadata_json, '$.run') AS run, MAX(created_at) AS at FROM nodes
+          WHERE metadata_json LIKE '%"run-close"%' AND json_extract(metadata_json, '$.kind') = 'run-close' GROUP BY run`,
+      ).all() as Array<{ run: string | null; at: number }>
+      for (const r of rows) if (typeof r.run === 'string') closedAt.set(r.run, r.at)
+    } catch { /* a store with no nodes to read has no closes */ }
+    return closedAt
+  }
   for (const l of launches) {
     if (l.ended_at !== null) continue
-    // Closed by hand after the launch (D544's close of a run by a caller).
-    const closed = db.prepare(
-      `SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ? AND created_at > ? LIMIT 1`,
-    ).get(l.run, l.launched_at)
-    if (closed) continue
+    const closed = newestCloses().get(l.run)
+    if (closed !== undefined && closed > l.launched_at) continue
     if (l.unlisted_at !== null) out.stopped.push({ run: l.run, at: l.unlisted_at })
     else out.open.push(l.run)
   }

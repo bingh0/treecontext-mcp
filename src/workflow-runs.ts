@@ -42,8 +42,11 @@
  * never the agent type every default subagent shares, and the row carries
  * the run it belongs to (`_writer_run`).
  */
+import { lstatSync, readdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { forgetDefaultAgents } from './field-check-marks.js'
 import { registryChainOf, hasWorkflowPlacement, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
-import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readClientFile, runFileCandidates, sessionsContinuing, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
+import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
@@ -304,6 +307,9 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
     // D669: a subagent its run file names is placed before the settling.
     placeFromRunFile(db, sessionId, at, readRunFilesFor(db, run, sessionId))
     settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by) })
+    // The field check's mark of the run's launch has no result to wait for
+    // (a run the client stopped listing is stopped unfinished): forgotten.
+    forgetDefaultAgents(db, run)
   }
   return r.changes ?? 0
 }
@@ -536,6 +542,38 @@ function runFileCandidatesOf(db: RegistryHandle, run: string): ReturnType<typeof
       run, transcriptDir: str(meta[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(meta[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: str(meta['_cc_session_id']),
     })
   } catch { return null }
+}
+
+/**
+ * Whether the client wrote the files of a run's subagents where its run
+ * file belongs and wrote no run file there (the field check's sign, D656's
+ * owner's addition of 2026-11-19): a regular `agent-*.jsonl` file sits in a
+ * directory the run file is looked for in (the directories of the same
+ * candidates readOneRunFile reads, confined as it reads), and no candidate
+ * path holds anything at all (any kind of entry, of any size, counts as a
+ * run file the journal could not read, which is no sign). False where the
+ * launch left no candidate, where nothing of the subagents is there to show
+ * the client still writes into that directory, or where anything cannot be
+ * read: the sign is raised only on what is plainly seen.
+ */
+export function runFileMissingBesideSubagents(db: RegistryHandle, run: string): boolean {
+  const c = runFileCandidatesOf(db, run)
+  if (c === null) return false
+  const paths = c.paths.filter((p) => workflowRunOfTranscriptPath(p) === run && confinedUnder(p, c.root))
+  if (paths.length === 0) return false
+  for (const p of paths) {
+    try { lstatSync(p); return false } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return false }
+  }
+  for (const p of paths) {
+    const dir = dirname(p)
+    let names: string[]
+    try { names = readdirSync(dir) } catch { continue }
+    for (const n of names) {
+      if (!/^agent-.+\.jsonl$/.test(n)) continue
+      try { if (lstatSync(`${dir}/${n}`).isFile()) return true } catch { /* gone since listed */ }
+    }
+  }
+  return false
 }
 
 /** One run's file, read as a file (readClientFile, under the session's own

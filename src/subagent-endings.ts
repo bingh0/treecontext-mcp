@@ -614,21 +614,32 @@ export function confinedUnder(path: string, root: string): boolean {
   return true
 }
 
-export function readClientFile(path: string, maxBytes: number, root: string | null): string | null {
+/** `window`: read only the first (`head`) or the last (`tail`) `maxBytes`
+ *  of a file larger than that, instead of refusing it (a transcript grows
+ *  without bound; its ends are what a reader wants). A tail read drops the
+ *  line it begins in the middle of. Everything else is the same read. */
+export function readClientFile(path: string, maxBytes: number, root: string | null, window?: 'head' | 'tail'): string | null {
   if (root === null || !confinedUnder(path, root)) return null
   let fd: number | null = null
   try {
     fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | (fsConstants.O_NOFOLLOW ?? 0))
     const st = fstatSync(fd)
-    if (!st.isFile() || st.size > maxBytes) return null
-    const buf = Buffer.alloc(st.size)
+    if (!st.isFile() || (window === undefined && st.size > maxBytes)) return null
+    const len = Math.min(st.size, maxBytes)
+    const start = window === 'tail' ? st.size - len : 0
+    const buf = Buffer.alloc(len)
     let off = 0
-    while (off < st.size) {
-      const n = readSync(fd, buf, off, st.size - off, off)
+    while (off < len) {
+      const n = readSync(fd, buf, off, len - off, start + off)
       if (n <= 0) break
       off += n
     }
-    return buf.subarray(0, off).toString('utf8')
+    const text = buf.subarray(0, off).toString('utf8')
+    if (window === 'tail' && start > 0) {
+      const nl = text.indexOf('\n')
+      return nl === -1 ? '' : text.slice(nl + 1)
+    }
+    return text
   } catch {
     return null
   } finally {

@@ -580,7 +580,7 @@ export interface ClearPacket {
  * handoff; the reminder. Bounded by PACKET_BUDGET_CHARS by construction —
  * every variable-length line is clipped — with a final cut as a backstop.
  */
-export function buildClearPacket(db: DatabaseType, chain: string[], nowSec: number, localDate: string): ClearPacket {
+export function buildClearPacket(db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = []): ClearPacket {
   // The chain's root names "this session" for the once-a-day nudge: every
   // clear mints a new id, and a mark keyed on the newest would never be
   // found again (D216).
@@ -602,6 +602,11 @@ export function buildClearPacket(db: DatabaseType, chain: string[], nowSec: numb
     lines.push(referencedByLine(db, bookmark, nowSec))
   }
   if (!chapter && bookmark) lines.push('No chapter summary exists for this session.')
+  // D643: after the chapter and the bookmark, each one line and none of
+  // them giving way to the budget: the lines of the field check and the
+  // like, which the caller hands in. They are spliced in below, after the
+  // budget's cut, so the cut never takes them.
+  const head = lines.length
 
   // The tail runs from the newer of the two checkpoints.
   const anchor = [chapter, bookmark].filter((c): c is CheckpointRow => c !== null)
@@ -640,6 +645,14 @@ export function buildClearPacket(db: DatabaseType, chain: string[], nowSec: numb
 
   let text = lines.join('\n')
   if (text.length > PACKET_BUDGET_CHARS) text = `${text.slice(0, PACKET_BUDGET_CHARS - 40)}\n… (packet cut at its budget)`
+  if (oneLiners.length > 0) {
+    const opening = lines.slice(0, head).join('\n')
+    // Where the cut left the chapter and the bookmark whole, the lines
+    // follow them; a cut that reached them leaves the lines at the end.
+    text = head > 0 && text.startsWith(opening)
+      ? [opening, ...oneLiners, ...(text.length > opening.length ? [text.slice(opening.length + 1)] : [])].join('\n')
+      : [text, ...oneLiners].join('\n')
+  }
   return { text, nudged }
 }
 

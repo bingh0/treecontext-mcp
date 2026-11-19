@@ -70,6 +70,7 @@ import { eventNowSec, replaying, whyLate } from './replay-context.js'
 import { doorWaitOf, waitAtDoor } from './door-wait.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
+import { stopLosesItsRun, raiseStopPath } from '../field-check.js'
 import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
 
 /**
@@ -244,6 +245,20 @@ function placeAtStopOn(dbPath: string, ref: LegRef, transcript: string, at: numb
   }
 }
 
+/** The field check's sighting at a stop (see stopLosesItsRun), on its own
+ *  short connection; only a stop that shows the sign opens one. */
+function raiseStopPathOn(dbPath: string, run: string, sessionTranscript: unknown, at: number): void {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
+    raiseStopPath(db, { run, transcriptPath: sessionTranscript, at })
+  } catch (err) {
+    dbg('hook:subagent-stop', 'field check at a stop FAILED', { error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
 /** D487: the client's list of background tasks at a subagent's stop
  *  (background-tasks.ts), after the stop itself is written. */
 function noteListAtStop(input: Record<string, unknown>): void {
@@ -296,16 +311,22 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // launched that run; before the stop is read, so its summary is the
     // run's. Only a path that names a run opens the store for it.
     if (ref && !codex && workflowRunOfTranscriptPath(transcript) !== null) placeAtStopOn(dbPath, ref, transcript!, at)
+    // The field check's sign at a stop (field-check.ts stopLosesItsRun): a
+    // lane the registry places in an open run stops with a path naming none;
+    // read on the guard's connection below, written only where it shows.
+    let lostRun: string | null = null
     if (ref && !codex) {
       let guard: DatabaseType | null = null
       try {
         guard = openHookDb(dbPath, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })
         guard.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()
         stop = atStopOn(guard, ref, agentType)
+        if (transcript !== null && workflowRunOfTranscriptPath(transcript) === null) lostRun = stopLosesItsRun(guard, { sessionId: ref.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript })
       } catch (err) {
         dbg('hook:subagent-stop', 'registration lookup FAILED — kept as a subagent summary', { error: err instanceof Error ? err.message : String(err) })
       } finally { if (guard) guard.close() }
     }
+    if (lostRun !== null && ref) raiseStopPathOn(dbPath, lostRun, input['transcript_path'], at)
     const internal = stop.internal
     // The report, from where the client put it (D492, D493, D371):
     //  - the reply the subagent handed back through its own tool call (a

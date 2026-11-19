@@ -346,6 +346,19 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     try {
       const sign = `treecontext: this session journals into store "${storeName}" (${dbPath}).`
       let payload: string
+      // D570, D656, D643: a finding of the field check no packet has carried
+      // yet rides in this one as one line each, after the chapter summary and
+      // the bookmark and before the rest, outside what gives way to the
+      // budget; carried once. A compact is no new session.
+      let found: string[] = []
+      let carriedFound = false
+      if (source !== 'compact') {
+        try {
+          found = takeNewFindings(db, Date.now() / 1000).map(findingPacketLine)
+        } catch (err) {
+          dbg('hook:session-start', 'the field check\'s findings could not be read — carried at a later start', { error: messageOf(err) })
+        }
+      }
       if (source === 'clear') {
         try {
           const now = new Date()
@@ -362,7 +375,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // id. Say so; never claim the session has no checkpoint (D216).
             payload = UNKNOWN_PREDECESSOR
           } else {
-            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate)
+            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, found)
+            carriedFound = true
             if (packet.nudged) {
               try { markNudged(db, chain, localDate) } catch (err) {
                 dbg('hook:session-start', 'nudge mark FAILED — the nudge repeats', { error: messageOf(err) })
@@ -390,20 +404,12 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           }
         }
         const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0 })
-        payload = [...own, ...(rest ? [rest] : [])].join('\n')
+        payload = [...own, ...found, ...(rest ? [rest] : [])].join('\n')
+        carriedFound = true
       }
-      // D570, D656: a finding of the field check no packet has carried yet
-      // rides in this one, one line each, after the packet and outside its
-      // budget so no section giving way takes it; carried once. A compact
-      // is no new session.
-      if (source !== 'compact') {
-        try {
-          const found = takeNewFindings(db, Date.now() / 1000).map(findingPacketLine)
-          if (found.length > 0) payload = [payload, ...found].filter((p) => p !== '').join('\n')
-        } catch (err) {
-          dbg('hook:session-start', 'the field check\'s findings could not be read — carried at a later start', { error: messageOf(err) })
-        }
-      }
+      // A packet that held no chapter summary or bookmark to follow (an
+      // unknown predecessor, a read that failed) opens with the lines.
+      if (!carriedFound && found.length > 0) payload = [...found, payload].join('\n')
       // The upgrade's window, told once (door-wait.ts): how many events
       // waited and were replayed, how many could not be, and the gap rows.
       let told: string | null = null
