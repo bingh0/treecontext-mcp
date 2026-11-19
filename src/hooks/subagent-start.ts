@@ -49,6 +49,7 @@ import { hasLegColumns } from '../persistence/leg-registry.js'
 import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
+import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, openWorkflowRunsOf, joinWorkflowRun } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
  *  subagent at its start (Claude Code's hookSpecificOutput). */
@@ -98,6 +99,15 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       registerSubagent(db, sessionId, agentId, agentType ?? null, where, at)
       registered = true
       dbg('hook:subagent-start', 'registered', { sessionId, agentId, agentType: agentType ?? null })
+      // D487, D488: a default workflow subagent is a lane of the workflow
+      // run its session has open. With none open yet (the launch's hook
+      // may still be writing), the open joins it; with more than one, no
+      // event says which, and its lane names none.
+      if (agentType === WORKFLOW_SUBAGENT_TYPE && hasWorkflowLanes(db)) {
+        const open = openWorkflowRunsOf(db, sessionId)
+        if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!)
+        dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
+      }
       // D411: a Codex subagent is a registered helper, never a leg: the
       // message that spawned it is an opaque blob no hook can read, so no
       // key is inferred from its role's brief, no first moment is written

@@ -1,5 +1,8 @@
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirectInvocation, payloadWriter, openHookDb, STOP_GUARD_TIMEOUT_MS, type BatchCall } from './shared.js'
+import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirectInvocation, payloadWriter, openHookDb, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, type BatchCall } from './shared.js'
+import { hookStoreOn } from './hook-store.js'
+import { recordHookGap } from './gap-ledger.js'
+import { workflowLaunchOf, type WorkflowLaunch } from '../workflow-runs.js'
 import { legOf, hasLegColumns, legWriterOf } from '../persistence/leg-registry.js'
 import { returnPointerLine } from '../first-moment.js'
 import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
@@ -440,7 +443,7 @@ export function batchCallsOf(input: Record<string, unknown>, at: number): BatchC
   return out
 }
 
-export function main(preParsed?: Record<string, unknown>) {
+export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
     const input = preParsed ?? parseHookInput()
     const event = input.hook_event_name
@@ -492,12 +495,13 @@ export function main(preParsed?: Record<string, unknown>) {
     const toolUseId = callIdOf(input.tool_use_id)
     const stated = statedSuccessBy(event, hookClientFrom())
 
+    const at = Date.now() / 1000
     writeStaging(dbPath, {
       sessionId: session_id,
       role: 'assistant',
       content,
       toolName: tool_name,
-      timestamp: Date.now() / 1000,
+      timestamp: at,
       priority,
       indexLen,
       previewLen,
@@ -515,6 +519,13 @@ export function main(preParsed?: Record<string, unknown>) {
       ...(stated !== null ? { statedBy: stated } : {}),
     })
 
+    // D487, D517: a workflow's launch opens its run, by the agent that
+    // launched it, at the launch's moment, through the hooks door.
+    const launch = failed ? null : workflowLaunchOf(tool_name, tool_output)
+    if (launch !== null && typeof session_id === 'string' && session_id !== '') {
+      await openWorkflowRunAt(dbPath, session_id, launch, input, toolUseId ?? null, at)
+    }
+
     // D330: the pointer to a leg's return rides on the Agent tool's result.
     const spawned = failed ? null : agentReturned(tool_name, tool_output)
     if (spawned && typeof session_id === 'string') {
@@ -531,7 +542,45 @@ export function main(preParsed?: Record<string, unknown>) {
   process.exit(0)
 }
 
+/** What a launch whose open could not be written lost, in the gap row's
+ *  words (D314). */
+export const DROPPED_LAUNCH_LOST =
+  'The workflow\'s run was not opened, so its subagents\' lanes name no run until it is.'
+
+/**
+ * Open a workflow's run at its launch (workflow-runs.ts), through the hooks
+ * door on the hook's own budget. A store the door may not write (another
+ * schema, a refused write) leaves the launch to the gap ledger, never
+ * silently away (D314); the launch's own tool row is staged as before.
+ */
+async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: WorkflowLaunch, input: Record<string, unknown>, callId: string | null, at: number): Promise<void> {
+  const { agentId, agentType } = payloadWriter(input)
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath)
+    const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
+    if (!opened || 'refused' in opened) {
+      const why = opened && 'refused' in opened ? opened.refused : 'the store carries no registry for legs and runs'
+      dbg('hook:post-tool', 'workflow run not opened — recorded as a capture gap', { run: launch.run, why })
+      recordHookGap(dbPath, { hook: 'post-tool-use', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error: why, lost: DROPPED_LAUNCH_LOST })
+      return
+    }
+    try {
+      const r = opened.store.openWorkflowRun({ sessionId, launch, at, agentId: agentId ?? null, agentType: agentType ?? null, launchCallId: callId })
+      dbg('hook:post-tool', 'workflow run opened', { run: launch.run, opened: r.opened, joined: r.joined })
+    } finally {
+      await opened.store.close()
+    }
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err)
+    dbg('hook:post-tool', 'workflow run open FAILED — recorded as a capture gap', { run: launch.run, error })
+    recordHookGap(dbPath, { hook: 'post-tool-use', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error, lost: DROPPED_LAUNCH_LOST })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
 const isMain = isDirectInvocation(import.meta.url)
 if (isMain) {
-  main()
+  void main()
 }

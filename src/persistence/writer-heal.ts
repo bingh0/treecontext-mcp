@@ -47,7 +47,7 @@ import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, RETI
 import { placementsOf, type PlacedLane } from './lane-scope.js'
 import { sessionOf, NO_SESSION } from '../dedup-identity.js'
 import { sessionChainWith } from '../checkpoints.js'
-import { agentWriterOf, selfOf, selfWriterOf } from './session-registry.js'
+import { agentStampOf, selfOf, selfWriterOf } from './session-registry.js'
 import { capRefusalsOf, confirmedCapRefusal, legOf, legWriterOf, workerOfSession, settleLegKey, unsettleLegKey, recordOpenedRun, WORKER_AGENT_ID } from './leg-registry.js'
 import {
   storeSupersedesFor, runOpenLine, runCloseLine, BY_SRC_KEY, BY_PENDING, BY_ECHO, RUN_OPEN_KIND, RUN_CLOSE_KIND,
@@ -143,7 +143,7 @@ export function echoLanes(db: Database, opts: {
   const laneOf = laneReader(db)
   const isAgent = opts.agentId !== null || opts.agentType !== null
   let caller: string
-  if (isAgent) caller = laneWriterOf({ _writer: agentWriterOf(opts.agentType, opts.agentId) })
+  if (isAgent) caller = laneWriterOf({ _writer: agentStampOf(db, opts.echoSessionId, opts.agentType, opts.agentId).writer })
   else {
     const worker = (() => { try { return workerOfSession(db, opts.echoSessionId) } catch { return null } })()
     if (worker) caller = laneWriterOf({ _writer: legWriterOf(worker) })
@@ -288,7 +288,9 @@ export function healWriterFromEcho(db: Database, opts: {
     // still does not place names no writer either; the row stays the
     // undetermined writers', never read as main's.
     if (!isAgent && !worker && !self && meta['_writer_src'] === 'unregistered') return { outcome: 'confirmed' }
-    const writer = isAgent ? agentWriterOf(opts.agentType, opts.agentId) : worker ? legWriterOf(worker) : selfWriterOf(self)
+    // D488: a workflow subagent's writer is its own, with its run (D560).
+    const agentStamp = isAgent ? agentStampOf(db, opts.echoSessionId, opts.agentType, opts.agentId) : null
+    const writer = agentStamp !== null ? agentStamp.writer : worker ? legWriterOf(worker) : selfWriterOf(self)
     const agentOf = isAgent ? opts.agentId : worker ? WORKER_AGENT_ID : null
     const before = { writer: (meta['_writer'] as string | undefined) ?? null, src: (meta['_writer_src'] as string | undefined) ?? null }
     const laneOf = laneReader(db)
@@ -296,6 +298,8 @@ export function healWriterFromEcho(db: Database, opts: {
     const next: Record<string, unknown> = { ...meta, _writer: writer, _writer_src: 'echo' }
     if (agentOf !== null) next['_writer_agent_id'] = agentOf
     else delete next['_writer_agent_id']
+    if (agentStamp?.run) next['_writer_run'] = agentStamp.run
+    else delete next['_writer_run']
     delete next['_writer_candidates']
     if (!isAgent && self?.worktree) next['_worktree'] = self.worktree
     const changed = before.writer !== writer || (meta['_writer_agent_id'] ?? null) !== (next['_writer_agent_id'] ?? null)

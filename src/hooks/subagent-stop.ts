@@ -60,6 +60,7 @@ import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constan
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { stageNoResultCalls } from './codex-calls.js'
+import { workflowRunOfLane } from '../workflow-runs.js'
 
 /**
  * What this stop is, read once on the connection the hook writes with
@@ -74,12 +75,14 @@ import { stageNoResultCalls } from './codex-calls.js'
  *    silently, the worse error (D3, D238).
  */
 export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string | undefined): {
-  leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean
+  leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null
 } {
   let leg: LegRegistration | null = null
   let checkpointSinceStart = false
   let internal = false
+  let workflowRun: string | null = null
   try {
+    if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
     if (ref && hasLegColumns(db)) {
       const l = legOf(db, ref)
       if (l && l.kind === 'subagent' && isLiveLeg(l)) {
@@ -93,7 +96,7 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   } catch (err) {
     dbg('hook:subagent-stop', 'registration read FAILED — stops as a subagent, its report kept a subagent summary', { error: err instanceof Error ? err.message : String(err) })
   }
-  return { leg, checkpointSinceStart, internal }
+  return { leg, checkpointSinceStart, internal, workflowRun }
 }
 
 function retire(db: DatabaseType, sessionId: string, agentId: string, at: number): void {
@@ -233,7 +236,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // costs one guard wait and then the write's, never more (D163's sum).
     // A lookup that cannot read the store in that budget is no evidence:
     // the stop is a subagent's and the report a subagent summary (D263).
-    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false }
+    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
     if (ref && !codex) {
@@ -263,6 +266,15 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       }
     }
     if (legStopped) return
+
+    // D487: a workflow subagent's report is the summary row of its lane,
+    // in the store when its stop's hook returns (D654), written by the
+    // hooks door with its own writer and its run. A store the door may not
+    // write takes the report staged, as below, and the drain stamps it the
+    // same way from the registration.
+    if (ref && !stop.leg && stop.workflowRun !== null) {
+      if (await workflowLaneStop(dbPath, ref, content, at)) return
+    }
 
     // A subagent exactly as today (D305), one whose start was dropped
     // (D334), a leg the hook may not write as the journal, or the client's
@@ -297,6 +309,33 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     }
   } catch (error) {
     if (error instanceof Error) console.error(`[treecontext-hook] subagent-stop error: ${error.message}`)
+  }
+}
+
+/** A workflow subagent's stop through the hooks door (FlatStore
+ *  retireWorkflowLane); false when the door could not write it, so the
+ *  report is staged as any subagent's. */
+async function workflowLaneStop(dbPath: string, ref: LegRef, content: string | null, at: number): Promise<boolean> {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath)
+    const opened = await hookStoreOn(db, dbPath, ref.sessionId, HOOK_STARTED_AT)
+    if (!opened || 'refused' in opened) {
+      dbg('hook:subagent-stop', 'workflow lane stop not written by the door — the report is staged', { why: opened && 'refused' in opened ? opened.refused : 'no legs' })
+      return false
+    }
+    try {
+      const r = opened.store.retireWorkflowLane(ref, { report: content, at })
+      dbg('hook:subagent-stop', 'workflow lane stopped', { summary: r?.summaryId ?? null })
+      return r !== null
+    } finally {
+      await opened.store.close()
+    }
+  } catch (err) {
+    dbg('hook:subagent-stop', 'workflow lane stop FAILED — the report is staged', { error: err instanceof Error ? err.message : String(err) })
+    return false
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
   }
 }
 

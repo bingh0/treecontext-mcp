@@ -143,7 +143,7 @@ describe('a store an earlier build\'s server left below schema 038: the event wa
     // nothing of either journaled: only the row from before is a node
     expect(rows(w.dbPath!, 'SELECT node_id FROM nodes')).toHaveLength(1)
     db = new DatabaseSync(w.dbPath!, { readOnly: true })
-    try { expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(38) } finally { db.close() }
+    try { expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(39) } finally { db.close() }
   })
 
   it('a pending event moved twice (a claim read again after a failed unlink) lands once', async () => {
@@ -222,8 +222,8 @@ describe('a held failure leaves the Stop hook\'s stale-recapture guard as it was
 })
 
 describe('migration 038', () => {
-  it('is this build\'s head, and a fresh store carries held_events', async () => {
-    expect(maxSupportedVersion).toBe(38)
+  it('is on this build\'s ladder, and a fresh store carries held_events', async () => {
+    expect(maxSupportedVersion).toBeGreaterThanOrEqual(38)
     const w = world()
     await openCaptureWorld(w)
     expect(rows(w.dbPath!, `PRAGMA table_info(${HELD_EVENTS_TABLE})`).map((c) => c['name'])).toEqual(['id', 'kind', 'session_id', 'agent_id', 'agent_type', 'payload', 'cut', 'received_at', 'ledger_id'])

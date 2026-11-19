@@ -41,6 +41,21 @@ export function sessionOf(meta: Record<string, unknown> | null): string {
   return NO_SESSION
 }
 
+/**
+ * The key a captured row's dedup window is kept under: its session, and
+ * within it the lane of the agent that wrote it (D509). Subagents share
+ * their parent's session, so a session-wide window folded one subagent's
+ * call into another's, or into the main agent's, leaving lanes with no
+ * record of a call their agent made (D510). A row naming no agent (the
+ * session's own agent's), or a ticket-door worker's (its lane is its whole
+ * session), keeps the session alone, exactly as before.
+ */
+export function anchorKeyOf(meta: Record<string, unknown> | null): string {
+  const session = sessionOf(meta)
+  const agent = meta?.['_writer_agent_id']
+  return typeof agent === 'string' && agent !== '' && agent !== WORKER_AGENT_ID ? `${session}|agent:${agent}` : session
+}
+
 /** Dedup class (D2/JF-11): auto-capture and curated content never dedup
  *  against each other. */
 export function isAutoCaptureSource(source: string | null | undefined): boolean {

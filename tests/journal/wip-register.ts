@@ -98,6 +98,69 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     feature: 'journal-workflows',
     reason: 'Scoped before its build (D487 and the rulings beside it): a dynamic workflow as one run, a lane for each subagent, its outcomes and its summary. Leaves when its scenarios bind from payloads recorded from a real workflow run (D577, D612).',
     ruledOn: '2026-11-18',
+    // Unit 1 (the run and its lanes) bound D517, and the D527 outline's one
+    // row a recording holds (2 outer, 3 inner: workflow-nested.ndjson); the
+    // outline stays listed for its four other rows, whose Given matches no
+    // definition. Unit 1's other scenarios stay unbound for want of a
+    // recording (D634), each named in the unit's report: no recording holds
+    // a workflow at their sizes (D487/D521, D513, D514, D488, the D487
+    // scenario of 3 subagents and a main agent at work), two workflows at
+    // once (D525, D526), a subagent in a worktree (D651), a subagent or
+    // main agent reading src/auth.ts (D509, D510), or a subagent writing a
+    // note (D511, D537, D512); and the D527 grouping scenario's second
+    // launch, which no event tells apart, has no recording of its own (the
+    // one nested recording replayed again would be the same run, its run
+    // id the same). Units 2 to 4 own the rest.
+    scenarios: [
+      "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
+      "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
+      "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",
+      "a workflow's subagents never sit together under one writer name with nothing telling them apart",
+      "<subagents> subagents making the identical call keep <subagents> rows, one in each lane",
+      "no subagent's lane is left without the identical call its subagent made",
+      "<subagents> workflow subagents writing \"no issues found\" leave one row in each lane",
+      "<subagents> Agent-tool subagents and the main agent writing \"no issues found\" leave <rows> rows, one in each lane",
+      "a subagent's note whose text another lane holds is never left out of its lane",
+      "when the result of <subagents> subagents of <calls> tool calls arrives, its line counts the whole run",
+      "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
+      "a reader looking at once after the result finds no lane incomplete and no summary missing",
+      "no row of a headless run appears only when a later session starts",
+      "workflows of <a> and <b> subagents running at once keep two runs, each lane naming its own",
+      "two overlapping workflows keep identical calls apart and each closes its own run",
+      "one of two overlapping workflows finishing neither lists nor settles the other's subagents",
+      "a workflow of <outer> subagents running a workflow of <inner> is one run of <total> subagents",
+      "the inner workflow's grouping is extra detail, shown where found and unknown where not",
+      "a structured reply or a plain final message is the subagent's summary, found through the run",
+      "a subagent whose last act was a structured reply is never left without a summary row",
+      "a subagent's final message alone is its summary, and a closing summary of its own is kept on top",
+      "a workflow subagent's lane can still be queried after it ended, its very end included",
+      "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
+      "a subagent the client's failure event names is settled when that event arrives, not when the workflow finishes",
+      "a failure event naming no subagent is kept as one row in the main agent's lane and settles nothing",
+      "a subagent that never sent a stop event is neither left running nor given what nobody stated",
+      "<summary> with a summary, <nosummary> leaving none and <nostop> without a stop event are counted apart",
+      "a stalled subagent and one the developer stopped read as one of the three outcomes by the same test",
+      "the client's failure event settles a subagent at once as ended without a stop event",
+      "a subagent settled by a failure event that acts again under the same id is live again",
+      "a resumed subagent keeps its one lane and is counted once",
+      "a resumed subagent's outcome and summary are those of its latest ending",
+      "a resumed subagent's work never lands in a second lane, nor reads as ended while it writes",
+      "a subagent that stalls after <calls> tool calls and is started again reads as two subagents",
+      "where the client's own run file joins a stalled attempt and its restart, the read says so as extra detail",
+      "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
+      "until it is settled, a subagent whose stop event never came reads as live with its start and last write",
+      "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",
+      "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
+      "a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary",
+      "each of <subagents> workflow subagents is told in one line it need not run the orientation routine",
+      "a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it",
+      "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
+      "a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it",
+      "with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone",
+      "under load every row keeps its own writer and event time, with no order made up between agents",
+      "no row of a large workflow is missing its writer or the time its event happened",
+      "a row's event time is the moment the hook received the event, kept apart from the moment it was stored",
+    ],
   },
   {
     feature: 'journal-workflow-continuity',

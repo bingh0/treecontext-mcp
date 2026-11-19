@@ -31,6 +31,7 @@ import type { RegistryHandle, GitSelf } from './session-registry.js'
 import { hasRegistry, selfOf, agentWriterOf } from './session-registry.js'
 import { hostProbe, sameProcessStart, MACHINE_PID_NAMESPACE, UNREAD_PID_NAMESPACE, UNREAD_TIME_NAMESPACE, type ProcessProbe } from './process-probe.js'
 import { RUN_META_KEY, KEY_META_KEY } from '../run-kinds.js'
+import { workflowRunOfLane } from '../workflow-runs.js'
 
 // ── Names ──────────────────────────────────────────────────────────
 
@@ -733,7 +734,12 @@ export function recordOpenedRun(db: RegistryHandle, ref: LegRef, run: string): b
  */
 export function legReturnStamp(db: RegistryHandle, ref: LegRef): Record<string, string> {
   const leg = legOf(db, ref)
-  if (!leg || leg.kind === null || leg.run === null) return {}
+  if (!leg || leg.kind === null || leg.run === null) {
+    // D487: a workflow subagent's summary is a row of the workflow's run,
+    // named on its registration (migration 039).
+    const workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
+    return workflowRun !== null ? { [RUN_META_KEY]: workflowRun } : {}
+  }
   const keyed = legOwnsKey(leg)
   return { [RUN_META_KEY]: leg.run, ...(keyed ? { [KEY_META_KEY]: leg.key! } : {}) }
 }

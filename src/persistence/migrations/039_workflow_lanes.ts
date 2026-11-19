@@ -1,0 +1,27 @@
+import type { Migration } from '../migrations.js'
+import { addColumns, hasTable } from './guards.js'
+import { WORKFLOW_RUN_COLUMN, WORKFLOW_RUN_INDEX_DDL } from '../../workflow-runs.js'
+
+// A dynamic workflow's subagent is a lane of the workflow's run (D487,
+// D488): its registration names that run, read by the drain to stamp each
+// of its rows with its own writer and the run (D560), and by a reader that
+// lists a run's lanes. Apart from the leg's `run`, which names the run a
+// brief put it under: a briefed subagent of a workflow belongs to both
+// (D499).
+//
+// Additive: one nullable column and its index, no rewrite and no backfill.
+// A registration written before this build keeps NULL: a subagent of no
+// workflow run, as every earlier subagent was read. Guarded like 031/035:
+// a minimal legacy fixture may have no registry.
+const migration: Migration = {
+  version: 39,
+  kind: 'additive',
+  description: 'Add session_registry.workflow_run: the workflow run a subagent is a lane of (D487, D488)',
+  up(db) {
+    if (!hasTable(db, 'session_registry')) return
+    addColumns(db, 'session_registry', [WORKFLOW_RUN_COLUMN])
+    db.exec(WORKFLOW_RUN_INDEX_DDL)
+  },
+}
+
+export default migration

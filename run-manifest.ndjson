@@ -947,7 +947,7 @@
 {"file":"features/journal-workflows.feature","title":"a workflow of 1 default subagents making 1 tool calls each is one run with a lane for each subagent [2]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 1 subagents running a workflow of 0 is one run of 1 subagents [3]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 1000 default subagents making 64 tool calls each is one run with a lane for each subagent [5]","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"a workflow of 2 subagents running a workflow of 3 is one run of 5 subagents [1]","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a workflow of 2 subagents running a workflow of 3 is one run of 5 subagents [1]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 3 default subagents making 2 tool calls each is one run with a lane for each subagent [3]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 500 subagents running a workflow of 500 is one run of 1000 subagents [5]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 64 default subagents making 0 tool calls each is one run with a lane for each subagent [4]","status":"unbound"}
@@ -955,7 +955,7 @@
 {"file":"features/journal-workflows.feature","title":"a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow subagent's lane can still be queried after it ended, its very end included","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"a workflow's run names the main agent as its opener and no agent as its closer","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a workflow's run names the main agent as its opener and no agent as its closer","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow's subagents never sit together under one writer name with nothing telling them apart","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"each of 1 workflow subagents is told in one line it need not run the orientation routine [1]","status":"unbound"}

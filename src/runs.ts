@@ -234,7 +234,9 @@ export { HANDOFF_CLAIMS_KEY }
  * captured row, belongs to a run through its leg's lane:
  * the registration whose session is the row's session and whose agent id
  * is the row's writer agent (a subagent leg), or whose session is the
- * row's session outright (a worker's lane is its whole session). A leg
+ * row's session outright (a worker's lane is its whole session). A
+ * workflow subagent's captured row names its run itself (`_writer_run`,
+ * D560), its lane a lane of the workflow's run (workflow-runs.ts). A leg
  * that ran in another store comes back by the handoff into a lane of its
  * own (`handoff:<session>`, D310): its run rows carry the run themselves,
  * its captured rows reach the run through the leg's imported registration
@@ -274,6 +276,7 @@ SELECT n.node_id, n.created_at,
           ORDER BY g2.rowid LIMIT 1)
  WHERE json_extract(n.metadata_json, '$.run') = ?1
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND r.run = ?2)
+    OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$._writer_run') = ?1)
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND r.run IS NULL AND g.rowid IS NOT NULL)
  ORDER BY n.created_at, n.rowid`
 

@@ -116,7 +116,11 @@ export const WRITER_STAMP_KEYS = ['_writer', '_writer_src', '_writer_agent_id', 
   // A retirement across the pre-stamp boundary (D378, references.ts
   // RETIRED_ACROSS_KEY): its record on the retired entry and the list on
   // the retiring one, the store's, never a caller's.
-  '_retired_across', '_supersedes_across'] as const
+  '_retired_across', '_supersedes_across',
+  // The run a workflow subagent's row belongs to (D560, workflow-runs.ts
+  // WRITER_RUN_KEY): the store's, read from the registration, never a
+  // caller's.
+  '_writer_run'] as const
 
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[]; run(...p: unknown[]): unknown }
 /** The one capability the registry needs from a database handle. */
@@ -316,6 +320,38 @@ export function subagentWriterOf(row: Pick<RegistryRow, 'agentType' | 'agentId'>
   return agentWriterOf(row.agentType, row.agentId)
 }
 
+/** The writer a workflow subagent's rows are stamped with (D488): its
+ *  type's writer and its own id, so no two subagents of one type share a
+ *  name: `workflow-subagent@a3f…` (workflow-runs.ts). */
+export function workflowSubagentWriterOf(agentType: string | null | undefined, agentId: string): string {
+  return `${agentWriterOf(agentType, agentId)}@${agentId}`
+}
+
+/** Whether the registry carries the workflow lane column (migration 039). */
+export function hasWorkflowLanes(db: RegistryHandle): boolean {
+  return registryHasColumn(db, 'workflow_run')
+}
+
+/** The workflow run a subagent's registration names, or null. */
+export function workflowRunOfLane(db: RegistryHandle, sessionId: string, agentId: string): string | null {
+  if (!hasWorkflowLanes(db)) return null
+  const r = db.prepare('SELECT workflow_run FROM session_registry WHERE session_id = ? AND agent_id = ?')
+    .get(sessionId, agentId) as { workflow_run: string | null } | undefined
+  return r?.workflow_run ?? null
+}
+
+/** The writer of a row a subagent wrote, and the run it is a lane of: its
+ *  own writer and its run when its registration names a workflow run
+ *  (D488, D560), else its type's writer as for any subagent. One spelling
+ *  for the drain, the hooks door, the tools door and the echo heal. */
+export function agentStampOf(db: RegistryHandle | null, sessionId: string | null | undefined, agentType: string | null | undefined, agentId: string | null | undefined): { writer: string; run: string | null } {
+  let run: string | null = null
+  if (db !== null && sessionId && agentId) {
+    try { run = workflowRunOfLane(db, sessionId, agentId) } catch { run = null }
+  }
+  return run !== null && agentId ? { writer: workflowSubagentWriterOf(agentType, agentId), run } : { writer: agentWriterOf(agentType, agentId), run: null }
+}
+
 /**
  * The newest moment the session's OWN agent was seen by a hook — a staged
  * event with no agent fields (a prompt, a tool call, a response), or a
@@ -383,6 +419,8 @@ export interface WriterStamp {
   /** A leg's trace (legTraceOf): the parent as linked or declared and the
    *  directory, carried on every row its lane gets (D288, D293). */
   trace?: Record<string, unknown>
+  /** The workflow run the writer is a lane of (D560), `_writer_run`. */
+  run?: string
 }
 
 /**
@@ -437,7 +475,8 @@ export function resolveWriter(db: RegistryHandle, sessionId: string | null): Wri
   }
   if (live.length === 1) {
     const a = live[0]!
-    return { src: 'provisional', writer: subagentWriterOf(a), agentId: a.agentId, ...where(self ?? a) }
+    const stamp = agentStampOf(db, sessionId, a.agentType, a.agentId)
+    return { src: 'provisional', writer: stamp.writer, agentId: a.agentId, ...(stamp.run !== null ? { run: stamp.run } : {}), ...where(self ?? a) }
   }
   if (live.length > 1) {
     return { src: 'ambiguous', ...(self ? { writer: selfWriterOf(self) } : {}), ...where(self), candidates }
@@ -455,5 +494,6 @@ export function stampMetadata(stamp: WriterStamp): Record<string, unknown> {
   if (stamp.branch !== undefined) m['_branch'] = stamp.branch
   if (stamp.candidates !== undefined) m['_writer_candidates'] = stamp.candidates
   if (stamp.trace !== undefined) Object.assign(m, stamp.trace)
+  if (stamp.run !== undefined) m['_writer_run'] = stamp.run
   return m
 }

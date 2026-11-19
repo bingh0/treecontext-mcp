@@ -303,6 +303,11 @@ export const GUARDED_DOOR_CALLS = [
   // FlatStore's door methods (src/flat-store.ts)
   'registerLeg', 'registerWorker', 'recordWorkerRerun', 'startWorker', 'recordWorkerSendBack', 'startHooksLeg',
   'retireHooksLeg', 'openRunOfLeg', 'retireWorker', 'writeRefusedTicket',
+  // the hooks door of a workflow's run (D487, D517): its open at the launch,
+  // a lane's summary at its stop, its close at the result
+  'openWorkflowRun', 'retireWorkflowLane', 'closeWorkflowRun',
+  // src/workflow-runs.ts: a subagent named a lane of a workflow run
+  'joinWorkflowRun',
   // src/ticket-door.ts: a worker's own claim of its ticket
   'claimTicket',
   // src/first-moment.ts: the metadata of the rows a door writes

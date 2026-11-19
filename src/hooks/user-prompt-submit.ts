@@ -1,9 +1,13 @@
-import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation } from './shared.js'
+import type { DatabaseSync as DatabaseType } from 'node:sqlite'
+import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHookDb, HOOK_STARTED_AT } from './shared.js'
+import { hookStoreOn } from './hook-store.js'
+import { recordHookGap } from './gap-ledger.js'
+import { taskNotificationOf, workflowRunOfTask, type TaskNotification } from '../workflow-runs.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 
-export function main(preParsed?: Record<string, unknown>) {
+export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
     const input = preParsed ?? parseHookInput()
 
@@ -46,14 +50,21 @@ export function main(preParsed?: Record<string, unknown>) {
     // by default the whole message is indexed (activeIndexCap('user') is
     // Infinity unless TREECONTEXT_INDEX_CAP narrows it).
     const content = userMessage.substring(0, STORE_SAFETY_CAP)
+    const at = Date.now() / 1000
     writeStaging(dbPath, {
       sessionId: session_id,
       role: 'user',
       content,
-      timestamp: Date.now() / 1000,
+      timestamp: at,
       priority: 1,
       indexLen: Math.min(activeIndexCap('user'), content.length),
     })
+
+    // D487, D517: a background task's result arrives as this prompt; the
+    // workflow run whose launch gave the client that task closes now, by
+    // nobody's call. The prompt itself is staged above as any prompt is.
+    const done = taskNotificationOf(userMessage)
+    if (done !== null && typeof session_id === 'string' && session_id !== '') await closeWorkflowRunAt(dbPath, session_id, done, at)
 
   } catch (error) {
     if (error instanceof Error) {
@@ -64,7 +75,43 @@ export function main(preParsed?: Record<string, unknown>) {
 }
 
 
+/** What a result whose close could not be written lost (D314). */
+export const DROPPED_RESULT_LOST =
+  'The workflow\'s run was not closed at its result, so it reads as open.'
+
+/** Close the workflow run a task notification names, through the hooks
+ *  door on the hook's own budget; a task no workflow run names (a
+ *  background Agent-tool subagent, a shell) closes nothing. A store the door
+ *  may not write leaves the result to the gap ledger (D314). */
+async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskNotification, at: number): Promise<void> {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath)
+    // The cheap read first: a task no workflow run names costs no journal
+    // open and leaves no gap.
+    if (workflowRunOfTask(db, done.taskId) === null) return
+    const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
+    if (!opened) return
+    if ('refused' in opened) {
+      recordHookGap(dbPath, { hook: 'user-prompt-submit', sessionId, at, error: opened.refused, lost: DROPPED_RESULT_LOST })
+      return
+    }
+    try {
+      const r = opened.store.closeWorkflowRun({ sessionId, taskId: done.taskId, status: done.status, at })
+      dbg('hook:user-prompt', r ? 'workflow run closed' : 'a task notification no workflow run names', { task: done.taskId, run: r?.run ?? null })
+    } finally {
+      await opened.store.close()
+    }
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err)
+    dbg('hook:user-prompt', 'workflow run close FAILED — recorded as a capture gap', { task: done.taskId, error })
+    recordHookGap(dbPath, { hook: 'user-prompt-submit', sessionId, at, error, lost: DROPPED_RESULT_LOST })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
 const isMain = isDirectInvocation(import.meta.url)
 if (isMain) {
-  main()
+  void main()
 }

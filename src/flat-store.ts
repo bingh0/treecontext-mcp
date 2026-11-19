@@ -34,7 +34,7 @@ import { Persistence } from './persistence/store.js'
 import type { PersistedNode } from './persistence/store.js'
 import { contentFingerprint } from './fingerprint.js'
 import { dbg } from './debug.js'
-import { sessionOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, parseMeta, NO_SESSION } from './dedup-identity.js'
+import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, parseMeta, NO_SESSION } from './dedup-identity.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
 import { RECOVERY_SNAPSHOT_SOURCE, recoveryIdentityOf } from './persistence/recovery-snapshot.js'
@@ -51,7 +51,7 @@ import { metadataFilterSql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
-import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
+import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
   retireLeg, retirePhantoms, settleLegKey, legWriterOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
@@ -63,7 +63,7 @@ import { resolveStagedCapRefusals } from './persistence/cap-refusals.js'
 import type { ProcessProbe } from './persistence/process-probe.js'
 import {
   CHECKPOINT_KIND, BRIEF_KIND, RUN_OPEN_KIND, RUN_CLOSE_KIND, runRowKindOf, nextCheckpointNumber, checkpointsInEffect, checkpointsUnder, briefsInEffect,
-  runOpenOf, storeSupersedesFor, CHECKPOINT_NUMBER_KEY, SUPERSEDES_KEY, SUPERSEDES_SRC_KEY, SUPERSEDES_BY_WRITER, SUPERSEDES_BY_STORE,
+  runOpenOf, runClosesOf, storeSupersedesFor, CHECKPOINT_NUMBER_KEY, SUPERSEDES_KEY, SUPERSEDES_SRC_KEY, SUPERSEDES_BY_WRITER, SUPERSEDES_BY_STORE,
   SUPERSEDES_PENDING, RESTS_ON_KEY, CHECKPOINTER_KEY, CHECKPOINTED_BY_KEY, BRIEF_FOR_KEY, OPENED_BY_KEY, OPENED_VIA_KEY,
   PARENT_RUN_KEY, PARENT_LEG_KEY, CLOSED_BY_KEY, REASON_KEY, BY_SRC_KEY, BY_PENDING, runOpenLine, runCloseLine, DOOR_KEY, IDENTITY_KEY, CWD_KEY, PARENT_KEY, PARENT_SRC_KEY,
   CHECKPOINT_CAP_CHARS, OVER_CAP_KEY, charactersOf, checkpointCapRefusal, RUN_ROWS_SQL, RUN_ROW_WHERE, HANDOFF_CLAIMS_KEY,
@@ -80,10 +80,16 @@ import { trustedWorkerLane, type TicketReading } from './ticket.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
+  agentStampOf, hasWorkflowLanes, openWorkflowRunsOf, workflowRunOfLane, joinWorkflowRun, workflowRunOfTask, workflowRunCloseLine, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE,
+  WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
+  CLOSED_BY_WORKFLOW_FINISHING, WORKFLOW_FINISHED_REASON, WRITER_RUN_KEY, type WorkflowLaunch,
+} from './workflow-runs.js'
+import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
   MAX_STORE_BYTES_DEFAULT,
   MAX_SESSIONS_DEFAULT,
+  activeIndexCap,
 } from './persistence/capture-constants.js'
 
 /** The text of a hooks-door first-moment row (D298, D320): the door sees
@@ -559,7 +565,7 @@ export class FlatStore implements MemoryStore {
   ): boolean {
     const cls = dedupClassOf(sourceLabel, meta)
     if (cls === 'auto') {
-      return this.persistence.liveAnchor(treeId, sessionOf(meta), fp, createdAt, DEDUP_WINDOW_SECS) !== undefined
+      return this.persistence.liveAnchor(treeId, anchorKeyOf(meta), fp, createdAt, DEDUP_WINDOW_SECS) !== undefined
     }
     // A recovery row dedups by its claim (D375); a run's rows by identity
     // alone, never by text (D329).
@@ -1148,7 +1154,7 @@ export class FlatStore implements MemoryStore {
       decayRate: undefined, utilityScore: 0.5, sourceLabel: source, metadata,
     })
     if (!inserted) throw new Error(`The door's ${String(metadata['kind'])} row was refused`)
-    if (isAutoCaptureSource(source)) this.persistence.upsertAnchor(this.treeId, sessionOf(metadata), contentFingerprint(content), nodeId, createdAt)
+    if (isAutoCaptureSource(source)) this.persistence.upsertAnchor(this.treeId, anchorKeyOf(metadata), contentFingerprint(content), nodeId, createdAt)
     return nodeId
   }
 
@@ -1396,6 +1402,135 @@ export class FlatStore implements MemoryStore {
     this.db.transaction(() => {
       const leg = legOf(this.db, ref)
       if (leg && leg.kind !== null && leg.run !== null) this.openRunOnRegistrationSync(leg)
+    }, { mode: 'immediate' })
+  }
+
+  // ── A dynamic workflow's run (D487, D488, D517, D527; workflow-runs.ts) ──
+
+  /**
+   * A workflow's launch, seen by the hooks (D487, D517, D521): its run
+   * opened at the launch's moment, by the agent that launched it, with no
+   * brief, in the launcher's lane, carrying what the client gave of the
+   * launch (its name, the task's id, the launch call's id). A launch of a
+   * run already open records nothing new (a relaunch is one run, D524, and
+   * its reading is not this door's yet). In the same transaction, every
+   * live default workflow subagent of the session that started before the
+   * open could be read joins the run, when no other workflow run of the
+   * session is open: its start can run beside the launch's hook, and only
+   * a launch's subagents report that type.
+   */
+  openWorkflowRun(o: {
+    sessionId: string; launch: WorkflowLaunch; at: number
+    /** The launcher's own agent fields when a subagent launched it. */
+    agentId?: string | null; agentType?: string | null
+    launchCallId?: string | null
+  }): { nodeId: string; opened: boolean; joined: number } {
+    this.ensureOpen()
+    return this.db.transaction(() => {
+      const existing = runOpenOf(this.db, this.treeId, o.launch.run)
+      if (existing) return { nodeId: existing.nodeId, opened: false, joined: 0 }
+      const agent = o.agentId ?? null
+      const self = agent === null ? selfOf(this.db, o.sessionId) : null
+      const stamp = agent !== null ? agentStampOf(this.db, o.sessionId, o.agentType ?? null, agent) : null
+      // The launcher: the session's own agent (the main checkout or its
+      // worktree) or the subagent that launched it. An agent of a session
+      // no hook registered is not named by a guess (D515).
+      const by = stamp !== null ? stamp.writer : self !== null ? selfWriterOf(self) : null
+      const label = o.launch.label
+      const content = `run ${o.launch.run} opened${by !== null ? ` by ${by}` : ''} at the launch of the workflow ${label !== null ? `"${label}"` : '(label unknown)'}`
+      const nodeId = randomUUID().replace(/-/g, '')
+      const inserted = this.persistence.insertNode(this.treeId, {
+        nodeId, treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content, summary: '',
+        createdAt: o.at, updatedAt: Date.now() / 1000, summaryStale: false, readOnly: false, decayExempt: false,
+        decayRate: undefined, utilityScore: 0.5, sourceLabel: null,
+        metadata: {
+          kind: RUN_OPEN_KIND, run: o.launch.run,
+          [OPENED_VIA_KEY]: OPENED_VIA_WORKFLOW,
+          ...(by !== null ? { [OPENED_BY_KEY]: by } : {}),
+          ...(label !== null ? { [WORKFLOW_LABEL_KEY]: label } : {}),
+          ...(o.launch.taskId !== null ? { [WORKFLOW_TASK_KEY]: o.launch.taskId } : {}),
+          ...(o.launchCallId ? { [WORKFLOW_LAUNCH_CALL_KEY]: o.launchCallId } : {}),
+          ...(o.launch.transcriptDir !== null ? { [WORKFLOW_TRANSCRIPT_DIR_KEY]: o.launch.transcriptDir } : {}),
+          _cc_session_id: o.sessionId, created_at: o.at,
+          ...(by !== null ? { _writer: by, _writer_src: 'hook' } : { _writer_src: 'unregistered' }),
+          ...(agent !== null ? { _writer_agent_id: agent } : {}),
+          ...(stamp?.run ? { [WRITER_RUN_KEY]: stamp.run } : {}),
+          ...(self?.worktree ? { _worktree: self.worktree } : {}),
+          [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+        },
+      })
+      if (!inserted) throw new Error(`The open row of the workflow run "${o.launch.run}" was refused`)
+      let joined = 0
+      if (hasWorkflowLanes(this.db) && openWorkflowRunsOf(this.db, o.sessionId).length === 1) {
+        // The session's live subagents (never a worker, never the self).
+        for (const a of liveSubagents(this.db, o.sessionId)) {
+          if (a.agentType !== WORKFLOW_SUBAGENT_TYPE || workflowRunOfLane(this.db, o.sessionId, a.agentId) !== null) continue
+          joinWorkflowRun(this.db, o.sessionId, a.agentId, o.launch.run)
+          joined++
+        }
+      }
+      return { nodeId, opened: true, joined }
+    }, { mode: 'immediate' })
+  }
+
+  /**
+   * A workflow subagent's end, seen by the hooks (D487): its report as the
+   * summary row in its own lane, written by this door with its own writer
+   * and its run, at its stop's moment, and its registration retired, in
+   * one immediate transaction. Null when its registration names no
+   * workflow run: a subagent outside a workflow stops as before.
+   */
+  retireWorkflowLane(ref: LegRef, o: { report: string | null; at: number }): { summaryId: string | null } | null {
+    this.ensureOpen()
+    return this.db.transaction(() => {
+      const row = this.db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?')
+        .get(ref.sessionId, ref.agentId) as { agent_type: string | null } | undefined
+      const stamp = agentStampOf(this.db, ref.sessionId, row?.agent_type ?? null, ref.agentId)
+      if (row === undefined || stamp.run === null) return null
+      let summaryId: string | null = null
+      if (o.report !== null) {
+        summaryId = this.insertDoorRowSync(o.report, {
+          kind: SUBAGENT_SUMMARY_KIND, run: stamp.run, role: 'assistant', event: 'response',
+          session_id: ref.sessionId, created_at: o.at,
+          _index_len: Math.min(activeIndexCap('assistant'), o.report.length),
+          _writer: stamp.writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: stamp.run,
+          [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+        }, o.at)
+      }
+      retireSubagent(this.db, ref.sessionId, ref.agentId, o.at)
+      return { summaryId }
+    }, { mode: 'immediate' })
+  }
+
+  /**
+   * A workflow's result, seen by the hooks (D487, D517): the run whose
+   * launch gave the client this task closes at the result's moment, by
+   * nobody's call: no agent is named as its closer, the row saying it was
+   * closed by the workflow finishing, with the client's own status word
+   * kept as the client's. A task no workflow run of this store names, or a
+   * run already closed, records nothing.
+   */
+  closeWorkflowRun(o: { sessionId: string; taskId: string; status: string | null; at: number }): { nodeId: string; run: string } | null {
+    this.ensureOpen()
+    return this.db.transaction(() => {
+      const run = workflowRunOfTask(this.db, o.taskId)
+      if (run === null || runClosesOf(this.db, this.treeId, run).length > 0) return null
+      const open = runOpenOf(this.db, this.treeId, run)
+      const nodeId = randomUUID().replace(/-/g, '')
+      const inserted = this.persistence.insertNode(this.treeId, {
+        nodeId, treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content: workflowRunCloseLine(run), summary: '',
+        createdAt: o.at, updatedAt: Date.now() / 1000, summaryStale: false, readOnly: false, decayExempt: false,
+        decayRate: undefined, utilityScore: 0.5, sourceLabel: null,
+        metadata: {
+          kind: RUN_CLOSE_KIND, run, [REASON_KEY]: WORKFLOW_FINISHED_REASON, [CLOSED_VIA_KEY]: CLOSED_BY_WORKFLOW_FINISHING,
+          [WORKFLOW_TASK_KEY]: o.taskId, ...(o.status !== null ? { [CLIENT_STATUS_KEY]: o.status } : {}),
+          ...(open ? { refs: [open.nodeId] } : {}),
+          _cc_session_id: o.sessionId, created_at: o.at,
+          _writer: STORE_WRITER, _writer_src: 'store', [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+        },
+      })
+      if (!inserted) throw new Error(`The close row of the workflow run "${run}" was refused`)
+      return { nodeId, run }
     }, { mode: 'immediate' })
   }
 
@@ -1698,7 +1833,7 @@ export class FlatStore implements MemoryStore {
       if (split.across.length > 0) meta = { ...meta, [SUPERSEDES_ACROSS_KEY]: split.across }
       // D415: a turn's opening prompt is never folded into an earlier turn's.
       if (isAuto && meta?.['kind'] !== TURN_PROMPT_KIND) {
-        const sessionKey = sessionOf(meta)
+        const sessionKey = anchorKeyOf(meta)
         const anchor = this.persistence.liveAnchor(this.treeId, sessionKey, fp, createdAt, DEDUP_WINDOW_SECS)
         if (anchor) {
           this.persistence.slideAnchor(this.treeId, sessionKey, fp, createdAt)
@@ -1771,7 +1906,7 @@ export class FlatStore implements MemoryStore {
           ...this.unrecordedRefs(meta, survivor), survivor: held, ...flags,
         }
       }
-      if (isAuto) this.persistence.upsertAnchor(this.treeId, sessionOf(meta), fp, nodeId, createdAt)
+      if (isAuto) this.persistence.upsertAnchor(this.treeId, anchorKeyOf(meta), fp, nodeId, createdAt)
 
       // D320, D326: the leg's first write under a key of its run settles
       // its registration as the leg's own, here only when the writer is
@@ -3258,7 +3393,7 @@ export class FlatStore implements MemoryStore {
               // all in this transaction (amendment 8).
               this.persistence.updateNode(this.persistedNode(fileId, content, n, meta, sourceLabel, createdAt, now, opts))
               if (dedupClassOf(sourceLabel, meta) === 'auto') {
-                this.persistence.upsertAnchor(this.treeId, sessionOf(meta), fp, fileId, createdAt)
+                this.persistence.upsertAnchor(this.treeId, anchorKeyOf(meta), fp, fileId, createdAt)
               }
               importedCount++
               continue
@@ -3288,7 +3423,7 @@ export class FlatStore implements MemoryStore {
           continue
         }
         if (dedupClassOf(sourceLabel, meta) === 'auto') {
-          this.persistence.upsertAnchor(this.treeId, sessionOf(meta), fp, nodeId, createdAt)
+          this.persistence.upsertAnchor(this.treeId, anchorKeyOf(meta), fp, nodeId, createdAt)
         }
         importedCount++
       }
@@ -3476,7 +3611,7 @@ export class FlatStore implements MemoryStore {
       // the predicate's skip, so it counts the same way.
       if (!this.persistence.insertNode(treeId, node)) { skippedDuplicate++; continue }
       if (dedupClassOf(r.source_label, meta) === 'auto') {
-        this.persistence.upsertAnchor(treeId, sessionOf(meta), fp, nodeId, r.created_at)
+        this.persistence.upsertAnchor(treeId, anchorKeyOf(meta), fp, nodeId, r.created_at)
       }
       if (!opts.preserveIds) carried.add(r.node_id)
       imported++
@@ -4171,7 +4306,6 @@ export class FlatStore implements MemoryStore {
     this.db.transaction(() => {
       for (const v of planned) {
         const r = v.row
-        const session = sessionOf(v.meta)
         // Restamp the boundaries: the shrunk content is now both the index
         // view and the display cut, so the old (wider) markers must not
         // survive — a stale `_index_len` would describe text that no longer
@@ -4218,7 +4352,7 @@ export class FlatStore implements MemoryStore {
         // Demotion only ever touches auto-capture rows (isProtected
         // excludes the rest), so this stays in the auto window, at the
         // row's own capture time.
-        this.persistence.upsertAnchor(this.treeId, session, contentFingerprint(v.idxText), r.node_id, r.created_at)
+        this.persistence.upsertAnchor(this.treeId, anchorKeyOf(v.meta), contentFingerprint(v.idxText), r.node_id, r.created_at)
       }
     })
     return planned.length

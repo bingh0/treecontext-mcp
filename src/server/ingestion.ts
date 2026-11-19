@@ -46,6 +46,7 @@ import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText } from '../hooks/gap-ledger.js'
 import { settlePendingHeldEvents } from '../persistence/held-events.js'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
+import { agentStampOf, WRITER_RUN_KEY } from '../workflow-runs.js'
 
 /**
  * What the IngestionLoop needs from a backend: the MemoryStore surface
@@ -744,9 +745,16 @@ export class IngestionLoop {
             if (row.agentId != null) meta._writer_agent_id = row.agentId
             meta._writer_src = 'hook'
           } else if (row.agentType != null || row.agentId != null) {
-            meta._writer = agentWriterOf(row.agentType, row.agentId)
+            // D488, D560: a workflow's subagent is a lane of its run, read
+            // from its registration: its rows name it, never the type every
+            // default subagent shares, and the run they belong to.
+            const stamp = (() => {
+              try { return agentStampOf(this.ctx.store.database, row.sessionId, row.agentType, row.agentId) } catch { return { writer: agentWriterOf(row.agentType, row.agentId), run: null } }
+            })()
+            meta._writer = stamp.writer
             if (row.agentId != null) meta._writer_agent_id = row.agentId
             meta._writer_src = 'hook'
+            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run
           }
           // D295, D288: a `claude -p` child's own captures land in its
           // worker's lane, stamped with the worker's identity as declared

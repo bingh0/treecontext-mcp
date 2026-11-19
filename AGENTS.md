@@ -215,6 +215,18 @@ hand-written models, never the client's word.
   ticket door writes in a worker's lane (send-back) or the spawner's
   (ticket-refused, identified by its moment), a leaf the dedup identity
   reads
+- `src/workflow-runs.ts` — a dynamic workflow of Claude Code as one run
+  (D487, D517, D527): the launch read from the `Workflow` tool's result
+  (`workflowLaunchOf`), the result from the client's task notification
+  (`taskNotificationOf`), a session's open workflow runs, the run a task
+  names; the hooks door writes the open (post-tool-use), a lane's summary
+  (subagent-stop) and the close (user-prompt-submit) through FlatStore's
+  `openWorkflowRun`, `retireWorkflowLane` and `closeWorkflowRun`. A default
+  workflow subagent is a lane of its session's one open workflow run
+  (`session_registry.workflow_run`, migration 039; subagent-start); its rows
+  are written by `workflow-subagent@<agent id>` with the run as
+  `_writer_run` (`agentStampOf` in session-registry.ts, one spelling for the
+  drain, the door, the tools and the echo heal)
 - `src/runs.ts` — a run's reads: checkpoints in effect (an imported
   one's supersedes claim believed), the store's numbering, briefs in
   effect and of a key, a run's open and close, and `RUN_ROWS_SQL`, the
@@ -421,6 +433,10 @@ node dist/server/cli.js doctor      # after a build
   `closed_by`, the line, and an inner run's parent leg. Never fill them
   from the insert-time stamp; `_by_src` `caller` marks a `by` taken from
   the caller's metadata when no stamp could be read at all
+- The auto-capture dedup window is kept per agent (D509, D510):
+  `dedup_anchors` is keyed by `anchorKeyOf` (the session, and a subagent's
+  agent id within it), never by `sessionOf` alone, so two subagents' (or a
+  subagent's and the main agent's) identical calls keep a row each
 - Content in `nodes.content` may be zstd-encoded — decode with
   `persistence/content-codec.ts`, never assume plain text
 - `metadata.created_at` is the event's moment; `ingested_at` is the
