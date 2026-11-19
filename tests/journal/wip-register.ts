@@ -313,7 +313,39 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   {
     feature: 'journal-workflow-briefs',
     reason: 'Scoped before its build (D499, D500, D502, D505, D507 and the rulings beside them): briefs, checkpoints and workers inside a workflow. Leaves when its scenarios bind.',
-    ruledOn: '2026-11-18',
+    ruledOn: '2026-11-19',
+    // Unit 17 bound the briefs' own scenarios: D502's refusal, D503, D532's
+    // stored brief and its three readers, D534's outline and its custom
+    // type, D505's two lifetime scenarios and its readers outline. Left open,
+    // each with why: D534's `general-purpose` scenario and D505's unrelated
+    // launch outline and D506 need the line beside a workflow's result for a
+    // brief's subagents (the result-line work of unit 11, whose subagents of a
+    // briefed type no recording holds beyond "reviewer"), and the first has
+    // no recording of a workflow starting a `general-purpose` subagent; the
+    // D499, D500 and D549 scenarios and the workers' scenarios (D507, D508,
+    // D530, D531, D633) are other units'.
+    scenarios: [
+      "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
+      "the brief's run names the workflow launch each of its legs ran in",
+      "a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number",
+      "a default subagent beside a briefed reviewer is a default subagent as any other",
+      "the lanes of a workflow's reviewer and of a default subagent are reached by every route they belong to",
+      "a launch of <reviewers> reviewers and <defaults> default subagents under checkpoint number <start>",
+      "<count> reviewers in one launch that start from checkpoint number <start> each write a number of their own",
+      "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
+      "a brief for `general-purpose` reaches its subagents outside a workflow and inside one",
+      "an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result",
+      "an old brief and the subagent that joins its run are said by name",
+      "a worker a workflow's subagent starts makes the run read as a tree",
+      "the line beside the result counts <workers> workers apart from <subagents> subagents",
+      "a workflow's workers are not hung under a session instead of the subagent that started them",
+      "a chain of <depth> workers under one workflow subagent reads as a tree <depth> levels deep",
+      "the workflow's run closes at its result while a worker is still going",
+      "a worker that outlived its workflow's result stops reading not yet ended when it finishes or is noticed gone",
+      "a worker whose ticket declares <declared> as its parent sits under the subagent whose lane made the call",
+      "a worker whose starting call the journal did not capture is placed by its ticket alone",
+      "a worker whose ticket declares the subagent that started it is shown under that subagent once",
+    ],
   },
   {
     feature: 'journal-workflow-reading',

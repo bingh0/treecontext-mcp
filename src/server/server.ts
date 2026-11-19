@@ -12,6 +12,7 @@
  * deletion phase, 2026-07-25.
  */
 
+import { BriefRefusedError, CATCH_ALL_BRIEF_ROLE } from '../brief-policy.js'
 import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -665,7 +666,14 @@ export function createServer(
             }
           }
         } else {
-          result = await live.insert(content, opts)
+          try {
+            result = await live.insert(content, opts)
+          } catch (err) {
+            // D502: a brief for the role every default workflow subagent
+            // shares is refused, nothing stored; a reply, not an error.
+            if (!(err instanceof BriefRefusedError)) throw err
+            return { content: [{ type: 'text' as const, text: JSON.stringify({ refused: true, kind: 'brief-for-catch-all-role', role: CATCH_ALL_BRIEF_ROLE, reason: err.message }, null, 2) }] }
+          }
         }
         // D299, D321: a checkpoint past the cap on its writer's first write
         // under the key is refused, nothing written: the tool's reply says
@@ -708,6 +716,7 @@ export function createServer(
           deduplicated: result.deduplicated,
           drift_detected: result.driftDetected,
         }
+        if (result.briefNote) response.brief_note = result.briefNote
         // D391: a curated dedup hit landed no row, so the reply names the
         // row that holds the text, its writer and its lane as every reader
         // reads it (D379), never the caller's stamp, and says that nothing
@@ -1316,6 +1325,15 @@ export function createServer(
         max_depth: status.maxDepth,
         stale_summary_count: status.staleSummaryCount,
         ensemble_size: (status as { ensembleSize?: number }).ensembleSize ?? 1,
+      }
+
+      // D505, D532: a brief is never in effect unseen, and one no longer
+      // handed out is named as such.
+      try {
+        const briefs = typeof (c as unknown as FlatStore).briefLines === 'function' ? (c as unknown as FlatStore).briefLines() : []
+        if (briefs.length > 0) response.briefs = briefs
+      } catch (err) {
+        dbg('server', 'briefs could not be read in status', { error: err instanceof Error ? err.message : String(err) })
       }
 
       if (phantoms && (phantoms.retired.length > 0 || phantoms.unchecked.length > 0)) {

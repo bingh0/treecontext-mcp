@@ -35,6 +35,8 @@
  *  |                                        | workers binds the real ends through the real door           |
  *  | `harnessRetiresLeg`                    | the harness retiring a leg through the library door, where  |
  *  |                                        | the scenario says the harness does it                       |
+ *  | `briefAsAnEarlierBuildWrote`            | the build before beta.5 writing a brief for the catch-all   |
+ *  |                                        | role "workflow-subagent", which it did not refuse (D532)    |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -278,6 +280,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
 import { hostProbe, type ProcessProbe } from '../../src/persistence/process-probe.js'
@@ -342,6 +345,23 @@ export async function hooksLeg(w: RunWorld, name: string, role: string, facts: {
   const inEffect = w.store!.briefsInEffect(role).filter((b) => b.run === facts.run && b.key === facts.key)
   if (inEffect.length === 0) await briefFor(w, role, facts.run, facts.key, { checkpointer: facts.checkpointer ?? null, checkpointedBy: facts.checkpointedBy ?? null })
   return hooksSubagent(w, name, role, env)
+}
+
+/**
+ * A brief as the build before beta.5 wrote it for the catch-all role
+ * "workflow-subagent" (D532): that build refused nothing, so a store it
+ * wrote holds such a brief. This build refuses the write (D502), so the row
+ * is the shape `writeBrief` leaves, its role then set to the catch-all's by
+ * a plain update, as the earlier writer would have left it. It stands in for
+ * the earlier build alone: never for a write this build accepts.
+ */
+export async function briefAsAnEarlierBuildWrote(w: RunWorld, role: string, run: string, key: string, opts: { at?: number } = {}): Promise<string> {
+  const id = await briefFor(w, 'earlier-build-placeholder', run, key, opts)
+  const db = new DatabaseSync(w.dbPath!)
+  try {
+    db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.brief_for', ?) WHERE node_id = ?").run(role, id)
+  } finally { db.close() }
+  return id
 }
 
 /** A subagent of the role started through the real SubagentStart hook and

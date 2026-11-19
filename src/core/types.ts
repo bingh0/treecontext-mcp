@@ -68,6 +68,8 @@ export interface InsertResult {
   /** A checkpoint refused at the cap (D299, D321): nothing was written, the
    *  `nodeId` is empty, and the reason and the shape asked for are said. */
   refused?: CheckpointRefusal
+  /** D534: the one line on the reach of a brief for a built-in agent type. */
+  briefNote?: string
 }
 
 /** A checkpoint past the cap on its writer's first write under the key. */

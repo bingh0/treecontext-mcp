@@ -23,6 +23,7 @@
  * is key-lookup.ts.
  */
 import { decodeContent } from './persistence/content-codec.js'
+import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
 import { writerOf } from './references.js'
 import { parseMeta } from './dedup-identity.js'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
@@ -639,12 +640,30 @@ function unsupersededBriefs(briefs: BriefRecord[]): BriefRecord[] {
  * case the hooks door names (D320). Newest first.
  */
 export function briefsInEffect(db: RunReadHandle, treeId: number | null, role: string): BriefRecord[] {
+  // D532: a brief stored for the catch-all role is no longer handed out.
+  if (role === WORKFLOW_SUBAGENT_AGENT_TYPE) return []
+  return liveBriefs(db, treeId, role)
+}
+
+/** Every brief in effect, any role but the catch-all's, newest first
+ *  (D505: the readers name each one). */
+export function allBriefsInEffect(db: RunReadHandle, treeId: number | null): BriefRecord[] {
+  return liveBriefs(db, treeId, null).filter((b) => b.role !== WORKFLOW_SUBAGENT_AGENT_TYPE)
+}
+
+/** The stored briefs for the catch-all role whose run is still open: kept
+ *  as written by an earlier build and handed to no subagent (D532). */
+export function briefsNotHandedOut(db: RunReadHandle, treeId: number | null): BriefRecord[] {
+  return liveBriefs(db, treeId, WORKFLOW_SUBAGENT_AGENT_TYPE)
+}
+
+function liveBriefs(db: RunReadHandle, treeId: number | null, role: string | null): BriefRecord[] {
   const rows = db.prepare(
     `SELECT node_id, created_at, content, metadata_json, session_key FROM nodes
       WHERE ${treeClause(treeId)} AND ${RUN_ROW_WHERE} AND json_extract(metadata_json, '$.kind') = '${BRIEF_KIND}'
-        AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ? AND ${lanePredicate(false)}
+        ${role === null ? '' : `AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?`} AND ${lanePredicate(false)}
       ORDER BY created_at DESC, rowid DESC`,
-  ).all(...treeParams(treeId), role) as RawRow[]
+  ).all(...treeParams(treeId), ...(role === null ? [] : [role])) as RawRow[]
   const closed = new Map<string, boolean>()
   const isClosed = (run: string): boolean => {
     if (!closed.has(run)) closed.set(run, runClosesOf(db, treeId, run).length > 0)

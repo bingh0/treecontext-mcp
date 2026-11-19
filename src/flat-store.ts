@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
+import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
@@ -1112,6 +1113,14 @@ export class FlatStore implements MemoryStore {
     return checkpointsUnder(this.db, this.treeId, run, key)
   }
 
+  /** The lines the status, the packet and the doctor show of the briefs:
+   *  each in effect with its age and last hand-out, each no longer handed
+   *  out (D505, D532). Empty when the store holds none. */
+  briefLines(nowSec: number = Date.now() / 1000): string[] {
+    this.ensureOpen()
+    return briefLinesOf(this.db, this.treeId, nowSec)
+  }
+
   /** The rows a leg left in its lane, the door's own not counted
    *  (first-moment.ts laneRowsOf). */
   laneRowsOf(leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): number {
@@ -1883,6 +1892,9 @@ export class FlatStore implements MemoryStore {
     // supersedes on itself, the targets untouched (D280, D327); a
     // checkpoint is numbered by the store when it lands (D329).
     const runKind = runRowKindOf(meta)
+    // D502: a brief for the role every default workflow subagent shares is
+    // refused with nothing stored; the tool turns this into its reply.
+    if (runKind === BRIEF_KIND && meta?.['brief_for'] === CATCH_ALL_BRIEF_ROLE) throw new BriefRefusedError()
     let runSupersedes: string[] | null = null
     if (runKind !== null && meta) {
       const m: Record<string, unknown> = { ...meta }
@@ -2197,7 +2209,9 @@ export class FlatStore implements MemoryStore {
       this.insertsSinceSweep++
       if (this.insertsSinceSweep >= this.retentionInterval) this.retentionSweep()
     }
-    return result
+    // D534: a brief for a built-in type is stored with one line on its reach.
+    const reach = runKind === BRIEF_KIND && !result.refused ? builtInReachLine(String(meta?.['brief_for'])) : null
+    return reach !== null ? { ...result, briefNote: reach } : result
   }
 
   /** On a curated dedup hit in the survivor's own lane whose incoming

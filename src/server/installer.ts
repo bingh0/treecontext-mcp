@@ -6570,6 +6570,25 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     // anything, and the schema section already says so.
     if (!existsSync(dbPath)) return
 
+    // D505, D532: the briefs in effect and those no longer handed out, named
+    // with their age and last hand-out. Silent when the store holds none.
+    try {
+      const { briefLines } = await import('../brief-policy.js')
+      const { openRaw: openBriefRaw } = await import('../persistence/node-sqlite.js')
+      const briefDb = openBriefRaw(dbPath, { readOnly: true, mustExist: true })
+      try {
+        const lines = briefLines(briefDb, null, Date.now() / 1000)
+        if (lines.length > 0) {
+          const asideBriefs = lines.some((l) => l.startsWith('Brief no longer handed out'))
+          results.push({
+            check: 'Briefs', status: asideBriefs ? 'warn' : 'ok',
+            detail: `${boundStore}: ${lines.join(' ')}`,
+            ...(asideBriefs ? { fix: 'Brief a workflow\'s subagents through a named agent type; close the old brief\'s run to take it off this list' } : {}),
+          })
+        }
+      } finally { try { briefDb.close() } catch { /* read only */ } }
+    } catch { /* an unreadable store is reported by the schema section */ }
+
     // Events kept beside the store (read before the store itself, which an
     // older schema may not let the debt read below open): those set aside after their attempts to
     // land failed (each has its "[capture gap]" entry), and those still

@@ -96,6 +96,7 @@ import { type WorkersWorld, workersDefiner } from './steps/journal-workers.steps
 import { type WorkflowContinuityWorld, workflowContinuityDefiner } from './steps/journal-workflow-continuity.steps.js'
 import { type WorkflowsWorld, workflowsDefiner } from './steps/journal-workflows.steps.js'
 import { type WorkflowReadingWorld, workflowReadingDefiner } from './steps/journal-workflow-reading.steps.js'
+import { type WorkflowBriefsWorld, workflowBriefsDefiner } from './steps/journal-workflow-briefs.steps.js'
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 
 // ── Host skips ──────────────────────────────────────────────────────────
@@ -181,6 +182,7 @@ runFeatures(join(HERE, '../../features'), {
   'journal-workflow-continuity': workflowContinuityDefiner satisfies Definer<WorkflowContinuityWorld>,
   'journal-workflows': workflowsDefiner satisfies Definer<WorkflowsWorld>,
   'journal-workflow-reading': workflowReadingDefiner satisfies Definer<WorkflowReadingWorld>,
+  'journal-workflow-briefs': workflowBriefsDefiner satisfies Definer<WorkflowBriefsWorld>,
 }, {
   manifest: join(HERE, '../../run-manifest.ndjson'),
   wip: [

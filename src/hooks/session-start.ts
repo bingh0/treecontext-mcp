@@ -5,11 +5,12 @@ import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
-import { buildClearPacket, localDateOf, markNudged, recordSessionLink, sessionChain, selfLines, CHAPTER_HOWTO } from '../checkpoints.js'
+import { hookNowSec, buildClearPacket, localDateOf, markNudged, recordSessionLink, sessionChain, selfLines, CHAPTER_HOWTO } from '../checkpoints.js'
 import { hasRegistry, registerSelf, retireAllSubagents, type GitSelf } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf } from './git-self.js'
-import { hookStoreOn, hookTreeOf } from './hook-store.js'
+import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
+import { briefLines } from '../brief-policy.js'
 import { recordHookGap } from './gap-ledger.js'
 import { ticketTextIn, readTicket, trustedWorkerLane } from '../ticket.js'
 import { hasLegColumns, legOf, linkClientSession, workerOfSession, recordWorkerProcess, WORKER_AGENT_ID, LINKED_BY_SESSION_START, type LegRegistration } from '../persistence/leg-registry.js'
@@ -410,6 +411,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // A packet that held no chapter summary or bookmark to follow (an
       // unknown predecessor, a read that failed) opens with the lines.
       if (!carriedFound && found.length > 0) payload = [...found, payload].join('\n')
+      // D505, D532: a brief in effect is never in effect unseen, and one no
+      // longer handed out is named as such, whatever the start.
+      try {
+        const briefs = briefLines(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), hookNowSec())
+        if (briefs.length > 0) payload = [payload, ...briefs].filter((l) => l !== '').join('\n')
+      } catch (err) {
+        dbg('hook:session-start', 'briefs could not be read — left out of the packet', { error: messageOf(err) })
+      }
       // The upgrade's window, told once (door-wait.ts): how many events
       // waited and were replayed, how many could not be, and the gap rows.
       let told: string | null = null
