@@ -1,7 +1,7 @@
 import { CLIENTS_REGISTERING_NO_SELF } from '../hooks/hook-client.js'
 import { UNREGISTERED_SRC } from '../references.js'
 import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
-import { PRE_TOOL_USE_MARK, NO_RESULT_MARK, NO_TURN_END_MARK, TURN_INTERRUPTED_KIND, HELD_EVENT_KINDS, GAP_TOOL_USE_ID_KEY, ownLaneRowSql } from '../persistence/capture-marks.js'
+import { PRE_TOOL_USE_MARK, NO_RESULT_MARK, NO_TURN_END_MARK, TURN_INTERRUPTED_KIND, GAP_TOOL_USE_ID_KEY, ownLaneRowSql } from '../persistence/capture-marks.js'
 import { stampEchoBoundaries } from '../persistence/echo-index.js'
 import type { MemoryStore } from '../memory-store.js'
 import type { Persistence } from '../persistence/store.js'
@@ -44,6 +44,7 @@ import { placedLaneOf } from '../persistence/lane-scope.js'
 import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText } from '../hooks/gap-ledger.js'
+import { settlePendingHeldEvents } from '../persistence/held-events.js'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 
 /**
@@ -549,6 +550,17 @@ export class IngestionLoop {
     // moment it was dropped. A ledger record lost here is retried never:
     // the claim renamed it, so a failed insert is logged, not repeated.
     if (this.storePath) await this.recordHookGaps(this.storePath)
+    // D519, D607: client events a hook kept pending beside the store while
+    // the store could not take them (an earlier build's schema, a busy
+    // store) are moved into held_events, never journaled.
+    if (this.storePath) {
+      try {
+        const moved = settlePendingHeldEvents(this.ctx.store.database, this.storePath, this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {})
+        if (moved > 0) dbg('ingest', 'pending held events moved into the store', { moved })
+      } catch (err) {
+        dbg('ingest', 'pending held events not moved (read again next tick)', { error: err instanceof Error ? err.message : String(err) })
+      }
+    }
 
     // Claim, don't fetch (G3): one UPDATE … RETURNING marks the batch as
     // ours — two drains get disjoint batches by construction, and the
@@ -674,12 +686,6 @@ export class IngestionLoop {
           // D408: Codex's PreToolUse is the account of a call held until the
           // call's own PostToolUse or its turn's end; it is no entry itself.
           // The call is journaled once, from whichever of the two comes.
-        } else if (row.kind != null && HELD_EVENT_KINDS.includes(row.kind)) {
-          // D519, D637, D607, D647: the client's session-end and failure
-          // events, held as the client sent them. What the journal does with
-          // either is not built yet; until it is, no entry is written from
-          // one, and the row stays in staging until the purge of processed
-          // rows.
         } else if (row.kind === TURN_INTERRUPTED_KIND) {
           // D408: a turn the developer interrupted (Codex's Interrupt, no
           // Stop): a capture-gap entry naming its reply as not captured,

@@ -82,13 +82,16 @@ for the three-layer model.
 - `session-end.ts`, `stop-failure.ts` (through `held-event.ts`) — Claude
   Code's `SessionEnd` (the reason the session ended with) and `StopFailure`
   (a turn that ended on an error in place of a stop, a subagent's carrying
-  its `agent_id` and `agent_type`), D519, D607, D637, D647: each staged as
-  the client sent it, the payload whole as JSON under its kind
-  (`session-end`, `stop-failure`, capture-marks.ts), a subagent's failure
-  under its agent fields. The drain writes no entry from either and the
-  readers of staged activity skip it; what the journal does with them is
-  later units'. On a store with no `kind` column the event is a gap, never
-  an unmarked row
+  its `agent_id` and `agent_type`), D519, D607, D637, D647: each held as
+  the client sent it, the payload whole as JSON (always valid, a cut field
+  named with its full length in `cut`) under its kind (`session-end`,
+  `stop-failure`) in the store's `held_events` table
+  (persistence/held-events.ts, migration 038), a subagent's failure under
+  its agent fields. Never staged, so no drain of any build journals it;
+  what the journal does with them is later units'. A store below 038 or one
+  that refuses the write gets the event pending, whole, in
+  `held-events-pending.jsonl` beside it, which no earlier build reads and
+  this build's drain moves into the table, once
 - `gap-ledger.ts` — the events a hook could not write while the store
   refused them, a refused staging write's included (`hook-gaps.jsonl`
   beside the store, else in the temp directory); the drain renames the

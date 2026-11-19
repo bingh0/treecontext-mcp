@@ -65,33 +65,6 @@ export const NO_RESULT_LINE = 'Result: none reported. Codex sent this call\'s Pr
  */
 export const TURN_INTERRUPTED_KIND = 'turn-interrupted'
 
-/**
- * D519, D637, D607, D647: Claude Code's session-end event (`SessionEnd`) and
- * its failure event (`StopFailure`), each staged by its own hook as the
- * client sent it, the payload whole as JSON in `content`, at the moment the
- * hook received it, a subagent's failure under its `agent_id` and
- * `agent_type`. What the journal does with either (a session's end recorded
- * on its registration, a subagent settled, a main turn's failure row) is the
- * rulings' and not yet built: until it is, the drain writes no entry from a
- * held event (it is marked processed, and stays in staging until the purge
- * of processed rows), and neither the entries counted since a checkpoint nor
- * the recent activity a start's packet shows include one. Read by kind,
- * never by role: staging's role CHECK admits no role for a lifecycle event,
- * and both stage as `assistant`. The registry's sign that a session's own
- * agent was seen (newestMainEvent) does count a main agent's: the client
- * sent it for that session.
- */
-export const SESSION_END_KIND = 'session-end'
-export const STOP_FAILURE_KIND = 'stop-failure'
-export const HELD_EVENT_KINDS: readonly string[] = [SESSION_END_KIND, STOP_FAILURE_KIND]
-
-/** SQL true for a staged row that is not a held event (`kind` a column of
- *  `alias`, or of the unaliased table when `alias` is ''). */
-export function notHeldEventSql(alias = ''): string {
-  const col = alias === '' ? 'kind' : `${alias}.kind`
-  return `(${col} IS NULL OR ${col} NOT IN (${HELD_EVENT_KINDS.map((k) => `'${k}'`).join(', ')}))`
-}
-
 /** The capture-gap entry's text for an interrupted turn. */
 export function interruptedTurnText(turnId: string | null): string {
   return `[capture gap] The developer interrupted this turn${turnId ? ` (Codex turn ${turnId})` : ''}: `

@@ -7289,7 +7289,14 @@ export async function doctor(): Promise<DiagnosticResult[]> {
         ...(backup ? { replacedBackup: backup } : {}),
       })
     }
-    if (approval) parts.push(`${approval.text}; remedy: ${approval.remedy}`)
+    // A row the install must fix (a hook script missing, an outdated part)
+    // carries its fix line; an approvals clause with nothing to do then says
+    // its "nothing to do" is the approvals', never the row's (a beta.4
+    // install read by this build: "hooks incomplete (missing: ...), ...;
+    // remedy: nothing to do" above "fix: treecontext install --force").
+    if (approval) parts.push(installNeeded && approval.remedy === 'nothing to do'
+      ? `${approval.text}; remedy: nothing to do for the approvals`
+      : `${approval.text}; remedy: ${approval.remedy}`)
     // The client clause is graded on its own terms: its state words (a copy
     // whose scripts are "missing") must not trip the MCP grader above, and
     // its fix is the remedy it names, unless the MCP half needs the install.

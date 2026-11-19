@@ -1,4 +1,4 @@
-import { AGY_CALL_MARK, SESSION_END_KIND, STOP_FAILURE_KIND, notHeldEventSql } from '../persistence/capture-marks.js'
+import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
 import * as fs from 'fs'
 import { fileURLToPath } from 'node:url'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
@@ -292,15 +292,7 @@ export function resolveDbPath(cwd?: string): string {
  *  is left of that one, never a fresh budget (openWriteDeadline). The
  *  INSERT is one autocommit statement, so the handle's retry of it never
  *  stages a row twice. */
-export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db: DatabaseType) => void, opts?: {
-  deadlineAt?: number
-  /** Stage only with the row's `kind` kept: a store with no kind column
-   *  (below 027) refuses the row, which goes to the gap ledger, rather than
-   *  staging it unmarked for the drain to journal as an ordinary turn. A
-   *  held event (capture-marks.ts HELD_EVENT_KINDS) is nothing without its
-   *  kind. */
-  keepKind?: boolean
-}): void {
+export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db: DatabaseType) => void, opts?: { deadlineAt?: number }): void {
   let db: DatabaseType | null = null
   try {
     // `deadlineAt`: a write phase behind an earlier one that is no longer
@@ -449,9 +441,8 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
         note: 'legacy column fallback (pre-v16 schema), tail dropped',
       },
     ]
-    const usable = opts?.keepKind ? tiers.filter((t) => /\bkind\b/.test(t.cols)) : tiers
-    for (let t = 0; t < usable.length; t++) {
-      const tier = usable[t]!
+    for (let t = 0; t < tiers.length; t++) {
+      const tier = tiers[t]!
       try {
         db.prepare(
           `INSERT INTO staging (session_id, role, content, tool_name, timestamp, priority, processed, created_at${tier.cols})
@@ -460,7 +451,7 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
         if (tier.note) dbg('hook', `staging write: ${tier.note}`, { dbPath })
         break
       } catch (err) {
-        if (!isMissingColumn(err) || t === usable.length - 1) throw err
+        if (!isMissingColumn(err) || t === tiers.length - 1) throw err
       }
     }
     dbg('hook', 'staging write ok', { role: entry.role, toolName: entry.toolName ?? null, dbPath, bytes: entry.content.length })
@@ -487,7 +478,7 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
       ...(entry.agentId ? { agentId: entry.agentId } : {}), ...(entry.agentType ? { agentType: entry.agentType } : {}),
       at: entry.timestamp, error: msg, ...(entry.toolUseId && entry.capturedFrom !== AGY_CALL_MARK ? { toolUseId: entry.toolUseId } : {}),
       ...(entry.client ? { client: entry.client } : {}),
-      lost: `The ${entry.toolName ? `${entry.toolName} call` : entry.kind === SESSION_END_KIND ? 'session end Claude Code reported' : entry.kind === STOP_FAILURE_KIND ? 'failure Claude Code reported' : entry.role === 'user' ? 'developer turn' : entry.role === 'snapshot' ? 'recovery snapshot claim' : 'assistant turn'} it captured was not staged.`,
+      lost: `The ${entry.toolName ? `${entry.toolName} call` : entry.role === 'user' ? 'developer turn' : entry.role === 'snapshot' ? 'recovery snapshot claim' : 'assistant turn'} it captured was not staged.`,
       text: entry.content,
     })
   } finally {
@@ -643,8 +634,6 @@ export function stagingHookOf(entry: Pick<StagingEntry, 'toolName' | 'role' | 'k
   if (entry.role === 'user') return 'user-prompt-submit'
   if (entry.role === 'snapshot') return 'session-start'
   if (entry.kind === 'turn-interrupted') return 'stop'
-  if (entry.kind === SESSION_END_KIND) return 'session-end'
-  if (entry.kind === STOP_FAILURE_KIND) return 'stop-failure'
   if (entry.kind) return 'subagent-stop'
   return 'stop'
 }
@@ -759,10 +748,7 @@ export function getRecentStaging(
   // D408: a Codex PreToolUse held as a call's account is no entry of its
   // own (its PostToolUse or its no-result entry is), so it is not recent
   // activity either. Asked of the table: a store below 034 has no mark.
-  // A held client event (the session's end, a failure) is no activity the
-  // journal reads yet (capture-marks.ts HELD_EVENT_KINDS): kind is a column
-  // wherever the call id is (027 before 034).
-  const held = stagingHasCallId(db) ? `AND (captured_from IS NULL OR captured_from <> 'pre-tool-use') AND ${notHeldEventSql()}` : ''
+  const held = stagingHasCallId(db) ? `AND (captured_from IS NULL OR captured_from <> 'pre-tool-use')` : ''
   return db.prepare(
     `SELECT role, content, tool_name as toolName, timestamp
      FROM staging

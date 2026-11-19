@@ -1,0 +1,150 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-reminder\" --client claude-code"
+          },
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-start\" --client claude-code"
+          }
+        ]
+      },
+      {
+        "matcher": "resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-reminder\" --client claude-code"
+          },
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-start\" --client claude-code"
+          }
+        ]
+      },
+      {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-reminder\" --client claude-code"
+          },
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-start\" --client claude-code"
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-reminder\" --client claude-code"
+          },
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-session-start\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-pre-compact\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-post-tool-use\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-post-tool-use\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-post-tool-use\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-user-prompt-submit\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-stop\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-subagent-start\" --client claude-code"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"/home/dev/.claude/hooks/tc-subagent-stop\" --client claude-code"
+          }
+        ]
+      }
+    ]
+  },
+  "hook_scripts": [
+    "tc-agy",
+    "tc-mcp-serve",
+    "tc-post-tool-use",
+    "tc-pre-compact",
+    "tc-session-reminder",
+    "tc-session-start",
+    "tc-stop",
+    "tc-subagent-start",
+    "tc-subagent-stop",
+    "tc-user-prompt-submit"
+  ]
+}

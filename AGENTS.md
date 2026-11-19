@@ -276,9 +276,14 @@ hand-written models, never the client's word.
   ticket a worker, never a self; `stop` sends that worker back once;
   `git-self.ts` reads where a session runs (worktree, branch) for its
   registration; `session-end` and `stop-failure` hold Claude Code's
-  SessionEnd and StopFailure in staging as sent (`held-event.ts`, kinds in
-  capture-marks.ts `HELD_EVENT_KINDS`): the drain writes no entry from
-  either until the units that build D519, D607, D637 and D647
+  SessionEnd and StopFailure as sent (`held-event.ts`)
+- `src/persistence/held-events.ts` — the client events held before the
+  journal acts on them (migration 038, `held_events`; D519, D607, D637,
+  D647): never in staging, which every build's drain journals and purges,
+  so no drain of any build reads them; a hook that cannot write the table
+  (a store below 038, a refused write) keeps the event pending beside the
+  store (`held-events-pending.jsonl`), which this build's drain moves in
+  once by its ledger id. Nothing acts on a held event yet
 - `src/hooks/hook-client.ts` — the client a hook runs for (D404): named
   by the command install wrote (`--client <name>`, handed on by the hook
   script), never read from the payload; the clients whose own events state

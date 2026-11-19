@@ -82,22 +82,63 @@ export interface HookGap {
 
 /** The ledger paths for a store, in the order a hook tries them. */
 export function gapLedgerPaths(dbPath: string): string[] {
+  return ledgerPaths(dbPath, GAP_LEDGER_FILE)
+}
+
+/** A ledger kept beside a store under `file` (the gap ledger's, or the
+ *  held events' pending one, persistence/held-events.ts): beside the store,
+ *  else in the temp directory under a name keyed by the store's path. */
+export function ledgerPaths(dbPath: string, file: string): string[] {
   const keyed = createHash('sha1').update(dbPath).digest('hex').slice(0, 12)
-  return [join(dirname(dbPath), GAP_LEDGER_FILE), join(tmpdir(), `treecontext-${keyed}-${GAP_LEDGER_FILE}`)]
+  return [join(dirname(dbPath), file), join(tmpdir(), `treecontext-${keyed}-${file}`)]
+}
+
+/** Append one line to the first of a store's ledgers that takes it. */
+export function appendLedgerLine(dbPath: string, file: string, line: string): boolean {
+  for (const path of ledgerPaths(dbPath, file)) {
+    try {
+      appendFileSync(path, line.endsWith('\n') ? line : `${line}\n`, { mode: 0o600, flag: 'a' })
+      return true
+    } catch { /* the next place */ }
+  }
+  return false
+}
+
+/** Claim a store's ledger `file` as claimHookGaps claims the gap ledger
+ *  (the module comment): the live file renamed aside, every claimed file
+ *  older than the grace read; its lines, and `done` to unlink what was read
+ *  once the lines have landed. */
+export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?: number; now?: number } = {}): { lines: string[]; done: () => void } {
+  const grace = opts.graceMs ?? GAP_CLAIM_GRACE_MS
+  const now = opts.now ?? Date.now()
+  const lines: string[] = []
+  const read: string[] = []
+  for (const path of ledgerPaths(dbPath, file)) {
+    if (existsSync(path)) {
+      try { renameSync(path, `${path}${CLAIMED}${now}-${process.pid}`) } catch { /* another claimed it */ }
+    }
+    let names: string[] = []
+    try { names = readdirSync(dirname(path)) } catch { continue }
+    const prefix = `${basename(path)}${CLAIMED}`
+    for (const name of names) {
+      if (!name.startsWith(prefix)) continue
+      const at = Number(name.slice(prefix.length).split('-')[0])
+      if (!Number.isFinite(at) || now - at < grace) continue
+      const f = join(dirname(path), name)
+      let text: string
+      try { text = readFileSync(f, 'utf8') } catch { continue }
+      read.push(f)
+      for (const line of text.split('\n')) if (line.trim() !== '') lines.push(line)
+    }
+  }
+  return { lines, done: () => { for (const f of read) { try { unlinkSync(f) } catch { /* read again next tick */ } } } }
 }
 
 /** Record a dropped event. Best-effort: a ledger nobody can write leaves
  *  the debug log's line as the only trace, and the hook still exits 0. */
 export function recordHookGap(dbPath: string, gap: HookGap): boolean {
   const id = gap.id ?? `${Math.round(gap.at * 1000).toString(36)}-${process.pid.toString(36)}-${randomBytes(4).toString('hex')}`
-  const line = JSON.stringify({ ...gap, id, ...(gap.text ? { text: gap.text.slice(0, GAP_TEXT_PREFIX) } : {}) }) + '\n'
-  for (const path of gapLedgerPaths(dbPath)) {
-    try {
-      appendFileSync(path, line, { mode: 0o600, flag: 'a' })
-      return true
-    } catch { /* the next place */ }
-  }
-  return false
+  return appendLedgerLine(dbPath, GAP_LEDGER_FILE, JSON.stringify({ ...gap, id, ...(gap.text ? { text: gap.text.slice(0, GAP_TEXT_PREFIX) } : {}) }))
 }
 
 /** What a claim found, and how to let go of it once its rows landed. */
@@ -112,37 +153,18 @@ const CLAIMED = '.claimed-'
 /** Claim the ledgers of a store (see the module comment): the live ledger
  *  renamed aside, and every claimed file older than the grace read. */
 export function claimHookGaps(dbPath: string, opts: { graceMs?: number; now?: number } = {}): GapClaim {
-  const grace = opts.graceMs ?? GAP_CLAIM_GRACE_MS
   const now = opts.now ?? Date.now()
-  const gaps: HookGap[] = []
-  const read: string[] = []
-  for (const path of gapLedgerPaths(dbPath)) {
-    if (existsSync(path)) {
-      try { renameSync(path, `${path}${CLAIMED}${now}-${process.pid}`) } catch { /* another claimed it */ }
+  const { lines, done } = claimLedgerLines(dbPath, GAP_LEDGER_FILE, { ...opts, now })
+  const gaps: HookGap[] = lines.map((line) => {
+    try {
+      const g = JSON.parse(line) as HookGap
+      return { ...g, id: g.id ?? createHash('sha1').update(line).digest('hex').slice(0, 16) }
+    } catch {
+      return { id: createHash('sha1').update(line).digest('hex').slice(0, 16), hook: 'unknown', sessionId: null, at: now / 1000, error: 'unreadable ledger line', lost: 'an event', text: line.slice(0, GAP_TEXT_PREFIX) }
     }
-    let names: string[] = []
-    try { names = readdirSync(dirname(path)) } catch { continue }
-    const prefix = `${basename(path)}${CLAIMED}`
-    for (const name of names) {
-      if (!name.startsWith(prefix)) continue
-      const at = Number(name.slice(prefix.length).split('-')[0])
-      if (!Number.isFinite(at) || now - at < grace) continue
-      const file = join(dirname(path), name)
-      let text: string
-      try { text = readFileSync(file, 'utf8') } catch { continue }
-      read.push(file)
-      for (const line of text.split('\n')) {
-        if (line.trim() === '') continue
-        try {
-          const g = JSON.parse(line) as HookGap
-          gaps.push({ ...g, id: g.id ?? createHash('sha1').update(line).digest('hex').slice(0, 16) })
-        } catch {
-          gaps.push({ id: createHash('sha1').update(line).digest('hex').slice(0, 16), hook: 'unknown', sessionId: null, at: now / 1000, error: 'unreadable ledger line', lost: 'an event', text: line.slice(0, GAP_TEXT_PREFIX) })
-        }
-      }
-    }
-  }
-  return { gaps, done: () => { for (const f of read) { try { unlinkSync(f) } catch { /* read again next tick; the ids keep it single */ } } } }
+  })
+  // read again next tick when an unlink fails; the ids keep it single
+  return { gaps, done }
 }
 
 /** The capture-gap row's text for a dropped hook event. */

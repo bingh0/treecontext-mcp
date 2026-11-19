@@ -92,9 +92,12 @@
  *  |                                        | each event of a file under tests/fixtures/claude-code-hooks,|
  *  |                                        | in the client's order, handed to exactly the commands the   |
  *  |                                        | block install writes registers for its `hook_event_name`    |
- *  |                                        | (its matcher read as the client reads it), each run as the  |
- *  |                                        | installed script runs it (`treecontext hook <event>` with   |
- *  |                                        | the arguments the command hands the script, D404); an       |
+ *  |                                        | (its matcher read as the client reads it: matcherSubject,   |
+ *  |                                        | after the hooks reference's matcher table, read 2026-11-18: |
+ *  |                                        | a start's source, a tool's name, a subagent's type, a       |
+ *  |                                        | session end's `reason`, a failure's `error`), each run as   |
+ *  |                                        | the installed script runs it (`treecontext hook <event>`    |
+ *  |                                        | with the arguments the command hands the script, D404); an  |
  *  |                                        | event the block does not register reaches no hook. It may   |
  *  |                                        | rewrite only `cwd`, `transcript_path`,                      |
  *  |                                        | `agent_transcript_path` and, when asked, `session_id`; it   |
@@ -1120,7 +1123,8 @@ export function recordedClientOf(e: object): RecordedClient | null { return RECO
 
 /** What a matcher entry is matched against, per event, as the client's
  *  hooks reference has it: the start's source, the compaction's trigger,
- *  a tool event's tool name; an event with no matcher field matches every
+ *  a tool event's tool name, a subagent's type, a session end's reason, a
+ *  failure's error type; an event with no matcher field matches every
  *  entry. */
 function matcherSubject(payload: Record<string, unknown>): string | null {
   switch (payload['hook_event_name']) {
@@ -1130,6 +1134,13 @@ function matcherSubject(payload: Record<string, unknown>): string | null {
       return typeof payload['tool_name'] === 'string' ? payload['tool_name'] : null
     case 'SubagentStart': case 'SubagentStop':
       return typeof payload['agent_type'] === 'string' ? payload['agent_type'] : null
+    // The hooks reference's matcher table (code.claude.com/docs/en/hooks,
+    // read 2026-11-18 at 2.1.327): SessionEnd matches "why the session
+    // ended" (clear, resume, logout, prompt_input_exit, other), its
+    // payload's `reason`; StopFailure matches the "error type"
+    // (rate_limit, ..., model_not_found, ...), its payload's `error`.
+    case 'SessionEnd': return typeof payload['reason'] === 'string' ? payload['reason'] : null
+    case 'StopFailure': return typeof payload['error'] === 'string' ? payload['error'] : null
     default: return null
   }
 }

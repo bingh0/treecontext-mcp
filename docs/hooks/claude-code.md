@@ -27,8 +27,10 @@ CLI (`CLAUDE_HOOK_SCRIPTS`): nine dispatchers plus the static
 by the payload's `hook_event_name`. `SessionEnd` (the session's end and
 the reason the client gave, D519, D637) and `StopFailure` (a turn that
 ended on an error in place of a stop, a subagent's naming it, D607, D647)
-are held in staging as the client sent them (`src/hooks/held-event.ts`);
-the drain writes no entry from either yet. `SessionEnd`'s entry carries
+are held as the client sent them in the store's `held_events` table
+(`src/hooks/held-event.ts`, `src/persistence/held-events.ts`), never in
+staging, so no drain of any build journals them; nothing acts on them
+yet. `SessionEnd`'s entry carries
 `"timeout": 15`: Claude Code gives session-end hooks a shared 1.5 s unless
 an entry asks for longer, and the hook's write may wait up to 7 s on a
 busy store.

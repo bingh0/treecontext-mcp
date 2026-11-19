@@ -19,10 +19,15 @@ the hook sources in `src/hooks/`.
 | `subagent-stop` | `SubagentStop` | The subagent's report (the `message` of the newest `SubagentHandback` call in `agent_transcript_path` when it made one, D371; else `last_assistant_message`; else the last assistant text of that transcript) → staging (priority 1) as kind `subagent-summary`, stamped with the subagent's agent fields. A leg's report is instead written directly as its summary row (the hooks door, below) |
 
 `session-end` (`SessionEnd`) and `stop-failure` (`StopFailure`) hold the
-client's event in staging as it was sent, the payload whole under its kind
+client's event as it was sent, the payload whole under its kind
 (`session-end`, `stop-failure`; a subagent's failure under its agent
-fields), and the drain writes no entry from it: what the journal does with
-a session's end or a failure (D519, D607, D637, D647) is not built yet.
+fields), in the store's `held_events` table (migration 038), never in
+staging: no drain, of this build or an earlier one, journals it, and no
+purge removes it. On a store below 038 (an earlier build's server has not
+yet opened it) or one that refuses the write, the event waits whole in
+`held-events-pending.jsonl` beside the store until this build's drain
+moves it in. What the journal does with a session's end or a failure
+(D519, D607, D637, D647) is not built yet.
 
 `subagent-start` (`SubagentStart`) stages nothing: it registers the
 subagent in the store's `session_registry`, which `subagent-stop`

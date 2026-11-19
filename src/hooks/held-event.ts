@@ -1,59 +1,117 @@
 /**
  * A client event the journal receives and holds (D519, D607, D637, D647):
  * Claude Code's session-end event (`SessionEnd`, hooks/session-end.ts) and
- * its failure event (`StopFailure`, hooks/stop-failure.ts). Each is staged
- * as the client sent it, the payload whole as JSON, at the moment the hook
- * received it, under its kind (capture-marks.ts SESSION_END_KIND,
- * STOP_FAILURE_KIND); a failure naming a subagent is staged under that
- * subagent's `agent_id` and `agent_type`. Nothing else: no registration is
- * written, no subagent or run settled, no row written in a lane. What the
- * journal does with a held event is built by the units that build those
- * rulings; until then the drain writes no entry from it (capture-marks.ts
- * HELD_EVENT_KINDS says which readers skip it).
+ * its failure event (`StopFailure`, hooks/stop-failure.ts). Each is kept in
+ * the store's `held_events` table (persistence/held-events.ts, migration
+ * 038) as the client sent it, the payload whole as JSON, at the moment the
+ * hook received it, under its kind; a failure naming a subagent is kept
+ * under that subagent's `agent_id` and `agent_type`. Nothing else: no
+ * registration is written, no subagent or run settled, no row written in
+ * a lane, and nothing is staged, so no drain of any build journals it. What
+ * the journal does with a held event is built by the units that build
+ * those rulings.
  *
  * Like every capture hook it prints nothing and exits 0 whatever happens
  * (the client ignores a StopFailure hook's output, and shows a SessionEnd
  * hook's stderr to the developer); its one write waits on the store by the
- * clock within HOOK_DB_TIMEOUT_MS (writeStaging), and a write the store
- * refuses goes to the gap ledger (D314), as any staging write's does. On a
- * store with no kind column the event is not staged unmarked: it is a gap.
+ * clock within HOOK_DB_TIMEOUT_MS (openHookDb). A store that refuses the
+ * write, or one an earlier build's server has not yet taken to schema 038
+ * (hooks never migrate, JF-8), gets the event pending in a ledger beside it
+ * that no earlier build reads (persistence/held-events.ts), moved into the
+ * table by this build's drain; only when no ledger can be written either
+ * is it a gap record (D314), naming the event and carrying none of its
+ * payload.
  */
-import { resolveDbPath, writeStaging, payloadWriter } from './shared.js'
+import { resolveDbPath, openHookDb, payloadWriter } from './shared.js'
+import { recordHookGap } from './gap-ledger.js'
+import { hasHeldEvents, insertHeldEvent, pendHeldEvent, type HeldEvent } from '../persistence/held-events.js'
 import { STORE_SAFETY_CAP } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
 
-/** The payload as staged: the client's JSON, whole while it fits the
- *  store's per-row cap; past it, `last_assistant_message`, the one field
- *  of unbounded length either event carries, is cut until it fits. */
-export function heldEventContent(input: Record<string, unknown>): string {
+/** The payload as kept, always valid JSON, and what was cut to fit the
+ *  store's per-row cap: the client's JSON whole while it fits; past it, the
+ *  longest string field is cut, then the next, until it fits, each cut
+ *  field named in `cut` with its full length in characters. A cut keeps the
+ *  longest prefix whose JSON text fits, measured after JSON.stringify (a
+ *  quote or a control character takes more than one character there), and
+ *  never ends inside a surrogate pair. Should strings alone not make it
+ *  fit, only the payload's non-string scalar fields are kept and `cut` says
+ *  so (`*` with the whole payload's length). */
+export function heldEventContent(input: Record<string, unknown>, cap = STORE_SAFETY_CAP): { payload: string; cut: string | null } {
   const whole = JSON.stringify(input)
-  if (whole.length <= STORE_SAFETY_CAP) return whole
-  const msg = input['last_assistant_message']
-  if (typeof msg !== 'string') return whole.slice(0, STORE_SAFETY_CAP)
-  const keep = Math.max(0, msg.length - (whole.length - STORE_SAFETY_CAP))
-  return JSON.stringify({ ...input, last_assistant_message: msg.slice(0, keep) })
+  if (whole.length <= cap) return { payload: whole, cut: null }
+  const out: Record<string, unknown> = { ...input }
+  const cut: Record<string, number> = {}
+  for (;;) {
+    const text = JSON.stringify(out)
+    if (text.length <= cap) return { payload: text, cut: JSON.stringify(cut) }
+    const longest = Object.entries(out)
+      .filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].length > 0)
+      .sort((a, b) => b[1].length - a[1].length)[0]
+    if (longest === undefined) break
+    const [key, value] = longest
+    if (cut[key] === undefined) cut[key] = (input[key] as string).length
+    out[key] = longestFittingPrefix(out, key, value, cap)
+  }
+  const scalars = Object.fromEntries(Object.entries(input).filter(([, v]) => v === null || ['number', 'boolean'].includes(typeof v)))
+  return { payload: JSON.stringify(scalars), cut: JSON.stringify({ '*': whole.length }) }
 }
 
-/** Stage one held event. Never throws: a hook must not fail the client. */
-export function stageHeldEvent(input: Record<string, unknown>, kind: string, scope: string): void {
+/** The longest prefix of `value` that, put under `key`, makes `out`'s
+ *  JSON text fit `cap` (empty when none does), never ending on the first
+ *  half of a surrogate pair. */
+function longestFittingPrefix(out: Record<string, unknown>, key: string, value: string, cap: number): string {
+  const fits = (k: number): boolean => JSON.stringify({ ...out, [key]: value.slice(0, k) }).length <= cap
+  let lo = 0
+  let hi = value.length - 1
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (fits(mid)) lo = mid
+    else hi = mid - 1
+  }
+  let k = fits(lo) ? lo : 0
+  const last = value.charCodeAt(k - 1)
+  if (k > 0 && last >= 0xd800 && last <= 0xdbff) k--
+  return value.slice(0, k)
+}
+
+/** Hold one event. Never throws: a hook must not fail the client. */
+export function holdEvent(input: Record<string, unknown>, kind: string, hook: string): void {
+  const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
+  if (sessionId === null) {
+    // No session, nothing a reader could place it in; the debug log keeps it.
+    dbg(`hook:${hook}`, 'no session id — not held', { kind })
+    return
+  }
+  const writer = payloadWriter(input)
+  const { payload, cut } = heldEventContent(input)
+  const event: HeldEvent = { kind, sessionId, agentId: writer.agentId ?? null, agentType: writer.agentType ?? null, payload, cut, receivedAt: Date.now() / 1000 }
+  let dbPath: string | null = null
   try {
-    const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
-    if (sessionId === null) {
-      // No session, nothing a reader could place it in; the debug log keeps it.
-      dbg(scope, 'no session id — not staged', { kind })
-      return
-    }
-    const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : undefined
-    writeStaging(resolveDbPath(cwd), {
-      sessionId,
-      role: 'assistant',
-      content: heldEventContent(input),
-      timestamp: Date.now() / 1000,
-      kind,
-      ...payloadWriter(input),
-    }, undefined, { keepKind: true })
-    dbg(scope, 'held event staged', { kind, sessionId })
+    dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
+    const db = openHookDb(dbPath)
+    try {
+      if (!hasHeldEvents(db)) throw new Error('the store is below schema 038 (no held_events table)')
+      insertHeldEvent(db, event)
+    } finally { db.close() }
+    dbg(`hook:${hook}`, 'event held', { kind, sessionId })
   } catch (err) {
-    dbg(scope, 'held event not staged', { kind, error: err instanceof Error ? err.message : String(err) })
+    const error = err instanceof Error ? err.message : String(err)
+    // Pending beside the store, whole, until this build's drain moves it
+    // into the table; only a ledger nobody can write is a gap.
+    try {
+      if (dbPath !== null && pendHeldEvent(dbPath, event)) {
+        dbg(`hook:${hook}`, 'event pending beside the store', { kind, error })
+        return
+      }
+      dbg(`hook:${hook}`, 'event not held', { kind, error })
+      if (dbPath !== null) {
+        recordHookGap(dbPath, {
+          hook, sessionId, ...(writer.agentId ? { agentId: writer.agentId } : {}), ...(writer.agentType ? { agentType: writer.agentType } : {}),
+          at: event.receivedAt, error,
+          lost: `The ${kind === 'session-end' ? 'session end' : 'failure'} Claude Code reported was not kept.`,
+        })
+      }
+    } catch { /* the exit code stays 0 */ }
   }
 }
