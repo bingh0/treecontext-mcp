@@ -915,8 +915,8 @@
 {"file":"features/journal-workflows.feature","title":"a workflow's run names the main agent as its opener and no agent as its closer","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow's subagents never sit together under one writer name with nothing telling them apart","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"each of 1 workflow subagents is told in one line it need not run the orientation routine [1]","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"each of 3 workflow subagents is told in one line it need not run the orientation routine [2]","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"each of 1 workflow subagents is told in one line it need not run the orientation routine [1]","status":"passed"}
+{"file":"features/journal-workflows.feature","title":"each of 3 workflow subagents is told in one line it need not run the orientation routine [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"no row of a headless run appears only when a later session starts","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"no row of a large workflow is missing its writer or the time its event happened","status":"unbound"}
