@@ -468,7 +468,35 @@ export const RUN_FILES_TOTAL_MAX_BYTES = 16 * 1024 * 1024
 /** A run file as the placement reads it: the agents it says the run
  *  started. Null where it was not found (absent, unreadable, outside the
  *  session's own transcript directory, past the bound): unknown. */
-export interface RunFileRead { run: string; started: ReadonlySet<string> }
+export interface RunFileRead {
+  run: string
+  started: ReadonlySet<string>
+  /** Whether the file reads as whole (C1): only a whole file's silence
+   *  about a subagent is evidence that it was not the run's (R2); any file
+   *  read places the subagents its complete `started` lines name. */
+  whole: boolean
+}
+
+/**
+ * Whether a run file's text reads as whole, as far as a file the client
+ * may still be writing can (C1). No line marks a run file as ended: in the
+ * recorded files (2.1.327, 2.1.328) the first line is always
+ * `{"type":"launched"}` and the last is whichever agent's `result`,
+ * `failed` or, for a run stopped or killed, `started` came last. So a
+ * file is whole when it is non-empty, its first line is the `launched`
+ * line, every line parses as JSON, and it ends with a newline (a line cut
+ * mid-write has none). Anything else is unknown.
+ */
+export function runFileIsWhole(text: string): boolean {
+  if (text === '' || !text.endsWith('\n')) return false
+  const lines = text.slice(0, -1).split('\n')
+  if (lines.some((l) => l.trim() === '')) return false
+  try {
+    if ((JSON.parse(lines[0]!) as Record<string, unknown>)['type'] !== 'launched') return false
+    for (const l of lines) JSON.parse(l)
+  } catch { return false }
+  return true
+}
 
 /** What one result or drop read of the session's run files, before any
  *  write lock (R6): each run read, found or not. */
@@ -512,7 +540,7 @@ function readOneRunFile(db: RegistryHandle, run: string, maxBytes: number): { re
         if (v['type'] === 'started' && typeof v['agentId'] === 'string') started.add(v['agentId'])
       } catch { /* a line the client is still writing */ }
     }
-    return { read: { run, started }, bytes: Buffer.byteLength(text) }
+    return { read: { run, started, whole: runFileIsWhole(text) }, bytes: Buffer.byteLength(text) }
   }
   return null
 }
@@ -564,7 +592,8 @@ export function readRunFilesFor(db: RegistryHandle, run: string, sessionId: stri
  *    among the agents it started, is a lane of that run, placed by the
  *    file, the lane saying it rests on the file;
  *  - a waiting lane every one of whose candidate runs (R2) has no live
- *    launch left, each of whose files was found naming it nowhere, is no
+ *    launch left, each of whose files was found whole (runFileIsWhole)
+ *    naming it nowhere, is no
  *    workflow's lane: it stops waiting and its rows are stamped anew as a
  *    plain subagent's (the gate's ruling at unit 2b's review). Any file
  *    absent or unread leaves it waiting (D670).
@@ -590,7 +619,7 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
     const cands = candidatesOf(u.workflow_candidates)
     const ruledOut = cands.length > 0 && named.length === 0 && cands.every((c) => {
       const f = read.files.get(c)
-      return f !== undefined && f !== null && !f.started.has(u.agent_id) && liveRun.get(c) === undefined
+      return f !== undefined && f !== null && f.whole && !f.started.has(u.agent_id) && liveRun.get(c) === undefined
     })
     if (ruledOut) {
       db.prepare('UPDATE session_registry SET workflow_wait = NULL, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND workflow_wait = 1 AND workflow_run IS NULL')

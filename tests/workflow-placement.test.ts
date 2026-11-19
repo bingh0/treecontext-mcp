@@ -13,12 +13,14 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { registerSubagent } from '../src/persistence/session-registry.js'
 import { RUN_ROWS_SQL } from '../src/runs.js'
 import {
-  workflowRunOfTranscriptPath, placementOf, placeAtStop, joinWorkflowRun, restampPlacedLanes, workflowLaunchOf, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, PLACED_BY_START, PLACED_BY_LAUNCH,
+  workflowRunOfTranscriptPath, placementOf, placeAtStop, joinWorkflowRun, restampPlacedLanes, markWaiting, runFileIsWhole, workflowLaunchOf, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, PLACED_BY_START, PLACED_BY_LAUNCH,
   RUN_NOT_YET_KNOWN, WORKFLOW_SUBAGENT_TYPE,
 } from '../src/workflow-runs.js'
 import { OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_STOP as X, PLACED_BY_WORDS, EXTRA_DETAIL_MARK } from '../src/subagent-endings.js'
@@ -553,4 +555,89 @@ describe('R4: the review\'s silent probes, one composed session each', () => {
     const [wf] = launchesOf(events)
     for (const s of starts) expect(regs(w).find((r) => r.agent_id === s['agent_id'])).toMatchObject({ workflow_run: wf.run, workflow_placed_by: PLACED_BY_RUN_FILE })
   }, 180_000)
+})
+
+describe('C1, C2: what a run file must be before its silence rules a lane out, and a leg\'s own run on a row', () => {
+  // Library level, the store's own inputs: two launches of one session,
+  // each with the client's run file where the launch says it is kept
+  // (constructed files, shaped as the recorded ones: a `launched` line
+  // first, one JSON object a line, each line ended), and a subagent
+  // waiting with both runs as its candidates.
+  const WHOLE = '{"type":"launched"}\n{"type":"started","key":"k1","agentId":"other1","label":"x"}\n{"type":"result","key":"k1","agentId":"other1","result":"r"}\n'
+  const setUp = async (files: Record<string, string>): Promise<{ w: CaptureWorld; close: (run: string, at: number) => void; wait: () => number | null }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    const s = w.store!
+    const db = s.store.database
+    for (const r of ['wf_A', 'wf_B']) {
+      s.openWorkflowRun({ sessionId: 's1', launch: { run: r, taskId: `t-${r}`, label: r, transcriptDir: null }, at: 10, sessionTranscript: join(w.proj!, 's1.jsonl') })
+      const dir = join(w.proj!, 's1', 'subagents', 'workflows', r)
+      mkdirSync(dir, { recursive: true })
+      if (files[r] !== undefined) writeFileSync(join(dir, 'journal.jsonl'), files[r]!)
+    }
+    registerSubagent(db as never, 's1', 'w1', 'broken', { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }, 11)
+    expect(markWaiting(db as never, 's1', 'w1', 11, ['wf_A', 'wf_B'])).toBe(true)
+    return {
+      w,
+      close: (run, at) => { expect(s.closeWorkflowRun({ sessionId: 's1', taskId: `t-${run}`, status: 'completed', at })).not.toBeNull() },
+      wait: () => rows<{ wait: number | null }>(w.dbPath!, "SELECT workflow_wait AS wait FROM session_registry WHERE agent_id = 'w1'")[0]!.wait,
+    }
+  }
+
+  it('the rule: whole is non-empty, `launched` first, every line JSON, a newline at the end; every recorded run file is whole', () => {
+    expect(runFileIsWhole(WHOLE)).toBe(true)
+    expect(runFileIsWhole('')).toBe(false)
+    expect(runFileIsWhole(WHOLE.slice(0, -1))).toBe(false)
+    expect(runFileIsWhole(`${WHOLE}{"type":"started","key":"k2","agentId":"w1"`)).toBe(false)
+    expect(runFileIsWhole('{"type":"started","key":"k1","agentId":"a"}\n')).toBe(false)
+    expect(runFileIsWhole(`${WHOLE}not json\n`)).toBe(false)
+  })
+
+  it('both runs ended, both files whole and naming it nowhere: it stops waiting (the control)', async () => {
+    const t = await setUp({ wf_A: WHOLE, wf_B: WHOLE })
+    t.close('wf_A', 20)
+    t.close('wf_B', 21)
+    expect(t.wait()).toBeNull()
+  })
+
+  it('C1: an empty run file is unknown: the lane keeps waiting', async () => {
+    const t = await setUp({ wf_A: '', wf_B: WHOLE })
+    t.close('wf_A', 20)
+    t.close('wf_B', 21)
+    expect(t.wait()).toBe(1)
+  })
+
+  it('C1: a run file whose last line, the lane\'s own start, is cut mid-write is unknown: the lane keeps waiting', async () => {
+    const t = await setUp({ wf_A: `${WHOLE}{"type":"started","key":"k2","agentId":"w1","lab`, wf_B: WHOLE })
+    t.close('wf_A', 20)
+    t.close('wf_B', 21)
+    expect(t.wait()).toBe(1)
+    expect(t.w.store!.runLanes('wf_A')!.run_not_yet_known.lanes).toBe(1)
+  })
+
+  it('C2(a): one candidate run ended, the other still live: the lane keeps waiting though both files name it nowhere so far', async () => {
+    const t = await setUp({ wf_A: WHOLE, wf_B: WHOLE })
+    t.close('wf_A', 20)
+    expect(t.wait()).toBe(1)
+    t.close('wf_B', 21)
+    expect(t.wait()).toBeNull()
+  })
+
+  it('C2(b): a lane re-placed by a later stop: a row carrying a leg\'s own run keeps it (D499), only its stamp follows the lane', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const s = w.store!
+    const db = s.store.database
+    for (const r of ['wf_A', 'wf_B']) s.openWorkflowRun({ sessionId: 's1', launch: { run: r, taskId: `t-${r}`, label: r, transcriptDir: null }, at: 10 })
+    registerSubagent(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }, 11)
+    joinWorkflowRun(db as never, 's1', 'a1', 'wf_A', PLACED_BY_START, 11)
+    const summary = s.retireWorkflowLane({ sessionId: 's1', agentId: 'a1' }, { report: 'done', at: 12 })!.summaryId!
+    // A briefed subagent of a workflow belongs to both (D499): its summary
+    // here carries the leg's own run, which is not the workflow's.
+    db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.run', 'r-leg') WHERE node_id = ?").run(summary)
+    expect(placeAtStop(db as never, 's1', 'a1', '/p/s1/subagents/workflows/wf_B/agent-a1.jsonl', 13)).toBe('wf_B')
+    db.transaction(() => restampPlacedLanes(db as never), { mode: 'immediate' })
+    expect(rows(w.dbPath!, "SELECT json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$._writer_run') AS wrun FROM nodes WHERE node_id = ?", summary))
+      .toEqual([{ run: 'r-leg', wrun: 'wf_B' }])
+  })
 })

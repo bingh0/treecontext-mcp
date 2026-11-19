@@ -441,6 +441,8 @@ describe('the cut of nested values, at every cap (T6, T7)', () => {
     expect(kept.verdict).toBe('ok')
     expect(kept.findings.length).toBeGreaterThan(100)
     expect(kept.findings).toEqual((shapes[0]!['findings'] as unknown[]).slice(0, kept.findings.length))
+    // The most that fits (U4): one element more would pass the cap.
+    expect(JSON.stringify({ ...kept, findings: (shapes[0]!['findings'] as unknown[]).slice(0, kept.findings.length + 1) }).length).toBeGreaterThan(20_000)
     expect(JSON.parse(r.cut!)).toEqual({ findings: JSON.stringify(shapes[0]!['findings']).length })
   })
   it('is valid JSON within the cap at every cap from the smallest up, on nested shapes', () => {

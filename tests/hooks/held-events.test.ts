@@ -279,6 +279,8 @@ describe('the kept payload: always valid JSON under the cap, what was cut named 
     expect([kept.hook_event_name, kept.count, kept.flag]).toEqual(['SessionEnd', 3, true])
     expect(kept.list.length).toBeGreaterThan(1000)
     expect(kept.list).toEqual(big.slice(0, kept.list.length))
+    // The most that fits (U4): one element more would pass the cap.
+    expect(JSON.stringify({ ...kept, list: big.slice(0, kept.list.length + 1) }).length).toBeGreaterThan(STORE_SAFETY_CAP)
     expect(JSON.parse(cut!)).toEqual({ list: JSON.stringify(big).length })
   })
 })
