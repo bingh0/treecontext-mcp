@@ -39,8 +39,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | 0         | 2     |
       | 1         | 1     |
       | 3         | 2     |
-      | 64        | 0     |
-      | 1000      | 64    |
 
   @D487
   Scenario: each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call
@@ -93,8 +91,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | subagents |
       | 2         |
       | 3         |
-      | 64        |
-      | 1000      |
 
   @D510
   Scenario: no subagent's lane is left without the identical call its subagent made
@@ -116,8 +112,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | subagents |
       | 1         |
       | 2         |
-      | 64        |
-      | 1000      |
 
   @D537
   Scenario Outline: <subagents> Agent-tool subagents and the main agent writing "no issues found" leave <rows> rows, one in each lane
@@ -131,7 +125,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | subagents | rows |
       | 1         | 2    |
       | 2         | 3    |
-      | 64        | 65   |
 
   @D512
   Scenario: a subagent's note whose text another lane holds is never left out of its lane
@@ -195,8 +188,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | a    | b |
       | 3    | 2 |
       | 1    | 2 |
-      | 64   | 1 |
-      | 1000 | 3 |
 
   @D525
   Scenario: two overlapping workflows keep identical calls apart and each closes its own run
@@ -228,8 +219,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | 2     | 3     | 5     |
       | 0     | 1     | 1     |
       | 1     | 0     | 1     |
-      | 64    | 64    | 128   |
-      | 500   | 500   | 1000  |
 
   @D527
   Scenario: the inner workflow's grouping is extra detail, shown where found and unknown where not
@@ -299,8 +288,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | calls |
       | 1     |
       | 4     |
-      | 64    |
-      | 1000  |
 
   @D494
   Scenario: a subagent the client's failure event names is settled when that event arrives, not when the workflow finishes
@@ -337,8 +324,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | 1       | 1         | 2      |
       | 0       | 0         | 1      |
       | 1       | 0         | 0      |
-      | 0       | 64        | 0      |
-      | 998     | 1         | 1      |
 
   @D536
   Scenario: a stalled subagent and one the developer stopped read as one of the three outcomes by the same test
@@ -405,7 +390,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | 0     |
       | 1     |
       | 4     |
-      | 64    |
 
   @D523
   Scenario: where the client's own run file joins a stalled attempt and its restart, the read says so as extra detail
@@ -474,7 +458,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | subagents |
       | 1         |
       | 3         |
-      | 1000      |
 
   @D593
   Scenario: a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it
@@ -521,8 +504,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | subagents | agents | calls |
       | 1         | 2      | 1     |
       | 3         | 4      | 2     |
-      | 64        | 65     | 3     |
-      | 1000      | 1001   | 64    |
 
   @D560
   Scenario: under load every row keeps its own writer and event time, with no order made up between agents

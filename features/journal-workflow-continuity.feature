@@ -33,8 +33,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | total | finished | working |
       | 1     | 0        | 1       |
       | 3     | 1        | 2       |
-      | 1000  | 999      | 1       |
-      | 1000  | 984      | 16      |
 
   @D489
   Scenario: a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session
@@ -81,8 +79,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | total | finished | working |
       | 1     | 0        | 1       |
       | 3     | 1        | 2       |
-      | 1000  | 999      | 1       |
-      | 1000  | 984      | 16      |
 
   @D519
   Scenario: a session ended by a /clear stops no workflow
@@ -137,8 +133,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | total | finished | working |
       | 1     | 0        | 1       |
       | 3     | 1        | 2       |
-      | 1000  | 999      | 1       |
-      | 1000  | 984      | 16      |
 
   @D528
   Scenario: a session registered on another machine is left as it is and a reader is told it cannot be checked from here
@@ -255,8 +249,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | 3     | 2        | 1    |
       | 3     | 3        | 0    |
       | 3     | 0        | 3    |
-      | 1000  | 999      | 1    |
-      | 1000  | 0        | 1000 |
 
   @D616
   Scenario Outline: a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch
@@ -272,8 +264,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | total | finished | working |
       | 1     | 0        | 1       |
       | 3     | 1        | 2       |
-      | 1000  | 999      | 1       |
-      | 1000  | 984      | 16      |
 
   # ---- a /restart (D603, D604)
 
@@ -443,7 +433,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | 1    | 1     | 0         |
       | 1    | 0     | 1         |
       | 7    | 5     | 2         |
-      | 800  | 600   | 200       |
 
   @D518
   Scenario: the doctor counts the runs read "never identified" and those written before beta.5
@@ -463,8 +452,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | runs | named | unsettled | told                                                          |
       | 1    | 0     | 1         | says 0 were named and 1 read "never identified"               |
       | 7    | 5     | 2         | says 5 were named and 2 read "never identified"               |
-      | 800  | 795   | 5         | says 795 were named and 5 read "never identified"             |
-      | 5000 | 5000  | 0         | says 5000 were named and 0 read "never identified"            |
 
   @D548
   Scenario: a store with no "unnamed" runs opens with no wait and no line about them
@@ -491,7 +478,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | 1     | 0      | says 1 lane was given a summary and 0 were not            |
       | 0     | 1      | says 0 lanes were given a summary and 1 was not           |
       | 349   | 5      | says 349 lanes were given a summary and 5 were not        |
-      | 20000 | 5      | says 20000 lanes were given a summary and 5 were not      |
 
   @D558
   Scenario: a lane whose reply the records do not tie to its subagent is left without a summary

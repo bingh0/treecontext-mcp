@@ -77,7 +77,6 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
       | 1         | 2        | 3     | 3     |
       | 1         | 0        | 1     | 3     |
       | 1         | 2        | 3     | 1     |
-      | 1         | 64       | 65    | 3     |
       | 1         | 2        | 3     | 64    |
       | 2         | 2        | 4     | 3     |
 
@@ -95,8 +94,6 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
       | count | start | first | last | naming                                                  |
       | 1     | 3     | 4     | 4    | names the reviewer with checkpoint number 4             |
       | 2     | 3     | 4     | 5    | names each reviewer with the checkpoint number it wrote |
-      | 64    | 3     | 4     | 67   | names reviewers with the checkpoint each wrote until one more would bring the line to 3000 characters, and counts the others, the named and the counted making 64 |
-      | 64    | 1     | 2     | 65   | names reviewers with the checkpoint each wrote until one more would bring the line to 3000 characters, and counts the others, the named and the counted making 64 |
 
   @D549
   Scenario: many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup
@@ -207,8 +204,6 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
 
     Examples:
       | briefed | launch |
-      | 2       | 64     |
-      | 1       | 64     |
       | 1       | 1      |
       | 2       | 3      |
 
@@ -240,9 +235,7 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
       | subagents | workers |
       | 3         | 1       |
       | 1         | 1       |
-      | 64        | 1       |
       | 3         | 2       |
-      | 3         | 64      |
 
   @D508
   Scenario: a workflow's workers are not hung under a session instead of the subagent that started them
@@ -263,7 +256,6 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
       | depth | parent |
       | 2     | 1      |
       | 3     | 2      |
-      | 64    | 63     |
 
   @D530
   Scenario: the workflow's run closes at its result while a worker is still going

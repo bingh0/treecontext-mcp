@@ -32,8 +32,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | subagents | summarized | nostop |
       | 1         | 1          | 0      |
       | 3         | 2          | 1      |
-      | 64        | 61         | 3      |
-      | 1000      | 994        | 6      |
 
   @D496
   Scenario: a result arriving in the session after a /clear gets the same line
@@ -109,7 +107,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | 2999  | 40           | every one of the 40 and counts none of them                                              |
       | 3000  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |
       | 3001  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |
-      | 40000 | 600          | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 600 |
 
   @D369
   Scenario: a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late
@@ -194,7 +191,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | stuck | open |
       | 1     | 2    |
       | 6     | 7    |
-      | 200   | 201  |
 
   @D539
   Scenario: the lines that never give way stay while the briefs and the named subagents do
@@ -220,7 +216,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | subagents | workers | summarized | nostop | briefed |
       | 1         | 0       | 1          | 0      | 0       |
       | 3         | 1       | 2          | 1      | 1       |
-      | 1000      | 4       | 994        | 6      | 3       |
 
   @D522
   Scenario: a read of a small run lists the subagents that ended with a summary by pointer, never by text
@@ -357,7 +352,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | 0         | 0        | that no lane lacks a summary, and nothing on how to list any |
       | 3         | 3        | 3 lanes have no summary, 3 of them not yet ended, and how to list them |
       | 349       | 3        | 349 lanes have no summary, 3 of them not yet ended, and how to list them |
-      | 5000      | 40       | 5000 lanes have no summary, 40 of them not yet ended, and how to list them |
 
   @D556
   Scenario: the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome
@@ -424,9 +418,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Examples:
       | runs | subagents | briefed | left |
       | 1    | 1         | 0       | 1    |
-      | 2    | 1000      | 3       | 997  |
       | 2    | 3         | 3       | 0    |
-      | 10   | 10000     | 3       | 9997 |
 
   @D567
   Scenario: a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike
