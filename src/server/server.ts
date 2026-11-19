@@ -1475,6 +1475,28 @@ export function createServer(
       }
       response.retrieval = retrieval
 
+      // D570, D656: what the journal's check in the field has seen of the
+      // client changing what it sends: the assumption that looks broken,
+      // since the moment the journal first saw it, on which client version.
+      // Said as something seen, never as a verdict. Absent when nothing was.
+      try {
+        const found = (c as { fieldFindings?: () => import('../field-check.js').FieldFinding[] }).fieldFindings?.() ?? []
+        if (found.length > 0) {
+          const { findingSentence, ASSUMPTION_WORDS } = await import('../field-check.js')
+          response.field_check = {
+            note: 'Each finding is something the journal saw in what the client sent, not a verdict on the client; `treecontext doctor` has the detail.',
+            findings: found.map((f) => ({
+              assumption: ASSUMPTION_WORDS[f.id],
+              says: findingSentence(f),
+              since: new Date(f.at * 1000).toISOString(),
+              client_version: f.version,
+            })),
+          }
+        }
+      } catch (err) {
+        dbg('server', 'the field check\'s findings could not be read for status', { error: err instanceof Error ? err.message : String(err) })
+      }
+
       return { content: [{ type: 'text' as const, text: JSON.stringify(response, null, 2) }] }
     },
   )

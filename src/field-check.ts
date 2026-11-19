@@ -1,0 +1,384 @@
+/**
+ * The journal's check in the field (D570 as amended by D585 and D656, D571,
+ * D572, D574; features/journal-workflow-continuity.feature, "the client
+ * changing what it sends").
+ *
+ * The journal rests on things the client does and has not promised (D612).
+ * A recorded payload shows what the journal does with a payload; it cannot
+ * show that the client still sends it. So the journal watches what it does
+ * and does not receive, and when a sign looks like a broken assumption it
+ * keeps a finding the doctor and the status say, and the next session's
+ * packet carries once. A finding is something seen, never a verdict on the
+ * client, and the journal goes on recording whatever it still receives.
+ *
+ * The signs (D656), each noticed where the event arrives:
+ *  - a launch's result carries no run id (post-tool-use.ts, at the launch);
+ *  - a workflow's result arrives for which no subagent start or stop event
+ *    came (user-prompt-submit.ts, at the result: no lane of the run, none
+ *    waiting to be placed in it), said to be either a broken assumption or
+ *    a workflow that started no subagents where the result does not tell
+ *    the two apart (D521);
+ *  - no default subagent of a workflow reports the type
+ *    "workflow-subagent" (at the result: the run has lanes, none of the
+ *    type, the script having named no agent type of its own).
+ * The two undocumented signals that tell two workflows at once apart (the
+ * transcript path at a subagent's stop, the client's run file, D669 to
+ * D671) are NOT signs of this check: D656 does not name them; whether it
+ * should is the owner's question.
+ *
+ * Where it is kept: a row of the store's own `store_config` per assumption
+ * (`field_finding:<id>`), no table of its own. One finding per assumption:
+ * the first sighting keeps its moment, the client version and the run; a
+ * second sighting changes nothing but, where the first could be either
+ * reading, makes it the firm one; a sighting of an EARLIER moment (an event
+ * that waited for the upgrade's window and was replayed behind a later one
+ * of another session) moves the moment back to the earlier. Raised from a
+ * replay of an event already raised from is therefore the same finding, not
+ * a second one. The moment is the event's own (the hook's start, the
+ * recorded one when replayed), never the clock at the check.
+ *
+ * Nothing here clears a finding: the journal has no sign that the client
+ * went back, and the rulings do not say one should.
+ */
+import { closeSync, openSync, readSync } from 'node:fs'
+import { hasWorkflowCandidates, hasWorkflowLanes, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+
+/** The store_config key prefix of a finding. */
+export const FIELD_FINDING_PREFIX = 'field_finding:'
+/** The store_config key prefix of a launch whose script named no agent
+ *  type, so every subagent of the run is a default one. */
+export const FIELD_SCRIPT_PREFIX = 'field_check_default_agents:'
+
+export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type'
+
+/** The assumption each finding is about, in the scenarios' words. */
+export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
+  'subagent-events': 'the client sends the subagent start and stop events for a workflow',
+  'launch-run-id': 'the launch\'s result carries the run\'s id',
+  'default-type': `a default subagent reports the type "${WORKFLOW_SUBAGENT_AGENT_TYPE}"`,
+}
+
+export const ASSUMPTION_IDS = Object.keys(ASSUMPTION_WORDS) as AssumptionId[]
+
+/** How the client's own events say what the journal saw (doctor and status
+ *  detail): the sign, per assumption. */
+const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
+  'subagent-events': (f) => `the client sent no subagent start or stop events for the run ${f.run ?? 'unknown'}`
+    + (f.agents !== null && f.agents > 0 ? `, whose result carried the replies of ${f.agents} subagents` : ''),
+  'launch-run-id': (f) => `a launch's result${f.task !== null ? ` (task ${f.task})` : ''} carried no run id`,
+  'default-type': (f) => `no default subagent of the run ${f.run ?? 'unknown'} reported the type "${WORKFLOW_SUBAGENT_AGENT_TYPE}"`,
+}
+
+export interface FieldFinding {
+  id: AssumptionId
+  /** The moment the journal first saw the sign, unix seconds: the event's own. */
+  at: number
+  /** The client's version at that moment, or null when it could not be read. */
+  version: string | null
+  run: string | null
+  task: string | null
+  /** The subagents the result said it ran, where the sign was a result. */
+  agents: number | null
+  /** The sign is also what a workflow that started no subagents sends (D521)
+   *  and the result did not tell the two apart. */
+  either: boolean
+  /** When a packet carried the finding, or null while none has. */
+  carriedAt: number | null
+}
+
+interface StoredFinding { at: number; version: string | null; run: string | null; task: string | null; agents: number | null; either: boolean; carried_at: number | null }
+
+interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[]; run(...p: unknown[]): unknown }
+export interface ConfigHandle { prepare(sql: string): Prepared }
+
+const iso = (sec: number): string => new Date(sec * 1000).toISOString()
+
+/** The sentence the doctor, the status and the packet say, as something
+ *  seen: which assumption looks broken, since the moment the journal first
+ *  saw it, and on which version of the client. */
+export function findingSentence(f: FieldFinding): string {
+  const version = f.version ?? 'unknown (the client\'s transcript named none)'
+  if (f.id === 'subagent-events' && f.either) {
+    return `the result may be either a workflow that started no subagents or the assumption that ${ASSUMPTION_WORDS[f.id]} looking broken, since ${iso(f.at)}, on client version ${version}`
+  }
+  return `the assumption that ${ASSUMPTION_WORDS[f.id]} looks broken, since ${iso(f.at)}, on client version ${version}`
+}
+
+/** The sentence with what was seen, for the doctor. */
+export function findingDetail(f: FieldFinding): string {
+  return `${findingSentence(f)}; seen as: ${f.either ? `a workflow's result${f.run ? ` (run ${f.run})` : ''} that named no subagent it ran and came with no subagent start or stop event` : SIGN_WORDS[f.id](f)}`
+}
+
+/** The one line a session's packet carries for a new finding. */
+export function findingPacketLine(f: FieldFinding): string {
+  const body = f.id === 'subagent-events' && f.either
+    ? `the result of a workflow may be either a workflow that started no subagents or the assumption that ${ASSUMPTION_WORDS[f.id]} looking broken`
+    : `the assumption that ${ASSUMPTION_WORDS[f.id]} looks broken`
+  return `treecontext: ${body}, since ${iso(f.at)}; \`treecontext doctor\` has the detail.`
+}
+
+const hasConfig = (db: ConfigHandle): boolean => {
+  try { db.prepare('SELECT 1 FROM store_config LIMIT 1').get(); return true } catch { return false }
+}
+
+const parse = (id: AssumptionId, value: string): FieldFinding | null => {
+  try {
+    const s = JSON.parse(value) as StoredFinding
+    if (typeof s.at !== 'number') return null
+    return { id, at: s.at, version: s.version ?? null, run: s.run ?? null, task: s.task ?? null, agents: s.agents ?? null, either: s.either === true, carriedAt: s.carried_at ?? null }
+  } catch { return null }
+}
+
+/** Every finding the store holds, oldest sighting first. */
+export function readFindings(db: ConfigHandle): FieldFinding[] {
+  if (!hasConfig(db)) return []
+  let rows: Array<{ key: string; value: string }> = []
+  try { rows = db.prepare('SELECT key, value FROM store_config WHERE key LIKE ?').all(`${FIELD_FINDING_PREFIX}%`) as typeof rows } catch { return [] }
+  const out: FieldFinding[] = []
+  for (const r of rows) {
+    const id = r.key.slice(FIELD_FINDING_PREFIX.length) as AssumptionId
+    if (!(id in ASSUMPTION_WORDS)) continue
+    const f = parse(id, r.value)
+    if (f) out.push(f)
+  }
+  return out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+}
+
+export interface Sighting {
+  id: AssumptionId
+  at: number
+  version: string | null
+  run?: string | null
+  task?: string | null
+  agents?: number | null
+  either?: boolean
+}
+
+/**
+ * Record a sighting. Returns true when it raised a finding the store did
+ * not hold. Idempotent: the same sighting twice (a replay) is the same
+ * finding; an earlier moment moves the finding's moment back, and a firm
+ * reading outranks an either-reading.
+ */
+export function noteSighting(db: ConfigHandle, s: Sighting): boolean {
+  if (!hasConfig(db)) return false
+  const key = `${FIELD_FINDING_PREFIX}${s.id}`
+  const stored: StoredFinding = { at: s.at, version: s.version, run: s.run ?? null, task: s.task ?? null, agents: s.agents ?? null, either: s.either === true, carried_at: null }
+  const r = db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(key, JSON.stringify(stored)) as { changes?: number | bigint }
+  if (Number(r.changes ?? 0) > 0) return true
+  const held = db.prepare('SELECT value FROM store_config WHERE key = ?').get(key) as { value: string } | undefined
+  const was = held ? parse(s.id, held.value) : null
+  if (!was) return false
+  const earlier = s.at < was.at
+  const firmer = was.either && s.either !== true
+  if (!earlier && !firmer) return false
+  const next: StoredFinding = earlier
+    ? { ...stored, either: was.either && s.either === true, carried_at: was.carriedAt }
+    : { at: was.at, version: was.version, run: was.run, task: was.task, agents: s.agents ?? was.agents, either: false, carried_at: was.carriedAt }
+  db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify(next), key)
+  return false
+}
+
+/** The findings no packet has carried yet, marked carried as of `at` (once
+ *  per finding: a later session finds none). */
+export function takeNewFindings(db: ConfigHandle, at: number): FieldFinding[] {
+  const fresh = readFindings(db).filter((f) => f.carriedAt === null)
+  for (const f of fresh) {
+    const held = db.prepare('SELECT value FROM store_config WHERE key = ?').get(`${FIELD_FINDING_PREFIX}${f.id}`) as { value: string } | undefined
+    if (!held) continue
+    try {
+      const s = JSON.parse(held.value) as StoredFinding
+      db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify({ ...s, carried_at: at }), `${FIELD_FINDING_PREFIX}${f.id}`)
+    } catch { /* an unreadable row is left as it is */ }
+  }
+  return fresh
+}
+
+// ── The client's version ─────────────────────────────────────────────
+
+/** How much of the head of the session's transcript is read for the
+ *  version: the client writes it on every entry. */
+export const TRANSCRIPT_HEAD_BYTES = 64 * 1024
+
+/**
+ * The version of the client that wrote a session's transcript, read from
+ * the head of the file the event's `transcript_path` names (the client
+ * stamps its version on each entry; no event payload names one, D634).
+ * Null where the file cannot be read or names none: the finding then says
+ * so. Not verified against a recorded transcript: the recordings hold none.
+ */
+export function clientVersionOf(transcriptPath: unknown): string | null {
+  if (typeof transcriptPath !== 'string' || transcriptPath === '') return null
+  let fd: number | null = null
+  try {
+    fd = openSync(transcriptPath, 'r')
+    const buf = Buffer.alloc(TRANSCRIPT_HEAD_BYTES)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    const m = /"version"\s*:\s*"(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)"/.exec(buf.subarray(0, n).toString('utf8'))
+    return m ? m[1]! : null
+  } catch { return null } finally {
+    if (fd !== null) { try { closeSync(fd) } catch { /* closed */ } }
+  }
+}
+
+// ── The signs ─────────────────────────────────────────────────────────
+
+/** Whether a Workflow tool result says a workflow was launched in the
+ *  background but names no run (D656's second sign). */
+export function launchWithoutRunId(toolName: unknown, response: unknown): { task: string | null } | null {
+  if (toolName !== 'Workflow') return null
+  if (response === null || typeof response !== 'object' || Array.isArray(response)) return null
+  const r = response as Record<string, unknown>
+  if (r['status'] !== 'async_launched' || r['taskType'] !== 'local_workflow') return null
+  if (typeof r['runId'] === 'string' && r['runId'].trim() !== '') return null
+  return { task: typeof r['taskId'] === 'string' && r['taskId'] !== '' ? r['taskId'] : null }
+}
+
+/** Whether a workflow's script names an agent type of its own for any
+ *  subagent; without one every subagent of the run is a default one. */
+export function scriptNamesAgentType(script: unknown): boolean {
+  return typeof script !== 'string' || /\bagentType\b/.test(script)
+}
+
+/** What the client's completion notice says of the subagents it ran: its
+ *  own count, and how many gave a reply. Null where a notice names none. */
+export function agentsOfResult(prompt: unknown): { count: number | null; done: number | null } {
+  if (typeof prompt !== 'string') return { count: null, done: null }
+  const num = (tag: string): number | null => {
+    const m = new RegExp(`<${tag}>\\s*(\\d+)\\s*</${tag}>`).exec(prompt)
+    return m ? Number(m[1]) : null
+  }
+  return { count: num('agent_count'), done: num('agents_done') }
+}
+
+/**
+ * The launch's two signs, at the launch's own event: a result carrying no
+ * run id (a finding), and a launch whose script names no agent type (kept
+ * for the check of the type at the result). Best effort and never throws:
+ * the journal's recording does not depend on its watching.
+ */
+export function checkLaunch(db: ConfigHandle, e: { toolName: unknown; response: unknown; toolInput: unknown; transcriptPath: unknown; at: number; run: string | null }): void {
+  try {
+    if (e.run === null) {
+      const none = launchWithoutRunId(e.toolName, e.response)
+      if (none === null) return
+      noteSighting(db, { id: 'launch-run-id', at: e.at, version: clientVersionOf(e.transcriptPath), task: none.task })
+      return
+    }
+    const script = e.toolInput !== null && typeof e.toolInput === 'object' ? (e.toolInput as Record<string, unknown>)['script'] : undefined
+    if (typeof script === 'string' && !scriptNamesAgentType(script) && hasConfig(db)) {
+      db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(`${FIELD_SCRIPT_PREFIX}${e.run}`, String(e.at))
+    }
+  } catch { /* the check never costs the recording */ }
+}
+
+/** The lanes of a run for the check: those the registry places in it and
+ *  those waiting for a run among whose candidates it is. Their types. */
+function laneTypesOf(db: RegistryHandle, run: string): Array<string | null> {
+  if (!hasWorkflowLanes(db)) return []
+  const types: Array<string | null> = (db.prepare("SELECT agent_type FROM session_registry WHERE workflow_run = ? AND agent_id != ''").all(run) as Array<{ agent_type: string | null }>).map((r) => r.agent_type)
+  if (hasWorkflowCandidates(db)) {
+    const waiting = db.prepare(
+      `SELECT agent_type FROM session_registry WHERE workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL
+          AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,
+    ).all(run) as Array<{ agent_type: string | null }>
+    types.push(...waiting.map((r) => r.agent_type))
+  }
+  return types
+}
+
+/**
+ * The result's signs, at the result's own event, once the run is closed
+ * (D656's first and third): no subagent start or stop event came for the
+ * run; or subagents did, and no default one reported the expected type.
+ * Best effort and never throws.
+ */
+export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string; task: string; prompt: unknown; transcriptPath: unknown; at: number }): void {
+  try {
+    const lanes = laneTypesOf(db, e.run)
+    const asked = db.prepare('SELECT value FROM store_config WHERE key = ?').get(`${FIELD_SCRIPT_PREFIX}${e.run}`) as { value: string } | undefined
+    if (asked) db.prepare('DELETE FROM store_config WHERE key = ?').run(`${FIELD_SCRIPT_PREFIX}${e.run}`)
+    if (lanes.length === 0) {
+      const { count, done } = agentsOfResult(e.prompt)
+      // The client's own count of subagents it ran: none is a workflow that
+      // started no subagents (D521), the journal can tell and says nothing.
+      if (count === 0 && (done === null || done === 0)) return
+      const replies = (count ?? 0) > 0 || (done ?? 0) > 0
+      noteSighting(db, { id: 'subagent-events', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task, agents: count ?? done, either: !replies })
+      return
+    }
+    if (asked && !lanes.some((t) => t === WORKFLOW_SUBAGENT_AGENT_TYPE)) {
+      noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
+    }
+  } catch { /* the check never costs the recording */ }
+}
+
+// ── The doctor's section on workflow runs (D574) ──────────────────────
+
+export interface WorkflowRunsReading {
+  /** Runs whose newest launch has no result and that the client's list still names. */
+  open: string[]
+  /** Runs whose newest launch has no result and that the client's list stopped naming. */
+  stopped: Array<{ run: string; at: number }>
+  /** Runs with a capture gap in one of their lanes. */
+  gaps: string[]
+  findings: FieldFinding[]
+  /** Whether the store holds any workflow launch or any finding. */
+  any: boolean
+}
+
+/** What the store can say of its workflow runs for the doctor. Read only. */
+export function readWorkflowRuns(db: RegistryHandle & ConfigHandle): WorkflowRunsReading {
+  const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }
+  out.any = out.findings.length > 0
+  let launches: Array<{ run: string; launched_at: number; ended_at: number | null; unlisted_at: number | null }> = []
+  try {
+    launches = db.prepare(
+      `SELECT l.run AS run, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at FROM workflow_launches l
+        WHERE l.launched_at = (SELECT MAX(launched_at) FROM workflow_launches WHERE run = l.run) ORDER BY l.launched_at, l.run`,
+    ).all() as typeof launches
+  } catch { return out }
+  if (launches.length > 0) out.any = true
+  for (const l of launches) {
+    if (l.ended_at !== null) continue
+    // Closed by hand after the launch (D544's close of a run by a caller).
+    const closed = db.prepare(
+      `SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ? AND created_at > ? LIMIT 1`,
+    ).get(l.run, l.launched_at)
+    if (closed) continue
+    if (l.unlisted_at !== null) out.stopped.push({ run: l.run, at: l.unlisted_at })
+    else out.open.push(l.run)
+  }
+  if (hasWorkflowLanes(db)) {
+    try {
+      const gapped = db.prepare(
+        `SELECT DISTINCT r.workflow_run AS run FROM session_registry r WHERE r.workflow_run IS NOT NULL AND r.agent_id != ''
+            AND EXISTS (SELECT 1 FROM nodes n WHERE n.source_label = 'capture-gap' AND json_extract(n.metadata_json, '$.agent_id') = r.agent_id)
+          ORDER BY r.workflow_run`,
+      ).all() as Array<{ run: string }>
+      out.gaps = gapped.map((g) => g.run)
+    } catch { /* a store without the columns has no lanes to read */ }
+  }
+  return out
+}
+
+const NAMES_SHOWN = 10
+const named = (runs: string[]): string => runs.length <= NAMES_SHOWN ? runs.join(', ') : `${runs.slice(0, NAMES_SHOWN).join(', ')} and ${runs.length - NAMES_SHOWN} more`
+
+/** The doctor's one row on workflow runs: what is open, what stopped
+ *  unfinished, what has a gap, and the findings; a part with nothing to
+ *  name is not said. Null where the store holds no workflow run and no
+ *  finding. */
+export function workflowRunsRow(r: WorkflowRunsReading): { status: 'ok' | 'warn'; detail: string } | null {
+  if (!r.any) return null
+  const parts: string[] = []
+  if (r.open.length > 0) parts.push(`open: ${named(r.open)}`)
+  if (r.stopped.length > 0) parts.push(`stopped unfinished: ${named(r.stopped.map((s) => s.run))} (the client's list of background tasks stopped naming ${r.stopped.length === 1 ? 'its workflow' : 'their workflows'}, noticed ${iso(Math.max(...r.stopped.map((s) => s.at)))}, no result arrived)`)
+  if (r.gaps.length > 0) parts.push(`with a gap in a lane: ${named(r.gaps)}`)
+  for (const f of r.findings) parts.push(`finding: ${findingDetail(f)}`)
+  const stopped = r.stopped.length > 0 || r.gaps.length > 0
+  return {
+    status: r.findings.length > 0 || stopped ? 'warn' : 'ok',
+    detail: parts.length > 0 ? parts.join('; ') : 'none open, none stopped unfinished, none with a gap, no finding of the check',
+  }
+}

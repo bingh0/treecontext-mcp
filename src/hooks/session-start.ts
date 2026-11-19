@@ -18,6 +18,7 @@ import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomen
 import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/held-events.js'
+import { takeNewFindings, findingPacketLine } from '../field-check.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -390,6 +391,18 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         }
         const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0 })
         payload = [...own, ...(rest ? [rest] : [])].join('\n')
+      }
+      // D570, D656: a finding of the field check no packet has carried yet
+      // rides in this one, one line each, after the packet and outside its
+      // budget so no section giving way takes it; carried once. A compact
+      // is no new session.
+      if (source !== 'compact') {
+        try {
+          const found = takeNewFindings(db, Date.now() / 1000).map(findingPacketLine)
+          if (found.length > 0) payload = [payload, ...found].filter((p) => p !== '').join('\n')
+        } catch (err) {
+          dbg('hook:session-start', 'the field check\'s findings could not be read — carried at a later start', { error: messageOf(err) })
+        }
       }
       // The upgrade's window, told once (door-wait.ts): how many events
       // waited and were replayed, how many could not be, and the gap rows.

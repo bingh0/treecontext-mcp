@@ -49,6 +49,7 @@ import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
+import { readFindings, type FieldFinding } from './field-check.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
 import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
@@ -643,6 +644,14 @@ export class FlatStore implements MemoryStore {
   placedLaneOf(sessionId: string | null): PlacedLane | null {
     this.ensureOpen()
     return placedLaneOf(this.db, sessionId)
+  }
+
+  /** D570, D656: what the journal's check in the field has found (the
+   *  assumptions that look broken, each with the moment it was first seen
+   *  and the client version); empty where it found nothing. */
+  fieldFindings(): FieldFinding[] {
+    this.ensureOpen()
+    return readFindings(this.db)
   }
 
   /** D374: the entries a placed lane's default search reaches beyond its

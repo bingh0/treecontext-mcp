@@ -3,6 +3,7 @@ import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirec
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { workflowLaunchOf, unwaitAgentToolSubagent, type WorkflowLaunch } from '../workflow-runs.js'
+import { checkLaunch } from '../field-check.js'
 import { replyOfCall, recordReply, settleSubagent, NOTICED_BY_AGENT_RETURN } from '../subagent-endings.js'
 import { legOf, hasLegColumns, legWriterOf } from '../persistence/leg-registry.js'
 import { returnPointerLine } from '../first-moment.js'
@@ -596,6 +597,11 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
   // D487, D517: a workflow's launch opens its run, by the agent that
   // launched it, at the launch's moment, through the hooks door.
   const launch = failed ? null : workflowLaunchOf(tool_name, tool_output)
+  // D570, D656: the field check's signs at a launch (a result with no run
+  // id; a script naming no agent type), at the launch's own moment.
+  if (!failed && tool_name === 'Workflow' && typeof session_id === 'string' && session_id !== '') {
+    noteOnRegistry(dbPath, (db) => { checkLaunch(db, { toolName: tool_name, response: tool_output, toolInput: tool_input, transcriptPath: input['transcript_path'], at, run: launch?.run ?? null }); return true }, 'the field check of a launch')
+  }
   // The one wait of the hook: nothing below applies to the Workflow tool's
   // own call (a reply, the Agent tool's result), so the hook ends with it.
   if (launch !== null && typeof session_id === 'string' && session_id !== '') {

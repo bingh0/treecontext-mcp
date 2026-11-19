@@ -236,7 +236,18 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     ruledOn: '2026-11-18',
     // Unit 0c bound install's wiring of the session-end and failure events
     // and doctor's row for an install from before them (D519, D607); every
-    // other scenario is still unbound.
+    // other scenario is still unbound. Unit 10 bound the field check's
+    // rows a recording can hold (a workflow's result with no subagent start
+    // or stop event: the recorded session replayed without those events):
+    // the first row of the D570 outline, D571, the journal going on
+    // recording, and the doctor adding nothing else. Still held open: the
+    // outline's other two rows (a payload that lost a field: no recording
+    // holds one), the packet scenario (the briefs section that gives way
+    // is the packet unit's), the either-reading (no recording holds a
+    // result carrying no reply), the D572 outline (no lane read carries a
+    // label, a prompt or an inner workflow's subagents yet), and the
+    // doctor's listing (stopped with its session waits on the continuity
+    // units).
     scenarios: [
       "a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent",
       "a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session",
@@ -294,12 +305,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a read of a run partly archived says which part and where the archive is",
       "when <sign>, the doctor and the status say the assumption looks broken, from the moment the journal first saw it",
       "a new finding rides once in the next session's packet, even when other sections give way",
-      "the journal goes on recording what it still receives after a finding",
       "a result with no subagent event that may be a workflow that started no subagents is said to be either",
-      "a client release that stops sending subagent events for workflows does not go unseen by the developer",
       "enrichment that can no longer be read, <enrichment>, reads <reads>",
       "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
-      "the doctor adds nothing else for workflows",
     ],
   },
   {

@@ -4,6 +4,7 @@ import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
 import { taskNotificationsOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, type TaskNotification } from '../workflow-runs.js'
+import { checkResult } from '../field-check.js'
 import { resultLineOf, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
 import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
@@ -85,6 +86,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       } else {
         for (const r of results) {
           const said = await closeWorkflowRunAt(dbPath, session_id, r.done, at, r.text)
+          fieldCheckAtResult(dbPath, input, r.done, at)
           if (said !== null) lines.push(said.line)
         }
       }
@@ -111,7 +113,9 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   const sessionId = input['session_id']
   if (typeof message !== 'string' || typeof sessionId !== 'string' || sessionId === '') return
   for (const r of taskNotificationsOf(message)) {
-    const said = await closeWorkflowRunAt(resolveDbPath(input['cwd'] as string | undefined), sessionId, r.done, at, r.text)
+    const dbPath = resolveDbPath(input['cwd'] as string | undefined)
+    const said = await closeWorkflowRunAt(dbPath, sessionId, r.done, at, r.text)
+    fieldCheckAtResult(dbPath, input, r.done, at)
     // The moment to add a line beside the result has passed. A workflow's
     // result was given the line that says the journal is unavailable then
     // (choice 14), which told the agent, and a clean replay leaves no gap;
@@ -203,6 +207,25 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
     dbg('hook:user-prompt', 'workflow run close FAILED — recorded as a capture gap', { task: done.taskId, error })
     recordHookGap(dbPath, { hook: 'user-prompt-submit', sessionId, at, error, lost: DROPPED_RESULT_LOST })
     return workflow ? { line: UNAVAILABLE_RESULT_LINE, workflow } : null
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
+/** D570, D656: the field check's signs at a workflow's result, at the
+ *  result's own moment (the recorded one when replayed): no subagent start
+ *  or stop event came for the run, or none of its subagents reported the
+ *  default type. A task no workflow run names is no result of one. Best
+ *  effort; the recording does not depend on it. */
+function fieldCheckAtResult(dbPath: string, input: Record<string, unknown>, done: TaskNotification, at: number): void {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath)
+    const run = workflowRunOfTask(db, done.taskId)
+    if (run === null) return
+    checkResult(db, { run, task: done.taskId, prompt: input['user_message'] || input['prompt'], transcriptPath: input['transcript_path'], at })
+  } catch (err) {
+    dbg('hook:user-prompt', 'field check at a result FAILED', { error: err instanceof Error ? err.message : String(err) })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
   }

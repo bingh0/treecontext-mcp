@@ -6506,6 +6506,36 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     })
   })()
 
+  // The one section on workflow runs (D574) for the store THIS directory is
+  // bound to: the runs still open, the runs stopped unfinished, the runs
+  // with a gap in a lane, and what the journal's check in the field has
+  // found (D570, D656). Nothing else for workflows: the events held beside
+  // the store have their own row (below, whatever their kind). Read only,
+  // as the checks above; absent where the directory is unbound, the store
+  // is not on disk, or it holds no workflow run and no finding.
+  await (async () => {
+    let boundStore: string | null = null
+    try {
+      const { lookupStoreName } = await import('./bindings.js')
+      boundStore = lookupStoreName(process.cwd())
+    } catch { /* unbound: the capture debt row says so */ }
+    if (boundStore === null) return
+    const dbPath = join(storesDir, boundStore, 'treecontext.db')
+    if (!existsSync(dbPath)) return
+    const { openRaw } = await import('../persistence/node-sqlite.js')
+    let db: DatabaseSync | null = null
+    try {
+      db = openRaw(dbPath, { readOnly: true, mustExist: true })
+      const { readWorkflowRuns, workflowRunsRow } = await import('../field-check.js')
+      const row = workflowRunsRow(readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0]))
+      if (row !== null) results.push({ check: 'Workflow runs', status: row.status, detail: `${boundStore}: ${row.detail}` })
+    } catch {
+      // The schema section reports an unreadable store in its own voice.
+    } finally {
+      try { db?.close() } catch { /* nothing was written to lose */ }
+    }
+  })()
+
   // Capture debt for the store THIS directory is bound to (§11a check 4).
   //
   // The sidecar pane already computes these, and that is the problem: the
