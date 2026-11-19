@@ -5272,3 +5272,193 @@ D663 2026-11-18 [V] signs D662
   resp:  the scope of `0.1.0-beta.5` is signed on a sampled read: the visionary read twenty decisions put to him in plain language, eleven that carry his own words and nine he had accepted in batches, sixteen of them chosen by two independent reviewers and four by the interviewer as the least sure; he did not read the scenarios' own text [V]
   touches: D662 D617 D658
 # the read, 2026-11-18, interactive gate: "all fine, agree your rec on 21"; the visionary had asked whether reading all 187 scenarios was worth it, "that's probably more than i can reasonably review", and chose the reviewers' sample: "i think this reviewer and elevate the most uncertain ones makes more sense"; two independent passes of Opus reviewers on the failure ladder stand behind the text he did not read, the first finding about 77 problems and the second 20, all fixed; read depth, in his terms: sampled, by decision and not by scenario; corrections at the read: none
+
+D664 2026-11-19 [I>V] amends D634
+  resp:  a scenario whose Given says what the client did is bound from a payload recorded from the client and never from one written by hand; where no recording exists the scenario stays unbound in the suite's register; a row at a size no recording has is no longer built from a recorded payload repeated, since "a repeated payload carries the same agent id, so it reads as one subagent acting again, never as more lanes"; sizes are bound as the visionary has them: "we definitely need to test small payloads, and best effort for scaling to larger" [I>V]
+  ->     structural
+  serves: N35 N33
+  touches: D634 D577 D612 D402
+# the build of `beta.5`, 2026-11-19, the visionary's list of thirteen, item 1: the interviewer reported that seventeen of unit 1's nineteen scenarios could not be bound, wrote that `D634` had a bigger size be a recording repeated "But a repeated payload carries the same agent id, so it reads as one subagent acting again, never as more lanes", and recommended recording the small sizes for real and a stand-in giving repeated payloads distinct agent ids for the large ones, marked as constructed; the visionary's answer, entered whole as `D665`, has the small sizes tested and declines testing the extremes, so no stand-in is built for them; the sentence quoted in the slot is the interviewer's as put to him, not disputed in his answer; the rest restates `D634` whole with his words; for multiplicity only: a size of a non-repeating kind (a character count, a checkpoint number, an age in days) is not touched by it; restates `D634` whole
+
+D665 2026-11-19 [V]
+  trig:  "when someone actually goes there and tests it and reports an issue, we can then proceed to test and fix" [V]
+  resp:  "we definitely need to test small payloads, and best effort for scaling to larger; however, i don't think it makes sense to test such extremes - just that we paid attention to them so it won't automatically break, but it's best effort" [V]
+  ->     fence-declined extreme-sizes
+  serves: N38 N37
+  touches: D664 D634 D487 D521 D509 D511 D537 D513 D525 D527 D494 D536 D523 D593 D560 D489 D519 D528 D524 D616 D518 D548 D558 D564 D579 D645 D496 D498 D539 D522 D573 D545 D551 D556 D567 D589 D500 D549 D505 D507 D530 D642 D643
+# the visionary, 2026-11-19, item 1 of the list of thirteen, his words whole; his "extremes", in the list he answered and in the authorization of the night (`D689`), are the outline rows at 64, 500 and 1000 subagents, 64 calls each, and the store-sized rows such as 64,000; the outlines touched are those whose rows hold such a size, listed for his read with the change that removes them (the four workflow feature files); a row at a small size stays and is bound from a real recording; what "attended to" means in the design (bounds, indexes, no scan per row) is the interviewer's reading, not his words; `N37` ("hundreds of subagents cost no extra turns or waiting") still stands as a need: its scale is now held by the design and not by contract rows
+
+D666 2026-11-19 [V]
+  resp:  "i approve headless, cheap probes." [V]
+  ->     boundary
+  serves: N35
+  touches: D613 D614 D664
+# the visionary, 2026-11-19, item 2 of the list of thirteen; what was put: headless `claude -p` sessions on Haiku with permissions bypassed, in scratch projects, as the round of 2026-11-18 (about ten cents then), about nine probes from the original list plus the small sizes, one of them killing a session in the middle of a workflow; the round that followed cost about nineteen cents over twenty-seven sessions on Claude Code `2.1.328`
+
+D667 2026-11-19 [I>V]
+  resp:  more cheap headless probes may be run when a unit of the build needs one, by the same method and rules, capped at about `1 dollar` for the night, on Haiku by default and on Sonnet for the one probe that needs a subagent to make the identical call twice [I>V]
+  why:   `1 dollar` is the interviewer's cap in the draft accepted, about five times the cost of the second round [I>V]
+  ->     boundary
+  serves: N35
+  touches: D666
+# the interviewer's draft, accepted whole: the authorizations of the night, 2026-11-19, item 5 of six, put with a recommendation for each; the visionary: "okay, yes agree with all of the above"
+
+D668 2026-11-19 [V]
+  resp:  "undocumented is unreliable, but if we collect enough undocumented signals even if one or two unexpectedly change, and tc can handle that, they can function as hints." [V]
+  ->     structural
+  serves: N35 N36 N33
+  touches: D572 D612 D525 D526 D611
+# the visionary, 2026-11-19, item 3 of the list of thirteen, on two workflows at once (`D525`, `D526`); what was put: two undocumented signals tie a subagent to its run in all ten recordings then held, the start event's prompt id being the launching turn's and the transcript path holding the run id, and a recommendation to use them as a hint only when the documented rule cannot decide, named as an assumption on the fence and watched by the field check; his answer is a condition of his own, not "ok", and is entered in his words only; the concrete rule is `D669`
+
+D669 2026-11-19 [I>V]
+  resp:  when the documented rule cannot tell which open workflow's run a subagent belongs to, the subagent stays in its own lane with its run read as "run not yet known" until its stop event's transcript path or the client's run file places it; it is never put in a guessed run; if neither signal is available it stays "not yet known" and the run's count says so [I>V]
+  ->     structural
+  serves: N33 N35 N36
+  touches: D668 D525 D526 D612 D656 D572 D611
+# the interviewer's draft, accepted whole: the authorizations of the night, 2026-11-19, item 1 of six; the visionary: "okay, yes agree with all of the above"; the evidence it rests on, the recordings of Claude Code `2.1.328` read event by event at the build: of everything the client sends, only `agent_transcript_path` on the subagent's stop event separates the subagents of two runs open at once; the start event's `prompt_id` does not; a subagent stopped before its end carries nothing that places it; so under the visionary's condition (`D668`) the hint rests today on two signals, the one event field and the client's run file, and not on more; whether two is "enough" in his sense was not put to him
+
+D670 2026-11-19 [I>V]
+  trig:  the field check reports that the transcript path or the client's run file no longer places a workflow's subagent in its run [I>V]
+  resp:  the join of `D669` rests on two things Claude Code does and has not promised: the transcript path its stop event gives a workflow's subagent holds the run's id, and the client's run file names the run's subagents; each is held as an assumption and none is described as documented; each is watched in the field [I>V]
+  ->     fence-assumption
+  serves: N35
+  touches: D669 D668 D612 D656 D585
+# the interviewer's draft, accepted whole, as `D669`: "Both signals named as assumptions on the fence and watched by the field check"; the trigger is that phrase read as the reopening condition and adds nothing to it; the field check's signs (`D656`) do not yet name these two, and adding them would amend `D656`, which is left as a question for the visionary rather than entered
+
+D671 2026-11-19 [I>V]
+  resp:  a subagent of a named agent type that a workflow's script starts is a lane of the workflow's run like any other, keeping its own type name, and is counted in the run [I>V]
+  ->     structural
+  serves: N33
+  touches: D487 D522 D534 D573 D612
+# the build of `beta.5`, 2026-11-19, item 4 of the list of thirteen: `D487` speaks of default subagents, and a script can start a named type, the recordings holding one called `limited`; the recommendation as put: "it be a lane of the run like any other, keeping its own type name. Otherwise the run's count is silently short"; the visionary: "ok"; no scenario carries it yet, the outlines of `D487` naming default subagents
+
+D672 2026-11-19 [I>V]
+  resp:  the subagents' summaries are in the store when a workflow's result arrives; captured tool calls still held then are drained by the session-end hook before a headless session exits, within the client's `15 seconds` allowance for that hook; so a headless exit leaves no captured event waiting outside the journal, as `D513` has it, and no hook stalls a turn to drain, as `D654` allows [I>V]
+  why:   `15 seconds` is the allowance the client gives the session-end hook, which it honours, read from the client at the review of unit `0c` [I>V]
+  ->     structural
+  serves: N33 N37 N39
+  touches: D513 D654 D563 D564 D519
+# the build of `beta.5`, 2026-11-19, item 5 of the list of thirteen: `D654` lets captured tool calls still be held when the line beside a result is put together and `D513` has a headless exit leave nothing outside the journal; the recommendation as put: "summaries are in the store at the result (already true), and captured calls are drained by the session-end hook before a headless exit, which has a 15-second allowance"; the visionary: "ok"; settles the two against each other, neither changed
+
+D673 2026-11-19 [I]
+  resp:  no build's drain, old or new, journals a client event the hooks hold for the journal (a session's end, a subagent's failure); the held event reaches the store only through the build that reads it [I]
+  ->     structural
+  serves: N33 N35
+  touches: D519 D607 D647 D575
+# the interviewer's gate ruling of 2026-11-18, set at the review of unit 0c, finding R2: the published `0.1.0-beta.4` drain turned this build's held rows into twenty-two auto-captured entries of raw JSON; derived from `AGENTS.md` ("anything that writes to the store is in the charter or out of the build") and from the events `D519` and `D607` have the hooks receive; the builder chose the mechanism (held events in their own table, and a pending file beside an older store) and proved it with the `beta.4` drain; put to the visionary as item 6 of the list of thirteen; ratified by `D680`
+
+D674 2026-11-19 [I]
+  resp:  held client events are bounded: a session's held events leave with it at the retention valve and count in the store's byte budget; the pending file beside an older store is cut past `8 MiB` and becomes a visible gap past `32 MiB`, never a silent drop [I]
+  why:   `8 MiB` holds a long outage of a workflow of a thousand failing subagents, a few megabytes at about a kilobyte a payload as recorded, with room; `32 MiB` is four times it; both are the builder's figures at the second fix round of unit `0c` [I]
+  ->     structural
+  serves: N33 N38
+  touches: D673 D563 D564 D141 D255
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit 0c's first fix round, finding S1 (the held table and the pending file grew without bound, about ten megabytes from forty failures); derived from `D563` (whatever is not saved is marked as a gap, never passed over in silence) and the valve and budget rulings; put to the visionary as item 7; ratified by `D681`
+
+D675 2026-11-19 [I]
+  resp:  held client events that no session in the store takes with it, from a session quit before any prompt or a line that could not be read, are trimmed once they are older than the oldest session the store keeps [I]
+  ->     structural
+  serves: N33 N38
+  touches: D674 D673
+# the interviewer's gate ruling of 2026-11-19, set at the review of the retention follow-ups, finding T1; derived from `D674`, the events of a session that leaves with nothing having no session to leave with; put to the visionary as item 8; ratified by `D682`
+
+D676 2026-11-19 [I]
+  resp:  `stores merge` carries held client events and workflow launches with the rest of the store, and a plain archive import restores them [I]
+  ->     structural
+  serves: N33 N38
+  touches: D673 D674 D144 D48
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit 0c's first fix round, finding S2 (the merge left held events behind and called the source safe to remove), and at the retention follow-ups (T4, W2) for the import and the launches; derived from the import rule of `D48`, the faithful round trip the archive restore relies on; put to the visionary as item 9; ratified by `D683`
+
+D677 2026-11-19 [I]
+  resp:  a workflow's run closes on the result of any of its launches, so a relaunched workflow's run closes at its result; how a relaunch reads stays with `D524` [I]
+  ->     structural
+  serves: N33 N34
+  touches: D524 D517 D616 D632
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit 1, finding R1 (a relaunched run never closed, the new task id discarded); derived from `D524` (the same run reopened by the relaunch and closed again when the result arrives) and `D632` (a relaunched run matched by its latest launch's task id); put to the visionary as item 10; ratified by `D684`
+
+D678 2026-11-19 [I]
+  resp:  which run a subagent may join uses the client's documented list of what runs in the background: a run with no launch the list still names is not joinable [I]
+  ->     structural
+  serves: N33 N35
+  touches: D615 D632 D525 D612
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit 1, finding R2 (a workflow stopped with no notification left its run open and later workflows of the session joined nothing); derived from `D615` and `D632`, the list being the contract tier; put to the visionary as item 11; ratified by `D685`
+
+D679 2026-11-19 [I]
+  resp:  a workflow's result whose status is not completed still closes the run, read in the client's own word and never as finished [I]
+  ->     structural
+  serves: N33 N35
+  touches: D517 D639 D536 D572
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit 1, finding R8 (the close row said "finished" on any status); derived from `D639` (a run closed with no agent named reads as finished when its result arrived) and the journal giving the client's words as the client's (`D607`); put to the visionary as item 12; ratified by `D686`
+
+D680 2026-11-19 [V] ratifies D673
+  resp:  no build's drain, old or new, journals a held client event, as `D673` has it [V]
+  touches: D673
+# the visionary, 2026-11-19, in reply to the list of thirteen, whose items 6 to 12 were the interviewer's seven gate rulings put for ratification ("Say \"ratify all\", or name any you want changed"): "6-12 ok"; one answer, one ratifies entry for each, as `D345` to `D352`
+
+D681 2026-11-19 [V] ratifies D674
+  resp:  held client events leave with their session, count in the budget, and the pending file is cut and then gapped, never dropped in silence, as `D674` has it [V]
+  touches: D674
+# as `D680`
+
+D682 2026-11-19 [V] ratifies D675
+  resp:  held client events no session takes with it are trimmed once older than the oldest session kept, as `D675` has it [V]
+  touches: D675
+# as `D680`; the build has since trimmed them also past an age of its own and from any namespace's sweep (commit `c55eb42`), which this ratification does not reach and which is put to the visionary as a question
+
+D683 2026-11-19 [V] ratifies D676
+  resp:  `stores merge` carries held client events and workflow launches, and a plain archive import restores them, as `D676` has it [V]
+  touches: D676
+# as `D680`; the build has since restored on import only what a row of the importing store places, saying how many it left (commit `c55eb42`), which this ratification does not reach and which is put to the visionary as a question
+
+D684 2026-11-19 [V] ratifies D677
+  resp:  a workflow's run closes on the result of any of its launches, as `D677` has it [V]
+  touches: D677
+# as `D680`
+
+D685 2026-11-19 [V] ratifies D678
+  resp:  run membership uses the client's documented list of what runs in the background, as `D678` has it [V]
+  touches: D678
+# as `D680`
+
+D686 2026-11-19 [V] ratifies D679
+  resp:  a result whose status is not completed closes the run in the client's word, never as finished, as `D679` has it [V]
+  touches: D679
+# as `D680`
+
+D687 2026-11-19 [V] amends D141
+  resp:  the store-byte budget default rises from `128 MiB` to `256 MiB`, and both the budget and the session cap stay operator-settable per store through a key in the config file; subagents multiply a session's content without multiplying the session count, which is what the old sizing did not anticipate, and more so now that agents write to the store [V]
+  ->     structural
+  serves: N7
+  touches: D141 D255 D674
+# the visionary, 2026-11-19, unprompted, item 14 of his reply to the list of thirteen: "14 (mine) i think we should bump maximum store size to 256 MB now that we support agents. with zstd compression that's a lot of store."; "256 MB" is read as `256 MiB` (`268435456` bytes) after the power-of-two convention of `D141`, which wrote his "128MB" the same way; the reading was said to him ("I'll assume yes unless you say otherwise") and drew no answer; the code and the one charter line that names the figure (`features/journal-storage.feature`) changed in commit `c55eb42`; restates `D141` whole
+
+D688 2026-11-19 [I>V] amends D255
+  trig:  a directory above a project, or between a project and its repository's root, holds a `.git` that is no repository: an empty directory, as Codex CLI's sandbox leaves in a writable root as a mount point for a name it protects, or any directory or file git itself does not accept as a repository [I>V]
+  resp:  the build item of D141 as amended by D687 lands: the store-byte budget default is `256 MiB`; the config file's `retention` table sets the byte budget as `max_store_bytes`, a whole number of bytes, and the session cap as `max_sessions`, each a positive whole number, anything else dropped; the project's own `./treecontext.toml` sets them for that project's store ahead of `~/.treecontext/config.toml`, in the precedence the server already reads; serve passes both to every store handle it opens, the drain-side handles included; status reports the budget and the session cap; the over-budget warning names the table and the key, `max_store_bytes`, and no code constant; per store in D141 reads as per project through the config file for this release, the project's `./treecontext.toml` then `~/.treecontext/config.toml`, and the store-row door of D156 stays available later, unbuilt; the entry-count safety net scales with the session cap, two hundred auto-captured entries per configured session, so a cap of `100` keeps `20000` and a cap of `300` carries `60000`, with no third key, and a store opened with an explicit entry cap keeps it; the project file is discovered at the project directory the store binding resolves, the primary root of the nearest repository git accepts, else the directory itself, a `.git` git does not accept being passed over wherever it lies and doctor saying it was ignored because it is no repository and naming its path, a project with no repository keeping its own store, keyed by its own directory, and reading its own `treecontext.toml`, starting from the project-directory option, then `TREECONTEXT_PROJECT_DIR`, then the working directory, so a server started from a subdirectory reads the root's figures; discovery reads the first file found whole, so the installation file's `retention` table governs only a project with no file of its own; a key that names no positive whole number is dropped with a line on stderr naming the file and the key; `stores merge` and `import` take neither figure, because neither ever sweeps [I>V]
+  sib:   none -- unrelated project folders below a stub `.git` sharing one journal, bound to the stub's directory, and each reading the installation's config instead of its own, with nothing saying why, is what this prevents, not a behaviour
+  serves: N7 N6 N9
+  touches: D255 D687 D141 D419 D108 D49 D156
+# restates `D255` whole from its effective shape, the discovery clause as `D419` amended it (ratified by `D473`), with the figure of `D687` and nothing else changed, its trigger and failure case those of `D419`, the last link of the chain, whose form (a triggered ruling) the chain took; its two dated clarifications of 2026-10-08 are kept as text, their dates dropped; the visionary's number, the rest text he accepted or ratified; tagged as the interviewer's restatement, so the lint holds it below the chain's ratified `D473` until he ratifies it
+
+D689 2026-11-19 [I>V]
+  resp:  the interviewer may edit feature files within the visionary's rulings, each change as its own commit with the diff listed for his morning read: removing the extreme-size outline rows per his ruling on sizes (`D665`), and sanctioned rewordings such as the three of `journal-legs`; a Given the recordings contradict is not rewritten: its scenario stays unbound and is listed [I>V]
+  ->     boundary
+  serves: N33
+  touches: D665 D644 D547
+# the interviewer's draft, accepted whole: the authorizations of the night, 2026-11-19, item 2 of six; the visionary: "okay, yes agree with all of the above"; the list named the rows "(64, 1000, 64,000)"; the recommendation for contradicted Givens ("I leave the scenario unbound and list it. I don't rewrite it") is the interviewer's, accepted with the rest
+
+D690 2026-11-19 [I>V] amends D492
+  pre:   a workflow whose script asks a subagent for a structured reply; the subagent first writes a remark and then gives the reply [I>V]
+  trig:  the subagent stops [I>V]
+  resp:  its summary is the structured reply, whole, exactly as given to the script; the remark before it is not taken as the summary; it is read from the subagent's transcript at its stop and kept in the subagent's lane as extra detail that nothing depends on, reading as unknown where the transcript cannot be read; a subagent that ends with plain prose and no structured reply has that final message as its summary, as today; both summaries are found through the run like any other subagent's [I>V]
+  sib:   D493
+  serves: N33 N36
+  touches: D492 D493 D572 D611 D669
+# the interviewer's draft, accepted whole: the authorizations of the night, 2026-11-19, item 4 of six, as put: "Two scenarios expect them in its lane. No hook carries them; only the subagent's transcript file does, which the client doesn't document as an interface. Recommend: read the transcript at the stop as extra detail, \"unknown\" where it can't be read, nothing depending on it. Same tier as the run file."; the visionary: "okay, yes agree with all of the above"; restates `D492` whole with the remark's source and its tier
+
+D691 2026-11-19 [I>V]
+  resp:  the Fable gate of the build is run by the interviewer after the fixes of unit `2` and again at the end, its findings sent to the builders without waiting for the visionary; anything the gate judges a contract question is held for his morning list [I>V]
+  ->     boundary
+  serves: N33
+  touches: D617 D663
+# the interviewer's draft, accepted whole: the authorizations of the night, 2026-11-19, item 6 of six; the visionary: "okay, yes agree with all of the above"

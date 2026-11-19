@@ -229,6 +229,13 @@ re-decided, and the previous text is in git history.
   history, and nobody has asked for it. (D580, 2026-11-18)
 - **Token or cost totals for a subagent or a run** — another product
   than a journal. (D581, 2026-11-18)
+- **Contract rows at sizes no recording holds** — outline rows at
+  extreme sizes (64, 500 or 1000 subagents, 64 calls each, store-sized
+  counts such as thousands of runs or lanes) are not charter tests: small
+  sizes are bound from real recordings, and scale beyond them is best
+  effort, attended to in the design so that it does not simply break.
+  Reopens when someone runs at such a size and reports an issue, which
+  is then tested and fixed. (D665, 2026-11-19)
 
 ## Deferred
 
@@ -446,6 +453,16 @@ re-decided, and the previous text is in git history.
   when the field check reports that one no longer holds, when a payload
   recorded anew shows it, or when the client documents any of them
   differently. (D612 amends D569 amends D504, 2026-11-18)
+- **Two signals that place a workflow's subagent in its run** — where
+  two workflows of one session are open and the documented rule cannot
+  decide, a subagent is placed by the transcript path Claude Code's stop
+  event gives it, which holds the run's id, or by the client's run file,
+  which names the run's subagents; neither is documented as an
+  interface, and until one places it the subagent reads "run not yet
+  known", never a guessed run (D669). Seen on Claude Code `2.1.328`,
+  where no other field told two runs' subagents apart. Each is watched
+  in the field. Reopens when the field check reports that either no
+  longer places a workflow's subagent. (D670, 2026-11-19)
 - **An agent that misses a search searches again** — an agent asked to
   recall something sends two or three searches at a time, breaking the
   request into terms or concepts; the visionary's observation and, in
@@ -1511,3 +1528,6 @@ Deferred entries and one Out-of-reach entry that its rulings took up
 (D511, D519, D535), and deferred five again in place, three Deferred
 and two Out of reach (D596, D618), written
 2026-11-18.
+The build of `beta.5` (2026-11-19, D664 to D691) added one Declined
+entry, contract rows at sizes no recording holds (D665), and one Named
+assumption, the two signals that place a workflow's subagent (D670).

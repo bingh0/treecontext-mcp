@@ -286,3 +286,35 @@ follow-up line when a scoped project reaches build.
   on a scenario budget, since one clause to a scenario doubled the
   corpus; and name a sampled read as a legitimate signature with its
   own wording, since a full read of this corpus was never realistic.
+
+### Build note, 2026-11-19 — billing and staffing during the beta.5 build
+
+Rulings of the day that belong to the run and not to the contract, so
+they are recorded here and not in the docket (the docket's entries of
+the day are D664 to D691).
+
+- Subscription first. The night's standing assumptions, put by the
+  interviewer and accepted with the six authorizations ("okay, yes agree
+  with all of the above"): subscription only; local commits per unit on
+  the build branch, nothing pushed, no release, no install on the
+  visionary's machines; any other question that needs him leaves its
+  scenario unbound, written down. The headless probes are paid within
+  that: approved in his words, "i approve headless, cheap probes."
+  (D666), and further ones capped at about a dollar for the night,
+  Haiku by default, Sonnet for one (D667, the interviewer's draft,
+  accepted whole). The second probe round cost about nineteen cents.
+- Free models in the build. Put as item 13 of the day's list: "I plan
+  to keep Particle-1 as the only free shadow reviewer and move all three
+  large free models to builder work." The visionary: "ok, over in sy
+  repo i think they concluded particle-1 only as tightly scoped
+  builder." Read as an "ok" with a qualification, not as agreement
+  with the plan whole: the switchyard project's own experience favours
+  Particle-1 as a tightly scoped builder, so its builder use is
+  weighted; whether it also stays the one shadow reviewer was not
+  asked again. The evidence behind the plan, three review rounds of
+  one-shot free reviewers ruled by an Opus reviewer, is in the journal's
+  instrumentation entries for units 0c and 1.
+- Builder and reviewer staffing otherwise stands as ruled at the beta.1
+  readback: Opus builders, Opus reviewers on the failure ladder, the
+  Fable gate last, now run by the interviewer with contract questions
+  held for the visionary's morning read (D691).

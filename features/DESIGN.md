@@ -708,7 +708,12 @@ selected (D613, D614).
   the interview opened on, restated under D612] Six things the client does for a workflow and has not promised
   are held as named assumptions on the fence and watched in the field,
   the journal noticing from what it does and does not receive. [ruled:
-  D612, D585]
+  D612, D585] Where the documented rule cannot tell which of two open
+  runs a subagent belongs to, undocumented signals serve as hints, never
+  as load: the subagent stays in its own lane with its run "not yet
+  known" until its stop event's transcript path or the client's run file
+  places it, and is never put in a guessed run; both signals are named
+  assumptions on the fence. [ruled: D668, D669, D670]
 - **A workflow's run is a run like any other, opened without a brief
   and closed by nobody's call.** It opens at the launch, lists its
   lanes, and closes when its result arrives; nobody closes it by hand,
@@ -720,7 +725,13 @@ selected (D613, D614).
   conversation going on and needs no rule for a workflow, the client
   refusing to restart while work runs in the background. The moment
   recorded for a stop or a death is the moment the journal noticed.
-  [ruled: D519, D528, D615, D524, D489, D603]
+  [ruled: D519, D528, D615, D524, D489, D603] A run closes on the result
+  of any of its launches; which run a subagent may join is read from the
+  client's documented list of what runs in the background; a result
+  whose status is not completed closes the run in the client's word,
+  never as finished; a subagent of a named agent type that the script
+  starts is a lane of the run, keeping its type name. [ruled: D677, D678,
+  D679, D671]
 - **Three outcomes for a subagent, and no settlement is final.** Ended
   with a summary, stopped leaving no summary, ended without a stop
   event; the journal gives no reason of its own and passes on the
@@ -735,7 +746,17 @@ selected (D613, D614).
   lanes are laid side by side by their times, and no order is made up
   between two agents' rows of one instant. Under load the journal may
   be late and is never incomplete; curated rows are written first and
-  given up last. [ruled: D560, D563, D564]
+  given up last. [ruled: D560, D563, D564] The subagents' summaries are
+  in the store at the result; captured calls still held are drained by
+  the session-end hook before a headless exit. [ruled: D672]
+- **The client events the hooks hold are the journal's, and only the
+  reading build's.** No build's drain, old or new, journals a held
+  event; held events leave with their session at the valve and count in
+  the byte budget, the pending file beside an older store is cut and
+  then gapped past fixed sizes, never dropped in silence; those no
+  session takes with it are trimmed past the oldest session kept; a
+  merge carries them, with the workflow launches, and a plain archive
+  import restores them. [ruled: D673, D674, D675, D676]
 - **The store keeps what was seen; the words shown are worked out when
   read.** An outcome, "not yet ended", "never identified", "stopped
   before finishing", is a reading of the evidence a row holds, so a
@@ -762,9 +783,13 @@ selected (D613, D614).
   and that workflows with no brief are supported. [ruled: D578]
 - **How the contract is bound.** A scenario whose Given says what the
   client did is bound from a payload recorded from the client, never
-  from one written by hand; where no recording exists it stays unbound,
-  and a row at a size no recording has is a recorded payload repeated
-  and says so. [ruled: D634] The order in which the journal writes is
+  from one written by hand; where no recording exists it stays unbound;
+  a recorded payload repeated keeps its agent id and is the same
+  subagent acting again, so it never stands for a larger size. Small
+  sizes are bound from real recordings; scale beyond them is best effort,
+  attended to here (bounds, indexes, no scan per row) and not held by
+  contract rows, and a field report reopens it. [ruled: D634, D664,
+  D665] The order in which the journal writes is
   shown by what a reader finds, never by a claim about the order
   itself. [ruled: D654] Where a scenario says a row or a line is
   marked, the build fixes one literal for each mark in the design tier
@@ -823,8 +848,8 @@ index is a transcription, not a new decision.
 - a subagent restricts its search through an option on the query tool rather than through a namespace; treecontext offers the flexibility and a project's `AGENTS.md` documents the workflow [ruled: D127]
 - the access log and the agent registry are two tables, not one: the registry is one row per agent lifetime and joins onto rows, the log is one row per read event and will need its own retention [ruled: D128]
 - namespaces stay as they are, the hard boundary between separate processes, and are not extended by this program; documented as an advanced, process-level lane [ruled: D129]
-- the store-byte budget default rises from `64 MiB` to `128 MiB`, and both the budget and the session cap become operator-settable per store through a key in the config file; subagents multiply a session's content without multiplying the session count, which is what the old sizing did not anticipate [ruled: D141]
-- the build item of D141 lands: a `128 MiB` default, the config file's `retention` table with `max_store_bytes` and `max_sessions`, a project's `./treecontext.toml` ahead of `~/.treecontext/config.toml`, the project file found at the root the store binding resolves, both passed to every store handle serve opens, an entry safety net of two hundred per configured session, reported by status, and an over-budget warning that names the key and the file [ruled: D255]
+- the store-byte budget default rises from `64 MiB` to `128 MiB`, and both the budget and the session cap become operator-settable per store through a key in the config file; subagents multiply a session's content without multiplying the session count, which is what the old sizing did not anticipate [ruled: D141] — amended 2026-11-19: the default rises again, from `128 MiB` to `256 MiB`, now that agents write to the store [ruled: D687]
+- the build item of D141 lands: a `128 MiB` default, the config file's `retention` table with `max_store_bytes` and `max_sessions`, a project's `./treecontext.toml` ahead of `~/.treecontext/config.toml`, the project file found at the root the store binding resolves, both passed to every store handle serve opens, an entry safety net of two hundred per configured session, reported by status, and an over-budget warning that names the key and the file [ruled: D255] — amended 2026-11-19: a `256 MiB` default, the discovery clause as D419 has it [ruled: D688]
 - a merge from a namespace is idempotent by identity: every copy carries a pointer to the source entry it came from, a repeated merge consults that pointer before the content predicate and adds nothing for an entry already carried across, and the merge counts disclose the already-merged class as its own number [ruled: D144]
 - a dead peer earns a swallowed write or a shutdown, never a storm; a server serving a client writes its diagnostics to its log file under `~/.treecontext/logs/` only and keeps its stderr for warnings, errors and fatals, because the client records every stderr line as an error; `--debug` stays wired, the log file stays what `doctor --dump-logs` reads, and a hook keeps its diagnostics on stderr [ruled: D258]
 - the design document's canonical home is `features/DESIGN.md`, beside the fence, the ledger and the docket, where the docket lint reads it; the root `DESIGN.md` becomes a one-paragraph pointer to it [ruled: D200]
@@ -948,3 +973,4 @@ newest lines had been prepended out of order.*
 - **2026-11-18** — the beta.5 workflow cut ruled (D479 to D618, interview 2026-11-15 to 2026-11-18, probed headless and at the terminal before drafting): a dynamic workflow as one run with a lane for each subagent; four feature files; electives D605 (reaffirming D322) and D606 (no store requirement beyond `node:sqlite`); this section added, citing the structural rulings D577 and D578 and the rulings its bullets restate.
 - **2026-11-18** — post-draft pass (D617, interactive gate): the beta.5 section's citations corrected after the decisions review: restated rulings tagged `ruled` and no longer `chosen`; a `/restart` no longer said to carry a run; the three steps that write to an older store at the upgrade named (D541, D548, D558); the wider deferral of the other clients cited (D618).
 - **2026-11-18** — the interactive gate's rulings (D621 to D659) folded in: how the contract is bound (D634, D654, D655); the run's endings, the result line and the packet each restated whole in the docket (D639, D642, D643).
+- **2026-11-19** — the build's rulings of the day entered (D664 to D691): sizes bound from real recordings and extremes declined as contract rows (D664, D665); undocumented signals as hints and the two-runs join (D668 to D670); named agent types as lanes (D671); the drain at a headless exit (D672); the interviewer's gate rulings on held client events and on a run's close and membership, ratified (D673 to D686); the store-byte budget default to `256 MiB` (D687, D688). The "How the contract is bound" bullet restated; a held-events bullet added; the D141 and D255 index lines carry their amendments.
