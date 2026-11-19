@@ -1,0 +1,7 @@
+{"type":"launched"}
+{"type":"started","key":"v2:f58e82b670199e73489662690ebee005034879b50e915e5251ad39bbfa24085b","agentId":"a646b21bb6bad1179","label":"a1","phase":"Run"}
+{"type":"started","key":"v2:16ed565dd8e607fe3e0b7a41c67a7136a1aa95ad2c71f840a7acc31a1197d958","agentId":"a7376df14d0490484","label":"a2","phase":"Run"}
+{"type":"started","key":"v2:ea685ca64c197d6994f20061ccc6b351bb214866d83266a6b8b273bf8445eced","agentId":"a392e2595a5aa5b91","label":"a3","phase":"Run"}
+{"type":"result","key":"v2:f58e82b670199e73489662690ebee005034879b50e915e5251ad39bbfa24085b","agentId":"a646b21bb6bad1179","result":"done1","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"a8ea387e-7ec0-4890-aa0c-f7c047e9482b"}
+{"type":"result","key":"v2:ea685ca64c197d6994f20061ccc6b351bb214866d83266a6b8b273bf8445eced","agentId":"a392e2595a5aa5b91","result":"done3","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"a8ea387e-7ec0-4890-aa0c-f7c047e9482b"}
+{"type":"result","key":"v2:16ed565dd8e607fe3e0b7a41c67a7136a1aa95ad2c71f840a7acc31a1197d958","agentId":"a7376df14d0490484","result":"done2","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"a8ea387e-7ec0-4890-aa0c-f7c047e9482b"}

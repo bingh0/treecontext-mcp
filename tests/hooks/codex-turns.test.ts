@@ -11,11 +11,11 @@
  * makes, never a hand-written payload.
  */
 import { describe, it, expect } from 'vitest'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
-import { recordedSession, replayRecordedSession } from '../journal/standins.js'
+import { recordedSession, replayRecordedSession, replayedTranscriptPath } from '../journal/standins.js'
 import { openCaptureWorld, drainStaging, rawJournal, type CaptureWorld } from '../journal/capture-harness.js'
 import { sandboxedSpawnEnv } from '../helpers/cli-spawn.js'
 import { TS_ROOT } from '../journal/proc.js'
@@ -277,7 +277,8 @@ describe("a Codex subagent's calls and summary", () => {
       // A decoy at the path the replay points agent_transcript_path to: a
       // Claude Code transcript whose hand-back would be read first on
       // Claude Code (D371).
-      const decoy = join(w.proj!, String(stop['agent_transcript_path']).split('/').pop()!)
+      const decoy = replayedTranscriptPath(w, stop, 'agent_transcript_path')
+      mkdirSync(dirname(decoy), { recursive: true })
       writeFileSync(decoy, JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'SubagentHandback', input: { message: 'DECOY transcript report' } }] } }) + '\n')
       replayRecordedSession(w, events)
       await drainStaging(w)

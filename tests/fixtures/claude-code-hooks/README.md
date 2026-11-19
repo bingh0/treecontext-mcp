@@ -198,3 +198,79 @@ compaction while a workflow runs; a workflow subagent in a worktree of its
 own; a session killed with no end event; a `StopFailure` with any error
 but `model_not_found` (all three recorded carry it, so a failure matcher of
 that value would reach every recorded failure).
+
+## 2.1.328 (recorded 2026-11-19, Linux)
+
+Twenty-one recordings of twenty-two headless sessions, recorded for the beta.5 workflow cut (D634) the
+same way as the 2.1.327 headless set: `claude -p --model haiku
+--permission-mode bypassPermissions` in a fresh probe directory whose project
+settings registered the dump hook on all 33 events, the owner's own
+configuration loaded (so treecontext's MCP server and hooks ran too, each
+probe into a throwaway store; that the build installed on the probe machine was
+0.1.0-beta.4 is the recorder's knowledge, not something a payload names), every
+agent on haiku. Sanitized as
+the 2.1.327 set: the probe directory reads `/probe/work` (a git worktree under
+it `/probe/work/.claude/worktrees/<name>`), the client's project directory for
+it `-probe-work`, the configuration directory `/home/dev/.claude`, the home
+directory `/home/dev`; where the client cut a preview of the probe
+directory's path short (`lastToolSummary` in a run record, ending in `…`) the
+preview reads `/probe/work/…`. Every throwaway store name is kept as the
+treecontext server reported it. `run-files/` as in 2.1.327: each workflow's
+`journal.jsonl` and run record, nothing else.
+
+Exceptions to the method, each said where it applies: one probe ran with the
+model set to a name that does not exist (`main-turn-refused`), one with
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS=300` (`main-turn-output-cap`), the two worktree
+probes differ in their `WorktreeCreate`/`WorktreeRemove` hooks, and the killed
+session was ended with SIGKILL and followed by a second session.
+
+| Recording | What it shows |
+| --- | --- |
+| `workflow-1-subagent-1-call.ndjson` | A workflow of 1 default subagent making 1 Bash call, ending with a plain final message. The main agent first runs treecontext's orientation (`ToolSearch`, `treecontext_status`). |
+| `workflow-3-subagents-2-calls.ndjson` | 3 default subagents, 2 Bash calls each, plain final messages; the main agent makes no call of its own. |
+| `workflow-2-subagents-no-calls.ndjson` | 2 default subagents, no tool call, plain final messages; the main agent makes no call of its own. |
+| `workflow-main-agent-works-alongside.ndjson` | 3 default subagents, 2 Bash calls each (`sleep 4`, then `echo`), while the main agent makes 3 Bash calls of its own (2 in one batch, then 1). |
+| `workflow-identical-read.ndjson` | 3 default subagents each `Read` `/probe/work/src/auth.ts` with the identical input (`{"file_path": ...}`), and the main agent makes the identical `Read` while they run. Asked to read it twice, subagent `a1` read it once and wrote in its final message that it had read it twice (three tries; the twice-read was never obtained). |
+| `workflow-identical-notes.ndjson` | 3 default subagents each call `treecontext_insert` with the content `no issues found` (after `ToolSearch`). The tool reached them; the treecontext build installed on the probe machine (0.1.0-beta.4, the recorder's knowledge: no payload names a version) stamped the first insert `main` (`writer_src` `concurrent`) and answered the other two `deduplicated: true`, "already in your own lane". |
+| `two-workflows-at-once.ndjson` | One message launching 2 workflows (`wf-a` of 3 subagents that sleep 8 s, `wf-b` of 2 quick ones): two `runId`s and task ids under one `prompt_id`; `wf-a`'s first `SubagentStart` (line 6) arrives before `wf-b` is launched (line 8), the other four after both launches; every start carries the one `prompt_id`, and a subagent's later events can carry the next prompt's (line 27); only `agent_transcript_path` on each `SubagentStop` (under `subagents/workflows/<runId>/`) tells the two runs' subagents apart; `Stop` lists both, then only `wf-a` after `wf-b`'s notification, then none. |
+| `two-workflows-one-name-one-stopped.ndjson` | 2 workflows both named `audit-sweep`; the first stopped by `TaskStop` while its 2 subagents slept (they send `PreToolUse` and nothing after it); the next `Stop` lists only the second task id; the second ends with its notification. |
+| `main-turn-refused.ndjson` | The session's model does not exist: the main agent's own `StopFailure` (`error` `model_not_found`) with no `agent_id` and no `agent_type`; no `Stop`; `SessionEnd` `other`. |
+| `main-turn-output-cap.ndjson` | Run with `CLAUDE_CODE_MAX_OUTPUT_TOKENS=300`: the main agent's own turn hit the cap before calling any tool: `StopFailure` `error` `max_output_tokens`, no `agent_id`; no `Stop`. |
+| `workflow-subagent-resume-refused.ndjson` | A workflow subagent that ended, then `SendMessage` to its agent id (read from the run's `journal.jsonl`): `PostToolUse` with `success: false`, "could not be resumed: No transcript found for agent ID"; no `SubagentStart`. |
+| `agent-tool-resumed-after-summary.ndjson` | An Agent-tool subagent that ended with the summary `found 2 callers` (`SubagentStop` with that message), resumed with `SendMessage` (`success`, `resumedAgentId`): a second `SubagentStart` under the same `agent_id`, a second `SubagentStop` with `found 3 callers`, then a notification for that agent id. |
+| `workflow-subagent-in-worktree.ndjson` | 2 subagents, the one labelled `a1` (agent `ae4d432b…`, final message `tree`) with `isolation: 'worktree'`, 2 Bash calls each. The worktree subagent's events carry `cwd` `/probe/work/.claude/worktrees/wf_<run>-1`; everything else (session id, `transcript_path`, its `agent_transcript_path` under the run) is as for the other. The worktree subagent's first Bash call (lines 12 and 13) has no `PostToolBatch` of its own: the batch at line 19 lists both of its calls. This probe registered no `WorktreeCreate`/`WorktreeRemove` hook (see the next row), so neither event is in it. |
+| `workflow-worktree-create-hook-prints-no-path.ndjson` | The same script with the dump hook registered on `WorktreeCreate`: the client fires `WorktreeCreate` (`name` `wf_<run>-1`), takes the hook's empty output as no worktree path, and the worktree subagent fails before it starts (no `SubagentStart`; result `null`; `<failures>` "WorktreeCreate hook failed: hook succeeded but returned no worktree path"). |
+| `workflow-turn-limits-3-and-6.ndjson` | 2 subagents of custom types `limited3` (`maxTurns: 3`) and `limited6` (`maxTurns: 6`), told to make 8 calls: 3 and 6 Bash calls, no stop event and no failure for either; results `""`. |
+| `agent-tool-turn-limit-6.ndjson` | An Agent-tool subagent of type `limited6` in the foreground: 6 Bash calls, no stop event; the `Agent` PostToolUse says it stopped at its 6-turn limit. |
+| `workflow-relaunch-2-replayed-1-ran.ndjson` | 3 subagents, 2 finished and 1 in a Bash call when `TaskStop` stopped the run; relaunched with `resumeFromRunId`: same `runId`, new task id, 1 new `SubagentStart` (the unfinished piece run again), the 2 finished replayed with no event. In the run file the re-run has the same `key` as the stopped attempt. |
+| `workflow-relaunched-twice-none-replayed.ndjson` | 3 subagents stopped mid call, relaunched, stopped mid call again, relaunched again: three task ids under one `runId`, 9 subagent ids, 3 stops (the third launch's). The run file gives each piece of work one `key` across all three launches and a single `launched` line. |
+| `workflow-relaunch-of-finished-run.ndjson` | A finished run of 3 relaunched with `resumeFromRunId`: a new task id, no `SubagentStart`, all 3 replayed; its notification reports 0 subagent tokens. |
+| `workflow-named-agent-type.ndjson` | A workflow script starting 2 subagents of the custom type `reviewer`, 1 Bash call each: `agent_type` `reviewer` on every event. |
+| `session-killed-with-workflow-running.ndjson` | Two sessions. The first launched a workflow of 3 subagents (each in a 40 s Bash sleep) and was killed with SIGKILL 14 s after its start: its last events are the subagents' `PreToolUse`; no hook fired after the kill (no `SessionEnd`, `SubagentStop`, `PostToolUse` or `StopFailure`). The second, started 20 s later in the same directory, is a new session id with `SessionStart` source `startup` and nothing about the first, and its `Stop` lists no background task. Its run file stops after the 3 `started` lines; the run record was never written. |
+
+What the run files add: a subagent's `key` is the same for the same script
+position and prompt in different runs (`q1` has one key in two unrelated
+runs), and the same across a relaunch's re-runs of an interrupted piece of
+work, so the key joins a relaunch's re-run to its earlier attempt as it joins a
+stall's restart.
+
+What these sessions do not hold: a stall after 1 or 3 tool calls (a stall
+window does not run while a tool call runs, and windows short enough to trip
+between turns tripped before the first call or never, in three tries); a
+subagent failing on something other than a refusal (with a 1500-token cap the
+subagent was not cut off); one subagent making the identical call twice; a
+compaction while a workflow runs (headless cannot start one while its own
+workflow runs).
+
+Recorded and left out, as attempts that did not show what they were run for:
+`aglimit-1` (the Agent-tool subagent of type `limited6` ran its eight commands
+as one combined call, so no turn limit was reached; `agent-tool-turn-limit-6`
+is the retry), `wsame-1` (the first try of two workflows of one name; the
+committed `two-workflows-one-name-one-stopped` is the retry), `wident-1` and
+`wident-2` (the first two of the three tries for one subagent reading a file
+twice), `wstall-1`, `wstall-2` and the `wstall` probe itself (the three tries
+for a stall after 1 or 3 calls: windows that tripped before the first call or
+never), and an output-cap run at
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500` in which the subagent asked for a long
+essay was not cut off (the committed `main-turn-output-cap` ran at 300 and
+caught the main agent's own turn instead).

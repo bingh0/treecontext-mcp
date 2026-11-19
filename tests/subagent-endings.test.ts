@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession, replayRecordedSession } from './journal/standins.js'
+import { recordedSession, replayRecordedSession, replayedTranscriptPath } from './journal/standins.js'
 import {
   subagentOutcomeOf, outcomeCounts, endingOf, settleSubagent, replyOfCall, lanesOfRun, startOrResume, remarksBeforeReply, REMARKS_TRANSCRIPT_MAX_BYTES, REMARKS_UNKNOWN, EXTRA_DETAIL_MARK, readRunFile, readClientFile, recordReply, replyOf, releaseReply, replyCutMark,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_CUT, ENDED_NO_STOP,
@@ -27,9 +27,9 @@ import type { LegRegistration } from '../src/persistence/leg-registry.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { HELD_EVENTS_TABLE, pendHeldEvent, readPendingLines, heldEventOfLine, STOP_FAILURE_KIND } from '../src/persistence/held-events.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { noteListedTasks } from '../src/workflow-runs.js'
@@ -402,7 +402,7 @@ describe('a store an earlier build left below 041 still opens and climbs (R11 a)
       db.exec('PRAGMA user_version = 40')
       expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).not.toContain('resumed_at')
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[41, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[41, 'additive'], [42, 'additive']])
       expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).toEqual(expect.arrayContaining(['client_error', 'reply', 'reply_at', 'resumed_at']))
       expect(db.prepare("SELECT agent_type, client_error, reply, resumed_at FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ agent_type: 'Explore', client_error: null, reply: null, resumed_at: null })
     })
@@ -464,7 +464,8 @@ describe('the review\'s survivors, each pinned', () => {
     const events = recordedSession(VERSION, 'workflow-structured-reply-fails-validation.ndjson')
     const stop = events.find((e) => e['hook_event_name'] === 'SubagentStop' && !Object.hasOwn(e, 'last_assistant_message'))!
     const agent = String(stop['agent_id'])
-    writeFileSync(join(w.proj!, basename(String(stop['agent_transcript_path']))),
+    mkdirSync(dirname(replayedTranscriptPath(w, stop, 'agent_transcript_path')), { recursive: true })
+    writeFileSync(replayedTranscriptPath(w, stop, 'agent_transcript_path'),
       `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'the reply did not validate, giving up' }] } })}\n`)
     replayRecordedSession(w, events)
     expect(rows(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", agent)).toEqual([])
@@ -485,7 +486,8 @@ describe('a subagent\'s remarks before its reply, from its transcript, as extra 
       { type: 'assistant', message: { content: [{ type: 'text', text: 'the token is not compared' }, { type: 'tool_use', name: 'StructuredOutput', input: { answer: 'x' } }] } },
       { type: 'assistant', message: { content: [{ type: 'text', text: 'after the reply: not a remark before it' }] } },
     ].map((l) => JSON.stringify(l)).join('\n') + '\n'
-    writeFileSync(join(w.proj!, basename(String(withT['agent_transcript_path']))), transcript)
+    mkdirSync(dirname(replayedTranscriptPath(w, withT, 'agent_transcript_path')), { recursive: true })
+    writeFileSync(replayedTranscriptPath(w, withT, 'agent_transcript_path'), transcript)
     replayRecordedSession(w, events)
     const of = (agent: unknown): Array<{ kind: string; content: string; extra: string | null; remarks: string | null; writer: string }> => rows(w.dbPath!,
       `SELECT json_extract(metadata_json, '$.kind') AS kind, content, json_extract(metadata_json, '$.extra_detail') AS extra,

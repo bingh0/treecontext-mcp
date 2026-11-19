@@ -231,7 +231,26 @@ hand-written models, never the client's word.
   not yet ended (D490, D637); its rows
   are written by `workflow-subagent@<agent id>` with the run as
   `_writer_run` (`agentStampOf` in session-registry.ts, one spelling for the
-  drain, the door, the tools and the echo heal)
+  drain, the door, the tools and the echo heal). Where that rule cannot say
+  which run (two joinable, a named agent type started while a workflow
+  runs, a start ahead of its launch's row, or a second launch in the same
+  turn, which demotes the turn's start-time joins) the subagent is a lane
+  of its own whose run is not yet known (D669; migration 042,
+  `workflow_wait`, stamped `<type>@<agent id>` with no run), never a
+  guessed run, until its stop's `agent_transcript_path`
+  (`.../subagents/workflows/<runId>/...`, `workflowRunOfTranscriptPath`,
+  `placeAtStop`) or, at a run's result or a list dropping it, the client's
+  run file of that run or another still joinable (`placeFromRunFile`)
+  places it, by `placementOf` (a run the session launched; the path
+  outranks a join by counting; two files naming it place it nowhere); the
+  Agent tool naming a subagent (return, background launch, notification)
+  ends its wait. Both signals are assumptions (D670): absent, nothing is
+  placed, and `FlatStore.runLanes` counts the session's waiting lanes
+  (`run_not_yet_known`); each lane says what placed it
+  (`workflow_placed_by`). A placement after rows were stamped marks
+  `workflow_restamp`; the drain stamps those rows anew, a bounded page a
+  tick, keeping the replaced stamp (`restampPlacedLanes`,
+  `_writer_restamped`)
 - `src/subagent-endings.ts` — what a subagent's ending is (D492, D536,
   D547, D607, D608, D611, D647): the registry keeps evidence only (its own
   stop's `stopped_at`; `ended` `no-stop` with `noticed_at`/`noticed_by` when

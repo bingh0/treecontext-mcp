@@ -119,8 +119,9 @@ export const WRITER_STAMP_KEYS = ['_writer', '_writer_src', '_writer_agent_id', 
   '_retired_across', '_supersedes_across',
   // The run a workflow subagent's row belongs to (D560, workflow-runs.ts
   // WRITER_RUN_KEY): the store's, read from the registration, never a
-  // caller's.
-  '_writer_run'] as const
+  // caller's. And the record a lane's placement left on a row stamped
+  // before it (D669, workflow-runs.ts restampPlacedLanes).
+  '_writer_run', '_writer_restamped'] as const
 
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[]; run(...p: unknown[]): unknown }
 /** The one capability the registry needs from a database handle. */
@@ -299,7 +300,7 @@ const WORKFLOW_SUBAGENT_TYPE_NAME = 'workflow-subagent'
 export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean } = {}): number {
   if (!hasRegistry(db)) return 0
   const keep = opts.keepWorkflowLanes
-    ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}`
+    ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}${hasWorkflowPlacement(db) ? ' AND COALESCE(workflow_wait, 0) != 1' : ''}`
     : ''
   if (registryHasColumn(db, 'ended')) {
     const r = db.prepare(
@@ -402,6 +403,53 @@ export function hasWorkflowLanes(db: RegistryHandle): boolean {
 }
 
 /**
+ * Migration 042 (D668, D669, D670): how a subagent's lane comes to name a
+ * workflow run, as evidence on its registration, never a word:
+ *  - `workflow_wait` 1: the subagent may be a workflow's and the documented
+ *    rule could not say which run (two runs open, a named agent type, a
+ *    start the launch's row had not reached): a lane of its own whose run
+ *    is not yet known, its rows stamped with its own writer and no run;
+ *  - `workflow_placed_by`: what named its run (workflow-runs.ts
+ *    PLACED_BY_*): its start, its launch's open, its stop event's
+ *    transcript path, or the client's run file;
+ *  - `workflow_restamp`: the moment its placement changed after rows of
+ *    its may have been written under the earlier one; the drain stamps
+ *    them anew and clears it (workflow-runs.ts restampPlacedLanes).
+ */
+export const WORKFLOW_PLACEMENT_COLUMNS: Array<[name: string, decl: string]> = [
+  ['workflow_wait', 'INTEGER'],
+  ['workflow_placed_by', 'TEXT'],
+  ['workflow_restamp', 'REAL'],
+]
+export const WORKFLOW_RESTAMP_INDEX_DDL =
+  'CREATE INDEX IF NOT EXISTS idx_session_registry_workflow_restamp ON session_registry (workflow_restamp) WHERE workflow_restamp IS NOT NULL;'
+
+/** Whether the registry carries the placement columns (migration 042). */
+export function hasWorkflowPlacement(db: RegistryHandle): boolean {
+  return registryHasColumn(db, 'workflow_wait')
+}
+
+/** A subagent's standing as a workflow's lane: the registration's session
+ *  (along the /clear chain, as workflowLaneOf finds it), the run it names
+ *  or null, and whether it is a lane whose run is not yet known. */
+export interface WorkflowLaneState { sessionId: string; run: string | null; waiting: boolean; placedBy: string | null }
+
+/** The registration of a subagent that is a workflow's lane, placed or
+ *  waiting for its run, found along the /clear chain; null for any other. */
+export function workflowLaneStateOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
+  if (!hasWorkflowLanes(db)) return null
+  const placement = hasWorkflowPlacement(db)
+  const q = db.prepare(`SELECT workflow_run${placement ? ', workflow_wait, workflow_placed_by' : ''} FROM session_registry WHERE session_id = ? AND agent_id = ?`)
+  for (const s of registryChainOf(db, sessionId)) {
+    const r = q.get(s, agentId) as { workflow_run: string | null; workflow_wait?: number | null; workflow_placed_by?: string | null } | undefined
+    if (!r) continue
+    if (r.workflow_run !== null) return { sessionId: s, run: r.workflow_run, waiting: false, placedBy: r.workflow_placed_by ?? null }
+    if (r.workflow_wait === 1) return { sessionId: s, run: null, waiting: true, placedBy: null }
+  }
+  return null
+}
+
+/**
  * A workflow subagent's lane, found from one of its events: its
  * registration under the event's session or, across a /clear, under a
  * session the event's session continues (D489: a workflow's subagents go on
@@ -430,11 +478,14 @@ export function workflowRunOfLane(db: RegistryHandle, sessionId: string, agentId
  *  (D488, D560), else its type's writer as for any subagent. One spelling
  *  for the drain, the hooks door, the tools door and the echo heal. */
 export function agentStampOf(db: RegistryHandle | null, sessionId: string | null | undefined, agentType: string | null | undefined, agentId: string | null | undefined): { writer: string; run: string | null } {
-  let run: string | null = null
+  let lane: WorkflowLaneState | null = null
   if (db !== null && sessionId && agentId) {
-    try { run = workflowRunOfLane(db, sessionId, agentId) } catch { run = null }
+    try { lane = workflowLaneStateOf(db, sessionId, agentId) } catch { lane = null }
   }
-  return run !== null && agentId ? { writer: workflowSubagentWriterOf(agentType, agentId), run } : { writer: agentWriterOf(agentType, agentId), run: null }
+  // D669: a lane whose run is not yet known is still its own lane, its
+  // writer its own (never the type every subagent of it shares), its run
+  // stamped once something places it.
+  return lane !== null && agentId ? { writer: workflowSubagentWriterOf(agentType, agentId), run: lane.run } : { writer: agentWriterOf(agentType, agentId), run: null }
 }
 
 /**

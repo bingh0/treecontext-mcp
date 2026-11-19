@@ -175,6 +175,7 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/run-export.ts', line: 'startedAt: numOrNull(f[\'started_at\'])', reason: 'the leg\'s fact read back from a claim' },
   { file: 'src/key-lookup.ts', line: 'stopped_at: number | null', reason: 'the reply\'s type' },
   { file: 'src/key-lookup.ts', line: 'stopped_at: g.stoppedAt', reason: 'the leg\'s fact in the reply' },
+  { file: 'src/workflow-runs.ts', line: 'AND COALESCE(kind, \'\') != \'worker\' AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL))', reason: 'a read of the unplaced subagents a run file may place (D669): a SELECT, sets nothing' },
 ]
 
 /** Lines of a file's code (comments stripped) that name stopped_at. */

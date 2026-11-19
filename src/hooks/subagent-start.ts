@@ -50,7 +50,7 @@ import { hasLegColumns } from '../persistence/leg-registry.js'
 import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
-import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, joinableWorkflowRunsOf, joinWorkflowRun } from '../workflow-runs.js'
+import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, joinableWorkflowRunsOf, joinWorkflowRun, markWaiting, PLACED_BY_START } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
  *  subagent at its start (Claude Code's hookSpecificOutput). */
@@ -116,13 +116,24 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       if (began.began !== 'started') return
       // D487, D488: a default workflow subagent is a lane of the one
       // workflow run its session may hold it (joinableWorkflowRunsOf: a
-      // launch with no result that the client still lists). With none yet
-      // (the launch's hook may still be writing), the open joins it; with
-      // more than one, no event says which, and its lane names none.
-      if (agentType === WORKFLOW_SUBAGENT_TYPE && hasWorkflowLanes(db)) {
-        const open = joinableWorkflowRunsOf(db, sessionId)
-        if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!)
-        dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
+      // launch with no result that the client still lists). Where the
+      // documented rule cannot say which run (D669): with none yet (the
+      // launch's hook may still be writing) or more than one, it is a lane
+      // of its own whose run is not yet known, until its stop's transcript
+      // path or the client's run file places it, or its launch's open
+      // joins it. A subagent of a named type started while a workflow of
+      // its session runs may be that workflow's (D671) or the Agent tool's:
+      // nothing at its start says which, so it waits too.
+      if (hasWorkflowLanes(db)) {
+        const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && !isCodexHook()) ? joinableWorkflowRunsOf(db, sessionId) : []
+        if (agentType === WORKFLOW_SUBAGENT_TYPE) {
+          if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!, PLACED_BY_START)
+          else markWaiting(db, sessionId, agentId, at)
+          dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
+        } else if (open.length > 0) {
+          markWaiting(db, sessionId, agentId, at)
+          dbg('hook:subagent-start', 'a named type while a workflow runs: its run, if any, not yet known', { open: open.length })
+        }
       }
       // D411: a Codex subagent is a registered helper, never a leg: the
       // message that spawned it is an opaque blob no hook can read, so no

@@ -1,10 +1,10 @@
 {
   "client": "Claude Code",
-  "version": "2.1.327",
-  "read_at": "2026-11-18",
+  "version": "2.1.328",
+  "read_at": "2026-11-19",
   "sources": [
-    "hooks reference, code.claude.com/docs/en/hooks, read 2026-11-09 at Claude Code 2.1.319, re-read 2026-11-10 at 2.1.322 and 2026-11-18 at 2.1.327; the reference's lifecycle table names the same 33 events each time",
-    "live headless runs recorded in 2.1.319/, 2.1.321/ and 2.1.327/, and one terminal session recorded in 2.1.327/ (terminal-clear-stop-restart.ndjson); the 2.1.327 probes registered a dump hook on all 33 events"
+    "hooks reference, code.claude.com/docs/en/hooks, read 2026-11-09 at Claude Code 2.1.319, re-read 2026-11-10 at 2.1.322, 2026-11-18 at 2.1.327 and 2026-11-19 at 2.1.328; the reference's lifecycle table names the same 33 events each time",
+    "live headless runs recorded in 2.1.319/, 2.1.321/, 2.1.327/ and 2.1.328/, and one terminal session recorded in 2.1.327/ (terminal-clear-stop-restart.ndjson); the 2.1.327 and 2.1.328 probes registered a dump hook on all 33 events"
   ],
   "provenance": "Event names come from the client's hooks reference and the recordings; `when`, `disposition` and `lost` are treecontext's own words. Nothing mechanical sees an event the client has that neither this list nor a recording names, so the hooks reference is re-read at every client upgrade (the census's version line is the reminder).",
   "events": [
@@ -177,8 +177,8 @@
       "event": "WorktreeCreate",
       "when": "a worktree is created",
       "disposition": "not-captured",
-      "lost": "environment events; not conversation content",
-      "observed": false
+      "lost": "an environment event, not conversation content; and a hook on WorktreeCreate REPLACES the client's own worktree creation (2.1.328: a hook that prints no path makes every `isolation: 'worktree'` agent fail before it starts, workflow-worktree-create-hook-prints-no-path.ndjson), so install must never wire it",
+      "observed": true
     },
     {
       "event": "WorktreeRemove",

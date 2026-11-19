@@ -36,6 +36,7 @@ import { readEventList, type EventList } from '../event-list.js'
 import { storesDirIn } from '../../helpers/store-fixtures.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 import { SESSION_END_KIND, STOP_FAILURE_KIND } from '../../../src/persistence/held-events.js'
+import { TURN_FAILED_KIND } from '../../../src/subagent-endings.js'
 import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../../src/flat-store.js'
 import { IngestionLoop } from '../../../src/server/ingestion.js'
@@ -209,10 +210,15 @@ async function expectWired(w: WorkflowContinuityWorld, event: string, kind: stri
     expect(JSON.parse(String(row['payload']))).toEqual(payload)
     for (const [k, v] of Object.entries(recorded)) if (k !== 'cwd' && k !== 'transcript_path') expect((JSON.parse(String(row['payload'])) as Record<string, unknown>)[k], k).toEqual(v)
   }
-  // Nothing staged, and this build's drain writes no entry from a held event.
+  // Nothing staged, and this build's drain writes no entry from a held event:
+  // the only rows are the ones the hook's act wrote at receipt (a failure of
+  // the main agent's own turn leaves its turn-failed row, D647), and the
+  // drain adds none.
   expect(rowsOf(dbPath, 'SELECT id FROM staging')).toEqual([])
+  const before = rowsOf(dbPath, "SELECT node_id, json_extract(metadata_json, '$.kind') AS kind FROM nodes ORDER BY node_id")
+  expect(before.filter((r) => r['kind'] !== TURN_FAILED_KIND), `${event}: a row other than the act's own`).toEqual([])
   await drain(dbPath)
-  expect(rowsOf(dbPath, 'SELECT node_id FROM nodes')).toEqual([])
+  expect(rowsOf(dbPath, "SELECT node_id, json_extract(metadata_json, '$.kind') AS kind FROM nodes ORDER BY node_id")).toEqual(before)
   expect(rowsOf(dbPath, 'SELECT id FROM held_events WHERE kind = ?', kind)).toHaveLength(fired.length)
   return pairs
 }
@@ -228,7 +234,7 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   reg.define(/^the hooks install wires are compared with the client's list of hook events$/, (w: WorkflowContinuityWorld) => {
     w.wcSettings = settingsOf(w)
     w.wcList = readEventList()
-    expect(w.wcList.version).toBe('2.1.327')
+    expect(w.wcList.version).toBe('2.1.328')
   })
 
   reg.define(/^the client's session-end event is wired$/, async (w: WorkflowContinuityWorld) => {
@@ -242,20 +248,36 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     expect(ownUnder(w.wcSettings!, event, w.ihome!)[0]!.timeout ?? 0).toBeGreaterThan(1.5)
   })
 
-  // Limit, stated: every StopFailure recorded (2.1.327, three of them)
-  // carries the error `model_not_found`, the only one the probes could make
-  // the client produce. A failure matcher of that value would reach every
-  // recorded failure and this step would stay green; only a recording of
-  // another error (a rate limit, a server error) closes that.
+  // The recorded failures carry two errors: `model_not_found` (2.1.327's
+  // three subagent failures, and 2.1.328's main-turn refusal) and
+  // `max_output_tokens` (2.1.328's main turn cut at its output cap). Every
+  // instance must reach install's hook, so a failure matcher naming one
+  // error (`model_not_found`, say) leaves the other unheld and fails here.
+  // Errors no probe could make the client produce (a rate limit, a server
+  // error) are not recorded: a matcher listing every recorded error and
+  // no other would still pass.
   reg.define(/^the client's failure event is wired$/, async (w: WorkflowContinuityWorld) => {
     const held = await expectWired(w, failureEvent(), STOP_FAILURE_KIND)
-    for (const { row, recorded } of held) {
-      // kept under the subagent it names, with the client's error
+    const subagents = held.filter((h) => typeof h.recorded['agent_id'] === 'string')
+    const mainTurns = held.filter((h) => h.recorded['agent_id'] === undefined)
+    // A subagent's failure is kept under the subagent it names.
+    for (const { row, recorded } of subagents) {
       expect(row['agent_id']).toBe(recorded['agent_id'])
       expect(row['agent_type']).toBe(recorded['agent_type'])
-      expect(typeof recorded['agent_id']).toBe('string')
     }
-    expect(held.length).toBeGreaterThanOrEqual(3)
+    // The main agent's own failure names no subagent (no agent fields at
+    // all) and is kept naming none.
+    for (const { row, recorded } of mainTurns) {
+      expect(recorded['agent_type']).toBeUndefined()
+      expect(row['agent_id']).toBeNull()
+      expect(row['agent_type']).toBeNull()
+    }
+    expect(subagents.length).toBeGreaterThanOrEqual(3)
+    expect(mainTurns.length).toBeGreaterThanOrEqual(2)
+    expect(subagents.length + mainTurns.length).toBe(held.length)
+    // More than one error reached the hook: what makes a one-error matcher
+    // fail above.
+    expect([...new Set(held.map((h) => String(h.recorded['error'])))].sort()).toEqual(['max_output_tokens', 'model_not_found'])
   })
 
   reg.define(/^an installation made before (\S+), which wired neither the client's session-end event nor its failure event$/, async (w: WorkflowContinuityWorld, release: unknown) => {

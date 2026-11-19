@@ -80,12 +80,14 @@ import { trustedWorkerLane, type TicketReading } from './ticket.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
-  agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowRunOfLane, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask,
+  agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask,
   workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
+  workflowLaneStateOf, markWaiting, placeFromRunFile, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, RUN_NOT_YET_KNOWN,
 } from './workflow-runs.js'
-import { settleLiveLanesOfRun, laneIdsOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
+import { registryChainOf } from './persistence/session-registry.js'
+import { settleLiveLanesOfRun, laneIdsOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, readRunFile, runFileCandidates, outcomeCounts, RUN_FILE_SOURCE, EXTRA_DETAIL_MARK, sessionsContinuing, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -1488,17 +1490,47 @@ export class FlatStore implements MemoryStore {
       }
       let joined = 0
       const joinable = hasWorkflowLanes(this.db) ? joinableWorkflowRunsOf(this.db, o.sessionId) : []
-      const turnStart = joinable.length === 1 && joinable[0] === o.launch.run ? turnStartOf(this.db, o.sessionId, o.at) : null
+      const turnStart = joinable.includes(o.launch.run) ? turnStartOf(this.db, o.sessionId, o.at) : null
       if (turnStart !== null) {
+        // D669: another workflow launched in this same turn (one message
+        // can launch two) means a start of this turn may have landed before
+        // its own launch's row: a join its start or an earlier open made by
+        // counting the runs open then is a guess now, and no start of this
+        // turn is joined by counting. Those lanes wait for their run, to be
+        // placed by their stop's transcript path or the client's run file.
+        const sameTurn = new Set(joinable.filter((r) => r !== o.launch.run && this.launchedSince(o.sessionId, r, turnStart)))
+        const alone = joinable.length === 1 && sameTurn.size === 0
         // The session's live subagents (never a worker, never the self).
         for (const a of liveSubagents(this.db, o.sessionId)) {
-          if (a.agentType !== WORKFLOW_SUBAGENT_TYPE || a.startedAt < turnStart || workflowRunOfLane(this.db, o.sessionId, a.agentId) !== null) continue
-          joinWorkflowRun(this.db, o.sessionId, a.agentId, o.launch.run)
-          joined++
+          if (a.startedAt < turnStart) continue
+          const lane = workflowLaneStateOf(this.db, o.sessionId, a.agentId)
+          if (a.agentType === WORKFLOW_SUBAGENT_TYPE) {
+            if (lane?.run != null) {
+              if (sameTurn.has(lane.run) && (lane.placedBy === null || lane.placedBy === PLACED_BY_START || lane.placedBy === PLACED_BY_LAUNCH)) {
+                this.db.prepare('UPDATE session_registry SET workflow_run = NULL, workflow_placed_by = NULL WHERE session_id = ? AND agent_id = ?').run(lane.sessionId, a.agentId)
+                markWaiting(this.db, lane.sessionId, a.agentId, o.at)
+              }
+              continue
+            }
+            if (alone) { joinWorkflowRun(this.db, o.sessionId, a.agentId, o.launch.run, PLACED_BY_LAUNCH); joined++ }
+            else markWaiting(this.db, o.sessionId, a.agentId, o.at)
+          } else if (a.agentType && lane === null) {
+            // D671: a named type started in the launch's turn may be its
+            // script's or the Agent tool's: its run is not yet known.
+            markWaiting(this.db, o.sessionId, a.agentId, o.at)
+          }
         }
       }
       return { nodeId, opened, launched, joined }
     }, { mode: 'immediate' })
+  }
+
+  /** Whether a launch of `run` by the session (or one it continues) was
+   *  made at or after `since`. */
+  private launchedSince(sessionId: string, run: string, since: number): boolean {
+    const chain = registryChainOf(this.db, sessionId)
+    return this.db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND launched_at >= ? AND session_id IN (${chain.map(() => '?').join(', ')}) LIMIT 1`)
+      .get(run, since, ...chain) !== undefined
   }
 
   /**
@@ -1638,7 +1670,13 @@ export class FlatStore implements MemoryStore {
       // settled at this moment, by the result. Its outcome is read, never
       // written (subagent-endings.ts).
       const live = this.db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1`).get(run)
-      if (live === undefined) settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT })
+      // D669: a subagent of the session no run names yet that the client's
+      // run file of this run names is a lane of it, placed by the file,
+      // before the run's live lanes are settled.
+      if (live === undefined) {
+        placeFromRunFile(this.db, run, o.sessionId, o.at)
+        settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT })
+      }
       if (runClosesOf(this.db, this.treeId, run).length > 0) return null
       const open = runOpenOf(this.db, this.treeId, run)
       const completed = o.status === CLIENT_COMPLETED_STATUS
@@ -1670,7 +1708,13 @@ export class FlatStore implements MemoryStore {
    * read says so ("unknown"), and nothing depends on it. Null for a run no
    * registration names as a workflow run.
    */
-  runLanes(run: string): { lanes: LaneRead[]; outcomes: Record<string, number>; run_file: { mark: string; from: string; found: boolean } } | null {
+  runLanes(run: string): {
+    lanes: LaneRead[]; outcomes: Record<string, number>; run_file: { mark: string; from: string; found: boolean }
+    /** D669: how many lanes of the run's session (and the sessions that
+     *  continue it) wait for their run, none of the two signals having
+     *  placed them: each may be this run's or another's. */
+    run_not_yet_known: { lanes: number; reads: string }
+  } | null {
     this.ensureOpen()
     const open = runOpenOf(this.db, this.treeId, run)
     const m = (open?.metadata ?? {}) as Record<string, unknown>
@@ -1682,7 +1726,12 @@ export class FlatStore implements MemoryStore {
       : null
     const lanes = lanesOfRun(this.db, run, file)
     if (lanes.length === 0 && open === null) return null
-    return { lanes, outcomes: outcomeCounts(lanes), run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: file !== null } }
+    const session = str(m['_cc_session_id'])
+    const waiting = session !== null ? waitingLanesOf(this.db, sessionsContinuing(this.db, session)) : 0
+    return {
+      lanes, outcomes: outcomeCounts(lanes), run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: file !== null },
+      run_not_yet_known: { lanes: waiting, reads: RUN_NOT_YET_KNOWN },
+    }
   }
 
   /** The newest summary row in a leg's lane, the return the pointer names

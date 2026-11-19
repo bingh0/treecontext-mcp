@@ -2,7 +2,7 @@ import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirectInvocation, payloadWriter, openHookDb, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, type BatchCall } from './shared.js'
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
-import { workflowLaunchOf, type WorkflowLaunch } from '../workflow-runs.js'
+import { workflowLaunchOf, unwaitAgentToolSubagent, type WorkflowLaunch } from '../workflow-runs.js'
 import { replyOfCall, recordReply, settleSubagent, NOTICED_BY_AGENT_RETURN } from '../subagent-endings.js'
 import { legOf, hasLegColumns, legWriterOf } from '../persistence/leg-registry.js'
 import { returnPointerLine } from '../first-moment.js'
@@ -61,6 +61,15 @@ export function agentReturned(toolName: unknown, response: unknown): string | nu
   const r = response as Record<string, unknown>
   if (r['isAsync'] === true || r['status'] === 'async_launched') return null
   return typeof r['agentId'] === 'string' && r['agentId'] !== '' ? r['agentId'] : null
+}
+
+/** The subagent the Agent tool's result names, its return's or its
+ *  background launch's (`agentId`), or null. */
+export function agentToolNamed(toolName: unknown, response: unknown): string | null {
+  if (typeof toolName !== 'string' || !AGENT_TOOL_NAMES.includes(toolName)) return null
+  if (response === null || typeof response !== 'object' || Array.isArray(response)) return null
+  const id = (response as Record<string, unknown>)['agentId']
+  return typeof id === 'string' && id !== '' ? id : null
 }
 
 /**
@@ -535,6 +544,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
     if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
       noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at), 'reply held')
+    }
+
+    // D669: the Agent tool's result names the subagent it ran (its return,
+    // or its background launch): that subagent is the Agent tool's, no
+    // workflow's, and a lane that waited for its run is a plain one again.
+    const named = failed || isCodexHook() ? null : agentToolNamed(tool_name, tool_output)
+    if (named && typeof session_id === 'string' && session_id !== '') {
+      noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, session_id, named, at), 'agent-tool subagent is no workflow\'s')
     }
 
     // D330: the pointer to a leg's return rides on the Agent tool's result.

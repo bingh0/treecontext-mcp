@@ -46,7 +46,7 @@ import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText } from '../hooks/gap-ledger.js'
 import { settlePendingHeldEvents, type HeldEvent } from '../persistence/held-events.js'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
-import { agentStampOf, WRITER_RUN_KEY } from '../workflow-runs.js'
+import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
 
 /**
  * What the IngestionLoop needs from a backend: the MemoryStore surface
@@ -566,6 +566,23 @@ export class IngestionLoop {
       } catch (err) {
         dbg('ingest', 'pending held events not moved (read again next tick)', { error: err instanceof Error ? err.message : String(err) })
       }
+    }
+
+    // D669: rows of a lane whose placement changed (its stop's transcript
+    // path or the client's run file named its run, or the Agent tool named
+    // it its own) are stamped as the lane now stands, a bounded page a tick
+    // (workflow-runs.ts restampPlacedLanes); before this tick's rows drain,
+    // so a mark set while a row was being stamped is seen next tick.
+    try {
+      const db = this.ctx.store.database
+      // One read of the partial index first: a tick with no lane to stamp
+      // takes no write lock.
+      if (lanesAwaitingRestamp(db)) {
+        const n = db.transaction(() => restampPlacedLanes(db), { mode: 'immediate' })
+        if (n > 0) dbg('ingest', 'rows of placed lanes stamped anew', { rows: n })
+      }
+    } catch (err) {
+      dbg('ingest', 'placed lanes not stamped anew (tried again next tick)', { error: err instanceof Error ? err.message : String(err) })
     }
 
     // Claim, don't fetch (G3): one UPDATE … RETURNING marks the batch as

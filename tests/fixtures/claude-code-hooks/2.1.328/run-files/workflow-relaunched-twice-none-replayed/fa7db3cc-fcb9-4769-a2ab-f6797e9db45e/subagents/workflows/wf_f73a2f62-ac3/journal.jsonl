@@ -1,0 +1,13 @@
+{"type":"launched"}
+{"type":"started","key":"v2:52b02c197e59a8f4fceea1a3c8e5661e788c2a33f9a34029fc962b8eed29f7d3","agentId":"a3d1cab7b3738c9a3","label":"s1","phase":"Run"}
+{"type":"started","key":"v2:a62555cfc03ca917ec693105f19d77601a922832ac8829d3a48a5615cc406611","agentId":"a8ac832ec98fe1554","label":"s2","phase":"Run"}
+{"type":"started","key":"v2:469a0fcc1635fed0151fa2ede0c448d393c61c021f4fba148954c07696db6490","agentId":"a62241149e42189c0","label":"s3","phase":"Run"}
+{"type":"started","key":"v2:52b02c197e59a8f4fceea1a3c8e5661e788c2a33f9a34029fc962b8eed29f7d3","agentId":"a407708f212fce617","label":"s1","phase":"Run"}
+{"type":"started","key":"v2:a62555cfc03ca917ec693105f19d77601a922832ac8829d3a48a5615cc406611","agentId":"ae4d593b4869f4fa9","label":"s2","phase":"Run"}
+{"type":"started","key":"v2:469a0fcc1635fed0151fa2ede0c448d393c61c021f4fba148954c07696db6490","agentId":"a0506cabbd60803ac","label":"s3","phase":"Run"}
+{"type":"started","key":"v2:52b02c197e59a8f4fceea1a3c8e5661e788c2a33f9a34029fc962b8eed29f7d3","agentId":"a6cd70745b201fd65","label":"s1","phase":"Run"}
+{"type":"started","key":"v2:a62555cfc03ca917ec693105f19d77601a922832ac8829d3a48a5615cc406611","agentId":"a83de27a53b3f75d5","label":"s2","phase":"Run"}
+{"type":"started","key":"v2:469a0fcc1635fed0151fa2ede0c448d393c61c021f4fba148954c07696db6490","agentId":"a99b70cbd993b3b00","label":"s3","phase":"Run"}
+{"type":"result","key":"v2:52b02c197e59a8f4fceea1a3c8e5661e788c2a33f9a34029fc962b8eed29f7d3","agentId":"a6cd70745b201fd65","result":"s1","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"fa7db3cc-fcb9-4769-a2ab-f6797e9db45e"}
+{"type":"result","key":"v2:469a0fcc1635fed0151fa2ede0c448d393c61c021f4fba148954c07696db6490","agentId":"a99b70cbd993b3b00","result":"s3","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"fa7db3cc-fcb9-4769-a2ab-f6797e9db45e"}
+{"type":"result","key":"v2:a62555cfc03ca917ec693105f19d77601a922832ac8829d3a48a5615cc406611","agentId":"a83de27a53b3f75d5","result":"s2","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"fa7db3cc-fcb9-4769-a2ab-f6797e9db45e"}

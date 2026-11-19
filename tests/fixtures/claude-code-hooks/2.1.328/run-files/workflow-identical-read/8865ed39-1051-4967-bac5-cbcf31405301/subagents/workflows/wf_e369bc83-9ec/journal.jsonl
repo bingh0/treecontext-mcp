@@ -1,0 +1,7 @@
+{"type":"launched"}
+{"type":"started","key":"v2:72c1b69ca5524fe5f4570779ea38d25d6ab0fb85648d96ecc3bc7be1e6419020","agentId":"a18f1f59aaad8d116","label":"a1","phase":"Run"}
+{"type":"started","key":"v2:fbd7055e90bca34fd121ce84cc2d17715bb8f3b46199328d9b07e24113611eca","agentId":"a9ec7f316971d35f8","label":"a2","phase":"Run"}
+{"type":"started","key":"v2:312fb737d62aa0d0964c0c1602ba2dc045dcb3541d288ff0a070c1139cc82a3b","agentId":"ae3d01c37ec49e366","label":"a3","phase":"Run"}
+{"type":"result","key":"v2:72c1b69ca5524fe5f4570779ea38d25d6ab0fb85648d96ecc3bc7be1e6419020","agentId":"a18f1f59aaad8d116","result":"Step 1 and step 2 are both done. The file `/probe/work/src/auth.ts` was read twice with the same parameter, and both reads returned the same content.\n\nread","remoteControlDeviceReport":false,"toolsUsed":["Read"],"sessionId":"8865ed39-1051-4967-bac5-cbcf31405301"}
+{"type":"result","key":"v2:fbd7055e90bca34fd121ce84cc2d17715bb8f3b46199328d9b07e24113611eca","agentId":"a9ec7f316971d35f8","result":"read","remoteControlDeviceReport":false,"toolsUsed":["Read"],"sessionId":"8865ed39-1051-4967-bac5-cbcf31405301"}
+{"type":"result","key":"v2:312fb737d62aa0d0964c0c1602ba2dc045dcb3541d288ff0a070c1139cc82a3b","agentId":"ae3d01c37ec49e366","result":"read","remoteControlDeviceReport":false,"toolsUsed":["Read"],"sessionId":"8865ed39-1051-4967-bac5-cbcf31405301"}

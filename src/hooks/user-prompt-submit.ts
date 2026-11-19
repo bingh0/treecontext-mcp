@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
-import { taskNotificationOf, workflowRunOfTask, type TaskNotification } from '../workflow-runs.js'
+import { taskNotificationOf, workflowRunOfTask, unwaitAgentToolSubagent, type TaskNotification } from '../workflow-runs.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
@@ -99,6 +99,9 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
       // own, is taken for the earlier life's late notice (latestLifeActed
       // says what is assumed) and settles nothing.
       const ref = { sessionId, agentId: done.taskId }
+      // D669: the notification names the Agent tool's subagent: no
+      // workflow's, a lane that waited for its run is a plain one again.
+      unwaitAgentToolSubagent(db, sessionId, done.taskId, at)
       const settled = latestLifeActed(db, ref) && settleSubagent(db, ref, { at, by: NOTICED_BY_AGENT_NOTIFICATION })
       if (settled) dbg('hook:user-prompt', 'agent-tool subagent settled at its notification', { agent: done.taskId })
       return

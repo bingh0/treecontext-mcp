@@ -48,7 +48,7 @@
  */
 import { noteBackgroundTasks } from './background-tasks.js'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import { parseHookInput, resolveDbPath, writeStaging, openHookDb, isDirectInvocation, payloadWriter, storeRefusesWrites, blockOutput, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT } from './shared.js'
+import { parseHookInput, resolveDbPath, writeStaging, openHookDb, isDirectInvocation, payloadWriter, storeRefusesWrites, blockOutput, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
 import { extractLastAssistantText, extractHandbackReport } from './stop.js'
 import { hookStoreOn, hookTreeOf } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
@@ -67,7 +67,7 @@ import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constan
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { stageNoResultCalls } from './codex-calls.js'
-import { workflowRunOfLane } from '../workflow-runs.js'
+import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
 
 /**
@@ -207,6 +207,22 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   process.exit(0)
 }
 
+/** The stop's placement (workflow-runs.ts placeAtStop), on its own short
+ *  connection within the hook's budget; a store that cannot take it leaves
+ *  the lane as it was, said in the debug log. */
+function placeAtStopOn(dbPath: string, ref: LegRef, transcript: string, at: number): void {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
+    const run = placeAtStop(db, ref.sessionId, ref.agentId, transcript, at)
+    if (run !== null) dbg('hook:subagent-stop', 'placed in its run by its transcript path', { agent: ref.agentId, run })
+  } catch (err) {
+    dbg('hook:subagent-stop', 'placement by the transcript path FAILED — the lane stays as it was', { error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
 /** D487: the client's list of background tasks at a subagent's stop
  *  (background-tasks.ts), after the stop itself is written. */
 function noteListAtStop(input: Record<string, unknown>): void {
@@ -254,6 +270,11 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
+    // D669: a workflow's subagent whose run its start could not name is
+    // placed by the run its stop's transcript path names, where its session
+    // launched that run; before the stop is read, so its summary is the
+    // run's. Only a path that names a run opens the store for it.
+    if (ref && !codex && workflowRunOfTranscriptPath(transcript) !== null) placeAtStopOn(dbPath, ref, transcript!, at)
     if (ref && !codex) {
       let guard: DatabaseType | null = null
       try {

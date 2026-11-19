@@ -2,7 +2,7 @@
  * A dynamic workflow's run and its lanes (src/workflow-runs.ts, D487, D488,
  * D509, D510, D517, D527, D560), below the charter: what the charter's
  * bound scenarios do not reach, or reach at one size only. Payloads are
- * the client's own, recorded from Claude Code 2.1.327 and replayed through
+ * the client's own, recorded from Claude Code 2.1.327 and 2.1.328 and replayed through
  * the commands install wires, wherever a recording holds the case; the
  * library-level cases name the store's own inputs.
  */
@@ -34,13 +34,16 @@ const rows = <T = Record<string, unknown>>(path: string, q: string, ...p: Array<
   const db = new DatabaseSync(path, { readOnly: true })
   try { return db.prepare(q).all(...p) as T[] } finally { db.close() }
 }
-const recordings = (): string[] => readdirSync(join(RECORDED_HOOK_EVENTS, VERSION)).filter((f) => f.endsWith('.ndjson'))
+/** Every version recorded for the workflow cut, whose every recording the
+ *  reads below are held against. */
+const WORKFLOW_VERSIONS = ['2.1.327', '2.1.328']
+const recordings = (): Array<[version: string, file: string]> => WORKFLOW_VERSIONS.flatMap((v) => readdirSync(join(RECORDED_HOOK_EVENTS, v)).filter((f) => f.endsWith('.ndjson')).map((f): [string, string] => [v, f]))
 
 describe('what the client sends for a workflow, read from every recording', () => {
   it('every recorded Workflow launch names its run, task and name; no other call is a launch', () => {
     let launches = 0
-    for (const f of recordings()) {
-      for (const e of recordedSession(VERSION, f)) {
+    for (const [v, f] of recordings()) {
+      for (const e of recordedSession(v, f)) {
         const launch = workflowLaunchOf(e['tool_name'], e['tool_response'])
         if (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow') {
           const r = e['tool_response'] as Record<string, unknown>
@@ -51,15 +54,16 @@ describe('what the client sends for a workflow, read from every recording', () =
         }
       }
     }
-    // stall x2, endings, validation, identical, nested, launch, stopped x2
-    // (the relaunch twice), terminal x2
-    expect(launches).toBeGreaterThanOrEqual(11)
+    // 2.1.327: stall x2, endings, validation, identical, nested, launch,
+    // stopped x2 (the relaunch twice), terminal x2; 2.1.328: 23 more (two at
+    // once twice, the relaunches, one per other workflow probe)
+    expect(launches).toBeGreaterThanOrEqual(11 + 23)
   })
 
   it('every recorded task notification names its task; an ordinary prompt is none', () => {
     let seen = 0
-    for (const f of recordings()) {
-      for (const e of recordedSession(VERSION, f)) {
+    for (const [v, f] of recordings()) {
+      for (const e of recordedSession(v, f)) {
         if (e['hook_event_name'] !== 'UserPromptSubmit') continue
         const n = taskNotificationOf(e['prompt'])
         const prompt = String(e['prompt'])
@@ -284,7 +288,7 @@ describe('a relaunch and a launch the client stopped (R1, R2, R4, R9)', () => {
     expect(lanesOf(w, runOf(r.events))).toEqual([String(r.events[firstStart]!['agent_id'])])
   })
 
-  it('with two runs a new subagent may belong to, it joins neither: no event says which (composed)', async () => {
+  it('with two runs a new subagent may belong to, its start joins neither: no event at the start says which; its stop\'s path places it (composed, D669)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const one = recorded('workflow-launch-and-result.ndjson')
@@ -292,8 +296,14 @@ describe('a relaunch and a launch the client stopped (R1, R2, R4, R9)', () => {
     // The first workflow launched, none of its subagents started yet; then
     // the second launched in the same session.
     replayRecordedSession(w, one.events, { sessionId: one.session, lines: (l) => l <= one.launches[0]! })
-    replayRecordedSession(w, two.events, { sessionId: one.session, lines: (l) => l > 1 })
+    const firstStop = two.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    replayRecordedSession(w, two.events, { sessionId: one.session, lines: (l) => l > 1 && l < firstStop })
     expect(lanesOf(w, runOf(two.events))).toEqual([])
+    expect(lanesOf(w, runOf(one.events))).toEqual([])
+    expect(rows(w.dbPath!, "SELECT COUNT(*) AS n FROM session_registry WHERE agent_id != '' AND workflow_wait = 1")).toEqual([{ n: agentsOf(two.events).length }])
+    // Each stop's transcript path names the second workflow's run.
+    replayRecordedSession(w, two.events, { sessionId: one.session, lines: (l) => l >= firstStop })
+    expect(lanesOf(w, runOf(two.events))).toEqual(agentsOf(two.events).sort())
     expect(lanesOf(w, runOf(one.events))).toEqual([])
   })
 
@@ -459,12 +469,12 @@ describe('a store that took the first migration 039 gets the launches table (V1)
     try {
       db.exec('DROP TABLE workflow_launches; PRAGMA user_version = 39')
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[40, 'additive'], [41, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[40, 'additive'], [41, 'additive'], [42, 'additive']])
       expect((db.prepare('PRAGMA table_info(workflow_launches)').all() as Array<{ name: string }>).map((c) => c.name))
         .toEqual(['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by'])
       // A second run of 040 on a store that has it changes nothing.
       db.exec('PRAGMA user_version = 39')
-      expect(runMigrations(openNodeSqlite(db), { migrate: true }).applied.map((a) => a.version)).toEqual([40, 41])
+      expect(runMigrations(openNodeSqlite(db), { migrate: true }).applied.map((a) => a.version)).toEqual([40, 41, 42])
     } finally { db.close() }
     const r = recorded('workflow-launch-and-result.ndjson')
     replayRecordedSession(w, r.events)
@@ -518,7 +528,12 @@ describe('a stale list never unlists a live workflow for good (V2)', () => {
     expect(launch!.unlisted_at).toBeNull()
     expect(launch!.unlisted_by).toMatch(/^Stop at [\d.]+, named again by SubagentStop at [\d.]+$/)
     replayRecordedSession(w, r.events, { lines: (l) => l === starts[1] })
-    expect(lanesOf(w, runOf(r.events))).toEqual([String(r.events[starts[1]!]!['agent_id'])])
+    // The second, started once the list named the launch again, joined at
+    // its start; the first, started while it was unlisted, joined nothing
+    // then and was placed by its stop's transcript path (D669).
+    expect(lanesOf(w, runOf(r.events))).toEqual([String(r.events[starts[0]!]!['agent_id']), String(r.events[starts[1]!]!['agent_id'])].sort())
+    expect(rows<{ agent_id: string; by: string }>(w.dbPath!, 'SELECT agent_id, workflow_placed_by AS by FROM session_registry WHERE workflow_run IS NOT NULL ORDER BY started_at'))
+      .toEqual([{ agent_id: String(r.events[starts[0]!]!['agent_id']), by: 'stop-path' }, { agent_id: String(r.events[starts[1]!]!['agent_id']), by: 'start' }])
   })
 })
 

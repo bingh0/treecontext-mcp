@@ -112,7 +112,7 @@ describe('recordedSession reads only a recording of hook events', () => {
         }
       }
     }
-    // 2.1.319: 4, 2.1.321: 1, 2.1.327: 13, and Codex's and agy's
-    expect(n).toBeGreaterThanOrEqual(18 + 2)
+    // 2.1.319: 4, 2.1.321: 1, 2.1.327: 13, 2.1.328: 21, and Codex's and agy's
+    expect(n).toBeGreaterThanOrEqual(39 + 2)
   })
 })

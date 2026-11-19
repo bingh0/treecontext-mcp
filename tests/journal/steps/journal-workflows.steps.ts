@@ -7,10 +7,14 @@
  * main agent as its opener and no agent as its closer (D517), and a launch
  * whose script runs a saved workflow is one run of every subagent it
  * started, no run opened for the inner one (D527), at the one size a
- * recording holds.
+ * recording holds. Unit 2: a stall's restart joined by the run file
+ * (D523/D611). Unit 2b, from the 2.1.328 recordings: no two subagents of a
+ * workflow under one writer name (D488), and a failure of the main agent's
+ * own turn kept as one row in its lane, settling nothing (D647, a composed
+ * session, said where it is built).
  *
  * Every Given here is what Claude Code did, and every one is a session
- * recorded from Claude Code 2.1.327 (tests/fixtures/claude-code-hooks/2.1.327,
+ * recorded from Claude Code 2.1.327 or 2.1.328 (tests/fixtures/claude-code-hooks,
  * README there), replayed event by event through the commands of the block
  * install writes (`replayRecordedSession`, standins.ts, D634): no payload
  * here is written by hand, and none is repeated. An outline row at a size
@@ -35,9 +39,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
-import { openCaptureWorld, type CaptureWorld } from '../capture-harness.js'
+import { openCaptureWorld, drainStaging, type CaptureWorld } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from '../standins.js'
-import { OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE } from '../../../src/subagent-endings.js'
+import { OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, TURN_FAILED_KIND, CLIENT_WORDS_MARK } from '../../../src/subagent-endings.js'
+import { SESSION_END_KIND } from '../../../src/persistence/held-events.js'
 import { MAIN_WRITER, STORE_WRITER } from '../../../src/persistence/session-registry.js'
 import {
   OPENED_VIA_WORKFLOW, CLOSED_VIA_KEY, CLOSED_BY_WORKFLOW_FINISHING, WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY,
@@ -66,12 +71,14 @@ export interface WorkflowsWorld extends CaptureWorld {
   named?: Record<string, string>
   /** What the agent's read of the run returned (the export tool's reply). */
   runRead?: Record<string, unknown>
+  /** What a reader's plain-SQL read returned. */
+  reads?: unknown[]
 }
 
 /** The recorded session, its launch and its result, read from the events
  *  themselves; a recording that holds no launch or no result fails here. */
-function recordedWorkflow(file: string): RecordedWorkflow {
-  const events = recordedSession(VERSION, file)
+function recordedWorkflow(file: string, version: string = VERSION): RecordedWorkflow {
+  const events = recordedSession(version, file)
   const launches = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null ? [i] : []))
   expect(launches, `${file}: not one workflow launch`).toHaveLength(1)
   const launch = workflowLaunchOf(events[launches[0]!]!['tool_name'], events[launches[0]!]!['tool_response'])!
@@ -113,6 +120,32 @@ function runRecordAgents(wf: RecordedWorkflow): Array<{ agentId: string; phase: 
   expect(existsSync(record), `no run record for ${wf.run}`).toBe(true)
   const progress = (JSON.parse(readFileSync(record, 'utf8')) as { workflowProgress: Array<Record<string, unknown>> }).workflowProgress
   return progress.filter((p) => p['type'] === 'workflow_agent').map((p) => ({ agentId: String(p['agentId']), phase: String(p['phaseTitle']) }))
+}
+
+/** The labels the client's own run file gave a recorded workflow's
+ *  subagents (`run-files/`, read as a file only to hold a Given's names to
+ *  the recording), by agent id. */
+function runFileLabels(version: string, wf: RecordedWorkflow): Map<string, string> {
+  const base = join(RECORDED_HOOK_EVENTS, version, 'run-files', wf.file.replace(/\.ndjson$/, ''))
+  const session = readdirSync(base)[0]!
+  const lines = readFileSync(join(base, session, 'subagents', 'workflows', wf.run, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean)
+    .map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l['type'] === 'started')
+  return new Map(lines.map((l) => [String(l['agentId']), String(l['label'])]))
+}
+
+/** The scenario's names for a recorded workflow's subagents, held to the
+ *  labels the client's run file gave them: each name the scenario uses must
+ *  be exactly one subagent's label. */
+function namedByLabel(version: string, wf: RecordedWorkflow, names: readonly string[]): Record<string, string> {
+  const labels = runFileLabels(version, wf)
+  const out: Record<string, string> = {}
+  for (const n of names) {
+    const ids = [...labels].filter(([, l]) => l === n).map(([id]) => id)
+    expect(ids, `the run file labels exactly one subagent "${n}"`).toHaveLength(1)
+    out[n] = ids[0]!
+  }
+  expect(Object.values(out).sort()).toEqual(startedAgents(wf).sort())
+  return out
 }
 
 /** The workflow a scenario names, as the recording names it. The scenario
@@ -335,5 +368,163 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     const summary = nodes.find((n) => n.nodeId === y.summary)
     expect(summary?.metadata['_writer']).toBe(y.writer)
     expect(nodes.filter((n) => n.metadata['_writer'] === x.writer)).toEqual([])
+  })
+
+  // ── D488: no two subagents of a workflow under one writer name ─────
+
+  // Bound from workflow-3-subagents-2-calls.ndjson (2.1.328): 3 default
+  // subagents, 2 Bash calls each; the client's run file labels them "a1",
+  // "a2" and "a3" (read as a file, only to hold the names to the
+  // recording). The scenario's "audit" is the recorded workflow "w3x2".
+  reg.define(/^the workflow "(audit)" whose (3) default subagents "(a1)", "(a2)" and "(a3)", each of agent type "workflow-subagent", each made (2) tool calls$/, async (w: WorkflowsWorld, _name: unknown, n: unknown, a1: unknown, a2: unknown, a3: unknown, calls: unknown) => {
+    const version = '2.1.328'
+    w.wf = recordedWorkflow('workflow-3-subagents-2-calls.ndjson', version)
+    expect(w.wf.label).toBe('w3x2')
+    expect(startedAgents(w.wf)).toHaveLength(Number(n))
+    for (const e of w.wf.events.filter((x) => x['hook_event_name'] === 'SubagentStart')) expect(e['agent_type']).toBe(WORKFLOW_SUBAGENT_TYPE)
+    w.named = namedByLabel(version, w.wf, [String(a1), String(a2), String(a3)])
+    // Each made exactly that many calls, by the client's own events.
+    for (const id of Object.values(w.named)) {
+      expect(w.wf.events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === id)).toHaveLength(Number(calls))
+    }
+    await openCaptureWorld(w)
+    replayUntilResult(w)
+    replayFromResult(w)
+    await drainStaging(w)
+  })
+
+  reg.define(/^a reader of the store by plain SQL looks for the rows of "(a3)"$/, (w: WorkflowsWorld, name: unknown) => {
+    w.reads = sql<{ tool: string | null; writer: string; agent: string; run: string | null; use: string | null }>(w,
+      `SELECT json_extract(metadata_json, '$.tool_name') AS tool, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_agent_id') AS agent,
+              json_extract(metadata_json, '$._writer_run') AS run, json_extract(metadata_json, '$.tool_use_id') AS use
+         FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid`, w.named![String(name)]!)
+  })
+
+  reg.define(/^the reader finds (2) tool call rows written by "(a3)", each naming "a3" as its writer, and each tool call row of "(a1)" and "(a2)" naming its own subagent$/, (w: WorkflowsWorld, n: unknown, a3: unknown, a1: unknown, a2: unknown) => {
+    const toolRows = (id: string): Array<{ tool: string; writer: string; use: string }> => sql<{ tool: string; writer: string; use: string }>(w,
+      `SELECT json_extract(metadata_json, '$.tool_name') AS tool, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.tool_use_id') AS use
+         FROM nodes WHERE json_extract(metadata_json, '$.tool_name') IS NOT NULL AND json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid`, id)
+    const mine = (w.reads as Array<{ tool: string | null; writer: string; agent: string; use: string | null }>).filter((r) => r.tool !== null)
+    const id3 = w.named![String(a3)]!
+    expect(mine).toHaveLength(Number(n))
+    for (const r of mine) {
+      expect(r.agent).toBe(id3)
+      expect(r.writer).toBe(`${WORKFLOW_SUBAGENT_TYPE}@${id3}`)
+    }
+    // The rows are its own calls, by the client's call ids.
+    const calls = (id: string): string[] => w.wf!.events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === id).map((e) => String(e['tool_use_id'])).sort()
+    expect(mine.map((r) => String(r.use)).sort()).toEqual(calls(id3))
+    const writers = new Set<string>()
+    for (const name of [String(a1), String(a2)]) {
+      const id = w.named![name]!
+      const rs = toolRows(id)
+      expect(rs.map((r) => r.use).sort()).toEqual(calls(id))
+      for (const r of rs) expect(r.writer).toBe(`${WORKFLOW_SUBAGENT_TYPE}@${id}`)
+      writers.add(rs[0]!.writer)
+    }
+    writers.add(mine[0]!.writer)
+    // Three writer names, one per subagent; no tool row of the run under
+    // the type every one of them shares.
+    expect(writers.size).toBe(3)
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_name') IS NOT NULL AND json_extract(metadata_json, '$._writer') = ?", WORKFLOW_SUBAGENT_TYPE)).toEqual([])
+  })
+
+  reg.define(/^the reader finds (3) lanes, each naming the run for "(?:audit)"$/, (w: WorkflowsWorld, n: unknown) => {
+    const lanes = sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ? ORDER BY agent_id', w.wf!.run)
+    expect(lanes.map((l) => l.agent_id)).toEqual(Object.values(w.named!).sort())
+    expect(lanes).toHaveLength(Number(n))
+    // Every row of each lane names the run.
+    for (const id of Object.values(w.named!)) {
+      const rs = sql<{ run: string | null }>(w, "SELECT json_extract(metadata_json, '$._writer_run') AS run FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", id)
+      expect(rs.length).toBeGreaterThan(0)
+      expect(rs.every((r) => r.run === w.wf!.run)).toBe(true)
+    }
+  })
+
+  // ── D647: a failure naming no subagent ─────────────────────────────
+
+  // COMPOSED, said as such: no recording holds the main agent's own turn
+  // failing while a workflow and an Agent-tool subagent run. The session is
+  // workflow-3-subagents-2-calls.ndjson (2.1.328: 3 default subagents,
+  // labelled "a1".."a3" by the client's run file), fired up to its
+  // subagents' first stop, so all three are still working; into it the
+  // recorded Agent-tool session agent-tool-turn-limit-6.ndjson (2.1.328,
+  // its Agent call described "explorer") is fired up to its subagent's
+  // first calls, before the Agent tool's return, its own session start and
+  // instructions left out as the host's; then the recorded failure of the
+  // main agent's own turn (main-turn-refused.ndjson, 2.1.328: `StopFailure`
+  // with no agent fields, `error` "model_not_found"). Every payload is the
+  // client's own, the two inserted ones carrying the host's session id (the
+  // replay's one rewrite); only the order is composed. Honest because what
+  // the journal does with a failure event reads that event's own fields
+  // alone (no agent named: the main agent's turn), and the live subagents
+  // are the client's own events.
+  reg.define(/^a session whose main agent launched the workflow "(audit)" of (3) subagents, "(a1)", "(a2)" and "(a3)", all still working, and started the subagent "(explorer)" with the Agent tool, still working$/, async (w: WorkflowsWorld, _name: unknown, n: unknown, a1: unknown, a2: unknown, a3: unknown, explorer: unknown) => {
+    const version = '2.1.328'
+    w.wf = recordedWorkflow('workflow-3-subagents-2-calls.ndjson', version)
+    expect(w.wf.events[w.wf.launchLine]!['agent_id']).toBeUndefined()
+    expect(startedAgents(w.wf)).toHaveLength(Number(n))
+    w.named = namedByLabel(version, w.wf, [String(a1), String(a2), String(a3)])
+    const firstStop = w.wf.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    expect(w.wf.events.slice(0, firstStop).filter((e) => e['hook_event_name'] === 'SubagentStart')).toHaveLength(Number(n))
+    const tool = recordedSession(version, 'agent-tool-turn-limit-6.ndjson')
+    const call = tool.find((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Agent')!
+    expect((call['tool_input'] as Record<string, unknown>)['description']).toBe(String(explorer))
+    const ret = tool.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent')
+    const toolStart = tool.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    expect(toolStart).toBeGreaterThan(-1)
+    expect(toolStart).toBeLessThan(ret)
+    w.named[String(explorer)] = String(tool[toolStart]!['agent_id'])
+    const session = String(w.wf.events[0]!['session_id'])
+    await openCaptureWorld(w)
+    replayRecordedSession(w, w.wf.events, { lines: (l) => l < firstStop })
+    replayRecordedSession(w, tool, { sessionId: session, lines: (l, e) => l < ret && !['SessionStart', 'InstructionsLoaded'].includes(String(e['hook_event_name'])) })
+    w.sessionId = session
+  })
+
+  reg.define(/^the client's failure event arrives naming no subagent, the main agent's own turn having failed with the error "(model_not_found)"$/, (w: WorkflowsWorld, error: unknown) => {
+    const failed = recordedSession('2.1.328', 'main-turn-refused.ndjson')
+    const line = failed.findIndex((e) => e['hook_event_name'] === 'StopFailure')
+    const e = failed[line]!
+    expect([e['agent_id'], e['agent_type'], e['error']]).toEqual([undefined, undefined, String(error)])
+    const fired = replayRecordedSession(w, failed, { sessionId: w.sessionId!, lines: (l) => l === line })
+    expect(fired.map((f) => f.hooks)).toEqual([['stop-failure']])
+    expect(fired[0]!.stdout).toEqual([''])
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds (1) row in the main agent's lane saying the turn failed, with "(model_not_found)" as the client's words$/, (w: WorkflowsWorld, n: unknown, error: unknown) => {
+    const rs = sql<{ content: string; writer: string; src: string; session: string; err: string | null; agent: string | null }>(w,
+      `SELECT content, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_src') AS src, session_key AS session,
+              json_extract(metadata_json, '$.client_error') AS err, json_extract(metadata_json, '$._writer_agent_id') AS agent
+         FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?`, TURN_FAILED_KIND)
+    expect(rs).toHaveLength(Number(n))
+    const r = rs[0]!
+    // The main agent's lane: the session's own, no subagent's.
+    expect([r.writer, r.session, r.agent]).toEqual([MAIN_WRITER, w.sessionId, null])
+    expect(r.src).toBe('store')
+    expect(r.err).toBe(String(error))
+    expect(r.content).toContain(`${JSON.stringify(String(error))} (${CLIENT_WORDS_MARK})`)
+  })
+
+  reg.define(/^the reader finds the run for "(?:audit)" still open, with "(a1)", "(a2)" and "(a3)" each still live, and "(explorer)" still live, none of them settled or retired$/, (w: WorkflowsWorld, a1: unknown, a2: unknown, a3: unknown, explorer: unknown) => {
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?", w.wf!.run)).toEqual([])
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open' AND json_extract(metadata_json, '$.run') = ?", w.wf!.run)).toHaveLength(1)
+    for (const name of [String(a1), String(a2), String(a3), String(explorer)]) {
+      const [r] = sql<{ stopped_at: number | null; ended: string | null; noticed_at: number | null; client_error: string | null }>(w,
+        'SELECT stopped_at, ended, noticed_at, client_error FROM session_registry WHERE agent_id = ?', w.named![name]!)
+      expect(r, `${name} is registered`).toBeDefined()
+      expect(r, name).toEqual({ stopped_at: null, ended: null, noticed_at: null, client_error: null })
+    }
+    for (const name of [String(a1), String(a2), String(a3)]) {
+      expect(sql(w, 'SELECT 1 FROM session_registry WHERE agent_id = ? AND workflow_run = ?', w.named![name]!, w.wf!.run)).toHaveLength(1)
+    }
+  })
+
+  reg.define(/^the reader finds the main agent's session reading as not ended$/, (w: WorkflowsWorld) => {
+    // The session's own registration carries no end, and no end of the
+    // session is held: the client's failure of a turn is not its end.
+    expect(sql(w, "SELECT stopped_at FROM session_registry WHERE session_id = ? AND agent_id = ''", w.sessionId!)).toEqual([{ stopped_at: null }])
+    expect(sql(w, 'SELECT 1 FROM held_events WHERE session_id = ? AND kind = ?', w.sessionId!, SESSION_END_KIND)).toEqual([])
+    expect(sql(w, "SELECT kind FROM held_events WHERE session_id = ?", w.sessionId!)).toEqual([{ kind: 'stop-failure' }])
   })
 }

@@ -129,11 +129,32 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // retries end "a0".."a9", never "no issues found" (D523 outline); the
     // recorded turn-limited Agent-tool subagent made 1 call, not 6, and no
     // recording holds a briefed builder leg (D328's three).
+    // Unit 2b (the 2.1.328 recordings, D664; the join of D669) bound D488
+    // (workflow-3-subagents-2-calls) and D647 (a composed session: that
+    // workflow, the Agent-tool "explorer" of agent-tool-turn-limit-6, and
+    // main-turn-refused's failure of the main agent's own turn). Still
+    // unbound, each named in the unit's report: every Then reading "the
+    // line the journal emits beside the workflow's result" waits for the
+    // unit that builds that line (the D487 outline's rows 1|1 and 3|2, the
+    // D513 outline, the D525 outline's row 3|2, the D536 outline); the
+    // D487 scenario's main agent makes 3 calls, not 5; D651's "as extra
+    // detail ... ran in a temporary worktree" is not built (the replay also
+    // puts every event in the world's project); D526 reads each subagent
+    // "not yet ended", a word the run's read does not use (it reads "live",
+    // OUTCOME_LIVE), held for the owner; D608's first scenario resumes a
+    // workflow subagent, which 2.1.328 refuses; D608's latest-ending
+    // scenario says "found 5 callers" where the recording says "found 3
+    // callers" (held for the owner); D609 makes 1 call after the resume,
+    // not 3; D512's notes were inserted into the probe's own store, so a
+    // replay carries only an older build's echo; D328's first scenario
+    // needs a store an earlier build wrote "cut" into, which no recording
+    // or fixture holds; the D494 outline, D495, D523's outline, D536's
+    // stalled/developer-stopped scenario, D483, D484, D509, D511 as unit 2
+    // left them.
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
       "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",
-      "a workflow's subagents never sit together under one writer name with nothing telling them apart",
       "<subagents> subagents making the identical call keep <subagents> rows, one in each lane",
       "no subagent's lane is left without the identical call its subagent made",
       "<subagents> workflow subagents writing \"no issues found\" leave one row in each lane",
@@ -154,7 +175,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a workflow subagent's lane can still be queried after it ended, its very end included",
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
       "a subagent the client's failure event names is settled when that event arrives, not when the workflow finishes",
-      "a failure event naming no subagent is kept as one row in the main agent's lane and settles nothing",
       "a subagent that never sent a stop event is neither left running nor given what nobody stated",
       "<summary> with a summary, <nosummary> leaving none and <nostop> without a stop event are counted apart",
       "a stalled subagent and one the developer stopped read as one of the three outcomes by the same test",

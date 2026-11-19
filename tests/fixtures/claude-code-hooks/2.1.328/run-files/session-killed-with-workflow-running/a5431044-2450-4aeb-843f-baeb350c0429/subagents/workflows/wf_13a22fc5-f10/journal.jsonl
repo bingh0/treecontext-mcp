@@ -1,0 +1,4 @@
+{"type":"launched"}
+{"type":"started","key":"v2:0f0065b94f2970ec92bf6de39ef7ad054f0a77c9fc03a3c9306906ec985d26c5","agentId":"a3d009d9fbfb749b0","label":"k1","phase":"Run"}
+{"type":"started","key":"v2:80d358bdb1a3cee73c4f4d101e233983debb635515bf66ab20dcbddf6236860c","agentId":"a2eeaa7944fa75bf5","label":"k2","phase":"Run"}
+{"type":"started","key":"v2:23bb6537dfa5d2c2e1763751d2a9449da83bf2d29c2f6f09b5365c8b50d6aa9a","agentId":"a84d8a9546df8a010","label":"k3","phase":"Run"}

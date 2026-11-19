@@ -113,6 +113,20 @@ export function turnFailedLine(error: string | null, at: number): string {
     + '. Nothing was settled by it.'
 }
 
+/** How a reader is told what placed a lane in its run (D669, D655: one
+ *  literal each), by the registry's `workflow_placed_by` (workflow-runs.ts
+ *  PLACED_BY_*); a lane an earlier build joined names none and was joined
+ *  at its start. */
+export const PLACED_BY_WORDS: Readonly<Record<'start' | 'launch' | 'stop-path' | 'run-file', string>> = {
+  start: 'its start, the one workflow its session could hold it in',
+  launch: "its workflow's launch, in the turn it started",
+  'stop-path': "its stop event's transcript path",
+  'run-file': "the client's run file",
+}
+
+/** What a lane reads where nothing has placed it yet (D669). */
+export const RUN_NOT_YET_KNOWN = 'run not yet known'
+
 // ── The reading (pure) ─────────────────────────────────────────────
 
 /** The evidence one registration and its lane hold. */
@@ -190,6 +204,7 @@ interface RawReg {
   session_id: string; agent_id: string; agent_type: string | null; kind?: string | null; started_at: number; stopped_at: number | null
   ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; client_error?: string | null; resumed_at?: number | null
   workflow_run?: string | null
+  workflow_placed_by?: string | null
 }
 
 /** The newest summary row a subagent's lane holds, by its moment. */
@@ -220,6 +235,10 @@ export interface LaneRead extends EndingReading {
   started_at: number
   resumed_at: number | null
   summary: string | null
+  /** What placed it in the run (D669), in a reader's words; a placement
+   *  that rests on the client's run file is marked as extra detail. */
+  placed_by: string
+  placed_by_mark?: typeof EXTRA_DETAIL_MARK
   /** The client's run file, where found (D611): its key and label for this
    *  subagent, and the other subagents it gave the same key. */
   extra_detail?: { mark: typeof EXTRA_DETAIL_MARK; from: string; key: string; label: string | null; one_piece_of_work_with: string[] }
@@ -242,11 +261,16 @@ export function endingOf(db: RegistryHandle, sessionId: string, agentId: string)
  *  for a workflow lane, the sessions that continue it across a /clear,
  *  whose ids its later events carry (D489). */
 function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
-  const out = [r.session_id]
-  if (!r.workflow_run) return out
+  return r.workflow_run ? sessionsContinuing(db, r.session_id) : [r.session_id]
+}
+
+/** A session and the sessions that continue it across a /clear, oldest
+ *  first (the links checkpoints.ts records), at most 64. */
+export function sessionsContinuing(db: RegistryHandle, sessionId: string): string[] {
+  const out = [sessionId]
   try {
     const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
-    for (let cur = r.session_id, hops = 0; hops < 64; hops++) {
+    for (let cur = sessionId, hops = 0; hops < 64; hops++) {
       const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
       if (!next) break
       cur = next.key.slice('session_chain:'.length)
@@ -293,6 +317,9 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
       agent_id: r.agent_id, writer: agentStampOf(db, r.session_id, r.agent_type, r.agent_id).writer, session_id: r.session_id,
       started_at: r.started_at, resumed_at: r.resumed_at ?? null, ...reading,
       summary: summary !== null && summary.at >= life && reading.outcome === OUTCOME_WITH_SUMMARY ? summary.nodeId : null,
+      placed_by: r.workflow_placed_by != null && Object.hasOwn(PLACED_BY_WORDS, r.workflow_placed_by)
+        ? PLACED_BY_WORDS[r.workflow_placed_by as keyof typeof PLACED_BY_WORDS] : PLACED_BY_WORDS.start,
+      ...(r.workflow_placed_by === 'run-file' ? { placed_by_mark: EXTRA_DETAIL_MARK } : {}),
     }
     // D611: the read says what the file shows only where it shows two
     // attempts are one piece of work (a key more than one agent shares);

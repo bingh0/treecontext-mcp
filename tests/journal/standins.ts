@@ -1221,6 +1221,24 @@ export function hookArgsOf(command: string): string[] {
   return rest === '' ? [] : rest.split(/\s+/)
 }
 
+/**
+ * Where the replay points a recorded event's transcript path: under the
+ * world's project, where `clientRunFilesBeside` puts the client's run files.
+ * The session's transcript (`transcript_path`) by its file name; a
+ * subagent's (`agent_transcript_path`) keeps its place under the session's
+ * transcript directory (`<session>/subagents/[workflows/<runId>/]agent-<id>.jsonl`,
+ * the layout the client writes and a stop's placement reads, D669), and
+ * only a path outside that directory is taken by its file name.
+ */
+export function replayedTranscriptPath(w: CaptureWorld, recorded: Record<string, unknown>, key: 'transcript_path' | 'agent_transcript_path'): string {
+  const path = String(recorded[key])
+  if (key === 'agent_transcript_path' && typeof recorded['transcript_path'] === 'string') {
+    const dir = String(recorded['transcript_path']).replace(/[\\/][^\\/]*$/, '')
+    if (dir !== '' && path.startsWith(`${dir}/`)) return join(w.proj!, ...path.slice(dir.length + 1).split('/'))
+  }
+  return join(w.proj!, basename(path))
+}
+
 /** One recorded event as the replay delivered it. */
 export interface ReplayedEvent {
   /** Its line in the recorded file, from 0. */
@@ -1288,8 +1306,8 @@ export function replayRecordedSession(
         payload['transcriptPath'] = file
       }
     }
-    for (const k of ['transcript_path', 'agent_transcript_path']) {
-      if (typeof recorded[k] === 'string') payload[k] = join(w.proj!, basename(String(recorded[k])))
+    for (const k of ['transcript_path', 'agent_transcript_path'] as const) {
+      if (typeof recorded[k] === 'string') payload[k] = replayedTranscriptPath(w, recorded, k)
     }
     if (opts.sessionId !== undefined) payload['session_id'] = opts.sessionId
     const hooks: string[] = []

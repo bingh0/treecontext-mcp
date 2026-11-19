@@ -1,0 +1,5 @@
+{"type":"launched"}
+{"type":"started","key":"v2:7bf2808dbd63a54bb609e2f91eb27281e71da34ae9ccafee6519395176fad5e9","agentId":"a7fc8b87fd81102b0","label":"a1","phase":"Run"}
+{"type":"started","key":"v2:57e8f393f018fc012a621f088694ad702a65aa3c1b3b55986e6ec0849dda2cbf","agentId":"abb81ee0c17fdbbc5","label":"a2","phase":"Run"}
+{"type":"result","key":"v2:7bf2808dbd63a54bb609e2f91eb27281e71da34ae9ccafee6519395176fad5e9","agentId":"a7fc8b87fd81102b0","result":"word1","remoteControlDeviceReport":false,"sessionId":"236a0621-ea22-4ffb-9d4e-c23032de8a7e"}
+{"type":"result","key":"v2:57e8f393f018fc012a621f088694ad702a65aa3c1b3b55986e6ec0849dda2cbf","agentId":"abb81ee0c17fdbbc5","result":"word2","remoteControlDeviceReport":false,"sessionId":"236a0621-ea22-4ffb-9d4e-c23032de8a7e"}

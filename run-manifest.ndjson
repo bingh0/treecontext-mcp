@@ -882,7 +882,7 @@
 {"file":"features/journal-workflows.feature","title":"3 subagents making the identical call keep 3 rows, one in each lane [2]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"a failure event naming no subagent is kept as one row in the main agent's lane and settles nothing","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a failure event naming no subagent is kept as one row in the main agent's lane and settles nothing","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a reader looking at once after the result finds no lane incomplete and no summary missing","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent keeps its one lane and is counted once","status":"unbound"}
@@ -913,7 +913,7 @@
 {"file":"features/journal-workflows.feature","title":"a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow subagent's lane can still be queried after it ended, its very end included","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a workflow's run names the main agent as its opener and no agent as its closer","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"a workflow's subagents never sit together under one writer name with nothing telling them apart","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a workflow's subagents never sit together under one writer name with nothing telling them apart","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"each of 1 workflow subagents is told in one line it need not run the orientation routine [1]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"each of 3 workflow subagents is told in one line it need not run the orientation routine [2]","status":"unbound"}

@@ -14,8 +14,10 @@
  *    subagent reports (`workflow-subagent`). Its registration names the
  *    run it is a lane of (`workflow_run`, migration 039) when the session
  *    that started it has exactly one workflow run open; with none or more
- *    than one, no event says which, and the lane names none (D527: nothing
- *    is asserted that no event carries);
+ *    than one (or a named agent type, or a second launch in the same turn)
+ *    nothing at the start says which, and it is a lane of its own whose run
+ *    is not yet known until its stop's transcript path or the client's run
+ *    file places it (D669, placementOf below), never a guessed run;
  *  - its end: SubagentStop, whose report is the lane's summary row, written
  *    in the lane by the hooks door and stamped with the run;
  *  - the result: a UserPromptSubmit whose prompt is the client's
@@ -40,8 +42,9 @@
  * never the agent type every default subagent shares, and the row carries
  * the run it belongs to (`_writer_run`).
  */
-import { registryChainOf, type RegistryHandle } from './persistence/session-registry.js'
-import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted } from './subagent-endings.js'
+import { registryChainOf, hasWorkflowPlacement, workflowLaneStateOf, agentStampOf, type RegistryHandle } from './persistence/session-registry.js'
+import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readRunFile, runFileCandidates, sessionsContinuing, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN } from './subagent-endings.js'
+import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND } from './run-kinds.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
 // registry's leaf module, so the tools door's stamp reads them too.
@@ -279,15 +282,311 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
   const runs = new Set(dropped.filter((d) => d.session_id === sessionId).map((d) => d.run))
   for (const run of runs) {
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1').get(run)
-    if (live === undefined) settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by) })
+    if (live !== undefined) continue
+    // D669: a subagent its run file names is placed before the settling.
+    placeFromRunFile(db, run, sessionId, at)
+    settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by) })
   }
   return r.changes ?? 0
 }
 
-/** Name the run a subagent is a lane of, on its registration. */
-export function joinWorkflowRun(db: RegistryHandle, sessionId: string, agentId: string, run: string): void {
+/** Name the run a subagent is a lane of, on its registration, and what
+ *  named it (migration 042, where the store has it). */
+export function joinWorkflowRun(db: RegistryHandle, sessionId: string, agentId: string, run: string, by: PlacedBy = PLACED_BY_START): void {
+  if (hasWorkflowPlacement(db)) {
+    db.prepare('UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ? WHERE session_id = ? AND agent_id = ?').run(run, by, sessionId, agentId)
+    return
+  }
   db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, sessionId, agentId)
 }
+
+// ── Placing a lane whose run the documented rule cannot name (D668 to D671) ──
+
+/**
+ * What named the run a lane is a lane of (`workflow_placed_by`): its start,
+ * where exactly one launch of its session was joinable (the documented list
+ * of background tasks and the assumed type, D678, D612); its launch's open,
+ * where its start ran before the launch's row; its stop event's transcript
+ * path; the client's run file. The last two are the two signals of D669,
+ * held as assumptions (D670): never documented, each watched in the field.
+ */
+export type PlacedBy = 'start' | 'launch' | 'stop-path' | 'run-file'
+export const PLACED_BY_START: PlacedBy = 'start'
+export const PLACED_BY_LAUNCH: PlacedBy = 'launch'
+export const PLACED_BY_STOP_PATH: PlacedBy = 'stop-path'
+export const PLACED_BY_RUN_FILE: PlacedBy = 'run-file'
+
+export { PLACED_BY_WORDS, RUN_NOT_YET_KNOWN }
+
+/**
+ * The run a subagent's transcript path names, or null (D669, D670: assumed,
+ * seen on Claude Code 2.1.328, never documented). A workflow's subagent's
+ * stop event gives `agent_transcript_path` as
+ * `<project dir>/<session>/subagents/workflows/<runId>/agent-<id>.jsonl`; an
+ * Agent-tool subagent's sits at `.../<session>/subagents/agent-<id>.jsonl`,
+ * under no run. The run is the directory right below the LAST
+ * `subagents/workflows` pair, with a file below it; either separator; a
+ * `.`, `..` or empty name is none.
+ */
+export function workflowRunOfTranscriptPath(path: unknown): string | null {
+  if (typeof path !== 'string' || path === '') return null
+  const parts = path.split(/[\\/]+/)
+  for (let i = parts.length - 3; i >= 0; i--) {
+    if (parts[i] !== 'subagents' || parts[i + 1] !== 'workflows') continue
+    const run = parts[i + 2]!
+    if (run === '' || run === '.' || run === '..' || i + 3 >= parts.length || parts[i + 3] === '') return null
+    return run
+  }
+  return null
+}
+
+/** The evidence a lane's placement is decided from. */
+export interface PlacementEvidence {
+  /** The run the lane names now and what named it (null: none). */
+  current: { run: string | null; by: PlacedBy | null }
+  /** The run its stop event's transcript path names (workflowRunOfTranscriptPath), or null. */
+  stopPath: string | null
+  /** The runs whose client run file names it among the agents it started. */
+  runFiles: readonly string[]
+  /** The runs a launch of its session (or one it continues) opened. */
+  launched: ReadonlySet<string>
+}
+
+/**
+ * Where a lane goes, from the evidence, or null for no change (D669: never
+ * a guessed run):
+ *  1. its stop's transcript path names a run its session launched: that
+ *     run, by the path, unless the lane already names it by its start, its
+ *     launch or its path (one the run file placed there is said to be
+ *     placed by the path, the lane's own signal). The path outranks a
+ *     start's or a launch's join, which read only how many runs were open;
+ *  2. otherwise a lane that names a run keeps it: a run file never moves a
+ *     placed lane;
+ *  3. otherwise exactly one launched run's file names it: that run, by the
+ *     file; two runs' files naming it place it nowhere.
+ * A run its session never launched places nothing, by either signal.
+ */
+export function placementOf(e: PlacementEvidence): { run: string; by: PlacedBy } | null {
+  if (e.stopPath !== null && e.launched.has(e.stopPath)) {
+    return e.current.run === e.stopPath && e.current.by !== PLACED_BY_RUN_FILE ? null : { run: e.stopPath, by: PLACED_BY_STOP_PATH }
+  }
+  if (e.current.run !== null) return null
+  const runs = [...new Set(e.runFiles.filter((r) => e.launched.has(r)))]
+  return runs.length === 1 ? { run: runs[0]!, by: PLACED_BY_RUN_FILE } : null
+}
+
+/** The runs a launch of the session or a session it continues opened. */
+export function launchedRunsOf(db: RegistryHandle, sessionId: string): Set<string> {
+  if (!hasLaunches(db)) return new Set()
+  const chain = registryChainOf(db, sessionId)
+  return new Set((db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE session_id IN (${inList(chain.length)})`).all(...chain) as Array<{ run: string }>).map((r) => r.run))
+}
+
+/** Mark a subagent a lane whose run is not yet known (D669): its rows are
+ *  stamped with its own writer and no run until something places it. One
+ *  that names a run already is left as it is. */
+export function markWaiting(db: RegistryHandle, sessionId: string, agentId: string, at: number): boolean {
+  if (!hasWorkflowPlacement(db)) return false
+  const r = db.prepare(
+    `UPDATE session_registry SET workflow_wait = 1, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND agent_id != ''
+        AND workflow_run IS NULL AND COALESCE(workflow_wait, 0) != 1 AND COALESCE(kind, '') != 'worker'`,
+  ).run(at, sessionId, agentId) as { changes?: number }
+  return (r.changes ?? 0) > 0
+}
+
+/** Put a lane in a run on the evidence (placementOf), marking its earlier
+ *  rows for the drain to stamp anew. */
+function placeLane(db: RegistryHandle, regSession: string, agentId: string, run: string, by: PlacedBy, at: number): void {
+  db.prepare(
+    'UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ?, workflow_restamp = ? WHERE session_id = ? AND agent_id = ?',
+  ).run(run, by, at, regSession, agentId)
+}
+
+interface LaneReg { session_id: string; workflow_run: string | null; workflow_placed_by: string | null; kind: string | null }
+
+/** A subagent's registration along the /clear chain, whatever its lane. */
+function registrationOf(db: RegistryHandle, sessionId: string, agentId: string): LaneReg | null {
+  const q = db.prepare("SELECT session_id, workflow_run, workflow_placed_by, kind FROM session_registry WHERE session_id = ? AND agent_id = ? AND agent_id != ''")
+  for (const s of registryChainOf(db, sessionId)) {
+    const r = q.get(s, agentId) as LaneReg | undefined
+    if (r) return r
+  }
+  return null
+}
+
+/**
+ * A subagent's stop (D669): where its transcript path names a run its
+ * session launched, its lane is that run's, whatever its start or its
+ * launch read (two runs open, a named type, a start ahead of its launch).
+ * A path naming no run, or a run no launch of the session opened, places
+ * nothing (D670: the lane stays as it was). Returns the run it was placed
+ * in, or null. A few indexed reads and at most one write: cheap in the
+ * stop's hook; its earlier rows are stamped anew by the drain.
+ */
+export function placeAtStop(db: RegistryHandle, sessionId: string, agentId: string, transcriptPath: unknown, at: number): string | null {
+  if (!hasWorkflowPlacement(db)) return null
+  const stopPath = workflowRunOfTranscriptPath(transcriptPath)
+  if (stopPath === null) return null
+  const reg = registrationOf(db, sessionId, agentId)
+  if (reg === null || reg.kind === 'worker') return null
+  const launched = launchedRunsOf(db, sessionId)
+  const to = placementOf({ current: { run: reg.workflow_run, by: (reg.workflow_placed_by as PlacedBy | null) }, stopPath, runFiles: [], launched })
+  if (to === null) return null
+  placeLane(db, reg.session_id, agentId, to.run, to.by, at)
+  return to.run
+}
+
+/** The client's run file of a run, read as a file where its open row says
+ *  the client keeps it (subagent-endings.ts runFileCandidates), counted
+ *  only where it names one of `agents`. */
+function runFileOf(db: RegistryHandle, run: string, agents: ReadonlySet<string>): ReturnType<typeof readRunFile> {
+  let meta: Record<string, unknown> = {}
+  try {
+    const r = db.prepare(
+      `SELECT metadata_json FROM nodes WHERE json_valid(metadata_json) AND json_extract(metadata_json, '$.run') IS NOT NULL
+          AND json_extract(metadata_json, '$.run') = ? AND json_extract(metadata_json, '$.kind') = ?
+          AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:') ORDER BY created_at, rowid LIMIT 1`,
+    ).get(run, RUN_OPEN_KIND) as { metadata_json: string } | undefined
+    if (!r) return null
+    meta = JSON.parse(r.metadata_json) as Record<string, unknown>
+  } catch { return null }
+  const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+  return readRunFile(runFileCandidates({
+    run, transcriptDir: str(meta[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(meta[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: str(meta['_cc_session_id']),
+  }), agents)
+}
+
+/**
+ * The moment a run's result arrived or the client's list dropped it, before
+ * its live lanes are settled (D669): a subagent of the session (or one it
+ * continues) that no run names yet, waiting or still live, and that the
+ * client's run file of exactly one of these runs names among the agents it
+ * started, is a lane of that run, placed by the file, the lane saying it
+ * rests on the file. The runs read are the one whose result or drop this
+ * is and those of the session a new subagent may still join (its other
+ * open workflows), so a lane of a workflow still running is placed at its
+ * sibling's result too; each file is read only where such a subagent
+ * exists. An Agent-tool subagent is in no workflow's run file and is never
+ * placed. Absent, unreadable or naming nobody: nothing is placed and
+ * nothing throws (D670). Returns how many lanes it placed.
+ */
+export function placeFromRunFile(db: RegistryHandle, run: string, sessionId: string, at: number): number {
+  if (!hasWorkflowPlacement(db)) return 0
+  const chain = registryChainOf(db, sessionId)
+  const unplaced = db.prepare(
+    `SELECT session_id, agent_id FROM session_registry WHERE session_id IN (${inList(chain.length)}) AND agent_id != '' AND workflow_run IS NULL
+        AND COALESCE(kind, '') != 'worker' AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL))`,
+  ).all(...chain) as Array<{ session_id: string; agent_id: string }>
+  if (unplaced.length === 0) return 0
+  const ids = new Set(unplaced.map((u) => u.agent_id))
+  const named = new Map<string, string[]>()
+  for (const r of new Set([run, ...joinableWorkflowRunsOf(db, sessionId)])) {
+    let file: ReturnType<typeof readRunFile>
+    try { file = runFileOf(db, r, ids) } catch { file = null }
+    if (file === null) continue
+    for (const a of file.byAgent.keys()) if (ids.has(a)) named.set(a, [...(named.get(a) ?? []), r])
+  }
+  if (named.size === 0) return 0
+  const launched = launchedRunsOf(db, sessionId)
+  let placed = 0
+  for (const u of unplaced) {
+    const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named.get(u.agent_id) ?? [], launched })
+    if (to === null) continue
+    placeLane(db, u.session_id, u.agent_id, to.run, to.by, at)
+    placed++
+  }
+  return placed
+}
+
+/** The Agent tool named the subagent as its own (its return, its
+ *  background launch, its task notification): it is no workflow's, and a
+ *  lane waiting for its run is a plain subagent again, its rows stamped
+ *  anew (D669, D671's other side). Returns whether it was waiting. */
+export function unwaitAgentToolSubagent(db: RegistryHandle, sessionId: string, agentId: string, at: number): boolean {
+  if (!hasWorkflowPlacement(db)) return false
+  const chain = registryChainOf(db, sessionId)
+  const r = db.prepare(
+    `UPDATE session_registry SET workflow_wait = NULL, workflow_restamp = ? WHERE session_id IN (${inList(chain.length)}) AND agent_id = ?
+        AND workflow_wait = 1 AND workflow_run IS NULL`,
+  ).run(at, ...chain, agentId) as { changes?: number }
+  return (r.changes ?? 0) > 0
+}
+
+/** How many lanes of these sessions wait for their run (D669: the run's
+ *  read says so). */
+export function waitingLanesOf(db: RegistryHandle, sessions: readonly string[]): number {
+  if (!hasWorkflowPlacement(db) || sessions.length === 0) return 0
+  const r = db.prepare(
+    `SELECT COUNT(*) AS n FROM session_registry WHERE session_id IN (${inList(sessions.length)}) AND workflow_wait = 1 AND workflow_run IS NULL`,
+  ).get(...sessions) as { n: number }
+  return r.n
+}
+
+/** Whether any lane's rows wait to be stamped anew: one read of the
+ *  partial index (migration 042). */
+export function lanesAwaitingRestamp(db: RegistryHandle): boolean {
+  if (!hasWorkflowPlacement(db)) return false
+  try { return db.prepare('SELECT 1 FROM session_registry WHERE workflow_restamp IS NOT NULL LIMIT 1').get() !== undefined } catch { return false }
+}
+
+/** How many rows of a lane's the drain stamps anew in one tick, at most. */
+export const RESTAMP_ROWS_PER_TICK = 500
+
+/**
+ * The drain's half of a placement (D669): every row of a lane whose
+ * placement changed is stamped as the lane now stands (agentStampOf: its
+ * own writer and its run, or its type's writer where it is no workflow's),
+ * so no row is left saying no run once its lane is placed. Like the echo
+ * heal: the metadata's `_writer` and `_writer_run` set, the stamp they
+ * replaced kept (`_writer_restamped`), the content never touched. The rows
+ * are found by the lane's sessions and its start (the session index), its
+ * agent id, and a stamp unlike the lane's; a door's first moment and
+ * send-back keep the leg's stamp. Bounded: at most `budget` rows a tick;
+ * the mark is cleared once a pass finds none left, and only if no newer
+ * placement replaced it meanwhile. Returns how many rows it stamped.
+ */
+export function restampPlacedLanes(db: RegistryHandle, budget: number = RESTAMP_ROWS_PER_TICK): number {
+  if (!hasWorkflowPlacement(db)) return 0
+  const marks = db.prepare(
+    "SELECT session_id, agent_id, agent_type, started_at, workflow_restamp FROM session_registry WHERE workflow_restamp IS NOT NULL ORDER BY workflow_restamp LIMIT 50",
+  ).all() as Array<{ session_id: string; agent_id: string; agent_type: string | null; started_at: number; workflow_restamp: number }>
+  let stamped = 0
+  for (const m of marks) {
+    if (stamped >= budget) break
+    const stamp = agentStampOf(db, m.session_id, m.agent_type, m.agent_id)
+    const sessions = sessionsContinuing(db, m.session_id)
+    const left = budget - stamped
+    let rows: Array<{ node_id: string; metadata_json: string }> = []
+    try {
+      rows = db.prepare(
+        `SELECT node_id, metadata_json FROM nodes WHERE tree_id IN (SELECT tree_id FROM trees) AND session_key IN (${inList(sessions.length)})
+            AND created_at >= ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
+            AND json_extract(metadata_json, '$._merge_label') IS NULL
+            AND COALESCE(json_extract(metadata_json, '$.kind'), '') NOT IN (?, ?)
+            AND (COALESCE(json_extract(metadata_json, '$._writer'), '') != ? OR COALESCE(json_extract(metadata_json, '$._writer_run'), '') != ?)
+          LIMIT ?`,
+      ).all(...sessions, m.started_at, m.agent_id, FIRST_MOMENT_KIND, SEND_BACK_KIND, stamp.writer, stamp.run ?? '', left + 1) as Array<{ node_id: string; metadata_json: string }>
+    } catch { rows = [] }
+    const upd = db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?')
+    const now = Date.now() / 1000
+    for (const r of rows.slice(0, left)) {
+      let meta: Record<string, unknown>
+      try { meta = JSON.parse(r.metadata_json) as Record<string, unknown> } catch { continue }
+      const next: Record<string, unknown> = { ...meta, _writer: stamp.writer }
+      if (stamp.run !== null) next[WRITER_RUN_KEY] = stamp.run
+      else delete next[WRITER_RUN_KEY]
+      next['_writer_restamped'] = { writer: meta['_writer'] ?? null, run: meta[WRITER_RUN_KEY] ?? null, at: m.workflow_restamp }
+      upd.run(JSON.stringify(next), now, r.node_id)
+      stamped++
+    }
+    if (rows.length <= left) {
+      db.prepare('UPDATE session_registry SET workflow_restamp = NULL WHERE session_id = ? AND agent_id = ? AND workflow_restamp = ?').run(m.session_id, m.agent_id, m.workflow_restamp)
+    }
+  }
+  return stamped
+}
+
+export { workflowLaneStateOf }
 
 /**
  * The moment the session's turn that holds `at` began: its newest prompt
