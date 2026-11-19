@@ -503,16 +503,24 @@ function failPendingLine(db: Prepares, dbPath: string, e: HeldEvent, err: unknow
  * or waiting, or the type a workflow's default subagents carry) reads "not
  * yet ended" (the owner's ruling of 2026-11-19) until the workflow's end
  * settles it (D615, D519): its result, the client's list no longer naming
- * it, or its session's end.
+ * it, or its session's end. One whose lane only waits for its run (D669)
+ * may be either, and the line says only that it is not settled.
  */
 export function unsettledLine(db: Prepares | null, sessionId: string, agentId: string, agentType: string | null): string {
-  let workflow = agentType === WORKFLOW_SUBAGENT_AGENT_TYPE
-  if (!workflow && db !== null) {
-    try { workflow = workflowLaneStateOf(db as unknown as RegistryHandle, sessionId, agentId) !== null } catch { /* no registry: by its type alone */ }
+  // Its kind: a workflow's subagent when its type is a workflow's default
+  // subagents' or its lane is placed in a workflow's run; not known while
+  // its lane only waits for a run (it may be a workflow's or an Agent-tool
+  // subagent); else an Agent-tool subagent.
+  let kind: 'workflow' | 'waiting' | 'agent-tool' = agentType === WORKFLOW_SUBAGENT_AGENT_TYPE ? 'workflow' : 'agent-tool'
+  if (kind === 'agent-tool' && db !== null) {
+    try {
+      const lane = workflowLaneStateOf(db as unknown as RegistryHandle, sessionId, agentId)
+      if (lane !== null) kind = lane.waiting ? 'waiting' : 'workflow'
+    } catch { /* no registry: by its type alone */ }
   }
-  return workflow
-    ? `The workflow subagent it names (agent ${agentId}) reads as not yet ended until its workflow's end settles it.`
-    : `The subagent it names (agent ${agentId}) reads as live until its session next starts.`
+  if (kind === 'workflow') return `The workflow subagent it names (agent ${agentId}) reads as not yet ended until its workflow's end settles it.`
+  if (kind === 'waiting') return `The subagent it names (agent ${agentId}) is not settled, and whether it is a workflow's subagent is not yet known.`
+  return `The subagent it names (agent ${agentId}) reads as live until its session next starts.`
 }
 
 /** The set-aside file's ceiling: a line past it is not kept, its gap row

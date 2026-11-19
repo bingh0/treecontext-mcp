@@ -29,6 +29,9 @@ import { placementsOf } from '../src/persistence/lane-scope.js'
 import { hostname } from 'node:os'
 import { joinWorkflowRun, markWaiting, workflowRunOfTask } from '../src/workflow-runs.js'
 import { importToldMessage } from '../src/handoff.js'
+import { unsettledLine } from '../src/persistence/held-events.js'
+import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession } from './journal/standins.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 import { mergeStores } from '../src/tools/store-merge.js'
@@ -515,6 +518,45 @@ describe('the journal\'s own lines and a subagent\'s remarks are captured events
     expect(raw('refused', "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")).toEqual([{ content: 'done' }])
     expect(raw('refused', "SELECT stopped_at FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ stopped_at: 101 }])
   })
+})
+
+/** The reviewer's replay (unit 13's confirmation): a workflow running in a
+ *  session (workflow-main-agent-works-alongside, 2.1.328, through line 8,
+ *  its three subagents started), then an Agent-tool subagent started in the
+ *  same session (agent-tool-background-return, 2.1.327, its Agent call and
+ *  its SubagentStart, type general-purpose). Its lane waits for a run
+ *  (workflow_wait 1): it may be the workflow's, and is not. */
+async function waitingAgentToolSubagent(): Promise<{ w: CaptureWorld; sessionId: string; agentId: string; done: () => Promise<void> }> {
+  const defers: Array<() => unknown> = []
+  const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+  await openCaptureWorld(w)
+  const host = recordedSession('2.1.328', 'workflow-main-agent-works-alongside.ndjson')
+  const sessionId = String(host[0]!['session_id'])
+  replayRecordedSession(w, host, { lines: (l) => l <= 8 })
+  const tool = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
+  const start = tool.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+  expect(tool[start]!['agent_type']).toBe('general-purpose')
+  replayRecordedSession(w, tool, { sessionId, lines: (l, e) => l <= start && !['SessionStart', 'SessionEnd', 'InstructionsLoaded'].includes(String(e['hook_event_name'])) })
+  const agentId = String(tool[start]!['agent_id'])
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try {
+    expect(db.prepare('SELECT agent_type, workflow_run, workflow_wait FROM session_registry WHERE agent_id = ?').all(agentId).map((r) => ({ ...r })))
+      .toEqual([{ agent_type: 'general-purpose', workflow_run: null, workflow_wait: 1 }])
+  } finally { db.close() }
+  return { w, sessionId, agentId, done: async () => { for (const f of defers.splice(0).reverse()) await f() } }
+}
+
+describe('what a set-aside failure says of a subagent whose lane only waits for its run', () => {
+  it('an Agent-tool subagent started while a workflow runs: not settled, and not yet known to be a workflow\'s; never "not yet ended" (REPLAYED)', async () => {
+    const r = await waitingAgentToolSubagent()
+    try {
+      const db = new DatabaseSync(r.w.dbPath!, { readOnly: true })
+      try {
+        expect(unsettledLine(db as never, r.sessionId, r.agentId, 'general-purpose'))
+          .toBe(`The subagent it names (agent ${r.agentId}) is not settled, and whether it is a workflow's subagent is not yet known.`)
+      } finally { db.close() }
+    } finally { await r.done() }
+  }, 120_000)
 })
 
 describe('one pending event that will not land holds up no other (T2)', () => {

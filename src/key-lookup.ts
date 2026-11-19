@@ -326,12 +326,16 @@ function importedReturnOf(db: RunReadHandle & RegistryHandle, treeId: number | n
  * worker's exit). A leg that left none is said so, live or ended; a
  * checkpoint no registered leg wrote has no leg return, and is said so.
  */
-/** Whether a leg is a workflow's subagent: its registration a workflow's
- *  lane (placed or waiting), or the type a workflow's default subagents
- *  carry. */
-function isWorkflowLeg(db: RegistryHandle, reg: { sessionId: string; agentId: string; role: string | null }): boolean {
-  if (reg.role === WORKFLOW_SUBAGENT_AGENT_TYPE) return true
-  try { return workflowLaneStateOf(db, reg.sessionId, reg.agentId) !== null } catch { return false }
+/** What a live leg that left no return is: a workflow's subagent "not yet
+ *  ended" (its lane placed in a workflow's run, or the type a workflow's
+ *  default subagents carry); "live" for an Agent-tool subagent (D547); and,
+ *  while its lane only waits for a run (D669), not known to be either. */
+function liveLegWords(db: RegistryHandle, reg: { sessionId: string; agentId: string; role: string | null }): string {
+  if (reg.role === WORKFLOW_SUBAGENT_AGENT_TYPE) return 'it has not yet ended'
+  let lane: ReturnType<typeof workflowLaneStateOf> = null
+  try { lane = workflowLaneStateOf(db, reg.sessionId, reg.agentId) } catch { lane = null }
+  if (lane === null) return 'it is live'
+  return lane.waiting ? "it is not settled, and whether it is a workflow's subagent is not yet known" : 'it has not yet ended'
 }
 
 export function legReturnOf(db: RunReadHandle & RegistryHandle, treeId: number | null, cp: CheckpointRecord): LegReturn {
@@ -354,7 +358,7 @@ export function legReturnOf(db: RunReadHandle & RegistryHandle, treeId: number |
     // A live leg that is a workflow's subagent reads "not yet ended" (the
     // owner's ruling of 2026-11-19); an Agent-tool leg keeps "live" (D547).
     const line = state === 'live'
-      ? `The ${role} leg that wrote ${name} left no return yet: ${isWorkflowLeg(db, reg) ? 'it has not yet ended' : 'it is live'}.`
+      ? `The ${role} leg that wrote ${name} left no return yet: ${liveLegWords(db, reg)}.`
       : `The ${role} leg that wrote ${name} left no return: it ended ${endedWords[state]}, with no summary row.`
     return { leg, summary: null, line }
   }

@@ -27,7 +27,8 @@ import { REPLY_CEILING_BYTES } from '../src/server/reply-ceiling.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { type RunWorld, openRunWorld, insertEchoed, subagentStartHook } from './journal/run-world.js'
 import { hooksLeg } from './journal/standins.js'
-import { drainStaging } from './journal/capture-harness.js'
+import { drainStaging, openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession } from './journal/standins.js'
 
 let tmpDir: string
 beforeEach(() => { tmpDir = mkdtempSync(join(tmpdir(), 'tc-lookup-')) })
@@ -422,6 +423,45 @@ describe('keyless legs (D320, D326, D341)', () => {
       expect(legReturnStamp(db, { sessionId: 's1', agentId: 'dec' })).toEqual({ run: 'r1', key: 'k' })
     })
   })
+})
+
+/** The reviewer's replay (unit 13's confirmation): a workflow running in a
+ *  session (workflow-main-agent-works-alongside, 2.1.328, through line 8,
+ *  its three subagents started), then an Agent-tool subagent started in the
+ *  same session (agent-tool-background-return, 2.1.327, its Agent call and
+ *  its SubagentStart, type general-purpose). Its lane waits for a run
+ *  (workflow_wait 1): it may be the workflow's, and is not. */
+async function waitingAgentToolSubagent(): Promise<{ w: CaptureWorld; sessionId: string; agentId: string; done: () => Promise<void> }> {
+  const defers: Array<() => unknown> = []
+  const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+  await openCaptureWorld(w)
+  const host = recordedSession('2.1.328', 'workflow-main-agent-works-alongside.ndjson')
+  const sessionId = String(host[0]!['session_id'])
+  replayRecordedSession(w, host, { lines: (l) => l <= 8 })
+  const tool = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
+  const start = tool.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+  expect(tool[start]!['agent_type']).toBe('general-purpose')
+  replayRecordedSession(w, tool, { sessionId, lines: (l, e) => l <= start && !['SessionStart', 'SessionEnd', 'InstructionsLoaded'].includes(String(e['hook_event_name'])) })
+  const agentId = String(tool[start]!['agent_id'])
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try {
+    expect(db.prepare('SELECT agent_type, workflow_run, workflow_wait FROM session_registry WHERE agent_id = ?').all(agentId).map((r) => ({ ...r })))
+      .toEqual([{ agent_type: 'general-purpose', workflow_run: null, workflow_wait: 1 }])
+  } finally { db.close() }
+  return { w, sessionId, agentId, done: async () => { for (const f of defers.splice(0).reverse()) await f() } }
+}
+
+describe('a live leg whose lane only waits for its run', () => {
+  it('an Agent-tool subagent started while a workflow runs: not settled, and not yet known to be a workflow\'s; never "not yet ended" (REPLAYED)', async () => {
+    const r = await waitingAgentToolSubagent()
+    try {
+      const raw = new DatabaseSync(r.w.dbPath!)
+      try { registerSubagentLeg(raw, { sessionId: r.sessionId, agentId: r.agentId, role: 'general-purpose' }, { run: 'r1', key: 'k' }, { at: 2 }) } finally { raw.close() }
+      await r.w.store!.writeCheckpoint('state', { run: 'r1', key: 'k', leg: { sessionId: r.sessionId, agentId: r.agentId } })
+      const ret = r.w.store!.lookupKey({ run: 'r1', key: 'k' }).checkpoints[0]!.legReturn
+      expect([ret.line, ret.leg?.state]).toEqual(["The general-purpose leg that wrote checkpoint number 1 left no return yet: it is not settled, and whether it is a workflow's subagent is not yet known.", 'live'])
+    } finally { await r.done() }
+  }, 120_000)
 })
 
 describe('the agent\'s door (D337)', () => {
