@@ -24,8 +24,11 @@
  *  (14) a result that arrives while the run's events wait for this build's
  *       door (the upgrade's window) gets the unavailable line; its replay
  *       closes the run and adds no gap (the agent was told then);
- *  (15) a prompt carrying two notifications gets one line for each, joined
- *       by a newline in the one added context.
+ *  (15) a prompt is read as one notification (unit 11's second fixes), so
+ *       it gets one line;
+ *  (16) a workflow's result whose launch the journal never saw gets the
+ *       line of unseenLaunchLine, the run as the client's diagnostics name
+ *       it and no counts (D497); one of another session's chain gets none.
  */
 export const RESULT_LINE_LIMIT = 3000
 
@@ -240,6 +243,26 @@ function restTextLength(subagentsRemaining: number, workersRemaining: number): n
   }
 
   return length + 15
+}
+
+/**
+ * The line beside a workflow's result whose launch the journal never saw
+ * (D497: no workflow's result arrives with nothing beside it). Built only
+ * from what the journal holds: the run as the client's diagnostics name it
+ * (else the task the notification names), the label unknown, the launch not
+ * seen, and no counts: with no launch, the journal cannot say which of the
+ * subagents it saw were this run's (D573: it claims no count it cannot
+ * explain). A status other than "completed" as choice 6 gives it.
+ */
+export function unseenLaunchLine(input: { run: string | null; task: string; status: string | null }): string {
+  let line = input.run !== null
+    ? `treecontext: workflow run ${q(input.run)} (label unknown): the journal did not see this run's launch`
+    : `treecontext: the workflow result of the task ${q(input.task)} (label unknown): the journal did not see its launch`
+  line += ', so it cannot say which of the subagents it saw were this run\'s, and gives no counts.'
+  if (input.status !== 'completed') {
+    line += input.status === null ? ' The client gave its result no status.' : ` The client gave its result the status ${q(input.status)} (the client's words).`
+  }
+  return line
 }
 
 export function workflowResultLine(

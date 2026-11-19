@@ -3,8 +3,9 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
-import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, type TaskNotification, type NotificationUsage } from '../workflow-runs.js'
+import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, workflowRunIdOfDiagnostics, workflowOfOtherSession, type TaskNotification, type NotificationUsage, type ReadNotification } from '../workflow-runs.js'
 import { checkResult } from '../field-check.js'
+import { unseenLaunchLine } from '../workflow-result-line.js'
 import { resultLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
 import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
@@ -85,7 +86,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // unavailable; the doctor says what waits.
         if (namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId)) lines.push(UNAVAILABLE_RESULT_LINE)
       } else {
-        const said = await closeWorkflowRunAt(dbPath, session_id, r.done, at, r.diagnostics)
+        const said = await closeWorkflowRunAt(dbPath, session_id, r, at)
         fieldCheckAtResult(dbPath, session_id, r.usage, input, r.done, at)
         if (said !== null) lines.push(said.line)
       }
@@ -115,7 +116,7 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   const r = readTaskNotificationOf(message)
   if (r !== null) {
     const dbPath = resolveDbPath(input['cwd'] as string | undefined)
-    const said = await closeWorkflowRunAt(dbPath, sessionId, r.done, at, r.diagnostics)
+    const said = await closeWorkflowRunAt(dbPath, sessionId, r, at)
     fieldCheckAtResult(dbPath, sessionId, r.usage, input, r.done, at)
     // The moment to add a line beside the result has passed. A workflow's
     // result was given the line that says the journal is unavailable then
@@ -162,7 +163,8 @@ export const DROPPED_RESULT_LOST =
  *  door on the hook's own budget; a task no workflow run names (a
  *  background Agent-tool subagent, a shell) closes nothing. A store the door
  *  may not write leaves the result to the gap ledger (D314). */
-async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskNotification, at: number, diagnostics: string | null): Promise<{ line: string; workflow: boolean } | null> {
+async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadNotification, at: number): Promise<{ line: string; workflow: boolean } | null> {
+  const { done, diagnostics } = read
   let db: DatabaseType | null = null
   // Whether the task is a workflow's: from here on a failure leaves the
   // result with the line that says the journal is unavailable (D642).
@@ -175,6 +177,16 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, done: TaskN
     // still live sent no stop event (a turn limit): settled now, by this
     // event, one UPDATE that changes nothing for any other task.
     if (workflowRunOfTask(db, done.taskId, sessionId) === null) {
+      // D497: a workflow's result whose launch the journal never saw (the
+      // client's own structure says it is a workflow's) still gets a line,
+      // built from what the journal holds; it closes, settles and marks
+      // nothing. A task or run of another session's chain is not this
+      // session's: no line.
+      if (isWorkflowNotification(read)) {
+        const run = workflowRunIdOfDiagnostics(diagnostics)
+        if (workflowOfOtherSession(db, sessionId, done.taskId, run)) return null
+        return { line: unseenLaunchLine({ run, task: done.taskId, status: done.status }), workflow: true }
+      }
       // R9: the notification carries no moment of its own; one arriving
       // after a resume, before the resumed life showed any event of its
       // own, is taken for the earlier life's late notice (latestLifeActed

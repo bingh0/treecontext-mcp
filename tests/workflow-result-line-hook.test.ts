@@ -19,7 +19,8 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations, maxSupportedVersion } from '../src/persistence/migrations/index.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
-import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../src/workflow-runs.js'
+import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf, isWorkflowNotification, workflowRunIdOfDiagnostics } from '../src/workflow-runs.js'
+import { unseenLaunchLine } from '../src/workflow-result-line.js'
 import { UNAVAILABLE_RESULT_LINE, replayedCountOf, fitResultLines, resultLinesLeftOut } from '../src/hooks/workflow-result.js'
 import { DROPPED_RESULT_LOST } from '../src/hooks/user-prompt-submit.js'
 import { GAP_LEDGER_FILE } from '../src/hooks/gap-ledger.js'
@@ -564,6 +565,12 @@ describe('the client\'s structure: one notification, its fields from its head, t
     const r = runHook(w, 'user-prompt-submit', { session_id: s2, prompt: String(e1[r1!]!['prompt']), hook_event_name: 'UserPromptSubmit' })
     expect(r.stdout.trim()).toBe('')
     expect(q(w, 'SELECT ended_at FROM workflow_launches WHERE task_id = ?', l1!.taskId)).toEqual([{ ended_at: null }])
+    // A task id the journal never saw whose diagnostics name S1's run (a
+    // relaunch of it): S1's run, not this session's, never one whose launch
+    // the journal did not see: no line.
+    const other = String(e1[r1!]!['prompt']).replace(`<task-id>${l1!.taskId}</task-id>`, '<task-id>wunknown1</task-id>')
+    expect(readTaskNotificationOf(other)!.done.taskId).toBe('wunknown1')
+    expect(runHook(w, 'user-prompt-submit', { session_id: s2, prompt: other, hook_event_name: 'UserPromptSubmit' }).stdout.trim()).toBe('')
     expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?", l1!.run)).toEqual([])
     // Delivered in its own session, the same text closes it.
     runHook(w, 'user-prompt-submit', { session_id: String(e1[0]!['session_id']), prompt: String(e1[r1!]!['prompt']), hook_event_name: 'UserPromptSubmit' })
@@ -608,6 +615,67 @@ describe('the client\'s structure: one notification, its fields from its head, t
     expect(fields.length).toBeGreaterThanOrEqual(4)
     expect(fields.map((k) => [k, forgedRow[k]])).toEqual(fields.map((k) => [k, measure[k]]))
   }, 240_000)
+})
+
+describe('a workflow\'s result whose launch the journal never saw (D497)', () => {
+  it('every recorded notification: a workflow\'s told from an Agent-tool subagent\'s by the client\'s structure alone, and the run its diagnostics name is its launch\'s', () => {
+    const kinds = { workflow: 0, agentTool: 0, runMatched: 0 }
+    for (const version of ['2.1.327', '2.1.328']) {
+      for (const file of readdirSync(join(RECORDED_HOOK_EVENTS, version)).filter((f) => f.endsWith('.ndjson'))) {
+        const events = recordedSession(version, file)
+        const launches = new Map(launchesOf(events).map((l) => [l.taskId, l.run]))
+        for (const e of events) {
+          const p = e['prompt']
+          if (e['hook_event_name'] !== 'UserPromptSubmit' || typeof p !== 'string' || !p.trimStart().startsWith('<task-notification>')) continue
+          const read = readTaskNotificationOf(p)!
+          // The summary's words are the script's: a workflow's reads
+          // `Dynamic workflow "…"`, used here only to check the hint.
+          const isWorkflow = /<summary>Dynamic workflow /.test(p)
+          expect(isWorkflowNotification(read), `${version}/${file}`).toBe(isWorkflow)
+          if (!isWorkflow) { kinds.agentTool++; continue }
+          kinds.workflow++
+          const run = launches.get(read.done.taskId)
+          expect(run, `${version}/${file}: the launch of ${read.done.taskId} is recorded`).toBeDefined()
+          expect(workflowRunIdOfDiagnostics(read.diagnostics), `${version}/${file}`).toBe(run)
+          kinds.runMatched++
+        }
+      }
+    }
+    expect(kinds).toEqual({ workflow: 27, agentTool: 5, runMatched: 27 })
+  })
+
+  it('the line names the run the diagnostics name, the launch not seen, no counts; it closes, settles and marks nothing (two-workflows-at-once, B\'s launch not fired)', async () => {
+    // COMPOSED, said as such: two-workflows-at-once.ndjson (2.1.328) fired
+    // up to B's result with B's launch left out, as a launch the journal
+    // never saw (hooks not yet installed, the event lost).
+    const w = world()
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.328', 'two-workflows-at-once.ndjson')
+    const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    const [a, b] = launchesOf(events)
+    const launchB = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response'])?.taskId === b!.taskId)
+    const [rb] = resultLines(events)
+    replayRecordedSession(w, events, { lines: (l) => l < rb! && l !== launchB })
+    const before = { launches: q(w, 'SELECT * FROM workflow_launches ORDER BY run'), lanes: q(w, 'SELECT * FROM session_registry ORDER BY agent_id'), nodes: q(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'") }
+    const fired = replayRecordedSession(w, events, { lines: (l) => l === rb })
+    expect(addedContext(fired, rb!)).toBe(unseenLaunchLine({ run: b!.run, task: b!.taskId, status: 'completed' }))
+    expect(addedContext(fired, rb!)).toBe(`treecontext: workflow run "${b!.run}" (label unknown): the journal did not see this run's launch, so it cannot say which of the subagents it saw were this run's, and gives no counts.`)
+    expect({ launches: q(w, 'SELECT * FROM workflow_launches ORDER BY run'), lanes: q(w, 'SELECT * FROM session_registry ORDER BY agent_id'), nodes: q(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'") }).toEqual(before)
+    expect(q(w, 'SELECT ended_at FROM workflow_launches WHERE task_id = ?', a!.taskId)).toEqual([{ ended_at: null }])
+  }, 120_000)
+
+  it('the same result whose structure is not certain gets no line', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    const [, b] = launchesOf(events)
+    const launchB = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response'])?.taskId === b!.taskId)
+    const [rb] = resultLines(events)
+    events[rb!]!['prompt'] = String(events[rb!]!['prompt']).replace('<result>', '<result></result><result>')
+    expect(readTaskNotificationOf(events[rb!]!['prompt'])!.certain).toBe(false)
+    const fired = replayRecordedSession(w, events, { lines: (l) => l <= rb! && l !== launchB })
+    expect(addedContext(fired, rb!)).toBeNull()
+  }, 120_000)
 })
 
 describe('the line\'s read apart from the close (D642)', () => {

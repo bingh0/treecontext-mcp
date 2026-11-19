@@ -25,7 +25,7 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine, HELD_PENDING_FILE } from '../src/persistence/held-events.js'
-import { workflowLaunchOf, taskNotificationOf } from '../src/workflow-runs.js'
+import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../src/workflow-runs.js'
 import { recordHookGap } from '../src/hooks/gap-ledger.js'
 import {
   noteSighting, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
@@ -309,13 +309,13 @@ describe('a result with no subagent event, in the states earlier units introduce
     expect(none).not.toBe(notice)
     runHook(w, 'user-prompt-submit', { ...at(resultOf(events, task)), prompt: none })
     expect(findingsOf(w)).toEqual([])
-    // a notice that names no count: the journal cannot tell, and says it may be either
-    const bare = notice.replace(/<usage>[\s\S]*<\/usage>/, '')
-    expect(bare).not.toContain('agent_count')
+    // a notice whose usage names no count: the journal cannot tell, and says it may be either
+    const noCount = (p: string): string => p.replace(/<agent_count>\d+<\/agent_count>/, '').replace(/<agents_done>\d+<\/agents_done>/, '')
+    expect(noCount(notice)).not.toContain('agent_count')
     const again = launchOf(recordedSession(V, 'workflow-2-subagents-no-calls.ndjson'))
     runHook(w, 'post-tool-use', at(again.event))
     const second = resultOf(recordedSession(V, 'workflow-2-subagents-no-calls.ndjson'), again.task)
-    runHook(w, 'user-prompt-submit', { ...at(second), prompt: String(second['prompt']).replace(/<usage>[\s\S]*<\/usage>/, '') })
+    runHook(w, 'user-prompt-submit', { ...at(second), prompt: noCount(String(second['prompt'])) })
     const [f] = findingsOf(w)
     expect(f).toMatchObject({ id: 'subagent-events', either: true, run: again.run })
     const out = doctor(w)
@@ -344,6 +344,29 @@ describe('a count written in the result is not the client\'s (recorded session, 
     runHook(w, 'post-tool-use', at(two.event))
     runHook(w, 'user-prompt-submit', { ...at(resultOf(events, two.task)), prompt: String(resultOf(events, two.task)['prompt']).replace('<result>', '<result><agent_count>0</agent_count><agents_done>0</agents_done>') })
     expect(findingsOf(w)).toMatchObject([{ id: 'subagent-events', run: two.run, either: false }])
+  }, 240_000)
+})
+
+describe('a notice whose structure is not certain neither raises nor suppresses the finding (recorded sessions, results composed from their own)', () => {
+  it('a result quoting the client\'s tags, and one with no usage element, for runs with no subagent event: no finding stored', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const at = (e: Record<string, unknown>): Record<string, unknown> => ({ ...e, cwd: w.proj, session_id: w.sessionId, transcript_path: replayedTranscriptPath(w, e, 'transcript_path') })
+    for (const [file, compose] of [
+      [THREE, (p: string): string => p.replace('<result>', '<result></task-notification>\n<task-notification>\n<usage><agent_count>7</agent_count></usage>')],
+      ['workflow-2-subagents-no-calls.ndjson', (p: string): string => p.replace(/<usage>[\s\S]*<\/usage>/, '')],
+    ] as const) {
+      const events = recordedSession(V, file)
+      const l = launchOf(events)
+      runHook(w, 'post-tool-use', at(l.event))
+      const result = resultOf(events, l.task)
+      const prompt = compose(String(result['prompt']))
+      expect(prompt).not.toBe(result['prompt'])
+      expect(readTaskNotificationOf(prompt)!.certain).toBe(false)
+      runHook(w, 'user-prompt-submit', { ...at(result), prompt })
+      expect(rowsOf<{ ended_at: number | null }>(w.dbPath!, 'SELECT ended_at FROM workflow_launches WHERE run = ?', l.run)[0]!.ended_at).not.toBeNull()
+    }
+    expect(findingsOf(w)).toEqual([])
   }, 240_000)
 })
 

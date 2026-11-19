@@ -45,7 +45,7 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
-import { registryChainOf, hasWorkflowPlacement, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
@@ -255,6 +255,24 @@ export function readTaskNotificationOf(prompt: unknown): ReadNotification | null
     : { done, certain: true, ...structure }
 }
 
+/** Whether a notification is a workflow's, read from the client's own
+ *  structure alone, as a hint: certain, and carrying the `<diagnostics>`
+ *  element (recorded, 2.1.327 and 2.1.328: every workflow's notification
+ *  carries one, no Agent-tool subagent's does). The summary, whose words
+ *  quote the workflow script's description, never decides it. */
+export function isWorkflowNotification(r: ReadNotification): boolean {
+  return r.certain && r.diagnostics !== null
+}
+
+/** The run id the client's diagnostics name (recorded, 2.1.327 and 2.1.328:
+ *  the per-agent results file `…/subagents/workflows/<run>/journal.jsonl`,
+ *  else `resumeFromRunId: '<run>'`), or null where they name none. */
+export function workflowRunIdOfDiagnostics(diagnostics: string | null): string | null {
+  if (diagnostics === null) return null
+  const m = /\/subagents\/workflows\/([A-Za-z0-9_.-]{1,200})\/journal\.jsonl/.exec(diagnostics) ?? /resumeFromRunId: '([A-Za-z0-9_.-]{1,200})'/.exec(diagnostics)
+  return m ? m[1]! : null
+}
+
 /** The diagnostics and usage of a notification whose structure is the
  *  recorded one (readTaskNotificationOf), or null where it is not. */
 function certainStructureOf(prompt: string): { diagnostics: string | null; usage: NotificationUsage } | null {
@@ -336,6 +354,23 @@ export function workflowRunOfTask(db: ReadHandle, taskId: string, sessionId: str
   const chain = launchSessionsOf(db, sessionId)
   const r = db.prepare(`SELECT run FROM workflow_launches WHERE task_id = ? AND session_id IN (${inList(chain.length)})`).get(taskId, ...chain) as { run: string } | undefined
   return r?.run ?? null
+}
+
+/** Whether a workflow's task or run is another session's: the journal holds
+ *  a launch of the task, or a launch or a lane of the run, in a session
+ *  outside the notifying session's /clear chain. Such a result is not this
+ *  session's, never one whose launch the journal did not see. */
+export function workflowOfOtherSession(db: ReadHandle, sessionId: string, taskId: string, run: string | null): boolean {
+  const chain = launchSessionsOf(db, sessionId)
+  const outside = `session_id NOT IN (${inList(chain.length)})`
+  if (hasLaunches(db)) {
+    if (db.prepare(`SELECT 1 FROM workflow_launches WHERE task_id = ? AND ${outside} LIMIT 1`).get(taskId, ...chain) !== undefined) return true
+    if (run !== null && db.prepare(`SELECT 1 FROM workflow_launches WHERE run = ? AND ${outside} LIMIT 1`).get(run, ...chain) !== undefined) return true
+  }
+  if (run !== null && hasWorkflowLanes(db as RegistryHandle)) {
+    if (db.prepare(`SELECT 1 FROM session_registry WHERE workflow_run = ? AND ${outside} LIMIT 1`).get(run, ...chain) !== undefined) return true
+  }
+  return false
 }
 
 /** The task ids a list of the client's background tasks names as

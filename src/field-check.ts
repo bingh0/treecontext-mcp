@@ -343,11 +343,15 @@ export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string;
     // The run file's sign, whatever the lanes: the file the close read.
     if (runFileMissingBesideSubagents(db, e.run)) noteSighting(db, { id: 'run-file', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
     if (lanes.length === 0) {
-      // The client's own count of subagents it ran, from its notice's usage
-      // (null where the notice's structure is not certain: raised, nothing
-      // suppressed): none is a workflow that started no subagents (D521),
-      // the journal can tell and says nothing.
-      const { count, done } = e.usage ?? { count: null, done: null }
+      // A notice whose structure is not certain (e.usage null: tags in the
+      // text it quotes, or no usage element) neither raises nor suppresses
+      // the finding: only the client's own usage, read with certainty, can
+      // raise one that nothing clears.
+      if (e.usage === null) return
+      // The client's own count of subagents it ran: none is a workflow that
+      // started no subagents (D521), the journal can tell and says nothing;
+      // a usage that names no count may be either.
+      const { count, done } = e.usage
       if (count === 0 && (done === null || done === 0)) return
       const replies = (count ?? 0) > 0 || (done ?? 0) > 0
       noteSighting(db, { id: 'subagent-events', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task, agents: count === null && done === null ? null : Math.max(count ?? 0, done ?? 0), either: !replies })

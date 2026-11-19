@@ -18,7 +18,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  workflowResultLine, RESULT_LINE_LIMIT,
+  workflowResultLine, unseenLaunchLine, RESULT_LINE_LIMIT,
   type ResultLineRun, type ResultLineSubagent, type ResultLineWorker, type LaneOutcome,
 } from '../src/workflow-result-line.js'
 
@@ -513,5 +513,29 @@ describe('the line beside a workflow result: properties over generated runs', ()
       const p = parse(got, input.run)
       expect(p.rest).not.toBeNull()
     }
+  })
+})
+
+describe('the line beside a workflow\'s result whose launch the journal never saw (D497)', () => {
+  it('names the run as the client\'s diagnostics name it, the label unknown, the launch not seen, and no counts', () => {
+    expect(unseenLaunchLine({ run: 'wf_b9a66a20-bbb', task: 'wvbosk537', status: 'completed' })).toBe(
+      'treecontext: workflow run "wf_b9a66a20-bbb" (label unknown): the journal did not see this run\'s launch, so it cannot say which of the subagents it saw were this run\'s, and gives no counts.')
+  })
+
+  it('with no run id in the diagnostics, names the task; a status other than completed is the client\'s words', () => {
+    expect(unseenLaunchLine({ run: null, task: 'wvbosk537', status: 'failed' })).toBe(
+      'treecontext: the workflow result of the task "wvbosk537" (label unknown): the journal did not see its launch, so it cannot say which of the subagents it saw were this run\'s, and gives no counts.'
+      + ' The client gave its result the status "failed" (the client\'s words).')
+    expect(unseenLaunchLine({ run: 'r', task: 't', status: null })).toMatch(/ The client gave its result no status\.$/)
+  })
+
+  it('quotes and cuts the client\'s text as the line does, and stays one line under the limit', () => {
+    const long = `a"b\n${'x'.repeat(5000)}`
+    const line = unseenLaunchLine({ run: long, task: long, status: long })
+    expect(line).not.toContain('\n')
+    expect(line).toContain(`"a'b ${'x'.repeat(95)}…"`)
+    expect(cp(line)).toBeLessThan(RESULT_LINE_LIMIT)
+    expect(line.match(/(label unknown)/g)).toHaveLength(1)
+    expect(line).not.toMatch(/\d+ subagents?/)
   })
 })
