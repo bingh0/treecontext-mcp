@@ -1,7 +1,7 @@
 import { basename, dirname } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { isBusyError } from '../persistence/node-sqlite.js'
-import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, openHookDb, isDirectInvocation, HOOK_STARTED_AT } from './shared.js'
+import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT } from './shared.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
@@ -10,7 +10,7 @@ import { hasRegistry, registerSelf, retireAllSubagents, type GitSelf } from '../
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf } from './git-self.js'
 import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
-import { briefLines } from '../brief-policy.js'
+import { briefsForPacket, liveBriefLinesWithin, type PacketBriefs } from '../brief-policy.js'
 import { recordHookGap } from './gap-ledger.js'
 import { ticketTextIn, readTicket, trustedWorkerLane } from '../ticket.js'
 import { hasLegColumns, legOf, linkClientSession, workerOfSession, recordWorkerProcess, WORKER_AGENT_ID, LINKED_BY_SESSION_START, type LegRegistration } from '../persistence/leg-registry.js'
@@ -353,6 +353,16 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // budget; carried once. A compact is no new session.
       let found: string[] = []
       let carriedFound = false
+      // D505, D532, D643, D539: a brief in effect is never in effect unseen.
+      // The lines of briefs no longer handed out sit with the lines that
+      // never give way, after the field check's findings; the briefs in
+      // effect come last and give way first, to one line.
+      let briefs: PacketBriefs | null = null
+      try {
+        briefs = briefsForPacket(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), hookNowSec())
+      } catch (err) {
+        dbg('hook:session-start', 'briefs could not be read — left out of the packet', { error: messageOf(err) })
+      }
       if (source !== 'compact') {
         try {
           found = takeNewFindings(db, Date.now() / 1000).map(findingPacketLine)
@@ -360,6 +370,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           dbg('hook:session-start', 'the field check\'s findings could not be read — carried at a later start', { error: messageOf(err) })
         }
       }
+      const kept = [...found, ...(briefs?.aside ?? [])]
       if (source === 'clear') {
         try {
           const now = new Date()
@@ -376,7 +387,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // id. Say so; never claim the session has no checkpoint (D216).
             payload = UNKNOWN_PREDECESSOR
           } else {
-            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, found)
+            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, kept)
             carriedFound = true
             if (packet.nudged) {
               try { markNudged(db, chain, localDate) } catch (err) {
@@ -405,19 +416,15 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           }
         }
         const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0 })
-        payload = [...own, ...found, ...(rest ? [rest] : [])].join('\n')
+        payload = [...own, ...kept, ...(rest ? [rest] : [])].join('\n')
         carriedFound = true
       }
       // A packet that held no chapter summary or bookmark to follow (an
       // unknown predecessor, a read that failed) opens with the lines.
-      if (!carriedFound && found.length > 0) payload = [...found, payload].join('\n')
-      // D505, D532: a brief in effect is never in effect unseen, and one no
-      // longer handed out is named as such, whatever the start.
-      try {
-        const briefs = briefLines(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), hookNowSec())
-        if (briefs.length > 0) payload = [payload, ...briefs].filter((l) => l !== '').join('\n')
-      } catch (err) {
-        dbg('hook:session-start', 'briefs could not be read — left out of the packet', { error: messageOf(err) })
+      if (!carriedFound && kept.length > 0) payload = [...kept, payload].join('\n')
+      if (briefs !== null && briefs.oneLine !== null) {
+        const room = SOURCE_BUDGETS[source] - payload.length
+        payload = [payload, ...liveBriefLinesWithin(briefs, room)].filter((l) => l !== '').join('\n')
       }
       // The upgrade's window, told once (door-wait.ts): how many events
       // waited and were replayed, how many could not be, and the gap rows.

@@ -80,32 +80,90 @@ export function lastHandedOutOf(db: RunReadHandle, briefs: BriefRecord[]): Map<s
   return out
 }
 
+/** How long a role, run or key is shown in a brief's line: the names are
+ *  written by a client or a model, and one line must not grow with them. */
+export const BRIEF_NAME_CHARS = 60
+
+const clipName = (text: string): string => (text.length <= BRIEF_NAME_CHARS ? text : `${text.slice(0, BRIEF_NAME_CHARS - 1)}…`)
+
+/** The room the lines of briefs no longer handed out may take in the packet,
+ *  past the lines before them (D643: they never give way to the budget, but
+ *  a count of them has no bound of its own, so the lines past this room are
+ *  counted in one line). */
+export const ASIDE_BRIEFS_PACKET_CHARS = 1500
+
+/** What the packet carries of briefs: the lines that sit with those that never
+ *  give way (D643), and the briefs in effect, which give way first (D539). */
+export interface PacketBriefs {
+  /** Briefs no longer handed out, one line each (the first whole, with the way to brief a workflow). */
+  aside: string[]
+  /** Each brief in effect, one line each. */
+  live: string[]
+  /** What the briefs in effect become when they do not fit, or null with none in effect. */
+  oneLine: string | null
+}
+
+function liveLine(b: BriefRecord, last: number | null, nowSec: number): string {
+  const role = roleWords(clipName(b.role)), run = clipName(b.run), key = clipName(b.key)
+  return `Brief in effect: role ${role}, run "${run}", key "${key}", written ${daysAgo(daysBetween(nowSec, b.createdAt))}, `
+    + `${last === null ? 'never handed out' : `last handed out ${daysAgo(daysBetween(nowSec, last))}`}. `
+    + `Closing the run "${run}" ends the brief${BUILT_IN_AGENT_TYPES.includes(b.role) ? ` for ${role}` : ''}.`
+}
+
+const asideLine = (b: BriefRecord, nowSec: number, whole: boolean): string =>
+  `Brief no longer handed out: role "${clipName(b.role)}", run "${clipName(b.run)}", key "${clipName(b.key)}", written ${daysAgo(daysBetween(nowSec, b.createdAt))}`
+  + (whole ? `; it is addressed to every default subagent of every workflow, so it is kept as written and handed to none. ${BRIEF_A_WORKFLOW_THROUGH_A_NAMED_TYPE}` : '.')
+
 /**
  * The lines every reader of briefs shows (D505, D532): each brief in effect
  * with its role, run and key, when it was written and when it was last
  * handed out, and that closing its run ends it; each stored brief no longer
  * handed out, named as such with the way to brief a workflow. Empty when
- * the store holds neither.
+ * the store holds neither. Names are cut at BRIEF_NAME_CHARS.
  */
 export function briefLines(db: RunReadHandle, treeId: number | null, nowSec: number): string[] {
   const live = allBriefsInEffect(db, treeId)
   const aside = briefsNotHandedOut(db, treeId)
   if (live.length === 0 && aside.length === 0) return []
   const handed = lastHandedOutOf(db, live)
-  const lines: string[] = []
-  for (const b of live) {
-    const last = handed.get(b.nodeId) ?? null
-    lines.push(
-      `Brief in effect: role ${roleWords(b.role)}, run "${b.run}", key "${b.key}", written ${daysAgo(daysBetween(nowSec, b.createdAt))}, `
-      + `${last === null ? 'never handed out' : `last handed out ${daysAgo(daysBetween(nowSec, last))}`}. `
-      + `Closing the run "${b.run}" ends the brief${BUILT_IN_AGENT_TYPES.includes(b.role) ? ` for ${roleWords(b.role)}` : ''}.`,
-    )
+  return [
+    ...live.map((b) => liveLine(b, handed.get(b.nodeId) ?? null, nowSec)),
+    ...aside.map((b) => asideLine(b, nowSec, true)),
+  ]
+}
+
+/** The briefs as the session-start packet places them (D643, D539, D505). */
+export function briefsForPacket(db: RunReadHandle, treeId: number | null, nowSec: number): PacketBriefs {
+  const liveRows = allBriefsInEffect(db, treeId)
+  const asideRows = briefsNotHandedOut(db, treeId)
+  const handed = lastHandedOutOf(db, liveRows)
+  const aside: string[] = []
+  let used = 0
+  for (const [i, b] of asideRows.entries()) {
+    const line = asideLine(b, nowSec, i === 0)
+    const rest = asideRows.length - i
+    // The line that says how many more is kept inside the room too.
+    const more = `…and ${rest - 1} more briefs no longer handed out; the status lists them.`
+    if (used + line.length + 1 + (rest > 1 ? more.length + 1 : 0) > ASIDE_BRIEFS_PACKET_CHARS && i > 0) {
+      aside.push(`…and ${rest} more brief${rest === 1 ? '' : 's'} no longer handed out; the status lists them.`)
+      break
+    }
+    aside.push(line)
+    used += line.length + 1
   }
-  for (const b of aside) {
-    lines.push(
-      `Brief no longer handed out: role "${b.role}", run "${b.run}", key "${b.key}", written ${daysAgo(daysBetween(nowSec, b.createdAt))}; `
-      + `it is addressed to every default subagent of every workflow, so it is kept as written and handed to none. ${BRIEF_A_WORKFLOW_THROUGH_A_NAMED_TYPE}`,
-    )
+  const oldest = liveRows.reduce((m, b) => Math.min(m, b.createdAt), Infinity)
+  return {
+    aside,
+    live: liveRows.map((b) => liveLine(b, handed.get(b.nodeId) ?? null, nowSec)),
+    oneLine: liveRows.length === 0 ? null
+      : `Briefs in effect: ${liveRows.length}, the oldest written ${daysAgo(daysBetween(nowSec, oldest))}; the status lists them.`,
   }
-  return lines
+}
+
+/** The briefs in effect as far as `room` characters hold them: every line, or
+ *  when they would not all fit, the one line (kept whatever the room). */
+export function liveBriefLinesWithin(b: PacketBriefs, room: number): string[] {
+  if (b.oneLine === null) return []
+  const whole = b.live.reduce((n, l) => n + l.length + 1, 0)
+  return whole <= room ? b.live : [b.oneLine]
 }

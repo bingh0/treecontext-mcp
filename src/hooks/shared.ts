@@ -674,7 +674,7 @@ export function parseHookInput(): any {
 
 export type SessionSource = 'startup' | 'clear' | 'compact' | 'resume' | 'unknown'
 
-const SOURCE_BUDGETS: Record<SessionSource, number> = {
+export const SOURCE_BUDGETS: Record<SessionSource, number> = {
   startup: 5000,
   clear: 3000,
   compact: 2000,

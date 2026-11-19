@@ -14,14 +14,17 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openCaptureWorld, runHook, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession, replayRecordedSession, clientRunFilesBeside, type ReplayedEvent } from './journal/standins.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, briefAsAnEarlierBuildWrote, type ReplayedEvent } from './journal/standins.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations, maxSupportedVersion } from '../src/persistence/migrations/index.js'
 import { briefLines } from '../src/brief-policy.js'
-import { briefsInEffect, briefsNotHandedOut } from '../src/runs.js'
+import { briefsInEffect, briefsNotHandedOut, allBriefsInEffect } from '../src/runs.js'
+import { spawnCli } from './helpers/cli-spawn.js'
+import { openRunWorld, briefFor, type RunWorld } from './journal/run-world.js'
 import { BriefRefusedError } from '../src/brief-policy.js'
+import { WORKFLOW_SUBAGENT_START_LINE } from '../src/hooks/subagent-start.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -41,8 +44,12 @@ async function storedCatchAllBrief(w: CaptureWorld, run: string): Promise<string
   return b.nodeId
 }
 
+/** The context each SubagentStart hook added ('' when it added none). */
 const startContexts = (fired: ReplayedEvent[]): string[] =>
-  fired.filter((f) => f.event === 'SubagentStart').map((f) => f.stdout.join('').trim())
+  fired.filter((f) => f.event === 'SubagentStart').map((f) => {
+    const out = f.stdout.join('').trim()
+    return out === '' ? '' : (JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext
+  })
 
 const registry = (w: CaptureWorld, sqlText: string): Array<Record<string, unknown>> => {
   const db = new DatabaseSync(w.dbPath!, { readOnly: true })
@@ -124,7 +131,8 @@ describe('a lane whose run is not yet known: two workflows at once', () => {
     const fired = replay(w, '2.1.328', 'two-workflows-at-once.ndjson')
     const starts = startContexts(fired)
     expect(starts).toHaveLength(5)
-    expect(starts.every((s) => s === '')).toBe(true)
+    expect(starts.every((s) => s === WORKFLOW_SUBAGENT_START_LINE)).toBe(true)
+    for (const s of starts) expect(s).not.toContain('review the login form')
     // Not one of them became a leg of the stored brief's run.
     expect(registry(w, "SELECT 1 FROM session_registry WHERE run = 'login-rework'")).toEqual([])
   })
@@ -137,7 +145,8 @@ describe('a relaunch', () => {
     await storedCatchAllBrief(w, 'login-rework')
     const fired = replay(w, '2.1.328', 'workflow-relaunch-2-replayed-1-ran.ndjson')
     expect(startContexts(fired).length).toBeGreaterThan(0)
-    expect(startContexts(fired).every((s) => s === '')).toBe(true)
+    expect(startContexts(fired).every((s) => s === WORKFLOW_SUBAGENT_START_LINE)).toBe(true)
+    for (const s of startContexts(fired)) expect(s).not.toContain('review the login form')
     expect(registry(w, "SELECT 1 FROM session_registry WHERE run = 'login-rework'")).toEqual([])
   })
 })
@@ -193,4 +202,67 @@ describe('the brief lines', () => {
     await w.store!.closeRun({ run: 'r1', by: 'harness', reason: 'done' })
     expect(briefLines(db, null, 5_000)).toEqual([])
   })
+})
+
+describe('the catch-all brief is not in effect, as well as not handed out (D532)', () => {
+  it('is listed once, as no longer handed out, never among the briefs in effect', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const stored = await storedCatchAllBrief(w, 'login-rework')
+    await w.store!.openRun({ run: 'search-rework', by: 'harness' })
+    const live = await w.store!.writeBrief('search carefully', { run: 'search-rework', key: 'search-box', role: 'reviewer', by: 'harness' })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    defers.push(() => db.close())
+    expect(allBriefsInEffect(db, null).map((b) => b.nodeId)).toEqual([live.nodeId])
+    expect(briefsNotHandedOut(db, null).map((b) => b.nodeId)).toEqual([stored])
+    const lines = briefLines(db, null, Date.now() / 1000)
+    expect(lines.filter((l) => l.startsWith('Brief in effect:'))).toHaveLength(1)
+    expect(lines.filter((l) => l.startsWith('Brief in effect:') && l.includes('"workflow-subagent"'))).toEqual([])
+    expect(lines.filter((l) => l.startsWith('Brief no longer handed out:'))).toHaveLength(1)
+  })
+})
+
+describe('last handed out (D505)', () => {
+  it('is the newest leg that took the brief when two legs took it at different times', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.openRun({ run: 'login-rework', by: 'harness' })
+    const b = await w.store!.writeBrief('review the login form', { run: 'login-rework', key: 'login-form', role: 'reviewer', by: 'harness', at: 1_000 })
+    const db = new DatabaseSync(w.dbPath!)
+    defers.push(() => db.close())
+    // Two legs of the one brief: the older first, then the newer, and an
+    // ambiguous start naming the brief among its candidates, older than both.
+    const cols = (db.prepare("PRAGMA table_info(session_registry)").all() as Array<{ name: string }>).map((c) => c.name)
+    expect(cols).toContain('brief_id')
+    const insert = db.prepare('INSERT INTO session_registry (session_id, agent_id, agent_type, brief_id, started_at) VALUES (?, ?, ?, ?, ?)')
+    insert.run('s', 'a-newer', 'reviewer', b.nodeId, 1_000 + 5 * 86_400)
+    insert.run('s', 'a-older', 'reviewer', b.nodeId, 1_000 + 2 * 86_400)
+    const now = 1_000 + 9 * 86_400
+    // Handed out 4 days ago (the newer leg), not 7 (the older).
+    expect(briefLines(db, null, now)).toEqual([
+      'Brief in effect: role "reviewer", run "login-rework", key "login-form", written 9 days ago, last handed out 4 days ago. Closing the run "login-rework" ends the brief.',
+    ])
+  })
+})
+
+describe('the doctor\'s Briefs row', () => {
+  const briefsRow = (w: RunWorld): string => {
+    const r = spawnCli(['doctor', '--no-debug'], { home: w.home!, cwd: w.proj!, env: { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') } })
+    const row = r.stdout.split('\n').find((l) => /^\[\w+\]\s+Briefs: /.test(l))
+    expect(row, `no Briefs row in:\n${r.stdout.slice(0, 1500)}`).toBeDefined()
+    return row!
+  }
+
+  it('is ok when every brief is handed out, and warns when a stored one is not', async () => {
+    const w: RunWorld = { defer: (f) => { defers.push(f) } } as RunWorld
+    await openRunWorld(w)
+    await w.store!.openRun({ run: 'search-rework', by: 'harness' })
+    await briefFor(w, 'reviewer', 'search-rework', 'search-box')
+    expect(briefsRow(w)).toMatch(/^\[ok\]\s+Briefs: /)
+    await w.store!.openRun({ run: 'login-rework', by: 'harness' })
+    await briefAsAnEarlierBuildWrote(w, 'workflow-subagent', 'login-rework', 'login-form')
+    const row = briefsRow(w)
+    expect(row).toMatch(/^\[warn\]\s+Briefs: /)
+    expect(row).toContain('Brief no longer handed out: role "workflow-subagent", run "login-rework"')
+  }, 120_000)
 })

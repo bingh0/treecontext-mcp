@@ -27,6 +27,7 @@ import { mcpOver, parseTool } from '../world.js'
 import { type RunWorld, stringSteps, openRunWorld, sessionClient, briefFor, seedCheckpoints, sessionStartHook, startContext } from '../run-world.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, hooksSubagent, hooksLeg, briefAsAnEarlierBuildWrote, type ReplayedEvent } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
+import { WORKFLOW_SUBAGENT_START_LINE, WORKFLOW_RUNNING_START_LINE } from '../../../src/hooks/subagent-start.js'
 import { spawnCli } from '../../helpers/cli-spawn.js'
 
 type Reader = 'the session-start packet' | 'the status' | 'the doctor'
@@ -51,6 +52,14 @@ const sql = <T>(w: WorkflowBriefsWorld, query: string, ...params: Array<string |
 const briefRows = (w: WorkflowBriefsWorld): Array<{ node_id: string; role: string; run: string; key: string }> =>
   sql(w, `SELECT node_id, json_extract(metadata_json, '$.brief_for') AS role, json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$.key') AS key
             FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'`)
+
+/** The text of every brief the store holds (what a hand-out would carry). */
+const briefTexts = (w: WorkflowBriefsWorld): string[] => {
+  const texts = sql<{ content: string }>(w, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'").map((r) => String(r.content))
+  expect(texts.length, 'the store holds a brief to look for').toBeGreaterThan(0)
+  for (const t of texts) expect(t.length).toBeGreaterThan(20)
+  return texts
+}
 
 /** A role as the scenario spells it: "reviewer" or `general-purpose`. */
 const roleOf = (spelled: string): string => spelled.slice(1, -1)
@@ -222,10 +231,11 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     const contexts = startContexts(w)
     expect([...contexts.keys()]).toHaveLength(1)
     const context = [...contexts.values()][0]
-    // The hook emitted nothing at all for it; had it emitted a context, no
-    // brief of the store would be in it.
-    expect(context).toBeNull()
-    for (const b of briefRows(w)) expect(String(context)).not.toContain(b.node_id)
+    // The hook tells it the one line of D593 and nothing of the brief: the
+    // brief's text, which the earlier build wrote and a hand-out would carry,
+    // is nowhere in it.
+    expect(context).toBe(WORKFLOW_SUBAGENT_START_LINE)
+    for (const b of briefTexts(w)) expect(String(context)).not.toContain(b)
   })
 
   define(/^a reader of the store by plain SQL finds the brief row, the run "([^"]+)" and checkpoint number (\d+) unchanged byte for byte$/, (w, run, n) => {
@@ -334,7 +344,12 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
   define(/^the context the subagent-start hook emits for the reviewer carries no brief$/, (w) => {
     const contexts = startContexts(w)
     expect(contexts.size).toBeGreaterThan(0)
-    for (const [line, context] of contexts) expect(context, `the reviewer started at line ${line}`).toBeNull()
+    // The reviewer is a named type, so it is told the conditional line of
+    // D593 and none of the brief's text.
+    for (const [line, context] of contexts) {
+      expect(context, `the reviewer started at line ${line}`).toBe(WORKFLOW_RUNNING_START_LINE)
+      for (const b of briefTexts(w)) expect(String(context)).not.toContain(b)
+    }
   })
 
   // The six rows: a brief for "reviewer" written <written> days ago and
