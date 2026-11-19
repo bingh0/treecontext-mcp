@@ -18,7 +18,7 @@
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
-import { MAIN_WRITER } from './persistence/session-registry.js'
+import { MAIN_WRITER, SESSION_LINK_PREFIX, sessionChainWith } from './persistence/session-registry.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, resolvedCallEntrySql } from './persistence/capture-marks.js'
 
@@ -198,8 +198,9 @@ export function writeCheckpointInterval(db: DatabaseType, interval: CheckpointIn
 // it here, in the store, so every reader — the packet, the Stop hook,
 // the bookmark supersession — walks the same chain.
 
-export const SESSION_LINK_PREFIX = 'session_chain:'
-const MAX_CHAIN = 64
+// The link key and the walk live in the registry's leaf module, so the
+// writer stamp of a workflow lane reads the same chain (session-registry.ts).
+export { SESSION_LINK_PREFIX, sessionChainWith } from './persistence/session-registry.js'
 
 /** Record that `sessionId` continues `predecessor` across a /clear. */
 export function recordSessionLink(db: DatabaseType, sessionId: string, predecessor: string): void {
@@ -207,21 +208,6 @@ export function recordSessionLink(db: DatabaseType, sessionId: string, predecess
   db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(
     SESSION_LINK_PREFIX + sessionId, JSON.stringify(predecessor),
   )
-}
-
-/** The chain ending at `sessionId`, newest first. `lookup` reads one
- *  store_config value — so a FlatStore's handle and a hook's raw one walk
- *  it alike. Bounded and cycle-safe. */
-export function sessionChainWith(lookup: (key: string) => string | undefined, sessionId: string): string[] {
-  const chain = [sessionId]
-  for (let cur = sessionId; chain.length < MAX_CHAIN;) {
-    let prev: unknown
-    try { prev = JSON.parse(lookup(SESSION_LINK_PREFIX + cur) ?? 'null') } catch { prev = null }
-    if (typeof prev !== 'string' || chain.includes(prev)) break
-    chain.push(prev)
-    cur = prev
-  }
-  return chain
 }
 
 export function sessionChain(db: DatabaseType, sessionId: string): string[] {

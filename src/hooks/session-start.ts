@@ -293,7 +293,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // runs mid-session beside a working subagent and retires none.
         if (source !== 'compact') {
           for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
-            const n = retireAllSubagents(db, id, at)
+            // D490, D637: a /clear leaves a workflow's subagents not yet
+            // ended; they work on into the new session.
+            const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
             if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
           }
           // D396: the self of the session a clear continues is left as it

@@ -49,7 +49,7 @@ import { hasLegColumns } from '../persistence/leg-registry.js'
 import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
-import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, openWorkflowRunsOf, joinWorkflowRun } from '../workflow-runs.js'
+import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, joinableWorkflowRunsOf, joinWorkflowRun } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
  *  subagent at its start (Claude Code's hookSpecificOutput). */
@@ -99,12 +99,13 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       registerSubagent(db, sessionId, agentId, agentType ?? null, where, at)
       registered = true
       dbg('hook:subagent-start', 'registered', { sessionId, agentId, agentType: agentType ?? null })
-      // D487, D488: a default workflow subagent is a lane of the workflow
-      // run its session has open. With none open yet (the launch's hook
-      // may still be writing), the open joins it; with more than one, no
-      // event says which, and its lane names none.
+      // D487, D488: a default workflow subagent is a lane of the one
+      // workflow run its session may hold it (joinableWorkflowRunsOf: a
+      // launch with no result that the client still lists). With none yet
+      // (the launch's hook may still be writing), the open joins it; with
+      // more than one, no event says which, and its lane names none.
       if (agentType === WORKFLOW_SUBAGENT_TYPE && hasWorkflowLanes(db)) {
-        const open = openWorkflowRunsOf(db, sessionId)
+        const open = joinableWorkflowRunsOf(db, sessionId)
         if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!)
         dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
       }

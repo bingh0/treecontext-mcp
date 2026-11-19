@@ -22,6 +22,7 @@
  * identical content; FlatStore's existing content-fingerprint dedup (see
  * flat-store.ts `insert`) is what prevents double-capture, not this hook.
  */
+import { noteBackgroundTasks } from './background-tasks.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -496,6 +497,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         dbg('hook:stop', 'bookmark ask mark FAILED', { error: err instanceof Error ? err.message : String(err) })
       } finally { if (db) db.close() }
     }
+
+    // D487: the client's list of background tasks at this stop: a workflow
+    // launch it no longer names is no run a new subagent joins.
+    noteBackgroundTasks(dbPath, input, Date.now() / 1000)
 
     if (due && refusal === null) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: bookmarkRequest(due) }) + '\n')

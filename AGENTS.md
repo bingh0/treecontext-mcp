@@ -222,8 +222,13 @@ hand-written models, never the client's word.
   names; the hooks door writes the open (post-tool-use), a lane's summary
   (subagent-stop) and the close (user-prompt-submit) through FlatStore's
   `openWorkflowRun`, `retireWorkflowLane` and `closeWorkflowRun`. A default
-  workflow subagent is a lane of its session's one open workflow run
-  (`session_registry.workflow_run`, migration 039; subagent-start); its rows
+  workflow subagent is a lane of the one run its session (or one it
+  continues across a /clear) may hold it in: a launch kept by its task id
+  in `workflow_launches` (migration 039) with no result and still named by
+  the client's `background_tasks` list (hooks/background-tasks.ts, at Stop
+  and SubagentStop); `session_registry.workflow_run`, found by agent id
+  along the /clear chain (`workflowLaneOf`); a /clear leaves these lanes
+  not yet ended (D490, D637); its rows
   are written by `workflow-subagent@<agent id>` with the run as
   `_writer_run` (`agentStampOf` in session-registry.ts, one spelling for the
   drain, the door, the tools and the echo heal)

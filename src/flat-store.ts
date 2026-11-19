@@ -80,9 +80,10 @@ import { trustedWorkerLane, type TicketReading } from './ticket.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
-  agentStampOf, hasWorkflowLanes, openWorkflowRunsOf, workflowRunOfLane, joinWorkflowRun, workflowRunOfTask, workflowRunCloseLine, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE,
+  agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowRunOfLane, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask,
+  workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
-  CLOSED_BY_WORKFLOW_FINISHING, WORKFLOW_FINISHED_REASON, WRITER_RUN_KEY, type WorkflowLaunch,
+  CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
 } from './workflow-runs.js'
 import {
   DEDUP_WINDOW_SECS,
@@ -1408,121 +1409,149 @@ export class FlatStore implements MemoryStore {
   // ── A dynamic workflow's run (D487, D488, D517, D527; workflow-runs.ts) ──
 
   /**
-   * A workflow's launch, seen by the hooks (D487, D517, D521): its run
-   * opened at the launch's moment, by the agent that launched it, with no
-   * brief, in the launcher's lane, carrying what the client gave of the
-   * launch (its name, the task's id, the launch call's id). A launch of a
-   * run already open records nothing new (a relaunch is one run, D524, and
-   * its reading is not this door's yet). In the same transaction, every
-   * live default workflow subagent of the session that started before the
-   * open could be read joins the run, when no other workflow run of the
-   * session is open: its start can run beside the launch's hook, and only
-   * a launch's subagents report that type.
+   * A workflow's launch, seen by the hooks (D487, D517, D521, D524): the
+   * launch is kept by the task id the client gave it (workflow_launches),
+   * and the first launch of a run opens it, at the launch's moment, by the
+   * agent that launched it, with no brief, in the launcher's lane, carrying
+   * the client's name for it, the task's id and the launch call's id. A
+   * relaunch (the run's id under a new task id) adds its launch and no
+   * second open row: what a relaunch reads as is the continuity unit's
+   * (D524). A launch already kept records nothing new.
+   *
+   * In the same transaction a live default workflow subagent of the
+   * session that started inside the launch's own turn (at or after the
+   * newest prompt of the session before the launch) and names no run yet
+   * joins the run, when it is the one run the session may hold a subagent
+   * in: its start can run beside the launch's hook. A subagent from an
+   * earlier turn (a stopped workflow's still running) is never pulled in.
    */
   openWorkflowRun(o: {
     sessionId: string; launch: WorkflowLaunch; at: number
     /** The launcher's own agent fields when a subagent launched it. */
     agentId?: string | null; agentType?: string | null
     launchCallId?: string | null
-  }): { nodeId: string; opened: boolean; joined: number } {
+  }): { nodeId: string; opened: boolean; launched: boolean; joined: number } {
     this.ensureOpen()
     return this.db.transaction(() => {
+      let launched = false
+      if (o.launch.taskId !== null) {
+        const r = this.db.prepare(
+          `INSERT OR IGNORE INTO ${WORKFLOW_LAUNCHES_TABLE} (task_id, run, session_id, launched_at, launch_tool_use_id) VALUES (?, ?, ?, ?, ?)`,
+        ).run(o.launch.taskId, o.launch.run, o.sessionId, o.at, o.launchCallId ?? null) as { changes?: number }
+        launched = (r.changes ?? 0) > 0
+      }
       const existing = runOpenOf(this.db, this.treeId, o.launch.run)
-      if (existing) return { nodeId: existing.nodeId, opened: false, joined: 0 }
-      const agent = o.agentId ?? null
-      const self = agent === null ? selfOf(this.db, o.sessionId) : null
-      const stamp = agent !== null ? agentStampOf(this.db, o.sessionId, o.agentType ?? null, agent) : null
-      // The launcher: the session's own agent (the main checkout or its
-      // worktree) or the subagent that launched it. An agent of a session
-      // no hook registered is not named by a guess (D515).
-      const by = stamp !== null ? stamp.writer : self !== null ? selfWriterOf(self) : null
-      const label = o.launch.label
-      const content = `run ${o.launch.run} opened${by !== null ? ` by ${by}` : ''} at the launch of the workflow ${label !== null ? `"${label}"` : '(label unknown)'}`
-      const nodeId = randomUUID().replace(/-/g, '')
-      const inserted = this.persistence.insertNode(this.treeId, {
-        nodeId, treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content, summary: '',
-        createdAt: o.at, updatedAt: Date.now() / 1000, summaryStale: false, readOnly: false, decayExempt: false,
-        decayRate: undefined, utilityScore: 0.5, sourceLabel: null,
-        metadata: {
-          kind: RUN_OPEN_KIND, run: o.launch.run,
-          [OPENED_VIA_KEY]: OPENED_VIA_WORKFLOW,
-          ...(by !== null ? { [OPENED_BY_KEY]: by } : {}),
-          ...(label !== null ? { [WORKFLOW_LABEL_KEY]: label } : {}),
-          ...(o.launch.taskId !== null ? { [WORKFLOW_TASK_KEY]: o.launch.taskId } : {}),
-          ...(o.launchCallId ? { [WORKFLOW_LAUNCH_CALL_KEY]: o.launchCallId } : {}),
-          ...(o.launch.transcriptDir !== null ? { [WORKFLOW_TRANSCRIPT_DIR_KEY]: o.launch.transcriptDir } : {}),
-          _cc_session_id: o.sessionId, created_at: o.at,
-          ...(by !== null ? { _writer: by, _writer_src: 'hook' } : { _writer_src: 'unregistered' }),
-          ...(agent !== null ? { _writer_agent_id: agent } : {}),
-          ...(stamp?.run ? { [WRITER_RUN_KEY]: stamp.run } : {}),
-          ...(self?.worktree ? { _worktree: self.worktree } : {}),
-          [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
-        },
-      })
-      if (!inserted) throw new Error(`The open row of the workflow run "${o.launch.run}" was refused`)
+      let nodeId: string
+      let opened = false
+      if (existing) nodeId = existing.nodeId
+      else {
+        const agent = o.agentId ?? null
+        const self = agent === null ? selfOf(this.db, o.sessionId) : null
+        const stamp = agent !== null ? agentStampOf(this.db, o.sessionId, o.agentType ?? null, agent) : null
+        // The launcher: the session's own agent (the main checkout or its
+        // worktree) or the subagent that launched it. An agent of a session
+        // no hook registered is not named by a guess (D515).
+        const by = stamp !== null ? stamp.writer : self !== null ? selfWriterOf(self) : null
+        const label = o.launch.label
+        const content = `run ${o.launch.run} opened${by !== null ? ` by ${by}` : ''} at the launch of the workflow ${label !== null ? `"${label}"` : '(label unknown)'}`
+        nodeId = randomUUID().replace(/-/g, '')
+        const inserted = this.persistence.insertNode(this.treeId, {
+          nodeId, treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content, summary: '',
+          createdAt: o.at, updatedAt: Date.now() / 1000, summaryStale: false, readOnly: false, decayExempt: false,
+          decayRate: undefined, utilityScore: 0.5, sourceLabel: null,
+          metadata: {
+            kind: RUN_OPEN_KIND, run: o.launch.run,
+            [OPENED_VIA_KEY]: OPENED_VIA_WORKFLOW,
+            ...(by !== null ? { [OPENED_BY_KEY]: by } : {}),
+            ...(label !== null ? { [WORKFLOW_LABEL_KEY]: label } : {}),
+            ...(o.launch.taskId !== null ? { [WORKFLOW_TASK_KEY]: o.launch.taskId } : {}),
+            ...(o.launchCallId ? { [WORKFLOW_LAUNCH_CALL_KEY]: o.launchCallId } : {}),
+            ...(o.launch.transcriptDir !== null ? { [WORKFLOW_TRANSCRIPT_DIR_KEY]: o.launch.transcriptDir } : {}),
+            _cc_session_id: o.sessionId, created_at: o.at,
+            ...(by !== null ? { _writer: by, _writer_src: 'hook' } : { _writer_src: 'unregistered' }),
+            ...(agent !== null ? { _writer_agent_id: agent } : {}),
+            ...(stamp?.run ? { [WRITER_RUN_KEY]: stamp.run } : {}),
+            ...(self?.worktree ? { _worktree: self.worktree } : {}),
+            [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+          },
+        })
+        if (!inserted) throw new Error(`The open row of the workflow run "${o.launch.run}" was refused`)
+        opened = true
+      }
       let joined = 0
-      if (hasWorkflowLanes(this.db) && openWorkflowRunsOf(this.db, o.sessionId).length === 1) {
+      const joinable = hasWorkflowLanes(this.db) ? joinableWorkflowRunsOf(this.db, o.sessionId) : []
+      const turnStart = joinable.length === 1 && joinable[0] === o.launch.run ? turnStartOf(this.db, o.sessionId, o.at) : null
+      if (turnStart !== null) {
         // The session's live subagents (never a worker, never the self).
         for (const a of liveSubagents(this.db, o.sessionId)) {
-          if (a.agentType !== WORKFLOW_SUBAGENT_TYPE || workflowRunOfLane(this.db, o.sessionId, a.agentId) !== null) continue
+          if (a.agentType !== WORKFLOW_SUBAGENT_TYPE || a.startedAt < turnStart || workflowRunOfLane(this.db, o.sessionId, a.agentId) !== null) continue
           joinWorkflowRun(this.db, o.sessionId, a.agentId, o.launch.run)
           joined++
         }
       }
-      return { nodeId, opened: true, joined }
+      return { nodeId, opened, launched, joined }
     }, { mode: 'immediate' })
   }
 
   /**
    * A workflow subagent's end, seen by the hooks (D487): its report as the
    * summary row in its own lane, written by this door with its own writer
-   * and its run, at its stop's moment, and its registration retired, in
-   * one immediate transaction. Null when its registration names no
-   * workflow run: a subagent outside a workflow stops as before.
+   * and its run, at its stop's moment, in the session its stop came from,
+   * and its registration retired, in one immediate transaction. The lane is
+   * found across a /clear (workflowLaneOf: its registration may sit under
+   * the session the stop's continues, D489). Null when no registration
+   * names a workflow run: a subagent outside a workflow stops as before.
    */
   retireWorkflowLane(ref: LegRef, o: { report: string | null; at: number }): { summaryId: string | null } | null {
     this.ensureOpen()
     return this.db.transaction(() => {
+      const lane = workflowLaneOf(this.db, ref.sessionId, ref.agentId)
+      if (lane === null) return null
       const row = this.db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?')
-        .get(ref.sessionId, ref.agentId) as { agent_type: string | null } | undefined
-      const stamp = agentStampOf(this.db, ref.sessionId, row?.agent_type ?? null, ref.agentId)
-      if (row === undefined || stamp.run === null) return null
+        .get(lane.sessionId, ref.agentId) as { agent_type: string | null } | undefined
+      const writer = workflowSubagentWriterOf(row?.agent_type ?? null, ref.agentId)
       let summaryId: string | null = null
       if (o.report !== null) {
         summaryId = this.insertDoorRowSync(o.report, {
-          kind: SUBAGENT_SUMMARY_KIND, run: stamp.run, role: 'assistant', event: 'response',
+          kind: SUBAGENT_SUMMARY_KIND, run: lane.run, role: 'assistant', event: 'response',
           session_id: ref.sessionId, created_at: o.at,
           _index_len: Math.min(activeIndexCap('assistant'), o.report.length),
-          _writer: stamp.writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: stamp.run,
+          _writer: writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,
           [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
         }, o.at)
       }
-      retireSubagent(this.db, ref.sessionId, ref.agentId, o.at)
+      retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)
       return { summaryId }
     }, { mode: 'immediate' })
   }
 
   /**
-   * A workflow's result, seen by the hooks (D487, D517): the run whose
-   * launch gave the client this task closes at the result's moment, by
-   * nobody's call: no agent is named as its closer, the row saying it was
-   * closed by the workflow finishing, with the client's own status word
-   * kept as the client's. A task no workflow run of this store names, or a
-   * run already closed, records nothing.
+   * A workflow's result, seen by the hooks (D487, D517): the launch whose
+   * task the notification names is ended, with the client's status as the
+   * client's, and its run closes then, by nobody's call: no agent is named
+   * as its closer. The row says the workflow finished only where the
+   * client said `completed`; any other status it says as the client's
+   * word. A task no launch of this store names, a launch already ended (a
+   * second notification), or a run already closed records no close.
    */
   closeWorkflowRun(o: { sessionId: string; taskId: string; status: string | null; at: number }): { nodeId: string; run: string } | null {
     this.ensureOpen()
     return this.db.transaction(() => {
       const run = workflowRunOfTask(this.db, o.taskId)
-      if (run === null || runClosesOf(this.db, this.treeId, run).length > 0) return null
+      if (run === null) return null
+      const ended = this.db.prepare(`UPDATE ${WORKFLOW_LAUNCHES_TABLE} SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NULL`)
+        .run(o.at, o.status, o.taskId) as { changes?: number }
+      if ((ended.changes ?? 0) === 0 || runClosesOf(this.db, this.treeId, run).length > 0) return null
       const open = runOpenOf(this.db, this.treeId, run)
+      const completed = o.status === CLIENT_COMPLETED_STATUS
       const nodeId = randomUUID().replace(/-/g, '')
       const inserted = this.persistence.insertNode(this.treeId, {
-        nodeId, treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content: workflowRunCloseLine(run), summary: '',
+        nodeId, treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content: workflowRunCloseLine(run, o.status), summary: '',
         createdAt: o.at, updatedAt: Date.now() / 1000, summaryStale: false, readOnly: false, decayExempt: false,
         decayRate: undefined, utilityScore: 0.5, sourceLabel: null,
         metadata: {
-          kind: RUN_CLOSE_KIND, run, [REASON_KEY]: WORKFLOW_FINISHED_REASON, [CLOSED_VIA_KEY]: CLOSED_BY_WORKFLOW_FINISHING,
+          kind: RUN_CLOSE_KIND, run, [REASON_KEY]: workflowRunCloseReason(o.status),
+          [CLOSED_VIA_KEY]: completed ? CLOSED_BY_WORKFLOW_FINISHING : CLOSED_BY_WORKFLOW_RESULT,
           [WORKFLOW_TASK_KEY]: o.taskId, ...(o.status !== null ? { [CLIENT_STATUS_KEY]: o.status } : {}),
           ...(open ? { refs: [open.nodeId] } : {}),
           _cc_session_id: o.sessionId, created_at: o.at,

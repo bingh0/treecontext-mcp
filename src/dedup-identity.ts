@@ -1,10 +1,22 @@
 /**
- * Dedup identity: the three pure functions that decide which rows are
- * "the same" for dedup purposes. Extracted from flat-store.ts for
- * program G (store-as-arbiter): migration 021's backfill must compute
- * fingerprint class and session key byte-identically to the insert
- * path, and a migration cannot import flat-store without a cycle —
- * so both import this leaf module instead.
+ * Dedup identity: the pure functions that decide which rows are "the
+ * same" for dedup purposes. Extracted from flat-store.ts for program G
+ * (store-as-arbiter): migration 021's backfill must compute fingerprint
+ * class and session key byte-identically to the insert path, and a
+ * migration cannot import flat-store without a cycle — so both import
+ * this leaf module instead.
+ *
+ * One exception, stated (beta.5, D509): the insert path keys a captured
+ * row's dedup window by `anchorKeyOf` (its session, and within it a
+ * subagent's agent id), while the shipped backfills (arbiter-backfill.ts,
+ * migration 024's anchor rebuild) key it by `sessionOf`. They are left as
+ * shipped, since a ladder step must climb identically on every store, and
+ * they agree in practice: they run only on a store below 024, older than
+ * the writer stamp (027), whose rows carry no `_writer_agent_id`, so the
+ * two keys are equal. A store upgraded with a subagent's anchor still
+ * inside the 300 s window keeps that anchor under the session key: that
+ * subagent's next identical call within the window lands as a second row
+ * in its lane, once, and the window then runs on the lane key.
  */
 import { isIdentityRow, RUN_DEDUP_CLASS } from './run-kinds.js'
 import { recoveryIdentityOf } from './persistence/recovery-snapshot.js'

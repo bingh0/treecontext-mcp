@@ -40,6 +40,7 @@
  * whose start was dropped, stops as today, asked nothing (D305, D334). A
  * stop this hook cannot write goes to the gap ledger (gap-ledger.ts).
  */
+import { noteBackgroundTasks } from './background-tasks.js'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { parseHookInput, resolveDbPath, writeStaging, openHookDb, isDirectInvocation, payloadWriter, storeRefusesWrites, blockOutput, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT } from './shared.js'
 import { extractLastAssistantText, extractHandbackReport } from './stop.js'
@@ -183,8 +184,22 @@ async function sendBack(store: FlatStore, db: DatabaseType, ref: LegRef, leg: Le
 }
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
-  await run(preParsed)
+  let input: Record<string, unknown> | undefined
+  try { input = (preParsed ?? parseHookInput()) as Record<string, unknown> } catch (error) {
+    if (error instanceof Error) console.error(`[treecontext-hook] subagent-stop error: ${error.message}`)
+  }
+  if (input) {
+    await run(input)
+    try { noteListAtStop(input) } catch { /* best-effort */ }
+  }
   process.exit(0)
+}
+
+/** D487: the client's list of background tasks at a subagent's stop
+ *  (background-tasks.ts), after the stop itself is written. */
+function noteListAtStop(input: Record<string, unknown>): void {
+  if (isCodexHook()) return
+  noteBackgroundTasks(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, Date.now() / 1000)
 }
 
 /** What a leg's stop could not record, in the gap row's words: only what

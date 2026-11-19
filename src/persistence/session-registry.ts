@@ -259,19 +259,23 @@ export function retireSubagent(db: RegistryHandle, sessionId: string, agentId: s
  *  would read as an exit time the store never saw (D297's rule). A plain
  *  subagent (D305: exactly as today) keeps today's retirement, its
  *  `stopped_at` set to the start's moment. */
-export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook'): number {
+export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean } = {}): number {
   if (!hasRegistry(db)) return 0
   let n = 0
+  // D490, D637: at a /clear a workflow's subagents go on working into the
+  // new session and are left not yet ended; only the Agent tool's are
+  // settled.
+  const keep = opts.keepWorkflowLanes && hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''
   const legs = registryHasColumn(db, 'ended')
   if (legs) {
     const r = db.prepare(
       `UPDATE session_registry SET ended = 'cut', noticed_at = ?, noticed_by = ?
-        WHERE session_id = ? AND agent_id != '' AND kind = 'subagent' AND stopped_at IS NULL AND ended IS NULL`,
+        WHERE session_id = ? AND agent_id != '' AND kind = 'subagent' AND stopped_at IS NULL AND ended IS NULL${keep}`,
     ).run(at, noticedBy, sessionId) as { changes?: number }
     n += r.changes ?? 0
   }
   const r = db.prepare(
-    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${legs ? " AND ended IS NULL AND COALESCE(kind, '') != 'subagent'" : ''}`,
+    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${legs ? " AND ended IS NULL AND COALESCE(kind, '') != 'subagent'" : ''}${keep}`,
   ).run(at, sessionId) as { changes?: number }
   return n + (r.changes ?? 0)
 }
@@ -327,17 +331,64 @@ export function workflowSubagentWriterOf(agentType: string | null | undefined, a
   return `${agentWriterOf(agentType, agentId)}@${agentId}`
 }
 
+/** The store_config key a /clear's link is kept under (checkpoints.ts
+ *  recordSessionLink): `session_chain:<session>` names its predecessor. */
+export const SESSION_LINK_PREFIX = 'session_chain:'
+const MAX_CHAIN = 64
+
+/** The chain ending at `sessionId`, newest first. `lookup` reads one
+ *  store_config value — so a FlatStore's handle and a hook's raw one walk
+ *  it alike. Bounded and cycle-safe. */
+export function sessionChainWith(lookup: (key: string) => string | undefined, sessionId: string): string[] {
+  const chain = [sessionId]
+  for (let cur = sessionId; chain.length < MAX_CHAIN;) {
+    let prev: unknown
+    try { prev = JSON.parse(lookup(SESSION_LINK_PREFIX + cur) ?? 'null') } catch { prev = null }
+    if (typeof prev !== 'string' || chain.includes(prev)) break
+    chain.push(prev)
+    cur = prev
+  }
+  return chain
+}
+
+/** A session's /clear chain read from the store, newest first; the
+ *  session alone where the store keeps no links. */
+export function registryChainOf(db: RegistryHandle, sessionId: string): string[] {
+  try {
+    const cfg = db.prepare('SELECT value FROM store_config WHERE key = ?')
+    return sessionChainWith((k) => (cfg.get(k) as { value: string } | undefined)?.value, sessionId)
+  } catch {
+    return [sessionId]
+  }
+}
+
 /** Whether the registry carries the workflow lane column (migration 039). */
 export function hasWorkflowLanes(db: RegistryHandle): boolean {
   return registryHasColumn(db, 'workflow_run')
 }
 
-/** The workflow run a subagent's registration names, or null. */
-export function workflowRunOfLane(db: RegistryHandle, sessionId: string, agentId: string): string | null {
+/**
+ * A workflow subagent's lane, found from one of its events: its
+ * registration under the event's session or, across a /clear, under a
+ * session the event's session continues (D489: a workflow's subagents go on
+ * working into the new session, whose id their later events carry, and
+ * keep the one lane their start registered). The registration's session
+ * and the run, or null.
+ */
+export function workflowLaneOf(db: RegistryHandle, sessionId: string, agentId: string): { sessionId: string; run: string } | null {
   if (!hasWorkflowLanes(db)) return null
-  const r = db.prepare('SELECT workflow_run FROM session_registry WHERE session_id = ? AND agent_id = ?')
-    .get(sessionId, agentId) as { workflow_run: string | null } | undefined
-  return r?.workflow_run ?? null
+  const q = db.prepare('SELECT workflow_run FROM session_registry WHERE session_id = ? AND agent_id = ? AND workflow_run IS NOT NULL')
+  for (const s of registryChainOf(db, sessionId)) {
+    const r = q.get(s, agentId) as { workflow_run: string } | undefined
+    if (r) return { sessionId: s, run: r.workflow_run }
+  }
+  return null
+}
+
+/** The workflow run a subagent's lane names, found as workflowLaneOf
+ *  finds it, or null. */
+export function workflowRunOfLane(db: RegistryHandle, sessionId: string, agentId: string): string | null {
+  return workflowLaneOf(db, sessionId, agentId)?.run ?? null
 }
 
 /** The writer of a row a subagent wrote, and the run it is a lane of: its

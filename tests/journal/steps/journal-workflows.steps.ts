@@ -37,10 +37,10 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, type CaptureWorld } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, RECORDED_HOOK_EVENTS } from '../standins.js'
-import { MAIN_WRITER } from '../../../src/persistence/session-registry.js'
+import { MAIN_WRITER, STORE_WRITER } from '../../../src/persistence/session-registry.js'
 import {
   OPENED_VIA_WORKFLOW, CLOSED_VIA_KEY, CLOSED_BY_WORKFLOW_FINISHING, WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY,
-  WORKFLOW_SUBAGENT_TYPE, workflowRunCloseLine, workflowLaunchOf, taskNotificationOf,
+  WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf,
 } from '../../../src/workflow-runs.js'
 import { OPENED_BY_KEY, OPENED_VIA_KEY, CLOSED_BY_KEY } from '../../../src/runs.js'
 
@@ -177,7 +177,14 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     expect(close.metadata[CLOSED_VIA_KEY]).toBe(CLOSED_BY_WORKFLOW_FINISHING)
     expect(close.metadata).not.toHaveProperty(CLOSED_BY_KEY)
     expect(close.metadata).not.toHaveProperty('_by_src')
-    expect(close.content).toBe(workflowRunCloseLine(w.wf!.run))
+    // The line's words, as a literal (D655): read as closed by the
+    // workflow finishing, no agent named.
+    expect(close.content).toBe(`run ${w.wf!.run} closed by the workflow finishing; no agent closed it`)
+    // The row's writer is the store recording the result, never an agent:
+    // not the main agent that launched it, not a subagent.
+    expect(close.metadata['_writer']).toBe(STORE_WRITER)
+    expect(close.metadata['_writer_src']).toBe('store')
+    expect(close.metadata).not.toHaveProperty('_writer_agent_id')
     // Closed at the result: nothing closed it before the result's event.
     const [row] = sql<{ created_at: number }>(w, "SELECT created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'")
     const [open] = sql<{ created_at: number }>(w, "SELECT created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open'")

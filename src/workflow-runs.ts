@@ -32,12 +32,11 @@
  * never the agent type every default subagent shares, and the row carries
  * the run it belongs to (`_writer_run`).
  */
-import { RUN_OPEN_KIND, RUN_CLOSE_KIND, RUN_META_KEY } from './run-kinds.js'
-import { type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, type RegistryHandle } from './persistence/session-registry.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
 // registry's leaf module, so the tools door's stamp reads them too.
-export { workflowSubagentWriterOf, workflowRunOfLane, hasWorkflowLanes, agentStampOf } from './persistence/session-registry.js'
+export { workflowSubagentWriterOf, workflowRunOfLane, workflowLaneOf, hasWorkflowLanes, agentStampOf } from './persistence/session-registry.js'
 
 // ── Names ──────────────────────────────────────────────────────────
 
@@ -58,10 +57,22 @@ export const CLOSED_VIA_KEY = 'closed_via'
 export const CLOSED_BY_WORKFLOW_FINISHING = 'workflow-finished'
 
 /** The close row's reason, and its line (runs.ts runCloseLine names a
- *  closer; this one names none, D517). */
+ *  closer; this one names none, D517). Only the client's own `completed`
+ *  says the workflow finished; any other status the client gave is said
+ *  as the client's word, never read into "finished" (the run still closes:
+ *  the client said its task is over). */
 export const WORKFLOW_FINISHED_REASON = 'the workflow finished'
-export function workflowRunCloseLine(run: string): string {
-  return `run ${run} closed by the workflow finishing; no agent closed it`
+export const CLIENT_COMPLETED_STATUS = 'completed'
+/** closed_via when the client's status was not `completed`. */
+export const CLOSED_BY_WORKFLOW_RESULT = 'workflow-result'
+export function workflowRunCloseReason(status: string | null): string {
+  return status === CLIENT_COMPLETED_STATUS ? WORKFLOW_FINISHED_REASON
+    : `its result arrived with the client's status ${status === null ? '(none given)' : JSON.stringify(status)}`
+}
+export function workflowRunCloseLine(run: string, status: string | null = CLIENT_COMPLETED_STATUS): string {
+  return status === CLIENT_COMPLETED_STATUS
+    ? `run ${run} closed by the workflow finishing; no agent closed it`
+    : `run ${run} closed when its result arrived, the client's status ${status === null ? '(none given)' : JSON.stringify(status)}; no agent closed it`
 }
 
 /** The launch's facts on the run's open row, as the client gave them. */
@@ -80,6 +91,41 @@ export const WORKFLOW_RUN_COLUMN: [name: string, decl: string] = ['workflow_run'
 
 export const WORKFLOW_RUN_INDEX_DDL =
   'CREATE INDEX IF NOT EXISTS idx_session_registry_workflow_run ON session_registry (workflow_run);'
+
+/**
+ * Every launch of a workflow, by the task id the client gave it (migration
+ * 039): a relaunch (`resumeFromRunId`) keeps the run's id and gets a new
+ * task id (D524), so a run may have several. Its result's notification
+ * names the task, and the lookup by task id is the table's key, one
+ * indexed read for any notification, a workflow's or not. What the
+ * client's own events say of each launch is kept here as facts, never as a
+ * reading: when its result arrived (`ended_at`, the client's status), and
+ * when a list of the client's background tasks (a Stop's or a
+ * SubagentStop's `background_tasks`) first no longer named it
+ * (`unlisted_at`, with the event that said so). A launch with neither is
+ * one a new subagent of its session may belong to; what a run whose launch
+ * the client stopped listing reads as is not decided here (D610).
+ *
+ * Bounded by a stated rule: one row per launch the client reported, a few
+ * hundred bytes, written by the hooks door at the launch and updated in
+ * place; nothing else adds rows.
+ */
+export const WORKFLOW_LAUNCHES_TABLE = 'workflow_launches'
+export const WORKFLOW_LAUNCHES_DDL = `
+CREATE TABLE IF NOT EXISTS workflow_launches (
+  task_id TEXT PRIMARY KEY,
+  run TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  launched_at REAL NOT NULL,
+  launch_tool_use_id TEXT,
+  ended_at REAL,
+  client_status TEXT,
+  unlisted_at REAL,
+  unlisted_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_launches_run ON workflow_launches (run);
+CREATE INDEX IF NOT EXISTS idx_workflow_launches_session ON workflow_launches (session_id, launched_at);
+`
 
 /** The store's stamp naming the run a row's writer is a lane of (D560):
  *  store-only, like the rest of the writer stamp. */
@@ -128,34 +174,91 @@ export function taskNotificationOf(prompt: unknown): TaskNotification | null {
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[] }
 interface ReadHandle { prepare(sql: string): Prepared }
 
-const OPEN_WHERE = `json_valid(metadata_json) AND json_extract(metadata_json, '$.kind') = '${RUN_OPEN_KIND}'`
-  + ` AND json_extract(metadata_json, '$.opened_via') = '${OPENED_VIA_WORKFLOW}'`
-const NOT_CLOSED = `NOT EXISTS (SELECT 1 FROM nodes c WHERE json_valid(c.metadata_json)
-    AND json_extract(c.metadata_json, '$.${RUN_META_KEY}') = json_extract(o.metadata_json, '$.${RUN_META_KEY}')
-    AND json_extract(c.metadata_json, '$.kind') = '${RUN_CLOSE_KIND}')`
+const hasLaunches = (db: ReadHandle): boolean => {
+  try { return db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '${WORKFLOW_LAUNCHES_TABLE}'`).get() !== undefined } catch { return false }
+}
+const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
 
-/** The workflow runs a session launched that are still open, oldest
- *  first. */
-export function openWorkflowRunsOf(db: ReadHandle, sessionId: string): string[] {
-  return (db.prepare(
-    `SELECT json_extract(o.metadata_json, '$.${RUN_META_KEY}') AS run FROM nodes o
-      WHERE o.session_key = ? AND ${OPEN_WHERE.replace(/metadata_json/g, 'o.metadata_json')} AND ${NOT_CLOSED}
-      ORDER BY o.created_at, o.rowid`,
-  ).all(sessionId) as Array<{ run: string }>).map((r) => r.run)
+/**
+ * The workflow runs a new subagent of a session may belong to, oldest
+ * launch first: those launched in the session or in a session it continues
+ * across a /clear (D489) whose launch has neither had its result nor been
+ * dropped from the client's list of background tasks. A run of a launch
+ * the client stopped without a notification (TaskStop, `x` in its view) is
+ * then no longer one, though nothing has closed it (D610 reads it).
+ */
+export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string): string[] {
+  if (!hasLaunches(db)) return []
+  const chain = registryChainOf(db, sessionId)
+  const rows = db.prepare(
+    `SELECT run, MIN(launched_at) AS at FROM workflow_launches WHERE session_id IN (${inList(chain.length)})
+        AND ended_at IS NULL AND unlisted_at IS NULL GROUP BY run ORDER BY at, run`,
+  ).all(...chain) as Array<{ run: string }>
+  return rows.map((r) => r.run)
 }
 
-/** The workflow run a task id names: the run whose launch gave the client
- *  that task, in whichever session it was launched. */
+/** The workflow run a task id names, by the table's key, or null: a
+ *  notification of any other task (a background Agent-tool subagent, a
+ *  shell) costs this one indexed read. */
 export function workflowRunOfTask(db: ReadHandle, taskId: string): string | null {
-  const r = db.prepare(
-    `SELECT json_extract(o.metadata_json, '$.${RUN_META_KEY}') AS run FROM nodes o
-      WHERE ${OPEN_WHERE.replace(/metadata_json/g, 'o.metadata_json')} AND json_extract(o.metadata_json, '$.${WORKFLOW_TASK_KEY}') = ?
-      ORDER BY o.created_at DESC, o.rowid DESC LIMIT 1`,
-  ).get(taskId) as { run: string } | undefined
+  if (!hasLaunches(db)) return null
+  const r = db.prepare('SELECT run FROM workflow_launches WHERE task_id = ?').get(taskId) as { run: string } | undefined
   return r?.run ?? null
+}
+
+/** The task ids a list of the client's background tasks names as
+ *  workflows, or null when the event carries no such list. */
+export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[] | null {
+  const list = payload['background_tasks']
+  if (!Array.isArray(list)) return null
+  return list.flatMap((t) => (t !== null && typeof t === 'object' && typeof (t as Record<string, unknown>)['id'] === 'string' ? [String((t as Record<string, unknown>)['id'])] : []))
+}
+
+/**
+ * A list of the client's background tasks seen at a Stop or a SubagentStop
+ * of a session: each launch of the session (and of the sessions it
+ * continues) with no result yet and not named in the list is recorded as
+ * unlisted, at the event's moment and by that event, once. Nothing else is
+ * written: no close row and no reading (D610 is the continuity unit's).
+ * Returns how many launches the list dropped.
+ */
+export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: readonly string[], at: number, by: string): number {
+  if (!hasLaunches(db)) return 0
+  const chain = registryChainOf(db, sessionId)
+  const r = db.prepare(
+    `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ? WHERE session_id IN (${inList(chain.length)})
+        AND ended_at IS NULL AND unlisted_at IS NULL${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
+  ).run(at, by, ...chain, ...listed) as { changes?: number }
+  return r.changes ?? 0
 }
 
 /** Name the run a subagent is a lane of, on its registration. */
 export function joinWorkflowRun(db: RegistryHandle, sessionId: string, agentId: string, run: string): void {
   db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, sessionId, agentId)
+}
+
+/**
+ * The moment the session's turn that holds `at` began: its newest prompt
+ * at or before `at` (the session's own, staged by the UserPromptSubmit
+ * hook, kept a day; or drained), in the session or one it continues. Null
+ * when no prompt of the session is held.
+ */
+export function turnStartOf(db: ReadHandle, sessionId: string, at: number): number | null {
+  const chain = registryChainOf(db as RegistryHandle, sessionId)
+  let best: number | null = null
+  try {
+    const r = db.prepare(
+      `SELECT MAX(timestamp) AS t FROM staging WHERE session_id IN (${inList(chain.length)}) AND role = 'user'
+          AND agent_id IS NULL AND timestamp <= ?`,
+    ).get(...chain, at) as { t: number | null } | undefined
+    if (r?.t != null) best = r.t
+  } catch { /* no staging */ }
+  try {
+    const r = db.prepare(
+      `SELECT MAX(created_at) AS t FROM nodes WHERE session_key IN (${inList(chain.length)}) AND source_label = 'auto-capture'
+          AND json_extract(metadata_json, '$.role') = 'user' AND created_at <= ?`,
+    ).get(...chain, at) as { t: number | null } | undefined
+    if (r?.t != null && (best === null || r.t > best)) best = r.t
+  } catch { /* no journal */ }
+  return best
 }
