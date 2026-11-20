@@ -788,8 +788,8 @@ selected (D613, D614).
   can list and walk. What is added to a conversation unasked, the
   packet and the line beside a result, is held under one size.
   [ruled: D553, D556, D538, D584]
-- **Settled during the build from the record, awaiting the visionary's
-  ratification (2026-11-19).** A run stopped unfinished stays in the
+- **Settled during the build from the record (2026-11-19), ratified by
+  the visionary (2026-11-20, D771 to D784).** A run stopped unfinished stays in the
   doctor's section while the store keeps it, and a row about briefs is
   not a second section about workflows. [ruled: D716, D717] The limit
   holds each addition on its own, all of a turn's within the client's
@@ -808,6 +808,32 @@ selected (D613, D614).
   The locks beside the install record and the bindings file break a
   dead holder's lock at once and a live one's only past a fixed age,
   and remove only the lock they judged. [ruled: D729]
+- **Ruled by the visionary on 2026-11-20, each the option he chose in
+  the interviewer's wording.** Of two results in one message the first
+  is read, and the doctor notes a message that seems to hold more; a
+  notification the developer pastes is read as the client's.
+  [ruled: D730, D764] A field check finding clears once its signal works
+  again, noting when it was last seen broken. [ruled: D744] A lane still
+  waiting once every run it could join has ended is settled "ended
+  without a stop event, run not known". [ruled: D745] A run's read
+  inline carries pointers to summaries, a file every summary; the line
+  for an unseen launch gives no counts. [ruled: D746, D765] The first
+  session after the upgrade takes the pass's notice when its held start
+  is replayed, and the packet's upgrade line counts every event that
+  waited, however it was held. [ruled: D747, D759] The packet never
+  prints a client's "running" and passes on any other status word as the
+  client's. [ruled: D749] Rows of one instant carry a sequence number
+  given at capture; a note is never folded into a row whose writer is a
+  guess. [ruled: D752, D753] A finished run's captured calls are
+  archived whole, first, under byte pressure. [ruled: D755] The export
+  tool's session read stays; the doctor's session-ends row counts only
+  sessions of this release on. [ruled: D756, D757] A close of a run
+  already ended has a short refusal of its own. [ruled: D760] The skip
+  sentence names the workflow start lines; the unreachable closing
+  sentence beside results goes; an Agent-tool subagent stays "live"
+  where a workflow's is "not yet ended"; older runs are named only on
+  narrow evidence; the search's parameter names stand. [ruled: D761,
+  D762, D763, D766, D767]
 - **Upkeep is owed to a signal, never to a calendar.** Probes are run
   again and payloads recorded anew only when the field check or a user
   reports something; no client is held at a version. [ruled: D572]
@@ -1009,3 +1035,4 @@ newest lines had been prepended out of order.*
 - **2026-11-18** — the interactive gate's rulings (D621 to D659) folded in: how the contract is bound (D634, D654, D655); the run's endings, the result line and the packet each restated whole in the docket (D639, D642, D643).
 - **2026-11-19** — the build's rulings of the day entered (D664 to D691): sizes bound from real recordings and extremes declined as contract rows (D664, D665); undocumented signals as hints and the two-runs join (D668 to D670); named agent types as lanes (D671); the drain at a headless exit (D672); the interviewer's gate rulings on held client events and on a run's close and membership, ratified (D673 to D686); the store-byte budget default to `256 MiB` (D687, D688). The "How the contract is bound" bullet restated; a held-events bullet added; the D141 and D255 index lines carry their amendments.
 - **2026-11-19** — the visionary's second set of rulings of the day entered (D692 to D715): D688 ratified; three rules the build had made and five gate rulings ratified (D696 to D711), the held-events bullet restated with them and the upgrade's window added; the doctor's "stopped unfinished", the join signals watched, the named type's start line and "not yet ended" (D712 to D715). The build's own resolutions and decisions entered as the interviewer's, awaiting ratification (D716 to D729), in one bullet of their own.
+- **2026-11-20** — the visionary's run-through of the questions still open entered (D730 to D787): D716 to D729 ratified (D771 to D784), their bullet retitled; the rulings of the day in one bullet of their own; the amendments of D522, D556, D643, D509, D586 and D314, and of the eight rulings whose outlines became plain scenarios (D732 to D740), need no line here, their bullets citing what they amend.
