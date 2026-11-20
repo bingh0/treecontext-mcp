@@ -447,7 +447,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "the list of subagents not yet ended has no number of its own",
       "subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole",
       "a read of an open run says what the packet says of it",
-      "the briefs give way first, to one line",
       "when the briefs' one line is not enough, the named subagents give way to counts",
       "with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line",
       "the lines that never give way stay while the briefs and the named subagents do",

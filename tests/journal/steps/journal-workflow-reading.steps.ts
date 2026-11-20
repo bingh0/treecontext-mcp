@@ -21,12 +21,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging, rawJournal, type CaptureWorld } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '../standins.js'
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { mcpOver, parseTool } from '../world.js'
+import { buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.js'
+import { briefsForPacket } from '../../../src/brief-policy.js'
+import { openRunsOf, composeRunsSection } from '../../../src/packet-runs.js'
 
 export interface WorkflowReadingWorld extends CaptureWorld {
   /** The recorded run the scenario's "r7" stands for. */
@@ -52,6 +56,11 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   replies?: Record<string, Record<string, unknown>>
   files?: Record<string, string>
   firstWholeWroteFile?: boolean
+  /** D539's packet: the packet the real /clear handed the new session, and
+   *  the subagents the recording had started and not stopped before it. */
+  packet?: string
+  notYetEnded?: string[]
+  oldestBriefDays?: number
 }
 
 /** A label as the read gives it: quoted, cut, marked as the client's. */
@@ -456,5 +465,95 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(String(w.replies!['inline']!['text'])).not.toContain(PROMPT)
     expect(String(w.replies!['status']!['text'])).not.toContain(PROMPT)
     expect(JSON.stringify(w.replies!['run'])).not.toContain(PROMPT)
+  })
+
+  // ── D539, "the briefs give way first, to one line": step A of ──
+  // terminal-clear-stop-restart.ndjson (2.1.327): a workflow of 3 launched,
+  // its 3 subagents started and none stopped, then the real /clear (lines 26
+  // and 27). The chapter, the bookmark and the 5 briefs are written through
+  // the store's own library calls, as the other Givens of this feature's
+  // briefs do; the packet is the one the real SessionStart of the recording
+  // printed.
+  const DAY = 86_400
+  const CLEAR_END = 26
+  const CLEAR_START = 27
+  const CLEAR_LINES = [CLEAR_END, CLEAR_START]
+  const FIRST_PRIOR_LINES = (l: number): boolean => l < CLEAR_END
+
+  reg.define(/^(5) briefs in effect, the oldest (9) days old, and the workflow run "r7" still open with (3) subagents not yet ended$/, async (w: WorkflowReadingWorld, briefs: unknown, days: unknown, pending: unknown) => {
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const started = events.slice(0, CLEAR_END).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
+    const stopped = events.slice(0, CLEAR_END).filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id']))
+    expect(started).toHaveLength(Number(pending))
+    expect(stopped).toHaveLength(0)
+    expect(events[CLEAR_END]).toMatchObject({ hook_event_name: 'SessionEnd', reason: 'clear' })
+    expect(events[CLEAR_START]).toMatchObject({ hook_event_name: 'SessionStart', source: 'clear' })
+    Object.assign(w, { events, notYetEnded: started, launchSession: String(events[0]!['session_id']), oldestBriefDays: Number(days) })
+    await openCaptureWorld(w)
+    replayRecordedSession(w, events, { lines: FIRST_PRIOR_LINES })
+    const now = Date.now() / 1000
+    for (let i = 0; i < Number(briefs); i++) {
+      // Each brief's run and key at the length the packet keeps of a name.
+      const run = `${'the-login-rework-'.repeat(4)}${String(i)}`.slice(0, 60)
+      await w.store!.openRun({ run, by: 'harness' })
+      await w.store!.writeBrief(`review the form, part ${String(i)}`, { run, key: `${'login-form-'.repeat(6)}${String(i)}`.slice(0, 60), role: `${'login-form-reviewer-'.repeat(4)}${String(i)}`.slice(0, 60), by: 'harness', at: now - (Number(days) - i) * DAY })
+    }
+  })
+
+  reg.define(/^the chapter summary, the bookmark, the runs with every subagent not yet ended named and the briefs in full would together pass the packet's limit$/, async (w: WorkflowReadingWorld) => {
+    // The first lines of a chapter and a bookmark are kept to 280 and 200
+    // characters; these fill them.
+    const now = Date.now() / 1000
+    await w.store!.insert(`plan: wire the login form and its tests; ${'next: write the CSRF tests for the submit handler; '.repeat(7)}`.slice(0, 279), { metadata: { next_session: true, _cc_session_id: w.launchSession }, createdAt: now - 600 })
+    await w.store!.insert(`at: CSRF test failing in login.test; ${'the token is read before the cookie is set; '.repeat(6)}`.slice(0, 199), { metadata: { kind: 'bookmark', _cc_session_id: w.launchSession }, createdAt: now - 300 })
+    // The packet as it would be built with the briefs in full and with them
+    // as one line, by the production builder over this store.
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const briefs = briefsForPacket(db as never, null, now)
+      const open = openRunsOf(db as never, null, [w.launchSession!])
+      expect(open).toHaveLength(1)
+      const packet = buildClearPacket(db as never, [w.launchSession!], now, '2026-11-20', briefs.aside, {
+        compose: (room) => composeRunsSection(open, room, now), briefs: { full: 0, one: 0 },
+      })
+      const withBriefs = packet.text.length + briefs.live.reduce((n, l) => n + l.length + 1, 0)
+      const withOneLine = packet.text.length + briefs.oneLine!.length + 1
+      expect(withBriefs, 'the briefs in full do not pass the limit').toBeGreaterThan(PACKET_BUDGET_CHARS)
+      expect(withOneLine, 'the packet does not fit with the briefs as one line').toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
+    } finally { db.close() }
+  })
+
+  reg.define(/^the packet fits once the briefs are one line$/, (_w: WorkflowReadingWorld) => {
+    // Held by the step before, by the production builder; the When's packet
+    // is asserted under the limit below.
+  })
+
+  reg.define(/^the developer types \/clear and sends the next prompt$/, (w: WorkflowReadingWorld) => {
+    const fired = replayRecordedSession(w, w.events!, { lines: (l) => CLEAR_LINES.includes(l) })
+    const start = fired.find((f) => f.line === CLEAR_START)!
+    const out = JSON.parse(start.stdout.join('').trim()) as { hookSpecificOutput: { additionalContext: string } }
+    w.packet = out.hookSpecificOutput.additionalContext
+  })
+
+  reg.define(/^the packet handed to the new session's agent gives the briefs as one line: (5) in effect, the oldest (9) days old, and that the status lists them$/, (w: WorkflowReadingWorld, n: unknown, days: unknown) => {
+    const lines = w.packet!.split('\n')
+    expect(lines.filter((l) => l.startsWith('Brief in effect:'))).toHaveLength(0)
+    expect(lines.filter((l) => l.startsWith('Briefs in effect:'))).toEqual([`Briefs in effect: ${String(n)}, the oldest written ${String(days)} days ago; the status lists them.`])
+    // Last of the packet: the briefs come after the runs and the turns.
+    expect(lines.at(-1)).toMatch(/^Briefs in effect:/)
+    // Within the limit, the turns whole and the way to checkpoint kept.
+    expect(w.packet!.length).toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
+    expect(w.packet).toContain('Since the bookmark')
+    expect(w.packet).toContain('To leave a chapter summary')
+    expect(w.packet).not.toContain('packet cut')
+    expect(w.packet).toContain('plan: wire the login form')
+    expect(w.packet).toContain('at: CSRF test failing in login.test')
+  })
+
+  reg.define(/^the packet names every one of the (3) subagents not yet ended$/, (w: WorkflowReadingWorld, n: unknown) => {
+    expect(w.notYetEnded).toHaveLength(Number(n))
+    for (const id of w.notYetEnded!) expect(w.packet).toContain(id)
+    expect(w.packet).toMatch(/3 not yet ended/)
+    expect(w.packet).not.toContain('counted and not named')
   })
 }
