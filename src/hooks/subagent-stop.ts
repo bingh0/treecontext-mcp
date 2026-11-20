@@ -67,7 +67,7 @@ import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constan
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { eventNowSec, replaying, whyLate } from './replay-context.js'
-import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
+import { outageWaitOf, waitAtDoor } from './door-wait.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { WORKFLOW_SUBAGENT_TYPE, workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { stopLosesItsRun, raiseStopPath } from '../field-check.js'
@@ -220,9 +220,17 @@ function waited(input: Record<string, unknown>): boolean {
     // nothing, so the client allows the stop at its first attempt.
     // The event's moment is its arrival, never after the store was tried.
     const at = eventNowSec()
-    // Choice 6, as at the start: a default workflow subagent's stop only.
-    const wait = payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
+    const wait = outageWaitOf(dbPath, sessionId)
     if (wait === null) return false
+    // Choice 6, as at the start: a subagent of another type whose stop the
+    // outage meets first is dropped as D314 has it (a gap at its stop, never
+    // sent back), at once, the store not tried again, the gap marked with
+    // the outage and counted among what the outage lost.
+    const { agentId, agentType } = payloadWriter(input)
+    if (agentType !== WORKFLOW_SUBAGENT_TYPE && wait.outage !== undefined && wait.probed === true) {
+      recordHookGap(dbPath, { hook: 'subagent-stop', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error: wait.outage, lost: DROPPED_STOP_LOST, outage: true, outageId: wait.outageId ?? null })
+      return true
+    }
     waitAtDoor(dbPath, input, { hook: 'subagent-stop', shape: 'whole', at, wait })
     return true
   } catch { return false }
@@ -274,6 +282,10 @@ function noteListAtStop(input: Record<string, unknown>): void {
 
 /** What a leg's stop could not record, in the gap row's words: only what
  *  failed (the send-back, or the summary row and the retirement). */
+/** What a stop an outage dropped lost (D314, D564), in the gap row's words. */
+export const DROPPED_STOP_LOST =
+  'Nothing of its stop was recorded: no summary row and no end, so it reads as live until its session next starts; if it was owed its one send-back for a missing checkpoint, it was not sent back.'
+
 const STOP_LOST = {
   sendBack: 'It was owed its one send-back for the missing checkpoint and was not sent back.',
   retire: 'Its summary row and its retirement were not recorded, so it reads as live until its session next starts. Its report is kept below as far as the prefix reaches.',

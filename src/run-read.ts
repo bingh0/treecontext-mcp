@@ -139,8 +139,19 @@ function archivedOf(census: RunCensus): Record<string, unknown> {
   const parts = census.archived.map((a) => ({ part: a.part, entries: a.entries, archive: a.archive, archived_at: iso(a.at) }))
   const says = census.archived.map((a) => `the ${a.part} of this run (${a.entries} ${a.entries === 1 ? 'entry' : 'entries'}) are archived, in ${a.archive}`)
   return {
-    says: `Part of this run was moved to an archive to make room: ${says.join('; ')}. Its summaries are in the store; a lane's count of tool calls is of those still in the store. treecontext_import with an archive's path restores what it holds.`,
+    says: `Part of this run was moved to an archive to make room: ${says.join('; ')}. A lane's count of tool calls is of those still in the store.`,
     parts,
+  }
+}
+
+/** D564: a run the journal was down during says so, and, where events
+ *  were lost, that its counts may be short by what was lost. */
+function downOf(d: { seconds: number; lost: number }): Record<string, unknown> {
+  return {
+    seconds: Math.round(d.seconds),
+    lost: d.lost,
+    says: `The journal could not write its store for ${Math.round(d.seconds)} seconds while this run ran; `
+      + (d.lost > 0 ? `${plural(d.lost, 'event')} ${d.lost === 1 ? 'was' : 'were'} lost, marked as gaps in their lanes, so these counts may be short by what was lost.` : 'nothing was lost.'),
   }
 }
 
@@ -215,6 +226,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     counts_of: COUNT_OF_WORDS,
     workers: WORKERS_NOT_BUILT,
     ...(census.archived.length > 0 ? { archived: archivedOf(census) } : {}),
+    ...(census.down !== null ? { journal_down: downOf(census.down) } : {}),
     ...(census.notYetKnown > 0 ? { run_not_yet_known: { lanes: census.notYetKnown, reads: RUN_NOT_YET_KNOWN, note: "these lanes may be this run's; none is counted in it" } } : {}),
     named,
     under_a_brief: underBrief,

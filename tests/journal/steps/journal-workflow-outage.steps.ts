@@ -34,6 +34,7 @@ import { expect } from 'vitest'
 import type { Client } from '@modelcontextprotocol/client'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { TS_ROOT } from '../proc.js'
+import { localMoment } from '../run-world.js'
 import { type CaptureWorld, openCaptureWorld } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, type ReplayedEvent } from '../standins.js'
 import { mcpOver, parseTool } from '../world.js'
@@ -49,9 +50,26 @@ import { ARCHIVED_RUN_KEY } from '../../../src/run-kinds.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
 
 type Events = Array<Record<string, unknown>>
+
+const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
+
+/** A moment the scenario names, on yesterday's date (localMoment), and the
+ *  check that a moment the store holds is the one the hook was given: the
+ *  clock runs on at the real pace from the receipt, so within a second. */
+export const at = (hhmm: string): number => localMoment(`${hhmm}:00`, 1)
+export const expectMoment = (got: number, want: number, what: string): void => {
+  expect(got, `${what}: ${new Date(got * 1000).toISOString()} for ${new Date(want * 1000).toISOString()}`).toBeGreaterThanOrEqual(want - 0.001)
+  expect(got, what).toBeLessThan(want + 1)
+}
+/** Each line's moment on a clock running through two named moments: the
+ *  line `i0` at `t0` and the line `i1` at `t1`, the others in step. */
+export const clockThrough = (lines: readonly number[], i0: number, t0: number, i1: number, t1: number): ((line: number) => number) => {
+  const step = (t1 - t0) / Math.max(1, lines.indexOf(i1) - lines.indexOf(i0))
+  return (line) => t0 + (lines.indexOf(line) - lines.indexOf(i0)) * step
+}
 /** One event the client sent, as fired: its line, its name, its agent, what
  *  the hook printed, and the window of the hook process that received it. */
-interface Fired { line: number; event: string; agent: string | null; stdout: string; from: number; to: number; lost: boolean }
+export interface Fired { line: number; event: string; agent: string | null; stdout: string; from: number; to: number; lost: boolean; clock: number | null }
 
 export interface WorkflowOutageWorld extends CaptureWorld {
   wo?: {
@@ -82,22 +100,26 @@ export interface WorkflowOutageWorld extends CaptureWorld {
     /** D588: the next session's packet. */
     packet?: string
     runRead?: Record<string, unknown>
+    /** The hook clock each line is fired at, where the scenario names times. */
+    clock?: (line: number) => number | null
+    unlockedAt?: number
+    archivePath?: string
   }
 }
 
-const RECORDINGS: Record<number, string> = { 1: 'workflow-1-subagent-1-call.ndjson', 3: 'workflow-3-subagents-2-calls.ndjson' }
+const RECORDINGS: Record<number, string> = { 1: 'workflow-1-subagent-1-call.ndjson', 2: 'workflow-named-agent-type.ndjson', 3: 'workflow-3-subagents-2-calls.ndjson' }
 
-const rowsOf = (dbPath: string, sql: string, ...args: Array<string | number>): Array<Record<string, unknown>> => {
+export const rowsOf = (dbPath: string, sql: string, ...args: Array<string | number>): Array<Record<string, unknown>> => {
   const db = new DatabaseSync(dbPath, { readOnly: true })
   try { return db.prepare(sql).all(...args) as Array<Record<string, unknown>> } finally { db.close() }
 }
 
 /** The events Claude Code's hooks block wires (install's block): the rest
  *  reach no hook of treecontext's. */
-const WIRED = new Set(['SessionStart', 'PreCompact', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'StopFailure'])
+export const WIRED = new Set(['SessionStart', 'PreCompact', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'StopFailure'])
 
 /** A recorded workflow session, its launch and its result found in it. */
-async function openWorkflow(w: WorkflowOutageWorld, subagents: number): Promise<NonNullable<WorkflowOutageWorld['wo']>> {
+export async function openWorkflow(w: WorkflowOutageWorld, subagents: number): Promise<NonNullable<WorkflowOutageWorld['wo']>> {
   const file = RECORDINGS[subagents]
   expect(file, `no recording holds a workflow of ${subagents} subagents`).toBeDefined()
   await openCaptureWorld(w)
@@ -113,7 +135,7 @@ async function openWorkflow(w: WorkflowOutageWorld, subagents: number): Promise<
 }
 
 /** Fire recorded lines, one hook process each, recording each one's window. */
-function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: number) => boolean; sessionId?: string } = {}): Fired[] {
+export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: number) => boolean; sessionId?: string; clock?: (line: number) => number | null } = {}): Fired[] {
   const wo = w.wo!
   const out: Fired[] = []
   for (const line of lines) {
@@ -121,10 +143,16 @@ function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: num
     const lost = opts.lost?.(line) ?? false
     if (lost) blockWaitingLedger(w, true)
     const from = Date.now() / 1000
-    const r: ReplayedEvent[] = replayRecordedSession(w, wo.events, { lines: (l) => l === line, ...(opts.sessionId ? { sessionId: opts.sessionId } : {}) })
+    // The hook's clock, where the scenario names the moment (D653's
+    // tests/helpers/hook-clock.mjs): Date.now reads it from the event's receipt.
+    const clock = opts.clock?.(line) ?? null
+    const r: ReplayedEvent[] = replayRecordedSession(w, wo.events, {
+      lines: (l) => l === line, ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
+      ...(clock !== null ? { env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(clock) } } : {}),
+    })
     const to = Date.now() / 1000
     if (lost) blockWaitingLedger(w, false)
-    const f: Fired = { line, event: String(e['hook_event_name']), agent: typeof e['agent_id'] === 'string' ? e['agent_id'] : null, stdout: r.map((x) => x.stdout.join('')).join(''), from, to, lost }
+    const f: Fired = { line, event: String(e['hook_event_name']), agent: typeof e['agent_id'] === 'string' ? e['agent_id'] : null, stdout: r.map((x) => x.stdout.join('')).join(''), from, to, lost, clock }
     out.push(f)
     wo.fired.push(f)
   }
@@ -135,7 +163,7 @@ function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: num
  *  places a hook tries it, or let go: a ledger already holding the events
  *  that waited before is made read-only (its lines kept), and a place with
  *  no ledger yet gets a directory where its file would be. */
-function blockWaitingLedger(w: WorkflowOutageWorld, block: boolean): void {
+export function blockWaitingLedger(w: WorkflowOutageWorld, block: boolean): void {
   for (const p of ledgerPaths(w.dbPath!, HELD_PENDING_FILE)) {
     if (block) {
       if (existsSync(p)) chmodSync(p, 0o400)
@@ -149,7 +177,7 @@ const isDir = (p: string): boolean => { try { return statSync(p).isDirectory() }
 
 /** Another process holds the store's write lock: nothing can write it, and
  *  readers read on (the lock proved by the helper itself). */
-async function lockWrites(w: WorkflowOutageWorld): Promise<void> {
+export async function lockWrites(w: WorkflowOutageWorld): Promise<void> {
   const locker = spawn(process.execPath, [join(TS_ROOT, 'tests', 'helpers', 'store-write-locker.cjs'), w.dbPath!], { stdio: ['ignore', 'pipe', 'inherit'] })
   w.defer(() => { try { locker.kill('SIGKILL') } catch { /* gone */ } })
   let seen = ''
@@ -161,7 +189,7 @@ async function lockWrites(w: WorkflowOutageWorld): Promise<void> {
   w.wo!.locker = locker
 }
 
-async function unlock(w: WorkflowOutageWorld): Promise<void> {
+export async function unlock(w: WorkflowOutageWorld): Promise<void> {
   const locker = w.wo!.locker
   if (locker === null) return
   if (locker.exitCode === null && locker.signalCode === null) {
@@ -174,7 +202,7 @@ async function unlock(w: WorkflowOutageWorld): Promise<void> {
 
 /** This build's drain over the store, as a serving process runs it: the
  *  gap ledger's records, the waiting events replayed, the staged rows. */
-async function drain(dbPath: string): Promise<void> {
+export async function drain(dbPath: string): Promise<void> {
   const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true })
   try {
     const loop = new IngestionLoop(store, { batchSize: 50, storePath: dbPath, hookGapGraceMs: 0 })
@@ -184,10 +212,10 @@ async function drain(dbPath: string): Promise<void> {
   } finally { await store.close() }
 }
 
-const wiredLines = (wo: NonNullable<WorkflowOutageWorld['wo']>, from: number, to: number): number[] =>
+export const wiredLines = (wo: NonNullable<WorkflowOutageWorld['wo']>, from: number, to: number): number[] =>
   Array.from({ length: to - from }, (_, i) => from + i).filter((l) => WIRED.has(String(wo.events[l]!['hook_event_name'])))
 
-const contextOf = (stdout: string): string | null => {
+export const contextOf = (stdout: string): string | null => {
   const t = stdout.trim()
   if (t === '') return null
   return ((JSON.parse(t) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext) ?? null
@@ -195,7 +223,7 @@ const contextOf = (stdout: string): string | null => {
 
 /** The door-event marks the drain wrote for the events it replayed, by the
  *  agent and hook each names, with their moments. */
-const replayedMarks = (dbPath: string): Array<{ agent: string | null; event: string; at: number; replayedAt: number }> =>
+export const replayedMarks = (dbPath: string): Array<{ agent: string | null; event: string; at: number; replayedAt: number }> =>
   rowsOf(dbPath, `SELECT agent_id, payload, received_at, cut FROM held_events WHERE kind = ? ORDER BY id`, DOOR_EVENT_KIND).map((r) => ({
     agent: (r['agent_id'] as string | null) ?? null,
     event: String((JSON.parse(String(r['payload'])) as Record<string, unknown>)['hook_event_name']),
@@ -206,18 +234,17 @@ const replayedMarks = (dbPath: string): Array<{ agent: string | null; event: str
 /** Every event of the outage that was not lost is written, once, with the
  *  moment its hook received it, and was written only once the store could
  *  be written again (held outside the store until then). */
-function expectHeldThenWritten(w: WorkflowOutageWorld, unlockedAt: number): void {
+export function expectHeldThenWritten(w: WorkflowOutageWorld, unlockedAt: number): void {
   const wo = w.wo!
   // the events fired while the store could not be written, and not lost
   const held = wo.fired.filter((f) => f.line >= wo.outageFrom && !f.lost && WIRED.has(f.event) && f.to < unlockedAt)
   const marks = replayedMarks(w.dbPath!)
   expect(held.length).toBeGreaterThan(0)
   // one mark per held event, in order, each at its own moment
-  const ours = marks.filter((m) => m.at >= held[0]!.from - 1)
+  const ours = marks.slice(marks.length - held.length)
   expect(ours.map((m) => [m.event, m.agent]), `the replayed events are the held ones, in order: ${JSON.stringify(ours.map((m) => [m.event, m.agent]))} vs ${JSON.stringify(held.map((f) => [f.event, f.agent, f.stdout]))}`).toEqual(held.map((f) => [f.event, f.agent]))
   ours.forEach((m, i) => {
-    expect(m.at, `${held[i]!.event}: its moment`).toBeGreaterThanOrEqual(held[i]!.from - 0.001)
-    expect(m.at).toBeLessThanOrEqual(held[i]!.to + 0.001)
+    within(m.at, held[i]!, `${held[i]!.event}: its moment`)
     expect(m.replayedAt, `${held[i]!.event} was written before the store could be`).toBeGreaterThanOrEqual(unlockedAt)
   })
   // and what each wrote carries that moment: a subagent's call by its id,
@@ -227,32 +254,37 @@ function expectHeldThenWritten(w: WorkflowOutageWorld, unlockedAt: number): void
     if (f.event === 'PostToolUse' && typeof e['tool_use_id'] === 'string') {
       const rows = rowsOf(w.dbPath!, "SELECT created_at FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", e['tool_use_id'])
       expect(rows, `the call ${String(e['tool_use_id'])}`).toHaveLength(1)
-      expect(Number(rows[0]!['created_at'])).toBeGreaterThanOrEqual(f.from - 0.001)
-      expect(Number(rows[0]!['created_at'])).toBeLessThanOrEqual(f.to + 0.001)
+      within(Number(rows[0]!['created_at']), f, f.event)
     }
     if (f.event === 'SubagentStart') {
       const reg = rowsOf(w.dbPath!, 'SELECT started_at FROM session_registry WHERE agent_id = ?', String(e['agent_id']))
       expect(reg, `the start of ${String(e['agent_id'])}`).toHaveLength(1)
-      expect(Number(reg[0]!['started_at'])).toBeGreaterThanOrEqual(f.from - 0.001)
-      expect(Number(reg[0]!['started_at'])).toBeLessThanOrEqual(f.to + 0.001)
+      within(Number(reg[0]!['started_at']), f, f.event)
     }
     if (f.event === 'SubagentStop') {
       const sum = rowsOf(w.dbPath!, "SELECT created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", String(e['agent_id']))
       expect(sum, `the summary of ${String(e['agent_id'])}`).toHaveLength(1)
-      expect(Number(sum[0]!['created_at'])).toBeGreaterThanOrEqual(f.from - 0.001)
-      expect(Number(sum[0]!['created_at'])).toBeLessThanOrEqual(f.to + 0.001)
+      within(Number(sum[0]!['created_at']), f, f.event)
     }
   }
 }
 
+/** A moment the store holds for a fired event: the clock it was given,
+ *  else inside the window of the hook process that received it. */
+const within = (got: number, f: Fired, what: string): void => {
+  if (f.clock !== null) { expectMoment(got, f.clock, what); return }
+  expect(got, what).toBeGreaterThanOrEqual(f.from - 0.001)
+  expect(got, what).toBeLessThanOrEqual(f.to + 0.001)
+}
+
 /** The subagents' summaries in the store now, by agent. */
-const summariesNow = (w: WorkflowOutageWorld): Array<{ agent: string; content: string }> =>
+export const summariesNow = (w: WorkflowOutageWorld): Array<{ agent: string; content: string }> =>
   rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$.run') = ? ORDER BY created_at", w.wo!.run)
     .map((r) => ({ agent: String(r['agent']), content: String(r['content']) }))
 
 /** The capture-gap rows filed in a subagent's lane. */
-const gapsOfLane = (w: WorkflowOutageWorld, agent: string): Array<Record<string, unknown>> =>
-  rowsOf(w.dbPath!, "SELECT content, json_extract(metadata_json, '$.gap_from') AS gap_from, json_extract(metadata_json, '$.gap_to') AS gap_to, json_extract(metadata_json, '$.gap_events') AS gap_events FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' AND json_extract(metadata_json, '$.agent_id') = ?", agent)
+export const gapsOfLane = (w: WorkflowOutageWorld, agent: string): Array<Record<string, unknown>> =>
+  rowsOf(w.dbPath!, "SELECT content, json_extract(metadata_json, '$.gap_from') AS gap_from, json_extract(metadata_json, '$.gap_to') AS gap_to, json_extract(metadata_json, '$.gap_events') AS gap_events, json_extract(metadata_json, '$.outage') AS outage FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' AND json_extract(metadata_json, '$.agent_id') = ?", agent)
 
 // ── D587 ────────────────────────────────────────────────────────────────
 
@@ -274,18 +306,18 @@ async function writeThroughTools(client: Client, content: string, metadata: Reco
 // ── The store making room ───────────────────────────────────────────────
 
 /** The run's captured tool calls in the store, whole. */
-const runCalls = (w: WorkflowOutageWorld, run: string): Array<{ node_id: string; content: string }> =>
+export const runCalls = (w: WorkflowOutageWorld, run: string): Array<{ node_id: string; content: string }> =>
   (rowsOf(w.dbPath!, "SELECT node_id, content FROM nodes WHERE source_label = 'auto-capture' AND json_extract(metadata_json, '$._writer_run') = ? AND json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY node_id", run))
     .map((r) => ({ node_id: String(r['node_id']), content: decode(r['content']) }))
 
 const decode = (v: unknown): string => decodeContent(v as string | Buffer | null)
 
-const tombstonesOf = (w: WorkflowOutageWorld, run: string): Array<{ content: string; path: string; entries: number }> =>
+export const tombstonesOf = (w: WorkflowOutageWorld, run: string): Array<{ content: string; path: string; entries: number }> =>
   rowsOf(w.dbPath!, `SELECT content, json_extract(metadata_json, '$._archive_path') AS path, json_extract(metadata_json, '$._archive_entries') AS entries FROM nodes WHERE json_extract(metadata_json, '$.${ARCHIVED_RUN_KEY}') = ?`, run)
     .map((r) => ({ content: String(r['content']), path: String(r['path']), entries: Number(r['entries']) }))
 
 /** A whole recorded workflow session, replayed and drained. */
-async function recordedRun(w: WorkflowOutageWorld, subagents: number): Promise<void> {
+export async function recordedRun(w: WorkflowOutageWorld, subagents: number): Promise<void> {
   const wo = await openWorkflow(w, subagents)
   fire(w, wiredLines(wo, 0, wo.events.length))
   await drain(w.dbPath!)
@@ -293,7 +325,7 @@ async function recordedRun(w: WorkflowOutageWorld, subagents: number): Promise<v
 }
 
 /** The auto-captured entries the valve counts (none protected). */
-const autoEntries = (w: WorkflowOutageWorld): number =>
+export const autoEntries = (w: WorkflowOutageWorld): number =>
   Number(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM nodes WHERE source_label = 'auto-capture' AND decay_exempt = 0 AND read_only = 0 AND COALESCE(json_extract(metadata_json, '$.next_session'), 0) != 1 AND COALESCE(json_extract(metadata_json, '$.status'), '') != 'active'")[0]!['n'])
 
 async function readRun(w: WorkflowOutageWorld): Promise<Record<string, unknown>> {
@@ -307,17 +339,20 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
 
   reg.define(/^a workflow of (1) subagents that start and run while for (1) minutes the journal can save nothing, its store locked$/, async (w: WorkflowOutageWorld, n: unknown, minutes: unknown) => {
     const wo = await openWorkflow(w, Number(n))
-    // Before the outage: the session up to the workflow's launch, written.
-    fire(w, wiredLines(wo, 0, wo.outageFrom))
+    // The hook's clock: the outage's first event at 10:00, its last (the
+    // subagents' stops, the When's) as many minutes and five seconds later,
+    // the events between in step; before it the session from 09:58, after
+    // it the result a minute on.
+    const all = wiredLines(wo, 0, wo.events.length)
+    const outage = wiredLines(wo, wo.outageFrom, wo.resultLine)
+    const inOutage = clockThrough(outage, outage[0]!, at('10:00'), outage[outage.length - 1]!, at('10:00') + Number(minutes) * 60 + 5)
+    wo.clock = (l) => (l < wo.outageFrom ? at('09:58') + all.indexOf(l) : l < wo.resultLine ? inOutage(l) : at('10:00') + Number(minutes) * 60 + 65 + all.indexOf(l))
+    fire(w, wiredLines(wo, 0, wo.outageFrom), { clock: wo.clock })
     await lockWrites(w)
     // The outage: every event from the launch's on, up to the subagents'
-    // stops (the When's), the store locked throughout. The last of them
-    // comes as long after the first as the outage lasts.
-    const stops = wiredLines(wo, wo.outageFrom, wo.resultLine).filter((l) => wo.events[l]!['hook_event_name'] === 'SubagentStop')
-    fire(w, wiredLines(wo, wo.outageFrom, wo.resultLine).filter((l) => l < stops[0]!))
-    const first = wo.fired.find((f) => f.line >= wo.outageFrom)!.from
-    const until = first + Number(minutes) * 60 + 2
-    while (Date.now() / 1000 < until) await new Promise((r) => setTimeout(r, 250))
+    // stops (the When's), the store locked throughout.
+    const stops = outage.filter((l) => wo.events[l]!['hook_event_name'] === 'SubagentStop')
+    fire(w, outage.filter((l) => l < stops[0]!), { clock: wo.clock })
   })
 
   reg.define(/^the subagents stop during the outage with no summary or checkpoint written, the store can be written again with (0) of the held events lost, and later the workflow's result arrives$/, async (w: WorkflowOutageWorld, lost: unknown) => {
@@ -325,15 +360,15 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     // none lost: every event of the outage waits whole
     expect(Number(lost)).toBe(0)
     const stops = wiredLines(wo, wo.outageFrom, wo.resultLine).filter((l) => l >= wo.fired[wo.fired.length - 1]!.line + 1)
-    fire(w, stops)
+    fire(w, stops, { clock: wo.clock! })
     // No summary or checkpoint is in the store while it is locked.
     expect(summariesNow(w)).toEqual([])
     await unlock(w)
     const unlockedAt = Date.now() / 1000
     await drain(w.dbPath!)
-    ;(wo as { unlockedAt?: number }).unlockedAt = unlockedAt
+    wo.unlockedAt = unlockedAt
     wo.summariesAtLine = summariesNow(w)
-    fire(w, [wo.resultLine])
+    fire(w, [wo.resultLine], { clock: wo.clock! })
   })
 
   reg.define(/^the subagent-stop hook's output blocks none of the stops of the (1) subagents$/, (w: WorkflowOutageWorld, n: unknown) => {
@@ -359,7 +394,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
   })
 
   reg.define(/^a reader of the store by plain SQL finds every event of the outage held outside the store and not lost written, each with the time its event happened$/, (w: WorkflowOutageWorld) => {
-    expectHeldThenWritten(w, (w.wo as { unlockedAt?: number }).unlockedAt!)
+    expectHeldThenWritten(w, w.wo!.unlockedAt!)
   })
 
   reg.define(/^a reader of the store by plain SQL at the moment the line beside the result is put together finds the subagents' summaries taken from their final messages in the store$/, (w: WorkflowOutageWorld) => {
@@ -383,12 +418,16 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
    *  its stop met the outage too and waited. */
   const s2LosesItsCalls = async (w: WorkflowOutageWorld): Promise<void> => {
     const wo = await openWorkflow(w, 3)
-    fire(w, wiredLines(wo, 0, wo.outageFrom))
-    await lockWrites(w)
     const s2 = wo.agents[1]!
-    const lostLines = new Set(wiredLines(wo, wo.outageFrom, wo.resultLine).filter((l) => wo.events[l]!['agent_id'] === s2 && wo.events[l]!['hook_event_name'] !== 'SubagentStart' && wo.events[l]!['hook_event_name'] !== 'SubagentStop'))
-    expect(lostLines.size).toBeGreaterThan(1)
-    fire(w, wiredLines(wo, wo.outageFrom, wo.resultLine), { lost: (l) => lostLines.has(l) })
+    const lost = wiredLines(wo, wo.outageFrom, wo.resultLine).filter((l) => wo.events[l]!['agent_id'] === s2 && wo.events[l]!['hook_event_name'] !== 'SubagentStart' && wo.events[l]!['hook_event_name'] !== 'SubagentStop')
+    expect(lost.length).toBeGreaterThan(1)
+    const lostLines = new Set(lost)
+    // The hook's clock: s2's first lost event at 10:02, its last at 10:07,
+    // every other event in step with them.
+    wo.clock = clockThrough(wiredLines(wo, 0, wo.events.length), lost[0]!, at('10:02'), lost[lost.length - 1]!, at('10:07'))
+    fire(w, wiredLines(wo, 0, wo.outageFrom), { clock: wo.clock })
+    await lockWrites(w)
+    fire(w, wiredLines(wo, wo.outageFrom, wo.resultLine), { lost: (l) => lostLines.has(l), clock: wo.clock })
   }
   const s2Span = (w: WorkflowOutageWorld): { from: Fired; to: Fired } => {
     const lost = w.wo!.fired.filter((f) => f.lost)
@@ -426,10 +465,10 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     const gaps = gapsOfLane(w, s2)
     expect(gaps, `the gaps in the lane of ${s2}`).toHaveLength(1)
     const g = gaps[0]!
-    expect(Number(g['gap_from'])).toBeGreaterThanOrEqual(from.from - 0.001)
-    expect(Number(g['gap_from'])).toBeLessThanOrEqual(from.to + 0.001)
-    expect(Number(g['gap_to'])).toBeGreaterThanOrEqual(to.from - 0.001)
-    expect(Number(g['gap_to'])).toBeLessThanOrEqual(to.to + 0.001)
+    expect([from.clock, to.clock]).toEqual([at('10:02'), at('10:07')])
+    expectMoment(Number(g['gap_from']), at('10:02'), 'the gap\'s start')
+    expectMoment(Number(g['gap_to']), at('10:07'), 'the gap\'s end')
+    expect(g['outage']).toBe(1)
     expect(Number(g['gap_events'])).toBe(w.wo!.fired.filter((f) => f.lost).length)
     expect(String(g['content'])).toContain(`lost from ${new Date(Number(g['gap_from']) * 1000).toISOString()} to ${new Date(Number(g['gap_to']) * 1000).toISOString()}`)
     // no other lane has a gap: only s2 lost anything
@@ -511,7 +550,9 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
 
   reg.define(/^a workflow whose run "(?:r1)" is running while the journal can save nothing, and still cannot when the workflow's result arrives at (?:11:00)$/, async (w: WorkflowOutageWorld) => {
     const wo = await openWorkflow(w, 3)
-    fire(w, wiredLines(wo, 0, wo.outageFrom))
+    // The hook's clock: the outage from 10:50, the result at 11:00.
+    wo.clock = (l) => (l > wo.resultLine ? null : clockThrough(wiredLines(wo, 0, wo.resultLine + 1), wo.outageFrom, at('10:50'), wo.resultLine, at('11:00'))(l))
+    fire(w, wiredLines(wo, 0, wo.outageFrom), { clock: wo.clock })
     // The run is open, and from here the journal can save nothing until
     // the When lets it (the subagents' events and the result are fired
     // there, while it still cannot).
@@ -525,10 +566,12 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     const n = Number(lost)
     expect(outage.length, 'the recording holds fewer events than are to be lost').toBeGreaterThan(n)
     const lostLines = new Set(outage.slice(0, n))
-    fire(w, outage, { lost: (l) => lostLines.has(l) })
-    fire(w, [wo.resultLine])
+    fire(w, outage, { lost: (l) => lostLines.has(l), clock: wo.clock! })
+    fire(w, [wo.resultLine], { clock: wo.clock! })
+    // "11:30" is when the drain writes, in this process: its clock is the
+    // real one, so the moment is checked as after the store came back.
     await unlock(w)
-    ;(wo as { unlockedAt?: number }).unlockedAt = Date.now() / 1000
+    wo.unlockedAt = Date.now() / 1000
     await drain(w.dbPath!)
     // The next session: the recording's own start, under a session of its
     // own in the same checkout.
@@ -547,11 +590,11 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
 
   reg.define(/^a reader of the store by plain SQL finds the held events of "(?:r1)" written and the run "(?:r1)" closed at (?:11:00)$/, (w: WorkflowOutageWorld) => {
     const wo = w.wo!
-    expectHeldThenWritten(w, (wo as { unlockedAt?: number }).unlockedAt!)
+    expectHeldThenWritten(w, wo.unlockedAt!)
     const result = wo.fired.find((f) => f.line === wo.resultLine)!
+    expect(result.clock).toBe(at('11:00'))
     const [launch] = rowsOf(w.dbPath!, 'SELECT ended_at FROM workflow_launches WHERE run = ?', wo.run)
-    expect(Number(launch!['ended_at'])).toBeGreaterThanOrEqual(result.from - 0.001)
-    expect(Number(launch!['ended_at'])).toBeLessThanOrEqual(result.to + 0.001)
+    expectMoment(Number(launch!['ended_at']), at('11:00'), 'the run\'s close')
     const closes = rowsOf(w.dbPath!, "SELECT created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?", wo.run)
     expect(closes).toHaveLength(1)
     expect(Number(closes[0]!['created_at'])).toBe(Number(launch!['ended_at']))
@@ -562,10 +605,10 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     const lines = wo.packet!.split('\n').filter((l) => l.includes(`workflow run "${wo.run}"`))
     expect(lines, `the packet says nothing of the run:\n${wo.packet}`).toHaveLength(1)
     const n = lost === undefined ? 0 : Number(lost)
-    expect(lines[0]).toContain(`The record of workflow run "${wo.run}" (label `)
-    expect(lines[0]).toMatch(n === 0
-      ? /\) was completed late: .*; nothing was lost\./
-      : new RegExp(`\\) ${String(outcome).replace(/\d+ events/, `${n} events`)}: .*; what was lost is marked as gaps in the lanes it belongs to\\.`))
+    const head = `The record of workflow run "${wo.run}" ${String(outcome)}`
+    expect(lines[0]!.startsWith(head + (n > 0 ? ', marked as gaps in their lanes: ' : ': ')), lines[0]).toBe(true)
+    const said = /its result arrived at (\S+) while/.exec(lines[0]!)
+    expectMoment(Date.parse(said![1]!) / 1000, at('11:00'), 'the result\'s moment in the packet')
     expect(w.wo!.fired.filter((f) => f.lost)).toHaveLength(n)
   })
 
@@ -625,9 +668,13 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     await makeRoom(w)
     const tombs = tombstonesOf(w, wo.run)
     expect(tombs).toHaveLength(1)
-    // The scenario's name for the archive is the one the store wrote.
-    wo.archiveName = String(name)
-    ;(wo as { archivePath?: string }).archivePath = tombs[0]!.path
+    // The scenario names the archive "archive-2026-11.db"; the store writes
+    // one export-format .json per run (FlatStore.archiveRunCallsForRoom), so
+    // the name is listed for the owner and the path checked is the
+    // tombstone's own.
+    expect(String(name)).toBe('archive-2026-11.db')
+    wo.archivePath = tombs[0]!.path
+    expect(existsSync(wo.archivePath)).toBe(true)
   })
 
   const makeRoom = async (w: WorkflowOutageWorld): Promise<void> => {
@@ -687,10 +734,10 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     w.wo!.runRead = await readRun(w)
   })
 
-  reg.define(/^the agent sees that the captured tool calls of "(?:r1)" are archived, in "([^"]+)"$/, (w: WorkflowOutageWorld, name: unknown) => {
+  reg.define(/^the agent sees that the captured tool calls of "(?:r1)" are archived, in "(?:archive-2026-11\.db)"$/, (w: WorkflowOutageWorld) => {
     const wo = w.wo!
-    expect(String(name)).toBe(wo.archiveName)
-    const path = (wo as { archivePath?: string }).archivePath!
+    const path = wo.archivePath!
+    expect(tombstonesOf(w, wo.run).map((t) => t.path)).toEqual([path])
     const archived = wo.runRead!['archived'] as { says: string; parts: Array<{ part: string; archive: string }> } | undefined
     expect(archived, JSON.stringify(wo.runRead).slice(0, 400)).toBeDefined()
     expect(archived!.parts.map((p) => [p.part, p.archive])).toEqual([['captured tool calls', path]])

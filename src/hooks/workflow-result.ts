@@ -32,7 +32,6 @@ import { runOpenOf } from '../runs.js'
 import { readRunCensus } from '../workflow-run-census.js'
 import { HOOK_CONTEXT_CAP } from '../first-moment.js'
 import { workflowResultLine, unseenLaunchLine, type ResultLineRun } from '../workflow-result-line.js'
-import { downDuring } from '../persistence/outage.js'
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
 const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
@@ -60,7 +59,7 @@ export function replayedCountOf(diagnostics: string | null): number | null {
  * the notification names, read in the session the notification arrived in.
  * Null when no launch names the task (no workflow's result).
  */
-export function resultLineInputOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null, resultAt?: number): ResultLineRun | null {
+export function resultLineInputOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): ResultLineRun | null {
   // Only a launch of the notifying session or of a session it continues
   // across a /clear: another session's run is never described here.
   const scope = launchSessionsOf(db, sessionId)
@@ -99,7 +98,7 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
     // The span the journal was down during the run (D564): the outages the
     // events of the run's sessions met, from its launch to its result, and
     // how many of them were lost (persistence/outage.ts).
-    down: downDuring(db, [...new Set([...census.chain, ...scope])], launch.launched_at, resultAt ?? Date.now() / 1000),
+    down: census.down,
     notYetKnown: census.notYetKnown,
   }
 }
@@ -128,8 +127,8 @@ export function unseenLaunchLineOf(db: DatabaseType, sessionId: string, done: Ta
 }
 
 /** The line itself, for the run the notification names. */
-export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null, resultAt?: number): string | null {
-  const input = resultLineInputOf(db, sessionId, done, diagnostics, resultAt)
+export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): string | null {
+  const input = resultLineInputOf(db, sessionId, done, diagnostics)
   return input === null ? null : workflowResultLine(input)
 }
 

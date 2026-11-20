@@ -487,7 +487,8 @@ export class IngestionLoop {
             if (worker.sessionId !== g.sessionId) filed['_client_session_id'] = g.sessionId
           } else if (g.client && CLIENTS_REGISTERING_NO_SELF.has(g.client)) filed['_writer_src'] = UNREGISTERED_SRC
         }
-        const gap = await this.ctx.insert(span !== null ? outageGapText(g, span) : hookGapText(g), {
+        // One event lost is said as any dropped event is, in its own words.
+        const gap = await this.ctx.insert(span !== null && span.events > 1 ? outageGapText(g, span) : hookGapText(g), {
           createdAt: g.at,
           metadata: {
             source: 'capture-gap', event: 'hook_dropped', hook: g.hook, gap_id: g.id,
@@ -500,7 +501,7 @@ export class IngestionLoop {
         })
         // D564: the events an outage lost, counted for the line beside the
         // result of a run of their session, with their span.
-        if (span !== null && g.sessionId) { try { noteOutage(db, g.sessionId, { from: span.from, to: span.to, lost: span.events }) } catch { /* the gap row says it */ } }
+        if (span !== null && g.sessionId) { try { noteOutage(db, g.sessionId, g.outageId, { from: span.from, to: span.to, lost: span.events }) } catch { /* the gap row says it */ } }
         // D408: a call whose result was dropped here and whose no-result or
         // no-turn-end entry landed first is one call: that entry is marked
         // resolved by this gap row, never deleted.

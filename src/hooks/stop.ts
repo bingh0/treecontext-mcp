@@ -480,11 +480,22 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     const dbPath = resolveDbPath(cwd)
     // D564: a store that cannot be written now keeps the stop whole beside
     // it, its turn's text included, for the drain to write when it can; the
-    // agent stops as usual and is told nothing.
+    // agent stops as usual. D163 still holds: a bookmark due then cannot be
+    // written, and the developer is told so once per session (read from the
+    // store where it can still be read), the agent never asked.
     if (typeof session_id === 'string' && session_id !== '') {
+      // Its moment is its arrival, read before the store is tried.
+      const arrivedAt = Date.now() / 1000
       const wait = outageWaitOf(dbPath, session_id)
       if (wait?.outage !== undefined) {
-        waitAtDoor(dbPath, input, { hook: 'stop', shape: 'whole', at: HOOK_STARTED_AT / 1000, wait })
+        waitAtDoor(dbPath, input, { hook: 'stop', shape: 'whole', at: arrivedAt, wait })
+        let due = false
+        try { due = guardRead(dbPath, session_id, null, input.stop_hook_active !== true).due?.due === true } catch { /* unreadable: nothing said */ }
+        if (due && firstReport(session_id)) {
+          process.stdout.write(JSON.stringify({
+            systemMessage: `treecontext: a bookmark was due but could not be written — ${storeRefusesWrites(dbPath) ?? wait.outage}. The agent stops as usual; this is reported once per session. Run \`treecontext doctor\`.`,
+          }) + '\n')
+        }
         process.exit(0)
         return
       }

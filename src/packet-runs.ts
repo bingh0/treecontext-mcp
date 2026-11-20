@@ -32,7 +32,7 @@ import { heardAt } from './heard-at.js'
 
 export { heardAt }
 import type { RegistryHandle } from './persistence/session-registry.js'
-import { downDuring, lateRuns, lateRunTold } from './persistence/outage.js'
+import { lateRuns } from './persistence/outage.js'
 
 type Db = DatabaseType
 
@@ -212,38 +212,39 @@ export function takeStoppedRunLines(db: Db, treeId: number | null, lane: string 
 
 // ── Runs whose record was completed late (D588) ──
 
+/** A packet carries at most this many completed-late lines, the rest
+ *  counted in one (choice 4, bounded so the packet's lines that never give
+ *  way stay under the client's cap beside the chapter and bookmark whole). */
+export const LATE_LINES_MAX = 2
+
 /**
  * One line each for the runs of the starting session's checkout whose
  * result arrived while the journal could not write its store, so that the
  * run was closed only when it could, at the result's moment (D588): the
  * record was completed late, and how many events of the outage were lost
- * where any were (persistence/outage.ts). Each run is said once: its mark
- * goes at this packet. At most STOPPED_LINES_MAX lines, the rest counted in
- * one (choice 4); outside what gives way, as the runs stopped unfinished.
- * A session the registry does not place takes none.
+ * where any were (persistence/outage.ts). Read only: the caller marks the
+ * runs told (lateRunTold) once the packet carrying the lines is emitted,
+ * so a packet that fails to be built leaves them to the next. Outside what
+ * gives way, as the runs stopped unfinished. A session the registry does
+ * not place takes none.
  */
-export function takeLateRunLines(db: Db, lane: string | null): string[] {
-  if (lane === null) return []
+export function lateRunLines(db: Db, lane: string | null): { lines: string[]; runs: string[] } {
+  if (lane === null) return { lines: [], runs: [] }
   const keep = laneKeeper(db, lane)
   const late = lateRuns(db).filter((r) => keep(r.session))
-  const out: string[] = []
-  for (const r of late.slice(0, STOPPED_LINES_MAX)) {
+  const lines: string[] = []
+  const told = late.slice(0, LATE_LINES_MAX)
+  for (const r of told) {
     const census = readRunCensus(db as unknown as RegistryHandle, r.run, { treeId: null })
-    const label = census.open?.metadata[WORKFLOW_LABEL_KEY]
-    const launched = (db.prepare('SELECT MIN(launched_at) AS at FROM workflow_launches WHERE run = ?').get(r.run) as { at: number | null } | undefined)?.at ?? r.resultAt
-    const down = downDuring(db, [...new Set([...census.chain, r.session])], launched, r.resultAt)
-    const lost = down?.lost ?? 0
-    out.push(
-      `The record of workflow run "${r.run}" (${labelWords(typeof label === 'string' && label !== '' ? label : null)}) was completed late`
-      + (lost > 0 ? ` with ${plural(lost, 'event')} lost` : '')
-      + `: its result arrived at ${new Date(r.resultAt * 1000).toISOString()} while the journal could not write its store, and the run was closed at that moment once it could, at ${new Date(r.recordedAt * 1000).toISOString()}`
-      + (lost > 0 ? '; what was lost is marked as gaps in the lanes it belongs to' : '; nothing was lost')
-      + `. Read the run: treecontext_export with run ${quoteClientText(r.run)}.`,
+    const lost = census.down?.lost ?? 0
+    lines.push(
+      `The record of workflow run ${quoteClientText(r.run)} was completed late`
+      + (lost > 0 ? ` with ${plural(lost, 'event')} lost, marked as gaps in their lanes` : '')
+      + `: its result arrived at ${new Date(r.resultAt * 1000).toISOString()} while the journal could not write its store; treecontext_export with run ${quoteClientText(r.run)} reads it.`,
     )
   }
-  if (late.length > STOPPED_LINES_MAX) out.push(`…and ${late.length - STOPPED_LINES_MAX} more runs whose record was completed late; treecontext_export with run reads one.`)
-  for (const r of late.slice(0, STOPPED_LINES_MAX)) lateRunTold(db, r.run)
-  return out
+  if (late.length > LATE_LINES_MAX) lines.push(`…and ${late.length - LATE_LINES_MAX} more runs whose record was completed late; the status lists the runs.`)
+  return { lines, runs: told.map((r) => r.run) }
 }
 
 // ── The status's list of runs (D584, D643: the packet's one lines point here) ──

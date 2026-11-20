@@ -124,7 +124,7 @@ describe('the line beside a workflow result: worked examples', () => {
   it('6. the journal was down and something was lost', () => {
     expect(line(runOf({ run: 'r7', subagents: sixtyFour, down: { seconds: 5400, lost: 3 } }))).toBe(
       'treecontext: workflow run "r7" (label unknown): 64 subagents, 64 ended with a summary, 0 stopped leaving no summary, 0 ended without a stop event; 0 workers apart from them.'
-      + ' The journal was down for 1 hour 30 minutes during the run; 3 events were lost, marked as gaps in their lanes.' + READ('r7'))
+      + ' The journal was down for 1 hour 30 minutes during the run; 3 events were lost, marked as gaps in their lanes, so these counts may be short by what was lost.' + READ('r7'))
   })
 
   it('7. the journal is unavailable: that alone, no counts, whatever the limit', () => {
@@ -430,7 +430,7 @@ describe('the line beside a workflow result: properties over generated runs', ()
       const nyk = input.notYetKnown > 0 ? ` Lanes with their run not yet known, which may be this run's: ${input.notYetKnown}.` : ''
       expect(tail.startsWith(status + relaunch + down), tag).toBe(true)
       expect(tail.endsWith(nyk), tag).toBe(true)
-      if (input.down !== null) expect(tail, tag).toContain(input.down.lost > 0 ? `${input.down.lost} event${input.down.lost === 1 ? ' was' : 's were'} lost, marked as gaps in their lanes.` : 'nothing was lost.')
+      if (input.down !== null) expect(tail, tag).toContain(input.down.lost > 0 ? `${input.down.lost} event${input.down.lost === 1 ? ' was' : 's were'} lost, marked as gaps in their lanes, so these counts may be short by what was lost.` : 'nothing was lost.')
     }
   })
 

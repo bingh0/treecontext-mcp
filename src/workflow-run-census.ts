@@ -24,6 +24,7 @@ import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED
 import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, waitingLanesOf } from './workflow-runs.js'
 import { hasLegColumns } from './persistence/leg-registry.js'
 import type { RegistryHandle } from './persistence/session-registry.js'
+import { downDuring } from './persistence/outage.js'
 import type { LaneOutcome, ResultLineSubagent } from './workflow-result-line.js'
 
 /** A lane's outcome in the composer's terms. A workflow lane is never a
@@ -113,6 +114,16 @@ function gapsByAgent(db: RegistryHandle, sessions: readonly string[], agents: re
  *  part, how many entries, the archive it went to, and when. */
 export interface ArchivedPart { part: string; entries: number; archive: string; at: number }
 
+/** The outages that met a run, between its first launch and its newest
+ *  launch's result, else now. */
+function downOf(db: RegistryHandle, run: string, sessions: readonly string[], endedAt: number | null): { seconds: number; lost: number } | null {
+  try {
+    const first = (db.prepare(`SELECT MIN(launched_at) AS at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { at: number | null } | undefined)?.at
+    if (first === null || first === undefined) return null
+    return downDuring(db as never, sessions, first, endedAt ?? Date.now() / 1000)
+  } catch { return null }
+}
+
 /** The parts of a run the store moved out to make room (D592): the run's
  *  tombstones (FlatStore.archiveRunCallsForRoom), and captured tool calls of
  *  its lanes shrunk by the byte valve, whose full text is archived (the
@@ -179,6 +190,11 @@ export interface RunCensus {
   unlistedAt: number | null
   /** The parts of the run moved to an archive to make room (D592). */
   archived: readonly ArchivedPart[]
+  /** How long the journal was down while the run ran, from its first
+   *  launch to its newest launch's result (or now), and how many events
+   *  the outages that met it lost (D564, persistence/outage.ts); null when
+   *  no outage met it. */
+  down: { seconds: number; lost: number } | null
 }
 
 /** When the journal last heard from any of a run's subagents: the newest
@@ -257,5 +273,6 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     lastHeard: lastHeardOf(db, lanes, chain),
     unlistedAt: newest !== undefined && newest.ended_at === null ? newest.unlisted_at : null,
     archived: archivedPartsOf(db, run, o.treeId),
+    down: downOf(db, run, sessions, newest?.ended_at ?? null),
   }
 }

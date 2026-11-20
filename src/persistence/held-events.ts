@@ -114,6 +114,8 @@ export interface DoorFacts {
   /** Set when the event waited because the store could not be written as
    *  it arrived (D564): the store's refusal, in SQLite's words. */
   outage?: string
+  /** Which outage (markSessionOutage): its first event's moment, ms. */
+  outageId?: string | null
 }
 
 /** True when the store has the table (schema 038 or later). */
@@ -357,6 +359,46 @@ export function markSessionWaiting(dbPath: string, sessionId: string): void {
   }
 }
 
+/** Beside the store: the sessions an outage marked (D564), each with the
+ *  outage's id and the store's refusal that began it. A mark goes with its
+ *  session's waiting mark, once the drain has written every event of the
+ *  session that waited (clearWaitingMarks). */
+export const OUTAGE_SESSIONS_DIR = 'held-events-outage'
+
+/** Mark a session as met by an outage, once: an outage already marked
+ *  keeps its id. Returns the outage's id. */
+export function markSessionOutage(dbPath: string, sessionId: string, refusal: string, atMs: number): string {
+  const held = sessionOutageOf(dbPath, [sessionId])
+  if (held !== null) return held.id
+  const id = String(Math.round(atMs))
+  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) {
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      writeFileSync(join(dir, waitingNameOf(sessionId)), JSON.stringify({ session: sessionId, id, refusal: refusal.slice(0, 500) }), { mode: 0o600 })
+      return id
+    } catch { /* the next place */ }
+  }
+  return id
+}
+
+/** The outage that marked any of these sessions, or null. */
+export function sessionOutageOf(dbPath: string, sessionIds: readonly string[]): { id: string; refusal: string } | null {
+  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) {
+    for (const s of sessionIds) {
+      try {
+        const m = JSON.parse(readFileSync(join(dir, waitingNameOf(s)), 'utf8')) as { id?: unknown; refusal?: unknown }
+        if (typeof m.id === 'string') return { id: m.id, refusal: typeof m.refusal === 'string' ? m.refusal : 'the store could not be written' }
+      } catch { /* not marked here */ }
+    }
+  }
+  return null
+}
+
+/** A session's outage mark let go (its waiting mark went). */
+function clearSessionOutage(dbPath: string, sessionId: string): void {
+  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) { try { unlinkSync(join(dir, waitingNameOf(sessionId))) } catch { /* not here */ } }
+}
+
 /** Whether any of these sessions (a session and the ones it continues
  *  across a /clear) has an event waiting. One stat per session and place. */
 export function sessionsWaiting(dbPath: string, sessionIds: readonly string[]): boolean {
@@ -380,6 +422,7 @@ export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => v
     }
   }
   const windowEnded = (): void => {
+    for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } }
     for (const dir of [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...ledgerPaths(dbPath, WAITING_TOLD_DIR)]) {
       if (dir.endsWith(WAITING_TOLD_DIR)) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } } else { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
     }
@@ -397,7 +440,7 @@ export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => v
   if (freed.length > 0) {
     const after = named()
     for (const m of freed) {
-      if (after.has(m.session)) { markSessionWaiting(dbPath, m.session); remaining++ } else stillFreed.push(m.session)
+      if (after.has(m.session)) { markSessionWaiting(dbPath, m.session); remaining++ } else { stillFreed.push(m.session); clearSessionOutage(dbPath, m.session) }
     }
   }
   // An empty directory goes too, so a hook's cheap check finds nothing.

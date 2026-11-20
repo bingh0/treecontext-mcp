@@ -51,7 +51,7 @@ import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
-import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
+import { outageWaitOf, waitAtDoor } from './door-wait.js'
 import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, placeAtStart } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
@@ -115,9 +115,19 @@ async function waited(input: Record<string, unknown>): Promise<boolean> {
     // (D564); any other subagent's start met by a store that cannot be
     // written is dropped and marked as a gap, as journal-legs has it
     // (D314: a leg starts cold, unregistered, its gap at its start).
-    const workflow = payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE
-    const wait = workflow ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
+    // An outage that meets such a start first drops it at once (no second
+    // wait on the store), its gap marked with the outage and counted among
+    // what it lost (D564: never passed over in silence; the line beside the
+    // run's result says its counts may be short). Behind an event of its
+    // session that already waits, it waits whole, in order, as any event.
+    const { agentId, agentType } = payloadWriter(input)
+    const workflow = agentType === WORKFLOW_SUBAGENT_TYPE
+    const wait = outageWaitOf(dbPath, sessionId)
     if (wait === null) return false
+    if (!workflow && wait.outage !== undefined && wait.probed === true) {
+      recordHookGap(dbPath, { hook: 'subagent-start', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error: wait.outage, lost: DROPPED_START_LOST, outage: true, outageId: wait.outageId ?? null })
+      return true
+    }
     waitAtDoor(dbPath, input, { hook: 'subagent-start', shape: 'whole', at, wait })
     // D564, D593: a default workflow subagent started while the store
     // cannot be written is still told its one line, which needs nothing of

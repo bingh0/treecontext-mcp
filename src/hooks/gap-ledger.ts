@@ -77,6 +77,8 @@ export interface HookGap {
    *  with the span they cover, and counts them for the line beside the
    *  run's result (hooks/outage.ts). */
   outage?: boolean
+  /** Which outage of its session (held-events.ts markSessionOutage). */
+  outageId?: string | null
   /** What was lost, in words (no registration, no first moment, no
    *  summary row). */
   lost: string
@@ -207,7 +209,7 @@ export function outageGapsByLane(gaps: readonly HookGap[]): Array<{ g: HookGap; 
   const lanes = new Map<string, { g: HookGap; span: OutageSpan }>()
   for (const g of gaps) {
     if (g.outage !== true) { out.push({ g, span: null }); continue }
-    const key = `${g.sessionId ?? ''}\n${g.agentId ?? ''}`
+    const key = `${g.sessionId ?? ''}\n${g.agentId ?? ''}\n${g.outageId ?? ''}`
     const lane = lanes.get(key)
     if (lane) {
       lane.span.from = Math.min(lane.span.from, g.at)

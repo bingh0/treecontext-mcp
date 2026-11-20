@@ -353,7 +353,7 @@ export function workflowResultLine(
   if (run.down !== null) {
     prefix += ` The journal was down for ${duration(run.down.seconds)} during the run; `
     prefix += run.down.lost > 0
-      ? `${plural(run.down.lost, 'event')} ${run.down.lost === 1 ? 'was' : 'were'} lost, marked as gaps in their lanes.`
+      ? `${plural(run.down.lost, 'event')} ${run.down.lost === 1 ? 'was' : 'were'} lost, marked as gaps in their lanes, so these counts may be short by what was lost.`
       : 'nothing was lost.'
   }
 

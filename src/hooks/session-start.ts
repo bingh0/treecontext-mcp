@@ -22,7 +22,8 @@ import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
-import { openRunsOf, composeRunsSection, takeStoppedRunLines, takeLateRunLines } from '../packet-runs.js'
+import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
+import { lateRunTold } from '../persistence/outage.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -387,9 +388,12 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // D588: the runs whose record was completed late after an outage,
       // each said once, beside the runs stopped unfinished.
       let late: string[] = []
+      let lateTold: string[] = []
       if (source !== 'compact') {
         try {
-          late = takeLateRunLines(db, placedLaneOf(db, sessionId))
+          const r = lateRunLines(db, placedLaneOf(db, sessionId))
+          late = r.lines
+          lateTold = r.runs
         } catch (err) {
           dbg('hook:session-start', 'the runs completed late could not be read — carried at a later start', { error: messageOf(err) })
         }
@@ -475,6 +479,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       const waits = waitingLine(db, dbPath, sessionId)
       const lines = [sign, ...(told !== null ? [told] : []), ...(waits !== null ? [waits] : [])]
       emit({ systemMessage: lines.join('\n'), additionalContext: payload })
+      // The completed-late runs said in the packet just emitted are told.
+      for (const run of lateTold) { try { lateRunTold(db, run) } catch { /* said again at the next start */ } }
 
       dbg('hook:session-start', 'complete', { source, payloadChars: payload.length })
       console.error(`[treecontext-hook] session-start: source=${source}, payload=${payload.length} chars`)
