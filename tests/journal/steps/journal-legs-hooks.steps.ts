@@ -134,6 +134,28 @@ function hookGaps(w: HooksWorld, hook: string): Array<{ content: string; created
     .map((r) => ({ content: rawContentOf(w, r.node_id), created_at: r.created_at, m: JSON.parse(r.m) as Record<string, unknown> }))
 }
 
+/** The drain run until the gap rows of `hook` stop growing: a start that
+ *  waited out an outage is replayed by one drain tick, and the gap record
+ *  its replay made is written by a later one (a condition, never a sleep:
+ *  at most a few ticks). */
+async function drainUntilGapsSettle(w: HooksWorld, hook: string): Promise<void> {
+  let seen = -1
+  for (let i = 0; i < 10; i++) {
+    await drainStaging(w)
+    const n = hookGaps(w, hook).length
+    if (n === seen && n > 0) return
+    seen = n
+  }
+}
+
+/** A registration's leg facts: what makes a subagent a leg. Every one
+ *  unset on a plain subagent's registration. */
+function legFactsOf(w: HooksWorld, agentId: string): Array<Record<string, unknown>> {
+  return rawAll<Record<string, unknown>>(w,
+    `SELECT door, identity, run, run_key, key_src, key_candidates, brief_id, checkpointer, checkpointed_by, start_checkpoints
+       FROM session_registry WHERE session_id = ? AND agent_id = ?`, w.sessionId, agentId)
+}
+
 /** The first-moment refusal dropped: the store takes the row again. */
 function dropFirstMomentRefusal(w: HooksWorld): void {
   if (!w.facts!['refuse-first-moment']) return
@@ -475,7 +497,11 @@ export function hooksDoorSteps(define: Define): void {
     const r = rawRegistration(w, w.legs!['builder']!)
     expect([r['send_backs'], r['stopped_at'], r['ended']]).toEqual([0, null, null])
     allowWrites(w)
-    await drainStaging(w)
+    // The stop waited out the outage (the owner's ruling of 2026-11-20:
+    // every subagent's stop does) and is replayed once the store takes
+    // writes; the moment to send it back had passed, and its replay's gap
+    // record is written by a later drain tick.
+    await drainUntilGapsSettle(w, 'subagent-stop')
     const gaps = hookGaps(w, 'subagent-stop')
     expect(gaps).toHaveLength(1)
     const g = gaps[0]!
@@ -831,10 +857,17 @@ export function hooksDoorSteps(define: Define): void {
 
   define(/^the store, once writable, holds no first-moment row for the builder and carries a capture-gap marker at the builder's start naming the dropped event$/, async (w) => {
     await unlock(w)
-    await drainStaging(w)
+    // The owner's ruling of 2026-11-20: every subagent's start waits out an
+    // outage. The builder's start waited whole and is replayed once the
+    // store takes writes: the moment to hand it its brief had passed, so it
+    // is registered as a plain subagent, never a leg, and its start is
+    // marked as a gap saying the brief was not handed to it.
+    await drainUntilGapsSettle(w, 'subagent-start')
     const agentId = w.legs!['builder']!.agentId
     expect(rawAll(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?", FIRST_MOMENT_KIND, agentId)).toHaveLength(0)
-    expect(rawAll(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', agentId)).toHaveLength(0)
+    const regs = legFactsOf(w, agentId)
+    expect(regs.length, JSON.stringify(regs)).toBeLessThanOrEqual(1)
+    for (const r of regs) expect(Object.values(r).every((v) => v === null), JSON.stringify(r)).toBe(true)
     const gaps = hookGaps(w, 'subagent-start')
     expect(gaps).toHaveLength(1)
     expect([gaps[0]!.m['agent_id'], gaps[0]!.m['agent_type'], gaps[0]!.m['session_id']]).toEqual([agentId, 'builder', w.sessionId])
@@ -903,7 +936,9 @@ export function hooksDoorSteps(define: Define): void {
     await lockWhole(w)
     hooksSubagent(w, 'builder', 'builder')
     await unlock(w)
-    await drainStaging(w)
+    // Its start waited out the outage and was replayed with its brief not
+    // handed to it (the owner's ruling of 2026-11-20): a gap at its start.
+    await drainUntilGapsSettle(w, 'subagent-start')
     expect(hookGaps(w, 'subagent-start')).toHaveLength(1)
   })
 
@@ -919,7 +954,12 @@ export function hooksDoorSteps(define: Define): void {
     expect(rows).toHaveLength(1)
     expect(rawContentOf(w, rows[0]!.node_id)).toBe('builder stopping; no checkpoint')
     expect(JSON.parse(rows[0]!.m)['_writer']).toBe('builder')
-    expect(rawAll(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', agentId)).toHaveLength(0)
+    // No leg registration: a start that waited out an outage is registered
+    // as a plain subagent at its replay (the owner's ruling of 2026-11-20),
+    // every leg fact unset.
+    const regs = legFactsOf(w, agentId)
+    expect(regs.length, JSON.stringify(regs)).toBeLessThanOrEqual(1)
+    for (const r of regs) expect(Object.values(r).every((v) => v === null), JSON.stringify(r)).toBe(true)
   })
 
   // ── D325: the client's cap ──

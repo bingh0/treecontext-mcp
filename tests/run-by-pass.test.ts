@@ -31,7 +31,7 @@ import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { writerOf } from '../src/references.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
-import { neverIdentifiedRunsRow } from '../src/persistence/run-by-names.js'
+import { neverIdentifiedRunsRow, runByPassLine } from '../src/persistence/run-by-names.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { TS_ROOT } from './journal/proc.js'
 import { FlatStore } from '../src/flat-store.js'
@@ -437,4 +437,72 @@ describe('one rule with the live heal, and a session end settles only its own', 
     expect(w.store!.runBy('rS1').opened_by?.state).toBe('not yet known')
     expect(w.store!.runBy('rS2').opened_by).toEqual({ state: 'never identified', reads: 'never identified', why: WHY_SESSION_ENDED })
   })
+})
+
+/**
+ * The owner's rulings of 2026-11-20 on the upgrade's window: the one line
+ * the next session is told counts every event that waited during the
+ * upgrade, an outage's hold of a store below this build's schema among
+ * them; and the first session after the upgrade, whose start waited for
+ * it, is told of the pass when that start is replayed after the migration
+ * (at its next prompt), never a later session instead.
+ */
+describe('the upgrade\'s window, told (rulings of 2026-11-20)', () => {
+  const STOPPED = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+  const lineOf = (event: string): number => STOPPED.findIndex((e) => e['hook_event_name'] === event && e['agent_id'] === undefined && (event !== 'PostToolUse' || e['tool_name'] === 'Bash'))
+  const systemMessageOf = (stdout: string): string => {
+    const last = stdout.trim().split('\n').at(-1) ?? ''
+    try { return String((JSON.parse(last) as Record<string, unknown>)['systemMessage'] ?? '') } catch { return '' }
+  }
+  const contextOf = (out: string[]): string => out.map((s) => s.trim()).filter((s) => s !== '').map((s) => {
+    try { return String(((JSON.parse(s.split('\n').at(-1)!) as Record<string, Record<string, unknown>>)['hookSpecificOutput'] ?? {})['additionalContext'] ?? '') } catch { return '' }
+  }).join('\n')
+  const PASS_LINE = /an earlier version recorded with no name|never identified/
+
+  it('events an outage held while the store was below this build\'s schema are counted in the one line the next session is told', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    const locker = await lockStore(w as never, 'writes')
+    replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('UserPromptSubmit') || l === lineOf('PostToolUse') })
+    // Held by the outage (the write lock past the hooks' budget), on a store at 37.
+    expect(readPendingLines(w.dbPath!)).toHaveLength(2)
+    await killAndReap(locker)
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    const told = systemMessageOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' }).stdout)
+    expect(told).toContain('treecontext: 2 events of 1 session that waited for this version\'s upgrade were replayed in order.')
+    // said once
+    expect(systemMessageOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'resume' }).stdout)).not.toContain('replayed')
+  }, 120_000)
+
+  it('the first session after the upgrade, its start waiting for it, is told of the pass at its next prompt once that start is replayed; a later session is not told', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    // The session starts while the store is still at 37: its start waits
+    // for this build's door, and its packet goes out with no pass line (the
+    // pass has not run).
+    const [start] = replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('SessionStart') })
+    expect(start!.stdout.join('\n')).not.toMatch(PASS_LINE)
+    expect(readPendingLines(w.dbPath!).length).toBeGreaterThanOrEqual(1)
+    // This build opens the store (migration and pass), and the drain
+    // replays the start that waited.
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    // The session's next prompt carries the notice, once.
+    const [prompt] = replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('UserPromptSubmit') })
+    const lines = contextOf(prompt!.stdout).split('\n').filter((l) => PASS_LINE.test(l))
+    expect(lines).toEqual([runByPassLine({ named: 5, unsettled: 2 })])
+    const [again] = replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('UserPromptSubmit') })
+    expect(contextOf(again!.stdout)).not.toMatch(PASS_LINE)
+    // Another session starting later is told nothing of the pass.
+    expect(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' }).stdout).not.toMatch(PASS_LINE)
+  }, 120_000)
 })

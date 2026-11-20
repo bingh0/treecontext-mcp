@@ -125,9 +125,14 @@ export class DoorReplayer {
       })
       // An event that waited out an outage (D564) is the outage's to count,
       // with its moment, for the line beside a run's result; the upgrade's
-      // window has its own report, told once at a session's start.
+      // window has its own report, told once at a session's start. An event
+      // the outage held while the store was below this build's schema (the
+      // upgrade's ladder holding its lock) waited during the upgrade too,
+      // and the upgrade's one line counts it, whichever path held it (the
+      // owner's ruling of 2026-11-20); an outage of a store already at this
+      // build's schema is no upgrade's.
       if (e.door.outage) noteOutage(raw, e.sessionId, e.door.outageId, { from: e.receivedAt, to: e.receivedAt, held: 1 })
-      else addToReplayReport(raw, { replayed: 1, gaps: ctx.gaps.length })
+      if (!e.door.outage || e.door.schema !== null) addToReplayReport(raw, { replayed: 1, gaps: ctx.gaps.length })
       // Its gap records, each once by an id made from the ledger id, before
       // the commit: a crash between leaves them to be written again, and the
       // drain writes a gap row once per id.

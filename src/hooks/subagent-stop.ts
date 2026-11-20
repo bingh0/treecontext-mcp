@@ -69,7 +69,7 @@ import { isCodexHook } from './hook-client.js'
 import { eventNowSec, replaying, whyLate } from './replay-context.js'
 import { outageWaitOf, waitAtDoor } from './door-wait.js'
 import { stageNoResultCalls } from './codex-calls.js'
-import { WORKFLOW_SUBAGENT_TYPE, workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
+import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { stopLosesItsRun, raiseStopPath } from '../field-check.js'
 import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
 
@@ -220,14 +220,16 @@ function waited(input: Record<string, unknown>): boolean {
     // nothing, so the client allows the stop at its first attempt.
     // The event's moment is its arrival, never after the store was tried.
     const at = eventNowSec()
-    // A default workflow subagent's stop tries the store and waits out an
-    // outage. Any other subagent's stop (choice 6) waits only behind an
-    // event of its session that already waits, part of its outage if one
-    // marked it; met first by a refusing store it goes on as D314 and D263
-    // have it, its own reads and writes meeting the store at their moment
-    // (a lock that clears inside its budget is no outage).
+    // Every subagent's stop tries the store and waits out an outage (D564,
+    // as the owner ruled on 2026-11-20 over choice 6). Except a stop that
+    // names no agent type: that may be the client's own internal agent
+    // (D263), whose stop is never probed. Its registry lookup must meet the
+    // store at its own moment (a probe ahead of it once spent the lock's
+    // clearing and changed what the lookup found), so it waits only behind
+    // an event of its session that already waits, part of its outage if
+    // one marked it.
     const { agentType } = payloadWriter(input)
-    const wait = outageWaitOf(dbPath, sessionId, [], { probe: agentType === WORKFLOW_SUBAGENT_TYPE })
+    const wait = outageWaitOf(dbPath, sessionId, [], { probe: agentType !== undefined })
     if (wait === null) return false
     waitAtDoor(dbPath, input, { hook: 'subagent-stop', shape: 'whole', at, wait })
     return true

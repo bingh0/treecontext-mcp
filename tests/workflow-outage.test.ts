@@ -17,6 +17,7 @@ import { DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, heldEventOfLine, markSessionWa
 import { noteOutage, downDuring, LATE_RUN_KEY_PREFIX } from '../src/persistence/outage.js'
 import { UNAVAILABLE_RESULT_LINE } from '../src/hooks/workflow-result.js'
 import { mcpOver, parseTool } from './journal/world.js'
+import { runHook } from './journal/capture-harness.js'
 import {
   openWorkflow, fire, lockWrites, unlock, drain, wiredLines, contextOf, rowsOf, runCalls, tombstonesOf, autoEntries,
   type WorkflowOutageWorld,
@@ -112,30 +113,63 @@ describe('what tells an outage from a store that takes writes (D564: "locked or 
   }
 })
 
-describe('a named-type subagent\'s start dropped in an outage is counted lost, and the line says the counts may be short (2.1.328 workflow-named-agent-type)', () => {
+describe('a named-type subagent\'s start and stop wait out an outage like a default subagent\'s, and nothing is lost (2.1.328 workflow-named-agent-type; the owner\'s ruling of 2026-11-20 over choice 6)', () => {
   it('locked from the first SubagentStart (line 12) to line 24, then drained, then the result', async () => {
     const w = world()
     const wo = await openWorkflow(w, 2)
     expect(wo.file).toBe('workflow-named-agent-type.ndjson')
     fire(w, wiredLines(wo, 0, 12))
     await lockWrites(w)
-    fire(w, wiredLines(wo, 12, 25))
+    const held = fire(w, wiredLines(wo, 12, 25))
     await unlock(w)
+    const first = wo.agents[0]!
+    const types = new Set(wo.events.slice(12, 25).filter((e) => e['agent_id'] === first).map((e) => e['agent_type']))
+    expect([...types].filter((t) => t !== undefined && t !== 'workflow-subagent')).not.toEqual([])
+    // the first reviewer's start met the store first: it waits whole, as
+    // its later events do, beside the store; no gap, nothing printed to it
+    const startLine = wiredLines(wo, 12, 25).find((l) => wo.events[l]!['hook_event_name'] === 'SubagentStart' && wo.events[l]!['agent_id'] === first)!
+    expect(held[wiredLines(wo, 12, 25).indexOf(startLine)]!.stdout.trim()).toBe('')
+    expect(waiting(w).filter((e) => e.hook === 'subagent-start').length).toBeGreaterThanOrEqual(1)
+    expect(waiting(w).every((e) => e.outage !== undefined)).toBe(true)
     await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
     const [result] = fire(w, [wo.resultLine])
     expect(wo.resultLine).toBe(25)
-    const first = wo.agents[0]!
-    // the first reviewer's start met the store first: dropped, its gap
-    // marked with the outage
-    const gaps = rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$.hook') AS hook, json_extract(metadata_json, '$.outage') AS outage FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' AND json_extract(metadata_json, '$.agent_id') = ?", first)
-    expect(gaps).toEqual([{ hook: 'subagent-start', outage: 1 }])
+    const gaps = rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$.hook') AS hook FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'")
+    expect(gaps).toEqual([])
+    // replayed at its moment: registered, its lane in the store
+    expect(rowsOf(w.dbPath!, 'SELECT agent_type FROM session_registry WHERE agent_id = ?', first).map((r) => r['agent_type'])).toEqual([wo.events[startLine]!['agent_type']])
     const line = contextOf(result!.stdout)!
-    expect(line).toContain('during the run; 1 event was lost, marked as gaps in their lanes, so these counts may be short by what was lost.')
-    // the read says the same
+    expect(line).toContain('during the run; nothing was lost.')
+    expect(line).not.toContain('may be short')
     const client = await mcpOver(w)
     const read = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run: wo.run } }))['run_read'] as Record<string, { lost: number; says: string }>
-    expect(read['journal_down']!.lost).toBe(1)
-    expect(read['journal_down']!.says).toContain('so these counts may be short by what was lost')
+    expect(read['journal_down']!.lost).toBe(0)
+  }, LONG)
+
+  it('a named-type stop met first by the outage (line 20) waits whole and lands at the drain; a stop naming no agent type (the client\'s own internal agent, D263) is never probed and is not held', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 20))
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    const first = wo.agents[0]!
+    expect(wo.events[20]!['hook_event_name']).toBe('SubagentStop')
+    expect(wo.events[20]!['agent_id']).toBe(first)
+    await lockWrites(w)
+    // The untyped stop first: no event of its session waits yet, and it is
+    // not probed, so it meets the store at its own moment and is not held.
+    const internal = runHook(w, 'subagent-stop', { hook_event_name: 'SubagentStop', agent_id: 'internal-agent-1', stop_hook_active: false, last_assistant_message: 'the client\'s own agent' })
+    expect(internal.status).toBe(0)
+    expect(waiting(w)).toEqual([])
+    // The reviewer's stop: probed, refused, held whole with the outage.
+    fire(w, [20])
+    expect(waiting(w)).toEqual([{ hook: 'subagent-stop', outage: expect.stringMatching(/locked/i) }])
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    // Replayed: the reviewer's stop is recorded, nothing of it a gap.
+    expect(rowsOf(w.dbPath!, 'SELECT stopped_at IS NOT NULL AS s FROM session_registry WHERE agent_id = ?', first)).toEqual([{ s: 1 }])
+    expect(rowsOf(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' AND json_extract(metadata_json, '$.agent_id') = ?", first)).toEqual([])
   }, LONG)
 })
 

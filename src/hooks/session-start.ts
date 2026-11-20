@@ -25,7 +25,7 @@ import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
 import { lateRunTold } from '../persistence/outage.js'
-import { nameRunRowsOfSession, savepointHandle, takeRunByPassReport, runByPassLine } from '../persistence/run-by-names.js'
+import { nameRunRowsOfSession, savepointHandle, takeRunByPassReport, takeRunByPassReportOf, keepRunByPassReportFor, runByPassLine } from '../persistence/run-by-names.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -204,6 +204,15 @@ export function sessionStartDoor(input: Record<string, unknown>, extra: Record<s
   // start where the store had no column for it then (session-ends.ts).
   markStartedAgain(db, sessionId, at, source)
   retireLeftLive(db, sessionId, predecessor, source, at)
+  // D548, the owner's ruling of 2026-11-20: this start's packet went out
+  // before the upgrade's pass had run, so the first session after the
+  // upgrade is this one; it takes the pass's notice now, told at its next
+  // prompt (user-prompt-submit.ts) or its next start, whichever is first.
+  if (source !== 'compact') {
+    try { if (keepRunByPassReportFor(db, sessionId)) dbg('hook:session-start', 'the upgrade pass\'s notice kept for the session whose start waited', { session: sessionId }) } catch (err) {
+      dbg('hook:session-start', 'the upgrade pass\'s notice could not be kept — told at the next start', { error: messageOf(err) })
+    }
+  }
 }
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
@@ -443,7 +452,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       let upgraded: string[] = []
       if (source !== 'compact') {
         try {
-          const r = takeRunByPassReport(db)
+          // A notice kept for this session (or the one it continues) by its
+          // start that waited for the upgrade, not yet told at a prompt.
+          const r = takeRunByPassReportOf(db, predecessor !== null ? [sessionId, predecessor] : [sessionId]) ?? takeRunByPassReport(db)
           if (r !== null) upgraded = [runByPassLine(r)]
         } catch (err) {
           dbg('hook:session-start', 'the upgrade pass\'s report could not be read — told at a later start', { error: messageOf(err) })

@@ -409,6 +409,45 @@ export function takeRunByPassReport(db: { prepare(sql: string): { get(...a: neve
   } catch { return null }
 }
 
+/** The store_config key of the pass's report kept for one session: the
+ *  first session after the upgrade, whose start waited out the upgrade and
+ *  was replayed after the migration (keepRunByPassReportFor). */
+export const runByPassReportKeyOf = (sessionId: string): string => `${RUN_BY_PASS_REPORT_KEY}:${sessionId}`
+
+type ConfigDb = { prepare(sql: string): { get(...a: never[]): unknown; run(...a: never[]): unknown } }
+
+/**
+ * The first session after the upgrade is told of the pass (D548, the
+ * owner's ruling of 2026-11-20): a start that waited for the upgrade
+ * emitted its packet before the pass had run, so when that start is
+ * replayed after the migration it takes the pass's report and keeps it
+ * for its own session, to be told at that session's next prompt, or at its
+ * next start if that comes first (takeRunByPassReportOf). True when there
+ * was a report to keep.
+ */
+export function keepRunByPassReportFor(db: ConfigDb, sessionId: string): boolean {
+  const r = takeRunByPassReport(db)
+  if (r === null) return false
+  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([runByPassReportKeyOf(sessionId), JSON.stringify(r)] as never[]))
+  return true
+}
+
+/** The pass's report kept for one of these sessions, taken (read and
+ *  cleared) so it is told once; null when none is kept for them. */
+export function takeRunByPassReportOf(db: ConfigDb, sessionIds: readonly string[]): RunByPassReport | null {
+  let out: RunByPassReport | null = null
+  for (const s of sessionIds) {
+    try {
+      const key = runByPassReportKeyOf(s)
+      const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined
+      if (!row) continue
+      db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[]))
+      out ??= JSON.parse(row.value) as RunByPassReport
+    } catch { /* told at a later prompt or start */ }
+  }
+  return out
+}
+
 /**
  * The doctor's count (D541): how many runs read "never identified" (a run
  * counts once, by its open or its close), and how many of those were

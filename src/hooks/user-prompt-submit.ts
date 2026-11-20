@@ -1,5 +1,7 @@
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHookDb, HOOK_STARTED_AT } from './shared.js'
+import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHookDb, HOOK_STARTED_AT, HOOK_BUSY_SLICE_MS, hookDeadlineLeft } from './shared.js'
+import { existsSync } from 'node:fs'
+import { runByPassReportKeyOf, takeRunByPassReportOf, runByPassLine } from '../persistence/run-by-names.js'
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
@@ -76,12 +78,22 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     }
     stagePrompt(input, at)
 
+    // D548: the upgrade pass's notice kept for this session by its start
+    // that waited for the upgrade (session-start.ts sessionStartDoor), told
+    // once, as context beside this prompt.
+    const notice = typeof session_id === 'string' && session_id !== '' ? passNoticeOf(dbPath, session_id) : null
+    const tell = (lines: string[]): void => {
+      const text = [...(notice !== null ? [notice] : []), ...(lines.length > 0 ? [fitResultLines(lines)] : [])].join('\n')
+      if (text !== '') process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }) + '\n')
+    }
+
     // D487, D517: a background task's result arrives as this prompt; the
     // workflow run whose launch gave the client that task closes now, by
     // nobody's call. The prompt itself is staged above as any prompt is.
     // One notification per prompt, its fields from its head only.
     const r = readTaskNotificationOf(userMessage)
-    if (r !== null && typeof session_id === 'string' && session_id !== '') {
+    if (r === null || typeof session_id !== 'string' || session_id === '') tell([])
+    else {
       // At a store this build's door cannot act on yet (door-wait.ts), what
       // the notification closes or settles waits, the prompt staged above.
       const wait = doorWaitOf(dbPath, session_id)
@@ -102,7 +114,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // client's result is the prompt, which no hook output changes.
       // One line per prompt (readTaskNotificationOf reads one notification),
       // under the client's cap.
-      if (lines.length > 0) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: fitResultLines(lines) } }) + '\n')
+      tell(lines)
     }
 
   } catch (error) {
@@ -163,6 +175,25 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
       })
     }
   }
+}
+
+/** The line of the upgrade pass's notice kept for this session, taken so
+ *  it is told once; null when none is kept (the common case: one read of
+ *  one key, on a read-only connection that waits one busy slice at most). */
+function passNoticeOf(dbPath: string, sessionId: string): string | null {
+  if (!existsSync(dbPath)) return null
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath, { readonly: true, timeoutMs: HOOK_BUSY_SLICE_MS })
+    if (db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(runByPassReportKeyOf(sessionId)) === undefined) return null
+    db.close()
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
+    const r = takeRunByPassReportOf(db, [sessionId])
+    return r !== null ? runByPassLine(r) : null
+  } catch (err) {
+    dbg('hook:user-prompt', 'the upgrade pass\'s notice could not be read — told at a later prompt or start', { error: err instanceof Error ? err.message : String(err) })
+    return null
+  } finally { if (db) { try { db.close() } catch { /* closed */ } } }
 }
 
 /** Whether a task names a workflow's launch while the door waits: a launch

@@ -111,23 +111,17 @@ async function waited(input: Record<string, unknown>): Promise<boolean> {
     const dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
     // The event's moment is its arrival, never after the store was tried.
     const at = hookNowSec()
-    // Choice 6: a default workflow subagent's start waits out an outage
-    // (D564); any other subagent's start met by a store that cannot be
-    // written is dropped and marked as a gap, as journal-legs has it
-    // (D314: a leg starts cold, unregistered, its gap at its start).
-    // An outage that meets such a start first drops it at once (no second
-    // wait on the store), its gap marked with the outage and counted among
-    // what it lost (D564: never passed over in silence; the line beside the
-    // run's result says its counts may be short). Behind an event of its
-    // session that already waits, it waits whole, in order, as any event.
-    const { agentId, agentType } = payloadWriter(input)
+    // Every subagent's start waits out an outage (D564, as the owner ruled
+    // on 2026-11-20 over choice 6): whatever its type, a start met by a
+    // store that cannot be written now is kept whole beside it, in arrival
+    // order, and this build's drain replays it once the store can be
+    // written. Behind an event of its session that already waits, it waits
+    // whole too, part of that outage. Only a write that fails inside the
+    // hook itself is still a dropped start (D314, below).
+    const { agentType } = payloadWriter(input)
     const workflow = agentType === WORKFLOW_SUBAGENT_TYPE
     const wait = outageWaitOf(dbPath, sessionId)
     if (wait === null) return false
-    if (!workflow && wait.outage !== undefined && wait.probed === true) {
-      recordHookGap(dbPath, { hook: 'subagent-start', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error: wait.outage, lost: DROPPED_START_LOST, outage: true, outageId: wait.outageId ?? null })
-      return true
-    }
     waitAtDoor(dbPath, input, { hook: 'subagent-start', shape: 'whole', at, wait })
     // D564, D593: a default workflow subagent started while the store
     // cannot be written is still told its one line, which needs nothing of
