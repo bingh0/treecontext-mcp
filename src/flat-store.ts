@@ -880,14 +880,19 @@ export class FlatStore implements MemoryStore {
    *  read would give. */
   subagentLanes(): StoreLane[] {
     this.ensureOpen()
+    // A reading taken inside this connection's own open transaction is
+    // neither kept nor served from what was kept: a rollback undoes the
+    // rows it read while total_changes() stays where the undone writes
+    // left it, so the key could not tell the two apart.
+    const inTransaction = this.db.inTransaction
     const key = this.laneReadKey()
-    if (this.lanesCache !== null && this.lanesCache.key === key) return this.lanesCache.lanes
+    if (!inTransaction && this.lanesCache !== null && this.lanesCache.key === key) return this.lanesCache.lanes
     let lanes: StoreLane[] = []
     if (hasSubagentLane(this.db)) {
       this.laneReadCount += 1
       lanes = subagentLanesOfStore(this.db)
     }
-    this.lanesCache = { key, lanes }
+    if (!inTransaction) this.lanesCache = { key, lanes }
     return lanes
   }
 

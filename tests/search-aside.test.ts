@@ -592,6 +592,26 @@ describe('the kept reading of the lanes is never other than a fresh read (proper
     expect(w.store!.subagentLanes()).toEqual(fresh)
   }, 240_000)
 
+  it('a reading taken inside a transaction of this connection that is then rolled back is not kept (workflow-3-subagents-2-calls, 2.1.328)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    await replay(w, '2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const before = w.store!.subagentLanes()
+    expect(before.map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY, OUTCOME_WITH_SUMMARY, OUTCOME_WITH_SUMMARY])
+    // The store's own connection: a write that makes every lane read as
+    // not yet ended, a reading taken while it stands, then the rollback.
+    const own = (w.store as unknown as { db: { transaction: (fn: () => void) => void; prepare: (sql: string) => { run: () => unknown } } }).db
+    let inside: string[] = []
+    expect(() => own.transaction(() => {
+      own.prepare("UPDATE session_registry SET stopped_at = NULL WHERE agent_id != ''").run()
+      inside = w.store!.subagentLanes().map((l) => l.outcome)
+      throw new Error('rolled back')
+    })).toThrow('rolled back')
+    expect(inside.every((o) => o !== OUTCOME_WITH_SUMMARY)).toBe(true)
+    expect(w.store!.subagentLanes()).toEqual(freshLanes(w.dbPath!))
+    expect(w.store!.subagentLanes().map((l) => l.outcome)).toEqual(before.map((l) => l.outcome))
+  }, 240_000)
+
   // A long random sequence of what can touch the nodes and the registry,
   // from this store's connection and from a second one: a note inserted, a
   // row deleted (the newest half the time), the next recorded event replayed
