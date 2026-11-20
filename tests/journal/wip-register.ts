@@ -268,6 +268,35 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // interviewer's draft for the owner's read, has no steps yet: it would
     // bind from workflow-3-subagents-2-calls (2.1.328) through the harness
     // of tests/upgrade-window.test.ts.
+    // The charter pass of D693 for units 5 to 9 (2026-11-20) reworded one
+    // literal: the D528 kill outline's row 1|0|1 reads 3|0|3, the size of
+    // session-killed-with-workflow-running (2.1.328: 3 subagents working,
+    // the process killed with no end event, the next session started in
+    // the same checkout). Scenarios a recording backs as written: D637's
+    // end with the reason "clear", D519's /clear that stops no workflow and
+    // D610's /clear outline row "goes on running" (step A of
+    // terminal-clear-stop-restart, 2.1.327); D519's headless "other" end
+    // (any 2.1.328 workflow recording); D610's stop by the main agent and
+    // D543's run unlisted with no result (workflow-stopped-by-tool,
+    // 2.1.327); D632 (two-workflows-one-name-one-stopped, "audit-sweep");
+    // the relaunch under a new task id and D616's row 3|1|2
+    // (workflow-stopped-and-relaunched, 2.1.327); D524's row 3|2|1
+    // (workflow-relaunch-2-replayed-1-ran); D603's same-id row (the resume
+    // of terminal-clear-stop-restart); D540's endings rows for a result, a
+    // kill and an unlisting; D543's left-open run noticed gone and D528's
+    // two killed rows (session-killed-with-workflow-running); D706
+    // (workflow-3-subagents-2-calls). Waiting on a new recording: an exit
+    // while a workflow works (D519 outline, D520, D540 and D543 exit rows),
+    // a /clear after the subagents' first calls (D489, D490), two /clears
+    // (D489), an Agent-tool subagent live across a /clear (D637), a
+    // workflow stopped after a /clear (D610), a stop from the client's view
+    // (D610), a stop then a turn's end then a relaunch (D540), SessionEnd
+    // "resume" and "logout" (D649), /compact during a workflow (D650), two
+    // sessions open in one checkout (D528). For the owner: D603's and
+    // D604's new-id rows (2.1.328 keeps the id at /restart), D524's rows
+    // 3|3|0 and 3|0|3 and D616's 1|0|1 (the recordings relaunch a finished
+    // run, or relaunch twice), D610's result after a stop (a stopped
+    // workflow sends no result).
     scenarios: [
       "a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent",
       "a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session",

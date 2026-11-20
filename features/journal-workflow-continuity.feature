@@ -131,7 +131,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
     Examples:
       | total | finished | working |
-      | 1     | 0        | 1       |
+      | 3     | 0        | 3       |
       | 3     | 1        | 2       |
 
   @D528
