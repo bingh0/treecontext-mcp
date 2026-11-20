@@ -24,7 +24,10 @@ import { indexTextFor, applyLiftedBoundaries } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
 import { columnForIndex, ftsColumnValues, FTS_COLUMNS } from './fts-columns.js'
 import { extractInsertEcho } from '../server/echo-correlation.js'
-import { agentStampOf, hasRegistry, selfOf, selfWriterOf } from './session-registry.js'
+import { agentStampOf, hasRegistry, selfOf, selfWriterOf, AGENT_WRITER_PREFIX, WORKFLOW_SUBAGENT_AGENT_TYPE } from './session-registry.js'
+import { healWriterFromEcho } from './writer-heal.js'
+import { ECHO_HEAL_WINDOW_SECS } from './capture-constants.js'
+import { UNREGISTERED_SRC } from '../references.js'
 import { legWriterOf, workerOfSession } from './leg-registry.js'
 import {
   BY_SRC_KEY, BY_PENDING, OPENED_BY_KEY, CLOSED_BY_KEY, RUN_OPEN_KIND, RUN_CLOSE_KIND, REASON_KEY, PARENT_RUN_KEY,
@@ -63,32 +66,122 @@ function sessionOfRow(r: Row, meta: Record<string, unknown>): string | null {
   return s
 }
 
+/** A captured echo of a treecontext_insert call, as the drain stored it. */
+interface EchoSeen { createdAt: number; deduplicated: boolean; meta: Record<string, unknown> }
+
 /**
- * Who the journal's own records show wrote a run's open or close row, or
- * null when they do not. See the module's header for the one rule.
+ * The insert echoes of each session, read once per session (by the
+ * session's index) and decoded once, keyed by the row each names: the pass
+ * and the naming at a registration look a row's echo up here, never by a
+ * scan per row.
  */
-export function recordsShowWriterOf(db: Database, r: Row, meta: Record<string, unknown>): string | null {
+export class EchoBook {
+  private readonly bySession = new Map<string, Map<string, EchoSeen>>()
+  private retired: Map<string, Array<{ node_id: string; created_at: number; metadata_json: string | null }>> | null = null
+  constructor(private readonly db: Database) {}
+  /** The rows each row retired, read once for every heal of the pass (the
+   *  echo heal's own read, one scan instead of one per row). */
+  retiredBy(treeId: number, nodeId: string): Array<{ node_id: string; created_at: number; metadata_json: string | null }> {
+    if (this.retired === null) {
+      this.retired = new Map()
+      const rows = this.db.prepare(
+        `SELECT tree_id, node_id, created_at, metadata_json, json_extract(metadata_json, '$.superseded_by') AS by FROM nodes
+          WHERE metadata_json LIKE '%superseded_by%' AND json_extract(metadata_json, '$.superseded_by') IS NOT NULL`,
+      ).all() as Array<{ tree_id: number; node_id: string; created_at: number; metadata_json: string | null; by: string }>
+      for (const r of rows) {
+        const k = `${r.tree_id}\0${r.by}`
+        const list = this.retired.get(k) ?? []
+        list.push({ node_id: r.node_id, created_at: r.created_at, metadata_json: r.metadata_json })
+        this.retired.set(k, list)
+      }
+    }
+    return this.retired.get(`${treeId}\0${nodeId}`) ?? []
+  }
+  echoOf(session: string, nodeId: string): EchoSeen | null {
+    let book = this.bySession.get(session)
+    if (book === undefined) {
+      book = new Map()
+      const rows = this.db.prepare(
+        `SELECT content, preview_len, metadata_json, created_at FROM nodes
+          WHERE tree_id IN (SELECT tree_id FROM trees) AND session_key = ?
+            AND json_extract(metadata_json, '$.tool_name') LIKE '%treecontext_insert'`,
+      ).all(session) as Array<{ content: unknown; preview_len: number | null; metadata_json: string | null; created_at: number }>
+      for (const e of rows) {
+        const meta = parse(e.metadata_json) ?? {}
+        if (meta['source'] !== 'auto-capture') continue
+        const echo = extractInsertEcho(decodeContent(e.content as string | Buffer | null), e.preview_len)
+        if (echo !== null && !book.has(echo.nodeId)) book.set(echo.nodeId, { createdAt: e.created_at, deduplicated: echo.deduplicated, meta })
+      }
+      this.bySession.set(session, book)
+    }
+    return book.get(nodeId) ?? null
+  }
+}
+
+/** The caller's agent fields an echo carried, as the drain kept them: an
+ *  echo stamped by the hook's payload (`_writer_src` `hook`) carried agent
+ *  fields, its id kept as `_writer_agent_id` and its type as the writer the
+ *  type gave (session-registry.ts agentWriterOf, read back; the registry's
+ *  type where it holds the agent); an echo with no such stamp carried none. */
+function echoCallerOf(db: Database, session: string, em: Record<string, unknown>): { agentId: string | null; agentType: string | null } {
+  if (em['_writer_src'] !== 'hook') return { agentId: null, agentType: null }
+  const agentId = typeof em['_writer_agent_id'] === 'string' ? em['_writer_agent_id'] : null
+  if (agentId !== null && hasRegistry(db)) {
+    const reg = db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?').get(session, agentId) as { agent_type: string | null } | undefined
+    if (reg !== undefined) return { agentId, agentType: reg.agent_type }
+  }
+  const w = typeof em['_writer'] === 'string' ? em['_writer'] : null
+  const type = w === null ? null
+    : w.startsWith(`${WORKFLOW_SUBAGENT_AGENT_TYPE}@`) ? WORKFLOW_SUBAGENT_AGENT_TYPE
+      : w.startsWith(AGENT_WRITER_PREFIX) ? w.slice(AGENT_WRITER_PREFIX.length) : w
+  return { agentId, agentType: type }
+}
+
+/**
+ * Name a run's open or close row from the journal's own records, or leave
+ * it not yet known; returns who, or null. The row is first made not yet
+ * known (its earlier word and line taken off: `wasBy`), then:
+ *  - a writer the echo heal already set on it (`_writer_src` `echo`) names
+ *    it;
+ *  - a row the hooks wrote (a workflow's launch): the hook's own payload
+ *    named the agent, and its registration names it now;
+ *  - else its call's echo, through the live echo heal itself
+ *    (writer-heal.ts healWriterFromEcho), with the caller's fields the echo
+ *    carried: the same rule, the same writer, the same line.
+ * Inside the caller's transaction.
+ */
+function nameFromRecords(db: Database, book: EchoBook, r: Row, meta: Record<string, unknown>, wasBy: string | null, now: number): string | null {
+  const key = meta['kind'] === RUN_OPEN_KIND ? OPENED_BY_KEY : CLOSED_BY_KEY
+  const pending: Record<string, unknown> = { ...meta, [BY_SRC_KEY]: BY_PENDING }
+  delete pending[key]
+  delete pending[BY_WHY_KEY]
+  rewriteRunLine(db, r.node_id, lineOf(meta, wasBy), lineOf(meta, null))
+  db.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(JSON.stringify(pending), r.node_id)
   const stamped = meta['_writer']
-  if (meta['_writer_src'] === 'echo' && typeof stamped === 'string' && stamped !== '' && stamped !== UNNAMED_BY) return stamped
+  if (meta['_writer_src'] === 'echo' && typeof stamped === 'string' && stamped !== '' && stamped !== UNNAMED_BY) {
+    settleRow(db, r, pending, null, stamped, BY_RECORDS, now)
+    return stamped
+  }
   const session = sessionOfRow(r, meta)
   if (session === null || !hasRegistry(db)) return null
-  // A row the hooks wrote (a workflow's launch, D487): the hook's own
-  // payload named the agent exactly, so its registration names it now.
-  if (meta['_door'] === 'hooks') return writerOfAgent(db, session, typeof meta['_writer_agent_id'] === 'string' ? meta['_writer_agent_id'] : null)
-  const echoes = db.prepare(
-    `SELECT content, preview_len, metadata_json FROM nodes
-      WHERE session_key = ? AND json_extract(metadata_json, '$.tool_name') LIKE '%treecontext_insert'
-        AND json_extract(metadata_json, '$.source') = 'auto-capture'
-      ORDER BY created_at, rowid`,
-  ).all(session) as Array<{ content: unknown; preview_len: number | null; metadata_json: string | null }>
-  for (const e of echoes) {
-    const echo = extractInsertEcho(decodeContent(e.content as string | Buffer | null), e.preview_len)
-    if (echo === null || echo.nodeId !== r.node_id || echo.deduplicated) continue
-    const em = parse(e.metadata_json) ?? {}
-    const agentId = typeof em['_writer_agent_id'] === 'string' ? em['_writer_agent_id'] : typeof em['agent_id'] === 'string' ? em['agent_id'] : null
-    return writerOfAgent(db, session, agentId)
+  if (meta['_door'] === 'hooks') {
+    const by = writerOfAgent(db, session, typeof meta['_writer_agent_id'] === 'string' ? meta['_writer_agent_id'] : null)
+    if (by !== null) settleRow(db, r, pending, null, by, BY_RECORDS, now)
+    return by
   }
-  return null
+  const echo = book.echoOf(session, r.node_id)
+  if (echo === null) return null
+  const healed = healWriterFromEcho(db, {
+    nodeId: r.node_id, echoSessionId: session, echoTs: echo.createdAt, deduplicated: echo.deduplicated,
+    ...echoCallerOf(db, session, echo.meta), windowSecs: ECHO_HEAL_WINDOW_SECS,
+    rewriteContent: (id, from, to) => rewriteRunLine(db, id, from, to),
+    retiredBy: (treeId, nodeId) => book.retiredBy(treeId, nodeId),
+  })
+  if (healed.runBy === undefined) return null
+  const after = parse((db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(r.node_id) as { metadata_json: string | null }).metadata_json) ?? {}
+  db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?')
+    .run(JSON.stringify({ ...after, [BY_SRC_KEY]: BY_RECORDS, [BY_NAMED_AT_KEY]: now }), now, r.node_id)
+  return healed.runBy
 }
 
 /** The writer the registry names for an agent of a session (a subagent it
@@ -147,6 +240,10 @@ function settleRow(db: Database, r: Row, meta: Record<string, unknown>, wasBy: s
     next[BY_SRC_KEY] = BY_NEVER_IDENTIFIED
     if (why !== undefined) next[BY_WHY_KEY] = why
   }
+  // D376, D541: a writer an earlier library recorded as "unnamed" is the
+  // undetermined writer, stamped as this build stamps one: no name, its
+  // source `unregistered`, shown "writer unknown". One word for one state.
+  if (next['_writer'] === UNNAMED_BY) { delete next['_writer']; next['_writer_src'] = UNREGISTERED_SRC; delete next['_identity'] }
   rewriteRunLine(db, r.node_id, lineOf(meta, wasBy), lineOf(meta, by))
   db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(next), now, r.node_id)
 }
@@ -165,13 +262,14 @@ export function nameRunRowsOfSession(db: Database, sessionId: string, now: numbe
       AND json_extract(metadata_json, '$.${BY_SRC_KEY}') IN ('${BY_PENDING}', '${BY_NEVER_IDENTIFIED}')
       AND (json_extract(metadata_json, '$._cc_session_id') = ? OR session_key = ?)`).all(sessionId, sessionId) as unknown as Row[]
   const named: string[] = []
+  const book = new EchoBook(db)
   for (const r of rows) {
     const meta = parse(r.metadata_json)
     if (!meta || meta['_writer_src'] !== 'unregistered' && meta[BY_SRC_KEY] === BY_PENDING) continue
-    const by = recordsShowWriterOf(db, r, meta)
-    if (by === null) continue
-    settleRow(db, r, meta, null, by, BY_RECORDS, now)
-    named.push(r.node_id)
+    db.transaction(() => {
+      if (nameFromRecords(db, book, r, meta, null, now) !== null) named.push(r.node_id)
+      else db.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(r.metadata_json, r.node_id)
+    })
   }
   return named
 }
@@ -225,12 +323,16 @@ export function passOverUnnamedRuns(db: Database, now: number): RunByPassReport 
     ORDER BY created_at, rowid`).all() as unknown as Row[]
   if (rows.length === 0) return null
   const runs = new Map<string, boolean>()
+  const book = new EchoBook(db)
   for (const r of rows) {
     const meta = parse(r.metadata_json)
     if (!meta) continue
     const run = String(meta['run'])
-    const by = recordsShowWriterOf(db, r, meta)
-    settleRow(db, r, meta, UNNAMED_BY, by, BY_RECORDS, now, by === null ? WHY_BEFORE_BETA5 : undefined)
+    const by = nameFromRecords(db, book, r, meta, UNNAMED_BY, now)
+    if (by === null) {
+      const now2 = parse((db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(r.node_id) as { metadata_json: string | null }).metadata_json) ?? meta
+      settleRow(db, r, now2, null, null, BY_NEVER_IDENTIFIED, now, WHY_BEFORE_BETA5)
+    }
     runs.set(run, (runs.get(run) ?? true) && by !== null)
   }
   const named = [...runs.values()].filter((v) => v).length
@@ -242,6 +344,29 @@ export function runByPassLine(r: Pick<RunByPassReport, 'named' | 'unsettled'>): 
   const were = (n: number): string => (n === 1 ? 'was' : 'were')
   return `treecontext: at this version's upgrade, ${r.named} run${r.named === 1 ? '' : 's'} an earlier version recorded with no name for who opened or closed ${r.named === 1 ? 'it' : 'them'} ${were(r.named)} named from the journal's own records, `
     + `and ${r.unsettled} ${were(r.unsettled)} not${r.unsettled === 0 ? '.' : `: ${r.unsettled === 1 ? 'it reads' : 'they read'} "never identified".`}`
+}
+
+/** A raw node:sqlite handle (a hook's) as the store's Database for these
+ *  writes: its statements, and transactions as savepoints, so they nest in
+ *  whatever the caller holds. */
+export function savepointHandle(raw: { prepare(sql: string): unknown; exec(sql: string): void }): Database {
+  let depth = 0
+  return {
+    prepare: (sql: string) => raw.prepare(sql),
+    exec: (sql: string) => raw.exec(sql),
+    transaction: <T>(fn: () => T): T => {
+      const name = `tc_runby_${++depth}`
+      raw.exec(`SAVEPOINT ${name}`)
+      try {
+        const out = fn()
+        raw.exec(`RELEASE SAVEPOINT ${name}`)
+        return out
+      } catch (err) {
+        try { raw.exec(`ROLLBACK TO SAVEPOINT ${name}`); raw.exec(`RELEASE SAVEPOINT ${name}`) } catch { /* the outer transaction decides */ }
+        throw err
+      } finally { depth-- }
+    },
+  } as unknown as Database
 }
 
 /** The migration that carries the pass (migrations/044). */
@@ -276,10 +401,12 @@ export function neverIdentifiedRunsRow(db: { prepare(sql: string): { all(...a: n
   let rows: Array<{ run: string | null; before: number }>
   try {
     rows = db.prepare(`SELECT json_extract(metadata_json, '$.run') AS run,
-        MAX(json_extract(metadata_json, '$.${BY_WHY_KEY}') = ?) AS before FROM nodes
-       WHERE metadata_json LIKE '%${BY_NEVER_IDENTIFIED}%' AND json_valid(metadata_json)
+        MAX(json_extract(metadata_json, '$.${BY_WHY_KEY}') = ? OR json_extract(metadata_json, '$.${OPENED_BY_KEY}') = '${UNNAMED_BY}'
+            OR json_extract(metadata_json, '$.${CLOSED_BY_KEY}') = '${UNNAMED_BY}') AS before FROM nodes
+       WHERE (metadata_json LIKE '%${BY_NEVER_IDENTIFIED}%' OR metadata_json LIKE '%${UNNAMED_BY}%') AND json_valid(metadata_json)
          AND json_extract(metadata_json, '$.kind') IN ('${RUN_OPEN_KIND}', '${RUN_CLOSE_KIND}')
-         AND json_extract(metadata_json, '$.${BY_SRC_KEY}') = '${BY_NEVER_IDENTIFIED}'
+         AND (json_extract(metadata_json, '$.${BY_SRC_KEY}') = '${BY_NEVER_IDENTIFIED}'
+              OR json_extract(metadata_json, '$.${OPENED_BY_KEY}') = '${UNNAMED_BY}' OR json_extract(metadata_json, '$.${CLOSED_BY_KEY}') = '${UNNAMED_BY}')
          AND substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'
        GROUP BY run`).all(...([WHY_BEFORE_BETA5] as never[])) as Array<{ run: string | null; before: number }>
   } catch { return null }

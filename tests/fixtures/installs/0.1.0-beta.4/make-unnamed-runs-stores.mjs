@@ -14,10 +14,22 @@
 // own records then show who it was; a session named "unsettled" never is.
 // A run opened through the library with no one named ("library") is
 // recorded "unnamed" by the published library and nothing records more.
+// The store "runs-mixed" holds the other shapes that build left:
+//  - "healed": registered after its calls and before the drain, so the
+//    published echo heal set the row's writer and left "unnamed" as opener;
+//  - "no-echo": registered afterwards, its calls' echoes never captured;
+//  - "subagent": the calls made by a subagent the hooks never registered
+//    (its echo carries its agent id and type), the session registered after;
+//  - "agent-session": a session started with --agent (its echo carries an
+//    agent type and no agent id), registered after;
+//  - "compressed": as "settled", the open's words long enough that the
+//    store keeps the row compressed;
+//  - "imported": a run another 0.1.0-beta.4 store recorded "unnamed",
+//    exported and imported through that build's own export and import tools.
 import { createHash, randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, existsSync, realpathSync, unlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdtempSync, mkdirSync, rmSync, existsSync, realpathSync, unlinkSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir, userInfo, hostname } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
@@ -43,7 +55,24 @@ const STORES = [
   ['runs-1-named-1', ['settled']],
   ['runs-1-named-0', ['unsettled']],
   ['runs-7-named-5', ['settled', 'unsettled', 'settled', 'settled', 'library', 'settled', 'settled']],
+  ['runs-mixed', ['healed', 'no-echo', 'subagent', 'agent-session', 'compressed', 'imported']],
 ]
+
+const LONG = 'the words an agent left when it opened the run, long enough that the store keeps them compressed. '.repeat(8)
+
+async function serve(store, session, projectDir) {
+  const server = createServer(store, { ccSessionId: session, projectDir })
+  const [ct, st] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'beta4-recorder', version: '0' })
+  await server.connect(st)
+  await client.connect(ct)
+  return { client, done: async () => { await client.close(); await server.close() } }
+}
+
+async function drain(store, dbPath) {
+  const loop = new IngestionLoop(store, { batchSize: 50, storePath: dbPath, hookGapGraceMs: 0 })
+  for (let i = 0; i < 50 && store.store.countUnprocessedStaging() > 0; i++) await loop.ingestBatch()
+}
 
 function hook(home, proj, name, payload) {
   const r = spawnSync(process.execPath, [join(pkg, 'dist', 'hooks', `${name}.js`)], {
@@ -78,27 +107,53 @@ async function record(name, sessions) {
         await store.closeRun({ run, reason: 'done' })
         continue
       }
+      if (kind === 'imported') {
+        // Another store of the same build records the run, exports it to a
+        // file in the project, and this store imports that file.
+        const senderPath = join(home, 'sender', 'treecontext.db')
+        mkdirSync(dirname(senderPath), { recursive: true })
+        const sender = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(senderPath)), ownsDatabase: true })
+        try {
+          const s1 = await serve(sender, session, proj)
+          await s1.client.callTool({ name: 'treecontext_insert', arguments: { content: `opening ${run}`, metadata: { kind: 'run-open', run } } })
+          await s1.client.callTool({ name: 'treecontext_insert', arguments: { content: `closing ${run}: done`, metadata: { kind: 'run-close', run } } })
+          const res = await s1.client.callTool({ name: 'treecontext_export', arguments: { run, path: `handoffs/${run}.json` } })
+          if (!JSON.stringify(res).includes(run)) throw new Error(`export said: ${JSON.stringify(res)}`)
+          await s1.done()
+        } finally { await sender.close() }
+        // The one edit: the file names its exporter as `user@host`, this
+        // machine's; it is replaced by "dev@host" throughout, the same
+        // string, before the import (as the settings recording's home).
+        const file = join(proj, 'handoffs', `${run}.json`)
+        const text = readFileSync(file, 'utf8')
+        writeFileSync(file, text.split(`${userInfo().username}@${hostname()}`).join('dev@host'))
+        const s2 = await serve(store, `cc-${randomBytes(6).toString('hex')}`, proj)
+        const res = await s2.client.callTool({ name: 'treecontext_import', arguments: { path: `handoffs/${run}.json` } })
+        if (res.isError) throw new Error(`import said: ${JSON.stringify(res)}`)
+        await s2.done()
+        continue
+      }
       // "registered": a session registered before its calls, so its run is
       // named at insert (the store's control row, never "unnamed").
       if (kind === 'registered') hook(home, proj, 'session-start', { session_id: session, hook_event_name: 'SessionStart', source: 'startup' })
-      const server = createServer(store, { ccSessionId: session })
-      const [ct, st] = InMemoryTransport.createLinkedPair()
-      const client = new Client({ name: 'beta4-recorder', version: '0' })
-      await server.connect(st)
-      await client.connect(ct)
+      const { client, done } = await serve(store, session, proj)
+      const who = kind === 'subagent' ? { agent_id: `a${randomBytes(8).toString('hex')}`, agent_type: 'reviewer' }
+        : kind === 'agent-session' ? { agent_type: 'planner' } : {}
       for (const metadata of [{ kind: 'run-open', run }, { kind: 'run-close', run }]) {
-        const input = { content: metadata.kind === 'run-open' ? `opening ${run}` : `closing ${run}: done`, metadata }
+        const words = metadata.kind === 'run-open' ? (kind === 'compressed' ? `opening ${run}: ${LONG}` : `opening ${run}`) : `closing ${run}: done`
+        const input = { content: words, metadata }
         const res = await client.callTool({ name: 'treecontext_insert', arguments: input })
-        hook(home, proj, 'post-tool-use', {
-          session_id: session, transcript_path: join(proj, 'transcript.jsonl'), hook_event_name: 'PostToolUse', permission_mode: 'default',
-          tool_name: 'mcp__treecontext__treecontext_insert', tool_input: input, tool_response: res.content,
-        })
+        if (kind !== 'no-echo') {
+          hook(home, proj, 'post-tool-use', {
+            session_id: session, transcript_path: join(proj, 'transcript.jsonl'), hook_event_name: 'PostToolUse', permission_mode: 'default',
+            tool_name: 'mcp__treecontext__treecontext_insert', tool_input: input, tool_response: res.content, ...who,
+          })
+        }
       }
-      await client.close()
-      await server.close()
-      const loop = new IngestionLoop(store, { batchSize: 50, storePath: dbPath, hookGapGraceMs: 0 })
-      for (let i = 0; i < 50 && store.store.countUnprocessedStaging() > 0; i++) await loop.ingestBatch()
-      if (kind === 'settled') hook(home, proj, 'session-start', { session_id: session, hook_event_name: 'SessionStart', source: 'resume' })
+      await done()
+      if (kind === 'healed') hook(home, proj, 'session-start', { session_id: session, hook_event_name: 'SessionStart', source: 'resume' })
+      await drain(store, dbPath)
+      if (kind !== 'unsettled' && kind !== 'registered' && kind !== 'healed') hook(home, proj, 'session-start', { session_id: session, hook_event_name: 'SessionStart', source: 'resume' })
     }
   } finally {
     await store.close()

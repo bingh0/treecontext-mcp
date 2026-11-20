@@ -25,7 +25,7 @@ import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
 import { lateRunTold } from '../persistence/outage.js'
-import { nameRunRowsOfSession, takeRunByPassReport, runByPassLine } from '../persistence/run-by-names.js'
+import { nameRunRowsOfSession, savepointHandle, takeRunByPassReport, runByPassLine } from '../persistence/run-by-names.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -326,7 +326,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // or closed before it was identified is named where the records show
         // who (the call's echo, run-by-names.ts), never by a guess.
         try {
-          const named = nameRunRowsOfSession(db as never, sessionId, at)
+          const named = nameRunRowsOfSession(savepointHandle(db), sessionId, at)
           if (named.length > 0) dbg('hook:session-start', 'runs named now the session is identified', { rows: named.length })
         } catch (err) {
           dbg('hook:session-start', 'the runs of this session not yet named could not be read — named at its echo or a later start', { error: messageOf(err) })

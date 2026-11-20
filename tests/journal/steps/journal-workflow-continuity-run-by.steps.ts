@@ -111,8 +111,9 @@ const runRows = (path: string): Array<{ id: string; run: string; kind: string; b
 const unnamedRuns = (path: string): string[] =>
   sql<{ run: string }>(path, `SELECT DISTINCT json_extract(metadata_json, '$.run') AS run FROM nodes
       WHERE json_extract(metadata_json, '$.kind') IN ('run-open', 'run-close')
+        AND substr(COALESCE(session_key, ''), 1, 8) != 'handoff:'
         AND (json_extract(metadata_json, '$.opened_by') = 'unnamed' OR json_extract(metadata_json, '$.closed_by') = 'unnamed'
-             OR CAST(content AS TEXT) LIKE '%by unnamed%')`).map((r) => r.run)
+             OR json_extract(metadata_json, '$._writer') = 'unnamed' OR CAST(content AS TEXT) LIKE '%by unnamed%')`).map((r) => r.run)
 
 /** The rows' state by run: the runs every row of which names a writer the
  *  records showed, and the runs a row of which reads never identified. */
@@ -256,8 +257,23 @@ export const workflowContinuityRunByDefiner = (reg: Registry<RunByWorld>): void 
     expect(rows.map((r) => r.content.split('\n')[0])).toEqual(['run r1 opened by main', 'run r1 closed by main: all done'])
   })
 
-  reg.define(/^a reader of the store by plain SQL finds 0 runs whose opener or closer reads "unnamed"$/, (w: RunByWorld) => {
+  reg.define(/^a reader of the store by plain SQL finds 0 runs whose opener or closer reads "unnamed"$/, async (w: RunByWorld) => {
+    // The opener, the closer, the row's writer stamp and its line (D516,
+    // D541: one word for one state; an unknown writer is "writer unknown").
     expect(unnamedRuns(w.dbPath!)).toEqual([])
+    // And an agent's search over the run's rows shows no writer "unnamed".
+    const client = await mcpOver(w)
+    const reply = parseTool(await client.callTool({ name: 'treecontext_query', arguments: { query: 'run r1 opened', top_k: 10, scope: 'all' } }))
+    expect(JSON.stringify(reply)).toContain('run r1 opened by main')
+    const writers: string[] = []
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) { v.forEach(walk); return }
+      if (v === null || typeof v !== 'object') return
+      for (const [k, x] of Object.entries(v)) { if (k === 'writer' && typeof x === 'string') writers.push(x); else walk(x) }
+    }
+    walk(reply)
+    // Every writer the reply shows is the session's own agent, now known.
+    expect([...new Set(writers)]).toEqual(['main'])
   })
 
   // ── D540: never identified ──────────────────────────────────────────
@@ -429,7 +445,7 @@ export const workflowContinuityRunByDefiner = (reg: Registry<RunByWorld>): void 
     expect(rows.length).toBe(w.rb!.fixture!.runs * 2)
     expect(rows.filter((r) => {
       const m = JSON.parse(String(r['metadata_json'])) as Record<string, unknown>
-      return m['opened_by'] === 'unnamed' || m['closed_by'] === 'unnamed'
+      return m['opened_by'] === 'unnamed' || m['closed_by'] === 'unnamed' || m['_writer'] === 'unnamed'
     })).toEqual([])
   })
 

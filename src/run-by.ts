@@ -21,7 +21,7 @@
  *    named later on evidence, as any late correction is.
  * No row is ever recorded as "unnamed" (D516).
  */
-import { BY_SRC_KEY, BY_PENDING, OPENED_BY_KEY, CLOSED_BY_KEY, runOpenOf, runClosesOf, type RunReadHandle } from './runs.js'
+import { BY_SRC_KEY, BY_PENDING, OPENED_BY_KEY, CLOSED_BY_KEY, RUN_OPEN_KIND, RUN_CLOSE_KIND, runOpenOf, runClosesOf, type RunReadHandle } from './runs.js'
 
 /** `_by_src` of a run's open or close whose writer will never be learned (D540). */
 export const BY_NEVER_IDENTIFIED = 'never-identified'
@@ -48,6 +48,15 @@ export const WHY_BEFORE_BETA5 = 'recorded with no name before 0.1.0-beta.5, and 
  *  from, so its row is never identified from the start). */
 export const WHY_LIBRARY_NAMED_NO_ONE = 'opened or closed through the library with no one named, so there is no session to learn it from'
 
+/** The word a version before 0.1.0-beta.5 recorded for an opener or
+ *  closer it could not name (D516); read, never written. */
+export const UNNAMED_WORD = 'unnamed'
+/** Why (D541): a row imported from a file whose store recorded it so. */
+export const WHY_IMPORTED_UNNAMED = 'imported from a file whose store, a version before 0.1.0-beta.5, recorded it with no name'
+/** Why (D541): a row an older server wrote after the upgrade's pass, in
+ *  the moments before it saw the store's new schema and stepped aside. */
+export const WHY_OLDER_SERVER_UNNAMED = 'recorded with no name by a version before 0.1.0-beta.5 still serving this store after its upgrade'
+
 /** The two "never identified" reasons a session gives (D540). */
 export const SESSION_WHYS: readonly string[] = [WHY_SESSION_ENDED, WHY_SESSION_GONE]
 
@@ -66,6 +75,13 @@ export interface RunByWording {
 /** How one open or close row's writer reads, from what the row holds. */
 export function runByWordingOf(meta: Record<string, unknown>, side: 'open' | 'close'): RunByWording {
   const by = meta[side === 'open' ? OPENED_BY_KEY : CLOSED_BY_KEY]
+  // D541: the word an earlier build wrote for no one is never a name. A
+  // row still carrying it is one the upgrade's pass did not reach: an
+  // imported row (the file's word), or one an older server still holding
+  // the store wrote after the pass.
+  if (by === UNNAMED_WORD) {
+    return { state: 'never identified', reads: NEVER_IDENTIFIED, why: meta['_handoff_file'] !== undefined ? WHY_IMPORTED_UNNAMED : WHY_OLDER_SERVER_UNNAMED }
+  }
   if (typeof by === 'string' && by !== '') return { state: 'named', reads: by, by }
   const src = meta[BY_SRC_KEY]
   if (src === BY_NEVER_IDENTIFIED) {
@@ -83,6 +99,18 @@ export function runByWordingOf(meta: Record<string, unknown>, side: 'open' | 'cl
   return { state: 'never identified', reads: NEVER_IDENTIFIED }
 }
 
+/** A run's open or close that arrived by import, where this store wrote
+ *  none (the file's account, read in the same words). */
+function importedRowOf(db: RunReadHandle, treeId: number | null, run: string, kind: string): { metadata: Record<string, unknown> } | null {
+  const r = db.prepare(
+    `SELECT metadata_json FROM nodes WHERE ${treeId === null ? 'tree_id IN (SELECT tree_id FROM trees)' : 'tree_id = ?'}
+        AND json_valid(metadata_json) AND json_extract(metadata_json, '$.run') = ? AND json_extract(metadata_json, '$.kind') = ?
+        AND substr(COALESCE(session_key, ''), 1, 8) = 'handoff:' ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+  ).get(...(treeId === null ? [] : [treeId]), run, kind) as { metadata_json: string | null } | undefined
+  if (!r) return null
+  try { return { metadata: JSON.parse(r.metadata_json ?? '{}') as Record<string, unknown> } } catch { return null }
+}
+
 /** A run's opener and closer as a reader reads them (D639): the closer of
  *  this store's newest close; null for a run still open. A workflow's run
  *  is read by its census (`workflow`): open again after a relaunch however
@@ -92,10 +120,10 @@ export function runByRead(
   db: RunReadHandle, treeId: number | null, run: string,
   workflow?: { open: boolean; stopped: string | null },
 ): { opened_by: RunByWording | null; closed_by: RunByWording | null } {
-  const open = runOpenOf(db, treeId, run)
-  const close = runClosesOf(db, treeId, run).at(-1)
+  const open = runOpenOf(db, treeId, run) ?? importedRowOf(db, treeId, run, RUN_OPEN_KIND)
+  const close = runClosesOf(db, treeId, run).at(-1) ?? importedRowOf(db, treeId, run, RUN_CLOSE_KIND)
   const closedBy = workflow?.stopped ? { state: 'no agent named' as const, reads: `${workflow.stopped}, with no agent named` }
     : workflow?.open === true ? null
-      : close !== undefined ? runByWordingOf(close.metadata, 'close') : null
+      : close !== null ? runByWordingOf(close.metadata, 'close') : null
   return { opened_by: open !== null ? runByWordingOf(open.metadata, 'open') : null, closed_by: closedBy }
 }

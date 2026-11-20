@@ -43,6 +43,14 @@ an "unsettled" one never is; a "library" run is opened through the library
 with no one named. `runs-0` holds one run of a session registered before
 its calls (named at insert); `runs-1-named-1`, `runs-1-named-0` and
 `runs-7-named-5` (5 settled, 1 unsettled, 1 library) hold that many runs
-recorded "unnamed". `strings` over each finds no home directory, user or
+recorded "unnamed". `runs-mixed` holds the other shapes that build left: a
+session registered between its calls and the drain (the published echo heal
+set the writer and left "unnamed" as opener), one registered with its calls'
+echoes never captured, calls made by a subagent the hooks never registered,
+a session started with `--agent` (an agent type and no agent id), an open
+long enough to be stored compressed, and a run another 0.1.0-beta.4 store
+recorded and that build's own export and import tools carried in. The one
+edit in `runs-mixed`: the exported file names its exporter as this machine's
+`user@host`, replaced by `dev@host` throughout before the import. `strings` over each finds no home directory, user or
 host name. Read by the journal-workflow-continuity binding of the upgrade's
 pass (D541, D548) and tests/run-by-pass.test.ts.

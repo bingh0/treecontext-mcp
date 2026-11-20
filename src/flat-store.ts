@@ -461,6 +461,12 @@ function stampedWriter(stamped: Record<string, unknown> | undefined): string | n
   return typeof w === 'string' && w.trim() !== '' ? w : null
 }
 
+/** The stamp of a row the library writes for a caller who named no one
+ *  (D376, D541): the undetermined writer, as the tools stamp a caller they
+ *  cannot place: no name, its source `unregistered`, shown "writer
+ *  unknown", in that lane; never a writer called "unnamed". */
+const WRITER_UNKNOWN_STAMP: Record<string, unknown> = { _writer_src: 'unregistered', [DOOR_KEY]: 'library' }
+
 /** A run's open or close that names no one (D515, D516, D540): not yet
  *  known when a door stamped it and could not tell the writer, or the
  *  session it was called in was not identified (the tools door; learned
@@ -1158,9 +1164,10 @@ export class FlatStore implements MemoryStore {
     const line = runOpenLine(opts.run, by, opts.parentRun ?? null, parentLegRef ? (parentLeg?.role ?? null) : undefined)
     const r = await this.insert(withNote(line, opts.note), {
       createdAt: at,
-      ...(opts.stamped ? {} : opts.leg ? { leg: opts.leg } : { declared: { role: by ?? 'unnamed', ...(opts.cwd ? { cwd: opts.cwd } : {}) } }),
+      ...(opts.stamped ? {} : opts.leg ? { leg: opts.leg } : by !== null ? { declared: { role: by, ...(opts.cwd ? { cwd: opts.cwd } : {}) } } : {}),
       metadata: {
         ...opts.stamped,
+        ...(opts.stamped || opts.leg || by !== null ? {} : WRITER_UNKNOWN_STAMP),
         kind: RUN_OPEN_KIND, run: opts.run, [OPENED_VIA_KEY]: 'explicit',
         ...(by !== null ? { [OPENED_BY_KEY]: by } : unknownBy(pending, opts.stamped)),
         ...(opts.parentRun ? { [PARENT_RUN_KEY]: opts.parentRun } : {}),
@@ -1190,9 +1197,10 @@ export class FlatStore implements MemoryStore {
     const refs = [...new Set([...(open ? [open.nodeId] : []), ...idsIn(opts.stamped?.['refs'])])]
     const r = await this.insert(withNote(runCloseLine(opts.run, by, opts.reason), opts.note), {
       createdAt: at,
-      ...(opts.stamped ? {} : opts.leg ? { leg: opts.leg } : { declared: { role: by ?? 'unnamed', ...(opts.cwd ? { cwd: opts.cwd } : {}) } }),
+      ...(opts.stamped ? {} : opts.leg ? { leg: opts.leg } : by !== null ? { declared: { role: by, ...(opts.cwd ? { cwd: opts.cwd } : {}) } } : {}),
       metadata: {
         ...opts.stamped,
+        ...(opts.stamped || opts.leg || by !== null ? {} : WRITER_UNKNOWN_STAMP),
         kind: RUN_CLOSE_KIND, run: opts.run, [REASON_KEY]: opts.reason,
         ...(by !== null ? { [CLOSED_BY_KEY]: by } : unknownBy(opts.pendingBy === true, opts.stamped)),
         ...(refs.length > 0 ? { refs } : {}),
@@ -1213,8 +1221,9 @@ export class FlatStore implements MemoryStore {
     return this.insert(content, {
       ...(opts.at !== undefined ? { createdAt: opts.at } : {}),
       ...(opts.supersedes ? { supersedes: opts.supersedes } : {}),
-      ...(opts.leg ? { leg: opts.leg } : { declared: { role: opts.by ?? 'unnamed', ...(opts.cwd ? { cwd: opts.cwd } : {}) } }),
+      ...(opts.leg ? { leg: opts.leg } : opts.by !== undefined ? { declared: { role: opts.by, ...(opts.cwd ? { cwd: opts.cwd } : {}) } } : {}),
       metadata: {
+        ...(opts.leg || opts.by !== undefined ? {} : WRITER_UNKNOWN_STAMP),
         kind: BRIEF_KIND, run: opts.run, key: opts.key, [BRIEF_FOR_KEY]: opts.role,
         ...(opts.checkpointer ? { [CHECKPOINTER_KEY]: opts.checkpointer } : {}),
         ...(opts.checkpointedBy ? { [CHECKPOINTED_BY_KEY]: opts.checkpointedBy } : {}),

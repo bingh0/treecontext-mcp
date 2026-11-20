@@ -10,7 +10,7 @@
  *
  * The store's state is written here as the store holds it (the findings of
  * the field check, launches the client stopped listing, runs completed
- * late, their open rows with a label longer than the line quotes, a long
+ * late, the upgrade pass's report over runs recorded "unnamed", their open rows with a label longer than the line quotes, a long
  * chapter summary and bookmark); the sessions and their starts are the
  * recording's. The briefs no longer handed out (D532) are not written:
  * their lines are bounded at 1,500 characters by the packet's own rule,
@@ -21,6 +21,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { noteSighting, ASSUMPTION_IDS } from '../src/field-check.js'
 import { markRunLate } from '../src/persistence/outage.js'
 import { HOOK_CONTEXT_CAP } from '../src/first-moment.js'
+import { RUN_BY_PASS_REPORT_KEY, runByPassLine } from '../src/persistence/run-by-names.js'
 import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
 
@@ -56,6 +57,9 @@ it('the worst /clear packet stays under the client\'s cap with the chapter summa
         .run(`t${i}`, run, before, now - 600 + i, late ? now - 300 : null, late ? null : now - 120, late ? null : 'stop')
       if (late) markRunLate(db as never, { run, session: before, resultAt: now - 300, recordedAt: now - 100 })
     }
+    // D541, D548: the upgrade's pass over runs recorded "unnamed", told at
+    // the first start after it, at its longest (counts of five digits).
+    db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(RUN_BY_PASS_REPORT_KEY, JSON.stringify({ runs: 199_998, named: 99_999, unsettled: 99_999, at: now - 30 }))
   } finally { db.close() }
   const fired = replayRecordedSession(w, events, { lines: (l) => l === end || l === clear })
   const out = fired.find((f) => f.line === clear)!.stdout.join('').trim()
@@ -64,6 +68,8 @@ it('the worst /clear packet stays under the client\'s cap with the chapter summa
   const late = lines.filter((l) => l.startsWith('The record of workflow run '))
   const stopped = lines.filter((l) => / stopped unfinished: /.test(l))
   const findings = lines.filter((l) => /looks broken/.test(l))
+  const pass = lines.filter((l) => l.includes('an earlier version recorded with no name'))
+  expect(pass).toEqual([runByPassLine({ named: 99_999, unsettled: 99_999 })])
   // every kind is there, at its most, and the chapter and bookmark whole
   expect(findings).toHaveLength(ASSUMPTION_IDS.length)
   expect(stopped).toHaveLength(5)
@@ -73,6 +79,6 @@ it('the worst /clear packet stays under the client\'s cap with the chapter summa
   expect(lines[0]!.startsWith('Chapter summary, ') && lines[0]!.includes(chapter.slice(0, 200))).toBe(true)
   expect(lines.some((l) => l.startsWith('Bookmark, '))).toBe(true)
   const measured = packet.length + STALE_BRIEFS_MOST
-  console.log(`worst /clear packet: ${packet.length} characters (findings ${findings.join('\n').length}, stopped ${stopped.join('\n').length}, late ${late.join('\n').length}), ${measured} with the stale briefs at ${STALE_BRIEFS_MOST}`)
+  console.log(`worst /clear packet: ${packet.length} characters (findings ${findings.join('\n').length}, upgrade pass ${pass.join('\n').length}, stopped ${stopped.join('\n').length}, late ${late.join('\n').length}), ${measured} with the stale briefs at ${STALE_BRIEFS_MOST}`)
   expect(measured).toBeLessThan(HOOK_CONTEXT_CAP)
 }, 120_000)

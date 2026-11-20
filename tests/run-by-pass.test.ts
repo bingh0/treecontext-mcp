@@ -17,20 +17,31 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { spawnNodeTs } from './helpers/cli-spawn.js'
+import { dirname, join } from 'node:path'
+import { spawnNodeTs, spawnNodeTsAsync } from './helpers/cli-spawn.js'
+import { composeUnnamedStore } from './helpers/compose-unnamed-store.js'
+import { openCaptureSandbox, openCaptureWorld, adoptCaptureStore, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession } from './journal/standins.js'
+import { mcpOver } from './journal/world.js'
+import { decodeContent } from '../src/persistence/content-codec.js'
+import { neverIdentifiedRunsRow } from '../src/persistence/run-by-names.js'
+import { actOnSessionEnd } from '../src/session-ends.js'
 import { TS_ROOT } from './journal/proc.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
-import { BY_NEVER_IDENTIFIED, BY_RECORDS, WHY_LIBRARY_NAMED_NO_ONE, runByWordingOf } from '../src/run-by.js'
+import { BY_NEVER_IDENTIFIED, BY_RECORDS, WHY_LIBRARY_NAMED_NO_ONE, WHY_IMPORTED_UNNAMED, WHY_OLDER_SERVER_UNNAMED, WHY_SESSION_ENDED, runByWordingOf } from '../src/run-by.js'
 
 const FIXTURES = join(TS_ROOT, 'tests', 'fixtures', 'installs', '0.1.0-beta.4', 'unnamed-runs')
 const OPENER = join(TS_ROOT, 'tests', 'helpers', 'store-opener.ts')
 const dirs: string[] = []
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+const worldDefers: Array<() => unknown> = []
+afterEach(async () => {
+  for (const f of worldDefers.splice(0).reverse()) await f()
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
 
 function copyOf(fixture: string): { home: string; db: string } {
   const home = mkdtempSync(join(tmpdir(), 'tc-run-by-pass-'))
@@ -110,8 +121,215 @@ describe('the upgrade\'s pass over runs recorded "unnamed" (D541, D548)', () => 
   it('the wording of each state', () => {
     expect(runByWordingOf({ opened_by: 'main' }, 'open')).toEqual({ state: 'named', reads: 'main', by: 'main' })
     expect(runByWordingOf({ _by_src: 'pending' }, 'open')).toEqual({ state: 'not yet known', reads: 'not yet known' })
+    // D541: the word is never a name.
+    expect(runByWordingOf({ opened_by: 'unnamed' }, 'open')).toEqual({ state: 'never identified', reads: 'never identified', why: WHY_OLDER_SERVER_UNNAMED })
+    expect(runByWordingOf({ opened_by: 'unnamed', _handoff_file: 'h.json' }, 'open')).toEqual({ state: 'never identified', reads: 'never identified', why: WHY_IMPORTED_UNNAMED })
     expect(runByWordingOf({ _by_src: 'never-identified', _by_why: 'x' }, 'close')).toEqual({ state: 'never identified', reads: 'never identified', why: 'x' })
     expect(runByWordingOf({ closed_via: 'workflow-finished', reason: 'the workflow finished' }, 'close'))
       .toEqual({ state: 'no agent named', reads: 'closed by the workflow finishing, with no agent named' })
+  })
+})
+
+// ── The review's cases (unit 8 fixes) ──────────────────────────────────
+
+const decoded = (db: string): Array<{ id: string; run: string; kind: string; by: string | null; src: string | null; why: string | null; writer: string | null; wsrc: string | null; key: string | null; content: string; raw: Uint8Array | string }> => {
+  const raw = new DatabaseSync(db, { readOnly: true })
+  try {
+    return (raw.prepare(`SELECT node_id AS id, json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$.kind') AS kind,
+        COALESCE(json_extract(metadata_json, '$.opened_by'), json_extract(metadata_json, '$.closed_by')) AS by,
+        json_extract(metadata_json, '$._by_src') AS src, json_extract(metadata_json, '$._by_why') AS why,
+        json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_src') AS wsrc, session_key AS key, content AS raw
+      FROM nodes WHERE json_extract(metadata_json, '$.kind') IN ('run-open', 'run-close') ORDER BY created_at, rowid`).all() as Array<Record<string, unknown>>)
+      .map((r) => ({ ...r, content: decodeContent(r['raw'] as never) }) as never)
+  } finally { raw.close() }
+}
+const byRun = (db: string): Record<string, Array<{ by: string | null; src: string | null }>> => {
+  const out: Record<string, Array<{ by: string | null; src: string | null }>> = {}
+  for (const r of decoded(db)) (out[r.run] ??= []).push({ by: r.by, src: r.src })
+  return out
+}
+const open1 = (home: string, db: string): string => {
+  const r = spawnNodeTs(OPENER, [db], { home })
+  expect(r.status, r.stderr).toBe(0)
+  return r.stderr
+}
+
+describe('the pass over the other shapes 0.1.0-beta.4 left (runs-mixed)', () => {
+  it('names a row by the echo heal\'s own rule, and only on a record: a subagent\'s echo names the subagent, an --agent session\'s its type, a registration with no echo nobody; an imported row is the file\'s', () => {
+    const { home, db } = copyOf('runs-mixed')
+    const before = decoded(db)
+    // The compressed row is stored compressed (flag 0x01), as the published build kept it.
+    expect(before.filter((r) => typeof r.raw !== 'string' && (r.raw as Uint8Array)[0] === 1).map((r) => r.run)).toEqual(['r5'])
+    open1(home, db)
+    expect(byRun(db)).toEqual({
+      r1: [{ by: 'main', src: BY_RECORDS }, { by: 'main', src: BY_RECORDS }],
+      r2: [{ by: null, src: BY_NEVER_IDENTIFIED }, { by: null, src: BY_NEVER_IDENTIFIED }],
+      r3: [{ by: 'reviewer', src: BY_RECORDS }, { by: 'reviewer', src: BY_RECORDS }],
+      r4: [{ by: 'planner', src: BY_RECORDS }, { by: 'planner', src: BY_RECORDS }],
+      r5: [{ by: 'main', src: BY_RECORDS }, { by: 'main', src: BY_RECORDS }],
+      // Imported: the file's word, left as it came.
+      r6: [{ by: 'unnamed', src: null }, { by: 'unnamed', src: null }],
+    })
+    const after = decoded(db)
+    const r5 = after.find((r) => r.run === 'r5' && r.kind === 'run-open')!
+    expect(r5.content.startsWith('run r5 opened by main\n\nopening r5: the words an agent left')).toBe(true)
+    expect((r5.raw as Uint8Array)[0]).toBe(1)
+    // No local row names "unnamed", as opener, closer, writer or line.
+    for (const r of after.filter((x) => !String(x.key).startsWith('handoff:'))) {
+      expect([r.by, r.writer, r.content.includes('unnamed')], r.run).not.toContain('unnamed')
+      expect(r.content.includes('unnamed'), r.run).toBe(false)
+    }
+  })
+
+  it('the search follows the rewrite: the new name is found and "unnamed" finds only the imported run', async () => {
+    const { home, db } = copyOf('runs-mixed')
+    open1(home, db)
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(db)), ownsDatabase: true })
+    try {
+      const hits = await s.query('run r5 opened by main', { topK: 20 })
+      const r5 = decoded(db).find((r) => r.run === 'r5' && r.kind === 'run-open')!.id
+      expect(hits.map((h) => h.nodeId)).toContain(r5)
+      const unnamed = await s.query('unnamed', { topK: 50 })
+      const runIds = new Map(decoded(db).map((r) => [r.id, r]))
+      expect(unnamed.map((h) => runIds.get(h.nodeId)).filter((r) => r !== undefined).map((r) => r!.run)).toEqual(expect.arrayContaining(['r6']))
+      expect(unnamed.map((h) => runIds.get(h.nodeId)).filter((r) => r !== undefined && r.run !== 'r6')).toEqual([])
+      // The imported run reads never identified, with why, never as a name.
+      expect(s.runBy('r6').opened_by).toEqual({ state: 'never identified', reads: 'never identified', why: WHY_IMPORTED_UNNAMED })
+    } finally { await s.close() }
+  })
+
+  it('a writer the published echo heal already set names the row when its echo is gone (the echo rows trimmed: composed)', () => {
+    const { home, db } = copyOf('runs-mixed')
+    const raw = new DatabaseSync(db)
+    try { raw.exec("DELETE FROM nodes WHERE json_extract(metadata_json, '$.tool_name') LIKE '%treecontext_insert'") } finally { raw.close() }
+    open1(home, db)
+    const runs = byRun(db)
+    expect(runs['r1']).toEqual([{ by: 'main', src: BY_RECORDS }, { by: 'main', src: BY_RECORDS }])
+    // With no echo and no stamp of the heal, nothing names it.
+    expect(runs['r5']).toEqual([{ by: null, src: BY_NEVER_IDENTIFIED }, { by: null, src: BY_NEVER_IDENTIFIED }])
+  })
+
+  it('with the published heal\'s stamp taken off (composed), the pass reads the caller from the echo as the live heal does: a subagent\'s id names its type, an --agent session\'s type names it', () => {
+    const { home, db } = copyOf('runs-mixed')
+    const raw = new DatabaseSync(db)
+    try {
+      raw.exec(`UPDATE nodes SET metadata_json = json_set(json_remove(metadata_json, '$._writer'), '$._writer_src', 'unregistered')
+        WHERE json_extract(metadata_json, '$.kind') IN ('run-open', 'run-close') AND json_extract(metadata_json, '$._writer_src') = 'echo'`)
+    } finally { raw.close() }
+    open1(home, db)
+    const runs = byRun(db)
+    expect([runs['r1'], runs['r3'], runs['r4']]).toEqual([
+      [{ by: 'main', src: BY_RECORDS }, { by: 'main', src: BY_RECORDS }],
+      [{ by: 'reviewer', src: BY_RECORDS }, { by: 'reviewer', src: BY_RECORDS }],
+      [{ by: 'planner', src: BY_RECORDS }, { by: 'planner', src: BY_RECORDS }],
+    ])
+  })
+
+  it('a library row recorded with the writer "unnamed" is stamped the undetermined writer after the pass', () => {
+    const { home, db } = copyOf('runs-7-named-5')
+    open1(home, db)
+    const r5 = decoded(db).filter((r) => r.run === 'r5')
+    expect(r5.map((r) => [r.writer, r.wsrc, r.by, r.src])).toEqual([[null, 'unregistered', null, BY_NEVER_IDENTIFIED], [null, 'unregistered', null, BY_NEVER_IDENTIFIED]])
+  })
+
+  it('a row an older server writes after the pass reads never identified, and the doctor counts it (the row is the published build\'s, copied in: composed)', async () => {
+    const { home, db } = copyOf('runs-1-named-0')
+    const raw0 = new DatabaseSync(db, { readOnly: true })
+    const old = raw0.prepare("SELECT * FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'").get() as Record<string, unknown>
+    raw0.close()
+    open1(home, db)
+    const raw = new DatabaseSync(db)
+    try {
+      const cols = Object.keys(old).filter((c) => c !== 'node_id')
+      raw.prepare(`INSERT INTO nodes (node_id, ${cols.join(', ')}) VALUES (?, ${cols.map(() => '?').join(', ')})`)
+        .run('b4after00000000000000000000000000', ...cols.map((c) => (c === 'metadata_json' ? String(old[c]).replaceAll('"r1"', '"r9"') : old[c]) as never))
+      expect(neverIdentifiedRunsRow(raw as never)?.detail).toContain('2 runs read "never identified"')
+      expect(neverIdentifiedRunsRow(raw as never)?.detail).toContain('2 of them were written before 0.1.0-beta.5')
+    } finally { raw.close() }
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(db)), ownsDatabase: true })
+    try {
+      expect(s.runBy('r9').closed_by).toEqual({ state: 'never identified', reads: 'never identified', why: WHY_OLDER_SERVER_UNNAMED })
+    } finally { await s.close() }
+  })
+})
+
+describe('the pass\'s cost and a hook met during it', () => {
+  it('a composed store of 800 runs in one session passes in well under the hook\'s budget', () => {
+    const home = mkdtempSync(join(tmpdir(), 'tc-run-by-cost-'))
+    dirs.push(home)
+    const db = join(home, 'treecontext.db')
+    composeUnnamedStore(db, 800, 'one')
+    const t0 = Date.now()
+    open1(home, db)
+    const ms = Date.now() - t0
+    // Measured about 1 s (open and pass); 44 s before the echoes were read once.
+    expect(ms).toBeLessThan(20_000)
+    expect(decoded(db).filter((r) => r.src === BY_RECORDS)).toHaveLength(1600)
+  }, 60_000)
+
+  it('a real hook fired while the pass holds the store is accounted for afterwards', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    composeUnnamedStore(w.dbPath!, 5000, 'each')
+    const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    const bash = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Bash' && e['agent_id'] === undefined)
+    const prompt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit')
+    const session = String(events[bash]!['session_id'])
+    const opener = spawnNodeTsAsync(OPENER, [w.dbPath!], { home: w.home! })
+    const exited = new Promise<number | null>((resolve) => opener.once('exit', (code) => resolve(code)))
+    let stderr = ''
+    opener.stderr.on('data', (c: Buffer) => { stderr += c.toString() })
+    const backup = `${w.dbPath!}.pre-migration-v37.bak`
+    const deadline = Date.now() + 60_000
+    while (!existsSync(backup)) { if (Date.now() > deadline) throw new Error('no backup'); await new Promise((r) => setTimeout(r, 20)) }
+    await new Promise((r) => setTimeout(r, 300))
+    let during = true
+    void exited.then(() => { during = false })
+    // Started while the opener still holds the store (its hooks start a
+    // second or so later, still well inside a pass of about 6 s).
+    const firedDuring = during
+    replayRecordedSession(w, events, { lines: (l) => l === prompt || l === bash })
+    expect(await exited, stderr).toBe(0)
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const calls = raw.prepare("SELECT count(*) AS n FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.tool_name') = 'Bash'").get(session) as { n: number }
+      const gaps = raw.prepare("SELECT count(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").get() as { n: number }
+      expect([calls.n, gaps.n]).toEqual([1, 0])
+    } finally { raw.close() }
+    console.log(`the hooks started ${firedDuring ? 'during' : 'after'} the pass (still running when they returned: ${String(during)}); the call is in the store`)
+    expect(firedDuring).toBe(true)
+  }, 120_000)
+})
+
+describe('one rule with the live heal, and a session end settles only its own', () => {
+  it('an echo carrying an agent type and no agent id (a session started with --agent) names that type, live as at the pass', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    await openCaptureWorld(w)
+    const session = w.sessionId!
+    const client = await mcpOver(w as never, { ccSessionId: session })
+    const input = { content: 'opening', metadata: { kind: 'run-open', run: 'rA' } }
+    const res = await client.callTool({ name: 'treecontext_insert', arguments: input })
+    runHook(w, 'post-tool-use', {
+      session_id: session, transcript_path: join(w.proj!, 't.jsonl'), hook_event_name: 'PostToolUse', permission_mode: 'default',
+      tool_name: 'mcp__treecontext__treecontext_insert', tool_input: input, tool_response: (res as { content: unknown }).content, agent_type: 'planner',
+    })
+    await drainStaging(w)
+    expect(w.store!.runBy('rA').opened_by).toEqual({ state: 'named', reads: 'planner', by: 'planner' })
+  })
+
+  it('a SessionEnd of one unidentified session leaves another\'s rows not yet known', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    await openCaptureWorld(w)
+    for (const [s, run] of [['cc-aaaaaaaaaaaa', 'rS1'], ['cc-bbbbbbbbbbbb', 'rS2']] as const) {
+      const c = await mcpOver(w as never, { ccSessionId: s })
+      await c.callTool({ name: 'treecontext_insert', arguments: { content: 'opening', metadata: { kind: 'run-open', run } } })
+    }
+    const raw = new DatabaseSync(w.dbPath!)
+    try { actOnSessionEnd(raw as never, { sessionId: 'cc-bbbbbbbbbbbb', payload: '{"reason":"other"}', receivedAt: Date.now() / 1000 }) } finally { raw.close() }
+    expect(w.store!.runBy('rS1').opened_by?.state).toBe('not yet known')
+    expect(w.store!.runBy('rS2').opened_by).toEqual({ state: 'never identified', reads: 'never identified', why: WHY_SESSION_ENDED })
   })
 })

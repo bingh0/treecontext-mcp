@@ -261,6 +261,10 @@ export function healWriterFromEcho(db: Database, opts: {
   /** Rewrites a row's content where it starts with `from` (the store's
    *  FTS-aware writer, Persistence); used for a run row's line. */
   rewriteContent?: (nodeId: string, from: string, to: string) => void
+  /** The rows a row retired (`superseded_by` it, in its tree), read by a
+   *  caller that heals many rows from one read of them all (the upgrade's
+   *  pass, run-by-names.ts); by default one query per heal. */
+  retiredBy?: (treeId: number, nodeId: string) => Array<{ node_id: string; created_at: number; metadata_json: string | null }>
 }): WriterHealResult {
   return db.transaction((): WriterHealResult => {
     const row = db.prepare('SELECT tree_id, created_at, dedup_class, metadata_json FROM nodes WHERE node_id = ?').get(opts.nodeId) as
@@ -316,7 +320,7 @@ export function healWriterFromEcho(db: Database, opts: {
 
       // 1. What the row retired that its true lane does not own.
       const reverted: string[] = []
-      const targets = db.prepare(
+      const targets = opts.retiredBy !== undefined ? opts.retiredBy(row.tree_id, opts.nodeId) : db.prepare(
         "SELECT node_id, created_at, metadata_json FROM nodes WHERE tree_id = ? AND json_extract(metadata_json, '$.superseded_by') = ?",
       ).all(row.tree_id, opts.nodeId) as Array<{ node_id: string; created_at: number; metadata_json: string | null }>
       for (const t of targets) {
