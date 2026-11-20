@@ -103,7 +103,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
     Examples:
       | full  | unsummarized | naming                                                                                   |
-      | 400   | 5            | every one of the 5 and counts none of them                                               |
+      | 620   | 5            | every one of the 5 and counts none of them                                               |
       | 2999  | 40           | every one of the 40 and counts none of them                                              |
       | 3000  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |
       | 3001  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |

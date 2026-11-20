@@ -361,8 +361,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // not the recording's; D498's outage and unreadable journal have no
     // recording, and the outage span (D564) is not built; the D630 cap
     // outline's rows are at 1000 subagents (extreme sizes, best effort),
-    // and its 400 row is unreachable (the shortest such line is 615
-    // characters); D369's briefed reviewer and builder legs have no
+    // and its 400 row was unreachable (the shortest such line is 615
+    // characters), so it reads 620 since D695; D369's briefed reviewer and builder legs have no
     // recording. Pinned below the charter by tests/workflow-result-line.test.ts
     // (the composer) and tests/workflow-result-line-hook.test.ts (each
     // state, from recordings).
