@@ -198,6 +198,33 @@ describe('ruling 16: a note is never folded into a row whose writer is only a gu
     } finally { await s.close() }
   })
 
+  it('a file with no ids imported twice lands once, its guessed writer\'s note included (the import matches content across both note classes)', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    const file = JSON.stringify({ version: 1, nodes: [{ content: 'imported guess', createdAt: T, metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'provisional' } }] })
+    try {
+      const first = await s.importJson(file)
+      const second = await s.importJson(file)
+      expect([first.importedCount, second.importedCount, second.alreadyPresent]).toEqual([1, 0, 1])
+    } finally { await s.close() }
+    expect(read(path, "SELECT dedup_class AS cls FROM nodes WHERE CAST(content AS TEXT) = 'imported guess'")).toEqual([{ cls: 'curated_guessed' }])
+  })
+
+  it('a merge skips a guessed writer\'s note whose text a known writer\'s row holds, and copies one no known row holds', async () => {
+    const path = tmpPath()
+    const side = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
+    try {
+      await side.insert('held by a known writer', { metadata: { _cc_session_id: 's2', _writer: 'main', _writer_src: 'concurrent' } })
+      await side.insert('held by no one', { metadata: { _cc_session_id: 's2', _writer: 'main', _writer_src: 'concurrent' } })
+    } finally { await side.close() }
+    const project = await open(path)
+    try {
+      await project.insert('held by a known writer', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'registry' } })
+      const m = project.mergeFromNamespace('side', { label: 'm' })
+      expect([m.importedCount, m.skippedDuplicate]).toEqual([1, 1])
+    } finally { await project.close() }
+  })
+
   it('migration 45 moves a store\'s guessed-writer notes out of the slot and keeps the healed ones in it', async () => {
     const path = tmpPath()
     climbTo44(path)
