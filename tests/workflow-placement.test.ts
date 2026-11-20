@@ -17,13 +17,13 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
-import { registerSubagent } from '../src/persistence/session-registry.js'
+import { registerSubagent, ENDED_NO_STOP } from '../src/persistence/session-registry.js'
 import { RUN_ROWS_SQL } from '../src/runs.js'
 import {
   workflowRunOfTranscriptPath, placementOf, placeAtStop, joinWorkflowRun, restampPlacedLanes, markWaiting, runFileIsWhole, workflowLaunchOf, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, PLACED_BY_START, PLACED_BY_LAUNCH,
   RUN_NOT_YET_KNOWN, WORKFLOW_SUBAGENT_TYPE,
 } from '../src/workflow-runs.js'
-import { OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_STOP as X, PLACED_BY_WORDS, EXTRA_DETAIL_MARK } from '../src/subagent-endings.js'
+import { OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_STOP as X, PLACED_BY_WORDS, EXTRA_DETAIL_MARK, NOTICED_BY_CANDIDATE_RUNS_ENDED } from '../src/subagent-endings.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -423,10 +423,14 @@ describe('R2: a run counts only the lanes that waited on it; one its runs\' file
     expect([b.workflow_run, b.workflow_wait]).toEqual([null, null])
   }, 180_000)
 
-  it('with no run file: 1 before and after its result (D670: an absent file rules nothing out)', async () => {
+  it('with no run file: 1 before and after its result; the absent file rules nothing out, and the lane, already ended by the client\'s failure event, keeps that ending when its one candidate run ends (the owner\'s ruling of 2026-11-20 settles only a lane still live)', async () => {
     const r = await build(false)
+    // Never placed and never made a plain subagent: still counted as a lane
+    // that may be the run's.
     expect(r.counts).toEqual([1, 1])
     expect(regs(r.w).find((x) => x.agent_id === r.broken)!.workflow_wait).toBe(1)
+    expect(rows(r.w.dbPath!, 'SELECT workflow_run AS run, ended, noticed_by AS by FROM session_registry WHERE agent_id = ?', r.broken))
+      .toEqual([{ run: null, ended: ENDED_NO_STOP, by: "the client's failure event (StopFailure)" }])
   }, 180_000)
 })
 
@@ -593,7 +597,9 @@ describe('C1, C2: what a run file must be before its silence rules a lane out, a
   // first, one JSON object a line, each line ended), and a subagent
   // waiting with both runs as its candidates.
   const WHOLE = '{"type":"launched"}\n{"type":"started","key":"k1","agentId":"other1","label":"x"}\n{"type":"result","key":"k1","agentId":"other1","result":"r"}\n'
-  const setUp = async (files: Record<string, string>): Promise<{ w: CaptureWorld; close: (run: string, at: number) => void; wait: () => number | null }> => {
+  const setUp = async (files: Record<string, string>, candidates: readonly string[] = ['wf_A', 'wf_B']): Promise<{
+    w: CaptureWorld; close: (run: string, at: number) => void; wait: () => number | null; ending: () => { ended: string | null; at: number | null; by: string | null }
+  }> => {
     const w = world()
     await openCaptureWorld(w)
     const s = w.store!
@@ -605,13 +611,16 @@ describe('C1, C2: what a run file must be before its silence rules a lane out, a
       if (files[r] !== undefined) writeFileSync(join(dir, 'journal.jsonl'), files[r]!)
     }
     registerSubagent(db as never, 's1', 'w1', 'broken', { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }, 11)
-    expect(markWaiting(db as never, 's1', 'w1', 11, ['wf_A', 'wf_B'])).toBe(true)
+    expect(markWaiting(db as never, 's1', 'w1', 11, candidates)).toBe(true)
     return {
       w,
       close: (run, at) => { expect(s.closeWorkflowRun({ sessionId: 's1', taskId: `t-${run}`, status: 'completed', at })).not.toBeNull() },
       wait: () => rows<{ wait: number | null }>(w.dbPath!, "SELECT workflow_wait AS wait FROM session_registry WHERE agent_id = 'w1'")[0]!.wait,
+      ending: () => rows<{ ended: string | null; at: number | null; by: string | null }>(w.dbPath!, "SELECT ended, noticed_at AS at, noticed_by AS by FROM session_registry WHERE agent_id = 'w1'")[0]!,
     }
   }
+  const LIVE = { ended: null, at: null, by: null }
+  const settledAt = (at: number): { ended: string; at: number; by: string } => ({ ended: ENDED_NO_STOP, at, by: NOTICED_BY_CANDIDATE_RUNS_ENDED })
 
   it('the rule: whole is non-empty, `launched` first, every line JSON, a newline at the end; every recorded run file is whole', () => {
     expect(runFileIsWhole(WHOLE)).toBe(true)
@@ -629,27 +638,53 @@ describe('C1, C2: what a run file must be before its silence rules a lane out, a
     expect(t.wait()).toBeNull()
   })
 
-  it('C1: an empty run file is unknown: the lane keeps waiting', async () => {
+  // The owner's ruling of 2026-11-20 supersedes D670 only once every
+  // candidate run has ended: an empty or cut file still rules nothing out
+  // (the lane keeps its wait mark, never guessed into a run), and the lane
+  // is settled at the last candidate's end, ended without a stop event, its
+  // run not known.
+  it('C1: an empty run file is unknown: the lane keeps waiting, and is settled, run not known, once both candidate runs have ended', async () => {
     const t = await setUp({ wf_A: '', wf_B: WHOLE })
     t.close('wf_A', 20)
+    expect(t.ending()).toEqual(LIVE)
     t.close('wf_B', 21)
     expect(t.wait()).toBe(1)
+    expect(t.ending()).toEqual(settledAt(21))
   })
 
-  it('C1: a run file whose last line, the lane\'s own start, is cut mid-write is unknown: the lane keeps waiting', async () => {
+  it('C1: a run file whose last line, the lane\'s own start, is cut mid-write is unknown: the lane keeps waiting, and is settled, run not known, once both candidate runs have ended', async () => {
     const t = await setUp({ wf_A: `${WHOLE}{"type":"started","key":"k2","agentId":"w1","lab`, wf_B: WHOLE })
     t.close('wf_A', 20)
     t.close('wf_B', 21)
     expect(t.wait()).toBe(1)
     expect(t.w.store!.runLanes('wf_A')!.run_not_yet_known.lanes).toBe(1)
+    expect(t.ending()).toEqual(settledAt(21))
   })
 
-  it('C2(a): one candidate run ended, the other still live: the lane keeps waiting though both files name it nowhere so far', async () => {
+  it('C2(a): one candidate run ended, the other still live: the lane keeps waiting though both files name it nowhere so far, and is not settled', async () => {
     const t = await setUp({ wf_A: WHOLE, wf_B: WHOLE })
     t.close('wf_A', 20)
     expect(t.wait()).toBe(1)
+    expect(t.ending()).toEqual(LIVE)
     t.close('wf_B', 21)
     expect(t.wait()).toBeNull()
+    // ruled out by both whole files: a plain subagent, live as it was
+    expect(t.ending()).toEqual(LIVE)
+  })
+
+  it('C2(a): no file at all, one candidate run still live: the lane keeps waiting and is not settled', async () => {
+    const t = await setUp({})
+    t.close('wf_A', 20)
+    expect([t.wait(), t.ending()]).toEqual([1, LIVE])
+    t.close('wf_B', 21)
+    expect([t.wait(), t.ending()]).toEqual([1, settledAt(21)])
+  })
+
+  it('a waiting lane with no candidate run known keeps waiting, never settled, though every run of its session has ended', async () => {
+    const t = await setUp({}, [])
+    t.close('wf_A', 20)
+    t.close('wf_B', 21)
+    expect([t.wait(), t.ending()]).toEqual([1, LIVE])
   })
 
   it('C2(b): a lane re-placed by a later stop: a row carrying a leg\'s own run keeps it (D499), only its stamp follows the lane', async () => {

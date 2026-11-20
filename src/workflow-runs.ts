@@ -46,7 +46,7 @@ import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { registryChainOf, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
-import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
@@ -815,8 +815,12 @@ export function readRunFilesFor(db: RegistryHandle, run: string, sessionId: stri
  *    launch left, each of whose files was found whole (runFileIsWhole)
  *    naming it nowhere, is no
  *    workflow's lane: it stops waiting and its rows are stamped anew as a
- *    plain subagent's (the gate's ruling at unit 2b's review). Any file
- *    absent or unread leaves it waiting (D670).
+ *    plain subagent's (the gate's ruling at unit 2b's review). A file
+ *    absent or unread rules nothing out (D670), but once every candidate
+ *    run has ended a lane still waiting and still live is settled, ended
+ *    without a stop event, its run not known, its wait mark kept (the
+ *    owner's ruling of 2026-11-20). A lane with a candidate run still
+ *    live, or with no candidates known, keeps waiting.
  * An Agent-tool subagent is in no workflow's run file and is never placed.
  * Nothing throws. Returns how many lanes it placed.
  */
@@ -856,6 +860,13 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
     if (ruledOut) {
       db.prepare('UPDATE session_registry SET workflow_wait = NULL, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND workflow_wait = 1 AND workflow_run IS NULL')
         .run(at, u.session_id, u.agent_id)
+    } else if (cands.length > 0 && named.length === 0 && cands.every((c) => liveRun.get(c) === undefined)) {
+      // The owner's ruling of 2026-11-20 (over D670 in this case only):
+      // every run it could be a lane of has ended and no file placed or
+      // ruled it out. It is settled, ended without a stop event, its run
+      // not known: it keeps its wait mark (never guessed into a run, never
+      // made a plain subagent), and only a lane still live is settled.
+      settleSubagent(db, { sessionId: u.session_id, agentId: u.agent_id }, { at, by: NOTICED_BY_CANDIDATE_RUNS_ENDED })
     }
   }
   return placed

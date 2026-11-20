@@ -84,6 +84,10 @@ export const NOTICED_BY_FAILURE_EVENT = "the client's failure event (StopFailure
 export const NOTICED_BY_WORKFLOW_RESULT = "the workflow's result (task notification)"
 export const NOTICED_BY_AGENT_RETURN = "the Agent tool's return (PostToolUse)"
 export const NOTICED_BY_AGENT_NOTIFICATION = "the subagent's task notification"
+/** A lane that waited for its run (D669) once every run it could be a lane
+ *  of has ended, its run never learned (the owner's ruling of 2026-11-20):
+ *  settled, never guessed into a run. */
+export const NOTICED_BY_CANDIDATE_RUNS_ENDED = 'the end of every workflow run it could be a lane of; its run not known'
 export const noticedByUnlisted = (event: string): string => `the client's list of background tasks at ${event}, no longer naming its workflow`
 
 /** A launch stopped with its session (D519, D528, session-ends.ts) is kept
