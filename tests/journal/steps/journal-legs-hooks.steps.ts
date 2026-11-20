@@ -20,6 +20,7 @@ import {
   rawOne, rawMetaOf, rawContentOf, rawRegistration, rawCheckpoints, cpLabel, startContext, sessionStartHook, agentToolReturns, agentToolLaunchesInBackground, lockStore,
 } from '../run-world.js'
 import { hooksLeg, hooksSubagent, recordedSession, replayRecordedSession } from '../standins.js'
+import { DOOR_EVENT_KIND, heldEventOfLine, readPendingLines } from '../../../src/persistence/held-events.js'
 import { ENDED_NO_STOP, OUTCOME_NO_STOP, NOTICED_BY_AGENT_RETURN, subagentOutcomeOf } from '../../../src/subagent-endings.js'
 
 // ── journal-legs, the hooks door (unit 4) ───────────────────────────────
@@ -147,12 +148,12 @@ async function drainUntilGapsSettle(w: HooksWorld, hook: string): Promise<void> 
   }
 }
 
-/** A registration's leg facts: what makes a subagent a leg. Every one
- *  unset on a plain subagent's registration. */
-function legFactsOf(w: HooksWorld, agentId: string): Array<Record<string, unknown>> {
-  return rawAll<Record<string, unknown>>(w,
-    `SELECT door, identity, run, run_key, key_src, key_candidates, brief_id, checkpointer, checkpointed_by, start_checkpoints
-       FROM session_registry WHERE session_id = ? AND agent_id = ?`, w.sessionId, agentId)
+/** The hook events of `hook` kept whole beside the store, waiting out an
+ *  outage (the pending ledger), each with the agent it is of. */
+function heldOf(w: HooksWorld, hook: string): Array<{ agent: string | null; outage: boolean }> {
+  return readPendingLines(w.dbPath!).map(heldEventOfLine)
+    .filter((e) => e.kind === DOOR_EVENT_KIND && e.door?.hook === hook)
+    .map((e) => ({ agent: e.agentId ?? null, outage: e.door?.outage !== undefined }))
 }
 
 /** The first-moment refusal dropped: the store takes the row again. */
@@ -484,6 +485,24 @@ export function hooksDoorSteps(define: Define): void {
     if (key) expect(rawRegistration(w, w.legs![name!]!)['run_key']).toBe(key)
     if (writable) expect(w.facts!['refusing']).toBeFalsy()
     stopLeg(w, name!, name!, `${name} stopping; no checkpoint`)
+  })
+
+  // D741 (amends D314): the stop of a subagent whose start waits out an
+  // outage waits whole behind it, in order, while the store is still locked.
+  define(/^the builder stops with no checkpoint written, the store still unreachable$/, async (w) => {
+    expect(w.facts!['locker'], 'the store is still locked').toBeTruthy()
+    stopLeg(w, 'builder', 'builder', 'builder stopping; no checkpoint')
+    const agent = w.legs!['builder']!.agentId
+    expect(heldOf(w, 'subagent-stop')).toEqual([{ agent, outage: true }])
+  })
+
+  define(/^a builder leg whose start waited out an unreachable store$/, async (w) => {
+    await openRunWorld(w)
+    await briefFor(w, 'builder', RUN, 'login-form', { checkpointer: 'builder' })
+    await lockWhole(w)
+    hooksSubagent(w, 'builder', 'builder')
+    // Kept whole beside the store, marked with the outage, not dropped.
+    expect(heldOf(w, 'subagent-start')).toEqual([{ agent: w.legs!['builder']!.agentId, outage: true }])
   })
 
   define(/^the store, once writable, carries a capture-gap marker at the builder's stop$/, async (w) => {

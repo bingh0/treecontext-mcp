@@ -153,7 +153,10 @@ export const CHARTER_WIP: WipEntry[] = [
     scenarios: [
       // The owner's ruling of 2026-11-20 (D741 amends D314): every
       // subagent's start and stop wait out an outage. Reworded on the
-      // fence's Sanctioned changes; held until the build round in the hook door and the subagent start and stop hooks lands.
+      // fence's Sanctioned changes. The build round landed (efd489d); both
+      // stay held: a start replayed after an outage is registered as a
+      // plain subagent with its brief not handed to it and a gap at its
+      // start, so no first-moment row is written (each one's last Then).
       "a leg through the hooks door that starts while the store is unreachable waits out the outage, and its start is written late",
       "a leg whose start and stop wait out an outage stops unasked and its summary lands after its start",
     ],
