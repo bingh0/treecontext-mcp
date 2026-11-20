@@ -270,12 +270,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D545
   Scenario: a default subagent asking by name reaches its run's other subagents or the whole store
-    Given the workflow run "r7" of 64 default subagents, among them "agent-a05" and "agent-a06", whose lane mentions "CSRF token mismatch"
-    And an earlier workflow run "r3" whose default subagent's lane mentions "CSRF token mismatch"
-    When "agent-a05" searches "CSRF token mismatch" asking for its run "r7" by name
-    Then the reply "agent-a05" receives carries the row of "agent-a06" that mentions "CSRF token mismatch"
-    When "agent-a05" searches "CSRF token mismatch" asking for the whole store by name
-    Then the reply "agent-a05" receives carries the row of the run "r3" that mentions "CSRF token mismatch"
+    Given the workflow run "r7" of 3 default subagents, among them "agent-a05" and "agent-a06", whose lane mentions "echo"
+    And an earlier workflow run "r3" whose default subagent's lane mentions "echo"
+    When "agent-a05" searches "echo" asking for its run "r7" by name
+    Then the reply "agent-a05" receives carries the row of "agent-a06" that mentions "echo"
+    When "agent-a05" searches "echo" asking for the whole store by name
+    Then the reply "agent-a05" receives carries the row of the run "r3" that mentions "echo"
 
   @D545
   Scenario: a workflow subagent of a named agent type searches its role's earlier trail and the plan as today
@@ -334,8 +334,8 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D552
   Scenario: a match held only in a subagent's trail does not come back as a bare empty result
-    Given the finished workflow run "r7" whose subagent "agent-a17" holds the only match for "CSRF token mismatch", in a tool call's output
-    When the main agent searches "CSRF token mismatch" without asking for the whole store
+    Given the finished workflow run "r7" whose subagent "agent-a17" holds the only match for "visible", in a tool call's output
+    When the main agent searches "visible" without asking for the whole store
     Then the main agent's search reply says 1 more match lies in the lane "agent-a17" of the run "r7"
 
   @D556 @D631

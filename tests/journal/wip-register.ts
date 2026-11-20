@@ -464,6 +464,20 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // by step text that matches that row alone; the outline stays listed for the
     // other), D568's "each a structured reply", D589's "most of
     // them structured replies", D479, D481 and D482.
+    // The charter pass of D693 for unit 14 (search scope, breadcrumbs,
+    // the count line; 2026-11-20) reworded two scenarios to recordings:
+    // D545's search by name is over a run of 3 whose lanes and an earlier
+    // run's lane mention "echo" (workflow-3-subagents-2-calls as "r7",
+    // workflow-1-subagent-1-call as "r3", 2.1.328), and D552's only trail
+    // match is "visible", which only the Bash call of workflow-subagent-
+    // endings' "neutral-1" subagent holds (2.1.327). D551's no-match
+    // scenario and the D556 outline's rows 0|0 and 3|3 bind as written
+    // ("login" is in no recording; 3 lanes not yet ended: session-killed-
+    // with-workflow-running). Waiting on the owner or a new recording: the
+    // scenarios at 349 lanes, 64 or 1000 subagents and 192 earlier ones
+    // (D551, D554, D556, D590, D646, D546), D545's named type searching an
+    // earlier session's trail of its role, D551's summary and another
+    // lane's trail sharing a word the main agent's rows lack.
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
