@@ -136,31 +136,15 @@ export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNoti
  *  D588): it says only that, and gives no counts. */
 export const UNAVAILABLE_RESULT_LINE = workflowResultLine({ journal: 'unavailable' })
 
-/** The sentence that closes the prompt hook's added context when lines
- *  were left out at the client's cap. */
-export function resultLinesLeftOut(n: number): string {
-  return `treecontext: ${n} more ${n === 1 ? 'line' : 'lines'} beside these results left out at the client's ${HOOK_CONTEXT_CAP}-character hook cap.`
-}
-
 /**
  * The prompt hook's whole added context under the client's cap on one
  * hook's injection (HOOK_CONTEXT_CAP, D325, the cap every hooks-door
- * injection keeps to): whole lines, in order, while they fit with room for
- * the closing sentence; every line after the first that does not fit is
- * left out, and one closing sentence counts them. Never above the cap.
+ * injection keeps to): since only one notification is read per prompt,
+ * callers pass at most one line; if the joined text still exceeds the
+ * cap, it is truncated to `HOOK_CONTEXT_CAP - 1` with an ellipsis so
+ * output never exceeds the cap.
  */
 export function fitResultLines(lines: readonly string[]): string {
   const whole = lines.join('\n')
-  if (whole.length <= HOOK_CONTEXT_CAP) return whole
-  // Room for the closing sentence at its longest (every line left out).
-  const room = HOOK_CONTEXT_CAP - 1 - resultLinesLeftOut(lines.length).length
-  const kept: string[] = []
-  let used = 0
-  for (const line of lines) {
-    const next = used + (kept.length > 0 ? 1 : 0) + line.length
-    if (next > room) break
-    kept.push(line)
-    used = next
-  }
-  return [...kept, resultLinesLeftOut(lines.length - kept.length)].join('\n')
+  return whole.length <= HOOK_CONTEXT_CAP ? whole : `${whole.slice(0, HOOK_CONTEXT_CAP - 1)}…`
 }

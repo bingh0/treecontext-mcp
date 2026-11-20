@@ -21,7 +21,7 @@ import { migrations, maxSupportedVersion } from '../src/persistence/migrations/i
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf, isWorkflowNotification, workflowRunIdOfDiagnostics } from '../src/workflow-runs.js'
 import { unseenLaunchLine } from '../src/workflow-result-line.js'
-import { UNAVAILABLE_RESULT_LINE, replayedCountOf, fitResultLines, resultLinesLeftOut } from '../src/hooks/workflow-result.js'
+import { UNAVAILABLE_RESULT_LINE, replayedCountOf, fitResultLines } from '../src/hooks/workflow-result.js'
 import { DROPPED_RESULT_LOST } from '../src/hooks/user-prompt-submit.js'
 import { GAP_LEDGER_FILE } from '../src/hooks/gap-ledger.js'
 import { HOOK_CONTEXT_CAP } from '../src/first-moment.js'
@@ -806,19 +806,17 @@ describe('the line\'s read apart from the close (D642)', () => {
 })
 
 describe('the hook\'s whole added context under the client\'s cap', () => {
-  it('unit: whole lines while they fit, the rest counted in one closing sentence, never above the cap', () => {
+  it('unit: keeps lines within the cap, truncates at the cap with an ellipsis without any closing line-count sentence', () => {
     const line = (i: number): string => `treecontext: line ${i} `.padEnd(560, 'x')
     expect(fitResultLines([line(0), line(1)])).toBe(`${line(0)}\n${line(1)}`)
     const lines = Array.from({ length: 31 }, (_, i) => line(i))
     const fitted = fitResultLines(lines)
-    expect(fitted.length).toBeLessThanOrEqual(HOOK_CONTEXT_CAP)
-    const out = fitted.split('\n')
-    const kept = out.slice(0, -1)
-    expect(kept).toEqual(lines.slice(0, kept.length))
-    expect(kept.length).toBe(17)
-    expect(out[out.length - 1]).toBe(resultLinesLeftOut(31 - kept.length))
-    expect(resultLinesLeftOut(14)).toBe(`treecontext: 14 more lines beside these results left out at the client's ${HOOK_CONTEXT_CAP}-character hook cap.`)
-    // One line past the cap alone: the closing sentence alone.
-    expect(fitResultLines(['y'.repeat(HOOK_CONTEXT_CAP + 1)])).toBe(resultLinesLeftOut(1))
+    expect(fitted.length).toBe(HOOK_CONTEXT_CAP)
+    expect(fitted.endsWith('…')).toBe(true)
+    expect(fitted).not.toMatch(/more lines? beside these results left out/)
+    // One line past the cap alone: truncated truthfully at the cap, never emitting "1 more line left out".
+    const over = fitResultLines(['y'.repeat(HOOK_CONTEXT_CAP + 1)])
+    expect(over.length).toBe(HOOK_CONTEXT_CAP)
+    expect(over).toBe(`${'y'.repeat(HOOK_CONTEXT_CAP - 1)}…`)
   })
 })
