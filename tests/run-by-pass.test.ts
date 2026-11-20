@@ -28,7 +28,8 @@ import { readPendingLines } from '../src/persistence/held-events.js'
 import { composeUnnamedStore } from './helpers/compose-unnamed-store.js'
 import { openCaptureSandbox, openCaptureWorld, adoptCaptureStore, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
-import { mcpOver } from './journal/world.js'
+import { mcpOver, parseTool } from './journal/world.js'
+import { writerOf } from '../src/references.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { neverIdentifiedRunsRow } from '../src/persistence/run-by-names.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
@@ -229,11 +230,62 @@ describe('the pass over the other shapes 0.1.0-beta.4 left (runs-mixed)', () => 
     ])
   })
 
-  it('a library row recorded with the writer "unnamed" is stamped the undetermined writer after the pass', () => {
+  it('a library row recorded with the writer "unnamed" keeps its place after the pass: no writer, its door and directory kept, found by lane "main" as before, read as an unknown writer', async () => {
     const { home, db } = copyOf('runs-7-named-5')
+    const raw0 = new DatabaseSync(db, { readOnly: true })
+    const placeOf = (m: Record<string, unknown>): unknown[] => [m['_door'], m['_cwd'], m['_worktree'] ?? null, m['_branch'] ?? null, m['session_id'] ?? null]
+    const before = (raw0.prepare("SELECT metadata_json AS m FROM nodes WHERE json_extract(metadata_json, '$.run') = 'r5' ORDER BY rowid").all() as Array<{ m: string }>).map((r) => JSON.parse(r.m) as Record<string, unknown>)
+    raw0.close()
+    expect(before.map((m) => [m['_writer'], m['_writer_src']])).toEqual([['unnamed', 'declared'], ['unnamed', 'declared']])
     open1(home, db)
-    const r5 = decoded(db).filter((r) => r.run === 'r5')
-    expect(r5.map((r) => [r.writer, r.wsrc, r.by, r.src])).toEqual([[null, 'unregistered', null, BY_NEVER_IDENTIFIED], [null, 'unregistered', null, BY_NEVER_IDENTIFIED]])
+    const raw = new DatabaseSync(db, { readOnly: true })
+    const after = (raw.prepare("SELECT node_id AS id, metadata_json AS m FROM nodes WHERE json_extract(metadata_json, '$.run') = 'r5' ORDER BY rowid").all() as Array<{ id: string; m: string }>)
+    raw.close()
+    const metas = after.map((r) => JSON.parse(r.m) as Record<string, unknown>)
+    expect(metas.map((m) => [m['_writer'] ?? null, m['_writer_src'] ?? null, m['_by_src']])).toEqual([[null, null, BY_NEVER_IDENTIFIED], [null, null, BY_NEVER_IDENTIFIED]])
+    // The fields that placed it, as they were.
+    expect(metas.map(placeOf)).toEqual(before.map(placeOf))
+    // A main checkout's session searches its lane and finds both rows; the
+    // reply and the run's handoff name no writer "unnamed".
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(db, w.dbPath!)
+    await adoptCaptureStore(w)
+    runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' })
+    const client = await mcpOver(w as never, { ccSessionId: w.sessionId! })
+    const reply = parseTool(await client.callTool({ name: 'treecontext_query', arguments: { query: 'run r5 opened', top_k: 20 } }))
+    expect((reply as { scope?: { lane?: string } }).scope?.lane).toBe('main')
+    const found = JSON.stringify(reply)
+    for (const r of after) expect(found, r.id).toContain(r.id)
+    const writers = new Set<string>()
+    const walk = (v: unknown): void => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (k === 'writer' && typeof x === 'string') writers.add(x); else walk(x) } }
+    walk(reply)
+    expect([...writers].filter((x) => x.includes('unnamed'))).toEqual([])
+    const handoff = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run: 'r5' } }))
+    expect(JSON.stringify(handoff).match(/unnamed/g) ?? []).toEqual([])
+    expect(writerOf(metas[0])).toBe('unknown writer')
+  })
+
+  it('a hooks-door run row naming an agent the registry does not hold is never given the session\'s own agent (the row composed: no build writes one)', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    await openCaptureWorld(w)
+    // Written as the store writes a workflow's open (flat-store.ts), with
+    // the facts no build sets together: no name, and an agent's id.
+    const st = w.store as unknown as { treeId: number; store: { insertNode(t: number, n: Record<string, unknown>): boolean } }
+    const now = Date.now() / 1000
+    st.store.insertNode(st.treeId, {
+      nodeId: 'hooksdoor0000000000000000000000a', treeId: st.treeId, parentId: null, depth: 0, isLeaf: true,
+      content: 'run rH opened at the launch of the workflow (label unknown)', summary: '', createdAt: now, updatedAt: now,
+      summaryStale: false, readOnly: false, decayExempt: false, decayRate: undefined, utilityScore: 0.5, sourceLabel: null,
+      metadata: {
+        kind: 'run-open', run: 'rH', opened_via: 'workflow-launch', _by_src: 'pending', _cc_session_id: w.sessionId!,
+        _writer_src: 'unregistered', _writer_agent_id: 'aunregistered01', _door: 'hooks', _identity: 'hook',
+      },
+    })
+    // The session is identified: its own agent is registered.
+    runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'resume' })
+    expect(w.store!.runBy('rH').opened_by).toEqual({ state: 'not yet known', reads: 'not yet known' })
   })
 
   it('a row an older server writes after the pass reads never identified, and the doctor counts it (the row is the published build\'s, copied in: composed)', async () => {

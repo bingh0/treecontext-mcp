@@ -27,7 +27,6 @@ import { extractInsertEcho } from '../server/echo-correlation.js'
 import { agentStampOf, hasRegistry, selfOf, selfWriterOf, AGENT_WRITER_PREFIX, WORKFLOW_SUBAGENT_AGENT_TYPE } from './session-registry.js'
 import { healWriterFromEcho } from './writer-heal.js'
 import { ECHO_HEAL_WINDOW_SECS } from './capture-constants.js'
-import { UNREGISTERED_SRC } from '../references.js'
 import { legWriterOf, workerOfSession } from './leg-registry.js'
 import {
   BY_SRC_KEY, BY_PENDING, OPENED_BY_KEY, CLOSED_BY_KEY, RUN_OPEN_KIND, RUN_CLOSE_KIND, REASON_KEY, PARENT_RUN_KEY,
@@ -79,6 +78,8 @@ export class EchoBook {
   private readonly bySession = new Map<string, Map<string, EchoSeen>>()
   private retired: Map<string, Array<{ node_id: string; created_at: number; metadata_json: string | null }>> | null = null
   constructor(private readonly db: Database) {}
+  /** Read the retirements again at the next heal. */
+  forgetRetired(): void { this.retired = null }
   /** The rows each row retired, read once for every heal of the pass (the
    *  echo heal's own read, one scan instead of one per row). */
   retiredBy(treeId: number, nodeId: string): Array<{ node_id: string; created_at: number; metadata_json: string | null }> {
@@ -165,7 +166,14 @@ function nameFromRecords(db: Database, book: EchoBook, r: Row, meta: Record<stri
   const session = sessionOfRow(r, meta)
   if (session === null || !hasRegistry(db)) return null
   if (meta['_door'] === 'hooks') {
-    const by = writerOfAgent(db, session, typeof meta['_writer_agent_id'] === 'string' ? meta['_writer_agent_id'] : null)
+    // Only the session's own agent: a hooks-door run row naming an agent
+    // is named at its write (agentStampOf names any agent, registered or
+    // not, flat-store.ts openWorkflowRun), and 0.1.0-beta.4 wrote no
+    // hooks-door run row with no name (its registration opens name the
+    // leg). One that names an agent and reached here would be left as it
+    // is, never given the session's own agent.
+    if (typeof meta['_writer_agent_id'] === 'string') return null
+    const by = writerOfAgent(db, session, null)
     if (by !== null) settleRow(db, r, pending, null, by, BY_RECORDS, now)
     return by
   }
@@ -177,6 +185,10 @@ function nameFromRecords(db: Database, book: EchoBook, r: Row, meta: Record<stri
     rewriteContent: (id, from, to) => rewriteRunLine(db, id, from, to),
     retiredBy: (treeId, nodeId) => book.retiredBy(treeId, nodeId),
   })
+  // A heal that put a retirement back changed what rows retire whom: the
+  // book reads them again before the next row's heal (none is expected:
+  // run rows retire nothing, but the book never trusts that).
+  if ((healed.reverted?.length ?? 0) > 0 || healed.unretired !== undefined || (healed.retired?.length ?? 0) > 0 || healed.supersededByNewer !== undefined) book.forgetRetired()
   if (healed.runBy === undefined) return null
   const after = parse((db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(r.node_id) as { metadata_json: string | null }).metadata_json) ?? {}
   db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?')
@@ -240,10 +252,17 @@ function settleRow(db: Database, r: Row, meta: Record<string, unknown>, wasBy: s
     next[BY_SRC_KEY] = BY_NEVER_IDENTIFIED
     if (why !== undefined) next[BY_WHY_KEY] = why
   }
-  // D376, D541: a writer an earlier library recorded as "unnamed" is the
-  // undetermined writer, stamped as this build stamps one: no name, its
-  // source `unregistered`, shown "writer unknown". One word for one state.
-  if (next['_writer'] === UNNAMED_BY) { delete next['_writer']; next['_writer_src'] = UNREGISTERED_SRC; delete next['_identity'] }
+  // D376, D541: a writer an earlier library recorded as "unnamed" (its
+  // declared role) is written as this build's library writes a caller who
+  // named no one: no writer and no writer source, the fields that place
+  // the row (its door, directory, worktree, branch) kept, so it stays in
+  // the lane it was searched in; a reader shows its writer as unknown. One
+  // word for one state, and no row moved.
+  if (next['_writer'] === UNNAMED_BY) {
+    delete next['_writer']
+    if (next['_writer_src'] === 'declared') delete next['_writer_src']
+    if (next['_identity'] === 'declared') delete next['_identity']
+  }
   rewriteRunLine(db, r.node_id, lineOf(meta, wasBy), lineOf(meta, by))
   db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(next), now, r.node_id)
 }

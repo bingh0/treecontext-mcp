@@ -461,11 +461,6 @@ function stampedWriter(stamped: Record<string, unknown> | undefined): string | n
   return typeof w === 'string' && w.trim() !== '' ? w : null
 }
 
-/** The stamp of a row the library writes for a caller who named no one
- *  (D376, D541): the undetermined writer, as the tools stamp a caller they
- *  cannot place: no name, its source `unregistered`, shown "writer
- *  unknown", in that lane; never a writer called "unnamed". */
-const WRITER_UNKNOWN_STAMP: Record<string, unknown> = { _writer_src: 'unregistered', [DOOR_KEY]: 'library' }
 
 /** A run's open or close that names no one (D515, D516, D540): not yet
  *  known when a door stamped it and could not tell the writer, or the
@@ -1000,6 +995,27 @@ export class FlatStore implements MemoryStore {
 
   /** The stamp a writer no hook registered carries (D293): what it
    *  declared, marked declared, and where the door could read it runs. */
+  /**
+   * Where a library caller who named no one wrote from (D376, D379, D541):
+   * the door and the directory, worktree and branch git reads for it, as a
+   * declared stamp records them, and no writer at all: no `_writer`, no
+   * `_writer_src`. D376's "a program writing through the library without
+   * [a stamp]": the row stays in the lane its directory's other library
+   * rows are searched in, never moved to the undetermined writers' (which
+   * is a tools caller the store could not place), and a reader shows its
+   * writer as unknown (references.ts writerOf), never a writer called
+   * "unnamed".
+   */
+  private async placeOnlyStampFor(cwd?: string): Promise<Record<string, unknown>> {
+    const where = await gitSelfFor(cwd ?? process.cwd())
+    return {
+      [DOOR_KEY]: 'library',
+      [CWD_KEY]: where.cwd,
+      ...(where.worktree ? { _worktree: where.worktree } : {}),
+      ...(where.branch ? { _branch: where.branch } : {}),
+    }
+  }
+
   private async declaredStampFor(d: { role: string; parent?: string | null; door?: string; cwd?: string }): Promise<Record<string, unknown>> {
     const where = await gitSelfFor(d.cwd ?? process.cwd())
     return {
@@ -1235,12 +1251,13 @@ export class FlatStore implements MemoryStore {
     const by = pending ? null
       : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped))
     const line = runOpenLine(opts.run, by, opts.parentRun ?? null, parentLegRef ? (parentLeg?.role ?? null) : undefined)
+    const unnamedPlace = opts.stamped || opts.leg || by !== null ? {} : await this.placeOnlyStampFor(opts.cwd)
     const r = await this.insert(withNote(line, opts.note), {
       createdAt: at,
       ...(opts.stamped ? {} : opts.leg ? { leg: opts.leg } : by !== null ? { declared: { role: by, ...(opts.cwd ? { cwd: opts.cwd } : {}) } } : {}),
       metadata: {
         ...opts.stamped,
-        ...(opts.stamped || opts.leg || by !== null ? {} : WRITER_UNKNOWN_STAMP),
+        ...unnamedPlace,
         kind: RUN_OPEN_KIND, run: opts.run, [OPENED_VIA_KEY]: 'explicit',
         ...(by !== null ? { [OPENED_BY_KEY]: by } : unknownBy(pending, opts.stamped)),
         ...(opts.parentRun ? { [PARENT_RUN_KEY]: opts.parentRun } : {}),
@@ -1268,12 +1285,13 @@ export class FlatStore implements MemoryStore {
     const by = opts.pendingBy === true ? null
       : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped))
     const refs = [...new Set([...(open ? [open.nodeId] : []), ...idsIn(opts.stamped?.['refs'])])]
+    const unnamedPlace = opts.stamped || opts.leg || by !== null ? {} : await this.placeOnlyStampFor(opts.cwd)
     const r = await this.insert(withNote(runCloseLine(opts.run, by, opts.reason), opts.note), {
       createdAt: at,
       ...(opts.stamped ? {} : opts.leg ? { leg: opts.leg } : by !== null ? { declared: { role: by, ...(opts.cwd ? { cwd: opts.cwd } : {}) } } : {}),
       metadata: {
         ...opts.stamped,
-        ...(opts.stamped || opts.leg || by !== null ? {} : WRITER_UNKNOWN_STAMP),
+        ...unnamedPlace,
         kind: RUN_CLOSE_KIND, run: opts.run, [REASON_KEY]: opts.reason,
         ...(by !== null ? { [CLOSED_BY_KEY]: by } : unknownBy(opts.pendingBy === true, opts.stamped)),
         ...(refs.length > 0 ? { refs } : {}),
@@ -1296,7 +1314,7 @@ export class FlatStore implements MemoryStore {
       ...(opts.supersedes ? { supersedes: opts.supersedes } : {}),
       ...(opts.leg ? { leg: opts.leg } : opts.by !== undefined ? { declared: { role: opts.by, ...(opts.cwd ? { cwd: opts.cwd } : {}) } } : {}),
       metadata: {
-        ...(opts.leg || opts.by !== undefined ? {} : WRITER_UNKNOWN_STAMP),
+        ...(opts.leg || opts.by !== undefined ? {} : await this.placeOnlyStampFor(opts.cwd)),
         kind: BRIEF_KIND, run: opts.run, key: opts.key, [BRIEF_FOR_KEY]: opts.role,
         ...(opts.checkpointer ? { [CHECKPOINTER_KEY]: opts.checkpointer } : {}),
         ...(opts.checkpointedBy ? { [CHECKPOINTED_BY_KEY]: opts.checkpointedBy } : {}),
