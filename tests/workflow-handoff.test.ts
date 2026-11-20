@@ -50,6 +50,11 @@ interface Head {
 const parse = (text: string): Head => JSON.parse(text) as Head
 const summaryRows = (h: Head): Node[] => h.nodes.filter((n) => n.metadata['kind'] === 'subagent-summary')
 
+const TAIL = " left out of this handoff: a workflow subagent's summary can quote whatever the subagent saw. "
+  + "Export one run with treecontext_export and run set to its id (the file holds each subagent's summary), or read a run in the conversation the same way without a path."
+const ONE_LEFT_OUT = "1 workflow subagent's summary was" + TAIL
+const THREE_LEFT_OUT = "3 workflow subagents' summaries were" + TAIL
+const THREE_REPLIES = "This file holds 3 subagents' replies, written for a script and not for a reader, and they can quote whatever those subagents saw: read them before the file is committed."
 const CHAPTER = 'plan: wire the login form; next: write its tests'
 async function chapterSummary(w: CaptureWorld): Promise<void> {
   await w.store!.insert(CHAPTER, { metadata: { next_session: true, kind: 'chapter' } })
@@ -75,7 +80,7 @@ describe('a default handoff and the workflow runs a store holds (D567, D586)', (
     expect(h.workflow_runs).toHaveLength(1)
     expect(h.workflow_runs![0]).toMatchObject({ run: wf!.run, label: { text: `"${wf!.label}"`, mark: "the client's words" }, state: 'closed', opened_at: expect.any(String) })
     expect(h.workflow_runs![0]!.counts).toMatchObject({ subagents: 1, ended_with_a_summary: 1 })
-    expect(h.workflow_summaries_left_out).toEqual({ count: 1, says: leftOutSentence(1) })
+    expect(h.workflow_summaries_left_out).toEqual({ count: 1, says: ONE_LEFT_OUT })
     expect(leftOutSentence(1)).toMatch(/^1 workflow subagent's summary was left out of this handoff/)
     expect(leftOutSentence(1)).toContain('treecontext_export and run set to its id')
     expect(h.warning).toBeUndefined()
@@ -90,7 +95,7 @@ describe('a default handoff and the workflow runs a store holds (D567, D586)', (
     const client = await mcpOver(w, { projectDir: dir })
     const reply = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { path: 'handoffs/h.json' } }))
     expect(reply['warning']).toBeUndefined()
-    expect(reply['workflow_summaries']).toBe(leftOutSentence(1))
+    expect(reply['workflow_summaries']).toBe(ONE_LEFT_OUT)
     expect(JSON.parse(readFileSync(join(dir, 'handoffs/h.json'), 'utf8')) as Head).toMatchObject({ workflow_summaries_left_out: { count: 1 } })
   }, 120_000)
 
@@ -168,7 +173,7 @@ describe('a default handoff and the workflow runs a store holds (D567, D586)', (
     const client = await mcpOver(w)
     const h = parseTool(await client.callTool({ name: 'treecontext_export', arguments: {} })) as unknown as Head
     expect(summaryRows(h)).toEqual([])
-    expect(h.workflow_summaries_left_out).toEqual({ count: 3, says: leftOutSentence(3) })
+    expect(h.workflow_summaries_left_out).toEqual({ count: 3, says: THREE_LEFT_OUT })
   }, 120_000)
 })
 
@@ -185,10 +190,10 @@ describe('a workflow run\'s default export says how many replies it holds (D589)
     // One call, the file written, no warning asked.
     expect(reply['written']).not.toBe(false)
     expect(reply['warning']).toBeUndefined()
-    expect(reply['workflow_replies']).toBe(repliesSentence(3))
+    expect(reply['workflow_replies']).toBe(THREE_REPLIES)
     const file = JSON.parse(readFileSync(join(dir, 'handoffs/r.json'), 'utf8')) as Head
     expect(summaryRows(file).map((n) => n.content).sort()).toEqual(['done1', 'done2', 'done3'])
-    expect(file.workflow_replies).toBe(repliesSentence(3))
+    expect(file.workflow_replies).toBe(THREE_REPLIES)
     expect(repliesSentence(3)).toContain('can quote whatever those subagents saw')
     expect(repliesSentence(1)).toContain("1 subagent's reply")
   }, 120_000)

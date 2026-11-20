@@ -430,7 +430,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // reads it. Left as written, for the owner: D491's packet and read
     // ("paused", "waiting", 15:42), the 20 and 400-of-1000 scenarios, the
     // stuck-runs outline, the never-give-way scenario, the D567 row of 2
-    // runs all briefed, D568's "each a structured reply", D589's "most of
+    // runs all briefed (its row of 1 run, 1 subagent and 0 briefed binds, from
+    // agent-tool-background-return and workflow-1-subagent-1-call in one store,
+    // by step text that matches that row alone; the outline stays listed for the
+    // other), D568's "each a structured reply", D589's "most of
     // them structured replies", D479, D481 and D482.
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
@@ -468,10 +471,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
       "a search whose caller cannot be told is answered as the session's own agent's",
       "a default handoff from <runs> workflow runs of <subagents> subagents keeps the <briefed> briefed summaries and leaves <left> out",
-      "a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike",
       "a default handoff does not commit every workflow subagent's structured reply unwarned",
       "a workflow run's default export of <subagents> subagents says how many replies it holds",
-      "a workflow subagent's prompt travels only in a whole export",
       "a harness reads a workflow's run by the means it reads its own",
       "the session after a /clear reads what each subagent of a running workflow was doing, each apart",
       "no subagent's row reads as another's after a /clear",

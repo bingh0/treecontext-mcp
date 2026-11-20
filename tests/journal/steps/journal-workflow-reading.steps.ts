@@ -17,6 +17,9 @@
  * meant. "The line beside the result" is the prompt hook's added context,
  * its whole output.
  */
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging, rawJournal, type CaptureWorld } from '../capture-harness.js'
@@ -43,6 +46,12 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   /** The subagents the recording started, and those that sent a stop. */
   started?: string[]
   stopped?: string[]
+  /** Handoff steps (unit 15): the project directory the export tool writes
+   *  in, and what each export reply and file said. */
+  projectDir?: string
+  replies?: Record<string, Record<string, unknown>>
+  files?: Record<string, string>
+  firstWholeWroteFile?: boolean
 }
 
 /** A label as the read gives it: quoted, cut, marked as the client's. */
@@ -249,5 +258,203 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(rr.counts_of).toContain("nothing is said of how many subagents the workflow's script meant to start")
     expect(Object.keys(rr.counts).sort()).toEqual(['ended_with_a_summary', 'ended_without_a_stop_event', 'not yet ended', 'stopped_leaving_no_summary', 'subagents', 'under_a_brief', 'workers'])
     expect(Object.keys(rr.facts).sort()).toEqual(['closed_at', 'label', 'launched', 'opened_at', 'run', 'state'])
+  })
+
+  // ── Unit 15: what a handoff and an export carry of a run (D567, D591) ──
+  // Every export goes through the real export tool, over a project
+  // directory of the scenario's own, and every file is read off the disk.
+  const projectOf = (w: WorkflowReadingWorld): string => {
+    if (w.projectDir === undefined) {
+      w.projectDir = mkdtempSync(join(tmpdir(), 'tc-wfr-'))
+      w.defer(() => rmSync(w.projectDir!, { recursive: true, force: true }))
+    }
+    return w.projectDir
+  }
+  const exportTo = async (w: WorkflowReadingWorld, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const client = w.client ?? await mcpOver(w, { projectDir: projectOf(w) })
+    const reply = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { ...args, path: `handoffs/${name}.json` } }))
+    ;(w.replies ??= {})[name] = reply
+    const abs = join(projectOf(w), 'handoffs', `${name}.json`)
+    if (existsSync(abs)) (w.files ??= {})[name] = readFileSync(abs, 'utf8')
+    return reply
+  }
+  const fileOf = (w: WorkflowReadingWorld, name: string): string => {
+    expect(w.files?.[name], `the export "${name}" wrote a file`).toBeDefined()
+    return w.files![name]!
+  }
+  const nodesOf = (w: WorkflowReadingWorld, name: string): Array<{ content: string; metadata: Record<string, unknown> }> =>
+    (JSON.parse(fileOf(w, name)) as { nodes: Array<{ content: string; metadata: Record<string, unknown> }> }).nodes
+  const replayWith = async (w: WorkflowReadingWorld, version: string, file: string): Promise<Array<Record<string, unknown>>> => {
+    const events = recordedSession(version, file)
+    try { clientRunFilesBeside(w, version, file) } catch { /* no run files */ }
+    replayRecordedSession(w, events)
+    await drainStaging(w)
+    return events
+  }
+  const noBrief = (w: WorkflowReadingWorld): void => {
+    expect(rawJournal(w).filter((n) => n.metadata['kind'] === 'brief')).toHaveLength(0)
+  }
+  const AGENT_TOOL_SUMMARY = 'gamma'
+  const CHAPTER = 'plan: wire the login form; next: write its tests'
+
+  // D567 outline, the row of 1 run, 1 subagent, 0 briefed, 1 left out:
+  // agent-tool-background-return (2.1.327; a general-purpose subagent
+  // ending "gamma") and workflow-1-subagent-1-call (2.1.328) replayed as
+  // two sessions of one store. The row of 2 runs all briefed has no
+  // recording and its Givens match no definition.
+  reg.define(/^developer A's store holding the chapter summary "plan: wire the login form; next: write its tests" and the summary "gamma" of a general-purpose subagent the Agent tool started$/, async (w: WorkflowReadingWorld) => {
+    await openCaptureWorld(w)
+    // The chapter summary is the agent's own note, written through the library.
+    await w.store!.insert(CHAPTER, { metadata: { next_session: true, kind: 'chapter' } })
+    const events = await replayWith(w, '2.1.327', 'agent-tool-background-return.ndjson')
+    const stop = events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] === 'general-purpose')
+    expect(stop, 'the recording holds a general-purpose subagent').toBeDefined()
+    expect(stop!['last_assistant_message']).toBe(AGENT_TOOL_SUMMARY)
+    expect(rawJournal(w).filter((n) => n.metadata['kind'] === 'subagent-summary').map((n) => n.content)).toContain(AGENT_TOOL_SUMMARY)
+  })
+
+  reg.define(/^(1) workflow runs with (1) subagents between them, each with a summary, (0) of which worked under a brief$/, async (w: WorkflowReadingWorld, runs: unknown, subagents: unknown, briefed: unknown) => {
+    const events = await replayWith(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const launches = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)
+    expect(launches).toHaveLength(Number(runs))
+    expect(events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['last_assistant_message'] !== '')).toHaveLength(Number(subagents))
+    w.run = launches[0]!.run
+    w.label = launches[0]!.label!
+    noBrief(w)
+    expect(Number(briefed)).toBe(0)
+  })
+
+  reg.define(/^A exports a handoff without choosing a form$/, async (w: WorkflowReadingWorld) => {
+    await exportTo(w, 'handoff', {})
+  })
+
+  reg.define(/^the file A commits holds the chapter summary, the general-purpose subagent's summary and the (0) briefed subagents' summaries$/, (w: WorkflowReadingWorld, briefed: unknown) => {
+    expect(Number(briefed)).toBe(0)
+    const contents = nodesOf(w, 'handoff').map((n) => n.content)
+    expect(contents).toContain(CHAPTER)
+    expect(contents).toContain(AGENT_TOOL_SUMMARY)
+    // Nothing else of a summary: the workflow subagent's "one" is not there.
+    expect(nodesOf(w, 'handoff').filter((n) => n.metadata['kind'] === 'subagent-summary').map((n) => n.content)).toEqual([AGENT_TOOL_SUMMARY])
+  })
+
+  reg.define(/^the file A commits holds (1) run lines, each with the run's id, its label when known, when it ran and its counts$/, (w: WorkflowReadingWorld, runs: unknown) => {
+    const head = JSON.parse(fileOf(w, 'handoff')) as { workflow_runs: Array<{ run: string; label?: { text: string }; opened_at?: string; counts: Record<string, number> }> }
+    expect(head.workflow_runs).toHaveLength(Number(runs))
+    const line = head.workflow_runs[0]!
+    expect(line.run).toBe(w.run)
+    expect(line.label?.text).toBe(`"${w.label!}"`)
+    expect(line.opened_at).toMatch(/^\d{4}-\d\d-\d\dT/)
+    expect(line.counts).toMatchObject({ subagents: 1, ended_with_a_summary: 1, under_a_brief: 0 })
+  })
+
+  reg.define(/^the tool's reply says (1) workflow subagents' summaries were left out and how to export a run$/, (w: WorkflowReadingWorld, left: unknown) => {
+    expect(Number(left)).toBe(1)
+    expect(w.replies!['handoff']!['workflow_summaries']).toBe(
+      "1 workflow subagent's summary was left out of this handoff: a workflow subagent's summary can quote whatever the subagent saw. "
+      + "Export one run with treecontext_export and run set to its id (the file holds each subagent's summary), or read a run in the conversation the same way without a path.")
+  })
+
+  reg.define(/^the tool's reply carries no warning$/, (w: WorkflowReadingWorld) => {
+    expect(w.replies!['handoff']!['warning']).toBeUndefined()
+    expect(w.replies!['handoff']!['file']).toBe('handoffs/handoff.json')
+  })
+
+  // ── D567: structured reply or final message alike (workflow-subagent-endings, 2.1.327) ──
+  const ENDINGS = { structured: 'ab3a57088f26d3ff2', plain: 'a0911c81491888c2e' }
+  const endingsOf = async (w: WorkflowReadingWorld): Promise<void> => {
+    await openCaptureWorld(w)
+    const events = await replayWith(w, '2.1.327', 'workflow-subagent-endings.ndjson')
+    const launch = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).find((l) => l !== null)!
+    w.run = launch.run
+    w.label = launch.label!
+    // The structured reply is the subagent's StructuredOutput call, and the
+    // other ends with its final message; neither is under a brief.
+    const call = events.find((e) => e['agent_id'] === ENDINGS.structured && e['tool_name'] === 'StructuredOutput' && e['hook_event_name'] === 'PostToolUse')!
+    expect(call['tool_input']).toEqual({ answer: 'x' })
+    expect(events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === ENDINGS.plain)!['last_assistant_message']).toBe('zebra-quartz-71')
+    noBrief(w)
+    const sums = rawJournal(w).filter((n) => n.metadata['kind'] === 'subagent-summary')
+    expect(sums.find((n) => n.metadata['_writer_agent_id'] === ENDINGS.structured)!.content).toBe('{"answer":"x"}')
+    expect(sums.find((n) => n.metadata['_writer_agent_id'] === ENDINGS.plain)!.content).toBe('zebra-quartz-71')
+  }
+
+  reg.define(/^developer A's store holding the workflow run "r7" whose subagent "agent-a01" ended with a structured reply naming "x" and "agent-a02" with the final message "zebra-quartz-71", neither under a brief$/, endingsOf)
+
+  reg.define(/^the file A commits holds neither the reply of "agent-a01" nor the final message of "agent-a02"$/, (w: WorkflowReadingWorld) => {
+    const text = fileOf(w, 'handoff')
+    const head = JSON.parse(text) as { workflow_runs?: unknown[]; nodes: Array<{ content: string }> }
+    // The run is there, as a line; its replies are not.
+    expect(head.workflow_runs).toHaveLength(1)
+    // step-lint: allow unearned-absence -- the Given reads both texts from the stored summary rows, so the needles are the rows' own words
+    expect(head.nodes.map((n) => n.content)).not.toContain('{"answer":"x"}')
+    // step-lint: allow unearned-absence -- the Given reads both texts from the stored summary rows, so the needles are the rows' own words
+    expect(text).not.toContain('answer')
+    // step-lint: allow unearned-absence -- the Given reads both texts from the stored summary rows, so the needles are the rows' own words
+    expect(text).not.toContain('zebra-quartz-71')
+  })
+
+  // ── D591: the prompt travels only in a whole export ──────────────
+  // The prompt is built from the script's args: it is in no hook event, and
+  // only the client's run file holds it (workflow-subagent-endings, 2.1.327).
+  const PROMPT = 'Reply with only this word: zebra-quartz-71'
+  reg.define(/^a store holding the workflow run "r7" whose subagent "agent-a01" was given the prompt "Reply with only this word: zebra-quartz-71"$/, async (w: WorkflowReadingWorld) => {
+    await endingsOf(w)
+    expect(JSON.stringify(recordedSession('2.1.327', 'workflow-subagent-endings.ndjson'))).not.toContain(PROMPT)
+    // The run's read finds it, in the client's run file.
+    const read = await (w.client ?? await mcpOver(w, { projectDir: projectOf(w) })).callTool({ name: 'treecontext_export', arguments: { run: w.run! } })
+    const lanes = (parseTool(read)['lanes'] as Array<{ agent_id: string; prompt: { found?: boolean } }>)
+    expect(lanes.find((l) => l.agent_id === ENDINGS.plain)!.prompt).toMatchObject({ found: true })
+  })
+
+  reg.define(/^the developer exports the whole journal$/, async (w: WorkflowReadingWorld) => {
+    const refused = await exportTo(w, 'whole', { form: 'whole' })
+    w.firstWholeWroteFile = w.files?.['whole'] !== undefined
+    expect(refused['warning']).toBeDefined()
+    await exportTo(w, 'whole', { form: 'whole', secrets_acknowledged: true })
+  })
+
+  reg.define(/^the tool's reply carries the warning that captured tool output can hold secrets, tokens and keys, and the file is written only after it$/, async (w: WorkflowReadingWorld) => {
+    // The first call, with no acknowledgement, said the warning and wrote
+    // nothing; the second, with it, wrote the file.
+    expect(w.firstWholeWroteFile).toBe(false)
+    expect(existsSync(join(projectOf(w), 'handoffs', 'whole.json'))).toBe(true)
+    // The reply of the refusal is gone by now (exportTo keeps the last),
+    // so ask once more without the acknowledgement for its words.
+    const again = parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { form: 'whole', path: 'handoffs/whole-again.json' } }))
+    expect(String(again['warning'])).toMatch(/^Captured tool output can hold secrets, tokens and keys/)
+    expect(again['written']).toBe(false)
+    expect(existsSync(join(projectOf(w), 'handoffs', 'whole-again.json'))).toBe(false)
+  })
+
+  reg.define(/^the file written holds the prompt "Reply with only this word: zebra-quartz-71"$/, (w: WorkflowReadingWorld) => {
+    const head = JSON.parse(fileOf(w, 'whole')) as { workflow_prompts?: Array<{ run: string; agent_id: string; prompt: { text: string } }> }
+    expect(head.workflow_prompts).toContainEqual(expect.objectContaining({ run: w.run, agent_id: ENDINGS.plain, prompt: expect.objectContaining({ text: PROMPT }) }))
+  })
+
+  reg.define(/^developer A exports a handoff without choosing a form$/, async (w: WorkflowReadingWorld) => {
+    await exportTo(w, 'handoff', {})
+  })
+
+  reg.define(/^the file A commits does not hold the prompt "Reply with only this word: zebra-quartz-71"$/, (w: WorkflowReadingWorld) => {
+    expect(fileOf(w, 'handoff')).not.toContain(PROMPT)
+    // step-lint: allow unearned-absence -- the whole journal's file, read in the same scenario, holds the key `workflow_prompts` (its step asserts it)
+    expect(fileOf(w, 'handoff')).not.toContain('workflow_prompts')
+  })
+
+  reg.define(/^the developer exports the run "r7" in its default form$/, async (w: WorkflowReadingWorld) => {
+    await exportTo(w, 'run', { run: w.run! })
+    // The same run's skeleton inline, and the status.
+    const inline = await w.client!.callTool({ name: 'treecontext_export', arguments: { run: w.run! } })
+    w.replies!['inline'] = { text: JSON.stringify(parseTool(inline)) }
+    const status = await w.client!.callTool({ name: 'treecontext_status', arguments: {} })
+    w.replies!['status'] = { text: JSON.stringify(parseTool(status)) }
+  })
+
+  reg.define(/^the file written does not hold the prompt "Reply with only this word: zebra-quartz-71"$/, (w: WorkflowReadingWorld) => {
+    expect(fileOf(w, 'run')).not.toContain(PROMPT)
+    expect(JSON.parse(fileOf(w, 'run')).nodes.length).toBeGreaterThan(0)
+    expect(String(w.replies!['inline']!['text'])).not.toContain(PROMPT)
+    expect(String(w.replies!['status']!['text'])).not.toContain(PROMPT)
+    expect(JSON.stringify(w.replies!['run'])).not.toContain(PROMPT)
   })
 }
