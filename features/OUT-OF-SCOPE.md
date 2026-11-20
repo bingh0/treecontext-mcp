@@ -1496,6 +1496,82 @@ re-decided, and the previous text is in git history.
   Out of reach, are deferred again in place. (D547, D553, D556, D509,
   D511, D519, D535, D596, D618, D637, D644, 2026-11-18)
 
+- **The words the beta.5 cut's legs rewording landed in** — journal-legs
+  and journal-runs, four bound scenarios, built at unit 2 and corrected at
+  its fixes; this completes the beta.5 workflow cut entry above, which
+  named the scenarios and the direction and not the words. The feature's
+  opening paragraph, "that is cut leaves its trail", reads "whose stop
+  event never came leaves its trail" (direction: rewords). "a cut leg
+  leaves its trail and the next leg of its role starts as a recovery
+  leg" retitles to "a leg whose stop event never came leaves its trail
+  and the next leg of its role starts as a recovery leg", and its Then
+  step "says its predecessor was cut" to "says its predecessor ended
+  without a stop event" (rewords). "a cut leg leaves no checkpoint the
+  store wrote" retitles to "a leg whose stop event never came leaves no
+  checkpoint the store wrote"; its Given "a builder leg cut with no
+  checkpoint" becomes "a builder leg killed with no checkpoint and no
+  stop event sent", and its Then "shown as cut" becomes "shown as "ended
+  without a stop event"" (rewords). "a leg left live is retired as cut
+  when its session next starts, and the next leg of its role recovers"
+  retitles to "a leg left live is settled as ended without a stop event
+  when its session next starts, and the next leg of its role recovers";
+  its Given gains "and no event of the client's showing it is no longer
+  running", so the scenario now holds only where the client's events do
+  not show the leg over (direction: rewords, and narrows by that Given),
+  and its two outcomes read "ended without a stop event" for "cut". The
+  earlier settling the cut entry said this scenario gains is a scenario of
+  its own, "a leg whose stop event never came is settled when the Agent
+  tool's return shows it over, before any session start" (direction:
+  adds; @D328). journal-runs "a leg that left no return is said so,
+  never guessed": its Given "written by a builder leg that was cut after
+  writing it and left no summary row" reads "written by a builder leg
+  whose stop event never came after writing it and that left no summary
+  row" (rewords). The claims — a leg's trail and its checkpoint survive
+  its end, the next leg of the role recovers, no exit time is guessed —
+  are unchanged; what changed is the word and the evidence: "cut" is kept
+  for a worker the journal saw ended by a signal. Bound scenarios
+  touched: those four. (D547 amends D328, D644, 2026-11-19)
+- **The default byte budget is 256 MiB** — journal-storage "the byte
+  budget defaults to a size a sprint of subagents can fill": the step
+  "the byte budget it reports is 128 MiB" reads "256 MiB" (direction:
+  rewords, a literal). The visionary's ruling, now that subagents multiply
+  a session's content without multiplying the session count; a budget a
+  developer stated in the config file keeps its value. Bound scenarios
+  touched: that one, title unchanged. (D687 amends D141, D688,
+  2026-11-19)
+- **The beta.5 charter pass to the recordings** — in the four workflow
+  feature files, made on 2026-11-20 after the first units ran against
+  recorded Claude Code sessions; every scenario touched was held unbound
+  in the suite's debt register when it was reworded, so the pass changes
+  no bound scenario, and this entry records it so the owner reads the
+  words in one place. (1) Literals no recording holds are reworded to the
+  recordings, where the meaning holds (direction: rewords): in
+  journal-workflows, a main agent's 5 tool calls read 3 and the final
+  messages "no issues found", "CSRF token mismatch" and "2 files
+  changed" read "done1", "done2" and "done3" in the main lane scenario;
+  a workflow of 3 subagents still running reads 8; "found 5 callers" and
+  3 new calls after a resume read "found 3 callers" and 1; the named
+  type's final message "no issues found" reads "r1" and a brief for the
+  "builder" role reads "reviewer"; the D560 outline's main agent's 10
+  calls and each subagent's 5 read 3 and 2. In journal-workflow-reading,
+  the briefs-give-way scenario, the default handoff outline and its
+  scenario of an unbriefed reply, the prompt that travels only in a whole
+  export, a default subagent's search by name and a match held only in a
+  trail, each reworded to words a recording holds. In
+  journal-workflow-continuity the kill outline's row 1|0|1 reads 3|0|3,
+  the recorded kill. In journal-workflow-briefs the outline row of 1
+  reviewer and 0 default subagents reads 2 and 0 (D693). (2) The cap
+  outline's row of 400 characters reads 620, a length the line can reach,
+  the shortest such line being 615 (direction: rewords, D695). (3) 49
+  rows at 64, 200, 500, 800, 1000, 5000, 10000, 20000 and 40000 are
+  removed from 30 outlines, the extreme sizes leaving the contract
+  (direction: narrows, D665, D689; the Declined entry above holds the
+  reason). (4) One scenario, a workflow that runs across `install --force`
+  while the older server still holds the store, is added to
+  journal-workflow-continuity, the interviewer's draft, with no steps yet
+  (direction: adds; D695, D706). Bound scenarios touched: none. (D693,
+  D695, D665, D689, D706, 2026-11-19)
+
 ---
 
 ## History of this file
