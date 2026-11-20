@@ -48,9 +48,16 @@ export const NOTHING_KEY = 'nothing_matched'
  *  unasked (D642's {3000}, the line beside a result's limit, D630): D553
  *  leaves the size at which names give way to "the reply's existing limit",
  *  and this is the limit the journal holds its own additions to. Measured
- *  as the characters of the two values serialized as the reply carries
- *  them. */
+ *  on the text the tool emits (emittedSize). */
 export const SEARCH_ASIDE_LIMIT = RESULT_LINE_LIMIT
+
+/** The characters one top-level key of a reply takes in the text the tool
+ *  emits: the reply is serialized with an indent of 2 (reply-ceiling.ts
+ *  serializeUnderCeiling), each key on its own line after a newline, and
+ *  a comma between keys (counted here, one per key). */
+export function emittedSize(key: string, value: unknown): number {
+  return JSON.stringify({ [key]: value }, null, 2).length - 2 + 1
+}
 
 /** The outcomes a lane with no summary reads as (D536). */
 export const NO_SUMMARY_OUTCOMES: readonly string[] = [OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE]
@@ -117,10 +124,11 @@ interface RunCrumb {
  * The breadcrumbs for the matches in subagents' trails the search did not
  * return, or null where there are none. `labelsOf` is asked only for the
  * runs whose lanes are named. `room` is what the breadcrumbs may take
- * (SEARCH_ASIDE_LIMIT less the count line). Runs come in order of their
- * matches, most first (choice 4); a run whose lanes cannot all be named is
- * counted, never half named, the run with the most lanes counted first;
- * runs past the room are counted together in one sentence.
+ * in the emitted text (SEARCH_ASIDE_LIMIT less the count line's emittedSize).
+ * Runs come in order of their matches, most first (choice 4), as many as
+ * fit counted; each is then named while its lanes fit, in that order, a run
+ * whose lanes cannot all be named staying counted, never half named; runs
+ * past the room are counted together in one sentence.
  */
 export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (run: string) => RunLabels, room: number): Record<string, unknown> | null {
   if (matches.length === 0) return null
@@ -142,10 +150,11 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
     return l
   }
 
-  // A run whose lanes' ids alone would not fit is counted before its labels
-  // are read: the run file of a run only counted is never opened.
-  const bare = (m: TrailMatch): number => JSON.stringify({ agent_id: m.agent_id, matches: m.matches }).length + 1
-  const named = new Set(runs.filter((r) => r.lanes.reduce((n, m) => n + bare(m), 0) <= room))
+  // Which runs are named, and which of those have their labels read: a
+  // run is named bare first and its labels read only once its bare names
+  // fit, so the run file of a run only counted is never opened.
+  const named = new Set<RunCrumb>()
+  const labelled = new Set<RunCrumb>()
   let shown = runs.length
   const build = (): Record<string, unknown> => {
     const listed = runs.slice(0, shown)
@@ -160,7 +169,7 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
       if (r.run === null) e['outside_any_run'] = 'subagents the Agent tool started'
       else {
         e['run'] = r.run
-        const label = named.has(r) ? labelOf(r.run).run : null
+        const label = labelled.has(r) ? labelOf(r.run).run : null
         if (label !== null) e['label'] = clientLabel(label)
       }
       e['matches'] = r.matches
@@ -170,7 +179,7 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
           const lane: Record<string, unknown> = { agent_id: m.agent_id }
           const type = typeOf(m)
           if (type !== null) lane['type'] = type
-          const label = r.run !== null ? (labelOf(r.run).lanes.get(m.agent_id) ?? null) : null
+          const label = r.run !== null && labelled.has(r) ? (labelOf(r.run).lanes.get(m.agent_id) ?? null) : null
           if (label !== null) lane['label'] = clientLabel(label)
           lane['matches'] = m.matches
           return lane
@@ -186,14 +195,27 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
     out['read_one_lane'] = 'treecontext_export with writer set to the lane\'s id'
     return out
   }
-  const size = (): number => JSON.stringify(build()).length
-  while (size() > room && named.size > 0) {
-    // The named run with the most lanes gives way to its count first.
-    let most: RunCrumb | null = null
-    for (const r of named) if (most === null || r.lanes.length > most.lanes.length) most = r
-    named.delete(most!)
+  const size = (): number => emittedSize(BREADCRUMBS_KEY, build())
+  // How many runs are listed at all, every one counted: the most that fit
+  // (the size grows with each run listed), found by halving.
+  let lo = 1
+  let hi = runs.length
+  while (lo < hi) {
+    shown = Math.ceil((lo + hi) / 2)
+    if (size() <= room) lo = shown
+    else hi = shown - 1
   }
-  while (size() > room && shown > 1) shown--
+  shown = lo
+  // Then each listed run is named while it fits, in the listed order (a
+  // run too many to name stays counted, never half named), and its labels
+  // read only when its bare names fit.
+  for (const r of runs.slice(0, shown)) {
+    named.add(r)
+    if (size() > room) { named.delete(r); continue }
+    if (r.run === null) continue
+    labelled.add(r)
+    if (size() > room) { labelled.delete(r); named.delete(r) }
+  }
   return build()
 }
 

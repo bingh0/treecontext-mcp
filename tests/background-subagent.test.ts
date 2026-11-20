@@ -117,11 +117,10 @@ describe('a background subagent beside its orchestrator (F1, D240)', () => {
       expect(during.scope).toMatchObject({ lane: 'main' })
       expect(during.ids).toEqual(expect.arrayContaining([c1, b1]))
       expect(during.ids).not.toContain(c0)
-      // …and its search is answered as the session's own agent's, from its
-      // lane, saying why (D646).
+      // …and its search is the whole store, saying why.
       const q = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: 'widget', top_k: 10 } }))
-      expect(q['scope']).toMatchObject({ lane: 'main' })
-      expect(String((q['scope'] as Record<string, unknown>)['caller'])).toMatch(/could not be told apart: .*active beside it/)
+      expect(q['scope']).toMatchObject({ searched: 'the whole store' })
+      expect(String((q['scope'] as Record<string, unknown>)['why'])).toMatch(/active beside it/)
       const contents = (q['results'] as Array<{ content: string }>).map((r) => r.content)
       expect(contents.filter((c) => c.startsWith('orchestrator widget step')).length).toBeGreaterThan(3)
 

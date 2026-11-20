@@ -97,7 +97,7 @@ import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-censu
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
-import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, type StoreLane } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, hasSubagentLane, foldSummaries, SUMMARY_ROW_SQL, type StoreLane, type SummaryIndex } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -794,6 +794,10 @@ export class FlatStore implements MemoryStore {
     }
     if (named !== null) return { writers: [named, role], ids: [...ids], writerPrefixes: [`${named}@`] }
     if (type !== null && lane?.run) for (const id of this.launchIdsOf(lane.run)) ids.add(id)
+    // Choice 7: a subagent of a named type outside a workflow reads its
+    // role's trail with the role's workflow lanes in it, which write as
+    // `<type>@<id>` since D488: one role, one trail.
+    if (type === null && role !== CATCH_ALL_BRIEF_ROLE && !role.includes('@')) return { writers: [role], ids: [...ids], writerPrefixes: [`${role}@`] }
     return { writers: [role], ids: [...ids] }
   }
 
@@ -874,10 +878,79 @@ export class FlatStore implements MemoryStore {
   }
 
   /** D556: every subagent lane of the store with its outcome, the reading
-   *  a run's lanes get (subagent-endings.ts subagentLanesOfStore). */
+   *  a run's lanes get (subagent-endings.ts subagentLanesOfStore). A store
+   *  with no subagent lane reads nothing more than that it has none; the
+   *  summaries come from this store's index of them (summaryIndex). */
   subagentLanes(): StoreLane[] {
     this.ensureOpen()
-    return subagentLanesOfStore(this.db)
+    if (!hasSubagentLane(this.db)) return []
+    return subagentLanesOfStore(this.db, this.summaryIndex())
+  }
+
+  /** Whether the store holds any subagent lane at all (one row read). */
+  hasSubagentLanes(): boolean {
+    this.ensureOpen()
+    return hasSubagentLane(this.db)
+  }
+
+  /**
+   * The store's summary rows by (session, agent id), kept for the life of
+   * this store and brought up to date on each read by the rows added since
+   * the last: a range of the table's own rowid b-tree past the highest
+   * rowid read, never a scan of the rows already read. When a row was
+   * removed meanwhile (the row count is not what the rows added make it),
+   * the index is read again whole. No index is added and none is needed.
+   */
+  private summaryIndex(): SummaryIndex {
+    const top = this.db.prepare('SELECT MAX(rowid) AS m, COUNT(*) AS c FROM nodes').get() as { m: number | null; c: number }
+    const max = top.m ?? 0
+    let cache = this.summaries
+    if (cache !== null) {
+      const added = max < cache.max ? -1 : (this.db.prepare('SELECT COUNT(*) AS n FROM nodes WHERE rowid > ?').get(cache.max) as { n: number }).n
+      if (added < 0 || cache.count + added !== top.c) cache = null
+    }
+    if (cache === null) cache = { max: 0, count: 0, index: new Map() }
+    if (max > cache.max) {
+      const rows = this.db.prepare(
+        `SELECT node_id, created_at, session_key, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
+          WHERE rowid > ? AND rowid <= ? AND session_key IS NOT NULL AND ${SUMMARY_ROW_SQL} ORDER BY rowid`,
+      ).all(cache.max, max, JSON.stringify(SUBAGENT_SUMMARY_KIND), SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string; created_at: number; session_key: string; agent: string }>
+      foldSummaries(cache.index, rows)
+      this.summaryStats.scans += 1
+      this.summaryStats.rows += top.c - cache.count
+      cache.max = max
+    }
+    cache.count = top.c
+    this.summaries = cache
+    return cache.index
+  }
+
+  private summaries: { max: number; count: number; index: Map<string, { at: number; nodeId: string }> } | null = null
+  private readonly summaryStats = { scans: 0, rows: 0 }
+
+  /** How often the summary index read node rows, and how many it read in
+   *  all (for the tests that hold it to the rows added since). */
+  summaryReads(): { scans: number; rows: number } {
+    return { ...this.summaryStats }
+  }
+
+  /** D646: whether one of the session's live subagents is a workflow's
+   *  lane (default or of a named type, its run known or not yet known). */
+  hasLiveWorkflowLane(sessionId: string): boolean {
+    this.ensureOpen()
+    return liveSubagents(this.db, sessionId).some((a) => workflowLaneStateOf(this.db, sessionId, a.agentId) !== null)
+  }
+
+  /** D553: whether any subagent lane is registered in a session placed in
+   *  the lane, the only sessions whose helpers' trails its search cuts. */
+  laneHasHelpers(lane: PlacedLane): boolean {
+    this.ensureOpen()
+    if (!hasSubagentLane(this.db)) return false
+    const checkout = checkoutOfLane(lane)
+    return this.db.prepare(
+      `SELECT 1 FROM session_registry h JOIN session_registry s ON s.session_id = h.session_id AND s.agent_id = ''
+        WHERE h.agent_id != '' AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'} LIMIT 1`,
+    ).get(...(checkout === null ? [] : [checkout])) !== undefined
   }
 
   /** A run's labels, the client's words (workflow-run-census.ts runLabelsOf). */

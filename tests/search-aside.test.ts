@@ -25,6 +25,9 @@ import {
 } from '../src/search-aside.js'
 import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, type StoreLane } from '../src/subagent-endings.js'
 import { readRunCensus } from '../src/workflow-run-census.js'
+import { FTS_COLUMNS, columnForIndex, ftsColumnValues } from '../src/persistence/fts-columns.js'
+import { indexTextFor, applyLiftedBoundaries } from '../src/persistence/index-text.js'
+import { decodeContent } from '../src/persistence/content-codec.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -194,10 +197,15 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
 
   it('asking for its run by name reaches the other subagent; the whole store, the earlier workflow; neither carries the count line', async () => {
     const { w, session, run, earlier } = await setUp(20)
-    const byRun = await search(w, session, { query: 'note', run, top_k: 20 })
+    const byRun = await search(w, session, { query: 'note echo', run, top_k: 20 })
     expect(byRun['scope']).toMatchObject({ run, searched: `the workflow run "${run}": every lane of it, its launch and its script` })
     expect(hits(byRun).some((h) => h.metadata['_writer_agent_id'] === A)).toBe(true)
-    expect(hits(byRun).filter((h) => h.metadata['_writer_run'] === earlier)).toEqual([])
+    // The earlier run's lanes echo too (asserted below, in the whole store's
+    // reply), and a search of this run by name returns none of them, nor
+    // any row of that run's session.
+    const earlierSession = rawJournal(w).find((n) => n.metadata['_writer_run'] === earlier)!.metadata['session_id']
+    expect(hits(byRun).filter((h) => h.metadata['_writer_run'] === earlier || h.metadata['session_id'] === earlierSession)).toEqual([])
+    expect(hits(byRun).every((h) => h.metadata['_writer_run'] === run || h.metadata['tool_name'] === 'Workflow' || h.metadata['kind'] === 'run-open')).toBe(true)
     expect(byRun['lanes_with_no_summary']).toBeUndefined()
     const all = await search(w, session, { query: 'echo', scope: 'all', top_k: 20 })
     expect(hits(all).some((h) => h.metadata['_writer_run'] === earlier)).toBe(true)
@@ -261,6 +269,10 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     // The endings run: the turn-limited and the bad-model subagents ended
     // without a stop event; every other lane left a summary.
     expect(r['lanes_with_no_summary']).toMatch(/^2 subagent lanes have no summary, 0 of them not yet ended;/)
+    // A reply with hits says nothing of "nothing matched".
+    const found = await search(w, session, { query: 'zebra' })
+    expect(hits(found).length).toBeGreaterThan(0)
+    expect(found['nothing_matched']).toBeUndefined()
     const none = await search(w, session, { query: 'CSRF token mismatch' })
     expect(none['nothing_matched']).toBe(NOTHING_ANYWHERE)
     expect(Object.keys(none)).toEqual(['results', 'scope', 'nothing_matched', 'lanes_with_no_summary'])
@@ -306,20 +318,33 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(crumbs.runs[0]!.lanes_holding_a_match).toBe(3)
   }, 240_000)
 
-  it('counts the lanes of a run stopped before finishing as ended without a stop event (workflow-stopped-by-tool, 2.1.327)', async () => {
+  it('the count line agrees with a plain read of the registry and the summary rows (workflow-stopped-by-tool and workflow-subagent-endings, 2.1.327; session-killed-with-workflow-running to the kill, 2.1.328)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = await replay(w, '2.1.327', 'workflow-stopped-by-tool.ndjson')
-    const lanes = w.store!.subagentLanes()
-    expect(lanes.length).toBeGreaterThan(0)
-    // The count line and the run's census read the same outcomes.
-    const run = runsOf(events)[0]!
-    const census = w.store!.runCensus(run)!
-    for (const l of lanes.filter((x) => x.run === run)) expect(l.outcome).toBe(census.lanes.find((c) => c.agent_id === l.agent_id)!.outcome)
+    await replay(w, '2.1.327', 'workflow-subagent-endings.ndjson')
+    await replay(w, '2.1.328', 'session-killed-with-workflow-running.ndjson', (l) => l < 14)
+    // Independent of subagentOutcomeOf: a lane has a summary when its own
+    // stop came in its latest life and a summary row of its agent id lies
+    // in its session from that life on; it is not yet ended when no stop
+    // came in that life and nothing settled it.
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    const rows = db.prepare(
+      `SELECT r.agent_id, r.stopped_at, r.ended, COALESCE(r.resumed_at, r.started_at) AS life,
+              EXISTS (SELECT 1 FROM nodes n WHERE n.session_key = r.session_id
+                        AND json_extract(n.metadata_json, '$.kind') = 'subagent-summary'
+                        AND json_extract(n.metadata_json, '$._writer_agent_id') = r.agent_id
+                        AND n.created_at >= COALESCE(r.resumed_at, r.started_at)) AS summarized
+         FROM session_registry r WHERE r.agent_id != '' AND COALESCE(r.kind, '') != 'worker'`,
+    ).all() as Array<{ agent_id: string; stopped_at: number | null; ended: string | null; life: number; summarized: number }>
+    db.close()
+    const stopped = (r: (typeof rows)[number]): boolean => r.stopped_at !== null && r.stopped_at >= r.life
+    const without = rows.filter((r) => !(stopped(r) && r.summarized === 1))
+    const live = without.filter((r) => !stopped(r) && r.ended === null)
+    expect(without.length).toBeGreaterThanOrEqual(5)
+    expect(live).toHaveLength(3)
     const r = await search(w, sessionOf(events), { query: 'anything' })
-    const without = lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY).length
-    expect(r['lanes_with_no_summary']).toBe(countLine(lanes))
-    expect(without).toBeGreaterThan(0)
+    expect(r['lanes_with_no_summary']).toBe(`${String(without.length)} subagent lanes have no summary, ${String(live.length)} of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.`)
   }, 240_000)
 
   it('a run relaunched is searched by name with each launch\'s call (workflow-relaunch-2-replayed-1-ran, 2.1.328)', async () => {
@@ -335,30 +360,167 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
   }, 240_000)
 })
 
-describe('what the count line costs', () => {
-  it('reads the registry and the summaries once, whatever the number of runs (composed: 2 runs and 200 runs of 5 lanes)', async () => {
+/**
+ * Composed: `k` copies of every session the store holds, each with new
+ * session ids, agent ids, runs, node ids and fingerprints, and their FTS
+ * rows and registrations, as if the recorded sessions had run k more times.
+ * No recording holds more than 18 lanes; this is how the larger stores here
+ * are made, from recordings and nothing else.
+ */
+function composeCopies(path: string, k: number): void {
+  const db = new DatabaseSync(path)
+  const cols = (db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>).map((c) => c.name)
+  const rcols = (db.prepare('PRAGMA table_info(session_registry)').all() as Array<{ name: string }>).map((c) => c.name)
+  db.exec('BEGIN')
+  for (let i = 1; i <= k; i++) {
+    const sfx = `~c${String(i)}`
+    const sel = cols.map((c) => {
+      if (c === 'node_id') return `node_id || '${sfx}'`
+      if (c === 'session_key' || c === 'fingerprint') return `CASE WHEN ${c} IS NULL THEN NULL ELSE ${c} || '${sfx}' END`
+      if (c === 'metadata_json') return `replace(replace(replace(metadata_json, '"_writer_agent_id":"', '"_writer_agent_id":"x${String(i)}'), '"_writer_run":"', '"_writer_run":"x${String(i)}'), '"session_id":"', '"session_id":"x${String(i)}')`
+      return c
+    }).join(', ')
+    db.exec(`INSERT INTO nodes (${cols.join(', ')}) SELECT ${sel} FROM nodes WHERE node_id NOT LIKE '%~c%'`)
+    {
+      const copies = db.prepare(`SELECT rowid AS rid, content, metadata_json, index_col, index_len, preview_len FROM nodes WHERE node_id LIKE ?`).all(`%${sfx}`) as Array<{ rid: number; content: Uint8Array | string | null; metadata_json: string | null; index_col: number | null; index_len: number | null; preview_len: number | null }>
+      const put = db.prepare(`INSERT INTO nodes_fts(rowid, ${FTS_COLUMNS.join(', ')}) VALUES (?, ?, ?, ?, ?)`)
+      for (const c of copies) {
+        const meta = applyLiftedBoundaries(JSON.parse(c.metadata_json ?? '{}') as Record<string, unknown>, c.index_len, c.preview_len)
+        put.run(c.rid, ...ftsColumnValues(columnForIndex(c.index_col), indexTextFor(decodeContent(c.content as never), meta)))
+      }
+    }
+    const rsel = rcols.map((c) => (c === 'session_id' ? `session_id || '${sfx}'` : c === 'agent_id' ? `CASE WHEN agent_id = '' THEN '' ELSE 'x${String(i)}' || agent_id END` : c === 'workflow_run' ? `CASE WHEN workflow_run IS NULL THEN NULL ELSE 'x${String(i)}' || workflow_run END` : c)).join(', ')
+    db.exec(`INSERT INTO session_registry (${rcols.join(', ')}) SELECT ${rsel} FROM session_registry WHERE session_id NOT LIKE '%~c%'`)
+  }
+  db.exec('COMMIT')
+  db.close()
+}
+
+describe('the bound on what a reply carries, measured on the text the tool returns', () => {
+  it('keeps the breadcrumbs and the count line within 3000 characters of the emitted reply (composed: workflow-3-subagents-2-calls and 40 copies of it)', async () => {
     const w = world()
     await openCaptureWorld(w)
-    const events = await replay(w, '2.1.328', 'two-workflows-at-once.ndjson')
-    const t0 = performance.now()
-    for (let i = 0; i < 20; i++) w.store!.subagentLanes()
-    const two = (performance.now() - t0) / 20
-    // Composed: 200 runs of 5 lanes each, registered as the hooks register
-    // a workflow lane, with a summary row for each, in one more session.
-    const db = new DatabaseSync(w.dbPath!)
+    const events = await replay(w, '2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    composeCopies(w.dbPath!, 40)
+    const client = await mcpOver(w, { ccSessionId: sessionOf(events) })
+    const res = await client.callTool({ name: 'treecontext_query', arguments: { query: 'echo' } }) as { content: Array<{ text: string }> }
+    const text = res.content[0]!.text
+    const from = text.indexOf('\n  "trails": ')
+    expect(from).toBeGreaterThan(0)
+    const aside = text.slice(from, text.lastIndexOf('\n}'))
+    expect(aside).toContain('"lanes_with_no_summary": ')
+    expect(aside.length).toBeLessThanOrEqual(SEARCH_ASIDE_LIMIT)
+    // 41 runs of 3 lanes, each lane with 2 echoing calls: not all of them fit.
+    const crumbs = (JSON.parse(text) as Reply)['trails'] as Crumbs
+    expect(crumbs.says).toMatch(/^246 more matches lie in subagents' trails/)
+    expect(crumbs.more_runs ?? crumbs.runs.find((r) => typeof r.lanes === 'string')).toBeDefined()
+  }, 240_000)
+})
+
+describe('a named type in a workflow searches its role\'s trail (D545, D150), from workflow-named-agent-type (2.1.328)', () => {
+  // Composed: the recording replayed whole, then replayed again under a
+  // second session id up to its first reviewer's start (line 12), where that
+  // reviewer is the session's one live subagent and the main agent silent
+  // (provisional). Two sessions of one role cannot be recorded in one
+  // recording; the second replay stands for the later session. Its launch
+  // is the same task as the first's, so the journal places its reviewer in
+  // no run and it reads as a reviewer outside a workflow: its role's trail
+  // reaches the workflow's reviewers, each writing as reviewer@<id>, only by
+  // the role's prefix.
+  it('reaches the earlier reviewers\' lanes, each its own writer, by the role', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = await replay(w, '2.1.328', 'workflow-named-agent-type.ndjson')
+    const later = 'u14-later-session'
+    replayRecordedSession(w, events, { sessionId: later, lines: (l) => l <= 12 })
+    await drainStaging(w)
+    const first = String(events[12]!['agent_id'])
+    const other = String(events[14]!['agent_id'])
+    expect(w.store!.writerStampFor(later)).toMatchObject({ src: 'provisional', writer: 'reviewer', agentId: first })
+    const r = await search(w, later, { query: 'echo', top_k: 20 })
+    expect(r['scope']).toMatchObject({ writer: 'reviewer', searched: "the reviewer role's trail and the plan it was spawned under" })
+    // The other reviewer's lane writes as reviewer@<its id>: only the role reaches it.
+    expect(hits(r).some((h) => h.metadata['_writer'] === `reviewer@${other}` && /echo r2/.test(h.content))).toBe(true)
+    expect(hits(r).some((h) => h.metadata['_writer'] === `reviewer@${first}` && /echo r1/.test(h.content))).toBe(true)
+    expect(Object.keys(r).sort()).toEqual(['results', 'scope'])
+    // Inside its workflow (the first replay's own session, where the run is
+    // placed): the scope a reviewer@<id> lane is given reaches the other
+    // reviewer's lane by the role too. The stamp is the one line 12 of the
+    // recording gives that lane, read here for the whole run's rows.
     const session = sessionOf(events)
-    const cols = (db.prepare('PRAGMA table_info(session_registry)').all() as Array<{ name: string }>).map((c) => c.name)
-    expect(cols).toEqual(expect.arrayContaining(['workflow_run', 'agent_type', 'started_at']))
-    const ins = db.prepare("INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, workflow_run, stopped_at) VALUES (?, ?, 'workflow-subagent', ?, ?, ?)")
-    for (let r = 0; r < 200; r++) for (let l = 0; l < 5; l++) ins.run(`${session}-c`, `c${String(r)}-${String(l)}`, 1000 + r, `wf-c${String(r)}`, l === 0 ? null : 1001 + r)
-    db.close()
-    const t1 = performance.now()
-    const lanes = w.store!.subagentLanes()
-    const many = performance.now() - t1
-    expect(lanes.length).toBe(5 + 1000)
-    expect(countLine(lanes)).toMatch(/^1000 subagent lanes have no summary, 200 of them not yet ended;/)
-    // Recorded in the unit's report; a bound loose enough for a loaded machine.
-    expect(two).toBeLessThan(250)
-    expect(many).toBeLessThan(2000)
+    const run = runsOf(events)[0]!
+    const scope = w.store!.subagentScopeFor(session, `reviewer@${first}`, { agentId: first, run })
+    expect(scope.writers).toEqual(['reviewer', `reviewer@${first}`])
+    const inRun = await w.store!.query('echo', { topK: 20, laneScope: scope })
+    expect(inRun.some((h) => h.metadata?.['_writer'] === `reviewer@${other}`)).toBe(true)
+  }, 240_000)
+})
+
+describe('a caller that cannot be told, with no workflow lane live (D240 stands; D646 is about a workflow\'s subagents)', () => {
+  // At every moment of these recordings at which the stamp is concurrent or
+  // ambiguous, the search is the whole store's, as before this unit (f29b05d):
+  // its hits are those of scope "all", the reply says why in the words it
+  // said then, and it carries no breadcrumb and no count line.
+  const WHOLE = {
+    concurrent: "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies",
+    ambiguous: 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies',
+  }
+  for (const [version, file, query, pinned] of [
+    ['2.1.327', 'agent-tool-failures-and-turn-limits.ndjson', 'echo', [5]],
+    ['2.1.327', 'agent-tool-resumed-subagent.ndjson', 'what was I working on, what was the next step', [5]],
+    ['2.1.328', 'agent-tool-resumed-after-summary.ndjson', 'found callers', [4]],
+  ] as const) {
+    it(`${file}: "${query}"`, async () => {
+      const w = world()
+      await openCaptureWorld(w)
+      const events = recordedSession(version, file)
+      try { clientRunFilesBeside(w, version, file) } catch { /* none */ }
+      const session = sessionOf(events)
+      const counts: number[] = []
+      for (let i = 0; i < events.length; i++) {
+        replayRecordedSession(w, events, { lines: (l) => l === i })
+        const stamp = w.store!.writerStampFor(session)
+        if (stamp.src !== 'concurrent' && stamp.src !== 'ambiguous') continue
+        await drainStaging(w)
+        const r = await search(w, session, { query, top_k: 10 })
+        const all = await search(w, session, { query, top_k: 10, scope: 'all' })
+        expect(r['scope']).toEqual({ searched: 'the whole store', why: WHOLE[stamp.src] })
+        expect(hits(r).map((h) => h.nodeId).sort()).toEqual(hits(all).map((h) => h.nodeId).sort())
+        expect(Object.keys(r).sort()).toEqual(['results', 'scope'])
+        counts.push(hits(r).length)
+      }
+      expect(counts.length).toBeGreaterThan(0)
+      expect(Math.max(...counts)).toBe(pinned[0])
+    }, 400_000)
+  }
+})
+
+describe('what the count line costs', () => {
+  it('reads nothing for a store with no subagent lane, and after its first read only the rows added since (composed: two-workflows-at-once and 30 copies)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    expect(w.store!.subagentLanes()).toEqual([])
+    expect(w.store!.summaryReads()).toEqual({ scans: 0, rows: 0 })
+    const events = await replay(w, '2.1.328', 'two-workflows-at-once.ndjson')
+    composeCopies(w.dbPath!, 30)
+    const first = w.store!.subagentLanes()
+    expect(first.length).toBe(5 * 31)
+    const afterFirst = w.store!.summaryReads()
+    for (let i = 0; i < 10; i++) w.store!.subagentLanes()
+    // No row added: each later read examines no node row.
+    expect(w.store!.summaryReads().rows).toBe(afterFirst.rows)
+    await w.store!.insert('one more note', {})
+    w.store!.subagentLanes()
+    expect(w.store!.summaryReads().rows - afterFirst.rows).toBe(1)
+    // A bound loose enough for a loaded machine: the median of 15 searches.
+    const client = await mcpOver(w, { ccSessionId: sessionOf(events) })
+    const times: number[] = []
+    for (let i = 0; i < 15; i++) {
+      const t = performance.now()
+      await client.callTool({ name: 'treecontext_query', arguments: { query: 'echo' } })
+      times.push(performance.now() - t)
+    }
+    times.sort((a, b) => a - b)
+    expect(times[7]!).toBeLessThan(500)
   }, 240_000)
 })

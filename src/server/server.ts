@@ -52,7 +52,7 @@ import {
   PARENT_RUN_KEY, PARENT_LEG_KEY, BY_SRC_KEY, BY_PENDING, BY_CALLER, runRowKindOf, CHECKPOINT_KIND,
 } from '../runs.js'
 import { KEY_LOOKUP_PARAM } from '../key-lookup.js'
-import { LANE_LIST_PARAM, COUNT_LINE_KEY, BREADCRUMBS_KEY, NOTHING_KEY, NOTHING_ANYWHERE, SEARCH_ASIDE_LIMIT, countLine, composeBreadcrumbs, laneList as composeLaneList } from '../search-aside.js'
+import { LANE_LIST_PARAM, COUNT_LINE_KEY, BREADCRUMBS_KEY, NOTHING_KEY, NOTHING_ANYWHERE, SEARCH_ASIDE_LIMIT, emittedSize, countLine, composeBreadcrumbs, laneList as composeLaneList } from '../search-aside.js'
 import { OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE } from '../subagent-endings.js'
 import { RUN_READ_PAGE } from '../run-read.js'
 import {
@@ -429,7 +429,7 @@ export function createServer(
   // identity is ambiguous here is not looked up: its stamp would be a
   // guess about a guess.
   type Stamping = MemoryStore & Partial<Pick<FlatStore, 'writerStampFor' | 'subagentScopeFor' | 'selfOfSession' | 'placedLaneOf' | 'retirePhantoms'
-    | 'openRun' | 'closeRun' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts'>>
+    | 'openRun' | 'closeRun' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts' | 'hasSubagentLanes' | 'laneHasHelpers' | 'hasLiveWorkflowLane'>>
   /**
    * What a search reply of a session's own agent carries beside its hits
    * (search-aside.ts): the breadcrumbs into the helpers' trails the lane's
@@ -443,19 +443,28 @@ export function createServer(
   const searchAsideOf = (
     store: Stamping, text: string, lane: string | null, timeRange: { after?: number; before?: number } | undefined, hits: number,
   ): Record<string, unknown> => {
-    if (typeof store.subagentLanes !== 'function' || typeof store.searchAside !== 'function' || typeof store.runLabels !== 'function') return {}
+    if (typeof store.subagentLanes !== 'function' || typeof store.searchAside !== 'function' || typeof store.runLabels !== 'function'
+      || typeof store.hasSubagentLanes !== 'function' || typeof store.laneHasHelpers !== 'function') return {}
     const out: Record<string, unknown> = {}
     let line: string
+    let lanes = false
     try {
-      line = countLine(store.subagentLanes())
+      // A store with no subagent lane reads nothing more for the line.
+      lanes = store.hasSubagentLanes()
+      line = countLine(lanes ? store.subagentLanes() : [])
     } catch (err) {
       line = `The lanes that have no summary could not be counted: ${err instanceof Error ? err.message : String(err)}`
     }
     try {
-      const found = store.searchAside(text, lane, { ...(timeRange ? { timeRange } : {}), anywhere: hits === 0 })
-      const crumbs = composeBreadcrumbs(found.trails, (r) => store.runLabels!(r), SEARCH_ASIDE_LIMIT - JSON.stringify(line).length)
-      if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs
-      else if (found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE
+      // The trails are read only where the search cut some: a placed lane
+      // in whose sessions a subagent lane is registered.
+      const cut = lane !== null && lanes && store.laneHasHelpers(lane)
+      if (cut || hits === 0) {
+        const found = store.searchAside(text, cut ? lane : null, { ...(timeRange ? { timeRange } : {}), anywhere: hits === 0 })
+        const crumbs = composeBreadcrumbs(found.trails, (r) => store.runLabels!(r), SEARCH_ASIDE_LIMIT - emittedSize(COUNT_LINE_KEY, line))
+        if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs
+        else if (found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE
+      }
     } catch (err) {
       dbg('server', 'search aside failed — the reply carries the count line alone', { error: err instanceof Error ? err.message : String(err) })
     }
@@ -1239,7 +1248,18 @@ export function createServer(
                 searched: `the ${named ?? stamp.writer} role's trail and the plan it was spawned under`,
                 widen: 'pass scope "all" to search the whole store',
               }
+          } else if ((stamp.src === 'concurrent' || stamp.src === 'ambiguous')
+            && !(cc.ccSessionId !== null && !cc.ambiguous && typeof scoping.hasLiveWorkflowLane === 'function' && scoping.hasLiveWorkflowLane(cc.ccSessionId))) {
+            // D240: with no workflow lane live, a caller that cannot be told
+            // apart searches the whole store, as it always has.
+            scopeNote = {
+              searched: 'the whole store',
+              why: stamp.src === 'concurrent'
+                ? "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies"
+                : 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies',
+            }
           } else if (stamp.src === 'concurrent' || stamp.src === 'ambiguous') {
+            // D646: a workflow's subagents among the live ones.
             const why = stamp.src === 'concurrent'
               ? "a subagent of this session is live and the session's own agent has been active beside it"
               : 'several subagents of this session are live'

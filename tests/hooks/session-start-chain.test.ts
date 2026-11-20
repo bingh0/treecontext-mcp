@@ -164,6 +164,7 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/subagent-endings.ts', line: 'const r = db.prepare(\'UPDATE session_registry SET reply = ?, reply_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != ', reason: 'a reply held only for a live subagent: reads stopped_at, sets none (T5)' },
   { file: 'src/subagent-endings.ts', line: '{ stopped_at: number | null; ended: string | null; kind: string | null }', reason: 'the read\'s type' },
   { file: 'src/subagent-endings.ts', line: 'if (r.stopped_at === null && r.ended === null) return', reason: 'a live subagent started again changes nothing' },
+  { file: 'src/subagent-endings.ts', line: '\'session_id\', \'agent_id\', \'agent_type\', \'kind\', \'started_at\', \'stopped_at\'', reason: 'the columns a store-wide read of the lanes reads (the count line, D556): a read, sets none' },
   { file: 'src/subagent-endings.ts', line: '`UPDATE session_registry SET stopped_at = NULL, ended = NULL', reason: 'the resume clear of a subagent started again under its id (D608); a subagent\'s id, never the self\'s' },
   { file: 'src/persistence/session-registry.ts', line: '`UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != \'\'', reason: 'the retirement of live helpers at a start; excludes the self\'s agent id' },
   { file: 'src/persistence/session-registry.ts', line: '`SELECT * FROM session_registry WHERE session_id = ? AND agent_id != \'\' AND stopped_at IS NULL', reason: 'a registry read of the live subagents' },
