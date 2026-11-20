@@ -578,9 +578,16 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     // naming no run: not the run, not any run id
     expect(section[0]).not.toContain(w.wcSilent![0]!.run)
     expect(section[0]).toMatch(/: none open, none stopped unfinished, none with a gap, no finding of the check$/)
-    // no other section about workflows: no other line of the doctor says
-    // "workflow" (the held events' row, beside it, is about events)
-    const others = out.split('\n').filter((l) => /workflow/i.test(l) && !section.includes(l))
-    expect(others, 'a line about workflows outside the one section').toEqual([])
+    // no other section about workflows: the doctor's sections are its rows,
+    // each opened by its status and its name, and only the one on workflow
+    // runs is named for workflows. Sections, not lines holding the word
+    // (D717): the row on briefs names a stale brief addressed to every
+    // default workflow subagent (D532), and that row is about briefs.
+    const sections = out.split('\n').flatMap((l) => {
+      const m = /^\[(ok|warn|err|fail|info)\]\s+([^:]+):/.exec(l)
+      return m ? [m[2]!.trim()] : []
+    })
+    expect(sections.length, `the doctor printed no sections:\n${out}`).toBeGreaterThan(1)
+    expect(sections.filter((name) => /workflow/i.test(name)), 'a section about workflows besides the one on workflow runs').toEqual(['Workflow runs'])
   })
 }
