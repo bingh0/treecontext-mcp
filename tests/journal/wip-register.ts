@@ -407,6 +407,21 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // outage span D564 is not). Pinned below the charter by
     // tests/packet-runs.test.ts, from the recorded step A of
     // terminal-clear-stop-restart (a run of 3 open across a /clear).
+    // The charter edit of D693 (2026-11-20) reworded to the recordings the
+    // literals where the meaning holds: D539's briefs-give-way-first run has
+    // 3 subagents not yet ended, not 30 (step A of terminal-clear-stop-
+    // restart, 2.1.327; the briefs are written through the library, their
+    // age by the test clock); the D567 outline's Agent-tool summary is
+    // "gamma" of a general-purpose subagent (agent-tool-background-return,
+    // 2.1.327); D567's unbriefed structured reply names "x" and the final
+    // message is "zebra-quartz-71", and D591's prompt is "Reply with only
+    // this word: zebra-quartz-71", found in the client's run file only
+    // (workflow-subagent-endings, 2.1.327). Each stays listed until a step
+    // reads it. Left as written, for the owner: D491's packet and read
+    // ("paused", "waiting", 15:42), the 20 and 400-of-1000 scenarios, the
+    // stuck-runs outline, the never-give-way scenario, the D567 row of 2
+    // runs all briefed, D568's "each a structured reply", D589's "most of
+    // them structured replies", D479, D481 and D482.
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",

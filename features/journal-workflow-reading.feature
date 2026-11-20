@@ -159,12 +159,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D539
   Scenario: the briefs give way first, to one line
-    Given 5 briefs in effect, the oldest 9 days old, and the workflow run "r7" still open with 30 subagents not yet ended
+    Given 5 briefs in effect, the oldest 9 days old, and the workflow run "r7" still open with 3 subagents not yet ended
     And the chapter summary, the bookmark, the runs with every subagent not yet ended named and the briefs in full would together pass the packet's limit
     And the packet fits once the briefs are one line
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent gives the briefs as one line: 5 in effect, the oldest 9 days old, and that the status lists them
-    And the packet names every one of the 30 subagents not yet ended
+    And the packet names every one of the 3 subagents not yet ended
 
   @D539
   Scenario: when the briefs' one line is not enough, the named subagents give way to counts
@@ -407,10 +407,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D567
   Scenario Outline: a default handoff from <runs> workflow runs of <subagents> subagents keeps the <briefed> briefed summaries and leaves <left> out
-    Given developer A's store holding the chapter summary "plan: wire the login form; next: write its tests" and the summary "12 tests pass, CSRF fails" of a tester the Agent tool started
+    Given developer A's store holding the chapter summary "plan: wire the login form; next: write its tests" and the summary "gamma" of a general-purpose subagent the Agent tool started
     And <runs> workflow runs with <subagents> subagents between them, each with a summary, <briefed> of which worked under a brief
     When A exports a handoff without choosing a form
-    Then the file A commits holds the chapter summary, the tester's summary and the <briefed> briefed subagents' summaries
+    Then the file A commits holds the chapter summary, the general-purpose subagent's summary and the <briefed> briefed subagents' summaries
     And the file A commits holds <runs> run lines, each with the run's id, its label when known, when it ran and its counts
     And the tool's reply says <left> workflow subagents' summaries were left out and how to export a run
     And the tool's reply carries no warning
@@ -422,7 +422,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D567
   Scenario: a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike
-    Given developer A's store holding the workflow run "r7" whose subagent "agent-a01" ended with a structured reply naming "CSRF" and "agent-a02" with the final message "login.ts sets no CSRF header", neither under a brief
+    Given developer A's store holding the workflow run "r7" whose subagent "agent-a01" ended with a structured reply naming "x" and "agent-a02" with the final message "zebra-quartz-71", neither under a brief
     When A exports a handoff without choosing a form
     Then the file A commits holds neither the reply of "agent-a01" nor the final message of "agent-a02"
 
@@ -448,14 +448,14 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D591
   Scenario: a workflow subagent's prompt travels only in a whole export
-    Given a store holding the workflow run "r7" whose subagent "agent-a01" was given the prompt "review login.ts for CSRF"
+    Given a store holding the workflow run "r7" whose subagent "agent-a01" was given the prompt "Reply with only this word: zebra-quartz-71"
     When the developer exports the whole journal
     Then the tool's reply carries the warning that captured tool output can hold secrets, tokens and keys, and the file is written only after it
-    And the file written holds the prompt "review login.ts for CSRF"
+    And the file written holds the prompt "Reply with only this word: zebra-quartz-71"
     When developer A exports a handoff without choosing a form
-    Then the file A commits does not hold the prompt "review login.ts for CSRF"
+    Then the file A commits does not hold the prompt "Reply with only this word: zebra-quartz-71"
     When the developer exports the run "r7" in its default form
-    Then the file written does not hold the prompt "review login.ts for CSRF"
+    Then the file written does not hold the prompt "Reply with only this word: zebra-quartz-71"
 
   @D479
   Scenario: a harness reads a workflow's run by the means it reads its own
