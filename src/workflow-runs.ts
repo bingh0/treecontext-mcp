@@ -702,7 +702,7 @@ function runFileCandidatesOf(db: RegistryHandle, run: string): ReturnType<typeof
     const r = db.prepare(
       `SELECT metadata_json FROM nodes WHERE json_valid(metadata_json) AND json_extract(metadata_json, '$.run') IS NOT NULL
           AND json_extract(metadata_json, '$.run') = ? AND json_extract(metadata_json, '$.kind') = ?
-          AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:') ORDER BY created_at, insert_generation, rowid LIMIT 1`,
+          AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:') ORDER BY created_at, rowid LIMIT 1`,
     ).get(run, RUN_OPEN_KIND) as { metadata_json: string } | undefined
     if (!r) return null
     const meta = JSON.parse(r.metadata_json) as Record<string, unknown>

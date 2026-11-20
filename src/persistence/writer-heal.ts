@@ -196,7 +196,7 @@ function exactLiveBookmarks(db: Database, treeId: number, meta: Record<string, u
   const rows = db.prepare(
     `SELECT node_id, created_at, read_only, metadata_json FROM nodes WHERE tree_id = ? AND session_key IN (${chain.map(() => '?').join(',')})
         AND json_extract(metadata_json, '$.kind') = '${BOOKMARK}' AND json_extract(metadata_json, '$.next_session') = 1
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
+      ORDER BY created_at DESC, rowid DESC`,
   ).all(treeId, ...chain) as Array<{ node_id: string; created_at: number; read_only: number; metadata_json: string | null }>
   const out: Array<{ id: string; createdAt: number; readOnly: boolean; meta: Record<string, unknown> }> = []
   for (const r of rows) {

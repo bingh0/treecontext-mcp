@@ -300,7 +300,7 @@ function importedReturnOf(db: RunReadHandle & RegistryHandle, treeId: number | n
     `SELECT node_id, created_at, metadata_json FROM nodes
       WHERE ${treeClause(treeId)} AND session_key = ?${worker ? '' : ` AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}._writer_agent_id') = ?`}
         AND json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}'
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(...treeParams(treeId), lane, ...(worker ? [] : [leg.agentId])) as { node_id: string; created_at: number; metadata_json: string | null } | undefined
   const ref = { sessionId: leg.sessionId, agentId: leg.agentId, role: leg.role, state }
   if (!row) {
@@ -352,7 +352,7 @@ export function legReturnOf(db: RunReadHandle & RegistryHandle, treeId: number |
   const row = db.prepare(
     `SELECT node_id, created_at, metadata_json FROM nodes
       WHERE ${treeClause(treeId)} AND ${laneWhere(reg)} AND json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}'
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(...treeParams(treeId), ...laneParams(reg)) as { node_id: string; created_at: number; metadata_json: string | null } | undefined
   if (!row) {
     // A live leg that is a workflow's subagent reads "not yet ended" (the

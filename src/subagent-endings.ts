@@ -237,7 +237,7 @@ function newestSummaryAt(db: RegistryHandle, sessionIds: readonly string[], agen
     const r = db.prepare(
       `SELECT node_id, created_at FROM nodes WHERE session_key IN (${sessionIds.map(() => '?').join(', ')})
           AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ?
-        ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(...sessionIds, agentId, SUBAGENT_SUMMARY_KIND) as { node_id: string; created_at: number } | undefined
     return r ? { at: r.created_at, nodeId: r.node_id } : null
   } catch { return null }
@@ -387,7 +387,7 @@ function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf:
       try {
         foldSummaries(bySession, db.prepare(
           `SELECT node_id, created_at, session_key, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
-            WHERE tree_id = ? AND session_key IN (${chunk.map(() => '?').join(', ')}) AND created_at >= ? AND ${SUMMARY_ROW_SQL} ORDER BY created_at, insert_generation, rowid`,
+            WHERE tree_id = ? AND session_key IN (${chunk.map(() => '?').join(', ')}) AND created_at >= ? AND ${SUMMARY_ROW_SQL} ORDER BY created_at, rowid`,
         ).all(tree, ...chunk, since, JSON.stringify(SUBAGENT_SUMMARY_KIND), SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string; created_at: number; session_key: string; agent: string }>)
       } catch { /* no journal: no summaries */ }
     }

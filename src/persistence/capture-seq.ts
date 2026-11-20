@@ -16,17 +16,25 @@
  *    take the same number, and a later insert always takes a larger one;
  *  - the unique index (045) makes a repeated number impossible and keeps
  *    the MAX a single index probe;
- *  - an import or a merge inserts its rows in the source's capture order
- *    (`created_at`, then the source's own sequence number), so the numbers
- *    the destination gives them keep that order. The number itself never
- *    crosses stores: it is the order of capture in the store that holds
- *    the row.
+ *  - an import or a merge inserts its rows in the source's capture order,
+ *    so the numbers the destination gives them keep that order. The number
+ *    itself never crosses stores: it is the order of capture in the store
+ *    that holds the row.
  *
- * Rows from before 045 take their rowid (the backfill): the order they had
- * in their store, which is the order every reader's `created_at, rowid`
- * tiebreak already gave them. `rowid` stays as the last key of the
- * ordering, so a read inside a ladder step below 045 (every number NULL)
- * orders exactly as it did before.
+ * Inside one store the number orders the rows exactly as rowid does: both
+ * are MAX + 1 at each insert, and the backfill set the number to the rowid
+ * (tests/capture-seq.test.ts holds this over random inserts and deletes
+ * from two processes). So every reading inside a store breaks a tie at one
+ * instant by rowid (`captureOrder`), which every index on `created_at`
+ * already supplies, and which places a row with no number where it was
+ * written. The number is for what leaves the store: an export's
+ * `captureSeq`, an import's order (importOrder), and the files' sorts.
+ *
+ * A row with no number: one an older server still running in the upgrade
+ * window inserted. Readings in the store place it by its rowid like any
+ * other; an export carries no `captureSeq` for it, so an import places it
+ * after the numbered rows of its instant. The next open of the store by
+ * this build numbers it (numberUnnumberedRows), so the window is short.
  */
 
 /** The column holding the capture sequence number. */
@@ -42,11 +50,43 @@ export const NEXT_CAPTURE_SEQ_SQL = `(SELECT COALESCE(MAX(${CAPTURE_SEQ_COLUMN})
 export const CAPTURE_SEQ_INDEX_DDL =
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_nodes_capture_seq ON nodes(${CAPTURE_SEQ_COLUMN});`
 
-/** `created_at`, then the capture sequence number, then rowid, in one
- *  direction: the order of capture. `alias` is a table alias with its dot
- *  (`'n.'`), or empty. */
+/** The order of capture inside a store: `created_at`, then rowid, in one
+ *  direction (the number orders the store's rows as rowid does; see the
+ *  header). `alias` is a table alias with its dot (`'n.'`), or empty. */
 export function captureOrder(dir: 'ASC' | 'DESC' = 'ASC', alias = ''): string {
-  return `${alias}created_at ${dir}, ${alias}${CAPTURE_SEQ_COLUMN} ${dir}, ${alias}rowid ${dir}`
+  return `${alias}created_at ${dir}, ${alias}rowid ${dir}`
+}
+
+/**
+ * Number the rows that carry no number (an older server's inserts in the
+ * upgrade window), at an open of the store by this build. Every row is
+ * numbered again by its rowid, which is the order the numbered rows
+ * already had (header) and the place each unnumbered row was written: two
+ * passes, through negative numbers, so the unique index never sees a
+ * repeat mid-update. Linear in the store, and run only when a row with no
+ * number exists (one index probe otherwise). Returns how many rows had
+ * none; 0 on a store below 045 (no index yet).
+ */
+export function numberUnnumberedRows(db: { prepare(sql: string): { get(...a: unknown[]): unknown }; exec(sql: string): void; transaction<T>(fn: () => T): T }): number {
+  if (db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'index' AND name = 'idx_nodes_capture_seq'").get() === undefined) return 0
+  if (db.prepare(`SELECT 1 AS x FROM nodes WHERE ${CAPTURE_SEQ_COLUMN} IS NULL LIMIT 1`).get() === undefined) return 0
+  return db.transaction(() => {
+    const n = (db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${CAPTURE_SEQ_COLUMN} IS NULL`).get() as { n: number }).n
+    if (n === 0) return 0
+    db.exec(`UPDATE nodes SET ${CAPTURE_SEQ_COLUMN} = -rowid`)
+    db.exec(`UPDATE nodes SET ${CAPTURE_SEQ_COLUMN} = rowid`)
+    return n
+  })
+}
+
+/** The order of two rows of one store read into JS at one instant: by
+ *  rowid when both carry it, else by the number when both carry one (the
+ *  two agree, header), else by their place in the list (`ia`, `ib`), the
+ *  order the store's reading gave them. */
+export function rowTiebreak(a: { seq: number | null; rid: number | null }, b: { seq: number | null; rid: number | null }, ia: number, ib: number): number {
+  if (a.rid !== null && b.rid !== null && a.rid !== b.rid) return a.rid - b.rid
+  if (a.seq !== null && b.seq !== null && a.seq !== b.seq) return a.seq - b.seq
+  return ia - ib
 }
 
 /** Sort key of an exported row read back: its capture sequence number when

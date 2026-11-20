@@ -96,7 +96,7 @@ export function legPointerFor(dbPath: string, sessionId: string, agentId: string
     if (!leg || leg.kind !== 'subagent' || (leg.run === null && leg.keyCandidates.length === 0)) return null
     const row = db.prepare(
       `SELECT node_id, metadata_json FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
-          AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+          AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(sessionId, agentId, SUBAGENT_SUMMARY_KIND) as { node_id: string; metadata_json: string } | undefined
     if (!row) {
       return `treecontext: the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${agentId}) left no summary row in the store yet; `

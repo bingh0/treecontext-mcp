@@ -275,7 +275,7 @@ export function newestCheckpoint(db: DatabaseType, chain: string[]): CheckpointR
   const r = db.prepare(
     `SELECT node_id, created_at, metadata_json, content FROM nodes
       WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND ${CHECKPOINT_ROW} AND ${NOT_SUBAGENT}
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(...chain) as RawRow | undefined
   return r ? toCheckpoint(r) : null
 }
@@ -288,7 +288,7 @@ export function newestLive(db: DatabaseType, chain: string[], kind: CheckpointKi
   const r = db.prepare(
     `SELECT node_id, created_at, metadata_json, content FROM nodes
       WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND ${LIVE_POINTER} AND ${kindClause} AND ${NOT_SUBAGENT}
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(...chain) as RawRow | undefined
   return r ? toCheckpoint(r) : null
 }
@@ -347,7 +347,7 @@ export interface UserTurn { at: number; content: string }
 export function newestUserTurns(db: DatabaseType, chain: string[], after: number, limit: number): UserTurn[] {
   const turns: UserTurn[] = (db.prepare(
     `SELECT created_at, content FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND ${USER_TURN}
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT ?`,
+      ORDER BY created_at DESC, rowid DESC LIMIT ?`,
   ).all(...chain, after, limit) as Array<{ created_at: number; content: unknown }>)
     .map((r) => ({ at: r.created_at, content: decodeContent(r.content as string | Buffer | null) }))
   if (hasTable(db, 'staging')) {
@@ -539,7 +539,7 @@ function handoffLines(db: DatabaseType, nowSec: number): string[] {
       `SELECT node_id, created_at, content FROM nodes WHERE json_extract(metadata_json, '$._handoff_file') = ?
           AND json_extract(metadata_json, '$._handoff_claims.next_session') = 1
           AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'
-        ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(g.file) as { node_id: string; created_at: number; content: unknown } | undefined
     let when = 'no chapter summary'
     if (chapter) {
@@ -745,7 +745,7 @@ function livePointers(db: DatabaseType): Array<CheckpointRow & { laneKey: string
   const rows = db.prepare(
     `SELECT node_id, created_at, metadata_json, content, session_key FROM nodes
       WHERE ${IN_TREES} AND ${LIVE_POINTER}
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
+      ORDER BY created_at DESC, rowid DESC`,
   ).all() as unknown as Array<RawRow & { session_key: string | null }>
   const placed = placementsOf(db, rows.map((r) => r.session_key))
   return rows.map((r) => {
@@ -759,7 +759,7 @@ function newestBrief(db: DatabaseType, addressee: string): CheckpointRow | null 
     `SELECT node_id, created_at, metadata_json, content FROM nodes
       WHERE ${IN_TREES} AND COALESCE(source_label, '') != 'auto-capture'
         AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?
-      ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(addressee) as RawRow | undefined
   return r ? toCheckpoint(r) : null
 }

@@ -136,7 +136,7 @@ function archivedPartsOf(db: RegistryHandle, run: string, treeId: number | null)
     const tombs = db.prepare(
       `SELECT created_at, json_extract(metadata_json, '$.${ARCHIVED_PART_KEY}') AS part, json_extract(metadata_json, '$._archive_path') AS archive,
               json_extract(metadata_json, '$._archive_entries') AS entries
-         FROM nodes WHERE json_extract(metadata_json, '$.${ARCHIVED_RUN_KEY}') = ?${tree} ORDER BY created_at, insert_generation, rowid`,
+         FROM nodes WHERE json_extract(metadata_json, '$.${ARCHIVED_RUN_KEY}') = ?${tree} ORDER BY created_at, rowid`,
     ).all(...args) as Array<{ created_at: number; part: string | null; archive: string | null; entries: number | null }>
     for (const t of tombs) if (typeof t.archive === 'string') out.push({ part: t.part ?? ARCHIVED_RUN_CALLS, entries: Number(t.entries ?? 0), archive: t.archive, at: t.created_at })
     const shrunk = db.prepare(

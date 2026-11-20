@@ -14,9 +14,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
@@ -24,11 +24,13 @@ import { MERGE_SRC_ALIAS } from '../src/persistence/merge-source.js'
 import { importOrder } from '../src/persistence/capture-seq.js'
 import { registerSelf } from '../src/persistence/session-registry.js'
 import { unwatchedSessions } from '../src/session-ends.js'
-import { spawnNodeTs } from './helpers/cli-spawn.js'
+import { spawnNodeTs, spawnNodeTsAsync } from './helpers/cli-spawn.js'
+import { WORKER_AGENT_ID } from '../src/persistence/leg-registry.js'
 import { TS_ROOT } from './journal/proc.js'
 import { climbTo44, write44, type Row44 } from './helpers/store-at-44.js'
 
 const OPENER = join(TS_ROOT, 'tests', 'helpers', 'store-opener.ts')
+const WRITER = join(TS_ROOT, 'tests', 'helpers', 'seq-writer.ts')
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 const tmp = (): string => { const d = mkdtempSync(join(tmpdir(), 'tc-capture-seq-')); dirs.push(d); return d }
@@ -149,7 +151,7 @@ describe('the doctor\'s "Session ends" row counts only sessions a build of schem
 })
 
 describe('the order of capture travels through export, import and a stores merge (ruling 15)', () => {
-  it('property: random interleavings of same-instant captures from two connections keep their order, whatever order the file lists them in', async () => {
+  it('property: random interleavings of same-instant captures through two connections of one process (each insert awaited in turn) keep their order through export, import and merge, whatever order the file lists them in', async () => {
     for (let seed = 1; seed <= 25; seed++) {
       const r = rng(seed)
       const dir = tmp()
@@ -234,3 +236,69 @@ describe('the order of capture travels through export, import and a stores merge
   })
 })
 
+
+describe('inside a store the number orders the rows as rowid does (ruling 15, capture-seq.ts)', () => {
+  it('over random inserts and deletes from two processes at once, with an older server\'s unnumbered rows among them: the numbered rows read in rowid order, and the next open numbers the rest in their place', async () => {
+    for (const seed of [11, 12, 13]) {
+      const dir = tmp()
+      const path = join(dir, 'treecontext.db')
+      await (await open(path)).close()
+      const run = (tag: string, sd: number): Promise<{ code: number | null; err: string }> => new Promise((done) => {
+        const c = spawnNodeTsAsync(WRITER, [path, String(sd), '150', tag], { home: dir })
+        let err = ''
+        c.stderr.on('data', (d: Buffer) => { err += d.toString() })
+        c.on('exit', (code) => done({ code, err }))
+      })
+      const [a, b] = await Promise.all([run('a', seed), run('b', seed * 7 + 1)])
+      expect(a.code, a.err).toBe(0)
+      expect(b.code, b.err).toBe(0)
+      const numbered = read<{ g: number }>(path, 'SELECT insert_generation AS g FROM nodes WHERE insert_generation IS NOT NULL ORDER BY rowid').map((r) => r.g)
+      expect(numbered.every((g, i) => i === 0 || g > numbered[i - 1]!), `seed ${seed}`).toBe(true)
+      expect(read<{ n: number }>(path, 'SELECT COUNT(*) AS n FROM nodes WHERE insert_generation IS NULL')[0]!.n, `seed ${seed}`).toBeGreaterThan(0)
+      const byRowid = read<{ id: string }>(path, 'SELECT node_id AS id FROM nodes ORDER BY created_at, rowid').map((r) => r.id)
+      await (await open(path)).close()
+      expect(read<{ n: number }>(path, 'SELECT COUNT(*) AS n FROM nodes WHERE insert_generation IS NULL OR insert_generation != rowid')[0]!.n, `seed ${seed}`).toBe(0)
+      expect(read<{ id: string }>(path, 'SELECT node_id AS id FROM nodes ORDER BY created_at, insert_generation').map((r) => r.id), `seed ${seed}`).toEqual(byRowid)
+    }
+  }, 300_000)
+})
+
+describe('the files a store writes list rows of one instant in the order of capture (ruling 15)', () => {
+  it('a run\'s whole export lists a leg\'s same-instant calls in the order they were captured', async () => {
+    const path = join(tmp(), 'treecontext.db')
+    const s = await open(path)
+    try {
+      await s.openRun({ run: 'r1', by: 'harness', at: T - 10 })
+      const leg = await s.registerWorker({
+        door: 'library', ticket: { parent: { id: 'p1' }, run: 'r1', key: 'k', role: 'builder', checkpointer: 'builder', mintedAt: T - 6 },
+        process: { pid: process.pid, start: null, host: hostname() }, at: T - 5, startCheckpoints: [],
+      })
+      const ref = { sessionId: leg.sessionId, agentId: WORKER_AGENT_ID }
+      const order: string[] = []
+      for (let i = 0; i < 16; i++) {
+        const content = `call ${i} of the leg`
+        await s.insert(content, { leg: ref, createdAt: T, metadata: { source: 'auto-capture', role: 'tool', tool_name: 'Bash', tool_use_id: `toolu_leg_${i}` } })
+        order.push(content)
+      }
+      const listed = s.runRows('r1', 'whole').nodes.map((n) => n.content).filter((c) => c.endsWith(' of the leg'))
+      expect(listed).toEqual(order)
+    } finally { await s.close() }
+  })
+
+  it('an archive file lists rows of one instant in the order they were captured, across the 900-id chunks its read is cut into, whatever order it is handed the ids in', async () => {
+    const dir = tmp()
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 'treecontext.db'))), retentionInterval: 1_000_000, archiveDir: join(dir, 'archive') })
+    try {
+      const ids: string[] = []
+      for (let i = 0; i < 950; i++) {
+        const r = await s.insert(`archived ${i}`, { createdAt: T, metadata: { source: 'auto-capture', role: 'tool', session_id: SESSION, tool_use_id: `toolu_ar_${i}` } })
+        ids.push(r.nodeId)
+      }
+      const file = (s as unknown as { writeNodesArchive(base: string, ids: string[]): string }).writeNodesArchive('order', [...ids].reverse())
+      const nodes = (JSON.parse(readFileSync(file, 'utf8')) as { nodes: Array<{ nodeId: string; captureSeq?: number }> }).nodes
+      expect(nodes.map((n) => n.nodeId)).toEqual(ids)
+      expect(nodes.every((n) => typeof n.captureSeq === 'number')).toBe(true)
+      expect(readdirSync(join(dir, 'archive'))).toContain('order.json')
+    } finally { await s.close() }
+  })
+})

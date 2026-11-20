@@ -105,7 +105,7 @@ function importedRowOf(db: RunReadHandle, treeId: number | null, run: string, ki
   const r = db.prepare(
     `SELECT metadata_json FROM nodes WHERE ${treeId === null ? 'tree_id IN (SELECT tree_id FROM trees)' : 'tree_id = ?'}
         AND json_valid(metadata_json) AND json_extract(metadata_json, '$.run') = ? AND json_extract(metadata_json, '$.kind') = ?
-        AND substr(COALESCE(session_key, ''), 1, 8) = 'handoff:' ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
+        AND substr(COALESCE(session_key, ''), 1, 8) = 'handoff:' ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(...(treeId === null ? [] : [treeId]), run, kind) as { metadata_json: string | null } | undefined
   if (!r) return null
   try { return { metadata: JSON.parse(r.metadata_json ?? '{}') as Record<string, unknown> } } catch { return null }
