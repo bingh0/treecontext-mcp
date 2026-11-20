@@ -42,8 +42,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D487
   Scenario: each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call
-    Given a Claude Code session whose main agent makes 5 tool calls of its own while the workflow "audit" runs
-    And the workflow's 3 default subagents "a1", "a2" and "a3" each make 2 tool calls and end with the final messages "no issues found", "CSRF token mismatch" and "2 files changed"
+    Given a Claude Code session whose main agent makes 3 tool calls of its own while the workflow "audit" runs
+    And the workflow's 3 default subagents "a1", "a2" and "a3" each make 2 tool calls and end with the final messages "done1", "done2" and "done3"
     And no agent has made a call to close the run
     When the workflow's result arrives
     Then a reader of the store by plain SQL finds the lane of "a1" holding its own 2 tool calls and its summary, and no row of "a2", "a3" or the main agent
@@ -51,7 +51,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And an agent that reads the run for "audit" sees the run list the lanes of "a1", "a2" and "a3"
     And a reader of the store by plain SQL finds each of those 3 lanes naming the run for "audit"
     And an agent that reads the run for "audit" sees it closed, listing "a1", "a2" and "a3" as ended with a summary
-    And the agent, following each summary's pointer, reaches the summaries "no issues found", "CSRF token mismatch" and "2 files changed" of "a1", "a2" and "a3"
+    And the agent, following each summary's pointer, reaches the summaries "done1", "done2" and "done3" of "a1", "a2" and "a3"
 
   @D651
   Scenario: a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane
@@ -291,7 +291,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D494
   Scenario: a subagent the client's failure event names is settled when that event arrives, not when the workflow finishes
-    Given a workflow of 3 subagents still running, whose subagent "a2" ends before making any tool call
+    Given a workflow of 8 subagents still running, whose subagent "a2" ends before making any tool call
     When the client's failure event arrives naming "a2" and the error "model_not_found", before the workflow's result
     Then an agent that reads the run, before the workflow's result arrives, sees "a2" read as "ended without a stop event", settled at the moment the failure event arrived
 
@@ -365,15 +365,15 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   @D608
   Scenario: a resumed subagent's outcome and summary are those of its latest ending
     Given a subagent "explorer" the Agent tool started, that ended with the summary "found 2 callers" and was resumed under the same id
-    When "explorer" ends again with the final message "found 5 callers"
-    Then an agent that reads the lane of "explorer" sees it ended with the summary "found 5 callers"
+    When "explorer" ends again with the final message "found 3 callers"
+    Then an agent that reads the lane of "explorer" sees it ended with the summary "found 3 callers"
     And the agent that reads the lane of "explorer" sees "found 2 callers" still in the lane as history, before the marked point where it was resumed
 
   @D609
   Scenario: a resumed subagent's work never lands in a second lane, nor reads as ended while it writes
     Given a subagent "explorer" the Agent tool started, settled after it ended at its turn limit
-    When the client starts "explorer" again under the same id and it makes 3 tool calls
-    Then a reader of the store by plain SQL finds exactly 1 lane for "explorer", holding the 3 new tool calls after the marked point where it was resumed
+    When the client starts "explorer" again under the same id and it makes 1 tool call
+    Then a reader of the store by plain SQL finds exactly 1 lane for "explorer", holding the 1 new tool call after the marked point where it was resumed
     And an agent that reads the lane of "explorer" when the resumed subagent's first tool call has been captured sees "explorer" read as live
 
   @D523
@@ -440,13 +440,13 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   @D485
   Scenario: a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary
     Given a workflow subagent of agent type "workflow-subagent" with no brief
-    And a workflow subagent of the named agent type "reviewer" with no brief, that ends with the final message "no issues found"
+    And a workflow subagent of the named agent type "reviewer" with no brief, that ends with the final message "r1"
     When both start and stop without having written a summary of their own
     Then the context the subagent-start hook emits for the "workflow-subagent" subagent holds no line asking it for a summary
     And the context the subagent-start hook emits for "reviewer" holds no line asking it for a summary
     And the subagent-stop hook's output does not block the stop of the "workflow-subagent" subagent
     And the subagent-stop hook's output does not block the stop of "reviewer"
-    And a reader of the store by plain SQL finds the summary row of "reviewer" holding "no issues found"
+    And a reader of the store by plain SQL finds the summary row of "reviewer" holding "r1"
 
   @D593
   Scenario Outline: each of <subagents> workflow subagents is told in one line it need not run the orientation routine
@@ -461,9 +461,9 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D593
   Scenario: a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it
-    Given a run "r1" whose key "login-form" holds checkpoint number 3, and a brief row for the builder role naming the run "r1" and the key "login-form"
-    When a workflow subagent of the builder role starts
-    Then the context the subagent-start hook emits for the builder carries the brief and checkpoint number 3's text
+    Given a run "r1" whose key "login-form" holds checkpoint number 3, and a brief row for the reviewer role naming the run "r1" and the key "login-form"
+    When a workflow subagent of the reviewer role starts
+    Then the context the subagent-start hook emits for the reviewer carries the brief and checkpoint number 3's text
 
   @D594
   Scenario: no workflow subagent told to skip the orientation routine spends its first tool calls on it

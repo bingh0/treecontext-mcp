@@ -182,6 +182,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // while no line was said) and D533 (no recording holds subagents of 3
     // calls given the scenario's prompts). Pinned below the charter by
     // tests/workflow-start.test.ts.
+    // The charter edit of D693 (2026-11-20) reworded to the recordings the
+    // literals named above where the meaning holds: D487's main agent makes
+    // 3 calls and its subagents end "done1", "done2" and "done3"
+    // (workflow-main-agent-works-alongside); D494's failure scenario is a
+    // workflow of 8 (workflow-subagent-endings); D608's latest ending is
+    // "found 3 callers" (agent-tool-resumed-after-summary); D609's resumed
+    // subagent makes 1 call (agent-tool-resumed-subagent); D485's reviewer
+    // ends "r1" and D593's briefed subagent is a "reviewer"
+    // (workflow-named-agent-type). Each stays listed: no step reads it yet.
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
