@@ -12,11 +12,13 @@
  * those subagents saw; it is a notice, never a question.
  *
  * A subagent is a workflow's, for this, when its registration names a run
- * (`workflow_run`), reports the type a default workflow subagent reports
- * (D612), or waits to learn its run (`workflow_wait`, D669): leaving one of
- * those out of a handoff costs a reader a pointer, and putting one in could
- * commit what a script's subagent quoted. It worked under a brief when its
- * registration names a brief's run (`run`, D320), as the census counts it.
+ * (`workflow_run`) or reports the type a default workflow subagent reports
+ * (D612): leaving one of those out of a handoff costs a reader a pointer,
+ * and putting one in could commit what a script's subagent quoted. A
+ * subagent the journal never matched to a run (for example, one that only
+ * waited via `workflow_wait`, D669) keeps its summary in a default handoff.
+ * It worked under a brief when its registration names a brief's run
+ * (`run`, D320), as the census counts it.
  */
 import { SUBAGENT_SUMMARY_KIND } from './run-kinds.js'
 import { hasRegistry, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
@@ -31,7 +33,6 @@ function workflowLaneTerm(db: RegistryHandle): string | null {
   const terms: string[] = []
   if (registryHasColumn(db, 'workflow_run')) terms.push('workflow_run IS NOT NULL')
   terms.push(`COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE}'`)
-  if (registryHasColumn(db, 'workflow_wait')) terms.push('COALESCE(workflow_wait, 0) = 1')
   const lane = `(${terms.join(' OR ')})`
   // Choice 1: a lane of a briefed role is read as the census reads it, by
   // the brief's run on its registration; a store with no such column holds

@@ -9,6 +9,7 @@
  * two recordings are replayed into one store, each as its own session.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -175,6 +176,46 @@ describe('a default handoff and the workflow runs a store holds (D567, D586)', (
     expect(summaryRows(h)).toEqual([])
     expect(h.workflow_summaries_left_out).toEqual({ count: 3, says: THREE_LEFT_OUT })
   }, 120_000)
+
+  it('a subagent never matched to a run keeps its summary, while an unmatched default workflow subagent is still left out and counted', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    // Open a workflow without closing it yet so a named-type Agent-tool
+    // subagent started beside it enters workflow_wait=1 and stays unmatched.
+    const wf = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const launchAt = wf.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const wfResult = wf.findIndex((e, i) => i > launchAt && e['hook_event_name'] === 'UserPromptSubmit')
+    replayRecordedSession(w, wf, { lines: (l) => l < wfResult })
+    const wfSession = String(wf[0]!['session_id'])
+    const agentTool = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
+    const gpStart = agentTool.findIndex((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'general-purpose')
+    const gpStop = agentTool.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] === 'general-purpose')
+    const gpId = String(agentTool[gpStart]!['agent_id'])
+    replayRecordedSession(w, agentTool, { sessionId: wfSession, lines: (l) => l === gpStart || l === gpStop })
+    // Also start and stop an unmatched default workflow-subagent: two open
+    // launches in another session, then a third recording's workflow-subagent
+    // start+stop whose run was not launched in that session.
+    const two = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    const twoSecondLaunch = two.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow' ? [i] : []))[1]!
+    const twoSession = String(two[0]!['session_id'])
+    replayRecordedSession(w, two, { lines: (l) => l <= twoSecondLaunch })
+    const third = recordedSession('2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const thirdStart = third.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const thirdId = String(third[thirdStart]!['agent_id'])
+    const thirdStop = third.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === thirdId)
+    replayRecordedSession(w, third, { sessionId: twoSession, lines: (l) => l === thirdStart || l === thirdStop })
+    await drainStaging(w)
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    const regGp = db.prepare('SELECT workflow_run, workflow_wait FROM session_registry WHERE agent_id = ?').get(gpId) as { workflow_run: string | null; workflow_wait: number | null }
+    const regDef = db.prepare('SELECT workflow_run, workflow_wait, agent_type FROM session_registry WHERE agent_id = ?').get(thirdId) as { workflow_run: string | null; workflow_wait: number | null; agent_type: string | null }
+    db.close()
+    expect(regGp).toEqual({ workflow_run: null, workflow_wait: 1 })
+    expect(regDef).toEqual({ workflow_run: null, workflow_wait: 1, agent_type: 'workflow-subagent' })
+    const h = parse(buildHandoff(w.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text)
+    expect(summaryRows(h).map((n) => n.content)).toEqual(['gamma'])
+    // Left out: the placed workflow subagent of wf + the unmatched default workflow-subagent = 2 (never gamma).
+    expect(h.workflow_summaries_left_out!.count).toBe(2)
+  }, 180_000)
 })
 
 describe('a workflow run\'s default export says how many replies it holds (D589)', () => {
