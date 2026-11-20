@@ -245,7 +245,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // result carrying no reply), the D572 outline (no lane read carries a
     // label, a prompt or an inner workflow's subagents yet), and the
     // doctor's listing (stopped with its session waits on the continuity
-    // units).
+    // units). The upgrade's window scenario (D706, D695), added as the
+    // interviewer's draft for the owner's read, has no steps yet: it would
+    // bind from workflow-3-subagents-2-calls (2.1.328) through the harness
+    // of tests/upgrade-window.test.ts.
     scenarios: [
       "a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent",
       "a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session",
@@ -291,6 +294,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a store with no \"unnamed\" runs opens with no wait and no line about them",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
       "a lane whose reply the records do not tie to its subagent is left without a summary",
+      "a workflow that runs while an older server still holds the store after install --force is journaled as if there had been no upgrade",
       "a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call",
       "on a disk with no room left the notes agents chose to write are what remain",
       "a workflow of <subagents> subagents rides out <minutes> minutes in which the journal saves nothing",

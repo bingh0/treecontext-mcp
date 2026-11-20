@@ -486,6 +486,17 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     Then a reader of the store by plain SQL finds the lane of "s2" without a summary
     And the output of the first open says that 1 lane was not given a summary
 
+  # ---- a workflow across install --force while the older server holds the store (D706)
+
+  @D706
+  Scenario: a workflow that runs while an older server still holds the store after install --force is journaled as if there had been no upgrade
+    Given a store at the schema of 0.1.0-beta.4, still held by its 0.1.0-beta.4 server, and this build's hooks installed over it by treecontext install --force
+    And the recorded session in which the main agent launches a workflow of 3 subagents that each make 2 tool calls and end with a final message, and the workflow's result arrives
+    When that session's hook events arrive while the older server still holds the store, and then this build's server opens the store, migrates it and drains it
+    Then a reader of the store by plain SQL finds the same run, the same 3 lanes with their outcomes and summaries, and the same tool call rows as a store at this build's schema from the start holds for the same session
+    And a reader of the store by plain SQL finds no capture-gap row
+    And the context the session-start hook emits for the next session to start says in one line how many events waited and were replayed
+
   # ---- the journal unable to write (D563, D564, D565, D587, D588)
 
   @D563
