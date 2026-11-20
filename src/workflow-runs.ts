@@ -546,10 +546,15 @@ export function markWaiting(db: RegistryHandle, sessionId: string, agentId: stri
   if (!r || r.workflow_run !== null || r.kind === 'worker') return false
   const merged = [...new Set([...candidatesOf(r.workflow_candidates ?? null), ...candidates])]
   const was = r.workflow_wait === 1
-  db.prepare(
-    `UPDATE session_registry SET workflow_wait = 1${was ? '' : ', workflow_restamp = ?'}${withCandidates ? ', workflow_candidates = ?' : ''} WHERE session_id = ? AND agent_id = ?`,
-  ).run(...(was ? [] : [at]), ...(withCandidates ? [JSON.stringify(merged)] : []), sessionId, agentId)
-  return !was
+  // The read above and this write are two statements: a start's hook runs
+  // beside its launch's, and the launch's open may join the lane to its run
+  // between them (seen with the two hooks at once, unit 4). The write holds
+  // only while the lane still names no run, so a join made in between is
+  // never left with a wait beside it.
+  const done = db.prepare(
+    `UPDATE session_registry SET workflow_wait = 1${was ? '' : ', workflow_restamp = ?'}${withCandidates ? ', workflow_candidates = ?' : ''} WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL`,
+  ).run(...(was ? [] : [at]), ...(withCandidates ? [JSON.stringify(merged)] : []), sessionId, agentId) as { changes?: number | bigint }
+  return !was && Number(done.changes ?? 1) > 0
 }
 
 /** The runs a waiting lane names as its candidates (migration 043). */

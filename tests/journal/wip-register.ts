@@ -191,6 +191,17 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // subagent makes 1 call (agent-tool-resumed-subagent); D485's reviewer
     // ends "r1" and D593's briefed subagent is a "reviewer"
     // (workflow-named-agent-type). Each stays listed: no step reads it yet.
+    // Unit 4 (row integrity under load) bound D653 (workflow-3-subagents-
+    // 2-calls, the hook's clock set at each event's receipt). Still
+    // unbound: the D560 outline (no recording has a main agent of 10 calls
+    // beside subagents of 5, nor one subagent's calls received in one
+    // instant: each call has its own event, received on its own; the
+    // nearest, workflow-main-agent-works-alongside, has 3 and 2), and the
+    // D560 and D561 scenarios at 64 subagents (D665: an extreme size, best
+    // effort, no recording). Pinned below the charter by
+    // tests/row-integrity.test.ts: the census of every recorded call's
+    // writer, lane, run and moment in both drain modes, the hooks of agents
+    // side by side held at a barrier, and every 2.1.328 session at once.
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
@@ -234,7 +245,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone",
       "under load every row keeps its own writer and event time, with no order made up between agents",
       "no row of a large workflow is missing its writer or the time its event happened",
-      "a row's event time is the moment the hook received the event, kept apart from the moment it was stored",
     ],
   },
   {

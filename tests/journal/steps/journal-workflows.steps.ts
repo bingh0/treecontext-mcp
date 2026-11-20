@@ -48,7 +48,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from '../capture-harness.js'
@@ -94,6 +94,10 @@ export interface WorkflowsWorld extends CaptureWorld {
 
   /** What the subagent-start hook printed for each recorded subagent, by agent id. */
   startContext?: Record<string, string[]>
+  /** D653: the call whose row a reader reads, by the client's id, and the
+   *  row as read. */
+  timedCall?: string
+  timedRow?: { created_at: number; stored: number | null; writer: string | null }
 }
 
 /** The recorded session, its launch and its result, read from the events
@@ -236,6 +240,14 @@ const laneOfRead = (w: WorkflowsWorld, name: string): LaneOfRead => {
   expect(l, `the read of the run lists no lane for "${name}" (${id})`).toBeDefined()
   return l!
 }
+
+/** The hook clock (tests/helpers/hook-clock.mjs): a hook process reads
+ *  `at` at the moment its read of the payload returns. */
+const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
+const hookClockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+/** A moment of yesterday (UTC) by its time of day, in unix seconds. */
+const yesterdayAt = (hms: string): number => Date.parse(`${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}T${hms}Z`) / 1000
+const timeOfDay = (sec: number): string => new Date(sec * 1000).toISOString().slice(11, 19)
 
 export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // ── D517: the run's opener and closer ─────────────────────────────
@@ -903,5 +915,58 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
       expect(lanes.find((l) => l.agent_id === id)?.outcome, String(name)).toBe('not yet ended')
       expect(named.find((x) => x.agent_id === id)?.outcome, String(name)).toBe('not yet ended')
     }
+  })
+
+  // ── D653: a row's event time is the moment its hook received the event ──
+
+  // From workflow-3-subagents-2-calls (2.1.328): "a7" is the scenario's
+  // name for the subagent whose call is the session's first subagent call
+  // (choice 1: the name is a handle no Then reads as a label, and no
+  // recording labels a subagent "a7"). Each event is fired through the
+  // commands install wires with the hook's clock set, at its receipt, a
+  // second after the event before it, so that call's hook receives it at
+  // the scenario's moment (hook-clock.mjs); the whole session waits in
+  // staging, the journal behind, until the drain runs at the stored moment
+  // (only Date faked, so its I/O runs as ever).
+  reg.define(/^a subagent "(a7)" whose tool call event a hook received at (\d\d:\d\d:\d\d) and whose row the journal stored at (\d\d:\d\d:\d\d) under load$/, async (w: WorkflowsWorld, _name: unknown, received: unknown, stored: unknown) => {
+    const events = recordedSession('2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const line = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && typeof e['agent_id'] === 'string')
+    const call = events[line]!
+    expect(call['agent_type']).toBe(WORKFLOW_SUBAGENT_TYPE)
+    w.named = { a7: String(call['agent_id']) }
+    w.timedCall = String(call['tool_use_id'])
+    const at = yesterdayAt(String(received))
+    const drainAt = yesterdayAt(String(stored))
+    expect(at + (events.length - 1 - line), 'the session ends before the stored moment').toBeLessThan(drainAt)
+    await openCaptureWorld(w)
+    for (let i = 0; i < events.length; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: hookClockAt(at + (i - line)) })
+    // Behind: nothing of the session is in the journal yet; the call waits
+    // in staging with the moment its hook received it.
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", w.timedCall)).toEqual([])
+    expect(sql<{ t: number }>(w, 'SELECT timestamp AS t FROM staging WHERE tool_use_id = ?', w.timedCall).map((r) => timeOfDay(r.t))).toEqual([String(received)])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(drainAt * 1000))
+      await drainStaging(w)
+    } finally { vi.useRealTimers() }
+  })
+
+  reg.define(/^a reader of the store by plain SQL reads that row$/, (w: WorkflowsWorld) => {
+    const rows = sql<{ created_at: number; stored: number | null; writer: string | null }>(w,
+      `SELECT created_at, json_extract(metadata_json, '$.ingested_at') AS stored, json_extract(metadata_json, '$._writer_agent_id') AS writer
+         FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?`, w.timedCall!)
+    expect(rows).toHaveLength(1)
+    w.timedRow = rows[0]!
+  })
+
+  reg.define(/^the reader finds the row carrying (\d\d:\d\d:\d\d) as its event time and (\d\d:\d\d:\d\d) as its stored time$/, (w: WorkflowsWorld, received: unknown, stored: unknown) => {
+    const r = w.timedRow!
+    expect(r.writer).toBe(w.named!['a7'])
+    // Its time is the event's, to the second the hook received it on (the
+    // journal claims no finer time than that, D653), never the drain's.
+    expect(timeOfDay(r.created_at)).toBe(String(received))
+    expect(Math.floor(r.created_at)).toBe(yesterdayAt(String(received)))
+    expect(r.stored).not.toBeNull()
+    expect(timeOfDay(r.stored!)).toBe(String(stored))
   })
 }

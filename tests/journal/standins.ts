@@ -1348,6 +1348,86 @@ export function replayRecordedSession(
   return out
 }
 
+/** Whether a child's main thread is blocked in its read of stdin (Linux:
+ *  `/proc/<pid>/syscall` names syscall 0, `read`, on fd 0); null where the
+ *  platform cannot say. */
+function blockedOnStdin(pid: number): boolean | null {
+  try { return readFileSync(`/proc/${pid}/syscall`, 'utf8').startsWith('0 0x0 ') } catch { return null }
+}
+
+/** Whether `replayRecordedAtOnce` can hold its hooks at a common barrier
+ *  here: it reads the children's syscalls from /proc. */
+export function canHoldHooksAtBarrier(): boolean {
+  return process.platform === 'linux' && blockedOnStdin(process.pid) !== null
+}
+
+/**
+ * Claude Code firing several recorded events at once, as it does for agents
+ * that run side by side (a workflow's subagents and the main agent each run
+ * their own hooks, separate processes, D560): every command the block install
+ * writes registers for each event is started as `replayRecordedSession` runs
+ * it, and each is held at its read of stdin until every one of them is
+ * (a common barrier: no hook has its payload before all have loaded), then
+ * every payload is handed over in one pass. Resolves when all have exited.
+ * The payloads are the recorded ones, rewritten as `replayRecordedSession`
+ * rewrites them. Claude Code's recordings only; throws where the barrier
+ * cannot be seen (canHoldHooksAtBarrier), since hooks started staggered
+ * prove nothing about writers at once.
+ */
+export async function replayRecordedAtOnce(
+  w: CaptureWorld, events: Array<Record<string, unknown>>, lines: readonly number[], opts: { sessionId?: string } = {},
+): Promise<ReplayedEvent[]> {
+  return replayEventsAtOnce(w, lines.map((line) => ({ events, line })), opts)
+}
+
+/** replayRecordedAtOnce over events of several recordings: each pick is a
+ *  line of its own recording, all held at the one barrier. */
+export async function replayEventsAtOnce(
+  w: CaptureWorld, picks: ReadonlyArray<{ events: Array<Record<string, unknown>>; line: number }>, opts: { sessionId?: string } = {},
+): Promise<ReplayedEvent[]> {
+  if (!canHoldHooksAtBarrier()) throw new Error('replayRecordedAtOnce needs /proc/<pid>/syscall to hold its hooks at a barrier')
+  const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') })
+  const runs: Array<{ pick: number; line: number; payload: Record<string, unknown>; dispatch: string; child: ReturnType<typeof spawn>; stdout: string; stderr: string; exit: Promise<number | null> }> = []
+  for (const [pick, { events, line }] of picks.entries()) {
+    const recorded = events[line]!
+    if (RECORDED.get(recorded) !== 'claude-code') throw new Error('replayRecordedAtOnce was handed an event that is not one of Claude Code\'s recorded events (D402)')
+    const payload: Record<string, unknown> = { ...recorded, cwd: w.proj }
+    for (const k of ['transcript_path', 'agent_transcript_path'] as const) {
+      if (typeof recorded[k] === 'string') payload[k] = replayedTranscriptPath(w, recorded, k)
+    }
+    if (opts.sessionId !== undefined) payload['session_id'] = opts.sessionId
+    for (const command of installedCommandsFor(payload)) {
+      const dispatch = hookDispatchOf(command)
+      if (dispatch === null) continue
+      const child = spawn(process.execPath, nodeTsArgs(CLI_TS, ['hook', dispatch, ...hookArgsOf(command)]), { env, cwd: TS_ROOT, stdio: ['pipe', 'pipe', 'pipe'] })
+      const run = { pick, line, payload, dispatch, child, stdout: '', stderr: '', exit: new Promise<number | null>((res) => { child.on('close', (code) => res(code)) }) }
+      child.stdout!.setEncoding('utf8').on('data', (d: string) => { run.stdout += d })
+      child.stderr!.setEncoding('utf8').on('data', (d: string) => { run.stderr += d })
+      runs.push(run)
+    }
+  }
+  // The barrier: every hook loaded and blocked in its read of stdin.
+  const deadline = Date.now() + 120_000
+  for (;;) {
+    const exited = runs.find((r) => r.child.exitCode !== null)
+    if (exited) throw new Error(`hook ${exited.dispatch} for line ${exited.line} exited before its payload was handed over\n${exited.stderr}`)
+    if (runs.every((r) => blockedOnStdin(r.child.pid!) === true)) break
+    if (Date.now() > deadline) throw new Error('the hooks did not all reach their read of stdin within 120 s')
+    await new Promise((res) => setTimeout(res, 15))
+  }
+  const startedAt = Date.now() / 1000
+  for (const r of runs) r.child.stdin!.end(JSON.stringify(r.payload))
+  const codes = await Promise.all(runs.map((r) => r.exit))
+  const endedAt = Date.now() / 1000
+  for (const [i, r] of runs.entries()) {
+    if (codes[i] !== 0) throw new Error(`hook ${r.dispatch} for line ${r.line} (${String(r.payload['hook_event_name'])}) exited ${codes[i]}\n${r.stderr}`)
+  }
+  return picks.map(({ events, line }, pick) => {
+    const mine = runs.filter((r) => r.pick === pick)
+    return { line, event: String(events[line]!['hook_event_name']), payload: mine[0]?.payload ?? { ...events[line]! }, hooks: mine.map((r) => r.dispatch), startedAt, endedAt, stdout: mine.map((r) => r.stdout) }
+  })
+}
+
 // ── The developer trusting Codex's hooks with /hooks (D406, D407) ──────
 
 /** Codex's own account of its hooks under a redirected HOME: the real
