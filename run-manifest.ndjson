@@ -653,13 +653,13 @@
 {"file":"features/journal-workers.feature","title":"when the stop hook could not ask, the wrapper's send-back is the leg's one","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"1 reviewers in one launch that start from checkpoint number 3 each write a number of their own [1]","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"2 reviewers in one launch that start from checkpoint number 3 each write a number of their own [2]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `Explore` is stored with one line on its reach [2]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `Plan` is stored with one line on its reach [3]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `general-purpose` is stored with one line on its reach [1]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the role \"workflow-subagent\" is refused with the reason and the way to brief a workflow","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `Explore` is stored with one line on its reach [2]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `Plan` is stored with one line on its reach [3]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `general-purpose` is stored with one line on its reach [1]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the role \"workflow-subagent\" is refused with the reason and the way to brief a workflow","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief for `general-purpose` reaches its subagents outside a workflow and inside one","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a brief for a custom agent type draws no line on a built-in type's reach","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a brief stays in effect across sessions and workflow launches until its run is closed","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"a brief for a custom agent type draws no line on a built-in type's reach","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"a brief stays in effect across sessions and workflow launches until its run is closed","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a briefed subagent of a workflow is registered in both the workflow's run and its brief's run","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"a chain of 2 workers under one workflow subagent reads as a tree 2 levels deep [1]","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"a chain of 3 workers under one workflow subagent reads as a tree 3 levels deep [2]","status":"unbound"}
@@ -669,8 +669,8 @@
 {"file":"features/journal-workflow-briefs.feature","title":"a launch of 1 reviewers and 2 default subagents under checkpoint number 3 [1]","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"a launch of 1 reviewers and 2 default subagents under checkpoint number 64 [4]","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"a launch of 2 reviewers and 2 default subagents under checkpoint number 3 [5]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a refused brief for \"workflow-subagent\" makes no subagent of a later workflow a leg of its run","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"a stored brief for \"workflow-subagent\" from before beta.5 is kept as written and no longer handed out","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"a refused brief for \"workflow-subagent\" makes no subagent of a later workflow a leg of its run","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"a stored brief for \"workflow-subagent\" from before beta.5 is kept as written and no longer handed out","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a worker a workflow's subagent starts makes the run read as a tree","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"a worker that outlived its workflow's result stops reading not yet ended when it finishes or is noticed gone","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"a worker whose starting call the journal did not capture is placed by its ticket alone","status":"unbound"}
@@ -682,22 +682,22 @@
 {"file":"features/journal-workflow-briefs.feature","title":"an old brief and the subagent that joins its run are said by name","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"an unrelated launch of 1 subagents with 1 reviewers names each reviewer beside the result [1]","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"an unrelated launch of 3 subagents with 2 reviewers names each reviewer beside the result [2]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"closing a brief's run ends the brief","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"closing a brief's run ends the brief","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"the brief's run names the workflow launch each of its legs ran in","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the doctor names a stored brief for \"workflow-subagent\" as no longer handed out [3]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the doctor names every brief in effect, one written 64 days ago and last handed out 0 days ago [6]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the doctor names every brief in effect, one written 9 days ago and last handed out 9 days ago [3]","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"the doctor names a stored brief for \"workflow-subagent\" as no longer handed out [3]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"the doctor names every brief in effect, one written 64 days ago and last handed out 0 days ago [6]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"the doctor names every brief in effect, one written 9 days ago and last handed out 9 days ago [3]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"the lanes of a workflow's reviewer and of a default subagent are reached by every route they belong to","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"the line beside the result counts 1 workers apart from 1 subagents [2]","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"the line beside the result counts 1 workers apart from 3 subagents [1]","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"the line beside the result counts 2 workers apart from 3 subagents [3]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the session-start packet names a stored brief for \"workflow-subagent\" as no longer handed out [1]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the session-start packet names every brief in effect, one written 0 days ago and last handed out 0 days ago [4]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the session-start packet names every brief in effect, one written 9 days ago and last handed out 9 days ago [1]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the status names a stored brief for \"workflow-subagent\" as no longer handed out [2]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the status names every brief in effect, one written 64 days ago and last handed out 9 days ago [5]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"the status names every brief in effect, one written 9 days ago and last handed out 9 days ago [2]","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"the session-start packet names a stored brief for \"workflow-subagent\" as no longer handed out [1]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"the session-start packet names every brief in effect, one written 0 days ago and last handed out 0 days ago [4]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"the session-start packet names every brief in effect, one written 9 days ago and last handed out 9 days ago [1]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"the status names a stored brief for \"workflow-subagent\" as no longer handed out [2]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"the status names every brief in effect, one written 64 days ago and last handed out 9 days ago [5]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"the status names every brief in effect, one written 9 days ago and last handed out 9 days ago [2]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"the workflow's run closes at its result while a worker is still going","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a /restart is not read as an unrelated conversation","status":"unbound"}
@@ -757,6 +757,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow of 64 subagents rides out 120 minutes in which the journal saves nothing [5]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow stopped by the developer reads as stopped before finishing at the moment the journal noticed [1]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow stopped by the main agent reads as stopped before finishing at the moment the journal noticed [2]","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a workflow that runs while an older server still holds the store after install --force is journaled as if there had been no upgrade","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run closed with no agent named reads \"stopped before finishing\" after the client's list of what runs in the background no longer names it [4]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run closed with no agent named reads \"stopped with its session\" after the developer exits Claude Code, stopping it with the session [2]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run closed with no agent named reads \"stopped with its session\" after the session \"S1\" is killed and the next session's start notices it [3]","status":"unbound"}
@@ -824,8 +825,8 @@
 {"file":"features/journal-workflow-reading.feature","title":"a match only in a trail of a run of 1000 leaves breadcrumbs naming the 1 lanes that hold it [4]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a match only in a trail of a run of 64 leaves breadcrumbs naming the 1 lanes that hold it [2]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a match only in a trail of a run of 64 leaves breadcrumbs naming the 3 lanes that hold it [3]","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"a read of a run of 1 launched subagents counts the 1 the journal saw start, and says so [1]","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"a read of a run of 1 subagents names the 0 without a stop, the 0 under a brief and the 0 workers [1]","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a read of a run of 1 launched subagents counts the 1 the journal saw start, and says so [1]","status":"passed"}
+{"file":"features/journal-workflow-reading.feature","title":"a read of a run of 1 subagents names the 0 without a stop, the 0 under a brief and the 0 workers [1]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a run of 1000 launched subagents counts the 997 the journal saw start, and says so [3]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a run of 3 subagents names the 1 without a stop, the 1 under a brief and the 1 workers [2]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a run of 64 launched subagents counts the 61 the journal saw start, and says so [2]","status":"unbound"}
@@ -859,7 +860,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result stays under 3000 characters where naming every subagent would take 2999 [2]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result stays under 3000 characters where naming every subagent would take 3000 [3]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result stays under 3000 characters where naming every subagent would take 3001 [4]","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"the line beside the result stays under 3000 characters where naming every subagent would take 400 [1]","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"the line beside the result stays under 3000 characters where naming every subagent would take 620 [1]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the line says when the run was opened before this session's /clear","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the lines that never give way stay while the briefs and the named subagents do","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome","status":"unbound"}
@@ -922,7 +923,7 @@
 {"file":"features/journal-workflows.feature","title":"no row of a large workflow is missing its writer or the time its event happened","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"no subagent's lane is left without the identical call its subagent made","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"no workflow subagent told to skip the orientation routine spends its first tool calls on it","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"one of two overlapping workflows finishing neither lists nor settles the other's subagents","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"one of two overlapping workflows finishing neither lists nor settles the other's subagents","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"the client's failure event settles a subagent at once as ended without a stop event","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"the inner workflow's grouping is extra detail, shown where found and unknown where not","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"two overlapping workflows keep identical calls apart and each closes its own run","status":"unbound"}
@@ -938,4 +939,4 @@
 {"file":"features/journal-workflows.feature","title":"with 1 subagents and 2 agents writing at once, each agent's history rebuilds from the store alone [1]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"with 3 subagents and 4 agents writing at once, each agent's history rebuilds from the store alone [2]","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"workflows of 1 and 2 subagents running at once keep two runs, each lane naming its own [2]","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"workflows of 3 and 2 subagents running at once keep two runs, each lane naming its own [1]","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"workflows of 3 and 2 subagents running at once keep two runs, each lane naming its own [1]","status":"passed"}
