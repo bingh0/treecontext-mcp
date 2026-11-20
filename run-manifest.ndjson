@@ -811,9 +811,9 @@
 {"file":"features/journal-workflow-continuity.feature","title":"when no default subagent of a workflow reports the type \"workflow-subagent\", the doctor and the status say the assumption looks broken, from the moment the journal first saw it [3]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a default handoff does not commit every workflow subagent's structured reply unwarned","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"a default handoff from 1 workflow runs of 1 subagents keeps the 0 briefed summaries and leaves 1 out [1]","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a default handoff from 1 workflow runs of 1 subagents keeps the 0 briefed summaries and leaves 1 out [1]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default handoff from 2 workflow runs of 3 subagents keeps the 3 briefed summaries and leaves 0 out [2]","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent asking by name reaches its run's other subagents or the whole store","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent in a workflow of 1 searches its own lane and its launch [1]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent in a workflow of 1000 searches its own lane and its launch [3]","status":"unbound"}
@@ -843,7 +843,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"a workflow run's default export of 1000 subagents says how many replies it holds [3]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a workflow run's default export of 64 subagents says how many replies it holds [2]","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a workflow subagent of a named agent type searches its role's earlier trail and the plan as today","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"a workflow subagent's prompt travels only in a whole export","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a workflow subagent's prompt travels only in a whole export","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a workflow's result does not arrive with nothing from treecontext beside it","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"every ordinary search reply ends with a count of 0 lanes with no summary, 0 not yet ended [1]","status":"unbound"}
@@ -852,7 +852,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"no subagent's row reads as another's after a /clear","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the breadcrumbs and the count line go to a session's own agent and to no subagent","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"the briefs give way first, to one line","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"the briefs give way first, to one line","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a result says when the journal was down or cannot be read","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a run's result names the subagents worth a look and counts the rest","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result of a run of 1 subagents counts 1 with a summary and 0 without a stop [1]","status":"unbound"}
@@ -889,7 +889,7 @@
 {"file":"features/journal-workflows.feature","title":"a resumed subagent keeps its one lane and is counted once","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent's outcome and summary are those of its latest ending","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent's work never lands in a second lane, nor reads as ended while it writes","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"a row's event time is the moment the hook received the event, kept apart from the moment it was stored","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a row's event time is the moment the hook received the event, kept apart from the moment it was stored","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a stalled subagent and one the developer stopped read as one of the three outcomes by the same test","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a structured reply or a plain final message is the subagent's summary, found through the run","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a subagent settled by a failure event that acts again under the same id is live again","status":"unbound"}
