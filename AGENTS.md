@@ -495,21 +495,31 @@ npm run typecheck
 
 ### Running tests (gherkin-node-test; reasons: https://github.com/bingh0/gherkin-node-test#running-the-suite)
 
-The full suite takes about 11 minutes, and `tests/journal/features.test.ts`
-sets that time: it runs the 20 charter features one after another (662 s
-of a 664 s run, measured 2026-11-15, Node 24.22.3, 2 of 20 threads busy).
+Each feature runs in its own test file (`tests/journal/shards/<feature>.test.ts`
+for the charter tier, `tests/features-design/<feature>.test.ts` for the
+design tier), so the features spread over vitest's workers and the longest
+single test file sets the time of a full run. The reporter that joins the
+shards is listed in `vitest.config.ts`.
 
 - While working, run one scenario or one feature with one name filter,
   aimed at the test file that holds it. A scenario is named
   `<Feature title> :: <Scenario title>`:
-  - charter: `npx vitest run tests/journal/features.test.ts -t "<Feature title> :: <Scenario title>"`
-  - design tier: `npx vitest run tests/features-design.test.ts -t "<Feature title> :: <Scenario title>"`
+  - charter: `npx vitest run tests/journal/shards/<feature>.test.ts -t "<Feature title> :: <Scenario title>"`
+  - design tier: `npx vitest run tests/features-design/<feature>.test.ts -t "<Feature title> :: <Scenario title>"`
   - a whole feature: end the filter at `<Feature title> :: `
-- Under vitest a filter that matches nothing exits 0 (a known deviation of
-  gherkin-node-test's vitest adapter): read the summary line, and take
-  "0 passed" for a wrong selection, not for green.
-- A filtered run does not write `run-manifest.ndjson`. A full run does: if
-  it changed the manifest, a scenario's status changed.
+- A name filter that runs no scenario and no test anywhere in the run is
+  red (gherkin-node-test 0.12.1, with the reporter): a misspelled filter
+  fails instead of reading as green.
+- A filtered run, or a run of some test files, writes no
+  `run-manifest.ndjson` (and the design tier's) and does not check for a
+  feature nobody runs. A full run (`npx vitest run`, no file path) writes
+  both: if it changed a manifest, a scenario's status changed.
+- Never pass `--reporter` on a command line: it replaces the config's list,
+  drops gherkin-node-test's reporter, and every shard then fails. Put extra
+  reporters (a JSON one, say) in `vitest.config.ts`.
+- Keep `GNT_SHARD_DIR` out of `LEAK_KEYS` (`tests/helpers/cli-spawn.ts`):
+  it is how the reporter reaches the workers. Stay on vitest's forks pool:
+  under threads four design scenarios fail, because they redirect HOME.
 - Run the whole suite once before handing work back.
 - During a stage run target-only mutants for what changed. Before a release
   run the full mutation table.

@@ -73,22 +73,27 @@ lie about what it checked.
 
 - **Runner (ratified 2026-07-17 as linter-only; switch landed 2026-07-23,
   6ed236f; sole executor corpus-wide since 2026-08-26, bc78987):
-  gherkin-node-test 0.11.0 is both linter and executor for the whole
-  corpus.** `features.test.ts` runs every `.feature` sitting directly in
+  gherkin-node-test 0.12.1 is both linter and executor for the whole
+  corpus.** each `.feature` sitting directly in
   `features/` (the intent tier — the corpus moved out of this directory
-  in the 2026-08-25 reorg) through the `gherkin-node-test/vitest`
-  adapter; `runFeatures` reads one directory, not a tree, so the design
-  tier under `features/design/` is its own runner call in
-  `tests/features-design.test.ts` — one directory, one runner file, one
-  manifest, which is also why the design tier is one serialized vitest
-  file rather than several. The
+  in the 2026-08-25 reorg) runs in its own test file,
+  `tests/journal/shards/<feature>.test.ts`, through the
+  `gherkin-node-test/vitest` adapter (0.12.1: one feature per test file,
+  so the features spread over vitest's workers; the reporter in
+  `vitest.config.ts` joins the shards into one run and writes the
+  manifest). `tests/journal/shard.ts` holds what the shards share: the
+  host skips and the run manifest, and `wip-list.ts` the one debt
+  register every shard passes whole. The design tier under
+  `features/design/` is the same shape in `tests/features-design/`, with
+  its own manifest. The
+  The
   parse that lints a file is the parse that runs it. vitest-cucumber,
   which had stayed on as executor for the legacy implementation-pin
   suites, retired when the last of them converted (bc78987). Step
   bodies live in definer modules — `tests/journal/steps/` for this
   tier, `tests/steps/` for the design tier — with the journal tier's
-  shared world and wave harnesses beside the runner (see the layout
-  note in `features.test.ts`). Each journal feature is typed against
+  shared world and wave harnesses beside the shards (see the
+  note in `shard.ts`). Each journal feature is typed against
   its OWN world (gnt annotates map entries `Definer<MyWorld>`): a core
   `World` in `world.ts` holding only what its helpers and two-or-more
   waves read, plus one interface per wave — beside its harness
