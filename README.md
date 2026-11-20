@@ -106,10 +106,8 @@ store `0.1.0-beta.3` has migrated stops draining until you restart it. A
 `0.1.0-beta.2` migrated, it kept draining, but without beta.2's
 re-indexing of treecontext's own echoes, so the echoes it drained were
 indexed with their results until a beta.2 server healed them. Quit first
-and none of it happens. Upgrading to `0.1.0-beta.5`: after `treecontext
-install --force`, restart every open Claude Code session; a beta.4
-server still running steps aside once beta.5 has moved the store to its
-schema, and drains nothing until its session restarts.
+and none of it happens. For beta.5, see "Upgrading to `0.1.0-beta.5`"
+below.
 
 Install the new beta over the old one:
 
@@ -153,17 +151,63 @@ text (`doctor` says "skill outdated" until it does). Coming from
 worker variables (`env_vars`) to an existing Codex CLI entry; until you
 re-run it, Claude Code keeps summarising idle sessions.
 
+**Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
+**restart every open Claude Code session**. What an upgrade changes:
+
+- The store's schema moves from 37 to 44 (migrations 038 to 044, all
+  additive) the first time a beta.5 server opens it, after the automatic
+  copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
+  beside it (the number is the schema the store was at). beta.4 then
+  refuses the store (`SchemaVersionError`), so going back to beta.4 means
+  restoring that copy, without what was written after the upgrade.
+- Migration 044 is the one that changes rows already in the store. Runs
+  an earlier build recorded with "unnamed" as the opener or closer are
+  named where the journal's own records show who (the call's own echo and
+  the session's registration), and read "never identified", with why,
+  where they do not. It runs once, behind that backup; killed halfway it
+  is undone and done again at the next open. **When you are told:** the
+  first session you start after `install --force` usually meets the store
+  before the migration has finished, so its start says nothing of this
+  yet. The one line, "at this version's upgrade, N runs … were named from
+  the journal's own records, and M were not", comes in the packet of the
+  next session start that runs live (a start, resume or `/clear`, not a
+  compaction), once. A store with no such run is told nothing.
+- Between `install --force` and that first open, hooks meet a store still
+  at the old schema. They never migrate it. Every event the new journal
+  acts on (a workflow's launch and result, a subagent's start, stop and
+  calls, the Agent tool's result, a stop's list of background tasks, a
+  failure, a session end) **waits whole beside the store**, in arrival
+  order, and the new server **replays** each at its own moment as soon as
+  it has migrated the store. The main agent's other events are captured as
+  before. While events wait, a session start says so in one line; the
+  first start after the replay says how many events, of how many sessions,
+  were replayed and how many could not be. A store a migration holds
+  locked for long, or any store that cannot be written, is treated the
+  same way (§8, "Held events").
+- **A beta.4 process left running** (an open session's server, a hook it
+  started) steps aside once beta.5 has migrated the store and drains
+  nothing until its session restarts. It also keeps beta.4's behaviour in
+  two other places until it quits: the lock beside `install-state.json`
+  and the lock beside `bindings.json`, which beta.5 repairs (two waiters on
+  one stale lock could both hold it and lose an update; a live holder's
+  bindings lock was broken after 5 seconds). Quit them to be rid of it.
+- The default byte budget is 256 MiB (it was 128 MiB); a `max_store_bytes`
+  you set keeps its value.
+- `treecontext doctor` gains rows for what this build keeps (§8, "What
+  the doctor says of workflows").
+
 **Upgrading to `0.1.0-beta.4`.** Re-run `treecontext install`. What an
 upgrade changes:
 
-- The store's schema moves from v32 to v36 (migration 033: a headless
+- The store's schema moves from v32 to v37 (migration 033: a headless
   worker's notes dedup within its own lane; migration 034: a staged tool
   call carries the client's id for it and how it ended; migration 035: a
   worker's registration records which numbering of processes its process
   id belongs to; migration 036: a staged tool call carries the client that
-  stated it succeeded) the first time a beta.4 server opens it, after the
+  stated it succeeded; migration 037: a staged row carries the client whose
+  hook staged it) the first time a beta.4 server opens it, after the
   automatic copy of the store as it was,
-  `treecontext.db.pre-migration-v32.bak` beside it. All four migrations are
+  `treecontext.db.pre-migration-v32.bak` beside it. All five migrations are
   additive and change no existing row. `0.1.0-beta.3.1` then refuses the
   store (`SchemaVersionError`: the store is newer than the build), so going
   back to beta.3.1 means restoring that copy, without what was written
@@ -567,11 +611,14 @@ one stopped.
 ```
 
 `brief_for` is the role the brief is for: a Claude Code subagent type, or
-the `--role` of a headless worker. `checkpointer` is the role that writes
+the `--role` of a headless worker (a brief for the role every default
+workflow subagent shares is refused; see "Dynamic workflows" below).
+`checkpointer` is the role that writes
 the key's checkpoint at the end. A brief stays in effect until a newer
 brief for the same role and key names it in `supersedes`, or until the run
 closes (`treecontext_insert` with metadata `kind: "run-close"`, `run` and
-`reason`). The run opens by itself when its first leg starts.
+`reason`; a workflow's own run is never closed this way). The run opens by
+itself when its first leg starts.
 
 **A subagent leg (Claude Code).** When a subagent starts, the SubagentStart
 hook looks for a brief in effect for its role. With none, no leg is made:
@@ -642,6 +689,183 @@ does the same with `treecontext_export` and `run` (`form: "whole"` with
 of its own as a record of what happened elsewhere, never a replay: an
 imported brief steers no role, and an imported checkpoint takes no number
 in your sequence.
+
+### Dynamic workflows
+
+Claude Code's `Workflow` tool runs a script that starts many subagents at
+once. treecontext journals it as one run with a lane for each subagent,
+so that one search or one read can tell what the workflow did, and so
+that a session after a `/clear` can say what each subagent was doing.
+The journal records workflows from Claude Code only (checked against
+recorded sessions of 2.1.327 and 2.1.328). Nothing here needs setup
+beyond `treecontext install`: the hooks it writes do the capturing.
+
+**What the journal keeps.**
+
+- **One run**, named by the client's run id (`wf_…`), opened at the
+  launch by the agent that launched it and with no brief. Its label is
+  the workflow's name from the launch: the client's words, shown quoted
+  and marked as such. The run closes when the client's notification of
+  the result arrives, and **by no agent's call**: closing a workflow's
+  run by hand is refused, and it reads "closed … with no agent named".
+  A run whose result never arrives stays open and says when the journal
+  last heard from it, and reads `stopped before finishing` once the
+  client's list of background tasks no longer names its workflow, or
+  `stopped with its session` when its session ended at an exit or was
+  found gone.
+- **A lane for each subagent.** A default workflow subagent reports the
+  agent type `workflow-subagent`; its rows are written by
+  `workflow-subagent@<agent id>` and carry the run, and what it reports at
+  its stop is its lane's summary row. Every call is one row of its own
+  writer, lane, run and moment. A subagent that cannot be placed in one
+  run at its start (two workflows open at once, or a named agent type) is
+  a lane whose run is "not yet known", counted in no run until its stop
+  event or the client's run file names its run. A subagent with no stop
+  event reads "not yet ended", never "running": the journal knows that
+  no stop came, not that work goes on.
+- **One line beside the result.** When the notification of a workflow's
+  result reaches the prompt, treecontext adds one line (under 3000
+  characters): the run, its label, how many subagents ended with a
+  summary, stopped leaving no summary, ended without a stop event or are
+  not yet ended, the subagents that did not end with a summary by id, how long the journal
+  was down while the run ran where it was, and how to read the run. The
+  client's own result is never touched.
+- **A read of the run**: `treecontext_export` with `run` set to its id.
+  Facts (state, when it opened and closed, last heard from), counts for
+  the whole run, every subagent that did not end with a summary by id,
+  label and what its lane holds, and the rest by pointer, never by text.
+- **A section in the packet after a `/clear`**, and in `treecontext_status`
+  (`workflow_runs`), on the runs still open and the runs stopped
+  unfinished.
+- **On a search**, breadcrumbs into the subagents' trails and a count line
+  (below).
+
+**What an agent should do with each.**
+
+| It sees | It does |
+| --- | --- |
+| The line beside the result says every subagent ended with a summary | Takes the run as whole. Reads a summary by its pointer only when it needs the words: a subagent's summary was written for a script and can quote anything the subagent saw. |
+| The line names subagents that stopped leaving no summary or ended without a stop event | Reads the run (`treecontext_export` with `run`), then a lane: `treecontext_export` with `writer` set to the subagent's id. |
+| The packet after a `/clear` names a run still open | Reads it before deciding the work is done. A run reads open until its result arrives, the client's list drops it or its session ends; it cannot be closed by hand. |
+| A search reply has `trails` | Matches exist in a subagent's trail that the search does not return: search that lane (the reply gives the call) or read the run. |
+| A reply ends with `lanes_with_no_summary` | `treecontext_query` with `list_lanes_with_no_summary` lists those lanes, narrowed by time, type, label, run or outcome. |
+| A default handoff says N workflow subagents' summaries were left out | `treecontext_export` with `run` set to a run's id gives the run's summaries; read them before the file is committed. |
+
+**What it deliberately does not do.**
+
+- It does not ask the dispatching agent to name, label or type its
+  workflow subagents: a prompt that costs every session a line and that
+  nothing enforces. A label is the client's own optional field, shown as
+  the client's words.
+- It does not close a run by hand, call a subagent "running", or say how
+  many subagents a script meant to start: the counts are of the
+  subagents the journal saw start, and the read says so.
+- It does not name an agent by a guess. A run's opener and closer read as
+  a name, "no agent named", "not yet known" while the journal can still
+  learn who, or "never identified" with why.
+- It puts no summary's text in a run's read, and no unbriefed workflow
+  subagent's summary in a default handoff.
+- It adds no behaviour for an external harness: a harness reads a
+  workflow's run by the means it reads its own (the lookup by run and key,
+  the run export, plain SQL), and nothing it does today changes.
+
+**Briefing a workflow's subagents.** A brief for the role every default
+workflow subagent shares, `workflow-subagent`, is refused and nothing is
+stored: it would reach every default subagent of every workflow, never
+only the ones you meant. Give the subagents you want to brief a custom
+agent type of their own and address the brief (`brief_for`) to that type;
+only its subagents take it. A brief for one of the built-in types, which
+`src/brief-policy.ts` lists as `general-purpose`, `Explore` and `Plan`,
+is stored and works, and the reply says how far it reaches: every
+subagent of that kind, inside a workflow and outside one, until its run
+is closed. A type Claude Code adds later draws no such line until that
+list is updated. A brief for `workflow-subagent` stored by an earlier
+beta is kept as written and handed to no one; the packet, the status and
+`treecontext doctor` list it as "Brief no longer handed out", and closing
+its run takes it off the list.
+
+**A worked example.** The outputs are what the tools returned against a
+store built by replaying a recorded Claude Code 2.1.328 session of a
+workflow of three subagents that each made two tool calls; ids are
+shortened by trimming (`…`), nothing else is changed.
+
+1. The workflow's result arrives. The line beside it:
+
+   ```text
+   treecontext: workflow run "wf_9eb585da-fa1" (label "w3x2"): 3 subagents, 3 ended with a
+   summary, 0 stopped leaving no summary, 0 ended without a stop event; 0 workers apart from
+   them. Read the run: treecontext_export with run "wf_9eb585da-fa1"; one subagent's lane:
+   treecontext_export with writer set to its id.
+   ```
+
+   Every subagent ended with a summary, so the agent takes the run as whole.
+   (Workers read 0 because workers a subagent starts are not built yet.)
+
+2. It wants the run's facts: `treecontext_export` with
+   `{ "run": "wf_9eb585da-fa1" }` returns, beside the run's rows, a
+   `run_read` (trimmed):
+
+   ```json
+   "run_read": {
+     "facts": { "run": "wf_9eb585da-fa1",
+                "label": { "text": "\"w3x2\"", "mark": "the client's words" },
+                "state": "closed", "last_heard": "18:42", "launched": "once", "…": "…" },
+     "counts": { "subagents": 3, "ended_with_a_summary": 3, "stopped_leaving_no_summary": 0,
+                 "ended_without_a_stop_event": 0, "not yet ended": 0, "under_a_brief": 0, "workers": 0 },
+     "counts_of": "the subagents the journal saw start; nothing is said of how many subagents the workflow's script meant to start",
+     "named": [],
+     "ended_with_a_summary": { "count": 3, "listed": [
+       { "agent_id": "a646b21b…", "label": { "text": "\"a1\"", "mark": "the client's words" },
+         "outcome": "ended with a summary", "lane_holds": "its lane holds 2 tool calls",
+         "saw": { "start": "arrived", "stop": "arrived", "summary": "left", "lane": "has no gap" },
+         "summary_pointer": "e59edbf3…" }, "…" ],
+       "read_one": "treecontext_export with writer set to its id reads its lane; treecontext_export with node_id set to its summary pointer reads its summary" }
+   }
+   ```
+
+   The same reply says the run was opened by `main` and closed "by the
+   workflow finishing, with no agent named" (`run_by`).
+
+3. A later search from the main agent, `treecontext_query` with
+   `{ "query": "echo" }`, returns the two hits of the main lane and, since
+   the same words match in the subagents' trails, which the search does
+   not return (trimmed):
+
+   ```json
+   "trails": {
+     "says": "6 more matches lie in subagents' trails, which this search does not return: 6 in the workflow run \"wf_9eb585da-fa1\".",
+     "runs": [ { "run": "wf_9eb585da-fa1", "matches": 6, "lanes_holding_a_match": 3,
+                 "lanes": [ { "agent_id": "a392e259…", "label": { "text": "\"a3\"", "…": "…" }, "matches": 2 }, "…" ],
+                 "read_run": "treecontext_export with run \"wf_9eb585da-fa1\"" } ],
+     "search_one_lane": "treecontext_query with scope \"all\" and metadata_filter {\"_writer_agent_id\": \"<the lane's id>\"}",
+     "read_one_lane": "treecontext_export with writer set to the lane's id"
+   },
+   "lanes_with_no_summary": "No subagent lane lacks a summary."
+   ```
+
+   To read what subagent `a3` did, the agent follows `search_one_lane` or
+   `read_one_lane`.
+
+4. Another session, another run: the developer typed `/clear` while a
+   workflow of three subagents was working. The packet of the new session
+   carries, after the chapter summary and before the rest:
+
+   ```text
+   Workflow run "wf_46a5784a-27b" (label "sleep-marker-a", the client's words), still open:
+   3 subagents, 0 ended, 3 not yet ended, 0 gave no stop; last heard from at 18:42. Not yet
+   ended: a9b0d663… ("sleep-agent-1", the client's words), a855a6c0… ("sleep-agent-2", the
+   client's words), aa2d6d88… ("sleep-agent-3", the client's words).
+   Read a run: treecontext_export with run set to its id; one subagent's lane: treecontext_export with writer set to its id.
+   ```
+
+   The agent can say what each subagent was doing before the `/clear`
+   by reading its lane (`treecontext_export` with `writer` set to its id).
+
+**Limits.** What is not built or not yet seen against a real client
+(workers a workflow's subagents start; an exit with a workflow open;
+the extremes of size) is listed in the changelog under "Not in this build
+yet". Where the journal cannot say, it says "not built", "not yet known"
+or "never identified" and does not guess.
 
 ### Headless workers
 
@@ -835,7 +1059,7 @@ and Antigravity CLI are supported first as workers.
 
 | Client | As the main | As a worker (started with `treecontext run`) |
 | --- | --- | --- |
-| Claude Code | **full support**: capture through its hooks, the tools through MCP, the main placed in its checkout's lane, re-orientation after `/clear` and at a fresh start, bookmarks, subagents as legs, and workers of any CLI, Codex CLI and Antigravity CLI among them, started through the doors: the headless one, `treecontext run`, first; dynamic workflows and an external harness to follow | supported: `claude -p` |
+| Claude Code | **full support**: capture through its hooks, the tools through MCP, the main placed in its checkout's lane, re-orientation after `/clear` and at a fresh start, bookmarks, subagents as legs, and workers of any CLI, Codex CLI and Antigravity CLI among them, started through the doors: the headless one, `treecontext run`, first; dynamic workflows journaled as one run with a lane for each subagent (§5, "Dynamic workflows"); an external harness to follow | supported: `claude -p` |
 | Codex CLI | **basic support**: capture through its own hooks (from 0.167.0) and the tools through MCP, with no promise of parity with a Claude Code main. Differences from a Claude Code main: no bookmark ask and no send-back at a turn's end; subagents are helpers, never legs; a packet after Codex's own clear and an automatic compaction are unrecorded (§6, "Codex CLI as a main: best effort") | supported: `codex exec` |
 | Antigravity CLI | **basic support**: capture through its named hook (from 1.5.3) and the tools through MCP, with no promise of parity with a Claude Code main. Differences from a Claude Code main: an agy main is captured but placed in no checkout's lane (its rows read as writer unknown, found by a search of the whole store, and it registers no self); its subagents are captured as sessions of their own and not linked to it; it receives no re-orientation packet; a call agy refuses leaves no entry; a shell command's outcome is read from its text (§6, "Antigravity CLI capture") | supported: `agy -p` |
 
@@ -1192,6 +1416,30 @@ treecontext stores rm <name> --yes
 treecontext backup ~/journal-backup.db
 ```
 
+**What a session's registration keeps (beta.5):** each session's start
+records, on that session's own registration in the store, the facts of
+the client process its hooks run under: this machine's host name, the
+process id, the process's start moment and, on Linux, its exact start
+token and the numbering of processes it belongs to. They are read on this
+machine only, by a later session's start and by a read of the session
+(`treecontext_export` with `session`), to tell whether that session's
+client still runs, so that a killed session's workflow is settled. They
+leave the store in no export and no handoff; a backup copies them with the
+rest of the store (`docs/security.md`).
+
+**Workflow run archives (beta.5):** when the store is over the number of
+captured entries it keeps or over its byte budget, the captured tool
+calls of a workflow run are moved out first, before any older session is
+archived or any row shrunk: finished runs first, oldest result first. They
+are written to `archive/workflow-run-<run>.json` beside the store (the
+directory private to your user, the file `0600`), and a tombstone naming
+the run, the number of calls and the archive stays in the journal. The
+run's summaries, its open and close rows and every note stay. A read of
+the run says which part was archived and where. Events that wait beside
+the store (§8, "Held events") are kept in its directory (the temp
+directory where that takes no file), up to 32 MiB; past that an event is
+not kept and is a capture gap.
+
 **Migration backups:** before any store migration or schema update,
 additive or destructive, your store is copied aside
 (`treecontext.db.pre-migration-v<N>.bak`, inside the store's directory)
@@ -1297,6 +1545,58 @@ writes Codex CLI's entry to `~/.codex/config.toml` and does not read
 **Entries marked `[capture gap]`.** Not a bug: the journal recording its
 own holes where an event was dropped or failed to ingest. Trust them over
 assuming the record is complete.
+
+**What the doctor says of workflows (beta.5).** Five rows, each shown only
+where the store bound to the directory you ran `doctor` in holds something
+to say.
+
+- **`Workflow runs`.** One row for the store's workflow runs, in these
+  clauses: `open:` the runs not yet closed; `stopped unfinished:` the runs
+  the client's list of background tasks stopped naming with no result
+  (with when the journal noticed); `stopped unfinished with its session:`
+  the runs whose session ended at an exit or was found gone; `with a gap in
+  a lane:` the runs that lost an event; and `finding:` an assumption of
+  the journal that looks broken (the client stopped sending subagent
+  start and stop events, a launch's result carries no run id, or no
+  default subagent reports the type `workflow-subagent`), since when and on
+  which client version. Open runs alone are `ok`: a workflow is running,
+  or its result has not arrived. A run stopped, a gap or a finding is
+  `warn`. What to do: read the run with `treecontext_export` and `run`.
+  A stopped run stays listed for as long as the store keeps the run; the
+  doctor does not close it, and nothing closes a workflow's run by hand. A
+  finding is something seen, never a verdict on the client: the journal
+  goes on recording, and a report of it (§9) helps.
+- **`Held events`.** Events kept beside the store instead of in it, told
+  apart: events "set aside … after repeated attempts to land them failed"
+  (each has a `[capture gap]` entry saying what was not done; nothing
+  replays them; `warn`); events "that arrived while the store waited for
+  its upgrade" and still wait (restart every session on this version so
+  its server replays them; `ok`); and events "that arrived while the store
+  could not be written", with the store's own refusal (locked, read-only,
+  unopenable, disk full; `warn`). For that last one clear the cause (free
+  disk space, end the process holding the lock, fix the permissions): the
+  server writes them, in order and at their moments, once the store can
+  be written. Until then a workflow's result that arrives is told "the
+  journal is unavailable".
+- **`Briefs`.** Each brief in effect with its role, run, key, how many days
+  ago it was written and when it was last handed out, and each "Brief no
+  longer handed out" (addressed to the role every default workflow
+  subagent shares; `warn`). What to do: brief a workflow's subagents
+  through a custom agent type ("Dynamic workflows"); close the old
+  brief's run to take it off the list.
+- **`Runs never identified`.** How many runs read "never identified": the
+  journal has no record of who opened or closed them, and names no one by
+  a guess; how many were written before 0.1.0-beta.5. `ok`: nothing to
+  fix. `treecontext_export` with `run` gives each one's reason (`run_by`).
+- **`Session ends`.** How many sessions with no end recorded have no client
+  process recorded, so a kill of one of them is never noticed (a client
+  this build does not recognise, a hook command with a process in front of
+  the hook, or a session from before 0.1.0-beta.5); `ok`. What it means: if
+  such a session is killed with a workflow open, nothing settles the run
+  until the client's list drops it. To make later sessions watched, keep
+  install current (`treecontext install --force --agent claude`), and note
+  that a session on another machine, in a sandbox that numbers its own
+  processes, or on Windows is never found gone from here.
 
 **Retrieval feels slow.** Ask the agent to run `treecontext_status` — the
 `retrieval` block shows the store size and this session's query latency,
