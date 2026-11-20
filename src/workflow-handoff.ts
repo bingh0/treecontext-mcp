@@ -1,0 +1,94 @@
+/**
+ * What a handoff and an export carry of a workflow's run (D567, D586, D589,
+ * D591), in one place so the store's rows and the reply's words cannot part.
+ *
+ * A default handoff carries no summary of a workflow subagent that worked
+ * under no brief (D586): the reply says how many were left out and how to
+ * export a run, and the file holds one line for each workflow run, its id,
+ * its label when known, when it ran and its counts. A briefed subagent's
+ * summary is prose written for whoever takes the work next and goes as it
+ * is. A run's own default export carries every summary it has (D589, D721)
+ * and says how many replies the file holds and that they can quote whatever
+ * those subagents saw; it is a notice, never a question.
+ *
+ * A subagent is a workflow's, for this, when its registration names a run
+ * (`workflow_run`), reports the type a default workflow subagent reports
+ * (D612), or waits to learn its run (`workflow_wait`, D669): leaving one of
+ * those out of a handoff costs a reader a pointer, and putting one in could
+ * commit what a script's subagent quoted. It worked under a brief when its
+ * registration names a brief's run (`run`, D320), as the census counts it.
+ */
+import { SUBAGENT_SUMMARY_KIND } from './run-kinds.js'
+import { hasRegistry, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
+import { WORKFLOW_SUBAGENT_TYPE } from './workflow-runs.js'
+import { runReadOf } from './run-read.js'
+import type { RunCensus } from './workflow-run-census.js'
+
+/** The registry rows that are a workflow subagent's, as a WHERE term; null
+ *  where the store has no registry or no column that could name one. */
+function workflowLaneTerm(db: RegistryHandle): string | null {
+  if (!hasRegistry(db)) return null
+  const terms: string[] = []
+  if (registryHasColumn(db, 'workflow_run')) terms.push('workflow_run IS NOT NULL')
+  terms.push(`COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE}'`)
+  if (registryHasColumn(db, 'workflow_wait')) terms.push('COALESCE(workflow_wait, 0) = 1')
+  const lane = `(${terms.join(' OR ')})`
+  // Choice 1: a lane of a briefed role is read as the census reads it, by
+  // the brief's run on its registration; a store with no such column holds
+  // no brief for any lane.
+  const unbriefed = registryHasColumn(db, 'run') ? ' AND run IS NULL' : ''
+  return `agent_id != ''${unbriefed} AND ${lane}`
+}
+
+/** A node WHERE term (over a namespace's own rows) for the summary rows a
+ *  default handoff leaves out: those whose writer is an unbriefed workflow
+ *  subagent; null where there is no such lane to name. */
+export function leftOutSummariesTerm(db: RegistryHandle): string | null {
+  const lane = workflowLaneTerm(db)
+  if (lane === null) return null
+  return `(json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}' AND json_extract(metadata_json, '$._writer_agent_id') IN (SELECT agent_id FROM session_registry WHERE ${lane}))`
+}
+
+/** The workflow runs this namespace's store holds, by name: a run a lane's
+ *  session has rows of here, or one whose open row is here. */
+export function workflowRunsOfTree(db: RegistryHandle, treeId: number | null, openedHere: (run: string) => boolean): string[] {
+  if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
+  const rows = db.prepare(
+    `SELECT DISTINCT workflow_run AS run FROM session_registry r WHERE workflow_run IS NOT NULL AND agent_id != ''
+       AND EXISTS (SELECT 1 FROM nodes n WHERE n.session_key = r.session_id ${treeId === null ? '' : 'AND n.tree_id = ?'}) ORDER BY workflow_run`,
+  ).all(...(treeId === null ? [] : [treeId])) as Array<{ run: string }>
+  const runs = new Set(rows.map((r) => r.run))
+  const named = db.prepare('SELECT DISTINCT workflow_run AS run FROM session_registry WHERE workflow_run IS NOT NULL AND agent_id != \'\' ORDER BY workflow_run').all() as Array<{ run: string }>
+  for (const r of named) if (!runs.has(r.run) && openedHere(r.run)) runs.add(r.run)
+  return [...runs].sort()
+}
+
+/** One workflow run's line in a default handoff (D567): its id, its label
+ *  when known, when it ran and its counts, as the read of the run gives
+ *  them, from the same census. */
+export function runLineOf(census: RunCensus): Record<string, unknown> {
+  const rr = runReadOf(census, { list: false }).runRead
+  const facts = rr['facts'] as Record<string, unknown>
+  return {
+    run: facts['run'],
+    ...(facts['label'] !== null ? { label: facts['label'] } : {}),
+    ...(facts['opened_at'] !== undefined ? { opened_at: facts['opened_at'] } : {}),
+    ...(facts['closed_at'] !== undefined ? { closed_at: facts['closed_at'] } : {}),
+    state: facts['state'],
+    counts: rr['counts'],
+  }
+}
+
+/** What a default handoff says of the workflow subagents' summaries it
+ *  left out, and how to export a run (D567). */
+export function leftOutSentence(n: number): string {
+  return `${String(n)} workflow subagent${n === 1 ? "'s summary was" : "s' summaries were"} left out of this handoff: a workflow subagent's summary can quote whatever the subagent saw. `
+    + 'Export one run with treecontext_export and run set to its id (the file holds each subagent\'s summary), '
+    + 'or read a run in the conversation the same way without a path.'
+}
+
+/** What a workflow run's export that holds summaries says of them (D589):
+ *  a notice, nothing to acknowledge. */
+export function repliesSentence(n: number): string {
+  return `This file holds ${String(n)} subagent${n === 1 ? "'s reply" : "s' replies"}, written for a script and not for a reader, and ${n === 1 ? 'it' : 'they'} can quote whatever ${n === 1 ? 'that subagent' : 'those subagents'} saw: read ${n === 1 ? 'it' : 'them'} before the file is committed.`
+}

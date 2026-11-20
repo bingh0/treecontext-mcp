@@ -980,6 +980,7 @@ async function runExport(args: CliArgs): Promise<void> {
     })
     writeHandoffFile(abs, built.text)
     console.log(`Wrote ${built.entries} ${built.entries === 1 ? 'entry' : 'entries'} to ${shown}.`)
+    if (built.leftOutLine !== null) console.log(built.leftOutLine)
   } finally {
     await store.close()
   }

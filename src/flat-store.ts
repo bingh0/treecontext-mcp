@@ -90,6 +90,7 @@ import {
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
 import { readRunCensus, type RunCensus } from './workflow-run-census.js'
+import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
 import { lanesReadingOf } from './run-read.js'
 import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
 import {
@@ -3408,18 +3409,40 @@ export class FlatStore implements MemoryStore {
 
   handoffRows(form: 'summaries' | 'whole', limit?: number): { nodes: ExportedNode[]; total: number } {
     this.ensureOpen()
+    // D586: the default handoff holds no summary of a workflow subagent that
+    // worked under no brief (workflow-handoff.ts).
+    const leftOut = form === 'whole' ? null : leftOutSummariesTerm(this.db)
     const where = form === 'whole'
       ? 'tree_id = ?'
       : 'tree_id = ? AND ('
         + "(json_extract(metadata_json, '$.next_session') = 1 "
         + `AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}') `
         + `OR json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}')`
+        + (leftOut !== null ? ` AND NOT ${leftOut}` : '')
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(this.treeId) as { n: number }).n)
     const rows = limit === undefined
       ? this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at ASC, node_id ASC`).all(this.treeId)
       : (this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, node_id DESC LIMIT ?`)
           .all(this.treeId, Math.max(0, limit)) as Array<Record<string, unknown>>).reverse()
     return { nodes: (rows as Array<Record<string, unknown>>).map((r) => exportNode(r)), total }
+  }
+
+  /**
+   * What a default handoff says of workflow runs (D567, D586): one line for
+   * each workflow run this store holds, and how many workflow subagents'
+   * summaries the default form leaves out (the subagents, not the rows: a
+   * subagent resumed after its summary left two). Empty where the store
+   * holds no workflow run.
+   */
+  workflowHandoff(): { runs: RunCensus[]; leftOut: number } {
+    this.ensureOpen()
+    const names = workflowRunsOfTree(this.db, this.treeId, (run) => runOpenOf(this.db, this.treeId, run) !== null)
+    const runs = names.map((run) => this.runCensus(run)).filter((c): c is RunCensus => c !== null)
+    const term = leftOutSummariesTerm(this.db)
+    const leftOut = term === null ? 0 : Number((this.db.prepare(
+      `SELECT COUNT(DISTINCT json_extract(metadata_json, '$._writer_agent_id')) AS n FROM nodes WHERE tree_id = ? AND ${term}`,
+    ).get(this.treeId) as { n: number }).n)
+    return { runs, leftOut }
   }
 
   /**

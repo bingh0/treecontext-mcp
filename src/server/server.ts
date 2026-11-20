@@ -1747,6 +1747,8 @@ export function createServer(
                 file: target.rel,
                 entries: built.entries,
                 message: `Wrote ${built.entries} ${built.entries === 1 ? 'entry' : 'entries'} to ${target.rel}.`,
+                // D567: how many workflow subagents' summaries were left out.
+                ...(built.leftOutLine !== null ? { workflow_summaries: built.leftOutLine } : {}),
               }, null, 2),
             }],
           }

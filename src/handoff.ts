@@ -29,6 +29,7 @@ import { runReadOf, lanesReadingOf, RUN_READ_LIST_LIMIT, type RunRead } from './
 import type { RunCensus } from './workflow-run-census.js'
 import { FIRST_MOMENTS_NOTE, doorLineNote, errorTailNote, firstMomentLegName, summaryLegName, type RunForm } from './run-export.js'
 import { PROMPT_FOUND_NOTE } from './subagent-endings.js'
+import { runLineOf, leftOutSentence, repliesSentence } from './workflow-handoff.js'
 
 /** Where an import came from and who ran it — the importer's own marks. */
 export interface HandoffSource {
@@ -215,6 +216,9 @@ export interface HandoffExporter {
    *  line beside a result is made from, which the read of the run is made
    *  from too (run-read.ts). */
   runCensus?(run: string): RunCensus | null
+  /** The workflow runs a default handoff gives a line each, and how many
+   *  workflow subagents' summaries its rows leave out (D567, D586). */
+  workflowHandoff?(): { runs: RunCensus[]; leftOut: number }
 }
 
 /** The version of treecontext that wrote a file: this package's own. Both
@@ -291,7 +295,7 @@ export interface BuildHandoffOptions {
 }
 
 /** A run export's reply lines by their keys (BuiltHandoff.runLines). */
-export interface RunLines { first_moments?: string; door_lines?: string; error_tails?: string }
+export interface RunLines { first_moments?: string; door_lines?: string; error_tails?: string; workflow_replies?: string }
 
 export interface BuiltHandoff {
   /** The file's (or the inline reply's) exact text. */
@@ -316,6 +320,10 @@ export interface BuiltHandoff {
    *  when it opened none. */
   innerRuns: string[]
   innerRunsLine: string | null
+  /** A default handoff from a store that holds workflow runs: the line
+   *  saying how many workflow subagents' summaries were left out and how
+   *  to export a run (D567); null otherwise. */
+  leftOutLine: string | null
 }
 
 /** The forms a run's export takes (D300). */
@@ -371,7 +379,28 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     summariesByPointer = kept.length < nodes.length
     nodes = kept
   }
-  const runLines = opts.run !== undefined ? runNotes(nodes, form) : {}
+  const runLines: RunLines = opts.run !== undefined ? runNotes(nodes, form) : {}
+  // D589: a run's export that holds its subagents' summary rows says how
+  // many replies the file holds; a notice, nothing to acknowledge.
+  if (opts.run !== undefined && form === 'skeleton' && census !== null) {
+    const laneAgents = new Set(census.lanes.map((l) => l.agent_id))
+    const held = nodes.filter((n) => {
+      const md = (n as { metadata?: Record<string, unknown> | null }).metadata
+      return md?.['kind'] === SUBAGENT_SUMMARY_KIND && typeof md['_writer_agent_id'] === 'string' && laneAgents.has(md['_writer_agent_id'])
+    })
+    const writers = new Set(held.map((n) => (n as { metadata: Record<string, unknown> }).metadata['_writer_agent_id']))
+    if (writers.size > 0) runLines.workflow_replies = repliesSentence(writers.size)
+  }
+  // D567: a default handoff gives each workflow run a line and says how
+  // many workflow subagents' summaries it left out.
+  const workflow = opts.run === undefined && form !== 'skeleton' && typeof store.workflowHandoff === 'function' ? store.workflowHandoff() : null
+  const workflowRuns = workflow !== null && form === 'summaries' && workflow.runs.length > 0 ? workflow.runs.map(runLineOf) : null
+  const leftOutLine = workflowRuns !== null ? leftOutSentence(workflow!.leftOut) : null
+  // D591: the whole journal, behind its warning, is where a workflow
+  // subagent's prompt travels (choice 2: in the head, under the run and
+  // subagent it was given to, as a run's whole export carries it in its
+  // lanes); no other form of a handoff carries one.
+  const prompts = workflow !== null && form === 'whole' ? workflowPromptsOf(workflow.runs) : []
   const notes = Object.values(runLines)
   const innerRunsLine = innerRuns.length > 0
     ? `This run opened the ${innerRuns.length === 1 ? 'run' : 'runs'} ${innerRuns.join(', ')}, which this file does not carry: export ${innerRuns.length === 1 ? 'it' : 'each'} by name.`
@@ -404,6 +433,8 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     ...(workflowLanes !== null && workflowLanes.lanes.length > 0
       ? { lanes: lanesForForm(workflowLanes.lanes, form), outcomes: workflowLanes.outcomes, run_file: workflowLanes.run_file }
       : {}),
+    ...(prompts.length > 0 ? { workflow_prompts: prompts } : {}),
+    ...(workflowRuns !== null ? { workflow_runs: workflowRuns, workflow_summaries_left_out: { count: workflow!.leftOut, says: leftOutLine } } : {}),
     node_count: nodes.length,
     version: 1,
     namespace: store.namespace,
@@ -438,7 +469,16 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     && Buffer.byteLength(text, 'utf8') > (opts.runReadLimit ?? RUN_READ_LIST_LIMIT)) {
     text = textWith(runReadOf(census!, { list: false }))
   }
-  return { text, entries: nodes.length, total, omitted, notes, runLines, innerRuns, innerRunsLine }
+  return { text, entries: nodes.length, total, omitted, notes, runLines, innerRuns, innerRunsLine, leftOutLine }
+}
+
+/** The prompts the client's run record shows were given to each workflow
+ *  subagent, by run and subagent (D591), for a whole journal export. */
+function workflowPromptsOf(runs: readonly RunCensus[]): unknown[] {
+  return runs.flatMap((c) => c.lanes.flatMap((l) => {
+    const p = (l as { prompt?: { text?: unknown } }).prompt
+    return p !== undefined && p !== null && typeof p.text === 'string' ? [{ run: c.run, agent_id: l.agent_id, prompt: p }] : []
+  }))
 }
 
 /** D591: a subagent's prompt travels only in a whole export, behind its

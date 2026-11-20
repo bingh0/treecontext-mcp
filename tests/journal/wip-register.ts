@@ -389,6 +389,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // ones), the run too large to list (1000 subagents), and the one on what
     // the journal saw of a subagent (no recording leaves a gap in a lane).
     // Pinned below the charter by tests/workflow-run-read.test.ts.
+    // Unit 15 (the handoff and the export) built D567, D586, D589 and D591
+    // and binds none of their scenarios, each Given naming what no recording
+    // holds: the tester's summary "12 tests pass, CSRF fails" and the
+    // chapter summary's words (D567 outline), a workflow subagent's
+    // structured reply or final message (D567, D568, D589: no recording of
+    // a workflow ends in one), the prompt "review login.ts for CSRF" (D591),
+    // a briefed subagent of 3 across 2 runs, and a brief naming the run
+    // "login-rework" with a checkpoint written by a subagent (D479). Pinned
+    // below the charter by tests/workflow-handoff.test.ts, from recordings.
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
