@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
+import { WorkflowRunCloseRefusedError, isWorkflowRun } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
@@ -1038,6 +1039,8 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     const at = opts.at ?? Date.now() / 1000
     const open = runOpenOf(this.db, this.treeId, opts.run)
+    // D542, D543: a workflow's run is closed by no one's hand, whoever asks.
+    if (isWorkflowRun(this.db, opts.run, open?.metadata ?? null)) throw new WorkflowRunCloseRefusedError(opts.run)
     const by = opts.pendingBy === true ? null
       : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped) ?? 'unnamed')
     const refs = [...new Set([...(open ? [open.nodeId] : []), ...idsIn(opts.stamped?.['refs'])])]

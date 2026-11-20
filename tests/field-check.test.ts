@@ -790,14 +790,17 @@ describe('the doctor\'s row, below the charter (mutants of the review)', () => {
     expect(workflowRunsRow(reading({ open: runs(12) }))!.detail).toBe(`open: ${runs(10).join(', ')} and 2 more`)
   })
 
-  it('a run closed by hand after its launch is not listed as open', async () => {
+  it('a run closed by hand after its launch, by a build that allowed it, is not listed as open; this build refuses the close (D542, D543)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession(V, THREE)
     const { run, task } = launchOf(events)
     replayRecordedSession(w, events, { lines: (l) => l < events.indexOf(resultOf(events, task)) })
     expect(runsRow(doctor(w))[0]).toContain(`open: ${run}`)
-    await w.store!.closeRun({ run, reason: 'closed by the developer', by: 'the developer' })
+    await expect(w.store!.closeRun({ run, reason: 'closed by the developer', by: 'the developer' })).rejects.toThrow(/never closed by hand/)
+    expect(runsRow(doctor(w))[0]).toContain(`open: ${run}`)
+    // the close row an earlier build wrote for such a run, as that build wrote it
+    await w.store!.insert('closed by the developer', { metadata: { kind: 'run-close', run, reason: 'closed by the developer', closed_by: 'the developer' } })
     expect(runsRow(doctor(w))[0]).not.toContain('open:')
   }, 240_000)
 })

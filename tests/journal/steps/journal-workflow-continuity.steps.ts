@@ -62,10 +62,11 @@ import { TURN_FAILED_KIND } from '../../../src/subagent-endings.js'
 import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../../src/flat-store.js'
 import { IngestionLoop } from '../../../src/server/ingestion.js'
+import { type WorkflowCloseWorld, workflowContinuityCloseDefiner } from './journal-workflow-continuity-close.steps.js'
 
 type HookBlock = Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; timeout?: number }> }>>
 
-export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld {
+export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld {
   wcSettings?: HookBlock
   wcList?: EventList
   wcDoctor?: CliRun
@@ -337,6 +338,7 @@ function resultMomentOf(w: WorkflowContinuityWorld, run: string): string {
 const workflowLines = (out: string): string[] => out.split('\n').filter((l) => /^\[(ok|warn|fail|info)\]\s+Workflow runs:/.test(l))
 
 export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>): void => {
+  workflowContinuityCloseDefiner(reg)
   reg.define(/^a fresh install of (\S+)$/, async (w: WorkflowContinuityWorld, release: unknown) => {
     const r = isThisRelease(String(release))
     expect(r.ok, `this build is not cut for ${String(release)}: ${r.why}`).toBe(true)

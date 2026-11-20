@@ -138,6 +138,32 @@ export interface RunCensus {
   launches: number
   /** Lanes whose run is not yet known (D669). */
   notYetKnown: number
+  /** When the journal last heard from any of the run's subagents: the
+   *  newest of their registrations, resumptions and the rows their lanes
+   *  wrote; null where it has heard from none (D529). */
+  lastHeard: number | null
+  /** The moment the client's list of background tasks first stopped naming
+   *  the run's newest launch, which had no result (D615), else null: the
+   *  run is stopped before finishing, as of the moment the journal noticed. */
+  unlistedAt: number | null
+}
+
+/** When the journal last heard from any of a run's subagents: the newest
+ *  of their registrations, resumptions and the rows their lanes wrote. */
+function lastHeardOf(db: RegistryHandle, lanes: readonly LaneRead[], chain: readonly string[]): number | null {
+  if (lanes.length === 0) return null
+  const ids = new Set(lanes.map((l) => l.agent_id))
+  let best = Math.max(...lanes.map((l) => Math.max(l.started_at, l.resumed_at ?? -Infinity)))
+  const sessions = [...new Set([...chain, ...lanes.map((l) => l.session_id)])]
+  if (sessions.length === 0) return Number.isFinite(best) ? best : null
+  try {
+    const rows = db.prepare(
+      `SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, MAX(created_at) AS at FROM nodes
+        WHERE session_key IN (${inList(sessions.length)}) AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL GROUP BY agent`,
+    ).all(...sessions) as Array<{ agent: string; at: number }>
+    for (const r of rows) if (ids.has(r.agent) && r.at > best) best = r.at
+  } catch { /* no rows to read: the registrations alone */ }
+  return Number.isFinite(best) ? best : null
 }
 
 /**
@@ -167,7 +193,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   // earlier build's) is closed when it has a close row, and otherwise the
   // journal cannot say whether it is open: not known.
   const launched = db.prepare(`SELECT COUNT(*) AS n FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { n: number }
-  const newest = db.prepare(`SELECT ended_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null } | undefined
+  const newest = db.prepare(`SELECT ended_at, unlisted_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null } | undefined
   const launches = launched.n
   const closes = runClosesOf(db as unknown as RunsHandle, o.treeId, run)
   return {
@@ -195,5 +221,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0 ? true : null,
     launches,
     notYetKnown: waitingLanesOf(db, run),
+    lastHeard: lastHeardOf(db, lanes, chain),
+    unlistedAt: newest !== undefined && newest.ended_at === null ? newest.unlisted_at : null,
   }
 }

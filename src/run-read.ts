@@ -33,6 +33,7 @@ import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO
 import type { RunCensus } from './workflow-run-census.js'
 import { quoteClientText, type ResultLineSubagent } from './workflow-result-line.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
+import { heardAt } from './heard-at.js'
 
 /** The subagents that ended with a summary a page of the read holds. */
 export const RUN_READ_PAGE = 50
@@ -50,6 +51,12 @@ export const RUN_READ_LIST_LIMIT = REPLY_CEILING_BYTES
  *  how often it was launched is not claimed, and whether it is open is not
  *  known unless a close was written. */
 export const LAUNCH_NOT_SEEN = 'not seen: the journal saw no launch of this run'
+/** What a run reads as once the client's list of background tasks no longer
+ *  names its workflow and no result has arrived (D615); the packet, the
+ *  status and the doctor say "stopped unfinished" of the same state (D712). */
+export const STATE_STOPPED_BEFORE_FINISHING = 'stopped before finishing'
+/** What a run reads as while the journal has heard from none of its subagents. */
+export const HEARD_FROM_NONE = 'the journal has heard from none of its subagents'
 export const STATE_NOT_KNOWN = 'not known: the journal saw no launch of this run and no close of it'
 
 /** A label as the client gave it: quoted and cut as the line beside the
@@ -109,6 +116,8 @@ export interface RunReadOptions {
   /** The page of the ended-with-a-summary list asked for (1-based); with
    *  it the read lists that page of RUN_READ_PAGE and no more. */
   page?: number
+  /** The moment the read is made, unix seconds, for how "last heard" is said. */
+  nowSec?: number
 }
 
 export interface RunRead {
@@ -145,7 +154,10 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
   const facts: Record<string, unknown> = {
     run: census.run,
     label: clientLabel(typeof label === 'string' && label !== '' ? label : null),
-    state: census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed' : 'open',
+    state: census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed' : census.unlistedAt !== null ? STATE_STOPPED_BEFORE_FINISHING : 'open',
+    ...(census.closed === false && census.unlistedAt !== null ? { noticed_at: iso(census.unlistedAt) } : {}),
+    // D529: a read of the run says when the journal last heard from any of its subagents.
+    last_heard: census.lastHeard === null ? HEARD_FROM_NONE : heardAt(census.lastHeard, o.nowSec ?? Date.now() / 1000),
     ...(census.open !== null ? { opened_at: iso(census.open.createdAt) } : {}),
     ...(census.closedAt !== null && census.closed === true ? { closed_at: iso(census.closedAt) } : {}),
     launched: census.launches === 0 ? LAUNCH_NOT_SEEN : census.launches === 1 ? 'once' : `${census.launches} times`,

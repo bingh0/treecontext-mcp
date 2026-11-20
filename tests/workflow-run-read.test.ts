@@ -111,7 +111,7 @@ describe('what the read gives of a run (D522, D573)', () => {
     const [wf] = launchesOf(events)
     const reply = await readRun(w, wf!.run)
     const rr = reply.run_read
-    expect(rr.facts).toEqual({ run: wf!.run, label: said('w3x2'), state: 'closed', opened_at: expect.any(String), closed_at: expect.any(String), launched: 'once' })
+    expect(rr.facts).toEqual({ run: wf!.run, label: said('w3x2'), state: 'closed', opened_at: expect.any(String), closed_at: expect.any(String), launched: 'once', last_heard: expect.any(String) })
     expect(rr.counts).toEqual({ subagents: 3, ended_with_a_summary: 3, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 0, 'not yet ended': 0, under_a_brief: 0, workers: 0 })
     expectSameAsLine(rr, addedContext(fired, resultLines(events)[0]!))
     // The lanes beside the read are counted as the read counts them.
@@ -336,7 +336,7 @@ describe('the states earlier units brought in', () => {
     expectSameAsLine(reply.run_read, addedContext(fired, result!))
   }, 120_000)
 
-  it('a launch the client\'s list dropped before its result: the read has the lanes as they read, the run still open until the result (COMPOSED as the line\'s test)', async () => {
+  it('a launch the client\'s list dropped before its result: the read has the lanes as they read, the run stopped before finishing until the result, then closed (COMPOSED as the line\'s test; D615, D610: a late result corrects it)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.327', 'workflow-launch-and-result.ndjson')
@@ -347,7 +347,7 @@ describe('the states earlier units brought in', () => {
     replayRecordedSession(w, events, { lines: (l) => l < result! })
     replayRecordedSession(w, events, { lines: (l) => l === stop })
     const before = await readRun(w, wf!.run)
-    expect(before.run_read.facts.state).toBe('open')
+    expect(before.run_read.facts.state).toBe('stopped before finishing')
     expect(before.run_read.counts).toMatchObject({ subagents: 2, ended_with_a_summary: 2 })
     const fired = replayRecordedSession(w, events, { lines: (l) => l === result })
     const after = await readRun(w, wf!.run)
@@ -501,7 +501,7 @@ describe('a run too large to list (D522: SYNTHETIC, no recording holds a run of 
     const subagents: ResultLineSubagent[] = lanes.map((l) => ({ id: l.agent_id, label: null, outcome: l.outcome === OUTCOME_WITH_SUMMARY ? 'summary' : 'no-stop', toolCalls: 1, clientWords: null, brief: null }))
     return {
       run: 'r7', open: { metadata: {}, createdAt: 1 }, openSession: 's', chain: ['s'], runFileFound: false, lanes, subagents,
-      gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0,
+      gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null,
     }
   }
 
@@ -622,7 +622,7 @@ describe('which rows an inline read of a workflow run carries (D522 and the skel
     run: 'r7', open: { metadata: {}, createdAt: 1 }, openSession: 's', chain: ['s'], runFileFound: false,
     lanes: lanes.map((l, i) => ({ agent_id: l.agent_id, writer: `workflow-subagent@${l.agent_id}`, session_id: 's', started_at: i, resumed_at: null, outcome: OUTCOME_WITH_SUMMARY, settledAt: null, settledBy: null, clientWords: null, summary: `sum-${l.agent_id}`, placed_by: 'p', prompt: { found: false, says: PROMPT_NOT_FOUND } })) as LaneRead[],
     subagents: lanes.map((l) => ({ id: l.agent_id, label: null, outcome: 'summary', toolCalls: 0, clientWords: null, brief: null })) as ResultLineSubagent[],
-    gaps: new Map(), closedAt: 2, closed: true, launches: 1, notYetKnown: 0,
+    gaps: new Map(), closedAt: 2, closed: true, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null,
   } satisfies RunCensus
   const rows = [
     { nodeId: 'open', content: 'open', metadata: { kind: 'run-open' } },
@@ -642,5 +642,39 @@ describe('which rows an inline read of a workflow run carries (D522 and the skel
     expect(ids('whole', true)).toEqual(rows.map((r) => r.nodeId))
     expect(ids('skeleton', false)).toEqual(rows.map((r) => r.nodeId))
     expect(ids('whole', false)).toEqual(rows.map((r) => r.nodeId))
+  })
+})
+
+// ── What a run reads as when its result never comes (D543, D615, D529) ──
+
+describe('the state and the last-heard moment of a run (D543: SYNTHETIC census, the recorded runs are in the charter scenarios)', () => {
+  const base = (over: Partial<RunCensus>): RunCensus => ({
+    run: 'r1', open: { metadata: {}, createdAt: 1 }, openSession: 's', chain: ['s'], runFileFound: false, lanes: [], subagents: [],
+    gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null, ...over,
+  })
+  const facts = (c: RunCensus, nowSec = 100): Record<string, unknown> => runReadOf(c, { nowSec }).runRead['facts'] as Record<string, unknown>
+
+  it('reads open while the client lists the workflow, said as the status says its moment', () => {
+    const f = facts(base({ lastHeard: 50 }), 60)
+    expect(f['state']).toBe('open')
+    expect(f['noticed_at']).toBeUndefined()
+    const d = new Date(50 * 1000)
+    expect(f['last_heard']).toBe(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)
+  })
+
+  it('says it has heard from none where it has', () => {
+    expect(facts(base({}))['last_heard']).toBe('the journal has heard from none of its subagents')
+  })
+
+  it('reads stopped before finishing with the moment noticed once its launch was dropped from the list with no result', () => {
+    const f = facts(base({ unlistedAt: 70 }))
+    expect(f['state']).toBe('stopped before finishing')
+    expect(f['noticed_at']).toBe(new Date(70 * 1000).toISOString())
+  })
+
+  it('reads closed, never stopped, once a result arrived after the list dropped it', () => {
+    const f = facts(base({ closed: true, closedAt: 90, unlistedAt: 70 }))
+    expect(f['state']).toBe('closed')
+    expect(f['noticed_at']).toBeUndefined()
   })
 })

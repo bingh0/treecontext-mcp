@@ -28,6 +28,9 @@ import { readRunCensus, type RunCensus } from './workflow-run-census.js'
 import { quoteClientText } from './workflow-result-line.js'
 import { CLIENT_WORDS_MARK, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY } from './subagent-endings.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
+import { heardAt } from './heard-at.js'
+
+export { heardAt }
 import type { RegistryHandle } from './persistence/session-registry.js'
 
 type Db = DatabaseType
@@ -46,45 +49,13 @@ export interface PacketRun {
   notYetKnown?: number
 }
 
-const p2 = (n: number): string => String(n).padStart(2, '0')
-
-/** A moment as the packet says it: the local time of day, with the date
- *  when it is not today (choice 2: a run stuck for days must not read as
- *  heard from this morning). */
-export function heardAt(t: number, nowSec: number): string {
-  const d = new Date(t * 1000)
-  const now = new Date(nowSec * 1000)
-  const time = `${p2(d.getHours())}:${p2(d.getMinutes())}`
-  const same = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
-  return same ? time : `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${time}`
-}
-
 const plural = (n: number, word: string): string => `${String(n)} ${word}${n === 1 ? '' : 's'}`
-const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
 
 function labelWords(label: string | null): string {
   return label === null ? 'label unknown' : `label ${quoteClientText(label)}, ${CLIENT_WORDS_MARK}`
 }
 
-/** When the journal last heard from any of a run's subagents: the newest
- *  of their registrations, resumptions and the rows their lanes wrote. */
-function lastHeardOf(db: Db, census: RunCensus): number | null {
-  if (census.lanes.length === 0) return null
-  const ids = new Set(census.lanes.map((l) => l.agent_id))
-  let best = Math.max(...census.lanes.map((l) => Math.max(l.started_at, l.resumed_at ?? -Infinity)))
-  const sessions = [...new Set([...census.chain, ...census.lanes.map((l) => l.session_id)])]
-  if (sessions.length === 0) return Number.isFinite(best) ? best : null
-  try {
-    const rows = db.prepare(
-      `SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, MAX(created_at) AS at FROM nodes
-        WHERE session_key IN (${inList(sessions.length)}) AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL GROUP BY agent`,
-    ).all(...sessions) as Array<{ agent: string; at: number }>
-    for (const r of rows) if (ids.has(r.agent) && r.at > best) best = r.at
-  } catch { /* no rows to read: the registrations alone */ }
-  return Number.isFinite(best) ? best : null
-}
-
-function packetRunOf(db: Db, census: RunCensus): PacketRun {
+function packetRunOf(census: RunCensus): PacketRun {
   const label = census.open?.metadata[WORKFLOW_LABEL_KEY]
   return {
     run: census.run,
@@ -92,7 +63,7 @@ function packetRunOf(db: Db, census: RunCensus): PacketRun {
     total: census.subagents.length,
     notYetEnded: census.subagents.filter((s) => s.outcome === 'live').map((s) => ({ id: s.id, label: s.label })),
     noStop: census.lanes.filter((l) => l.outcome === OUTCOME_NO_STOP).length,
-    lastHeard: lastHeardOf(db, census),
+    lastHeard: census.lastHeard,
     notYetKnown: census.notYetKnown,
   }
 }
@@ -102,7 +73,7 @@ function packetRunOf(db: Db, census: RunCensus): PacketRun {
 export function openRunsOf(db: Db, treeId: number | null, chain: readonly string[]): PacketRun[] {
   const inChain = new Set(chain)
   const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: (id) => id !== null && inChain.has(id) })
-  const runs = reading.open.map((run) => packetRunOf(db, readRunCensus(db as unknown as RegistryHandle, run, { treeId })))
+  const runs = reading.open.map((run) => packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId })))
   return runs.sort((a, b) => (b.lastHeard ?? -Infinity) - (a.lastHeard ?? -Infinity) || a.run.localeCompare(b.run))
 }
 
@@ -223,7 +194,7 @@ export function takeStoppedRunLines(db: Db, treeId: number | null, lane: string 
   const out: string[] = []
   for (const s of fresh.slice(0, STOPPED_LINES_MAX)) {
     const census = readRunCensus(db as unknown as RegistryHandle, s.run, { treeId })
-    const r = packetRunOf(db, census)
+    const r = packetRunOf(census)
     const summary = census.lanes.filter((l) => l.outcome === OUTCOME_WITH_SUMMARY).length
     const noSummary = census.lanes.filter((l) => l.outcome === OUTCOME_NO_SUMMARY).length
     out.push(
@@ -250,7 +221,7 @@ export function runsForStatus(db: Db, treeId: number | null, lane: string | unde
   const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane ?? null) })
   if (reading.open.length === 0 && reading.stopped.length === 0) return null
   const entry = (run: string, state: 'open' | 'stopped unfinished', at: number | null): Record<string, unknown> => {
-    const r = packetRunOf(db, readRunCensus(db as unknown as RegistryHandle, run, { treeId }))
+    const r = packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId }))
     return {
       run, state,
       label: r.label === null ? 'label unknown' : { text: quoteClientText(r.label), mark: CLIENT_WORDS_MARK },
@@ -259,7 +230,7 @@ export function runsForStatus(db: Db, treeId: number | null, lane: string | unde
       ...(at !== null ? { client_list_stopped_naming_it: heardAt(at, nowSec) } : {}),
     }
   }
-  const heardOf = new Map(reading.open.map((run) => [run, packetRunOf(db, readRunCensus(db as unknown as RegistryHandle, run, { treeId })).lastHeard ?? -Infinity] as const))
+  const heardOf = new Map(reading.open.map((run) => [run, packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId })).lastHeard ?? -Infinity] as const))
   const openRuns = [...reading.open].sort((a, b) => heardOf.get(b)! - heardOf.get(a)! || a.localeCompare(b))
   const stopped = [...reading.stopped].sort((a, b) => b.at - a.at || a.run.localeCompare(b.run))
   return {

@@ -13,6 +13,7 @@
  */
 
 import { BriefRefusedError, CATCH_ALL_BRIEF_ROLE } from '../brief-policy.js'
+import { WorkflowRunCloseRefusedError, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../workflow-run-close.js'
 import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -658,7 +659,14 @@ export function createServer(
                 : { note: `The run "${run}" was already open (entry ${r.nodeId}); nothing new was recorded.` }),
             }
           } else {
-            const r = await live.closeRun({ run, reason, at, stamped: m, note: content, pendingBy, ...(by ? { by } : {}) })
+            let r: Awaited<ReturnType<typeof live.closeRun>>
+            try {
+              r = await live.closeRun({ run, reason, at, stamped: m, note: content, pendingBy, ...(by ? { by } : {}) })
+            } catch (err) {
+              // D542: a workflow's run is never closed by hand; a reply, not an error.
+              if (!(err instanceof WorkflowRunCloseRefusedError)) throw err
+              return { content: [{ type: 'text' as const, text: JSON.stringify({ refused: true, kind: WORKFLOW_RUN_CLOSE_REFUSAL_KIND, run: err.run, reason: err.message }, null, 2) }] }
+            }
             result = { nodeId: r.nodeId, path: [r.nodeId], depth: 0, deduplicated: false, driftDetected: false, staleNodes: [] }
             runReply = {
               kind: RUN_CLOSE_KIND, run, [CLOSED_BY_KEY]: r.by, [REASON_KEY]: reason,
