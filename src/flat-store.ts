@@ -97,7 +97,7 @@ import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-censu
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
-import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, hasSubagentLane, foldSummaries, SUMMARY_ROW_SQL, type StoreLane, type SummaryIndex } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, hasSubagentLane, type StoreLane } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -874,12 +874,21 @@ export class FlatStore implements MemoryStore {
 
   /** D556: every subagent lane of the store with its outcome, the reading
    *  a run's lanes get (subagent-endings.ts subagentLanesOfStore). A store
-   *  with no subagent lane reads nothing more than that it has none; the
-   *  summaries come from this store's index of them (summaryIndex). */
+   *  with no subagent lane reads nothing more than that it has none. The
+   *  reading is kept until anything in the store changes (laneReadKey) and
+   *  read again whole after any change, so it is never other than a fresh
+   *  read would give. */
   subagentLanes(): StoreLane[] {
     this.ensureOpen()
-    if (!hasSubagentLane(this.db)) return []
-    return subagentLanesOfStore(this.db, this.summaryIndex())
+    const key = this.laneReadKey()
+    if (this.lanesCache !== null && this.lanesCache.key === key) return this.lanesCache.lanes
+    let lanes: StoreLane[] = []
+    if (hasSubagentLane(this.db)) {
+      this.laneReadCount += 1
+      lanes = subagentLanesOfStore(this.db)
+    }
+    this.lanesCache = { key, lanes }
+    return lanes
   }
 
   /** Whether the store holds any subagent lane at all (one row read). */
@@ -889,48 +898,33 @@ export class FlatStore implements MemoryStore {
   }
 
   /**
-   * The store's summary rows by (session, agent id), kept for the life of
-   * this store and brought up to date on each read by the rows added since
-   * the last: a range of the table's own rowid b-tree past the highest
-   * rowid read, never a scan of the rows already read. When a row was
-   * removed meanwhile (the row count is not what the rows added make it),
-   * the index is read again whole. No index is added and none is needed.
+   * What changes whenever anything in the store changes: SQLite's
+   * `PRAGMA data_version`, which moves when another connection commits a
+   * change, and this connection's own `total_changes()`, which moves with
+   * every row this connection inserts, updates or deletes. No write, from
+   * this connection or another, leaves both where they were.
    */
-  private summaryIndex(): SummaryIndex {
-    const top = this.db.prepare('SELECT MAX(rowid) AS m, COUNT(*) AS c FROM nodes').get() as { m: number | null; c: number }
-    const max = top.m ?? 0
-    let cache = this.summaries
-    if (cache !== null) {
-      const added = max < cache.max ? -1 : (this.db.prepare('SELECT COUNT(*) AS n FROM nodes WHERE rowid > ?').get(cache.max) as { n: number }).n
-      if (added < 0 || cache.count + added !== top.c) cache = null
-    }
-    if (cache === null) cache = { max: 0, count: 0, index: new Map() }
-    if (max > cache.max) {
-      const rows = this.db.prepare(
-        `SELECT node_id, created_at, session_key, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
-          WHERE rowid > ? AND rowid <= ? AND session_key IS NOT NULL AND ${SUMMARY_ROW_SQL} ORDER BY rowid`,
-      ).all(cache.max, max, JSON.stringify(SUBAGENT_SUMMARY_KIND), SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string; created_at: number; session_key: string; agent: string }>
-      foldSummaries(cache.index, rows)
-      this.summaryStats.scans += 1
-      this.summaryStats.rows += top.c - cache.count
-      cache.max = max
-    }
-    cache.count = top.c
-    this.summaries = cache
-    return cache.index
+  private laneReadKey(): string {
+    const dv = (this.db.prepare('PRAGMA data_version').get() as { data_version: number }).data_version
+    const tc = (this.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n
+    return `${String(dv)}:${String(tc)}`
   }
 
-  private summaries: { max: number; count: number; index: Map<string, { at: number; nodeId: string }> } | null = null
-  private readonly summaryStats = { scans: 0, rows: 0 }
+  private lanesCache: { key: string; lanes: StoreLane[] } | null = null
+  private laneReadCount = 0
 
-  /** How often the summary index read node rows, and how many it read in
-   *  all (for the tests that hold it to the rows added since). */
-  summaryReads(): { scans: number; rows: number } {
-    return { ...this.summaryStats }
+  /** How many times the lanes were read whole (for the tests that hold the
+   *  reading to one read per change of the store). */
+  laneReads(): number {
+    return this.laneReadCount
   }
 
   /** D646: whether one of the session's live subagents is a workflow's
-   *  lane (default or of a named type, its run known or not yet known). */
+   *  lane (default or of a named type, its run known or not yet known). A
+   *  subagent of a named type started while a workflow of the session is
+   *  open is a lane waiting on that workflow (D669: the journal cannot tell
+   *  it from one the Agent tool started) and so counts here; that is what
+   *  makes D646 apply while it runs. */
   hasLiveWorkflowLane(sessionId: string): boolean {
     this.ensureOpen()
     return liveSubagents(this.db, sessionId).some((a) => workflowLaneStateOf(this.db, sessionId, a.agentId) !== null)

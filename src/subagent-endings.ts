@@ -317,14 +317,11 @@ export function laneIdsOfRun(db: RegistryHandle, run: string): string[] {
   return (db.prepare('SELECT agent_id FROM session_registry WHERE workflow_run = ?').all(run) as Array<{ agent_id: string }>).map((r) => r.agent_id)
 }
 
-/** A summary row's place in a SummaryIndex: its session and its agent. */
-export const summaryKey = (session: string, agent: string): string => `${session}\u0000${agent}`
+/** A summary row's place in a read of them: its session and its agent. */
+const summaryKey = (session: string, agent: string): string => `${session}\u0000${agent}`
 
-/** The newest summary row of each (session, agent id), by summaryKey. */
-export type SummaryIndex = ReadonlyMap<string, { at: number; nodeId: string }>
-
-/** The summary rows of a read, folded into a SummaryIndex (newest wins). */
-export function foldSummaries(into: Map<string, { at: number; nodeId: string }>, found: ReadonlyArray<{ node_id: string; created_at: number; session_key: string; agent: string }>): void {
+/** The summary rows of a read, by summaryKey (newest wins). */
+function foldSummaries(into: Map<string, { at: number; nodeId: string }>, found: ReadonlyArray<{ node_id: string; created_at: number; session_key: string; agent: string }>): void {
   for (const f of found) {
     const k = summaryKey(f.session_key, f.agent)
     if ((into.get(k)?.at ?? -Infinity) <= f.created_at) into.set(k, { at: f.created_at, nodeId: f.node_id })
@@ -335,7 +332,7 @@ export function foldSummaries(into: Map<string, { at: number; nodeId: string }>,
  *  (metadata_json is always JSON.stringify's text, so the kind's value is
  *  spelled as written). Bind JSON.stringify(SUBAGENT_SUMMARY_KIND), then
  *  SUBAGENT_SUMMARY_KIND. */
-export const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_json, '$.kind') = ?
+const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_json, '$.kind') = ?
             AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL`
 
 /** Every /clear link of the store read once, as sessionsContinuing walks
@@ -366,24 +363,30 @@ function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
 /** The newest summary row each registration's lane holds, by agent id:
  *  one read of the summaries for every lane given, by the sessions their
  *  rows sit in (a run of a thousand lanes is one or two sessions), never
- *  one scan per lane; each lane takes the newest of its own sessions'. A
- *  caller that keeps an index of the store's summaries passes it instead. */
-function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[], index?: SummaryIndex): Map<string, { at: number; nodeId: string }> {
+ *  one scan per lane; each lane takes the newest of its own sessions'. */
+function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[]): Map<string, { at: number; nodeId: string }> {
   const sessionsOf = (r: RawReg): string[] => (r.workflow_run ? chainOf(r.session_id) : [r.session_id])
-  let bySession = index
-  if (bySession === undefined) {
-    const read = new Map<string, { at: number; nodeId: string }>()
-    const sessions = [...new Set(rows.flatMap(sessionsOf))]
+  // Only a lane whose own stop came in its latest life can read "ended
+  // with a summary", and only by a summary from that life on: the read is
+  // of those lanes' sessions, from the earliest such life, by the session
+  // index (idx_nodes_session_key: tree, session, moment), tree by tree.
+  const stopped = rows.filter((r) => r.stopped_at !== null && r.stopped_at >= (r.resumed_at ?? r.started_at))
+  const bySession = new Map<string, { at: number; nodeId: string }>()
+  if (stopped.length === 0) return new Map()
+  const since = Math.min(...stopped.map((r) => r.resumed_at ?? r.started_at))
+  const sessions = [...new Set(stopped.flatMap(sessionsOf))]
+  let trees: number[] = []
+  try { trees = (db.prepare('SELECT tree_id AS t FROM trees').all() as Array<{ t: number }>).map((t) => t.t) } catch { /* no journal */ }
+  for (const tree of trees) {
     for (let i = 0; i < sessions.length; i += 500) {
       const chunk = sessions.slice(i, i + 500)
       try {
-        foldSummaries(read, db.prepare(
+        foldSummaries(bySession, db.prepare(
           `SELECT node_id, created_at, session_key, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
-            WHERE session_key IN (${chunk.map(() => '?').join(', ')}) AND ${SUMMARY_ROW_SQL} ORDER BY created_at, rowid`,
-        ).all(...chunk, JSON.stringify(SUBAGENT_SUMMARY_KIND), SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string; created_at: number; session_key: string; agent: string }>)
+            WHERE tree_id = ? AND session_key IN (${chunk.map(() => '?').join(', ')}) AND created_at >= ? AND ${SUMMARY_ROW_SQL} ORDER BY created_at, rowid`,
+        ).all(tree, ...chunk, since, JSON.stringify(SUBAGENT_SUMMARY_KIND), SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string; created_at: number; session_key: string; agent: string }>)
       } catch { /* no journal: no summaries */ }
     }
-    bySession = read
   }
   const out = new Map<string, { at: number; nodeId: string }>()
   for (const r of rows) {
@@ -433,7 +436,7 @@ export interface StoreLane {
  * evidence), oldest start first. Two reads whatever the size: the
  * registrations, and the summaries of the sessions they sit in.
  */
-export function subagentLanesOfStore(db: RegistryHandle, index?: SummaryIndex): StoreLane[] {
+export function subagentLanesOfStore(db: RegistryHandle): StoreLane[] {
   if (!hasRegistry(db)) return []
   const notWorker = registryHasColumn(db, 'kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
   // The columns the reading needs and no more (a registration also holds
@@ -441,7 +444,7 @@ export function subagentLanesOfStore(db: RegistryHandle, index?: SummaryIndex): 
   const cols = LANE_READ_COLUMNS.filter((c) => c === 'session_id' || c === 'agent_id' || c === 'started_at' || registryHasColumn(db, c))
   const rows = db.prepare(`SELECT ${cols.join(', ')} FROM session_registry WHERE agent_id != ''${notWorker} ORDER BY started_at, agent_id`).all() as unknown as RawReg[]
   const chainOf = chainReader(db)
-  const newest = newestSummariesOf(db, rows, chainOf, index)
+  const newest = newestSummariesOf(db, rows, chainOf)
   return rows.map((r) => {
     const reading = subagentOutcomeOf(evidenceOf(r, newest.get(r.agent_id)?.at ?? null))
     const sessions = r.workflow_run ? chainOf(r.session_id) : [r.session_id]

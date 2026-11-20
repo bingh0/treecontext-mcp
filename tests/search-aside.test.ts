@@ -23,11 +23,13 @@ import { workflowLaunchOf } from '../src/workflow-runs.js'
 import {
   countLine, composeBreadcrumbs, laneList, SEARCH_ASIDE_LIMIT, NOTHING_ANYWHERE, type TrailMatch, type RunLabels,
 } from '../src/search-aside.js'
-import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, type StoreLane } from '../src/subagent-endings.js'
+import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, subagentLanesOfStore, type StoreLane } from '../src/subagent-endings.js'
 import { readRunCensus } from '../src/workflow-run-census.js'
 import { FTS_COLUMNS, columnForIndex, ftsColumnValues } from '../src/persistence/fts-columns.js'
 import { indexTextFor, applyLiftedBoundaries } from '../src/persistence/index-text.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
+import { FlatStore } from '../src/flat-store.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -318,11 +320,13 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(crumbs.runs[0]!.lanes_holding_a_match).toBe(3)
   }, 240_000)
 
-  it('the count line agrees with a plain read of the registry and the summary rows (workflow-stopped-by-tool and workflow-subagent-endings, 2.1.327; session-killed-with-workflow-running to the kill, 2.1.328)', async () => {
+  it('the count line agrees with a plain read of the registry and the summary rows (workflow-stopped-by-tool and workflow-subagent-endings, 2.1.327; workflow-1-subagent-1-call and session-killed-with-workflow-running to the kill, 2.1.328)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = await replay(w, '2.1.327', 'workflow-stopped-by-tool.ndjson')
     await replay(w, '2.1.327', 'workflow-subagent-endings.ndjson')
+    // A session whose one lane stopped with its summary, beside no other lane.
+    await replay(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
     await replay(w, '2.1.328', 'session-killed-with-workflow-running.ndjson', (l) => l < 14)
     // Independent of subagentOutcomeOf: a lane has a summary when its own
     // stop came in its latest life and a summary row of its agent id lies
@@ -496,22 +500,28 @@ describe('a caller that cannot be told, with no workflow lane live (D240 stands;
 })
 
 describe('what the count line costs', () => {
-  it('reads nothing for a store with no subagent lane, and after its first read only the rows added since (composed: two-workflows-at-once and 30 copies)', async () => {
+  it('reads nothing for a store with no subagent lane, and the lanes once until the store changes (composed: two-workflows-at-once and 30 copies)', async () => {
     const w = world()
     await openCaptureWorld(w)
     expect(w.store!.subagentLanes()).toEqual([])
-    expect(w.store!.summaryReads()).toEqual({ scans: 0, rows: 0 })
+    expect(w.store!.laneReads()).toBe(0)
     const events = await replay(w, '2.1.328', 'two-workflows-at-once.ndjson')
     composeCopies(w.dbPath!, 30)
     const first = w.store!.subagentLanes()
     expect(first.length).toBe(5 * 31)
-    const afterFirst = w.store!.summaryReads()
+    const reads = w.store!.laneReads()
     for (let i = 0; i < 10; i++) w.store!.subagentLanes()
-    // No row added: each later read examines no node row.
-    expect(w.store!.summaryReads().rows).toBe(afterFirst.rows)
+    // Nothing changed: no read.
+    expect(w.store!.laneReads()).toBe(reads)
+    // A change from this connection, and one from another: one read each.
     await w.store!.insert('one more note', {})
     w.store!.subagentLanes()
-    expect(w.store!.summaryReads().rows - afterFirst.rows).toBe(1)
+    expect(w.store!.laneReads()).toBe(reads + 1)
+    const other = new DatabaseSync(w.dbPath!)
+    other.prepare("UPDATE session_registry SET started_at = started_at WHERE agent_id != '' AND rowid = (SELECT MIN(rowid) FROM session_registry WHERE agent_id != '')").run()
+    other.close()
+    w.store!.subagentLanes()
+    expect(w.store!.laneReads()).toBe(reads + 2)
     // A bound loose enough for a loaded machine: the median of 15 searches.
     const client = await mcpOver(w, { ccSessionId: sessionOf(events) })
     const times: number[] = []
@@ -523,4 +533,144 @@ describe('what the count line costs', () => {
     times.sort((a, b) => a - b)
     expect(times[7]!).toBeLessThan(500)
   }, 240_000)
+})
+
+/** The lanes as a fresh connection reads them, whole, with no cache. */
+function freshLanes(path: string): StoreLane[] {
+  const db = new DatabaseSync(path, { readOnly: true })
+  try { return subagentLanesOfStore(db as never) } finally { db.close() }
+}
+
+/** Another connection's copy of a row under a new id, written as the store
+ *  writes one: the row, then its search entry by the production indexer. */
+function copyRow(db: DatabaseSync, nodeId: string, sfx: string): string {
+  const cols = (db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>).map((c) => c.name)
+  db.prepare(`INSERT INTO nodes (${cols.join(', ')}) SELECT ${cols.map((c) => (c === 'node_id' ? `node_id || '${sfx}'` : c === 'fingerprint' ? `CASE WHEN fingerprint IS NULL THEN NULL ELSE fingerprint || '${sfx}' END` : c)).join(', ')} FROM nodes WHERE node_id = ?`).run(nodeId)
+  const c = db.prepare('SELECT rowid AS rid, content, metadata_json, index_col, index_len, preview_len FROM nodes WHERE node_id = ?').get(`${nodeId}${sfx}`) as { rid: number; content: Uint8Array | null; metadata_json: string | null; index_col: number | null; index_len: number | null; preview_len: number | null }
+  db.prepare(`INSERT INTO nodes_fts(rowid, ${FTS_COLUMNS.join(', ')}) VALUES (?, ?, ?, ?, ?)`)
+    .run(c.rid, ...ftsColumnValues(columnForIndex(c.index_col), indexTextFor(decodeContent(c.content as never), applyLiftedBoundaries(JSON.parse(c.metadata_json ?? '{}') as Record<string, unknown>, c.index_len, c.preview_len))))
+  return `${nodeId}${sfx}`
+}
+
+describe('the kept reading of the lanes is never other than a fresh read (property)', () => {
+  // The two inputs the review found the rowid-range cache wrong on.
+  it('a summary written into a rowid the store reused after deleting its newest rows is read (workflow-1-subagent-1-call, 2.1.328)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    clientRunFilesBeside(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const stop = events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    replayRecordedSession(w, events, { lines: (l) => l < stop })
+    await drainStaging(w)
+    const notes: string[] = []
+    for (let i = 0; i < 30; i++) notes.push((await w.store!.insert(`padding note ${String(i)}`, {})).nodeId)
+    expect(w.store!.subagentLanes()).toEqual(freshLanes(w.dbPath!))
+    for (const id of notes) w.store!.delete(id)
+    replayRecordedSession(w, events, { lines: (l) => l === stop })
+    await drainStaging(w)
+    for (let i = 0; i < 40; i++) await w.store!.insert(`more padding ${String(i)}`, {})
+    const fresh = freshLanes(w.dbPath!)
+    expect(fresh.map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
+    expect(w.store!.subagentLanes()).toEqual(fresh)
+  }, 240_000)
+
+  it('a deleted summary that was the newest row is no longer counted (workflow-1-subagent-1-call, 2.1.328)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    await replay(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const summary = rawJournal(w).find((n) => n.metadata['kind'] === 'subagent-summary')!.nodeId
+    // The summary made the newest row: copied to the end, the original deleted.
+    const other = new DatabaseSync(w.dbPath!)
+    const newest = copyRow(other, summary, '~newest')
+    other.close()
+    w.store!.delete(summary)
+    expect(w.store!.subagentLanes().map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
+    w.store!.delete(newest)
+    await w.store!.insert('one note', {})
+    const fresh = freshLanes(w.dbPath!)
+    expect(fresh.map((l) => l.outcome)).toEqual([OUTCOME_NO_SUMMARY])
+    expect(w.store!.subagentLanes()).toEqual(fresh)
+  }, 240_000)
+
+  // A long random sequence of what can touch the nodes and the registry,
+  // from this store's connection and from a second one: a note inserted, a
+  // row deleted (the newest half the time), the next recorded event replayed
+  // through its hook, a drain, a retention sweep, a row copied or deleted by
+  // another connection (a summary among them), a registration's stop moved
+  // by another connection. After every step the store's kept reading is
+  // compared with a fresh whole read on a new connection.
+  const SEED = Number(process.env['TC_U14_SEED'] ?? 14)
+  const STEPS = Number(process.env['TC_U14_STEPS'] ?? 300)
+  it(`holds over ${String(STEPS)} random steps (seed ${String(SEED)}; workflow-subagent-endings, 2.1.327, over workflow-1-subagent-1-call, 2.1.328)`, async () => {
+    let state = SEED >>> 0
+    const rand = (): number => {
+      state = (state + 0x6D2B79F5) >>> 0
+      let t = state
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    const w = world()
+    await openCaptureWorld(w)
+    await replay(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const events = recordedSession('2.1.327', 'workflow-subagent-endings.ndjson')
+    clientRunFilesBeside(w, '2.1.327', 'workflow-subagent-endings.ndjson')
+    let next = 0
+    const ops: Record<string, number> = {}
+    const ids = (): Array<{ node_id: string }> => {
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      try { return db.prepare('SELECT node_id FROM nodes ORDER BY rowid').all() as Array<{ node_id: string }> } finally { db.close() }
+    }
+    for (let step = 0; step < STEPS; step++) {
+      const r = rand()
+      let op: string
+      if (r < 0.15) {
+        op = 'insert'
+        await w.store!.insert(`step ${String(step)} note`, {})
+      } else if (r < 0.3) {
+        op = 'delete'
+        const all = ids()
+        if (all.length > 0) w.store!.delete((rand() < 0.5 ? all[all.length - 1]! : all[Math.floor(rand() * all.length)]!).node_id)
+      } else if (r < 0.5) {
+        op = 'replay'
+        if (next < events.length) { const l = next++; replayRecordedSession(w, events, { lines: (x) => x === l }) }
+      } else if (r < 0.6) {
+        op = 'drain'
+        await drainStaging(w)
+      } else if (r < 0.65) {
+        op = 'sweep'
+        w.store!.retentionSweep()
+      } else if (r < 0.8) {
+        op = 'other-copy'
+        const db = new DatabaseSync(w.dbPath!)
+        const pick = db.prepare("SELECT node_id FROM nodes WHERE instr(metadata_json, '\"subagent-summary\"') > 0 OR ? ORDER BY rowid").all(rand() < 0.5 ? 1 : 0) as Array<{ node_id: string }>
+        if (pick.length > 0) copyRow(db, pick[Math.floor(rand() * pick.length)]!.node_id, `~s${String(step)}`)
+        db.close()
+      } else if (r < 0.9) {
+        // Another connection's delete, through the store's own delete
+        // (which takes the search entry with the row): the newest row half
+        // the time, else the newest summary.
+        op = 'other-delete'
+        const second = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true })
+        const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+        const victim = raw.prepare(rand() < 0.5 ? 'SELECT node_id FROM nodes ORDER BY rowid DESC LIMIT 1' : "SELECT node_id FROM nodes WHERE instr(metadata_json, '\"subagent-summary\"') > 0 ORDER BY rowid DESC LIMIT 1").get() as { node_id: string } | undefined
+        raw.close()
+        if (victim) second.delete(victim.node_id)
+        second.close()
+      } else {
+        op = 'other-registry'
+        const db = new DatabaseSync(w.dbPath!)
+        const regs = db.prepare("SELECT rowid AS r FROM session_registry WHERE agent_id != ''").all() as Array<{ r: number }>
+        if (regs.length > 0) {
+          const target = regs[Math.floor(rand() * regs.length)]!.r
+          db.prepare(rand() < 0.5 ? 'UPDATE session_registry SET stopped_at = NULL WHERE rowid = ?' : 'UPDATE session_registry SET stopped_at = started_at + 1 WHERE rowid = ?').run(target)
+        }
+        db.close()
+      }
+      ops[op] = (ops[op] ?? 0) + 1
+      expect(w.store!.subagentLanes(), `step ${String(step)} (${op})`).toEqual(freshLanes(w.dbPath!))
+    }
+    // Every kind of step ran, and the store held lanes of every outcome at the end or along the way.
+    expect(Object.keys(ops).sort()).toEqual(['delete', 'drain', 'insert', 'other-copy', 'other-delete', 'other-registry', 'replay', 'sweep'])
+  }, 900_000)
 })
