@@ -52,7 +52,7 @@ import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
 import { doorWaitOf, waitAtDoor } from './door-wait.js'
-import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, joinableWorkflowRunsOf, joinWorkflowRun, markWaiting, PLACED_BY_START } from '../workflow-runs.js'
+import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, placeAtStart } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
  *  subagent at its start (Claude Code's hookSpecificOutput). */
@@ -177,14 +177,11 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // Agent-tool subagent too); a named type with none open, nothing.
       let told: string | null = null
       if (hasWorkflowLanes(db)) {
-        const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && !isCodexHook()) ? joinableWorkflowRunsOf(db, sessionId) : []
+        const open = placeAtStart(db, sessionId, agentId, agentType ?? null, at, !isCodexHook())
         if (agentType === WORKFLOW_SUBAGENT_TYPE) {
-          if (open.length === 1) joinWorkflowRun(db, sessionId, agentId, open[0]!, PLACED_BY_START, at)
-          else markWaiting(db, sessionId, agentId, at, open)
           told = WORKFLOW_SUBAGENT_START_LINE
           dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
         } else if (open.length > 0) {
-          markWaiting(db, sessionId, agentId, at, open)
           told = WORKFLOW_RUNNING_START_LINE
           dbg('hook:subagent-start', 'a named type while a workflow runs: its run, if any, not yet known', { open: open.length })
         }

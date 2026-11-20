@@ -557,6 +557,41 @@ export function markWaiting(db: RegistryHandle, sessionId: string, agentId: stri
   return !was && Number(done.changes ?? 1) > 0
 }
 
+/**
+ * A subagent's start, as its lane's placement (D487, D488, D669, D671): a
+ * default workflow subagent joins the one run its session may hold it in,
+ * else waits with the runs it could be in; a named type started while a
+ * workflow of its session is open waits too (`named`: the start may weigh
+ * a named type). The runs read, for the start's line (D593).
+ *
+ * The read of the joinable runs and the write are two statements, and the
+ * start's hook runs beside its launches' (unit 4): a second launch of the
+ * same message may open between them, find this lane unplaced, see two
+ * runs and mark it waiting. The join holds only while the lane names no
+ * run and does not wait, so a placement by counting never lands over that
+ * mark; one a launch's open or an authoritative signal made in between
+ * stands. As markWaiting's own write is (choice 1 of unit 4's fixes: a
+ * guarded statement, the way every other placement writer outside an
+ * immediate transaction holds its write, never a write lock taken over a
+ * read of the launches in a hook's budget).
+ */
+export function placeAtStart(db: RegistryHandle, sessionId: string, agentId: string, agentType: string | null, at: number, named: boolean): string[] {
+  const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && named) ? joinableWorkflowRunsOf(db, sessionId) : []
+  if (agentType === WORKFLOW_SUBAGENT_TYPE) {
+    if (open.length === 1) {
+      if (hasWorkflowPlacement(db)) {
+        db.prepare(
+          `UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ?, workflow_restamp = ?
+            WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL AND COALESCE(workflow_wait, 0) = 0`,
+        ).run(open[0]!, PLACED_BY_START, at, sessionId, agentId)
+      } else {
+        db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL').run(open[0]!, sessionId, agentId)
+      }
+    } else markWaiting(db, sessionId, agentId, at, open)
+  } else if (open.length > 0) markWaiting(db, sessionId, agentId, at, open)
+  return open
+}
+
 /** The runs a waiting lane names as its candidates (migration 043). */
 function candidatesOf(json: string | null): string[] {
   if (json === null) return []

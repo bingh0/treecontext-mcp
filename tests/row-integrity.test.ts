@@ -31,11 +31,15 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
+import { mcpOver, parseTool } from './journal/world.js'
 import {
   recordedSession, replayRecordedSession, replayRecordedAtOnce, replayEventsAtOnce, canHoldHooksAtBarrier, clientRunFilesBeside, installedCommandsFor, RECORDED_HOOK_EVENTS, type ReplayedEvent,
 } from './journal/standins.js'
-import { workflowRunOfTranscriptPath, workflowLaunchOf, markWaiting, joinWorkflowRun, PLACED_BY_LAUNCH, WORKFLOW_SUBAGENT_TYPE } from '../src/workflow-runs.js'
-import { agentStampOf, registerSubagent } from '../src/persistence/session-registry.js'
+import {
+  workflowRunOfTranscriptPath, workflowLaunchOf, taskNotificationOf, markWaiting, joinWorkflowRun, placeAtStart, placeAtStop, placeFromRunFile, PLACED_BY_LAUNCH, PLACED_BY_START, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, WORKFLOW_SUBAGENT_TYPE,
+} from '../src/workflow-runs.js'
+import { registerSubagent } from '../src/persistence/session-registry.js'
+import { decodeContent } from '../src/persistence/content-codec.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -95,26 +99,51 @@ function ownersOf(s: Session): Map<string, Owner> {
   return own
 }
 
-/** The call an identical earlier call of the same agent was folded into,
- *  or null: D509 keeps the fold of a repeated identical captured event in
- *  one lane "as today" (the store's window, DEDUP_WINDOW_SECS, 300 s from
- *  the last occurrence, by the lane's session and agent): the same agent,
- *  the same session, the same tool, input and result, an earlier call that
- *  has its row, its hook run within the window. */
-function foldedInto(s: Session, owners: Map<string, Owner>, byCall: Map<string, Row[]>, id: string): string | null {
-  const o = owners.get(id)!
-  const e = s.events[o.line]!
-  const same = (x: Record<string, unknown>): boolean => x['tool_name'] === e['tool_name'] && JSON.stringify(x['tool_input']) === JSON.stringify(e['tool_input'])
-    && JSON.stringify(x['tool_response'] ?? x['error']) === JSON.stringify(e['tool_response'] ?? e['error'])
-  const at = s.fired.get(o.line)?.startedAt
-  for (const [other, p] of owners) {
-    if (other === id || p.line >= o.line || p.agent !== o.agent || p.session !== o.session) continue
-    if (!same(s.events[p.line]!) || (byCall.get(other) ?? []).length !== 1) continue
-    const then = s.fired.get(p.line)?.endedAt
-    if (at !== undefined && then !== undefined && at - then <= 300) return other
+/** The calls the recording says the store folds (D509 keeps the fold of
+ *  a repeated identical captured event in one lane "as today": the store's
+ *  window, DEDUP_WINDOW_SECS, 300 s from the last occurrence, by the lane's
+ *  session and agent): a call whose agent made the identical call (tool,
+ *  input and result) earlier in the same session, its hook run within 300 s
+ *  of that one's. Read from the recording and the replay's clock only. */
+function foldsOf(s: Session, owners: Map<string, Owner>): Set<string> {
+  const out = new Set<string>()
+  const key = (e: Record<string, unknown>): string => JSON.stringify([e['tool_name'], e['tool_input'], e['tool_response'] ?? e['error']])
+  const last = new Map<string, number>()
+  for (const [id, o] of [...owners].sort((x, y) => x[1].line - y[1].line)) {
+    const e = s.events[o.line]!
+    if (!TOOL_EVENTS.has(String(e['hook_event_name']))) continue
+    const k = `${o.session}|${o.agent ?? ''}|${key(e)}`
+    const at = s.fired.get(o.line)?.startedAt
+    const prev = last.get(k)
+    if (prev !== undefined && at !== undefined && at - prev <= 300) out.add(id)
+    if (at !== undefined) last.set(k, at)
   }
-  return null
+  return out
 }
+
+/** A subagent's report at the stop on `line`, as the recording holds it
+ *  (D371, D492): the message of its hand-back call since its start, the
+ *  delivered report; else the stop's own final message; null for neither. */
+function reportOf(events: Events, line: number): string | null {
+  const a = events[line]!['agent_id']
+  for (let i = line - 1; i >= 0; i--) {
+    const e = events[i]!
+    if (e['agent_id'] !== a) continue
+    if (e['hook_event_name'] === 'SubagentStart' || e['hook_event_name'] === 'SubagentStop') break
+    if (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'SubagentHandback') {
+      const m = (e['tool_input'] as Record<string, unknown> | undefined)?.['message']
+      if (typeof m === 'string' && m.trim() !== '') return m
+    }
+  }
+  const m = events[line]!['last_assistant_message']
+  return typeof m === 'string' && m.trim() !== '' ? m : null
+}
+
+/** The writer the recording says a subagent's rows carry (D488, D671): a
+ *  workflow's lane (a default workflow subagent, or one the client's record
+ *  puts in a run) its own, `<type>@<id>`; any other its type's. */
+const recordedWriterOf = (agent: string, type: string | null, run: string | null): string =>
+  type === WORKFLOW_SUBAGENT_TYPE || run !== null ? `${type ?? agent}@${agent}` : (type ?? agent)
 
 interface Row { node_id: string; rowid: number; session_key: string | null; created_at: number; meta: Record<string, unknown> }
 
@@ -122,12 +151,18 @@ export interface Census { calls: number; mainCalls: number; subagentCalls: numbe
 
 /**
  * Every row the journal holds for the sessions, read by plain SQL, against
- * the recordings: each recorded call is one row, no more; its writer is the
- * agent the payload named (none for the main agent's: no `_writer`, no
- * `_writer_agent_id`), its run the run the client's own record puts that
- * agent in, its time within the moment its hook ran, its session the
- * event's; a lane's calls read back in the order its agent made them; every
- * row naming an agent names one the recording holds. Mismatches are
+ * the recordings alone (every expectation is read from the recorded events,
+ * the client's run files and the replay's clock, never from the store's
+ * registry): each recorded call is one row, or none where the recording
+ * says the store folds it (foldsOf); its writer is the agent the payload
+ * named, spelled as the recording says (recordedWriterOf; none at all for
+ * the main agent's), its run the one the client's record puts that agent
+ * in, its time within the moment its hook ran and equal to the moment the
+ * hook staged it with, its session the event's; a lane's calls read back
+ * in the order its agent made them; each subagent the recording starts and
+ * stops with a final message has its summary row, once per stop, of its
+ * own writer and run, holding that message, dated within its stop's hook;
+ * no other row names an agent the recording holds. Mismatches are
  * collected and returned, the counts beside them.
  */
 function census(w: CaptureWorld, sessions: Array<Session & { version: string }>): Census {
@@ -137,6 +172,7 @@ function census(w: CaptureWorld, sessions: Array<Session & { version: string }>)
   try {
     const rows = (db.prepare('SELECT node_id, rowid, session_key, created_at, metadata_json FROM nodes').all() as Array<{ node_id: string; rowid: number; session_key: string | null; created_at: number; metadata_json: string | null }>)
       .map((r) => ({ ...r, meta: JSON.parse(r.metadata_json ?? '{}') as Record<string, unknown> })) as Row[]
+    const staged = new Map((db.prepare('SELECT tool_use_id, timestamp FROM staging WHERE tool_use_id IS NOT NULL').all() as Array<{ tool_use_id: string; timestamp: number }>).map((r) => [r.tool_use_id, r.timestamp]))
     const byCall = new Map<string, Row[]>()
     for (const r of rows) {
       const id = r.meta['tool_use_id']
@@ -148,20 +184,27 @@ function census(w: CaptureWorld, sessions: Array<Session & { version: string }>)
     const ownedIds = new Set<string>()
     for (const s of sessions) {
       const owners = ownersOf(s)
+      const folds = foldsOf(s, owners)
       const runs = recordedRuns(s.version, s.file, s.events)
       for (const e of s.events) if (typeof e['agent_id'] === 'string') agentsOfRecordings.add(e['agent_id'])
       const lanes = new Map<string, Array<{ line: number; row: Row }>>()
       for (const [id, o] of owners) {
         ownedIds.add(id)
         const got = byCall.get(id) ?? []
-        if (got.length === 0 && foldedInto(s, owners, byCall, id) !== null) { folded++; continue }
+        if (folds.has(id)) {
+          folded++
+          if (got.length !== 0) miss(`${s.file}: call ${id} of ${o.agent ?? 'the main agent'}, a repeat the store folds, is ${got.length} rows`)
+          continue
+        }
         if (got.length !== 1) { miss(`${s.file}: call ${id} of ${o.agent ?? 'the main agent'} is ${got.length} rows`); continue }
         const r = got[0]!
         calls++
         const fired = s.fired.get(o.line)
         if (!fired) { miss(`${s.file}: line ${o.line} was never fired`); continue }
-        // The time its hook received the event, never the drain's (D653).
+        // The time its hook received the event, never the drain's (D653):
+        // within the hook's run, and the very moment the hook staged.
         if (!(r.created_at >= fired.startedAt - 0.001 && r.created_at <= fired.endedAt + 0.001)) miss(`${s.file}: call ${id}'s time ${r.created_at} is outside its hook's run ${fired.startedAt}..${fired.endedAt}`)
+        if (staged.get(id) !== r.created_at) miss(`${s.file}: call ${id}'s time ${r.created_at} is not the moment its hook staged it, ${String(staged.get(id))}`)
         if (r.session_key !== o.session && r.session_key !== fired.payload['session_id']) miss(`${s.file}: call ${id} is in session ${r.session_key}, its event's is ${String(fired.payload['session_id'])}`)
         if (o.agent === null) {
           mainCalls++
@@ -171,12 +214,11 @@ function census(w: CaptureWorld, sessions: Array<Session & { version: string }>)
         } else {
           subagentCalls++
           agents.add(o.agent)
-          if (r.meta['_writer_agent_id'] !== o.agent) miss(`${s.file}: ${o.agent}'s call ${id} names ${String(r.meta['_writer_agent_id'])} as its writer`)
-          const stamp = agentStampOf(db as never, String(fired.payload['session_id']), o.type, o.agent)
-          if (r.meta['_writer'] !== stamp.writer) miss(`${s.file}: ${o.agent}'s call ${id} is written by ${String(r.meta['_writer'])}, its lane's writer is ${stamp.writer}`)
           const run = runs.get(o.agent) ?? null
+          if (r.meta['_writer_agent_id'] !== o.agent) miss(`${s.file}: ${o.agent}'s call ${id} names ${String(r.meta['_writer_agent_id'])} as its writer`)
+          const writer = recordedWriterOf(o.agent, o.type, run)
+          if (r.meta['_writer'] !== writer) miss(`${s.file}: ${o.agent}'s call ${id} is written by ${String(r.meta['_writer'])}, the recording's writer is ${writer}`)
           if ((r.meta['_writer_run'] ?? null) !== run) miss(`${s.file}: ${o.agent}'s call ${id} names run ${String(r.meta['_writer_run'] ?? null)}, the client's record ${String(run)}`)
-          if (stamp.run !== run) miss(`${s.file}: ${o.agent}'s lane is in run ${String(stamp.run)}, the client's record ${String(run)}`)
         }
         const lane = o.agent ?? `main:${o.session}`
         lanes.set(lane, [...(lanes.get(lane) ?? []), { line: o.line, row: r }])
@@ -193,15 +235,33 @@ function census(w: CaptureWorld, sessions: Array<Session & { version: string }>)
           if (later.endedAt < before.startedAt) miss(`${s.file}: lane ${lane} reads line ${byTime[k]!.line} after line ${byTime[k - 1]!.line}, whose hook ran after it`)
         }
       }
-      // Its subagents' summaries: in the lane of the agent that stopped,
-      // and of that agent's run.
-      for (const r of rows) {
-        if (r.meta['kind'] !== 'subagent-summary') continue
-        const a = r.meta['_writer_agent_id']
-        if (typeof a !== 'string' || !s.events.some((e) => e['agent_id'] === a)) continue
-        summaries++
+      // Each subagent's summaries, from its own stops: one row per stop with
+      // a report (reportOf), of a subagent the recording also started.
+      const started = new Set(s.events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])))
+      const stops = new Map<string, Array<{ line: number; message: string; type: string | null }>>()
+      s.events.forEach((e, line) => {
+        if (e['hook_event_name'] !== 'SubagentStop') return
+        const a = String(e['agent_id'])
+        const m = reportOf(s.events, line)
+        if (started.has(a) && m !== null) stops.set(a, [...(stops.get(a) ?? []), { line, message: m, type: typeof e['agent_type'] === 'string' ? e['agent_type'] : null }])
+      })
+      for (const a of new Set(s.events.flatMap((e) => (typeof e['agent_id'] === 'string' ? [e['agent_id']] : [])))) {
+        const got = rows.filter((r) => r.meta['kind'] === 'subagent-summary' && r.meta['_writer_agent_id'] === a)
+        const want = stops.get(a) ?? []
+        if (got.length !== want.length) { miss(`${s.file}: ${a} has ${got.length} summary rows, the recording ${want.length} stops with a final message`); continue }
         const run = runs.get(a) ?? null
-        if ((r.meta['_writer_run'] ?? null) !== run) miss(`${s.file}: ${a}'s summary names run ${String(r.meta['_writer_run'] ?? null)}, the client's record ${String(run)}`)
+        const sorted = [...got].sort((x, y) => x.created_at - y.created_at || x.rowid - y.rowid)
+        want.forEach((st, k) => {
+          const r = sorted[k]!
+          summaries++
+          const writer = recordedWriterOf(a, st.type, run)
+          if (r.meta['_writer'] !== writer) miss(`${s.file}: ${a}'s summary is written by ${String(r.meta['_writer'])}, the recording's writer is ${writer}`)
+          if ((r.meta['_writer_run'] ?? null) !== run) miss(`${s.file}: ${a}'s summary names run ${String(r.meta['_writer_run'] ?? null)}, the client's record ${String(run)}`)
+          const fired = s.fired.get(st.line)
+          if (fired && !(r.created_at >= fired.startedAt - 0.001 && r.created_at <= fired.endedAt + 0.001)) miss(`${s.file}: ${a}'s summary's time ${r.created_at} is outside its stop's hook ${fired.startedAt}..${fired.endedAt}`)
+          const content = decodeContent((db.prepare('SELECT content FROM nodes WHERE node_id = ?').get(r.node_id) as { content: string | Buffer }).content)
+          if (content !== st.message) miss(`${s.file}: ${a}'s summary reads ${JSON.stringify(content.slice(0, 60))}, its stop's message ${JSON.stringify(st.message.slice(0, 60))}`)
+        })
       }
     }
     for (const [id, rs] of byCall) if (!ownedIds.has(id)) miss(`a row for call ${id}, which no recording holds (${rs.length})`)
@@ -216,6 +276,25 @@ function census(w: CaptureWorld, sessions: Array<Session & { version: string }>)
     }
     return { calls, mainCalls, subagentCalls, agents: agents.size, summaries, folded, mismatches }
   } finally { db.close() }
+}
+
+/** The counts the recording alone gives: its calls (each call id carried
+ *  by an event, less the folds), the main agent's and the subagents', the
+ *  subagents with a call, and the stops with a final message of subagents
+ *  it started. */
+function recordedCounts(s: Session): Omit<Census, 'mismatches'> {
+  const owners = ownersOf(s)
+  const folds = foldsOf(s, owners)
+  const kept = [...owners].filter(([id]) => !folds.has(id)).map(([, o]) => o)
+  const started = new Set(s.events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])))
+  return {
+    calls: kept.length,
+    mainCalls: kept.filter((o) => o.agent === null).length,
+    subagentCalls: kept.filter((o) => o.agent !== null).length,
+    agents: new Set(kept.flatMap((o) => (o.agent !== null ? [o.agent] : []))).size,
+    summaries: s.events.filter((e, line) => e['hook_event_name'] === 'SubagentStop' && started.has(String(e['agent_id'])) && reportOf(s.events, line) !== null).length,
+    folded: folds.size,
+  }
 }
 
 /** One recorded session with the client's run files where the client keeps
@@ -240,29 +319,15 @@ const CENSUS: Array<[version: string, file: string, everyEvent: boolean]> = [
   ['2.1.328', 'workflow-relaunch-2-replayed-1-ran.ndjson', false],
   ['2.1.328', 'workflow-identical-read.ndjson', false],
   ['2.1.328', 'workflow-named-agent-type.ndjson', false],
-  ['2.1.328', 'workflow-turn-limits-3-and-6.ndjson', false],
+  // The drain after every event: its two lanes' rows all drain before the
+  // run file places them at the result, several rows a lane (the restamp's
+  // budget a tick, the review's item 4).
+  ['2.1.328', 'workflow-turn-limits-3-and-6.ndjson', true],
   ['2.1.327', 'workflow-nested.ndjson', true],
   ['2.1.327', 'workflow-stopped-and-relaunched.ndjson', false],
   ['2.1.327', 'terminal-clear-stop-restart.ndjson', true],
   ['2.1.327', 'agent-tool-failures-and-turn-limits.ndjson', false],
 ]
-
-/** The census's counts, for the unit's report (the census itself fails on
- *  any mismatch). */
-const COUNTS: Record<string, Omit<Census, 'mismatches'>> = {
-  'workflow-main-agent-works-alongside.ndjson': { calls: 10, mainCalls: 4, subagentCalls: 6, agents: 3, summaries: 3, folded: 0 },
-  'two-workflows-at-once.ndjson': { calls: 7, mainCalls: 2, subagentCalls: 5, agents: 5, summaries: 5, folded: 0 },
-  'two-workflows-one-name-one-stopped.ndjson': { calls: 6, mainCalls: 4, subagentCalls: 2, agents: 2, summaries: 2, folded: 0 },
-  'workflow-relaunched-twice-none-replayed.ndjson': { calls: 11, mainCalls: 8, subagentCalls: 3, agents: 3, summaries: 3, folded: 2 },
-  'workflow-relaunch-2-replayed-1-ran.ndjson': { calls: 7, mainCalls: 6, subagentCalls: 1, agents: 1, summaries: 3, folded: 0 },
-  'workflow-identical-read.ndjson': { calls: 5, mainCalls: 2, subagentCalls: 3, agents: 3, summaries: 3, folded: 0 },
-  'workflow-named-agent-type.ndjson': { calls: 5, mainCalls: 3, subagentCalls: 2, agents: 2, summaries: 2, folded: 0 },
-  'workflow-turn-limits-3-and-6.ndjson': { calls: 10, mainCalls: 1, subagentCalls: 9, agents: 2, summaries: 0, folded: 0 },
-  'workflow-nested.ndjson': { calls: 1, mainCalls: 1, subagentCalls: 0, agents: 0, summaries: 5, folded: 0 },
-  'workflow-stopped-and-relaunched.ndjson': { calls: 8, mainCalls: 6, subagentCalls: 2, agents: 2, summaries: 3, folded: 1 },
-  'terminal-clear-stop-restart.ndjson': { calls: 16, mainCalls: 11, subagentCalls: 5, agents: 3, summaries: 3, folded: 0 },
-  'agent-tool-failures-and-turn-limits.ndjson': { calls: 6, mainCalls: 4, subagentCalls: 2, agents: 2, summaries: 0, folded: 0 },
-}
 
 describe('the census: every recorded call is one row, of its own writer, lane, run and moment', () => {
   for (const [version, file, everyEvent] of CENSUS) {
@@ -284,23 +349,131 @@ describe('the census: every recorded call is one row, of its own writer, lane, r
         expect(c.mismatches).toEqual([])
         const { mismatches: _m, ...counts } = c
         console.log(`[row-integrity] ${file} ${mode}: ${JSON.stringify(counts)}`)
-        expect(counts).toEqual(COUNTS[file])
+        expect(counts).toEqual(recordedCounts(s))
+        expect(counts.calls).toBeGreaterThan(0)
       }, 300_000)
     }
   }
+})
+
+// ── 1b. A lane placed after some of its rows drained, and calls after it ──
+
+describe('a lane placed between its rows (the review\'s item 4): rows drained before its placement and after it', () => {
+  // COMPOSED, said as such (R1 of workflow-placement.test.ts): workflow-3-
+  // subagents-2-calls (2.1.328) with its first SubagentStart and that
+  // subagent's first Bash call moved ahead of the Workflow tool's
+  // PostToolUse, the drain run after every event. The subagent's first row
+  // drains before any run is known, its launch's open then joins the lane,
+  // and its second call drains after the placement: a drain that stamped
+  // from a registry read made before the placement (a cached stamp) would
+  // leave the second row without its run. Every payload is the client's.
+  it('every call of every lane carries its writer and its run, the one drained after the placement included', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const s = prepared(w, '2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const events = s.events
+    const launch = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const agent = String(events[start]!['agent_id'])
+    const calls = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === agent ? [i] : []))
+    expect(calls.length).toBeGreaterThanOrEqual(2)
+    const moved = [...events.slice(0, launch), events[start]!, events[calls[0]!]!, ...events.slice(launch).filter((e) => e !== events[start] && e !== events[calls[0]!])]
+    const c: Session & { version: string } = { ...s, events: moved, fired: new Map() }
+    for (let i = 0; i < moved.length; i++) {
+      keep(c, replayRecordedSession(w, moved, { lines: (l) => l === i }))
+      await drainStaging(w)
+    }
+    const r = census(w, [c])
+    expect(r.mismatches).toEqual([])
+    expect(r.subagentCalls).toBe(6)
+    // The case holds: the lane's first row drained with no run and was
+    // stamped anew; its later call was drained after the placement.
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const rows = db.prepare(`SELECT json_extract(metadata_json, '$._writer_restamped') AS was FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.tool_use_id') IS NOT NULL ORDER BY created_at`).all(agent) as Array<{ was: string | null }>
+      expect(rows.map((x) => x.was !== null)).toEqual([true, ...rows.slice(1).map(() => false)])
+    } finally { db.close() }
+  }, 300_000)
+})
+
+// ── 1c. The tools door beside a workflow (the review's item 3) ──────────
+
+describe('the tools door while a workflow runs: an insert through the real MCP server, mid-replay', () => {
+  // A census of the door as built (D240's stamps at insert): the replay
+  // stops where the recording has a workflow's subagents live, and an
+  // insert is made through the tools of a server serving that session.
+  // No recording holds this build's echo of such an insert (the echoes of
+  // workflow-identical-notes name rows of the probe's own store), so the
+  // echo heal is not reached here: a row whose echo never drains keeps its
+  // insert-time stamp, disclosed by its source (D240's residual).
+  const insertAt = async (w: CaptureWorld, session: string, content: string): Promise<{ reply: Record<string, unknown>; meta: Record<string, unknown> }> => {
+    const client = await mcpOver(w, { ccSessionId: session })
+    const reply = parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content, metadata: { kind: 'note' } } }))
+    await drainStaging(w)
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const m = db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(String(reply['node_id'])) as { metadata_json: string }
+      return { reply, meta: JSON.parse(m.metadata_json) as Record<string, unknown> }
+    } finally { db.close() }
+  }
+
+  it('one subagent live and the main agent silent since its start: provisional, that subagent, its run', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const s = prepared(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const start = s.events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    // Up to the start: the main agent's last event (the launch) came before
+    // it, so the main agent has been silent since the subagent started.
+    expect(s.events.findIndex((e) => e['tool_name'] === 'Workflow' && e['hook_event_name'] === 'PostToolUse')).toBeLessThan(start)
+    replayRecordedSession(w, s.events, { lines: (l) => l <= start })
+    await drainStaging(w)
+    const agent = String(s.events[start]!['agent_id'])
+    const run = recordedRuns('2.1.328', s.file, s.events).get(agent)!
+    const { reply, meta } = await insertAt(w, String(s.events[0]!['session_id']), 'note written while one workflow subagent is live')
+    expect([reply['writer'], reply['writer_src']]).toEqual([`${WORKFLOW_SUBAGENT_TYPE}@${agent}`, 'provisional'])
+    expect([meta['_writer'], meta['_writer_src'], meta['_writer_agent_id'], meta['_writer_run']]).toEqual([`${WORKFLOW_SUBAGENT_TYPE}@${agent}`, 'provisional', agent, run])
+  }, 300_000)
+
+  it('the main agent working beside the workflow\'s subagents: concurrent, the main agent with the live candidates', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const s = prepared(w, '2.1.328', 'workflow-main-agent-works-alongside.ndjson')
+    const firstStart = s.events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const mainCall = s.events.findIndex((e, i) => i > firstStart && e['agent_id'] === undefined && e['hook_event_name'] === 'PostToolUse')
+    const stops = s.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    expect(mainCall).toBeGreaterThan(firstStart)
+    expect(mainCall).toBeLessThan(stops)
+    replayRecordedSession(w, s.events, { lines: (l) => l <= mainCall })
+    await drainStaging(w)
+    const live = s.events.slice(0, mainCall + 1).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])).sort()
+    const { reply, meta } = await insertAt(w, String(s.events[0]!['session_id']), 'note written while the main agent works beside its workflow')
+    expect([reply['writer'], reply['writer_src']]).toEqual(['main', 'concurrent'])
+    expect([meta['_writer'], meta['_writer_src'], meta['_writer_agent_id'], meta['_writer_run']]).toEqual(['main', 'concurrent', undefined, undefined])
+    expect((meta['_writer_candidates'] as Array<{ agent_id: string }>).map((c) => c.agent_id).sort()).toEqual(live)
+  }, 300_000)
 })
 
 // ── 2. Writers at once, held at a barrier ──────────────────────────────
 
 /** The waves of a recording's events from its first launch: the hooks the
  *  client would run at once. Every launch with every subagent start before
- *  the first subagent call; then each run of tool calls by distinct agents
- *  (the main agent's among them), gathered while no agent repeats, the
- *  other events of a subagent not in the run (its batch's account, its
- *  stop) fired after the run, alone and in their order. A main agent's
- *  event that is no tool call (a prompt, a result, a stop) ends the run
- *  and fires alone. No agent's own events are reordered: an agent that
- *  acts again ends the run first. */
+ *  the first subagent call; then each run of events by distinct agents,
+ *  gathered while no agent repeats: tool calls (the main agent's among
+ *  them), a subagent's stop beside other agents' calls, and a workflow's
+ *  result notification beside the late stops; a subagent's batch account
+ *  (and any event no hook is wired for) fired after the run, alone and in
+ *  order. Any other event of the main agent (a prompt, its stop) ends the
+ *  run and fires alone. No agent's own events are reordered: an agent that
+ *  acts again ends the run first.
+ *
+ *  Orderings of the client's these waves never fire: one agent's own events
+ *  out of the recording's order (except its parallel calls of one message,
+ *  fired together); a subagent's call or stop ahead of its own start; a
+ *  start ahead of its launch (R1 in workflow-placement.test.ts and the
+ *  composed case below hold that one); a call's batch account ahead of the
+ *  call; a result notification ahead of a stop the recording has before
+ *  it in another wave; a main agent's prompt or stop beside anything; the
+ *  events of two sessions of one /clear chain beside each other. */
 function waves(events: Events): Array<number[]> {
   const isLaunch = (e: Record<string, unknown>): boolean => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null
   const launch = events.findIndex(isLaunch)
@@ -324,10 +497,16 @@ function waves(events: Events): Array<number[]> {
     if (used.has(i)) continue
     const a = agentOf(i)
     const busy = run.some((x) => agentOf(x) === a) || after.some((x) => agentOf(x) === a)
-    if (TOOL_EVENTS.has(String(events[i]!['hook_event_name']))) {
+    const ev = String(events[i]!['hook_event_name'])
+    // A subagent's stop beside other agents' calls, and the result's
+    // notification beside the late stops (the review's wave): each joins
+    // the run where its agent has nothing in it yet.
+    const joins = TOOL_EVENTS.has(ev) || (a !== 'main' && ev === 'SubagentStop')
+      || (a === 'main' && ev === 'UserPromptSubmit' && taskNotificationOf(events[i]!['prompt']) !== null)
+    if (joins) {
       if (busy) flush()
       run.push(i)
-    } else if (a !== 'main' || events[i]!['hook_event_name'] === 'PostToolBatch' || installedCommandsFor(events[i]!).length === 0) {
+    } else if (a !== 'main' || ev === 'PostToolBatch' || installedCommandsFor(events[i]!).length === 0) {
       after.push(i)
     } else {
       flush()
@@ -366,7 +545,7 @@ describe('writers at once: the hooks of agents side by side, separate processes 
         const c = census(w, [s])
         expect(c.mismatches, `round ${round}`).toEqual([])
         const { mismatches: _m, ...counts } = c
-        expect(counts).toEqual(COUNTS[file])
+        expect(counts).toEqual(recordedCounts(s))
         // Every lane placed in the run the client's record names, none
         // left waiting with a run beside it or without one.
         const db = new DatabaseSync(w.dbPath!, { readOnly: true })
@@ -411,6 +590,102 @@ describe('a start\'s hook beside its launch\'s: the open joins the lane between 
     try {
       expect(reg.prepare("SELECT workflow_run, workflow_wait, workflow_placed_by FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ workflow_run: 'wf_A', workflow_wait: null, workflow_placed_by: PLACED_BY_LAUNCH })
     } finally { reg.close() }
+  })
+})
+
+describe('a start\'s hook beside a second launch of its message: the open marks the lane waiting between the start\'s read and its join', () => {
+  // The mirror of the race above (the unit's review, item 1): two
+  // workflows launched in one message (two-workflows-at-once, 2.1.328). The
+  // first launch's hook has opened its run; the first subagent's start
+  // reads one joinable run; the second launch's open (another connection,
+  // the store's own openWorkflowRun from the recorded launch) then finds the
+  // lane unplaced, sees two runs and marks it waiting; the start's join is
+  // written last. D669: no lane is placed by counting where two runs could
+  // hold it.
+  it('the lane keeps waiting with both runs as its candidates, never joined to the first by count', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    const launches = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null ? [i] : []))
+    expect(launches).toHaveLength(2)
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    expect(launches[0]!).toBeLessThan(start)
+    expect(start).toBeLessThan(launches[1]!)
+    replayRecordedSession(w, events, { lines: (l) => l <= launches[0]! })
+    const session = String(events[0]!['session_id'])
+    const agent = String(events[start]!['agent_id'])
+    const [a, b] = launches.map((l) => workflowLaunchOf(events[l]!['tool_name'], events[l]!['tool_response'])!)
+    const hookDb = new DatabaseSync(w.dbPath!)
+    defers.push(() => hookDb.close())
+    const at = Date.now() / 1000
+    registerSubagent(hookDb as never, session, agent, WORKFLOW_SUBAGENT_TYPE, { worktree: null, branch: null, cwd: w.proj!, toplevel: null, commonDir: null }, at)
+    let opened = false
+    const staged = {
+      prepare(sql: string) {
+        const st = hookDb.prepare(sql)
+        if (!sql.startsWith('SELECT run, MIN(launched_at)')) return st
+        return {
+          get: st.get.bind(st), run: st.run.bind(st),
+          all: (...p: unknown[]) => {
+            const r = (st.all as (...x: unknown[]) => unknown[])(...p)
+            w.store!.openWorkflowRun({ sessionId: session, launch: b!, at: at + 0.001, launchCallId: String(events[launches[1]!]!['tool_use_id']) })
+            opened = true
+            return r
+          },
+        }
+      },
+    }
+    expect(placeAtStart(staged as never, session, agent, WORKFLOW_SUBAGENT_TYPE, at, true)).toEqual([a!.run])
+    expect(opened, 'the staged moment (the start\'s read of the joinable runs) was never reached').toBe(true)
+    const reg = hookDb.prepare('SELECT workflow_run, workflow_wait, workflow_placed_by, workflow_candidates FROM session_registry WHERE agent_id = ?').get(agent) as Record<string, unknown>
+    expect([reg['workflow_run'], reg['workflow_wait'], reg['workflow_placed_by']]).toEqual([null, 1, null])
+    expect(JSON.parse(String(reg['workflow_candidates'])).sort()).toEqual([a!.run, b!.run].sort())
+  })
+})
+
+describe('an authoritative placement beats a start\'s, in either order (the review\'s table: placeAtStop and placeFromRunFile overwrite)', () => {
+  const where = { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }
+  const setup = async (): Promise<{ w: CaptureWorld; db: DatabaseSync }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    // One launch joinable, so a start places by count; the second run is
+    // the one the authoritative signal names.
+    w.store!.openWorkflowRun({ sessionId: 's1', launch: { run: 'wf_B', taskId: 't-B', label: 'B', transcriptDir: null }, at: 10 })
+    w.store!.openWorkflowRun({ sessionId: 's1', launch: { run: 'wf_A', taskId: 't-A', label: 'A', transcriptDir: null }, at: 10.5 })
+    w.store!.store.database.prepare("UPDATE workflow_launches SET ended_at = 11 WHERE run = 'wf_B'").run()
+    const db = new DatabaseSync(w.dbPath!)
+    defers.push(() => db.close())
+    registerSubagent(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, where, 12)
+    return { w, db }
+  }
+  const lane = (db: DatabaseSync): unknown[] => { const r = db.prepare("SELECT workflow_run, workflow_wait, workflow_placed_by FROM session_registry WHERE agent_id = 'a1'").get() as Record<string, unknown>; return [r['workflow_run'], r['workflow_wait'], r['workflow_placed_by']] }
+  const stopPath = '/p/s1/subagents/workflows/wf_B/agent-a1.jsonl'
+  const runFile = { files: new Map([['wf_B', { run: 'wf_B', started: new Set(['a1']), whole: true }]]) }
+
+  it('the stop\'s path after the start\'s join: the path\'s run', async () => {
+    const { db } = await setup()
+    expect(placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)).toEqual(['wf_A'])
+    expect(lane(db)).toEqual(['wf_A', null, PLACED_BY_START])
+    expect(placeAtStop(db as never, 's1', 'a1', stopPath, 13)).toBe('wf_B')
+    expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_STOP_PATH])
+  })
+  it('the start\'s join written after the stop\'s path: still the path\'s run', async () => {
+    const { db } = await setup()
+    expect(placeAtStop(db as never, 's1', 'a1', stopPath, 13)).toBe('wf_B')
+    placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
+    expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_STOP_PATH])
+  })
+  it('the run file after the start\'s join: the file places only what names no run, so the start\'s guess stands until the stop\'s path (as placementOf rules)', async () => {
+    const { db } = await setup()
+    placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
+    expect(placeFromRunFile(db as never, 's1', 13, runFile)).toBe(0)
+    expect(lane(db)).toEqual(['wf_A', null, PLACED_BY_START])
+  })
+  it('the start\'s join written after the run file: still the file\'s run', async () => {
+    const { db } = await setup()
+    expect(placeFromRunFile(db as never, 's1', 13, runFile)).toBe(1)
+    placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
+    expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_RUN_FILE])
   })
 })
 
