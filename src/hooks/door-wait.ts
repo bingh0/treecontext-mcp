@@ -125,7 +125,7 @@ export const OUTAGE_RE = /database is locked|database table is locked|SQLITE_BUS
  * until the drain has written them all and lets the mark go. Never under a
  * replay.
  */
-export function outageWaitOf(dbPath: string, sessionId: string, also: readonly string[] = []): DoorWait | null {
+export function outageWaitOf(dbPath: string, sessionId: string, also: readonly string[] = [], opts: { probe?: boolean } = {}): DoorWait | null {
   if (replaying() !== null) return null
   // Codex's hooks are left as they were (choice 5): its turn's end stages a
   // no-result entry for every call whose result is not staged, which a
@@ -137,6 +137,9 @@ export function outageWaitOf(dbPath: string, sessionId: string, also: readonly s
     const o = sessionOutageOf(dbPath, [sessionId, ...also])
     return o !== null ? { ...door, outage: o.refusal, outageId: o.id } : door
   }
+  // `probe: false`: only an outage already met waits; the store is not
+  // tried here, so the hook's own reads meet the store as they always did.
+  if (opts.probe === false) return null
   const refused = storeWriteRefusal(dbPath, hookDeadlineLeft(HOOK_STARTED_AT))
   if (refused === null) return null
   const id = markSessionOutage(dbPath, sessionId, refused, Date.now())
