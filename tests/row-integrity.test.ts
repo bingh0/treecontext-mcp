@@ -742,6 +742,35 @@ describe('an authoritative placement beats a start\'s count, in either order: th
     expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_RUN_FILE])
     expect((db.prepare("SELECT workflow_restamp AS r FROM session_registry WHERE agent_id = 'a1'").get() as { r: number }).r).toBe(13)
   })
+  it('the run file\'s overrule outside a transaction is a compare-and-set: a stop\'s path written between its read and its write stands (forced)', async () => {
+    // noteListedTasks runs the run file's placement on the hook's own handle
+    // with no transaction (a run dropping off the client's list): the lanes
+    // it may overrule are read first, then each is written. A stop's hook
+    // placing the lane by its path between the two must not be overwritten.
+    const { db } = await setup()
+    placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
+    expect(lane(db)).toEqual(['wf_A', null, PLACED_BY_START])
+    let interleaved = false
+    const staged = {
+      prepare(sql: string) {
+        const st = db.prepare(sql)
+        if (!sql.startsWith('UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ?')) return st
+        return {
+          get: st.get.bind(st), all: st.all.bind(st),
+          run: (...p: unknown[]) => {
+            // The stop's hook, on its own connection, between the read and the write.
+            const other = new DatabaseSync(db.location()!)
+            try { expect(placeAtStop(other as never, 's1', 'a1', stopPath, 13)).toBe('wf_B') } finally { other.close() }
+            interleaved = true
+            return (st.run as (...x: unknown[]) => unknown)(...p)
+          },
+        }
+      },
+    }
+    placeFromRunFile(staged as never, 's1', 13.5, runFile)
+    expect(interleaved, 'the staged moment (the overrule\'s write) was never reached').toBe(true)
+    expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_STOP_PATH])
+  })
   it('a run file confirming the start\'s join changes nothing: no placement, no new mark to stamp anew', async () => {
     const { db } = await setup()
     placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)

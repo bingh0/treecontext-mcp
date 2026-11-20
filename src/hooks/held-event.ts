@@ -9,7 +9,8 @@
  * is never staged, so no drain of any build journals it. A failure event is
  * acted on at receipt (stop-failure.ts, subagent-endings.ts actOnFailure):
  * the subagent it names is settled, or the main agent's failed turn gets
- * its row; the session's end is not acted on here (the continuity unit's).
+ * its row; the session's end is acted on in the same transaction that
+ * holds it (session-ends.ts actOnSessionEnd).
  *
  * Like every capture hook it prints nothing and exits 0 whatever happens
  * (the client ignores a StopFailure hook's output, and shows a SessionEnd
@@ -27,6 +28,8 @@ import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, eventLedgerId, markSessionWaiting, sessionsWaiting, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
+import { inImmediate } from '../session-ends.js'
+import type { DatabaseSync } from 'node:sqlite'
 
 import { heldEventContent } from '../persistence/json-cut.js'
 export { heldEventContent }
@@ -38,7 +41,7 @@ export { heldEventContent }
  *  gets the event pending beside it, never held unacted: this build's
  *  drain lands and acts on it when it moves it in. Never throws: a hook
  *  must not fail the client. */
-export async function holdEvent(input: Record<string, unknown>, kind: string, hook: string, opts: { viaStore?: boolean } = {}): Promise<void> {
+export async function holdEvent(input: Record<string, unknown>, kind: string, hook: string, opts: { viaStore?: boolean; act?: (db: DatabaseSync, e: HeldEvent) => void } = {}): Promise<void> {
   const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
   if (sessionId === null) {
     // No session, nothing a reader could place it in; the debug log keeps it.
@@ -64,7 +67,12 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
     // An earlier event of its session waits beside the store for this
     // build's door (door-wait.ts): this one waits behind it, in order.
     if (sessionsWaiting(dbPath, [sessionId])) throw new Error('an earlier event of its session waits beside the store')
-    if (opts.viaStore !== true) insertHeldEvent(db, event)
+    if (opts.act !== undefined) {
+      // The session's end (D519, D637): held and acted on in ONE immediate
+      // transaction, as FlatStore.landHeldEvent lands it from the ledger.
+      const act = opts.act
+      inImmediate(db, () => { if (insertHeldEvent(db, event)) act(db, event) })
+    } else if (opts.viaStore !== true) insertHeldEvent(db, event)
     else {
       const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
       if (!opened || 'refused' in opened) throw new Error(`the hooks door may not write this store (${opened && 'refused' in opened ? opened.refused : 'no registry for legs'})`)

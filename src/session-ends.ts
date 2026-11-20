@@ -1,0 +1,397 @@
+/**
+ * A session's end, and a session found gone (features/journal-workflow-
+ * continuity.feature; rulings D519, D528, D637, D648, D649, D652, D669,
+ * D712; D297's rule for a worker whose process is gone, put as applying to
+ * a session).
+ *
+ * The store keeps what was seen, on the session's own registration (its
+ * self, agent id ''), in the columns a leg's ending is kept in, never in
+ * `stopped_at` (no reader takes a self for stopped by a moment):
+ *  - the client's session end event arrived (SessionEnd, D637): `ended`
+ *    SESSION_ENDED_BY_EVENT, `noticed_at` the moment its hook received it,
+ *    `noticed_by` the event with the reason the client gave, quoted as the
+ *    client's word (sessionEndNoticer);
+ *  - the session's process was found gone by the start of a later session
+ *    on this machine (D528): `ended` SESSION_GONE, `noticed_at` the moment
+ *    of that start, `noticed_by` that start (sessionGoneNoticer). No time of
+ *    death is recorded: the store knows only when it noticed.
+ *
+ * What either settles, by the reason:
+ *  - an exit (`prompt_input_exit`, D519): the client stops the session's
+ *    workflows with it. Every open launch of the session and the sessions
+ *    it continues across a /clear is stopped with its session at that
+ *    moment (stopWithSession), every live lane of a run left with no live
+ *    launch is settled as ended without a stop event, and so is every other
+ *    subagent still live under those sessions: an Agent-tool subagent, and
+ *    a lane whose run is not yet known (D669: settled as what it is, its run
+ *    still not known, never put in a guessed run);
+ *  - a /clear (D489, D519, D637): its end only; the workflow runs on into
+ *    the new session (the clear's start settles the Agent tool's subagents);
+ *  - any other reason (`resume`, `logout`, `other`, D649): its end only; the
+ *    run is settled when the client's list drops it or its session is found
+ *    gone, never on a guess of what the reason does to a workflow;
+ *  - a session found gone (D528): as an exit, at the moment of the start
+ *    that found it, by that start.
+ *
+ * A stopped launch is written where a launch the client's list dropped is
+ * (`unlisted_at`, its `unlisted_by` marked as a stop with its session,
+ * subagent-endings.ts STOPPED_WITH_SESSION_MARK), so the packet, the status,
+ * the doctor and the run's read see it, each in the word it uses for a run
+ * stopped unfinished, saying how it stopped (D712).
+ *
+ * How a later start knows a session is gone and not idle in another
+ * terminal (D528), and what it does not know:
+ *  - each session's start records the client's process on the session's
+ *    registration: the session-start hook's parent (install's wrapper
+ *    `exec`s into node, D251, so that parent is the client), this host's
+ *    name, the process's start moment and, on Linux, its exact start token
+ *    (boot id and ticks since boot) and the numbering of processes it is in
+ *    (process-probe.ts processReadings);
+ *  - a later start on the same host finds the session gone when no process
+ *    holds that id, or the one that does started at another moment (an id
+ *    the system handed on, D317);
+ *  - it decides nothing, and settles nothing, where it cannot tell: a
+ *    session registered on another host (D528: left as it is, "cannot be
+ *    checked from here"), in another numbering of processes, one whose
+ *    start cannot be read now; a session registered before this build
+ *    (no process recorded, D648: never stamped gone at the upgrade); a
+ *    session whose events still wait beside the store (door-wait.ts: its
+ *    record is not whole yet; a later start judges it); Windows (the hook's
+ *    parent is a passing cmd.exe, so no process is recorded there), and a
+ *    hook whose parent is a shell (an install from before D251's `exec`,
+ *    whose parent dies with the hook): no process is recorded for either;
+ *  - only a start that runs live notices: a start that waits at the door
+ *    and is replayed later notices nothing, since a process found gone then
+ *    may have lived past the start's moment (no time is ever guessed); the
+ *    next live start notices.
+ */
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { hostProbe, processReadings, sameProcessStart, type ProcessProbe } from './persistence/process-probe.js'
+import { hasRegistry, registryChainOf, registryHasColumn, retireAllSubagents, type RegistryHandle } from './persistence/session-registry.js'
+import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-endings.js'
+import { forgetDefaultAgents } from './field-check-marks.js'
+
+/** `ended` on a session's own registration: its end event arrived. */
+export const SESSION_ENDED_BY_EVENT = 'session-end'
+/** `ended` on a session's own registration: a later start found it gone. */
+export const SESSION_GONE = 'gone'
+
+/** The reason of the client's session end event at an exit, the one reason
+ *  that stops the session's workflows with it (D519). */
+export const EXIT_REASON = 'prompt_input_exit'
+
+/** The reason the client's session end event gave, or null where it gave
+ *  none a reader can use: only a short word of the client's (the documented
+ *  reasons are `clear`, `resume`, `logout`, `prompt_input_exit`, `other`),
+ *  never longer text. */
+export function sessionEndReasonOf(payload: Record<string, unknown>): string | null {
+  const r = payload['reason']
+  return typeof r === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(r) ? r : null
+}
+
+/** What noticed a session's end when its end event arrived, the reason the
+ *  client gave quoted as its word. */
+export function sessionEndNoticer(reason: string | null): string {
+  return `the client's session end event (SessionEnd)${reason !== null ? `, reason ${JSON.stringify(reason)}` : ', giving no reason'}`
+}
+
+/** What noticed a session gone: the start of a later session. */
+export function sessionGoneNoticer(noticingSession: string): string {
+  return `the start of session ${noticingSession}, which found its process gone`
+}
+
+const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
+
+function hasLaunches(db: RegistryHandle): boolean {
+  try { return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get() !== undefined } catch { return false }
+}
+
+/**
+ * Stop every open launch of `sessions` with its session at `at` (one
+ * guarded statement: a launch whose result or whose drop by a list landed
+ * first is left as that made it), then settle the live lanes of each run
+ * left with no live launch, and every other subagent still live under those
+ * sessions, as ended without a stop event, by `noticer`. Returns the runs
+ * stopped. The caller holds the transaction.
+ */
+export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string): string[] {
+  const runs: string[] = []
+  if (sessions.length === 0) return runs
+  if (hasLaunches(db)) {
+    const stopped = db.prepare(
+      `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?
+        WHERE session_id IN (${inList(sessions.length)}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ? RETURNING run`,
+    ).all(at, unlistedByOfSessionStop(noticer), ...sessions, at) as Array<{ run: string }>
+    const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1')
+    for (const run of new Set(stopped.map((s) => s.run))) {
+      if (live.get(run) !== undefined) continue
+      settleLiveLanesOfRun(db, run, { at, by: noticer })
+      forgetDefaultAgents(db, run)
+      runs.push(run)
+    }
+  }
+  // D669: a lane whose run is not yet known, and an Agent-tool subagent,
+  // end with the session too, as what they are: no run is guessed for them.
+  for (const s of sessions) retireAllSubagents(db, s, at, noticer)
+  return runs
+}
+
+/**
+ * The act of the client's session end event (D519, D637, D649), inside the
+ * transaction that holds the event (hooks/held-event.ts at receipt, or
+ * FlatStore.landHeldEvent when it waited beside the store and lands later):
+ * the session's own registration has its end recorded at the moment its
+ * hook received the event, with the reason; an exit stops its workflows
+ * with it. A replayed event acts at its recorded moment, so it comes out the
+ * same. A session found gone before its end event landed has the event's
+ * end put in place of the notice (the client's own word is the stronger
+ * evidence); what the notice settled stands.
+ */
+export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payload: string; receivedAt: number }): void {
+  if (!hasRegistry(db) || !registryHasColumn(db, 'ended')) return
+  let payload: Record<string, unknown> = {}
+  try { payload = JSON.parse(e.payload) as Record<string, unknown> } catch { /* a cut payload: no reason read */ }
+  const reason = sessionEndReasonOf(payload)
+  const noticer = sessionEndNoticer(reason)
+  db.prepare(
+    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?
+      WHERE session_id = ? AND agent_id = '' AND (ended IS NULL OR ended = ?) AND started_at <= ?`,
+  ).run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, e.sessionId, SESSION_GONE, e.receivedAt)
+  if (reason === EXIT_REASON) stopWithSession(db, registryChainOf(db, e.sessionId), e.receivedAt, noticer)
+}
+
+// ── The client's process, recorded at a session's start ────────────
+
+/** Shells a hook's parent may be when the settings command did not `exec`
+ *  (an install from before D251): its parent dies with the hook. */
+const SHELLS = new Set(['sh', 'dash', 'bash', 'zsh', 'ksh', 'mksh', 'fish', 'busybox', 'ash'])
+
+/** The command name of a process, or null where it cannot be read. */
+function commandNameOf(pid: number): string | null {
+  try {
+    if (process.platform === 'linux') return readFileSync(`/proc/${pid}/comm`, 'utf8').trim() || null
+    const out = execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim()
+    return out === '' ? null : (out.split('/').pop() ?? null)
+  } catch { return null }
+}
+
+/** Whether a start may record `pid` as its session's client process: never
+ *  on Windows (a passing cmd.exe), never a shell, never a name it cannot
+ *  read. Exported for a test. */
+export function recordableClientProcess(pid: number, name: (pid: number) => string | null = commandNameOf): boolean {
+  if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 1) return false
+  const n = name(pid)
+  return n !== null && !SHELLS.has(n.replace(/^-/, ''))
+}
+
+/**
+ * A session's start records its client's process on its own registration
+ * (choice 1 of unit 5: the leg columns `host`, `pid`, `proc_start`,
+ * `proc_start_token`, `proc_ns` a worker's registration uses), and a
+ * session that had ended or been found gone and starts again (a resume) is
+ * live again: its end is cleared in the same statement. Returns whether a
+ * process was recorded.
+ */
+export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid: number, o: { probe?: ProcessProbe; recordable?: (pid: number) => boolean } = {}): boolean {
+  if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return false
+  const probe = o.probe ?? hostProbe
+  const ok = (o.recordable ?? recordableClientProcess)(pid)
+  const r = ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }
+  const ns = registryHasColumn(db, 'proc_ns')
+  db.prepare(
+    `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''},
+        ended = CASE WHEN ended IN (?, ?) THEN NULL ELSE ended END,
+        noticed_at = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_at END,
+        noticed_by = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_by END
+      WHERE session_id = ? AND agent_id = ''`,
+  ).run(ok ? probe.host() : null, ok ? pid : null, r.start, r.token, ...(ns ? [r.ns] : []),
+    SESSION_ENDED_BY_EVENT, SESSION_GONE, SESSION_ENDED_BY_EVENT, SESSION_GONE, SESSION_ENDED_BY_EVENT, SESSION_GONE, sessionId)
+  return ok
+}
+
+// ── A later start finds a session gone (D528) ──────────────────────
+
+/** Why a session was left as it is. */
+export type Undecided = 'other-host' | 'other-numbering' | 'start-unreadable' | 'unknown' | 'waiting'
+
+export interface SessionJudged {
+  session: string
+  host: string | null
+  pid: number
+  token: string | null
+}
+
+export interface GonePass {
+  /** Sessions found gone and settled by this start. */
+  gone: string[]
+  /** Sessions left as they are, and why. */
+  undecided: Array<{ session: string; why: Undecided }>
+}
+
+interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null }
+
+/** The verdict on one session's recorded process, from this host. */
+export function judgeSessionProcess(row: { host: string | null; pid: number; start: number | null; token: string | null; ns: string | null }, probe: ProcessProbe): 'gone' | 'live' | Undecided {
+  if (row.host === null || row.host !== probe.host()) return 'other-host'
+  const readerNs = probe.pidNamespace ? probe.pidNamespace('self') : null
+  if ((row.ns ?? null) !== (readerNs ?? null)) return 'other-numbering'
+  const exists = probe.exists(row.pid)
+  if (exists === false) return 'gone'
+  if (exists === null) return 'unknown'
+  const same = sameProcessStart({ start: row.start, token: row.token }, { start: probe.startMoment(row.pid), token: probe.startToken?.(row.pid) ?? null })
+  if (same === null) return 'start-unreadable'
+  return same ? 'live' : 'gone'
+}
+
+/**
+ * The read half of the notice: every other session of this store whose
+ * client process was recorded, not already found gone, with something left
+ * to settle (no end recorded, or an open launch, or a live subagent), judged
+ * from this host. Reads only; nothing is held while /proc is read.
+ */
+export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?: ProcessProbe; waiting?: (session: string) => boolean } = {}): { gone: SessionJudged[]; undecided: GonePass['undecided'] } {
+  const out: { gone: SessionJudged[]; undecided: GonePass['undecided'] } = { gone: [], undecided: [] }
+  if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return out
+  const probe = o.probe ?? hostProbe
+  const ns = registryHasColumn(db, 'proc_ns')
+  const open = hasLaunches(db) ? ' OR EXISTS (SELECT 1 FROM workflow_launches l WHERE l.session_id = s.session_id AND l.ended_at IS NULL AND l.unlisted_at IS NULL)' : ''
+  const rows = db.prepare(
+    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''} FROM session_registry s
+      WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.session_id != ? AND COALESCE(s.kind, '') != 'worker' AND COALESCE(s.ended, '') != ?
+        AND (s.ended IS NULL${open}
+          OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != '' AND a.stopped_at IS NULL AND a.ended IS NULL AND COALESCE(a.kind, '') != 'worker'))
+      ORDER BY s.started_at, s.session_id`,
+  ).all(self, SESSION_GONE) as SelfRow[]
+  for (const r of rows) {
+    const v = judgeSessionProcess({ host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null }, probe)
+    if (v === 'live') continue
+    if (v !== 'gone') { out.undecided.push({ session: r.session_id, why: v }); continue }
+    if (o.waiting?.(r.session_id) === true) { out.undecided.push({ session: r.session_id, why: 'waiting' }); continue }
+    out.gone.push({ session: r.session_id, host: r.host, pid: r.pid, token: r.proc_start_token })
+  }
+  return out
+}
+
+/** The write half of the notice for one session found gone, in one
+ *  immediate transaction the caller opens: its own registration reads gone,
+ *  noticed then by that start, only while it still names the process judged
+ *  (a resume that registered a new one in between is left live) and has no
+ *  end recorded; its workflows are stopped with it. */
+export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: { noticingSession: string; at: number }): string[] {
+  const noticer = sessionGoneNoticer(o.noticingSession)
+  const still = db.prepare(
+    "SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = '' AND pid = ? AND COALESCE(proc_start_token, '') = ? AND COALESCE(ended, '') != ?",
+  ).get(judged.session, judged.pid, judged.token ?? '', SESSION_GONE)
+  if (still === undefined) return []
+  db.prepare(
+    "UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ? WHERE session_id = ? AND agent_id = '' AND ended IS NULL",
+  ).run(SESSION_GONE, o.at, noticer, judged.session)
+  return stopWithSession(db, [judged.session], o.at, noticer)
+}
+
+/** A transaction on a hook's handle (one BEGIN IMMEDIATE, rolled back on a
+ *  throw), or the store's own where it has one. */
+export function inImmediate<T>(db: RegistryHandle & { exec?: (sql: string) => unknown; transaction?: unknown }, fn: () => T): T {
+  const store = db as { transaction?: (f: () => T, o: { mode: 'immediate' }) => T }
+  if (typeof store.transaction === 'function') return store.transaction(fn, { mode: 'immediate' })
+  const raw = db as { exec(sql: string): unknown }
+  raw.exec('BEGIN IMMEDIATE')
+  try {
+    const out = fn()
+    raw.exec('COMMIT')
+    return out
+  } catch (err) {
+    try { raw.exec('ROLLBACK') } catch { /* already rolled back */ }
+    throw err
+  }
+}
+
+/**
+ * The notice (D528): a session's start, run live, finds every other session
+ * of this store whose process is gone and settles each, one immediate
+ * transaction a session, at the start's moment, by that start. Returns what
+ * it settled and what it left undecided, and why.
+ */
+export function noticeGoneSessions(db: RegistryHandle & { exec?: (sql: string) => unknown }, o: { session: string; at: number; probe?: ProcessProbe; waiting?: (session: string) => boolean }): GonePass {
+  const judged = judgeOtherSessions(db, o.session, { ...(o.probe ? { probe: o.probe } : {}), ...(o.waiting ? { waiting: o.waiting } : {}) })
+  const pass: GonePass = { gone: [], undecided: judged.undecided }
+  for (const j of judged.gone) {
+    inImmediate(db, () => settleGoneSession(db, j, { noticingSession: o.session, at: o.at }))
+    pass.gone.push(j.session)
+  }
+  return pass
+}
+
+// ── A session's read (D519, D528, D649) ─────────────────────────────
+
+/** What a session reads as. */
+export const SESSION_STATE_LIVE = 'live'
+export const SESSION_STATE_ENDED = 'ended'
+export const SESSION_STATE_GONE = 'gone'
+export const SESSION_STATE_NO_END = 'no end recorded'
+/** What a reader is told of a session the store cannot judge from here. */
+export const CANNOT_BE_CHECKED = 'cannot be checked from here'
+
+const isoOf = (t: number): string => new Date(t * 1000).toISOString()
+
+/** The reason the newest held session end event of `sessionId` gave, or null. */
+function heldEndReasonOf(db: RegistryHandle, sessionId: string): string | null {
+  try {
+    const r = db.prepare("SELECT payload FROM held_events WHERE kind = 'session-end' AND session_id = ? ORDER BY received_at DESC, id DESC LIMIT 1").get(sessionId) as { payload: string } | undefined
+    if (!r) return null
+    return sessionEndReasonOf(JSON.parse(r.payload) as Record<string, unknown>)
+  } catch { return null }
+}
+
+/**
+ * One session's own registration as a reader reads it (choice 2 of unit 5:
+ * the export tool's `session`): when it started; its end and the reason the
+ * client gave; or that a later start found it gone, when and by what, with
+ * no time of death; or, with no end recorded, whether its client's process
+ * runs on this machine, and where that cannot be told, why. Reads only:
+ * finding a session gone here settles nothing (the next start does). Null
+ * where the registry holds no such session.
+ */
+export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?: ProcessProbe; clientWordsMark: string }): Record<string, unknown> | null {
+  if (!hasRegistry(db)) return null
+  const hasEnd = registryHasColumn(db, 'ended')
+  const hasPid = registryHasColumn(db, 'pid')
+  const ns = registryHasColumn(db, 'proc_ns')
+  const row = db.prepare(
+    `SELECT started_at${hasEnd ? ', ended, noticed_at, noticed_by' : ''}${hasPid ? ', host, pid, proc_start, proc_start_token' : ''}${ns ? ', proc_ns' : ''}
+       FROM session_registry WHERE session_id = ? AND agent_id = ''`,
+  ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null } | undefined
+  if (!row) return null
+  const base = { session_id: sessionId, started_at: isoOf(row.started_at) }
+  if (row.ended === SESSION_ENDED_BY_EVENT && row.noticed_at != null) {
+    const reason = heldEndReasonOf(db, sessionId)
+    return {
+      ...base, state: SESSION_STATE_ENDED, ended_at: isoOf(row.noticed_at),
+      reason: reason !== null ? { text: reason, mark: o.clientWordsMark } : 'the client gave none',
+      recorded_by: row.noticed_by ?? null,
+    }
+  }
+  if (row.ended === SESSION_GONE && row.noticed_at != null) {
+    return {
+      ...base, state: SESSION_STATE_GONE, noticed_at: isoOf(row.noticed_at), noticed_by: row.noticed_by ?? null,
+      ended_at: 'not known: the journal records only the moment it found the session gone',
+    }
+  }
+  if (row.pid == null) {
+    return {
+      ...base, state: SESSION_STATE_NO_END,
+      checked: `${CANNOT_BE_CHECKED}: no client process was recorded for it (a session registered before 0.1.0-beta.5, or a client this build cannot check), so it is never found gone`,
+    }
+  }
+  const v = judgeSessionProcess({ host: row.host ?? null, pid: row.pid, start: row.proc_start ?? null, token: row.proc_start_token ?? null, ns: row.proc_ns ?? null }, o.probe ?? hostProbe)
+  if (v === 'live') return { ...base, state: SESSION_STATE_LIVE, checked: `its client's process ${row.pid} runs on this machine` }
+  if (v === 'gone') return { ...base, state: SESSION_STATE_NO_END, checked: `its client's process ${row.pid} no longer runs on this machine; the next session start in this store records it gone and settles what it left open` }
+  const why: Record<Exclude<Undecided, 'waiting'>, string> = {
+    'other-host': `it was registered on another machine (${JSON.stringify(row.host ?? 'unknown')})`,
+    'other-numbering': 'its process was numbered apart from this reader\'s (a sandbox\'s numbering of processes)',
+    'start-unreadable': `the start of process ${row.pid} cannot be read here, so it cannot be told from a successor that took its number`,
+    unknown: `this machine cannot say whether process ${row.pid} exists`,
+  }
+  return { ...base, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+}

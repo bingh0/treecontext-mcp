@@ -65,7 +65,9 @@ describe('session-start on /clear follows the session chain (D216)', () => {
 })
 
 // D395, D396: a self registration's stop moment is declined until beta.5,
-// so no writer of the build records one. Unit 5 had a /clear stop the
+// so no writer of the build records one. D637 (beta.5) records a session's
+// end on its registration in `ended` and `noticed_at` (session-ends.ts),
+// never as a stop moment: these pins stand. Unit 5 had a /clear stop the
 // self of the session it continued (stopSelf); that writer is withdrawn,
 // and these pin its absence: through the real hooks, and over the source.
 describe('a /clear records no stop for the self of the session it continues (D396)', () => {
@@ -178,6 +180,7 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/key-lookup.ts', line: 'stopped_at: g.stoppedAt', reason: 'the leg\'s fact in the reply' },
   { file: 'src/workflow-runs.ts', line: 'AND ((workflow_run IS NULL AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL)))', reason: 'a read of the unplaced subagents a run file may place (D669): a SELECT, sets nothing' },
   { file: 'src/workflow-runs.ts', line: 'OR (workflow_run IS NOT NULL AND workflow_placed_by = ? AND stopped_at IS NULL AND ended IS NULL))`,', reason: 'the same read, for the live lanes their start placed by count, which a run file may overrule (unit 4)' },
+  { file: 'src/session-ends.ts', line: 'OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != \'\' AND a.stopped_at IS NULL', reason: 'a read of whether a session has a live subagent left to settle (D528): a SELECT, sets nothing' },
 ]
 
 /** Lines of a file's code (comments stripped) that name stopped_at. */

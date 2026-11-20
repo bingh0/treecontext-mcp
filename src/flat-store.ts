@@ -12,7 +12,8 @@ import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
-import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
+import { actOnSessionEnd, sessionReadOf } from './session-ends.js'
+import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
 import { handoffMetadata, claimedSender, exporterName, HANDOFF_LANE_PREFIX, SUBAGENT_SUMMARY_KIND, type HandoffSource } from './handoff.js'
@@ -94,7 +95,7 @@ import { registryChainOf } from './persistence/session-registry.js'
 import { readRunCensus, type RunCensus } from './workflow-run-census.js'
 import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
 import { lanesReadingOf } from './run-read.js'
-import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, type LaneRead } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -1654,7 +1655,8 @@ export class FlatStore implements MemoryStore {
 
   /**
    * A held client event landed in the store (held-events.ts) and, for a
-   * failure event, acted on, in ONE immediate transaction: the act lands
+   * failure event or a session's end (session-ends.ts actOnSessionEnd, at
+   * the event's own moment), acted on, in ONE immediate transaction: the act lands
    * with the event or neither does, so a crash or a refused act leaves the
    * event to land again (from the pending ledger, which its caller keeps
    * until every line landed) and be acted on then, exactly once (D607,
@@ -1669,6 +1671,8 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     return this.db.transaction(() => {
       if (!insertHeldEvent(this.db, e)) return false
+      // D519, D637: the session's end recorded, an exit's workflows stopped.
+      if (e.kind === SESSION_END_KIND) { actOnSessionEnd(this.db, e); return true }
       if (e.kind !== STOP_FAILURE_KIND) return true
       if (e.agentId) {
         settleByFailure(this.db, { sessionId: e.sessionId, agentId: e.agentId, payload: e.payload, receivedAt: e.receivedAt })
@@ -1775,6 +1779,13 @@ export class FlatStore implements MemoryStore {
       if (!inserted) throw new Error(`The close row of the workflow run "${run}" was refused`)
       return { nodeId, run }
     }, { mode: 'immediate' })
+  }
+
+  /** One session's own registration as a reader reads it (session-ends.ts
+   *  sessionReadOf: D519, D528, D649); null where none is registered. */
+  sessionRead(sessionId: string): Record<string, unknown> | null {
+    this.ensureOpen()
+    return sessionReadOf(this.db, sessionId, { clientWordsMark: CLIENT_WORDS_MARK })
   }
 
   /**

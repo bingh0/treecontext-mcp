@@ -16,7 +16,7 @@
  * own read (hooks/workflow-result.ts).
  */
 import {
-  lanesOfRun, readRunFile, runFileCandidates, sessionsContinuing, laneIdsOfRun,
+  lanesOfRun, readRunFile, sessionStopNoticerOf, runFileCandidates, sessionsContinuing, laneIdsOfRun,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
@@ -188,6 +188,10 @@ export interface RunCensus {
    *  the run's newest launch, which had no result (D615), else null: the
    *  run is stopped before finishing, as of the moment the journal noticed. */
   unlistedAt: number | null
+  /** Where the run stopped with its session rather than by the client's
+   *  list (D519, D528, session-ends.ts): what noticed it; else null or
+   *  absent (a census built by hand, in a test). */
+  stoppedWithSession?: string | null
   /** The parts of the run moved to an archive to make room (D592). */
   archived: readonly ArchivedPart[]
   /** How long the journal was down while the run ran, from its first
@@ -242,7 +246,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   // earlier build's) is closed when it has a close row, and otherwise the
   // journal cannot say whether it is open: not known.
   const launched = db.prepare(`SELECT COUNT(*) AS n FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { n: number }
-  const newest = db.prepare(`SELECT ended_at, unlisted_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null } | undefined
+  const newest = db.prepare(`SELECT ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null } | undefined
   const launches = launched.n
   const closes = runClosesOf(db as unknown as RunsHandle, o.treeId, run)
   return {
@@ -272,6 +276,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     notYetKnown: waitingLanesOf(db, run),
     lastHeard: lastHeardOf(db, lanes, chain),
     unlistedAt: newest !== undefined && newest.ended_at === null ? newest.unlisted_at : null,
+    stoppedWithSession: newest !== undefined && newest.ended_at === null && newest.unlisted_at !== null ? sessionStopNoticerOf(newest.unlisted_by) : null,
     archived: archivedPartsOf(db, run, o.treeId),
     down: downOf(db, run, sessions, newest?.ended_at ?? null),
   }

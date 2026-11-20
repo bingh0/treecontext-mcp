@@ -1674,6 +1674,11 @@ export function createServer(
         'Inline only: the newest this many entries are returned; the reply states how many '
         + 'were omitted. Ignored with path.',
       ),
+      session: z.string().min(1).max(512).optional().describe(
+        "Instead of a handoff: one session's own registration, by its session id: when it started, "
+        + 'when it ended and the reason the client gave, or that a later session start found it gone (when, and '
+        + 'by which start), or, with no end recorded, whether it can be checked from here.',
+      ),
       writer: z.string().min(1).optional().describe(
         "Instead of a handoff: one writer's trail on its own, oldest first. A subagent role such "
         + 'as "tester" or one subagent\'s agent id: the entries stamped with it (and older ones '
@@ -1684,7 +1689,7 @@ export function createServer(
       ),
       }),
     },
-    async ({ node_id, form, run, path, secrets_acknowledged, max_export_nodes, writer, lanes_page }) => {
+    async ({ node_id, form, run, path, secrets_acknowledged, max_export_nodes, writer, lanes_page, session }) => {
       try {
         await ensureReady()
         if (node_id) {
@@ -1710,6 +1715,17 @@ export function createServer(
           const parsed = JSON.parse(json) as { node_count?: number }
           stats.recordExport(parsed.node_count ?? 0)
           return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: json }] })
+        }
+        if (session !== undefined) {
+          // D519, D528, D649: a session's own registration, read (session-ends.ts).
+          if (path !== undefined || form !== undefined || run !== undefined || writer !== undefined) {
+            throw new Error('session reads one session\'s registration; form, run, writer and path belong to other exports — pass one or the other')
+          }
+          const reading = resolve() as MemoryStore & Partial<Pick<FlatStore, 'sessionRead'>>
+          if (typeof reading.sessionRead !== 'function') throw new Error('this store keeps no session registry')
+          const read = reading.sessionRead(session)
+          const body = read !== null ? { session_read: read } : { session_id: session, found: false, message: 'No session of this id is registered in this store.' }
+          return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: JSON.stringify(body) }] })
         }
         if (writer !== undefined) {
           // D148: a writer's trail is a read, not a handoff — it bypasses

@@ -1,0 +1,292 @@
+/**
+ * A session's end and a session found gone (src/session-ends.ts; D519,
+ * D528, D637, D648, D649, D669, D712), in the states earlier units brought
+ * in: the race with a late event of the killed session, a resume in between,
+ * a session whose events wait beside the store, another host, a session
+ * from before beta.5, a hook whose parent is a shell, an exit after a
+ * /clear, the exit event held through an outage and replayed, two workflows
+ * at once (lanes whose run is not yet known), a run the client's list
+ * already dropped, and a list that names a stopped run again.
+ *
+ * Every session is a recording of Claude Code (tests/fixtures/claude-code-
+ * hooks) replayed through the commands install wires, cut where the case
+ * needs; a session composed of two recordings says so where it is built.
+ * A process found gone is the real one where the case allows (a client
+ * stand-in that exits after the session's start, `client: 'passing'`); a
+ * probe is handed in only where the host cannot stage the case (another
+ * host, a gone process judged while a write lands).
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
+import { openCaptureWorld, drainStaging, hookJson, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession } from './journal/standins.js'
+import { mcpOver, parseTool } from './journal/world.js'
+import { spawnCli } from './helpers/cli-spawn.js'
+import { workflowLaunchOf, noteListedTasks } from '../src/workflow-runs.js'
+import { markSessionWaiting } from '../src/persistence/held-events.js'
+import { hostProbe, type ProcessProbe } from '../src/persistence/process-probe.js'
+import {
+  judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
+  SESSION_GONE, SESSION_ENDED_BY_EVENT, sessionGoneNoticer,
+} from '../src/session-ends.js'
+import { OUTCOME_NO_STOP, NOTICED_BY_WORKFLOW_RESULT, sessionStopNoticerOf } from '../src/subagent-endings.js'
+
+const defers: Array<() => unknown> = []
+afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
+const world = (): CaptureWorld => ({ defer: (f) => { defers.push(f) } })
+type Events = Array<Record<string, unknown>>
+
+const rows = <T = Record<string, unknown>>(w: CaptureWorld, q: string, ...p: Array<string | number>): T[] => {
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try { return db.prepare(q).all(...p) as T[] } finally { db.close() }
+}
+const writable = (w: CaptureWorld): DatabaseSync => { const db = new DatabaseSync(w.dbPath!); defers.push(() => db.close()); return db }
+const launchOf = (events: Events): { run: string; taskId: string } => {
+  const l = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).find((x) => x !== null)!
+  return { run: l.run, taskId: l.taskId! }
+}
+const self = (w: CaptureWorld, session: string): Record<string, unknown> =>
+  rows(w, "SELECT ended, noticed_at, noticed_by, pid, stopped_at FROM session_registry WHERE session_id = ? AND agent_id = ''", session)[0]!
+const launch = (w: CaptureWorld, run: string): Record<string, unknown> => rows(w, 'SELECT ended_at, unlisted_at, unlisted_by FROM workflow_launches WHERE run = ?', run)[0]!
+const lanes = (w: CaptureWorld, run: string): Array<{ agent_id: string; ended: string | null; noticed_by: string | null; stopped_at: number | null }> =>
+  rows(w, 'SELECT agent_id, ended, noticed_by, stopped_at FROM session_registry WHERE workflow_run = ? ORDER BY started_at', run)
+
+/** A probe that reads this host as it is but takes `gone` for gone. */
+const probeWith = (o: { gone?: number; host?: string }): ProcessProbe => ({
+  ...hostProbe,
+  host: () => o.host ?? hostProbe.host(),
+  exists: (pid) => (pid === o.gone ? false : hostProbe.exists(pid)),
+})
+
+const KILLED = (): Events => recordedSession('2.1.328', 'session-killed-with-workflow-running.ndjson')
+/** session-killed-with-workflow-running's killed session S1: its start's
+ *  line, the next session's first line and its start's. */
+const killedLines = (events: Events): { start: number; next: number; nextStart: number } => {
+  const start = events.findIndex((e) => e['hook_event_name'] === 'SessionStart')
+  const next = events.findIndex((e) => e['session_id'] !== events[start]!['session_id'])
+  const nextStart = events.findIndex((e, i) => i >= next && e['hook_event_name'] === 'SessionStart')
+  return { start, next, nextStart }
+}
+
+/** The killed session to its last event, its client the test's own
+ *  process (alive) or a passing stand-in (gone after its start). */
+async function killedUpToKill(w: CaptureWorld, client: 'alive' | 'passing'): Promise<{ events: Events; S1: string; S2: string; run: string; taskId: string }> {
+  await openCaptureWorld(w)
+  const events = KILLED()
+  const { start, next } = killedLines(events)
+  replayRecordedSession(w, events, { lines: (l) => l < start })
+  replayRecordedSession(w, events, { lines: (l) => l === start, ...(client === 'passing' ? { client: 'passing' as const } : {}) })
+  replayRecordedSession(w, events, { lines: (l) => l > start && l < next })
+  await drainStaging(w)
+  return { events, S1: String(events[start]!['session_id']), S2: String(events[next]!['session_id']), ...launchOf(events) }
+}
+
+describe('a later start finds a killed session gone: the race with the store\'s other writers (forced)', () => {
+  it('a result that lands between the judgement and the settling is left as it made the run: finished, its lanes settled by the result', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const db = writable(w)
+    const pid = Number(self(w, k.S1)['pid'])
+    const judged = judgeOtherSessions(db as never, k.S2, { probe: probeWith({ gone: pid }) })
+    expect(judged.gone.map((g) => g.session)).toEqual([k.S1])
+    // The killed session's result, held and landed late, between the two.
+    expect(w.store!.closeWorkflowRun({ sessionId: k.S1, taskId: k.taskId, status: 'completed', at: 2_000_000_000 })?.run).toBe(k.run)
+    inImmediate(db as never, () => settleGoneSession(db as never, judged.gone[0]!, { noticingSession: k.S2, at: 2_000_000_001 }))
+    expect(launch(w, k.run)).toEqual({ ended_at: 2_000_000_000, unlisted_at: null, unlisted_by: null })
+    expect(lanes(w, k.run).map((l) => l.noticed_by)).toEqual([NOTICED_BY_WORKFLOW_RESULT, NOTICED_BY_WORKFLOW_RESULT, NOTICED_BY_WORKFLOW_RESULT])
+    // The session itself is still found gone.
+    expect(self(w, k.S1)).toMatchObject({ ended: SESSION_GONE, noticed_at: 2_000_000_001, noticed_by: sessionGoneNoticer(k.S2) })
+  }, 120_000)
+
+  it('a resume that registers a new client process between the judgement and the settling leaves the session live and its run open', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const db = writable(w)
+    const pid = Number(self(w, k.S1)['pid'])
+    const judged = judgeOtherSessions(db as never, k.S2, { probe: probeWith({ gone: pid }) })
+    expect(judged.gone).toHaveLength(1)
+    // `claude --resume` of S1 in another process, registered in between.
+    expect(pid).toBe(process.pid)
+    expect(recordSessionProcess(db as never, k.S1, process.ppid, { recordable: () => true })).toBe(true)
+    inImmediate(db as never, () => settleGoneSession(db as never, judged.gone[0]!, { noticingSession: k.S2, at: 2_000_000_001 }))
+    expect(self(w, k.S1)['ended']).toBeNull()
+    expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
+    expect(lanes(w, k.run).every((l) => l.ended === null)).toBe(true)
+  }, 120_000)
+})
+
+describe('what a start leaves as it is, and says why', () => {
+  it('a session whose events wait beside the store, one of another host, and one live are left; a session from before beta.5 (no process recorded) is never judged', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'passing')
+    const db = writable(w)
+    // Waiting: its record is not whole yet.
+    markSessionWaiting(w.dbPath!, k.S1)
+    let pass = noticeGoneSessions(db as never, { session: k.S2, at: 2_000_000_000, waiting: () => true })
+    expect([pass.gone, pass.undecided]).toEqual([[], [{ session: k.S1, why: 'waiting' }]])
+    // Another host: cannot be checked from here.
+    pass = noticeGoneSessions(db as never, { session: k.S2, at: 2_000_000_000, probe: probeWith({ host: 'another-machine' }) })
+    expect([pass.gone, pass.undecided]).toEqual([[], [{ session: k.S1, why: 'other-host' }]])
+    // A session registered before beta.5 records no process: never judged.
+    db.prepare("UPDATE session_registry SET pid = NULL, host = NULL WHERE session_id = ? AND agent_id = ''").run(k.S1)
+    pass = noticeGoneSessions(db as never, { session: k.S2, at: 2_000_000_000 })
+    expect([pass.gone, pass.undecided]).toEqual([[], []])
+    expect(self(w, k.S1)['ended']).toBeNull()
+    expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
+  }, 120_000)
+
+  it('a hook whose parent is a shell (an install before D251) or a cmd.exe records no client process', () => {
+    expect(recordableClientProcess(4242, () => 'dash')).toBe(false)
+    expect(recordableClientProcess(4242, () => 'bash')).toBe(false)
+    expect(recordableClientProcess(4242, () => null)).toBe(false)
+    expect(recordableClientProcess(4242, () => 'claude')).toBe(process.platform !== 'win32')
+    expect(recordableClientProcess(1, () => 'claude')).toBe(false)
+  })
+
+  it('a session still running beside the start (its client this test\'s own process) is left open with its run', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const { next, nextStart } = killedLines(k.events)
+    replayRecordedSession(w, k.events, { lines: (l) => l >= next && l <= nextStart })
+    expect(self(w, k.S1)['ended']).toBeNull()
+    expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
+    expect(lanes(w, k.run).every((l) => l.ended === null)).toBe(true)
+  }, 120_000)
+})
+
+describe('the killed session found gone by the next start, through the hooks', () => {
+  it('its run is stopped with its session, and the packet, the status and the doctor say "stopped unfinished with its session", the read "stopped with its session"', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'passing')
+    const { next, nextStart } = killedLines(k.events)
+    const fired = replayRecordedSession(w, k.events, { lines: (l) => l >= next && l <= nextStart })
+    await drainStaging(w)
+    const noticer = sessionGoneNoticer(k.S2)
+    expect(self(w, k.S1)).toMatchObject({ ended: SESSION_GONE, noticed_by: noticer, stopped_at: null })
+    expect(sessionStopNoticerOf(String(launch(w, k.run)['unlisted_by']))).toBe(noticer)
+    expect(lanes(w, k.run).map((l) => [l.ended, l.noticed_by, l.stopped_at])).toEqual([['no-stop', noticer, null], ['no-stop', noticer, null], ['no-stop', noticer, null]])
+    const packet = fired.flatMap((f) => f.stdout).map((o) => (hookJson(o)?.['hookSpecificOutput'] as Record<string, unknown> | undefined)?.['additionalContext']).find((x) => typeof x === 'string') as string
+    expect(packet).toMatch(new RegExp(`^Workflow run "${k.run}" \\(label [^)]*\\) stopped unfinished with its session: the start of session ${k.S2}, which found its process gone, and no result arrived; 3 subagents, 0 ended with a summary, 0 stopped leaving no summary, 3 ended without a stop event\\. Read the run: treecontext_export with run "${k.run}"\\.$`, 'm'))
+    const client = await mcpOver(w)
+    const status = parseTool(await client.callTool({ name: 'treecontext_status', arguments: {} }))
+    const stopped = (status['workflow_runs'] as { stopped_unfinished?: Array<Record<string, unknown>> } | undefined)?.stopped_unfinished
+    expect(stopped?.map((s) => [s['run'], s['state'], s['noticed_by'], 'client_list_stopped_naming_it' in s])).toEqual([[k.run, 'stopped unfinished', noticer, false]])
+    const doctor = spawnCli(['doctor'], { home: w.home!, cwd: w.proj!, env: { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') } }) as unknown as { stdout: string }
+    const row = doctor.stdout.split('\n').find((l) => /Workflow runs:/.test(l))
+    expect(row).toContain(`stopped unfinished with its session: ${k.run} (the session ended at an exit or was found gone, noticed `)
+    expect(row).not.toContain('stopped unfinished: ')
+    const read = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run: k.run } }))
+    expect((read['run_read'] as { facts: Record<string, unknown> }).facts).toMatchObject({ state: 'stopped with its session', noticed_by: noticer })
+    const session = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: k.S1 } }))
+    expect(session['session_read']).toMatchObject({ state: 'gone', noticed_by: noticer })
+  }, 180_000)
+
+  it('two workflows at once: both runs are stopped with the session, and a lane whose run is not yet known ends without a stop event, its run still not known (D669)', async () => {
+    // COMPOSED, said as such: two-workflows-at-once (2.1.328) to its five
+    // subagents' starts, its client a passing stand-in, then the next
+    // session of session-killed-with-workflow-running started in the same
+    // checkout.
+    const w = world()
+    await openCaptureWorld(w)
+    const two = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    const start = two.findIndex((e) => e['hook_event_name'] === 'SessionStart')
+    const cut = two.findIndex((e) => e['hook_event_name'] === 'Stop')
+    replayRecordedSession(w, two, { lines: (l) => l < start })
+    replayRecordedSession(w, two, { lines: (l) => l === start, client: 'passing' })
+    replayRecordedSession(w, two, { lines: (l) => l > start && l < cut })
+    await drainStaging(w)
+    const waiting = rows<{ agent_id: string }>(w, "SELECT agent_id FROM session_registry WHERE workflow_wait = 1 AND workflow_run IS NULL AND agent_id != ''")
+    expect(waiting.length, 'lanes whose run is not yet known').toBeGreaterThan(0)
+    const killed = KILLED()
+    const { next, nextStart } = killedLines(killed)
+    replayRecordedSession(w, killed, { lines: (l) => l >= next && l <= nextStart })
+    const runs = rows<{ run: string; unlisted_by: string | null }>(w, 'SELECT run, unlisted_by FROM workflow_launches ORDER BY launched_at')
+    expect(runs).toHaveLength(2)
+    for (const r of runs) expect(sessionStopNoticerOf(r.unlisted_by)).toBe(sessionGoneNoticer(String(killed[next]!['session_id'])))
+    for (const a of waiting) {
+      expect(rows(w, 'SELECT ended, workflow_run, workflow_wait FROM session_registry WHERE agent_id = ?', a.agent_id)).toEqual([{ ended: 'no-stop', workflow_run: null, workflow_wait: 1 }])
+    }
+    expect(rows(w, "SELECT 1 FROM session_registry WHERE agent_id != '' AND stopped_at IS NULL AND ended IS NULL")).toEqual([])
+  }, 180_000)
+
+  it('a run the client\'s list already dropped stays "stopped before finishing", by the list', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SessionStart')
+    const end = events.findIndex((e) => e['hook_event_name'] === 'SessionEnd')
+    replayRecordedSession(w, events, { lines: (l) => l < start })
+    replayRecordedSession(w, events, { lines: (l) => l === start, client: 'passing' })
+    replayRecordedSession(w, events, { lines: (l) => l > start && l < end })
+    const { run } = launchOf(events)
+    const before = launch(w, run)
+    expect(before['unlisted_at']).not.toBeNull()
+    const killed = KILLED()
+    const { next, nextStart } = killedLines(killed)
+    replayRecordedSession(w, killed, { lines: (l) => l >= next && l <= nextStart })
+    expect(launch(w, run)).toEqual(before)
+    expect(sessionStopNoticerOf(String(before['unlisted_by']))).toBeNull()
+  }, 180_000)
+})
+
+describe('an exit stops the workflow with its session (D519), also after a /clear and through an outage', () => {
+  // COMPOSED, said as such: step A of terminal-clear-stop-restart (2.1.327)
+  // to the new session's start after the /clear (line 27), its three
+  // subagents still working, then that session's exit (line 116, the
+  // client's session end event with the reason "prompt_input_exit"): the
+  // developer exits right after the /clear. The run was launched before the
+  // /clear, in the session the exiting one continues.
+  const exitAfterClear = async (o: { held?: boolean } = {}): Promise<{ w: CaptureWorld; run: string; S1: string; S2: string; at: number }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    expect([events[116]!['hook_event_name'], events[116]!['reason'], events[116]!['session_id']]).toEqual(['SessionEnd', 'prompt_input_exit', events[27]!['session_id']])
+    replayRecordedSession(w, events, { lines: (l) => l <= 27 })
+    await drainStaging(w)
+    const S2 = String(events[27]!['session_id'])
+    if (o.held) markSessionWaiting(w.dbPath!, S2)
+    replayRecordedSession(w, events, { lines: (l) => l === 116 })
+    const [held] = rows<{ received_at: number }>(w, "SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ?", S2)
+    if (o.held) expect(held, 'held at the door: not in the store yet').toBeUndefined()
+    await drainStaging(w)
+    const at = rows<{ received_at: number }>(w, "SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ?", S2)[0]!.received_at
+    return { w, run: launchOf(events).run, S1: String(events[0]!['session_id']), S2, at }
+  }
+
+  const expectStopped = (x: { w: CaptureWorld; run: string; S1: string; S2: string; at: number }): void => {
+    const noticer = 'the client\'s session end event (SessionEnd), reason "prompt_input_exit"'
+    expect(self(x.w, x.S2)).toMatchObject({ ended: SESSION_ENDED_BY_EVENT, noticed_at: x.at, noticed_by: noticer, stopped_at: null })
+    // The session before the /clear keeps its end by the clear.
+    expect(self(x.w, x.S1)).toMatchObject({ ended: SESSION_ENDED_BY_EVENT, noticed_by: 'the client\'s session end event (SessionEnd), reason "clear"' })
+    expect(launch(x.w, x.run)).toEqual({ ended_at: null, unlisted_at: x.at, unlisted_by: `stopped with its session: ${noticer}` })
+    expect(lanes(x.w, x.run).map((l) => [l.ended, l.noticed_by])).toEqual([['no-stop', noticer], ['no-stop', noticer], ['no-stop', noticer]])
+  }
+
+  it('at receipt: the run stopped with its session at the exit\'s moment, its three lanes ended without a stop event then', async () => {
+    const x = await exitAfterClear()
+    expectStopped(x)
+    const client = await mcpOver(x.w)
+    const read = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run: x.run } }))
+    expect((read['run_read'] as { facts: Record<string, unknown> }).facts['state']).toBe('stopped with its session')
+    expect((read['lanes'] as Array<{ outcome: string }>).map((l) => l.outcome)).toEqual([OUTCOME_NO_STOP, OUTCOME_NO_STOP, OUTCOME_NO_STOP])
+  }, 180_000)
+
+  it('held beside the store (an outage) and replayed by the drain: the same, at the exit\'s recorded moment', async () => {
+    expectStopped(await exitAfterClear({ held: true }))
+  }, 180_000)
+})
+
+describe('a list that names a run stopped with its session again', () => {
+  it('reopens it and gives its lanes back, as for a run a list dropped (no settlement is final)', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const db = writable(w)
+    const pid = Number(self(w, k.S1)['pid'])
+    noticeGoneSessions(db as never, { session: k.S2, at: 2_000_000_000, probe: probeWith({ gone: pid }) })
+    expect(lanes(w, k.run).every((l) => l.ended === 'no-stop')).toBe(true)
+    noteListedTasks(db as never, k.S1, [k.taskId], 2_000_000_010, 'Stop')
+    expect(launch(w, k.run)['unlisted_at']).toBeNull()
+    expect(lanes(w, k.run).every((l) => l.ended === null)).toBe(true)
+  }, 120_000)
+})

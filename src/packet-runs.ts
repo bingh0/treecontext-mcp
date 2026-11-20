@@ -181,7 +181,8 @@ function laneKeeper(db: Db, lane: string | null): (sessionId: string | null) => 
 /**
  * One line each for the runs of the starting session's checkout (its lane,
  * and the namespace the census reads, D519) the client's list of background
- * tasks stopped naming with no result since an earlier packet, and a count
+ * tasks stopped naming, or that stopped with their session (D519, D528), with
+ * no result since an earlier packet, and a count
  * of those past STOPPED_LINES_MAX. A run is carried once: marked in the
  * store's config at this packet. A session the registry does not place
  * takes none. Lines are outside what gives way.
@@ -198,8 +199,13 @@ export function takeStoppedRunLines(db: Db, treeId: number | null, lane: string 
     const r = packetRunOf(census)
     const summary = census.lanes.filter((l) => l.outcome === OUTCOME_WITH_SUMMARY).length
     const noSummary = census.lanes.filter((l) => l.outcome === OUTCOME_NO_SUMMARY).length
+    // D712: how it stopped, where the store knows: the client's list
+    // dropped it, or it stopped with its session (D519, D528).
+    const how = s.withSession !== undefined
+      ? `stopped unfinished with its session: ${s.withSession}, and no result arrived; `
+      : 'stopped unfinished: the client\'s list of background tasks stopped naming it and no result arrived; '
     out.push(
-      `Workflow run "${s.run}" (${labelWords(r.label)}) stopped unfinished: the client's list of background tasks stopped naming it and no result arrived; `
+      `Workflow run "${s.run}" (${labelWords(r.label)}) ${how}`
       + `${plural(r.total, 'subagent')}, ${summary} ended with a summary, ${noSummary} stopped leaving no summary, ${r.noStop} ended without a stop event. `
       + `Read the run: treecontext_export with run ${quoteClientText(s.run)}.`,
     )
@@ -258,14 +264,16 @@ export const STATUS_RUNS_MAX = 10
 export function runsForStatus(db: Db, treeId: number | null, lane: string | undefined, nowSec: number): Record<string, unknown> | null {
   const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane ?? null), treeId })
   if (reading.open.length === 0 && reading.stopped.length === 0) return null
-  const entry = (run: string, state: 'open' | 'stopped unfinished', at: number | null): Record<string, unknown> => {
+  const entry = (run: string, state: 'open' | 'stopped unfinished', at: number | null, withSession?: string): Record<string, unknown> => {
     const r = packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId }))
     return {
       run, state,
       label: r.label === null ? 'label unknown' : { text: quoteClientText(r.label), mark: CLIENT_WORDS_MARK },
       subagents: r.total, ended: r.total - r.notYetEnded.length, not_yet_ended: r.notYetEnded.length, gave_no_stop: r.noStop,
       last_heard: r.lastHeard === null ? 'the journal has heard from none of its subagents' : heardAt(r.lastHeard, nowSec),
-      ...(at !== null ? { client_list_stopped_naming_it: heardAt(at, nowSec) } : {}),
+      // D712: how it stopped, where the store knows (D519, D528).
+      ...(at !== null && withSession === undefined ? { client_list_stopped_naming_it: heardAt(at, nowSec) } : {}),
+      ...(at !== null && withSession !== undefined ? { stopped_with_its_session: heardAt(at, nowSec), noticed_by: withSession } : {}),
     }
   }
   const heardOf = new Map(reading.open.map((run) => [run, packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId })).lastHeard ?? -Infinity] as const))
@@ -274,7 +282,7 @@ export function runsForStatus(db: Db, treeId: number | null, lane: string | unde
   return {
     ...(openRuns.length > 0 ? { open: openRuns.slice(0, STATUS_RUNS_MAX).map((r) => entry(r, 'open', null)) } : {}),
     ...(openRuns.length > STATUS_RUNS_MAX ? { more_open: `${openRuns.length - STATUS_RUNS_MAX} more runs still open, the least recently heard from, not named here; treecontext_export with run reads one` } : {}),
-    ...(stopped.length > 0 ? { stopped_unfinished: stopped.slice(0, STATUS_RUNS_MAX).map((s) => entry(s.run, 'stopped unfinished', s.at)) } : {}),
+    ...(stopped.length > 0 ? { stopped_unfinished: stopped.slice(0, STATUS_RUNS_MAX).map((s) => entry(s.run, 'stopped unfinished', s.at, s.withSession)) } : {}),
     ...(stopped.length > STATUS_RUNS_MAX ? { more_stopped_unfinished: `${stopped.length - STATUS_RUNS_MAX} more runs stopped unfinished, the least recently stopped, not named here; treecontext_export with run reads one` } : {}),
     read: 'treecontext_export with run set to a run\'s id reads it; the label is the client\'s words; a subagent with no stop event is "not yet ended"',
   }

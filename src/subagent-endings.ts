@@ -86,6 +86,24 @@ export const NOTICED_BY_AGENT_RETURN = "the Agent tool's return (PostToolUse)"
 export const NOTICED_BY_AGENT_NOTIFICATION = "the subagent's task notification"
 export const noticedByUnlisted = (event: string): string => `the client's list of background tasks at ${event}, no longer naming its workflow`
 
+/** A launch stopped with its session (D519, D528, session-ends.ts) is kept
+ *  where a launch the client's list dropped is (`workflow_launches`'
+ *  `unlisted_at`: the moment the run stopped being live, as the journal
+ *  noticed), so every reader of a run stopped unfinished sees it; its
+ *  `unlisted_by` is this mark and what noticed it, where a list's names the
+ *  client's event. No hook event's name holds a colon, so the two never
+ *  meet. */
+export const STOPPED_WITH_SESSION_MARK = 'stopped with its session: '
+export const unlistedByOfSessionStop = (noticer: string): string => `${STOPPED_WITH_SESSION_MARK}${noticer}`
+/** What noticed a launch's stop with its session, or null for a launch the
+ *  client's list dropped (or one never stopped). */
+export function sessionStopNoticerOf(unlistedBy: string | null | undefined): string | null {
+  return typeof unlistedBy === 'string' && unlistedBy.startsWith(STOPPED_WITH_SESSION_MARK) ? unlistedBy.slice(STOPPED_WITH_SESSION_MARK.length) : null
+}
+/** What a run's lanes were settled by when its launch stopped being live:
+ *  the session's noticer for a stop with its session, else the list. */
+export const laneNoticerOfUnlisted = (unlistedBy: string): string => sessionStopNoticerOf(unlistedBy) ?? noticedByUnlisted(unlistedBy)
+
 /** The kind of the row that marks where a subagent was resumed in its
  *  lane (D608, D609), and of the row a failed turn of the main agent
  *  leaves in its lane (D647). */

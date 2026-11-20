@@ -46,7 +46,7 @@ import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { registryChainOf, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
-import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
+import { settleLiveLanesOfRun, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
@@ -402,7 +402,7 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
       `UPDATE workflow_launches SET unlisted_by = unlisted_by || ' at ' || unlisted_at || ', named again by ' || ? || ' at ' || ?, unlisted_at = NULL
         WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
     ).run(by, at, ...chain, at, ...listed)
-    for (const l of relisted) unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: noticedByUnlisted(l.unlisted_by) })
+    for (const l of relisted) unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: laneNoticerOfUnlisted(l.unlisted_by) })
   }
   const dropped = db.prepare(
     `SELECT task_id, run, session_id FROM workflow_launches WHERE session_id IN (${inList(chain.length)})

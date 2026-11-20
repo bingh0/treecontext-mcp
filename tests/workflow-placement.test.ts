@@ -531,6 +531,35 @@ describe('R4: the review\'s silent probes, one composed session each', () => {
     for (const x of xs) expect([x.writer, x.run]).toEqual([`${WORKFLOW_SUBAGENT_TYPE}@${agent}`, null])
   }, 300_000)
 
+  it('a lane of the turn its stop\'s path already placed is never demoted by a second launch of that turn (unit 4\'s "placed by start" condition)', async () => {
+    // COMPOSED, said as such: two-workflows-at-once.ndjson to its first
+    // subagent's start (line 5, joined to `wf-a` by its start's count, the
+    // one run joinable); then that lane is placed in `wf-a` by its stop's
+    // path (its own recorded stop, line 32, names `wf-a`), written through
+    // the store's placement (joinWorkflowRun with PLACED_BY_STOP_PATH: a
+    // stop confirming its start's run keeps "start", so placeAtStop cannot
+    // stage this state before the second launch); then the second launch
+    // (line 7). The open demotes a join of its turn made by count (M21),
+    // never one the stop's path made.
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, 'two-workflows-at-once.ndjson')
+    const launches = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow' ? [i] : []))
+    const first = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    expect([launches[0]! < first, first < launches[1]!]).toEqual([true, true])
+    const agent = String(events[first]!['agent_id'])
+    const stop = events.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === agent)
+    const [a] = launchesOf(events)
+    expect(workflowRunOfTranscriptPath(events[stop]!['agent_transcript_path'])).toBe(a.run)
+    replayRecordedSession(w, events, { lines: (l) => l <= first })
+    expect(regs(w).find((x) => x.agent_id === agent)).toMatchObject({ workflow_run: a.run, workflow_placed_by: PLACED_BY_START })
+    const db = new DatabaseSync(w.dbPath!)
+    try { joinWorkflowRun(db as never, String(events[0]!['session_id']), agent, a.run, PLACED_BY_STOP_PATH, Date.now() / 1000) } finally { db.close() }
+    replayRecordedSession(w, events, { lines: (l) => l > first && l <= launches[1]! })
+    const r = regs(w).find((x) => x.agent_id === agent)!
+    expect([r.workflow_run, r.workflow_wait, r.workflow_placed_by]).toEqual([a.run, null, PLACED_BY_STOP_PATH])
+  }, 180_000)
+
   it('M23: a live subagent no run names and none marked is placed by the run file at the result', async () => {
     // COMPOSED, said as such: workflow-turn-limits-3-and-6.ndjson with its
     // two subagents' starts moved ahead of the Workflow tool's PostToolUse

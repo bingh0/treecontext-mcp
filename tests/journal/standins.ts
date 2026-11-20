@@ -1289,6 +1289,11 @@ export interface ReplayedEvent {
  * `sessionId`, the session id; the payload's shape, its tool calls, inputs,
  * responses, errors and ids are the client's.
  */
+/** The client stand-in of `replayRecordedSession`'s `client: 'passing'`:
+ *  runs the hook as its own child, the payload on the hook's stdin and its
+ *  output on the stand-in's, and exits with the hook's status. */
+const PASSING_CLIENT = "const r = require('node:child_process').spawnSync(process.argv[1], process.argv.slice(2), { stdio: 'inherit' }); process.exit(r.status === null ? 1 : r.status)"
+
 export function replayRecordedSession(
   w: CaptureWorld, events: Array<Record<string, unknown>>, opts: {
     sessionId?: string; lines?: (line: number, payload: Record<string, unknown>) => boolean
@@ -1300,6 +1305,12 @@ export function replayRecordedSession(
     /** agy only: `unreadable` points every transcriptPath at a path that
      *  cannot be read; by default the recorded transcript as it stood. */
     transcript?: 'recorded' | 'unreadable'
+    /** `passing`: each hook is run as the child of a client stand-in, a node
+     *  process that runs the hook and exits with it, so the process a hook
+     *  records as its client (its parent) is gone once the hook has run: a
+     *  client killed after the event (D528). By default the hook's parent is
+     *  this test's own process, alive throughout. */
+    client?: 'passing'
   } = {},
 ): ReplayedEvent[] {
   for (const e of events) {
@@ -1336,9 +1347,12 @@ export function replayRecordedSession(
     for (const command of installedCommandsFor(client === 'agy' ? recorded : payload, client)) {
       const dispatch = hookDispatchOf(command)
       if (dispatch === null) continue
-      const r = spawnSync(process.execPath, nodeTsArgs(CLI_TS, ['hook', dispatch, ...hookArgsOf(command)]), {
-        input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000,
-      })
+      const args = nodeTsArgs(CLI_TS, ['hook', dispatch, ...hookArgsOf(command)])
+      const r = opts.client === 'passing'
+        ? spawnSync(process.execPath, ['-e', PASSING_CLIENT, process.execPath, ...args], { input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
+        : spawnSync(process.execPath, args, {
+          input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000,
+        })
       if (r.status !== 0) throw new Error(`hook ${dispatch} for line ${line} (${String(payload['hook_event_name'])}) exited ${r.status}${r.error ? `: ${r.error.message}` : ''}\n${r.stderr ?? ''}`)
       hooks.push(dispatch)
       stdout.push(r.stdout ?? '')

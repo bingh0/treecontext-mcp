@@ -639,7 +639,7 @@ describe('the doctor\'s read of the runs is one pass over the nodes (F4)', () =>
     const db = new DatabaseSync(':memory:')
     db.exec(`CREATE TABLE store_config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE nodes (node_id TEXT PRIMARY KEY, metadata_json TEXT, created_at REAL, source_label TEXT, session_key TEXT);
-      CREATE TABLE workflow_launches (run TEXT, launched_at REAL, ended_at REAL, unlisted_at REAL)`)
+      CREATE TABLE workflow_launches (run TEXT, launched_at REAL, ended_at REAL, unlisted_at REAL, unlisted_by TEXT)`)
     const node = db.prepare('INSERT INTO nodes (node_id, metadata_json, created_at, source_label) VALUES (?, ?, ?, NULL)')
     const launch = db.prepare('INSERT INTO workflow_launches (run, launched_at, ended_at, unlisted_at) VALUES (?, ?, NULL, NULL)')
     db.exec('BEGIN')

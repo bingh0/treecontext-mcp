@@ -18,7 +18,8 @@ import { hostProbe, processReadings } from '../persistence/process-probe.js'
 import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomentFactsOf } from '../first-moment.js'
 import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
-import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/held-events.js'
+import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting } from '../persistence/held-events.js'
+import { recordSessionProcess, noticeGoneSessions } from '../session-ends.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -316,6 +317,12 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         const at = Date.now() / 1000
         self = { ...self, worktree: registerSelf(db, sessionId, self, at) }
         placed = true
+        // D528: the client's process, so a later start can tell this session
+        // gone from one idle in another terminal (session-ends.ts). The
+        // wrapper execs into node, so the hook's parent is the client.
+        try { recordSessionProcess(db, sessionId, process.ppid) } catch (err) {
+          dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
+        }
         // F3: no subagent survives its session's (re)start. A startup,
         // resume or clear retires every subagent still registered live
         // under this id (and, on a clear, under the id it continues), so
@@ -327,7 +334,19 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           // (or the one it continues) received earlier.
           const wait = doorWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])
           if (wait !== null) waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'door', at, wait, extra: { predecessor, source } })
-          else retireLeftLive(db, sessionId, predecessor, source, at)
+          else {
+            retireLeftLive(db, sessionId, predecessor, source, at)
+            // D528: a start run live notices every other session of this
+            // store whose process is gone and settles it, at this moment;
+            // one that waits notices nothing (its moment would be a guess
+            // by the time it is replayed), and the next live start does.
+            try {
+              const pass = noticeGoneSessions(db, { session: sessionId, at, waiting: (s) => sessionsWaiting(dbPath, [s]) })
+              if (pass.gone.length > 0 || pass.undecided.length > 0) dbg('hook:session-start', 'sessions found gone', { gone: pass.gone.length, undecided: pass.undecided })
+            } catch (err) {
+              dbg('hook:session-start', 'the sessions gone could not be noticed — a later start notices them', { error: messageOf(err) })
+            }
+          }
           // D396: the self of the session a clear continues is left as it
           // was; the store records no stop for a self until beta.5.
         }

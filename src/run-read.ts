@@ -55,6 +55,12 @@ export const LAUNCH_NOT_SEEN = 'not seen: the journal saw no launch of this run'
  *  names its workflow and no result has arrived (D615); the packet, the
  *  status and the doctor say "stopped unfinished" of the same state (D712). */
 export const STATE_STOPPED_BEFORE_FINISHING = 'stopped before finishing'
+/** What a run reads as once it stopped with its session, at an exit or
+ *  when its session was found gone (D519, D528, D639), with the moment the
+ *  journal noticed and what noticed it (D712: how it stopped, where the
+ *  store knows); the packet, the status and the doctor say "stopped
+ *  unfinished with its session". */
+export const STATE_STOPPED_WITH_SESSION = 'stopped with its session'
 /** What a run reads as while the journal has heard from none of its subagents. */
 export const HEARD_FROM_NONE = 'the journal has heard from none of its subagents'
 export const STATE_NOT_KNOWN = 'not known: the journal saw no launch of this run and no close of it'
@@ -178,8 +184,10 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
   const facts: Record<string, unknown> = {
     run: census.run,
     label: clientLabel(typeof label === 'string' && label !== '' ? label : null),
-    state: census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed' : census.unlistedAt !== null ? STATE_STOPPED_BEFORE_FINISHING : 'open',
+    state: census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed'
+      : census.unlistedAt !== null ? ((census.stoppedWithSession ?? null) !== null ? STATE_STOPPED_WITH_SESSION : STATE_STOPPED_BEFORE_FINISHING) : 'open',
     ...(census.closed === false && census.unlistedAt !== null ? { noticed_at: iso(census.unlistedAt) } : {}),
+    ...(census.closed === false && census.unlistedAt !== null && (census.stoppedWithSession ?? null) !== null ? { noticed_by: census.stoppedWithSession } : {}),
     // D529: a read of the run says when the journal last heard from any of its subagents.
     last_heard: census.lastHeard === null ? HEARD_FROM_NONE : heardAt(census.lastHeard, o.nowSec ?? Date.now() / 1000),
     ...(census.open !== null ? { opened_at: iso(census.open.createdAt) } : {}),

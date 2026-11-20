@@ -50,7 +50,7 @@
 import { dirname } from 'node:path'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
 import { hasWorkflowCandidates, hasWorkflowLanes, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
-import { readClientFile } from './subagent-endings.js'
+import { readClientFile, sessionStopNoticerOf } from './subagent-endings.js'
 import { runFileMissingBesideSubagents, workflowRunOfTranscriptPath, readTaskNotificationOf, type NotificationUsage } from './workflow-runs.js'
 import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
 
@@ -397,8 +397,10 @@ export function raiseStopPath(db: ConfigHandle, e: { run: string; transcriptPath
 export interface WorkflowRunsReading {
   /** Runs whose newest launch has no result and that the client's list still names. */
   open: string[]
-  /** Runs whose newest launch has no result and that the client's list stopped naming. */
-  stopped: Array<{ run: string; at: number }>
+  /** Runs whose newest launch has no result and that the client's list
+   *  stopped naming, or that stopped with their session (D519, D528:
+   *  `withSession`, what noticed it, session-ends.ts). */
+  stopped: Array<{ run: string; at: number; withSession?: string }>
   /** Runs with a capture gap in one of their lanes. */
   gaps: string[]
   findings: FieldFinding[]
@@ -410,10 +412,10 @@ export interface WorkflowRunsReading {
 export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { session?: (sessionId: string | null) => boolean; treeId?: number | null }): WorkflowRunsReading {
   const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }
   out.any = out.findings.length > 0
-  let launches: Array<{ run: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null }> = []
+  let launches: Array<{ run: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }> = []
   try {
     launches = db.prepare(
-      `SELECT l.run AS run, ${only?.session !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at FROM workflow_launches l
+      `SELECT l.run AS run, ${only?.session !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at, l.unlisted_by AS unlisted_by FROM workflow_launches l
         WHERE l.launched_at = (SELECT MAX(launched_at) FROM workflow_launches WHERE run = l.run) ORDER BY l.launched_at, l.run`,
     ).all() as typeof launches
   } catch { return out }
@@ -448,7 +450,10 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { ses
     if (only?.session !== undefined && !only.session(l.session_id)) continue
     const closed = newestCloses().get(l.run)
     if (closed !== undefined && closed > l.launched_at) continue
-    if (l.unlisted_at !== null) out.stopped.push({ run: l.run, at: l.unlisted_at })
+    if (l.unlisted_at !== null) {
+      const withSession = sessionStopNoticerOf(l.unlisted_by)
+      out.stopped.push({ run: l.run, at: l.unlisted_at, ...(withSession !== null ? { withSession } : {}) })
+    }
     else out.open.push(l.run)
   }
   if (hasWorkflowLanes(db)) {
@@ -475,7 +480,12 @@ export function workflowRunsRow(r: WorkflowRunsReading): { status: 'ok' | 'warn'
   if (!r.any) return null
   const parts: string[] = []
   if (r.open.length > 0) parts.push(`open: ${named(r.open)}`)
-  if (r.stopped.length > 0) parts.push(`stopped unfinished: ${named(r.stopped.map((s) => s.run))} (the client's list of background tasks stopped naming ${r.stopped.length === 1 ? 'its workflow' : 'their workflows'}, noticed ${iso(Math.max(...r.stopped.map((s) => s.at)))}, no result arrived)`)
+  // D712: the doctor says how a run stopped where the store knows it: the
+  // client's list dropped it, or it stopped with its session (D519, D528).
+  const listed = r.stopped.filter((s) => s.withSession === undefined)
+  const withSession = r.stopped.filter((s) => s.withSession !== undefined)
+  if (listed.length > 0) parts.push(`stopped unfinished: ${named(listed.map((s) => s.run))} (the client's list of background tasks stopped naming ${listed.length === 1 ? 'its workflow' : 'their workflows'}, noticed ${iso(Math.max(...listed.map((s) => s.at)))}, no result arrived)`)
+  if (withSession.length > 0) parts.push(`stopped unfinished with ${withSession.length === 1 ? 'its session' : 'their sessions'}: ${named(withSession.map((s) => s.run))} (the session ended at an exit or was found gone, noticed ${iso(Math.max(...withSession.map((s) => s.at)))}, no result arrived)`)
   if (r.gaps.length > 0) parts.push(`with a gap in a lane: ${named(r.gaps)}`)
   for (const f of r.findings) parts.push(`finding: ${findingDetail(f)}`)
   const stopped = r.stopped.length > 0 || r.gaps.length > 0

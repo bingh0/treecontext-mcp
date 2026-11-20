@@ -340,15 +340,42 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // (workflow-1-subagent-1-call); their rows at 64 and 1000 subagents are
     // the extreme sizes of D665, listed and not bound. D563's two scenarios
     // name 5000 captured calls, a size no recording holds (D665).
+    // Unit 5 (2026-11-20) built the settling at a session's end and at the
+    // next start's notice (src/session-ends.ts) and bound, from the
+    // recordings: D637's end with the reason "clear" and D519's /clear that
+    // stops no workflow (step A of terminal-clear-stop-restart, 2.1.327);
+    // D519's headless "other" end after the result
+    // (workflow-3-subagents-2-calls, 2.1.328, read through the export
+    // tool's new `session`). Rows bound inside outlines still held here:
+    // the D528 kill outline's 3|0|3 and the D543 outline's "is noticed gone
+    // at the next session's start" (session-killed-with-workflow-running,
+    // 2.1.328, the killed client a stand-in process that exits after its
+    // start). Still held, each with what would unblock it:
+    //  - the D528 outline's row 3|1|2 and the D543 outline's exit row, the
+    //    D519 exit outline, D520: a recording of a session killed, or exited,
+    //    while a workflow of 3 has 1 subagent finished and 2 working (none
+    //    holds an exit with a workflow open);
+    //  - D489's outline, D489's two /clears and D490: the owner's question
+    //    (step A's subagents wrote no row before the /clear), and a
+    //    recording of two /clears;
+    //  - D637's Agent-tool subagent live across a /clear; D649 (a session
+    //    end with the reason "resume" or "logout" while a workflow is open);
+    //    D650 (/compact while a workflow runs); D528's two sessions in one
+    //    checkout and its session of another machine (the read says "cannot
+    //    be checked from here", unit-tested only); D648 (a store of 40
+    //    sessions written before beta.5): no recording holds any of them;
+    //  - D652: the packet and the doctor already leave an imported run out
+    //    (no launch row arrives by import), but no read shows an imported
+    //    workflow run "as the exporter left it": the run's export carries no
+    //    workflow lanes' registrations, so the importing store's read has no
+    //    lanes to show. What would unblock it: a run export that carries its
+    //    workflow lanes and a read of imported lanes, marked as imported.
     scenarios: [
       "a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent",
       "a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session",
-      "at a /clear the session's own registration has its end recorded with the reason \"clear\"",
       "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
       "a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session",
       "an exit stops a workflow of <total> subagents with its session, settling each subagent at the session's end",
-      "a session ended by a /clear stops no workflow",
-      "a headless session ending with the reason \"other\" after its workflow's result leaves its run finished",
       "an exit does not leave the session unmarked, its subagents live for good, or the next session uninformed",
       "a killed session's workflow of <total> subagents is settled when the next session's start notices it gone",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
