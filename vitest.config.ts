@@ -4,6 +4,13 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     exclude: ['tests/perf/**'],
+    // gherkin-node-test's reporter joins the feature shards (one test file
+    // per feature) into one run: it writes the run manifests after a full
+    // run and checks that every feature file has a shard. Never pass
+    // --reporter on a command line (it replaces this list and every shard
+    // then fails), and keep GNT_SHARD_DIR out of LEAK_KEYS: it is how the
+    // reporter reaches the workers.
+    reporters: ['default', 'gherkin-node-test/vitest/reporter'],
     // In-process tests must not read the developer's agent profile or
     // treecontext seams (see the file for the incident it closes).
     setupFiles: ['tests/helpers/scrub-ambient-env.ts'],
