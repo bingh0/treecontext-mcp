@@ -5,8 +5,8 @@
  * the unit's one-page specification; where the rulings were silent, the
  * builder's picks are marked "choice N" where they are made, each for the
  * owner's read (the list is in the unit's report):
- *  (1) the cap outline's 400-character row is unreachable (the shortest
- *      such line is 615 characters) and stays unbound;
+ *  (1) the cap outline's 400-character row was unreachable (the shortest
+ *      such line is 615 characters); D695 made the row 620;
  *  (2) a live subagent reads "not yet ended", counted only when above 0;
  *  (3) the unavailable line names no run;
  *  (4) subagents in input order, oldest start first, workers after them,

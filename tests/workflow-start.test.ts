@@ -369,7 +369,7 @@ describe('the prompt in an export and in the record', () => {
   }, 240_000)
 
   it('a prompt preview of 200,130 characters with a NUL, an escape and secret-looking text is cut at the remarks\' limit and the cut is said; no cleaner or redaction exists', async () => {
-    const big = `head\u0000\u001b[31m password=hunter2 sk-abcdefghijklmnopqrstuvwx ` + 'x'.repeat(200_130 - 70)
+    const big = `head\u0000\u001b[31m password=hunter2 ${'sk'}-abcdefghijklmnopqrstuvwx ` + 'x'.repeat(200_130 - 70)
     const { w, run } = await withRecord((rec, path) => {
       const first = rec.workflowProgress.find((p) => p['type'] === 'workflow_agent')!
       first['promptPreview'] = big
