@@ -198,7 +198,12 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // instant: each call has its own event, received on its own; the
     // nearest, workflow-main-agent-works-alongside, has 3 and 2), and the
     // D560 and D561 scenarios at 64 subagents (D665: an extreme size, best
-    // effort, no recording). Pinned below the charter by
+    // effort, no recording). The charter pass of D693 (2026-11-20) reworded
+    // the D560 outline's 10 and 5 calls to workflow-main-agent-works-
+    // alongside's 3 and 2: its row 3|4|2 is that recording; "in the same
+    // instant" is kept, the instant being the moment the hook receives an
+    // event (D653), which the binding sets as unit 4's does; its row 1|2|1
+    // has no recording (one subagent beside a main agent at work). Pinned below the charter by
     // tests/row-integrity.test.ts: the census of every recorded call's
     // writer, lane, run and moment in both drain modes, the hooks of agents
     // side by side held at a barrier, and every 2.1.328 session at once.

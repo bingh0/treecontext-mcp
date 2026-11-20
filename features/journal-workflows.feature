@@ -491,12 +491,12 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D560
   Scenario Outline: with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone
-    Given a main agent that launches a workflow of <subagents> subagents and makes 10 tool calls of its own while they run
-    And every subagent but "a1" makes 5 tool calls and ends with a final message, and "a1" makes <calls> tool calls in the same instant and ends with a final message
+    Given a main agent that launches a workflow of <subagents> subagents and makes 3 tool calls of its own while they run
+    And every subagent but "a1" makes 2 tool calls and ends with a final message, and "a1" makes <calls> tool calls in the same instant and ends with a final message
     And all <agents> agents write at once, and some of the journal's writing falls behind
     When the workflow's result has arrived and a reader of the store chooses each agent's rows by plain SQL and orders them by their times
     Then the reader gets <agents> histories, each from that agent's start to its end, the main agent's included
-    And the reader finds the main agent's history holding its 10 tool call rows, the history of "a1" holding <calls> tool call rows and its summary row, and every other subagent's history holding 5 tool call rows and its summary row
+    And the reader finds the main agent's history holding its 3 tool call rows, the history of "a1" holding <calls> tool call rows and its summary row, and every other subagent's history holding 2 tool call rows and its summary row
     And the reader finds every row carrying the time its event happened, its writer, its lane, its run and its content
     And the reader finds the <calls> rows of "a1" in that instant read back in the same order on every read
 
