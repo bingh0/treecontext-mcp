@@ -519,7 +519,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
       const withBriefs = packet.text.length + briefs.live.reduce((n, l) => n + l.length + 1, 0)
       const withOneLine = packet.text.length + briefs.oneLine!.length + 1
       expect(withBriefs, 'the briefs in full do not pass the limit').toBeGreaterThan(PACKET_BUDGET_CHARS)
-      expect(withOneLine, 'the packet does not fit with the briefs as one line').toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
+      expect(withOneLine, 'the packet does not fit with the briefs as one line').toBeLessThan(PACKET_BUDGET_CHARS)
     } finally { db.close() }
   })
 
@@ -542,7 +542,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     // Last of the packet: the briefs come after the runs and the turns.
     expect(lines.at(-1)).toMatch(/^Briefs in effect:/)
     // Within the limit, the turns whole and the way to checkpoint kept.
-    expect(w.packet!.length).toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
+    expect(w.packet!.length).toBeLessThan(PACKET_BUDGET_CHARS)
     expect(w.packet).toContain('Since the bookmark')
     expect(w.packet).toContain('To leave a chapter summary')
     expect(w.packet).not.toContain('packet cut')
