@@ -32,6 +32,7 @@ import { heardAt } from './heard-at.js'
 
 export { heardAt }
 import type { RegistryHandle } from './persistence/session-registry.js'
+import { downDuring, lateRuns, lateRunTold } from './persistence/outage.js'
 
 type Db = DatabaseType
 
@@ -206,6 +207,42 @@ export function takeStoppedRunLines(db: Db, treeId: number | null, lane: string 
   if (fresh.length > STOPPED_LINES_MAX) out.push(`…and ${fresh.length - STOPPED_LINES_MAX} more runs stopped unfinished; the status lists them.`)
   const mark = db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)')
   for (const s of fresh.slice(0, STOPPED_LINES_MAX)) mark.run(`${STOPPED_CARRIED_PREFIX}${s.run}:${String(s.at)}`, String(Date.now() / 1000))
+  return out
+}
+
+// ── Runs whose record was completed late (D588) ──
+
+/**
+ * One line each for the runs of the starting session's checkout whose
+ * result arrived while the journal could not write its store, so that the
+ * run was closed only when it could, at the result's moment (D588): the
+ * record was completed late, and how many events of the outage were lost
+ * where any were (persistence/outage.ts). Each run is said once: its mark
+ * goes at this packet. At most STOPPED_LINES_MAX lines, the rest counted in
+ * one (choice 4); outside what gives way, as the runs stopped unfinished.
+ * A session the registry does not place takes none.
+ */
+export function takeLateRunLines(db: Db, lane: string | null): string[] {
+  if (lane === null) return []
+  const keep = laneKeeper(db, lane)
+  const late = lateRuns(db).filter((r) => keep(r.session))
+  const out: string[] = []
+  for (const r of late.slice(0, STOPPED_LINES_MAX)) {
+    const census = readRunCensus(db as unknown as RegistryHandle, r.run, { treeId: null })
+    const label = census.open?.metadata[WORKFLOW_LABEL_KEY]
+    const launched = (db.prepare('SELECT MIN(launched_at) AS at FROM workflow_launches WHERE run = ?').get(r.run) as { at: number | null } | undefined)?.at ?? r.resultAt
+    const down = downDuring(db, [...new Set([...census.chain, r.session])], launched, r.resultAt)
+    const lost = down?.lost ?? 0
+    out.push(
+      `The record of workflow run "${r.run}" (${labelWords(typeof label === 'string' && label !== '' ? label : null)}) was completed late`
+      + (lost > 0 ? ` with ${plural(lost, 'event')} lost` : '')
+      + `: its result arrived at ${new Date(r.resultAt * 1000).toISOString()} while the journal could not write its store, and the run was closed at that moment once it could, at ${new Date(r.recordedAt * 1000).toISOString()}`
+      + (lost > 0 ? '; what was lost is marked as gaps in the lanes it belongs to' : '; nothing was lost')
+      + `. Read the run: treecontext_export with run ${quoteClientText(r.run)}.`,
+    )
+  }
+  if (late.length > STOPPED_LINES_MAX) out.push(`…and ${late.length - STOPPED_LINES_MAX} more runs whose record was completed late; treecontext_export with run reads one.`)
+  for (const r of late.slice(0, STOPPED_LINES_MAX)) lateRunTold(db, r.run)
   return out
 }
 

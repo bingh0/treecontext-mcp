@@ -81,7 +81,7 @@ import {
   type FirstMomentFacts, type HookCut,
 } from './first-moment.js'
 import { trustedWorkerLane, type TicketReading } from './ticket.js'
-import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, isDoorCapture, isRunAuthored } from './run-kinds.js'
+import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
   agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask, launchSessionsOf,
@@ -4149,6 +4149,12 @@ export class FlatStore implements MemoryStore {
   }
 
   private runRetentionSweep(lease: LeaseClient): { evicted: number; demoted: number } {
+    // 0. A workflow run's captured tool calls make room first (D579, D645):
+    //    before any older session is moved out and before anything is
+    //    shrunk, and never its summaries, which are curated (no auto-capture
+    //    label) and stay.
+    const runCalls = this.archiveRunCallsForRoom(lease)
+    if (runCalls === null) return { evicted: 0, demoted: 0 }
     const rows = this.db
       .prepare(
         'SELECT node_id, content, created_at, metadata_json, source_label ' +
@@ -4311,12 +4317,113 @@ export class FlatStore implements MemoryStore {
       if (swept === 'lease-lost') return { evicted, demoted: 0 }
     }
 
+    evicted += runCalls
     if (!this.sweepLeaseHeld(lease, 'before demotion', { evicted })) return { evicted, demoted: 0 }
     const demoted = this.demoteOverBudget(lease)
     // Demotion can free far more than eviction (C4 tails are the bulk of
     // the store) — the reclaim check must see both.
     if (evicted > 0 || demoted > 0) this.maybeVacuum()
     return { evicted, demoted }
+  }
+
+  /**
+   * Step 0 of the sweep (D579, D645): while the store is over its count of
+   * auto-captured entries or over its byte budget, the captured tool calls
+   * of a workflow run are moved out whole, run by run: the finished runs
+   * first, oldest result first; then, for the count of entries alone (D645,
+   * "while the workflow runs or after it"), a run still open, oldest launch
+   * first. A run's calls are written to an archive (fsynced), then a
+   * tombstone naming the run and the archive is written and the calls are
+   * deleted in one transaction, as a session is evicted (D55). Its
+   * summaries, its open and close rows and every curated row stay: they are
+   * never auto-capture. Returns how many rows were moved out, or null when
+   * the sweep's lease was lost (the sweep stops).
+   */
+  private archiveRunCallsForRoom(lease: LeaseClient): number | null {
+    if (this.archiveDir === null) return 0
+    let runs: Array<{ run: string; finished: number; at: number }>
+    try {
+      runs = this.db.prepare(
+        'SELECT run, MIN(ended_at IS NOT NULL) AS finished, COALESCE(MAX(ended_at), MIN(launched_at)) AS at FROM workflow_launches GROUP BY run',
+      ).all() as unknown as Array<{ run: string; finished: number; at: number }>
+    } catch { return 0 } // a store with no launches table holds no run
+    if (runs.length === 0) return 0
+    const calls = this.db.prepare(
+      'SELECT node_id, created_at, metadata_json, source_label, decay_exempt, read_only, LENGTH(CAST(content AS BLOB)) AS bytes, '
+        + "json_extract(metadata_json, '$._writer_run') AS run FROM nodes WHERE tree_id = ? AND source_label = 'auto-capture' "
+        + "AND json_extract(metadata_json, '$._writer_run') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY created_at ASC",
+    ).all(this.treeId) as unknown as Array<{ node_id: string; created_at: number; metadata_json: string | null; source_label: string | null; decay_exempt: number; read_only: number; bytes: number; run: string }>
+    const byRun = new Map<string, typeof calls>()
+    for (const c of calls) {
+      if (isProtected(parseMeta(c.metadata_json), c.source_label, c.decay_exempt !== 0, c.read_only !== 0)) continue
+      byRun.set(c.run, [...(byRun.get(c.run) ?? []), c])
+    }
+    if (byRun.size === 0) return 0
+    // The pressure: the auto-captured entries past the count kept (the entry
+    // net's count, every session's), and the bytes past the budget.
+    const auto = this.db.prepare("SELECT metadata_json, source_label, decay_exempt, read_only FROM nodes WHERE tree_id = ? AND source_label = 'auto-capture'")
+      .all(this.treeId) as unknown as Array<{ metadata_json: string | null; source_label: string | null; decay_exempt: number; read_only: number }>
+    let overEntries = auto.filter((r) => !isProtected(parseMeta(r.metadata_json), r.source_label, r.decay_exempt !== 0, r.read_only !== 0)).length - this.maxAutoEntries
+    const bytes = this.db.prepare('SELECT SUM(LENGTH(CAST(content AS BLOB))) AS total FROM nodes WHERE tree_id = ?').get(this.treeId) as { total: number | null }
+    let overBytes = (bytes.total ?? 0) + heldBytesOfTree(this.db, this.treeId, this.namespace === UNPLACED_HELD_NAMESPACE) - this.maxStoreBytes
+    if (overEntries <= 0 && overBytes <= 0) return 0
+    const order = [...runs].sort((a, b) => (b.finished - a.finished) || (a.at - b.at))
+    let moved = 0
+    for (const r of order) {
+      if (overEntries <= 0 && overBytes <= 0) break
+      // A run still open makes room only for the count of entries (D645).
+      if (r.finished !== 1 && overEntries <= 0) continue
+      const victims = byRun.get(r.run)
+      if (!victims || victims.length === 0) continue
+      const why = overEntries > 0 ? 'the store was past the number of auto-captured entries it keeps' : 'the store was over its byte budget'
+      const path = this.writeNodesArchive(`workflow-run-${r.run}`, victims.map((v) => v.node_id))
+      if (!this.sweepLeaseHeld(lease, 'before a run\'s captured calls move out', { run: r.run })) return null
+      this.db.transaction(() => {
+        this.insertRunTombstone(r.run, victims, path, why)
+        for (const v of victims) this.persistence.deleteNode(v.node_id)
+      })
+      dbg('retention', 'a workflow run\'s captured tool calls archived', { run: r.run, rows: victims.length, path })
+      moved += victims.length
+      overEntries -= victims.length
+      overBytes -= victims.reduce((n, v) => n + v.bytes, 0)
+    }
+    return moved
+  }
+
+  /** The tombstone of a run's captured tool calls moved out (D579, D592):
+   *  an ordinary curated entry, as a session's is (insertTombstone), naming
+   *  the run, how many calls, their span and the archive. No session id,
+   *  so it is never read as a row of the run's lanes. */
+  private insertRunTombstone(run: string, victims: Array<{ created_at: number }>, archivePath: string, why: string): void {
+    const now = Date.now() / 1000
+    const first = new Date(victims[0]!.created_at * 1000).toISOString()
+    const last = new Date(victims[victims.length - 1]!.created_at * 1000).toISOString()
+    const n = victims.length
+    const inserted = this.persistence.insertNode(this.treeId, {
+      nodeId: randomUUID().replace(/-/g, ''),
+      treeId: this.treeId,
+      parentId: null,
+      depth: 0,
+      isLeaf: true,
+      content: `[workflow run archived] ${run}: ${n} captured tool call${n === 1 ? '' : 's'} of its subagents (${first} — ${last}) `
+        + `moved out to make room, because ${why}; its summaries stay → ${archivePath}`,
+      summary: '',
+      createdAt: now,
+      updatedAt: now,
+      summaryStale: false,
+      readOnly: false,
+      decayExempt: false,
+      utilityScore: 0.5,
+      sourceLabel: null,
+      metadata: {
+        _tombstone: true,
+        [ARCHIVED_RUN_KEY]: run,
+        _archive_path: archivePath,
+        _archive_entries: n,
+        [ARCHIVED_PART_KEY]: ARCHIVED_RUN_CALLS,
+      },
+    })
+    if (!inserted) throw new Error(`The tombstone of run '${run}''s archived calls was refused as a curated duplicate — aborting the move`)
   }
 
   /** What the valve may take of a workflow launch (W1): the gate's moment

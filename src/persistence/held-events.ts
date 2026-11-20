@@ -111,6 +111,9 @@ export interface DoorFacts {
   schema: number | null
   /** Anything else only the receipt could read (a /clear's predecessor). */
   extra?: Record<string, unknown>
+  /** Set when the event waited because the store could not be written as
+   *  it arrived (D564): the store's refusal, in SQLite's words. */
+  outage?: string
 }
 
 /** True when the store has the table (schema 038 or later). */

@@ -116,15 +116,15 @@ describe('the line beside a workflow result: worked examples', () => {
   const sixtyFour = Array.from({ length: 64 }, (_, i) => sub(`s${String(i + 1).padStart(2, '0')}`, 'summary'))
 
   it('5. the journal was down and nothing was lost', () => {
-    expect(line(runOf({ run: 'r7', subagents: sixtyFour, down: { seconds: 240, lost: false } }))).toBe(
+    expect(line(runOf({ run: 'r7', subagents: sixtyFour, down: { seconds: 240, lost: 0 } }))).toBe(
       'treecontext: workflow run "r7" (label unknown): 64 subagents, 64 ended with a summary, 0 stopped leaving no summary, 0 ended without a stop event; 0 workers apart from them.'
       + ' The journal was down for 4 minutes during the run; nothing was lost.' + READ('r7'))
   })
 
   it('6. the journal was down and something was lost', () => {
-    expect(line(runOf({ run: 'r7', subagents: sixtyFour, down: { seconds: 5400, lost: true } }))).toBe(
+    expect(line(runOf({ run: 'r7', subagents: sixtyFour, down: { seconds: 5400, lost: 3 } }))).toBe(
       'treecontext: workflow run "r7" (label unknown): 64 subagents, 64 ended with a summary, 0 stopped leaving no summary, 0 ended without a stop event; 0 workers apart from them.'
-      + ' The journal was down for 1 hour 30 minutes during the run; some events were lost, marked as gaps in the lanes.' + READ('r7'))
+      + ' The journal was down for 1 hour 30 minutes during the run; 3 events were lost, marked as gaps in their lanes.' + READ('r7'))
   })
 
   it('7. the journal is unavailable: that alone, no counts, whatever the limit', () => {
@@ -183,7 +183,7 @@ describe('the line beside a workflow result: worked examples', () => {
   it('12. every fixed part at once, in order', () => {
     expect(line(runOf({
       run: 'r5', label: 'fix', openedBeforeClearAt: 1795096920, status: 'killed', launches: 2, replayed: { replayed: 2, ran: 1 },
-      down: { seconds: 30, lost: false }, notYetKnown: 1,
+      down: { seconds: 30, lost: 0 }, notYetKnown: 1,
       subagents: [sub('c1', 'summary'), sub('c2', 'summary'), sub('c3', 'no-summary', { toolCalls: 9 })],
     }))).toBe(
       'treecontext: workflow run "r5" (label "fix"), opened at 2026-11-19T14:02:00.000Z before this session\'s /clear: 3 subagents, 2 ended with a summary, 1 stopped leaving no summary, 0 ended without a stop event; 0 workers apart from them.'
@@ -247,7 +247,7 @@ describe('the line beside a workflow result: text values and words', () => {
       [90, '2 minutes'], [240, '4 minutes'], [3569, '59 minutes'], [3570, '1 hour'], [5400, '1 hour 30 minutes'], [7200, '2 hours'], [7260, '2 hours 1 minute'],
     ]
     for (const [seconds, words] of table) {
-      expect(line(runOf({ run: 'r', subagents: [], down: { seconds, lost: false } })), String(seconds))
+      expect(line(runOf({ run: 'r', subagents: [], down: { seconds, lost: 0 } })), String(seconds))
         .toContain(` The journal was down for ${words} during the run; nothing was lost.`)
     }
   })
@@ -359,7 +359,7 @@ function generate(r: () => number): { input: ResultLineRun; limit: number | unde
     run: pick(['r7', 'wf_a286fd37-9a9', 'R'.repeat(130)]), label: pick(LABELS),
     openedBeforeClearAt: r() < 0.3 ? Math.floor(r() * 2e9) : null, status: pick(STATUSES), subagents, workers, launches,
     replayed: r() < 0.5 ? { replayed: Math.floor(r() * 100), ran: Math.floor(r() * 100) } : null,
-    down: r() < 0.3 ? { seconds: r() * 20000, lost: r() < 0.5 } : null, notYetKnown: r() < 0.3 ? Math.floor(r() * 5) : 0,
+    down: r() < 0.3 ? { seconds: r() * 20000, lost: r() < 0.5 ? Math.floor(r() * 50) + 1 : 0 } : null, notYetKnown: r() < 0.3 ? Math.floor(r() * 5) : 0,
   })
   const limit = r() < 0.6 ? undefined : 200 + Math.floor(r() * 3000)
   return { input, limit }
@@ -430,7 +430,7 @@ describe('the line beside a workflow result: properties over generated runs', ()
       const nyk = input.notYetKnown > 0 ? ` Lanes with their run not yet known, which may be this run's: ${input.notYetKnown}.` : ''
       expect(tail.startsWith(status + relaunch + down), tag).toBe(true)
       expect(tail.endsWith(nyk), tag).toBe(true)
-      if (input.down !== null) expect(tail, tag).toContain(input.down.lost ? 'some events were lost, marked as gaps in the lanes.' : 'nothing was lost.')
+      if (input.down !== null) expect(tail, tag).toContain(input.down.lost > 0 ? `${input.down.lost} event${input.down.lost === 1 ? ' was' : 's were'} lost, marked as gaps in their lanes.` : 'nothing was lost.')
     }
   })
 
@@ -500,7 +500,7 @@ describe('the line beside a workflow result: properties over generated runs', ()
       const n = 500 + Math.floor(r() * 1500)
       const input = runOf({
         run: 'R'.repeat(200), label: '"'.repeat(200), openedBeforeClearAt: 1795096920, status: 'S'.repeat(300), launches: 5,
-        replayed: { replayed: 123456, ran: 654321 }, down: { seconds: 1e7, lost: true }, notYetKnown: 99999,
+        replayed: { replayed: 123456, ran: 654321 }, down: { seconds: 1e7, lost: 99999 }, notYetKnown: 99999,
         subagents: Array.from({ length: n }, (_, j) => sub(`g${j}`, j % 2 === 0 ? 'no-stop' : 'summary', {
           label: 'L'.repeat(300), clientWords: 'E\n'.repeat(200), toolCalls: 123456,
           brief: j % 3 === 0 ? { run: 'B'.repeat(300), key: 'K'.repeat(300), checkpoints: Array.from({ length: 50 }, (_, c) => c * 1000) } : null,

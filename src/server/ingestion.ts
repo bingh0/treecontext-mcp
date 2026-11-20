@@ -43,7 +43,8 @@ import { workerLaneOf, legWriterOf } from '../persistence/leg-registry.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
-import { claimHookGaps, hookGapText } from '../hooks/gap-ledger.js'
+import { claimHookGaps, hookGapText, outageGapsByLane, outageGapText } from '../hooks/gap-ledger.js'
+import { noteOutage } from '../persistence/outage.js'
 import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, type HeldEvent } from '../persistence/held-events.js'
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
@@ -463,7 +464,7 @@ export class IngestionLoop {
     try { claim = claimHookGaps(storePath, this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}) } catch { return }
     if (claim.gaps.length === 0) { claim.done(); return }
     let all = true
-    for (const g of claim.gaps) {
+    for (const { g, span } of outageGapsByLane(claim.gaps)) {
       try {
         const db = this.ctx.store.database
         // Only the drain's own capture-gap row answers: its label, which the
@@ -486,23 +487,27 @@ export class IngestionLoop {
             if (worker.sessionId !== g.sessionId) filed['_client_session_id'] = g.sessionId
           } else if (g.client && CLIENTS_REGISTERING_NO_SELF.has(g.client)) filed['_writer_src'] = UNREGISTERED_SRC
         }
-        const gap = await this.ctx.insert(hookGapText(g), {
+        const gap = await this.ctx.insert(span !== null ? outageGapText(g, span) : hookGapText(g), {
           createdAt: g.at,
           metadata: {
             source: 'capture-gap', event: 'hook_dropped', hook: g.hook, gap_id: g.id,
             session_id: g.sessionId || undefined, ...filed,
             ...(g.agentId ? { agent_id: g.agentId } : {}), ...(g.agentType ? { agent_type: g.agentType } : {}),
             ...(g.toolUseId ? { [GAP_TOOL_USE_ID_KEY]: g.toolUseId } : {}),
+            ...(span !== null ? { outage: true, gap_from: span.from, gap_to: span.to, gap_events: span.events } : {}),
             error: g.error.slice(0, 500), created_at: g.at, ingested_at: Date.now() / 1000,
           },
         })
+        // D564: the events an outage lost, counted for the line beside the
+        // result of a run of their session, with their span.
+        if (span !== null && g.sessionId) { try { noteOutage(db, g.sessionId, { from: span.from, to: span.to, lost: span.events }) } catch { /* the gap row says it */ } }
         // D408: a call whose result was dropped here and whose no-result or
         // no-turn-end entry landed first is one call: that entry is marked
         // resolved by this gap row, never deleted.
         if (g.toolUseId) this.resolveCall(g.toolUseId, g.sessionId, gap.nodeId, 'capture-gap')
         // An event that could not wait through the upgrade is counted in the
         // window's report, told once at a session's start.
-        if (g.notKept) { try { addToReplayReport(db, { notKept: 1 }) } catch { /* the gap row says it */ } }
+        if (g.notKept && span === null) { try { addToReplayReport(db, { notKept: 1 }) } catch { /* the gap row says it */ } }
       } catch (err) {
         all = false
         warn('[IngestionLoop] A dropped hook event could not be recorded as a capture gap (retried next tick):', err)

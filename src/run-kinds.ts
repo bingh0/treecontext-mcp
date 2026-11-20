@@ -151,3 +151,10 @@ export const HANDOFF_CLAIMS_KEY = '_handoff_claims'
 export const RESUMED_KIND = 'subagent-resumed'
 export const TURN_FAILED_KIND = 'turn-failed'
 export const JOURNAL_LINE_KINDS: readonly string[] = [RESUMED_KIND, TURN_FAILED_KIND]
+
+/** The tombstone of a workflow run's captured tool calls moved out to make
+ *  room (D579, D645, FlatStore.archiveRunCallsForRoom): the run it names,
+ *  and which part of the run it moved, read by a run's read (D592). */
+export const ARCHIVED_RUN_KEY = '_archived_run'
+export const ARCHIVED_PART_KEY = '_archived_part'
+export const ARCHIVED_RUN_CALLS = 'captured tool calls'

@@ -131,6 +131,19 @@ export interface RunRead {
   laneIds: ReadonlySet<string>
 }
 
+/** D592: a run part of which was moved to an archive to make room is never
+ *  read as whole: the read says which part, how many entries, and where the
+ *  archive is, each part in a sentence and as facts. A lane's count of tool
+ *  calls is of those still in the store. */
+function archivedOf(census: RunCensus): Record<string, unknown> {
+  const parts = census.archived.map((a) => ({ part: a.part, entries: a.entries, archive: a.archive, archived_at: iso(a.at) }))
+  const says = census.archived.map((a) => `the ${a.part} of this run (${a.entries} ${a.entries === 1 ? 'entry' : 'entries'}) are archived, in ${a.archive}`)
+  return {
+    says: `Part of this run was moved to an archive to make room: ${says.join('; ')}. Its summaries are in the store; a lane's count of tool calls is of those still in the store. treecontext_import with an archive's path restores what it holds.`,
+    parts,
+  }
+}
+
 export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
   const pairs = census.subagents.map((s, i) => ({ s, lane: census.lanes[i]!, gaps: census.gaps.get(s.id) ?? 0 }))
   const count = (outcome: string): number => pairs.filter((p) => p.lane.outcome === outcome).length
@@ -201,6 +214,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     counts,
     counts_of: COUNT_OF_WORDS,
     workers: WORKERS_NOT_BUILT,
+    ...(census.archived.length > 0 ? { archived: archivedOf(census) } : {}),
     ...(census.notYetKnown > 0 ? { run_not_yet_known: { lanes: census.notYetKnown, reads: RUN_NOT_YET_KNOWN, note: "these lanes may be this run's; none is counted in it" } } : {}),
     named,
     under_a_brief: underBrief,

@@ -501,7 +501,7 @@ describe('a run too large to list (D522: SYNTHETIC, no recording holds a run of 
     const subagents: ResultLineSubagent[] = lanes.map((l) => ({ id: l.agent_id, label: null, outcome: l.outcome === OUTCOME_WITH_SUMMARY ? 'summary' : 'no-stop', toolCalls: 1, clientWords: null, brief: null }))
     return {
       run: 'r7', open: { metadata: {}, createdAt: 1 }, openSession: 's', chain: ['s'], runFileFound: false, lanes, subagents,
-      gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null,
+      gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null, archived: [],
     }
   }
 
@@ -622,7 +622,7 @@ describe('which rows an inline read of a workflow run carries (D522 and the skel
     run: 'r7', open: { metadata: {}, createdAt: 1 }, openSession: 's', chain: ['s'], runFileFound: false,
     lanes: lanes.map((l, i) => ({ agent_id: l.agent_id, writer: `workflow-subagent@${l.agent_id}`, session_id: 's', started_at: i, resumed_at: null, outcome: OUTCOME_WITH_SUMMARY, settledAt: null, settledBy: null, clientWords: null, summary: `sum-${l.agent_id}`, placed_by: 'p', prompt: { found: false, says: PROMPT_NOT_FOUND } })) as LaneRead[],
     subagents: lanes.map((l) => ({ id: l.agent_id, label: null, outcome: 'summary', toolCalls: 0, clientWords: null, brief: null })) as ResultLineSubagent[],
-    gaps: new Map(), closedAt: 2, closed: true, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null,
+    gaps: new Map(), closedAt: 2, closed: true, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null, archived: [],
   } satisfies RunCensus
   const rows = [
     { nodeId: 'open', content: 'open', metadata: { kind: 'run-open' } },
@@ -650,7 +650,7 @@ describe('which rows an inline read of a workflow run carries (D522 and the skel
 describe('the state and the last-heard moment of a run (D543: SYNTHETIC census, the recorded runs are in the charter scenarios)', () => {
   const base = (over: Partial<RunCensus>): RunCensus => ({
     run: 'r1', open: { metadata: {}, createdAt: 1 }, openSession: 's', chain: ['s'], runFileFound: false, lanes: [], subagents: [],
-    gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null, ...over,
+    gaps: new Map(), closedAt: null, closed: false, launches: 1, notYetKnown: 0, lastHeard: null, unlistedAt: null, archived: [], ...over,
   })
   const facts = (c: RunCensus, nowSec = 100): Record<string, unknown> => runReadOf(c, { nowSec }).runRead['facts'] as Record<string, unknown>
 

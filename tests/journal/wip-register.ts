@@ -314,6 +314,16 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // 3|3|0 and 3|0|3 and D616's 1|0|1 (the recordings relaunch a finished
     // run, or relaunch twice), D610's result after a stop (a stopped
     // workflow sends no result).
+    // Unit 9 (2026-11-20) bound the outage and room scenarios a recording
+    // backs, the condition made by the test (a write lock another process
+    // holds, a waiting ledger that cannot be written, a sweep's budget):
+    // D564's gap in s2's lane and D565 (workflow-3-subagents-2-calls), D587's
+    // four kinds, D588's two rows (workflow-3-subagents-2-calls), D592
+    // (workflow-1-subagent-1-call). Rows bound inside outlines still held
+    // here: D564's 1|1|0, D579's and D645's row of 1 subagent
+    // (workflow-1-subagent-1-call); their rows at 64 and 1000 subagents are
+    // the extreme sizes of D665, listed and not bound. D563's two scenarios
+    // name 5000 captured calls, a size no recording holds (D665).
     scenarios: [
       "a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent",
       "a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session",
@@ -360,13 +370,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call",
       "on a disk with no room left the notes agents chose to write are what remain",
       "a workflow of <subagents> subagents rides out <minutes> minutes in which the journal saves nothing",
-      "whatever was lost during the outage is marked as a gap in the lane it belongs to, with its span",
-      "an outage during a workflow neither hides its loss nor sends a subagent back",
-      "an agent writing a <kind> while the store cannot be written is told it was not stored and why",
-      "a result that arrives while the journal is unavailable is recorded late and the next session is told its record <outcome>",
       "a finished run of <subagents> subagents has its captured tool calls archived before its summaries",
       "a workflow of <subagents> subagents has its captured tool calls archived before any older session is moved out",
-      "a read of a run partly archived says which part and where the archive is",
       "when <sign>, the doctor and the status say the assumption looks broken, from the moment the journal first saw it",
       "a new finding rides once in the next session's packet, even when other sections give way",
       "a result with no subagent event that may be a workflow that started no subagents is said to be either",

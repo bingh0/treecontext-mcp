@@ -63,10 +63,11 @@ import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../../src/flat-store.js'
 import { IngestionLoop } from '../../../src/server/ingestion.js'
 import { type WorkflowCloseWorld, workflowContinuityCloseDefiner } from './journal-workflow-continuity-close.steps.js'
+import type { WorkflowOutageWorld } from './journal-workflow-outage.steps.js'
 
 type HookBlock = Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; timeout?: number }> }>>
 
-export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld {
+export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld, WorkflowOutageWorld {
   wcSettings?: HookBlock
   wcList?: EventList
   wcDoctor?: CliRun

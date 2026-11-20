@@ -47,6 +47,9 @@ export interface ReplayContext {
   client: string | null
   /** The store's schema when the event waited, for the gap's words. */
   waitedAt: number | null
+  /** The store's refusal when the event waited because the store could not
+   *  be written (D564), or null. */
+  outage?: string | null
   /** Gap records the replayed code made, written by the replay. */
   gaps: HookGap[]
 }
@@ -80,6 +83,7 @@ export function replayGap(gap: Omit<HookGap, 'at' | 'error'> & { error?: string 
 
 /** Why a replayed act came late, in the gap's words. */
 export function whyLate(ctx: ReplayContext): string {
+  if (ctx.outage) return `the store could not be written when the event arrived (${ctx.outage}), so it waited beside the store until it could`
   return `the store was at schema ${ctx.waitedAt ?? 'below this build\'s'} when the event arrived, so it waited until this build's server had migrated the store`
 }
 

@@ -22,7 +22,7 @@ import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
-import { openRunsOf, composeRunsSection, takeStoppedRunLines } from '../packet-runs.js'
+import { openRunsOf, composeRunsSection, takeStoppedRunLines, takeLateRunLines } from '../packet-runs.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -384,7 +384,17 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           dbg('hook:session-start', 'the runs stopped unfinished could not be read — carried at a later start', { error: messageOf(err) })
         }
       }
-      const kept = [...found, ...stopped, ...(briefs?.aside ?? [])]
+      // D588: the runs whose record was completed late after an outage,
+      // each said once, beside the runs stopped unfinished.
+      let late: string[] = []
+      if (source !== 'compact') {
+        try {
+          late = takeLateRunLines(db, placedLaneOf(db, sessionId))
+        } catch (err) {
+          dbg('hook:session-start', 'the runs completed late could not be read — carried at a later start', { error: messageOf(err) })
+        }
+      }
+      const kept = [...found, ...stopped, ...late, ...(briefs?.aside ?? [])]
       if (source === 'clear') {
         try {
           const now = new Date()

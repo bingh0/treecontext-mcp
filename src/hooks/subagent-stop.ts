@@ -67,9 +67,9 @@ import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constan
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { eventNowSec, replaying, whyLate } from './replay-context.js'
-import { doorWaitOf, waitAtDoor } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { stageNoResultCalls } from './codex-calls.js'
-import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
+import { WORKFLOW_SUBAGENT_TYPE, workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { stopLosesItsRun, raiseStopPath } from '../field-check.js'
 import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
 
@@ -215,9 +215,15 @@ function waited(input: Record<string, unknown>): boolean {
     const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
     if (sessionId === null || !payloadWriter(input).agentId) return false
     const dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
-    const wait = doorWaitOf(dbPath, sessionId)
+    // D565: a stop met while the store cannot be written waits whole too,
+    // and is never sent back for the journal's sake: the hook prints
+    // nothing, so the client allows the stop at its first attempt.
+    // The event's moment is its arrival, never after the store was tried.
+    const at = eventNowSec()
+    // Choice 6, as at the start: a default workflow subagent's stop only.
+    const wait = payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
     if (wait === null) return false
-    waitAtDoor(dbPath, input, { hook: 'subagent-stop', shape: 'whole', at: eventNowSec(), wait })
+    waitAtDoor(dbPath, input, { hook: 'subagent-stop', shape: 'whole', at, wait })
     return true
   } catch { return false }
 }

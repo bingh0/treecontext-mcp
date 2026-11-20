@@ -35,10 +35,10 @@
  * session is acted on ahead of an event it received earlier
  * (`WAITING_SESSIONS_DIR`).
  */
-import { openHookDb, payloadWriter, HOOK_BUSY_SLICE_MS } from './shared.js'
+import { openHookDb, payloadWriter, hookDeadlineLeft, HOOK_BUSY_SLICE_MS, HOOK_STARTED_AT } from './shared.js'
 import { recordHookGap, ledgerPaths } from './gap-ledger.js'
 import { hookNamespaceOf } from './hook-store.js'
-import { hookClientFrom } from './hook-client.js'
+import { hookClientFrom, isCodexHook } from './hook-client.js'
 import { replaying } from './replay-context.js'
 import { pragmaValue } from '../persistence/node-sqlite.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
@@ -47,12 +47,82 @@ import {
   DOOR_EVENT_KIND, PENDING_HARD_BYTES, WAITING_SESSIONS_DIR, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes, sessionsWaiting,
   doorEventName, readPendingLines, heldEventOfLine, tellOnce, type HeldEvent,
 } from '../persistence/held-events.js'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { dbg } from '../debug.js'
 
 /** Why an event waits: the store's schema when it is below this build's,
- *  or null when an earlier event of its session still waits. */
-export interface DoorWait { schema: number | null; namespace: string | null }
+ *  or null when an earlier event of its session still waits; `outage`, the
+ *  store's own refusal when it could not be written as the event arrived
+ *  (D564: locked past the hook's budget, read-only, its disk full). */
+export interface DoorWait { schema: number | null; namespace: string | null; outage?: string }
+
+/** The store's refusal of a write now, in SQLite's words, or null when it
+ *  takes one: a write lock taken and let go within `deadlineAt` (by the
+ *  clock), nothing written. A store not yet made, or one with no schema
+ *  yet, is the hook's own to bootstrap: null. Only a refusal of the kind an
+ *  outage is (locked, read-only, full, its disk failing) counts; any other
+ *  failure is the hook's to meet, as before. */
+export function storeWriteRefusal(dbPath: string, deadlineAt: number): string | null {
+  try { if (!existsSync(dbPath) || statSync(dbPath).size === 0) return null } catch { return null }
+  let db: ReturnType<typeof openHookDb> | null = null
+  try {
+    db = openHookDb(dbPath, { deadlineAt })
+    db.exec('BEGIN IMMEDIATE')
+    db.exec('ROLLBACK')
+    return null
+  } catch (err) {
+    const m = err instanceof Error ? err.message : String(err)
+    return OUTAGE_RE.test(m) ? m : null
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
+/** The SQLite errors that mean the store cannot be written for a while. */
+const OUTAGE_RE = /database is locked|database table is locked|SQLITE_BUSY|SQLITE_LOCKED|readonly|read-only|SQLITE_READONLY|database or disk is full|SQLITE_FULL|disk I\/O error|SQLITE_IOERR/i
+
+/**
+ * Whether an event of `sessionId` waits beside the store (null: the hook
+ * acts as today): for this build's door (doorWaitOf), or because the store
+ * cannot be written now (D563, D564, D565): an outage. The workflow is
+ * never sent back or held up for it: the event is kept whole in the
+ * pending ledger, in arrival order, with the moment its hook received it,
+ * and this build's drain replays it through the hook's own code once the
+ * store can be written (hooks/door-replay.ts); an event that cannot even
+ * be kept is a gap in its lane, marked with the outage.
+ *
+ * The store is tried for a write within what is left of the hook's budget,
+ * so a store merely busy gets its write as before; once one event of a
+ * session waits, the next ones wait behind it at once (their session's
+ * mark), each trying the store for one busy slice only, to say whether the
+ * outage still held when it arrived (the span the line beside a result
+ * gives, D564). Never under a replay.
+ */
+export function outageWaitOf(dbPath: string, sessionId: string, also: readonly string[] = []): DoorWait | null {
+  if (replaying() !== null) return null
+  // Codex's hooks are left as they were (choice 5): its turn's end stages a
+  // no-result entry for every call whose result is not staged, which a
+  // call waiting beside the store would be taken for.
+  if (isCodexHook()) return doorWaitOf(dbPath, sessionId, also)
+  const door = doorWaitOf(dbPath, sessionId, also)
+  if (door !== null) {
+    if (door.schema !== null) return door
+    const refused = storeWriteRefusal(dbPath, Date.now() + HOOK_BUSY_SLICE_MS)
+    return refused !== null ? { ...door, outage: refused } : door
+  }
+  const refused = storeWriteRefusal(dbPath, hookDeadlineLeft(HOOK_STARTED_AT))
+  if (refused === null) return null
+  return { schema: null, namespace: namespaceIfReadable(dbPath, sessionId), outage: refused }
+}
+
+/** The namespace a session resolves to, read on one short connection; null
+ *  where the store cannot be read now. */
+function namespaceIfReadable(dbPath: string, sessionId: string): string | null {
+  try {
+    const db = openHookDb(dbPath, { readonly: true, timeoutMs: HOOK_BUSY_SLICE_MS })
+    try { return hookNamespaceOf(db, dbPath, sessionId) } finally { db.close() }
+  } catch { return null }
+}
 
 /**
  * Whether an event of `sessionId` waits (null: the hook acts as today): the
@@ -83,6 +153,10 @@ export function doorWaitOf(dbPath: string, sessionId: string, also: readonly str
       return sessionsWaiting(dbPath, chain) ? { schema: null, namespace: hookNamespaceOf(db, dbPath, sessionId) } : null
     } finally { db.close() }
   } catch (err) {
+    // A store locked whole cannot be read either: an event of a session
+    // that already waits still waits behind it (its mark is beside the
+    // store, not in it), its /clear chain unread.
+    if (sessionsWaiting(dbPath, [sessionId, ...also])) return { schema: null, namespace: null }
     dbg('hook:door-wait', 'the store could not be read for the wait check — the hook goes on as before', { error: err instanceof Error ? err.message : String(err) })
     return null
   }
@@ -107,7 +181,10 @@ export function waitAtDoor(dbPath: string, input: Record<string, unknown>, o: {
   const e: HeldEvent = {
     kind: DOOR_EVENT_KIND, sessionId, agentId: agentId ?? null, agentType: agentType ?? null, payload, cut: null,
     receivedAt: o.at, ledgerId: eventLedgerId(DOOR_EVENT_KIND, input, o.at),
-    door: { hook: o.hook, shape: o.shape, namespace: o.wait.namespace, client: hookClientFrom(), schema: o.wait.schema, ...(o.extra ? { extra: o.extra } : {}) },
+    door: {
+      hook: o.hook, shape: o.shape, namespace: o.wait.namespace, client: hookClientFrom(), schema: o.wait.schema,
+      ...(o.extra ? { extra: o.extra } : {}), ...(o.wait.outage !== undefined ? { outage: o.wait.outage } : {}),
+    },
   }
   // The mark first, then the line: the drain clears a mark only when no
   // line names its session, read again after the unlink.
@@ -117,15 +194,19 @@ export function waitAtDoor(dbPath: string, input: Record<string, unknown>, o: {
   dbg(`hook:${o.hook}`, kept === 'not-kept' ? 'event NOT kept to wait for the door' : `event waits for this build's door (${kept})`, { shape: o.shape, schema: o.wait.schema })
   if (kept === 'not-kept') {
     const pending = pendingBytes(dbPath)
+    const outage = o.wait.outage
+    const full = pending >= PENDING_HARD_BYTES
+      ? `${pending} bytes of events already wait beside the store, past its ${PENDING_HARD_BYTES}-byte ceiling`
+      : 'no ledger beside the store or in the temp directory could be written'
     recordHookGap(dbPath, {
       hook: o.hook, sessionId, ...(agentId ? { agentId } : {}), ...(agentType ? { agentType } : {}), at: o.at,
-      error: o.wait.schema !== null ? `the store is at schema ${o.wait.schema}, below this build's ${maxSupportedVersion}` : 'an earlier event of its session waits beside the store',
-      cause: pending >= PENDING_HARD_BYTES
-        ? `it could not wait for this build's door: ${pending} bytes of events already wait beside the store, past its ${PENDING_HARD_BYTES}-byte ceiling`
-        : 'it could not wait for this build\'s door: no ledger beside the store or in the temp directory could be written',
+      error: outage ?? (o.wait.schema !== null ? `the store is at schema ${o.wait.schema}, below this build's ${maxSupportedVersion}` : 'an earlier event of its session waits beside the store'),
+      cause: outage !== undefined
+        ? `the store could not be written (${outage}) and the event could not wait beside it: ${full}`
+        : `it could not wait for this build's door: ${full}`,
       lost: `The ${doorEventName(e)} Claude Code sent was not kept: `
         + (o.shape === 'door' ? 'its captured row was staged, but nothing the journal does with the event was done.' : 'nothing it carried was journaled and nothing the journal does with it was done.'),
-      text: payload, notKept: true,
+      text: payload, notKept: true, ...(outage !== undefined ? { outage: true } : {}),
     })
   }
   return kept

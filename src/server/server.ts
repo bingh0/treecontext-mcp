@@ -28,7 +28,7 @@ import { isVitalsSource, publishSidecarPanes } from './sidecar-blob.js'
 import type { Database } from '../persistence/database.js'
 import type { QueryResult, InsertOptions, MediaRef, MediaFilter, BackendMode } from '../core/types.js'
 import { DEFAULT_CONVERSATION_WINDOW } from '../core/types.js'
-import { NodeNotFoundError } from '../errors/index.js'
+import { NodeNotFoundError, StoreLockedError } from '../errors/index.js'
 import { INSTRUCTIONS_BRIEF_LEXICAL, resolveInstructions } from './instructions.js'
 import { policyAllows, captureEnabled, effectivePolicy, type Policy } from './policy.js'
 import { shieldResponse, defaultShieldConfig, cleanShieldDir, cleanLegacyShieldDir, type ShieldConfig } from './shielding.js'
@@ -83,6 +83,18 @@ const SERVER_VERSION: string = (() => {
 const INSERT_CONTENT_MAX = 50_000
 
 const NON_EXACT_STAMPS: ReadonlySet<string> = new Set(['provisional', 'concurrent', 'ambiguous'])
+
+/** D587: why the store refused a write, in a reply's words, from SQLite's
+ *  own error or the lease's refusal; null for any other failure. */
+export function storeRefusalOf(err: unknown): { reason: 'locked' | 'read-only' | 'full' | 'io'; words: string } | null {
+  if (err instanceof StoreLockedError) return { reason: 'locked', words: 'the store is locked by another process' }
+  const m = err instanceof Error ? err.message : String(err)
+  if (/database is locked|database table is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(m)) return { reason: 'locked', words: 'the store is locked by another process' }
+  if (/readonly|read-only|SQLITE_READONLY/i.test(m)) return { reason: 'read-only', words: 'the store is read-only' }
+  if (/database or disk is full|SQLITE_FULL/i.test(m)) return { reason: 'full', words: 'the disk the store is on is full' }
+  if (/disk I\/O error|SQLITE_IOERR/i.test(m)) return { reason: 'io', words: 'the store\'s disk could not be written' }
+  return null
+}
 
 /** D265: how long a tool call trusts the last read of the store's schema
  *  version. One PRAGMA at most this often, never a lock; a tool ERROR
@@ -344,6 +356,27 @@ export function createServer(
     const payload: Record<string, string> = { error: message }
     if (correlationId) payload.correlationId = correlationId
     return { content: [{ type: 'text' as const, text: JSON.stringify(payload) }], isError: true as const }
+  }
+  /** D587: a write through the tools that the store refused is said to be
+   *  not stored, with why, and never as stored; nothing is held to be
+   *  written later, so the agent writes it again once the store can be
+   *  written. Null for a failure that is not the store refusing the write
+   *  (the caller's own error reply stands). */
+  const notStoredReply = (err: unknown) => {
+    const why = storeRefusalOf(err)
+    if (why === null) return null
+    const raw = err instanceof Error ? err.message : String(err)
+    return {
+      content: [{
+        type: 'text' as const,
+        text: JSON.stringify({
+          stored: false,
+          reason: why.reason,
+          error: `The entry was not stored, because ${why.words} (${raw}). Nothing was kept to be written later: write it again once the store can be written; treecontext doctor says why it cannot.`,
+        }, null, 2),
+      }],
+      isError: true as const,
+    }
   }
   const ensureReady = async (): Promise<void> => {
     // The version check comes first: a stale server takes no lease.
@@ -873,7 +906,7 @@ export function createServer(
 
         return { content: [{ type: 'text' as const, text: JSON.stringify(response, null, 2) }] }
       } catch (err) {
-        return toolError(err)
+        return notStoredReply(err) ?? toolError(err)
       }
     },
   )

@@ -10,15 +10,17 @@
  * each lane holds (its tool calls, drained or still staged), the lane's
  * brief where the hooks door registered it as a leg under one (D320), how
  * often the run was launched, and the lanes whose run is not yet known
- * (D669). Not read, because not built: workers a workflow's subagents
- * started (D507, D530) and the span the journal was down (D564).
+ * (D669), and the parts of the run moved to an archive to make room
+ * (D592). Not read, because not built: workers a workflow's subagents
+ * started (D507, D530). The span the journal was down (D564) is the line's
+ * own read (hooks/workflow-result.ts).
  */
 import {
   lanesOfRun, readRunFile, runFileCandidates, sessionsContinuing, laneIdsOfRun,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
-import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND } from './run-kinds.js'
+import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS } from './run-kinds.js'
 import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, waitingLanesOf } from './workflow-runs.js'
 import { hasLegColumns } from './persistence/leg-registry.js'
 import type { RegistryHandle } from './persistence/session-registry.js'
@@ -107,6 +109,35 @@ function gapsByAgent(db: RegistryHandle, sessions: readonly string[], agents: re
   return out
 }
 
+/** A part of a run moved to an archive to make room (D579, D592): which
+ *  part, how many entries, the archive it went to, and when. */
+export interface ArchivedPart { part: string; entries: number; archive: string; at: number }
+
+/** The parts of a run the store moved out to make room (D592): the run's
+ *  tombstones (FlatStore.archiveRunCallsForRoom), and captured tool calls of
+ *  its lanes shrunk by the byte valve, whose full text is archived (the
+ *  demotion archive each names). Oldest first. */
+function archivedPartsOf(db: RegistryHandle, run: string, treeId: number | null): ArchivedPart[] {
+  const tree = treeId !== null ? ' AND tree_id = ?' : ''
+  const args = treeId !== null ? [run, treeId] : [run]
+  const out: ArchivedPart[] = []
+  try {
+    const tombs = db.prepare(
+      `SELECT created_at, json_extract(metadata_json, '$.${ARCHIVED_PART_KEY}') AS part, json_extract(metadata_json, '$._archive_path') AS archive,
+              json_extract(metadata_json, '$._archive_entries') AS entries
+         FROM nodes WHERE json_extract(metadata_json, '$.${ARCHIVED_RUN_KEY}') = ?${tree} ORDER BY created_at`,
+    ).all(...args) as Array<{ created_at: number; part: string | null; archive: string | null; entries: number | null }>
+    for (const t of tombs) if (typeof t.archive === 'string') out.push({ part: t.part ?? ARCHIVED_RUN_CALLS, entries: Number(t.entries ?? 0), archive: t.archive, at: t.created_at })
+    const shrunk = db.prepare(
+      `SELECT json_extract(metadata_json, '$._archive_path') AS archive, COUNT(*) AS n, MAX(updated_at) AS at FROM nodes
+        WHERE json_extract(metadata_json, '$._writer_run') = ?${tree} AND json_extract(metadata_json, '$._demoted') = 1
+          AND json_extract(metadata_json, '$.tool_name') IS NOT NULL GROUP BY archive ORDER BY at`,
+    ).all(...args) as Array<{ archive: string | null; n: number; at: number }>
+    for (const d of shrunk) if (typeof d.archive === 'string') out.push({ part: `${ARCHIVED_RUN_CALLS}, shrunk in the store with their full text`, entries: d.n, archive: d.archive, at: d.at })
+  } catch { /* a store without the columns: nothing archived is known */ }
+  return out.sort((a, b) => a.at - b.at)
+}
+
 export interface RunCensus {
   run: string
   /** The run's open row's metadata (empty where the run has no open row)
@@ -146,6 +177,8 @@ export interface RunCensus {
    *  the run's newest launch, which had no result (D615), else null: the
    *  run is stopped before finishing, as of the moment the journal noticed. */
   unlistedAt: number | null
+  /** The parts of the run moved to an archive to make room (D592). */
+  archived: readonly ArchivedPart[]
 }
 
 /** When the journal last heard from any of a run's subagents: the newest
@@ -223,5 +256,6 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     notYetKnown: waitingLanesOf(db, run),
     lastHeard: lastHeardOf(db, lanes, chain),
     unlistedAt: newest !== undefined && newest.ended_at === null ? newest.unlisted_at : null,
+    archived: archivedPartsOf(db, run, o.treeId),
   }
 }

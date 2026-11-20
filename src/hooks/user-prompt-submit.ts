@@ -9,8 +9,9 @@ import { resultLineOf, unseenLaunchLineOf, fitResultLines, UNAVAILABLE_RESULT_LI
 import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
-import { eventNowSec, replayGap } from './replay-context.js'
-import { doorWaitOf, waitAtDoor } from './door-wait.js'
+import { eventNowSec, replayGap, replaying } from './replay-context.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
+import { markRunLate } from '../persistence/outage.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 
@@ -56,16 +57,24 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // stamped here so the row is self-describing at FTS recompute time —
     // by default the whole message is indexed (activeIndexCap('user') is
     // Infinity unless TREECONTEXT_INDEX_CAP narrows it).
-    const content = userMessage.substring(0, STORE_SAFETY_CAP)
     const at = eventNowSec()
-    writeStaging(dbPath, {
-      sessionId: session_id,
-      role: 'user',
-      content,
-      timestamp: at,
-      priority: 1,
-      indexLen: Math.min(activeIndexCap('user'), content.length),
-    })
+    // D564, D588: a store that cannot be written now keeps the prompt whole
+    // beside it, for the drain to write when it can, a workflow's result
+    // closing its run then at the result's own moment. A workflow's result
+    // is given the line that says the journal is unavailable, no counts.
+    if (typeof session_id === 'string' && session_id !== '') {
+      const wait = outageWaitOf(dbPath, session_id)
+      if (wait?.outage !== undefined) {
+        waitAtDoor(dbPath, input, { hook: 'user-prompt-submit', shape: 'whole', at, wait })
+        const r = readTaskNotificationOf(userMessage)
+        if (r !== null && (isWorkflowNotification(r) || namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId))) {
+          process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: fitResultLines([UNAVAILABLE_RESULT_LINE]) } }) + '\n')
+        }
+        process.exit(0)
+        return
+      }
+    }
+    stagePrompt(input, at)
 
     // D487, D517: a background task's result arrives as this prompt; the
     // workflow run whose launch gave the client that task closes now, by
@@ -105,6 +114,22 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 }
 
 
+/** A prompt's row, staged as the hook stages it (and as the drain stages a
+ *  prompt that waited out an outage, at its moment). */
+export function stagePrompt(input: Record<string, unknown>, at: number): void {
+  const message = input['user_message'] || input['prompt']
+  if (typeof message !== 'string' || message === '') return
+  const content = message.substring(0, STORE_SAFETY_CAP)
+  writeStaging(resolveDbPath(input['cwd'] as string | undefined), {
+    sessionId: typeof input['session_id'] === 'string' ? input['session_id'] : null,
+    role: 'user',
+    content,
+    timestamp: at,
+    priority: 1,
+    indexLen: Math.min(activeIndexCap('user'), content.length),
+  })
+}
+
 /** What the door does with a prompt that waited (door-wait.ts), replayed
  *  by this build's drain at the prompt's own moment: the task notification
  *  it carries closes its workflow's run, or settles the subagent it names. */
@@ -117,6 +142,16 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
     const dbPath = resolveDbPath(input['cwd'] as string | undefined)
     const said = await closeWorkflowRunAt(dbPath, sessionId, r, at)
     fieldCheckAtResult(dbPath, sessionId, r.usage, input, r.done, at)
+    // D588: a workflow's result that waited out an outage closed its run
+    // just now, at the result's moment: the run's record was completed
+    // late, which the next session's packet says once.
+    const replay = replaying()
+    if (said !== null && said.workflow && replay !== null && replay.outage) {
+      try {
+        const run = workflowRunOfTask(replay.handle, r.done.taskId, sessionId)
+        if (run !== null) markRunLate(replay.handle, { run, session: sessionId, resultAt: at, recordedAt: Date.now() / 1000 })
+      } catch { /* the run reads closed all the same */ }
+    }
     // The moment to add a line beside the result has passed. A workflow's
     // result was given the line that says the journal is unavailable then
     // (choice 14), which told the agent, and a clean replay leaves no gap;

@@ -33,7 +33,9 @@ import { replayHandle, withReplay, unclosable, whyLate, type ReplayContext } fro
 import { handlePostToolUse } from './post-tool-use.js'
 import { handleSubagentStart } from './subagent-start.js'
 import { handleSubagentStop } from './subagent-stop.js'
-import { promptDoor } from './user-prompt-submit.js'
+import { promptDoor, stagePrompt } from './user-prompt-submit.js'
+import { stageStopText } from './stop.js'
+import { noteOutage } from '../persistence/outage.js'
 import { noteBackgroundTasks } from './background-tasks.js'
 import { sessionStartDoor } from './session-start.js'
 import { dbg } from '../debug.js'
@@ -47,8 +49,15 @@ async function dispatch(e: HeldEvent, input: Record<string, unknown>, ctx: Repla
     case 'post-tool-use': await handlePostToolUse(input, door.shape === 'whole' ? 'all' : 'door', ctx.at); return
     case 'subagent-start': await handleSubagentStart(input); return
     case 'subagent-stop': await handleSubagentStop(input); return
-    case 'user-prompt-submit': await promptDoor(input, ctx.at); return
-    case 'stop': noteBackgroundTasks(ctx.dbPath, input, ctx.at); return
+    case 'user-prompt-submit':
+      // An outage's prompt waited whole (D564): its row is staged now, at its moment.
+      if (door.shape === 'whole') stagePrompt(input, ctx.at)
+      await promptDoor(input, ctx.at)
+      return
+    case 'stop':
+      if (door.shape === 'whole') stageStopText(input, ctx.at)
+      noteBackgroundTasks(ctx.dbPath, input, ctx.at)
+      return
     case 'session-start': sessionStartDoor(input, door.extra, ctx.at); return
     default: throw new Error(`no replay is known for an event of the ${door.hook} hook`)
   }
@@ -94,7 +103,7 @@ export class DoorReplayer {
       }
       const ctx: ReplayContext = {
         at: e.receivedAt, dbPath: this.dbPath, handle: this.handle, store: unclosable(store), namespace: e.door.namespace,
-        client: e.door.client, waitedAt: e.door.schema, gaps: [],
+        client: e.door.client, waitedAt: e.door.schema, outage: e.door.outage ?? null, gaps: [],
       }
       await withReplay(ctx, () => dispatch(e, input, ctx))
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
@@ -114,7 +123,11 @@ export class DoorReplayer {
         kind: DOOR_EVENT_KIND, sessionId: e.sessionId, agentId: e.agentId ?? null, agentType: e.agentType ?? null,
         payload: JSON.stringify(names), cut: JSON.stringify({ '*': e.payload.length, replayed_at: Date.now() / 1000 }), receivedAt: e.receivedAt, ledgerId,
       })
-      addToReplayReport(raw, { replayed: 1, gaps: ctx.gaps.length })
+      // An event that waited out an outage (D564) is the outage's to count,
+      // with its moment, for the line beside a run's result; the upgrade's
+      // window has its own report, told once at a session's start.
+      if (e.door.outage) noteOutage(raw, e.sessionId, { from: e.receivedAt, to: e.receivedAt, held: 1 })
+      else addToReplayReport(raw, { replayed: 1, gaps: ctx.gaps.length })
       // Its gap records, each once by an id made from the ledger id, before
       // the commit: a crash between leaves them to be written again, and the
       // drain writes a gap row once per id.

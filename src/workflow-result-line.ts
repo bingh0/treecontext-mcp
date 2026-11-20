@@ -58,7 +58,7 @@ export interface ResultLineRun {
   workers: readonly ResultLineWorker[]
   launches: number
   replayed: { replayed: number; ran: number } | null
-  down: { seconds: number; lost: boolean } | null
+  down: { seconds: number; lost: number } | null
   notYetKnown: number
 }
 
@@ -352,8 +352,8 @@ export function workflowResultLine(
 
   if (run.down !== null) {
     prefix += ` The journal was down for ${duration(run.down.seconds)} during the run; `
-    prefix += run.down.lost
-      ? 'some events were lost, marked as gaps in the lanes.'
+    prefix += run.down.lost > 0
+      ? `${plural(run.down.lost, 'event')} ${run.down.lost === 1 ? 'was' : 'were'} lost, marked as gaps in their lanes.`
       : 'nothing was lost.'
   }
 

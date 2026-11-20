@@ -72,6 +72,11 @@ export interface HookGap {
   /** An event that could not even wait for this build's door (door-wait.ts,
    *  held-event.ts): counted in the upgrade window's report. */
   notKept?: boolean
+  /** An event lost while the store could not be written (D564, D565):
+   *  the drain marks the lost events of one lane as one gap in that lane,
+   *  with the span they cover, and counts them for the line beside the
+   *  run's result (hooks/outage.ts). */
+  outage?: boolean
   /** What was lost, in words (no registration, no first moment, no
    *  summary row). */
   lost: string
@@ -187,6 +192,43 @@ export function hookGapText(g: HookGap): string {
   return `[capture gap] The ${g.hook} event of ${who} at ${new Date(g.at * 1000).toISOString()}: `
     + `${g.cause ?? `the store could not be written (${g.error})`}. ${g.lost}`
     + (g.text ? `\nText prefix: ${g.text}` : '')
+}
+
+/** The span of the events an outage lost in one lane. */
+export interface OutageSpan { from: number; to: number; events: number }
+
+/** A claim's gaps as the drain writes them (D564, D565): the events an
+ *  outage lost (`outage`) of one lane, a session and its agent, are one
+ *  gap in that lane with the span they cover and their count, under the
+ *  first one's id; every other gap is its own, as before. In the claim's
+ *  order, each lane's at the place of its first. */
+export function outageGapsByLane(gaps: readonly HookGap[]): Array<{ g: HookGap; span: OutageSpan | null }> {
+  const out: Array<{ g: HookGap; span: OutageSpan | null }> = []
+  const lanes = new Map<string, { g: HookGap; span: OutageSpan }>()
+  for (const g of gaps) {
+    if (g.outage !== true) { out.push({ g, span: null }); continue }
+    const key = `${g.sessionId ?? ''}\n${g.agentId ?? ''}`
+    const lane = lanes.get(key)
+    if (lane) {
+      lane.span.from = Math.min(lane.span.from, g.at)
+      lane.span.to = Math.max(lane.span.to, g.at)
+      lane.span.events++
+      continue
+    }
+    const entry = { g, span: { from: g.at, to: g.at, events: 1 } }
+    lanes.set(key, entry)
+    out.push(entry)
+  }
+  return out
+}
+
+/** The capture-gap row's text for the events an outage lost in one lane. */
+export function outageGapText(g: HookGap, span: OutageSpan): string {
+  const who = g.agentId ? `the ${g.agentType ?? 'untyped'} subagent (agent ${g.agentId}) of session ${g.sessionId ?? 'unknown'}` : `session ${g.sessionId ?? 'unknown'}`
+  const iso = (t: number): string => new Date(t * 1000).toISOString()
+  return `[capture gap] ${span.events} event${span.events === 1 ? '' : 's'} of ${who} lost from ${iso(span.from)} to ${iso(span.to)}, `
+    + `while the store could not be written (${g.error}) and ${span.events === 1 ? 'it' : 'they'} could not wait beside it. `
+    + 'Nothing they carried was journaled and nothing the journal does with them was done.'
 }
 
 /** The key a ledgered call is named by: its client session and its id, so

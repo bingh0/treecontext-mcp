@@ -6597,8 +6597,19 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     const { setAsideLines, readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } = await import('../persistence/held-events.js')
     const aside = setAsideLines(dbPath)
     let waiting = 0
-    try { waiting = readPendingLines(dbPath).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length } catch { /* unreadable: not counted */ }
-    if (aside.lines > 0 || waiting > 0) {
+    // D564, D588: events that met the store unable to be written wait the
+    // same way, told apart by the refusal they met (the line beside a
+    // workflow's result that arrived then says "treecontext doctor says why").
+    let outage = 0
+    let refusal: string | null = null
+    try {
+      for (const l of readPendingLines(dbPath)) {
+        const e = heldEventOfLine(l)
+        if (e.kind !== DOOR_EVENT_KIND) continue
+        if (e.door?.outage) { outage++; refusal ??= e.door.outage } else waiting++
+      }
+    } catch { /* unreadable: not counted */ }
+    if (aside.lines > 0 || waiting > 0 || outage > 0) {
       const parts: string[] = []
       if (aside.lines > 0) {
         parts.push(`${aside.lines} event${aside.lines !== 1 ? 's' : ''} set aside in ${aside.paths.join(' and ')} after repeated attempts to land ${aside.lines !== 1 ? 'them' : 'it'} failed; `
@@ -6607,8 +6618,12 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       if (waiting > 0) {
         parts.push(`${waiting} event${waiting !== 1 ? 's' : ''} that arrived while the store waited for its upgrade still wait${waiting !== 1 ? '' : 's'} beside it, for this version's drain to replay`)
       }
+      if (outage > 0) {
+        parts.push(`${outage} event${outage !== 1 ? 's' : ''} that arrived while the store could not be written (${String(refusal).slice(0, 200)}) still wait${outage !== 1 ? '' : 's'} beside it, `
+          + `for the drain to write once the store can be written; until then the journal is unavailable to them, and a workflow's result that arrives meanwhile is told so`)
+      }
       results.push({
-        check: 'Held events', status: aside.lines > 0 ? 'warn' : 'ok',
+        check: 'Held events', status: aside.lines > 0 || outage > 0 ? 'warn' : 'ok',
         detail: `${boundStore}: ${parts.join('; ')}`,
         ...(aside.lines > 0
           ? { fix: `Read the "[capture gap]" entries in ${dbPath}; each set-aside line keeps the event whole, as the client sent it, for a reader` }

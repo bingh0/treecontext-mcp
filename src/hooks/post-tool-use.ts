@@ -17,7 +17,7 @@ import {
 } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
 import { eventNowSec, replaying, replayGap } from './replay-context.js'
-import { doorWaitOf, waitAtDoor } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { hookClientFrom, clientStatesOutcome, isCodexHook } from './hook-client.js'
 import { stagePreToolUse } from './codex-calls.js'
 import { ECHO_LABEL_PREFIX, echoToolOf } from '../persistence/echo-index.js'
@@ -465,14 +465,21 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // (door-wait.ts): a subagent's event entirely, its captured row
     // included; the main agent's with its row staged as today.
     const shape = doorShapeOfToolEvent(input)
-    if (shape !== null) {
+    // D564: any tool event, the main agent's own included, met while the
+    // store cannot be written waits whole beside it (its captured row with
+    // it) for the drain to write when it can (door-wait.ts outageWaitOf).
+    // Codex's PreToolUse is staged as today: its replay would not know it
+    // was Codex's.
+    const outageable = typeof input['session_id'] === 'string' && input['session_id'] !== '' && input['hook_event_name'] !== PRE_TOOL_USE
+    if (shape !== null || outageable) {
       const sessionId = input['session_id'] as string
       const dbPath = resolveDbPath(input['cwd'] as string | undefined)
       const at = eventNowSec()
-      const wait = doorWaitOf(dbPath, sessionId)
-      if (wait !== null) {
-        if (shape === 'door') await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)
-        waitAtDoor(dbPath, input, { hook: 'post-tool-use', shape, at, wait })
+      const wait = outageable ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
+      const waits = wait !== null && wait.outage !== undefined ? 'whole' : wait !== null ? shape : null
+      if (wait !== null && waits !== null) {
+        if (waits === 'door') await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)
+        waitAtDoor(dbPath, input, { hook: 'post-tool-use', shape: waits, at, wait })
         process.exit(0)
         return
       }

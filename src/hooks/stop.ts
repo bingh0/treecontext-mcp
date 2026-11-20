@@ -24,7 +24,7 @@
  */
 import { noteBackgroundTasks } from './background-tasks.js'
 import { listedWorkflowTasksOf } from '../workflow-runs.js'
-import { doorWaitOf, waitAtDoor } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -449,6 +449,20 @@ export function codexTurnEnd(input: Record<string, unknown>): void {
   stageNoResultCalls(dbPath, sessionId, null, at)
 }
 
+/** A stop that waited out an outage whole (D564), replayed by the drain at
+ *  its moment: its turn's text staged as the stop would have staged it. The
+ *  bookmark the stop might have asked for is not asked: its moment passed. */
+export function stageStopText(input: Record<string, unknown>, at: number): void {
+  const text = turnText(input)
+  if (!text) return
+  const capped = text.text.substring(0, STORE_SAFETY_CAP)
+  writeStaging(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), {
+    sessionId: typeof input['session_id'] === 'string' ? input['session_id'] : null,
+    role: 'assistant', content: capped, timestamp: at, priority: 2,
+    indexLen: Math.min(activeIndexCap('assistant'), capped.length),
+  })
+}
+
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
     const input = preParsed ?? parseHookInput()
@@ -464,6 +478,17 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     if (!text) dbg('hook:stop', 'no assistant text in the payload or the transcript — nothing to capture')
 
     const dbPath = resolveDbPath(cwd)
+    // D564: a store that cannot be written now keeps the stop whole beside
+    // it, its turn's text included, for the drain to write when it can; the
+    // agent stops as usual and is told nothing.
+    if (typeof session_id === 'string' && session_id !== '') {
+      const wait = outageWaitOf(dbPath, session_id)
+      if (wait?.outage !== undefined) {
+        waitAtDoor(dbPath, input, { hook: 'stop', shape: 'whole', at: HOOK_STARTED_AT / 1000, wait })
+        process.exit(0)
+        return
+      }
+    }
     const capped = text ? text.text.substring(0, STORE_SAFETY_CAP) : null
     // Never block twice (D163): a stop the platform marks as already
     // continuing because of this hook is never asked again.

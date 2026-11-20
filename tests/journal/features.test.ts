@@ -94,6 +94,7 @@ import { type RunsWorld, runsDefiner } from './steps/journal-runs.steps.js'
 import { type LegsWorld, legsDefiner } from './steps/journal-legs.steps.js'
 import { type WorkersWorld, workersDefiner } from './steps/journal-workers.steps.js'
 import { type WorkflowContinuityWorld, workflowContinuityDefiner } from './steps/journal-workflow-continuity.steps.js'
+import { workflowOutageDefiner } from './steps/journal-workflow-outage.steps.js'
 import { type WorkflowsWorld, workflowsDefiner } from './steps/journal-workflows.steps.js'
 import { type WorkflowReadingWorld, workflowReadingDefiner } from './steps/journal-workflow-reading.steps.js'
 import { type WorkflowBriefsWorld, workflowBriefsDefiner } from './steps/journal-workflow-briefs.steps.js'
@@ -179,7 +180,7 @@ runFeatures(join(HERE, '../../features'), {
   'journal-runs': runsDefiner satisfies Definer<RunsWorld>,
   'journal-legs': legsDefiner satisfies Definer<LegsWorld>,
   'journal-workers': workersDefiner satisfies Definer<WorkersWorld>,
-  'journal-workflow-continuity': workflowContinuityDefiner satisfies Definer<WorkflowContinuityWorld>,
+  'journal-workflow-continuity': (reg: Registry<WorkflowContinuityWorld>) => { workflowContinuityDefiner(reg); workflowOutageDefiner(reg) },
   'journal-workflows': workflowsDefiner satisfies Definer<WorkflowsWorld>,
   'journal-workflow-reading': workflowReadingDefiner satisfies Definer<WorkflowReadingWorld>,
   'journal-workflow-briefs': workflowBriefsDefiner satisfies Definer<WorkflowBriefsWorld>,

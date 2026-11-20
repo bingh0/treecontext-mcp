@@ -51,7 +51,7 @@ import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
-import { doorWaitOf, waitAtDoor } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, placeAtStart } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
@@ -109,9 +109,25 @@ async function waited(input: Record<string, unknown>): Promise<boolean> {
     const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
     if (sessionId === null || !payloadWriter(input).agentId) return false
     const dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
-    const wait = doorWaitOf(dbPath, sessionId)
+    // The event's moment is its arrival, never after the store was tried.
+    const at = hookNowSec()
+    // Choice 6: a default workflow subagent's start waits out an outage
+    // (D564); any other subagent's start met by a store that cannot be
+    // written is dropped and marked as a gap, as journal-legs has it
+    // (D314: a leg starts cold, unregistered, its gap at its start).
+    const workflow = payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE
+    const wait = workflow ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
     if (wait === null) return false
-    waitAtDoor(dbPath, input, { hook: 'subagent-start', shape: 'whole', at: hookNowSec(), wait })
+    waitAtDoor(dbPath, input, { hook: 'subagent-start', shape: 'whole', at, wait })
+    // D564, D593: a default workflow subagent started while the store
+    // cannot be written is still told its one line, which needs nothing of
+    // the store; it is told nothing of the outage (no agent is interrupted
+    // to be told). Its replay prints nothing, so the line is said once. A
+    // subagent of a named type is told nothing: whether a workflow of its
+    // session is open is the store's to say (choice 3).
+    if (wait.outage !== undefined && workflow && !isCodexHook()) {
+      process.stdout.write(subagentStartOutput(WORKFLOW_SUBAGENT_START_LINE))
+    }
     return true
   } catch { return false }
 }
