@@ -708,9 +708,9 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a finished run of 1 subagents has its captured tool calls archived before its summaries [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a finished run of 1000 subagents has its captured tool calls archived before its summaries [3]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a finished run of 64 subagents has its captured tool calls archived before its summaries [2]","status":"unbound"}
-{"file":"features/journal-workflow-continuity.feature","title":"a headless session ending with the reason \"other\" after its workflow's result leaves its run finished","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a headless session ending with the reason \"other\" after its workflow's result leaves its run finished","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call","status":"unbound"}
-{"file":"features/journal-workflow-continuity.feature","title":"a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [1]","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [2]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a lane whose reply the records do not tie to its subagent is left without a summary","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a new finding rides once in the next session's packet, even when other sections give way","status":"unbound"}
@@ -736,7 +736,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a run whose session ends without being identified reads \"never identified\", with why [1]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run whose session is noticed gone without being identified reads \"never identified\", with why [2]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run's opener and closer read \"not yet known\" until the journal learns which session it was","status":"unbound"}
-{"file":"features/journal-workflow-continuity.feature","title":"a session ended by a /clear stops no workflow","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session ended by a /clear stops no workflow","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session registered on another machine is left as it is and a reader is told it cannot be checked from here","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session still running in another terminal of the same checkout is left open with its workflow","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session that ends with the reason \"logout\" while its workflow's run is open leaves the run open [2]","status":"unbound"}
@@ -763,7 +763,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run closed with no agent named reads \"stopped with its session\" after the session \"S1\" is killed and the next session's start notices it [3]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run closed with no agent named reads finished after its result arrives [1]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run left open is settled when its session ends by an exit [1]","status":"unbound"}
-{"file":"features/journal-workflow-continuity.feature","title":"a workflow's run left open is settled when its session is noticed gone at the next session's start [2]","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a workflow's run left open is settled when its session is noticed gone at the next session's start [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run that has ended is open again when it is relaunched","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run whose result never arrives reads stopped before finishing once the client no longer lists its workflow","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a workflow's run whose result never arrives stays open, reading when the journal last heard from it","status":"passed"}
@@ -778,7 +778,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"an outage during a workflow neither hides its loss nor sends a subagent back","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended","status":"unbound"}
-{"file":"features/journal-workflow-continuity.feature","title":"at a /clear the session's own registration has its end recorded with the reason \"clear\"","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"at a /clear the session's own registration has its end recorded with the reason \"clear\"","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, the client's own status word for the run, reads as unknown [2]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, the label of the subagent \"s2\", reads \"label unknown\" [1]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, the prompt of the subagent \"s2\", reads as unknown [3]","status":"unbound"}
