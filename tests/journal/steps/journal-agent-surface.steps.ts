@@ -405,10 +405,14 @@ export const agentSurfaceDefiner = (reg: Registry<AgentSurfaceWorld>): void => {
     // but for the one parameter a later ruling added that is no
     // orientation: the run-and-key lookup, D337's carrier (ratified D349,
     // the carrier [chosen] in DESIGN.md), which returns the key lookup's
-    // reply instead of hits and is named by its constant.
+    // reply instead of hits and is named by its constant. Two more came
+    // with beta.5's workflows and are no orientation either: `run`, a
+    // search of one workflow run asked for by name (D545), and
+    // `list_lanes_with_no_summary`, the list D556 makes a request of its
+    // own, which returns that list instead of hits.
     expect(props).toEqual([
-      'adaptive', 'adaptive_max', 'conversation_window', 'exclude_namespaces', KEY_LOOKUP_PARAM, 'media_filter', 'metadata_filter',
-      'namespace_weights', 'query', 'recency_weight', 'role_weights', 'scope', 'sort_by', 'time_range', 'top_k',
+      'adaptive', 'adaptive_max', 'conversation_window', 'exclude_namespaces', KEY_LOOKUP_PARAM, 'list_lanes_with_no_summary', 'media_filter',
+      'metadata_filter', 'namespace_weights', 'query', 'recency_weight', 'role_weights', 'run', 'scope', 'sort_by', 'time_range', 'top_k',
     ].sort())
   })
 
