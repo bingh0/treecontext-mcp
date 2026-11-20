@@ -575,6 +575,20 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // (D551, D554, D556, D590, D646, D546), D545's named type searching an
     // earlier session's trail of its role, D551's summary and another
     // lane's trail sharing a word the main agent's rows lack.
+    // Unit 14 (search scope, breadcrumbs, the count line; src/search-aside.ts
+    // and the query tool) bound D545's search by name, D552's "visible"
+    // and D551's no match anywhere, and the D556 outline's rows 0|0 and 3|3
+    // (workflow-1-subagent-1-call and session-killed-with-workflow-running,
+    // 2.1.328); the outline stays listed for its row of 349. It built the
+    // rest from the rulings and binds none of it, each named in the unit's
+    // report: the sizes of 64, 192, 349, 900 and 1000 (the owner's), the
+    // one-row outlines of D545 and D551 (his ruling on them), D545's named
+    // type searching an earlier session's trail of its role (needs
+    // workflow-named-agent-type recorded again in a later session), D551's
+    // summary and another lane's trail sharing a word the main agent never
+    // writes (needs such a run recorded), and D590's and D646's 349 lanes.
+    // Pinned below the charter by tests/search-aside.test.ts, from
+    // recordings.
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
@@ -596,14 +610,11 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a read of a run of <launched> launched subagents counts the <seen> the journal saw start, and says so",
       "a read of a run says what the journal saw of each subagent",
       "a default subagent in a workflow of <subagents> searches its own lane and its launch",
-      "a default subagent asking by name reaches its run's other subagents or the whole store",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
       "a match only in a trail of a run of <subagents> leaves breadcrumbs naming the <lanes> lanes that hold it",
       "the main agent's search returns its own rows and the summaries and points into the trail for the rest",
       "breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted",
-      "a search with no match anywhere says so",
-      "a match held only in a subagent's trail does not come back as a bare empty result",
       "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",
       "the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome",
       "a search that misses everywhere carries the count line alone, and more words find the record",

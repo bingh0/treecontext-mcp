@@ -52,6 +52,9 @@ import {
   PARENT_RUN_KEY, PARENT_LEG_KEY, BY_SRC_KEY, BY_PENDING, BY_CALLER, runRowKindOf, CHECKPOINT_KIND,
 } from '../runs.js'
 import { KEY_LOOKUP_PARAM } from '../key-lookup.js'
+import { LANE_LIST_PARAM, COUNT_LINE_KEY, BREADCRUMBS_KEY, NOTHING_KEY, NOTHING_ANYWHERE, SEARCH_ASIDE_LIMIT, countLine, composeBreadcrumbs, laneList as composeLaneList } from '../search-aside.js'
+import { OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE } from '../subagent-endings.js'
+import { RUN_READ_PAGE } from '../run-read.js'
 import {
   INLINE_EXPORT_CAP, SECRETS_WARNING, buildHandoff, exportRun, checkRunForm, importToldMessage, resolveProjectPath, writeHandoffFile,
   type HandoffForm,
@@ -426,7 +429,40 @@ export function createServer(
   // identity is ambiguous here is not looked up: its stamp would be a
   // guess about a guess.
   type Stamping = MemoryStore & Partial<Pick<FlatStore, 'writerStampFor' | 'subagentScopeFor' | 'selfOfSession' | 'placedLaneOf' | 'retirePhantoms'
-    | 'openRun' | 'closeRun' | 'legOf' | 'lookupKeyReply'>>
+    | 'openRun' | 'closeRun' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts'>>
+  /**
+   * What a search reply of a session's own agent carries beside its hits
+   * (search-aside.ts): the breadcrumbs into the helpers' trails the lane's
+   * search cut (D553), that nothing matched anywhere where nothing did
+   * (D636), and the count line, last (D556). Two reads of the store beside
+   * the search: the lanes (one registry read, one read of their summaries)
+   * and the trails' matches (one GROUP BY); the run's labels only for the
+   * runs whose lanes are named. Choice 6: a store that cannot be read for
+   * them never fails the search; the line says it could not be read.
+   */
+  const searchAsideOf = (
+    store: Stamping, text: string, lane: string | null, timeRange: { after?: number; before?: number } | undefined, hits: number,
+  ): Record<string, unknown> => {
+    if (typeof store.subagentLanes !== 'function' || typeof store.searchAside !== 'function' || typeof store.runLabels !== 'function') return {}
+    const out: Record<string, unknown> = {}
+    let line: string
+    try {
+      line = countLine(store.subagentLanes())
+    } catch (err) {
+      line = `The lanes that have no summary could not be counted: ${err instanceof Error ? err.message : String(err)}`
+    }
+    try {
+      const found = store.searchAside(text, lane, { ...(timeRange ? { timeRange } : {}), anywhere: hits === 0 })
+      const crumbs = composeBreadcrumbs(found.trails, (r) => store.runLabels!(r), SEARCH_ASIDE_LIMIT - JSON.stringify(line).length)
+      if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs
+      else if (found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE
+    } catch (err) {
+      dbg('server', 'search aside failed — the reply carries the count line alone', { error: err instanceof Error ? err.message : String(err) })
+    }
+    out[COUNT_LINE_KEY] = line
+    return out
+  }
+
   const writerStamp = (ctx: MemoryStore, cc: CcSessionResolution): WriterStamp => {
     const store = ctx as Stamping
     if (typeof store.writerStampFor !== 'function' || cc.ccSessionId === null || cc.ambiguous) return { src: 'unregistered' }
@@ -1004,10 +1040,29 @@ export function createServer(
       scope: z.enum(['all']).optional().describe(
         'While one subagent is the only live one and the session\'s own agent is '
         + 'waiting on it, a search is read as that subagent\'s and covers its role\'s '
-        + 'trail and the plan it was spawned under; a session\'s own agent in the main checkout or a '
-        + 'git worktree searches its own lane (its sessions, its helpers\' reports, its imports); '
+        + 'trail and the plan it was spawned under (a workflow\'s default subagent: its own lane, '
+        + 'its run\'s launch and script, and the plan); a session\'s own agent in the main checkout or a '
+        + 'git worktree searches its own lane (its sessions, its helpers\' reports, its imports), '
+        + 'and so does a caller the journal cannot tell apart from it; '
         + '"all" searches the whole store. Otherwise every search covers the whole store. '
         + 'The reply\'s scope says which ran.',
+      ),
+      run: z.string().min(1).max(1000).optional().describe(
+        'A workflow run\'s id: search every lane of that run, its launch and its script, '
+        + 'instead of the scope above.',
+      ),
+      [LANE_LIST_PARAM]: z.object({
+        after: z.number().optional().describe('Unix seconds: lanes that started at or after this.'),
+        before: z.number().optional().describe('Unix seconds: lanes that started at or before this.'),
+        agent_type: z.string().min(1).max(1000).optional().describe('The agent type.'),
+        label: z.string().min(1).max(1000).optional().describe('The label the client gave the lane, as given.'),
+        run: z.string().min(1).max(1000).optional().describe('The workflow run.'),
+        outcome: z.enum([OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE]).optional().describe('How the lane ended, or that it has not.'),
+        page: z.number().int().min(1).optional().describe('The page, 1 first.'),
+      }).optional().describe(
+        'The list of subagent lanes that have no summary, narrowed as given, '
+        + `${String(RUN_READ_PAGE)} a page: each lane's id, type, label when known, run, start and end, `
+        + 'rows and outcome. Returns that list instead of hits; not combined with query.',
       ),
       conversation_window: z.number().int().min(0).max(10).optional().describe(
         'Also return up to N same-session entries before and after each '
@@ -1024,7 +1079,7 @@ export function createServer(
     // unknown keys from old callers are stripped at the MCP layer, so a
     // legacy call degrades to plain BM25 instead of erroring. Teaching
     // prose lives in the reference skill; schemas carry the contract.
-    async ({ query, key_lookup, top_k, metadata_filter, media_filter, namespace_weights, exclude_namespaces, adaptive, adaptive_max, recency_weight, time_range, sort_by, role_weights, conversation_window, scope }) => {
+    async ({ query, key_lookup, top_k, metadata_filter, media_filter, namespace_weights, exclude_namespaces, adaptive, adaptive_max, recency_weight, time_range, sort_by, role_weights, conversation_window, scope, run, [LANE_LIST_PARAM]: laneList }) => {
       const t0 = Date.now()
       try {
         await ensureReady()
@@ -1035,6 +1090,16 @@ export function createServer(
         // server reads without the phantom pass's registry write.
         // A key lookup is not a search: given both, the call says so
         // rather than answering one and dropping the other.
+        // D556: the list of lanes with no summary is a request of its own.
+        if (laneList !== undefined) {
+          if (query !== undefined || key_lookup) throw new Error(`${LANE_LIST_PARAM} returns the list of lanes with no summary, not hits or a key lookup, so pass it alone.`)
+          const lister = liveCtx as Stamping
+          if (typeof lister.subagentLanes !== 'function' || typeof lister.runLabels !== 'function' || typeof lister.laneRowCounts !== 'function') throw new Error('This store has no subagent lanes to list (it is not a journal store).')
+          const filter = Object.fromEntries(Object.entries(laneList).filter(([, v]) => v !== undefined))
+          const list = composeLaneList(lister.subagentLanes(), filter, (r) => lister.runLabels!(r), (ls) => lister.laneRowCounts!(ls))
+          stats.recordQuery('lane_list', Date.now() - t0, (list['lanes'] as unknown[]).length)
+          return maybeShield('treecontext_query', { content: [{ type: 'text' as const, text: serializeUnderCeiling({ [LANE_LIST_PARAM]: list }) }] })
+        }
         if (key_lookup && query !== undefined) {
           throw new Error(`query and ${KEY_LOOKUP_PARAM} were both given: ${KEY_LOOKUP_PARAM} returns the key lookup's reply, not hits, so pass one or the other.`)
         }
@@ -1120,29 +1185,77 @@ export function createServer(
         // D150: a caller the registry resolves to the session's one live
         // subagent, with the session's own agent silent since it started
         // (a provisional stamp), searches its role's trail and the plan it
-        // was spawned under, not the whole store; `scope: "all"` widens
-        // it. When a subagent is live but the caller cannot be told apart
-        // (the session's own agent active beside it, or several live), the
-        // search is the whole store and the reply says why. Every other
+        // was spawned under, not the whole store; a workflow's default
+        // subagent its own lane, its run's launch and script, and the plan
+        // (D545); `scope: "all"` widens it, and `run` names a run to search
+        // instead (D545). D646: when a subagent is live but the caller
+        // cannot be told apart (the session's own agent active beside it,
+        // or several live), the search is answered as the session's own
+        // agent's, from its lane, and the reply says why. Every other
         // caller searches as before.
+        //
+        // D553, D556, D590: the breadcrumbs and the count line go with the
+        // reply of every caller that is not told to be a subagent or a
+        // worker (`aside`); the breadcrumbs only where the search cut a
+        // lane's helpers' trails.
         let scopeNote: Record<string, unknown> | undefined
-        if (scope !== 'all') {
-          const cc = resolveCcSession()
-          const stamp = writerStamp(liveCtx, cc)
-          const scoping = liveCtx as Stamping
+        let aside: { lane: string | null } | null = null
+        const cc = resolveCcSession()
+        const stamp = writerStamp(liveCtx, cc)
+        const scoping = liveCtx as Stamping
+        const toldSubagent = stamp.src === 'provisional' || stamp.src === 'declared' || stamp.src === 'ticket-claim'
+        const laneWords = (placed: string): string => (placed === MAIN_WRITER
+          ? "the main checkout's own lane (main): its sessions' own rows, its helpers' reports and its imports, never a helper's trail"
+          : `this worktree's own lane (${placed}): its sessions' own rows, its helpers' reports and its imports, never a helper's trail`)
+        if (run !== undefined) {
+          const rs = typeof scoping.runScopeFor === 'function' ? scoping.runScopeFor(run) : null
+          if (rs === null) throw new Error(`No workflow run "${run}" is known to this store: pass the run's id as the line beside its result or treecontext_status gives it.`)
+          queryOpts.laneScope = rs
+          scopeNote = {
+            run,
+            searched: `the workflow run "${run}": every lane of it, its launch and its script`,
+            widen: 'pass scope "all" without run to search the whole store',
+          }
+          if (!toldSubagent) aside = { lane: null }
+        } else if (scope !== 'all') {
           if (stamp.src === 'provisional' && stamp.writer && cc.ccSessionId && typeof scoping.subagentScopeFor === 'function') {
-            queryOpts.laneScope = scoping.subagentScopeFor(cc.ccSessionId, stamp.writer)
-            scopeNote = {
-              writer: stamp.writer,
-              searched: `the ${stamp.writer} role's trail and the plan it was spawned under`,
-              widen: 'pass scope "all" to search the whole store',
-            }
+            const agentId = stamp.agentId
+            const laneScope = scoping.subagentScopeFor(cc.ccSessionId, stamp.writer, { ...(agentId !== undefined ? { agentId } : {}), run: stamp.run ?? null })
+            queryOpts.laneScope = laneScope
+            const own = agentId !== undefined && stamp.writer.endsWith(`@${agentId}`)
+            const named = laneScope.writerPrefixes !== undefined ? laneScope.writers[0]! : null
+            scopeNote = own && named === null
+              ? {
+                writer: stamp.writer,
+                searched: stamp.run
+                  ? `its own lane (${stamp.writer}), the launch of the workflow run "${stamp.run}" with the script captured with it, and the plan it was launched under`
+                  : `its own lane (${stamp.writer}) and the plan it was launched under; its run is not yet known`,
+                widen: stamp.run
+                  ? `pass run "${stamp.run}" to search every lane of its run, or scope "all" to search the whole store`
+                  : 'pass scope "all" to search the whole store',
+              }
+              : {
+                writer: stamp.writer,
+                searched: `the ${named ?? stamp.writer} role's trail and the plan it was spawned under`,
+                widen: 'pass scope "all" to search the whole store',
+              }
           } else if (stamp.src === 'concurrent' || stamp.src === 'ambiguous') {
-            scopeNote = {
-              searched: 'the whole store',
-              why: stamp.src === 'concurrent'
-                ? "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies"
-                : 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies',
+            const why = stamp.src === 'concurrent'
+              ? "a subagent of this session is live and the session's own agent has been active beside it"
+              : 'several subagents of this session are live'
+            const placed = cc.ccSessionId !== null && !cc.ambiguous && typeof scoping.placedLaneOf === 'function' ? scoping.placedLaneOf(cc.ccSessionId) : null
+            if (placed) {
+              queryOpts.lane = placed
+              scopeNote = {
+                lane: placed,
+                searched: laneWords(placed),
+                caller: `the caller could not be told apart: ${why}, so this search is answered as the session's own agent's would be, from its own lane`,
+                widen: 'pass scope "all" to search the whole store',
+              }
+              aside = { lane: placed }
+            } else {
+              scopeNote = { searched: 'the whole store', why: `the caller could not be told apart: ${why}, and the session's own agent is placed in no checkout, so no lane applies` }
+              aside = { lane: null }
             }
           } else if (stamp.src === 'declared' || stamp.src === 'ticket-claim') {
             // D374: a worker of the ticket door is fed by its brief and the
@@ -1160,22 +1273,26 @@ export function createServer(
               queryOpts.lane = placed
               scopeNote = {
                 lane: placed,
-                searched: placed === MAIN_WRITER
-                  ? "the main checkout's own lane (main): its sessions' own rows, its helpers' reports and its imports, never a helper's trail"
-                  : `this worktree's own lane (${placed}): its sessions' own rows, its helpers' reports and its imports, never a helper's trail`,
+                searched: laneWords(placed),
                 widen: 'pass scope "all" to search the whole store',
               }
-            } else if (stamp.src === 'unregistered') {
-              scopeNote = {
-                searched: 'the whole store',
-                unplaced: cc.ccSessionId === null
-                  ? 'this session could not be placed: the server knows no session for this connection, so the search covers the whole store'
-                  : cc.ambiguous
-                    ? 'this session could not be placed: its session id is ambiguous on this machine, so the search covers the whole store'
-                    : 'this session could not be placed: no session-start hook registered it in a checkout, so the search covers the whole store',
+              aside = { lane: placed }
+            } else {
+              aside = { lane: null }
+              if (stamp.src === 'unregistered') {
+                scopeNote = {
+                  searched: 'the whole store',
+                  unplaced: cc.ccSessionId === null
+                    ? 'this session could not be placed: the server knows no session for this connection, so the search covers the whole store'
+                    : cc.ambiguous
+                      ? 'this session could not be placed: its session id is ambiguous on this machine, so the search covers the whole store'
+                      : 'this session could not be placed: no session-start hook registered it in a checkout, so the search covers the whole store',
+                }
               }
             }
           }
+        } else if (!toldSubagent) {
+          aside = { lane: null }
         }
         results = await liveCtx.query(query, queryOpts)
         if (time_range) {
@@ -1277,6 +1394,7 @@ export function createServer(
         const response: Record<string, unknown> = { results }
         if (adaptiveMeta) response._adaptive = adaptiveMeta
         if (scopeNote) response.scope = scopeNote
+        if (aside !== null) Object.assign(response, searchAsideOf(scoping, query, aside.lane, timeRange, results.length))
 
         // D287: the reply ceiling, the last defence under the client's 16 MB
         // stdio message guard; the bounded preview (D4) is the first.

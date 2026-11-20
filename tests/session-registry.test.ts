@@ -207,23 +207,36 @@ describe('the reply fields of a stamp (F4)', () => {
       + 'so this entry is stamped "main", the session\'s own; the call\'s own echo corrects the writer when it is captured.')
     expect(meta(k['node_id'] as string)).toMatchObject({ _writer: 'main', _writer_src: 'concurrent', _writer_candidates: [{ agent_id: 'a1', agent_type: 'tester' }] })
     const q2 = parseToolResult(await c.callTool({ name: 'treecontext_query', arguments: { query: 'note' } }))
-    expect(q2['scope']).toEqual({ searched: 'the whole store', why: "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies" })
-    // The reply's "whole store" is the search's (D240, D374, U3-F3): the
-    // tester's provisional row lies outside main's lane, a helper's trail,
-    // and a concurrent caller still finds it.
+    // D646 (touching D240): a caller that cannot be told apart is answered
+    // as the session's own agent's, from its lane, and the reply says why.
+    const laneWords = "the main checkout's own lane (main): its sessions' own rows, its helpers' reports and its imports, never a helper's trail"
+    expect(q2['scope']).toEqual({
+      lane: 'main', searched: laneWords,
+      caller: "the caller could not be told apart: a subagent of this session is live and the session's own agent has been active beside it, so this search is answered as the session's own agent's would be, from its own lane",
+      widen: 'pass scope "all" to search the whole store',
+    })
+    // The tester's provisional row lies outside main's lane, a helper's
+    // trail: the concurrent caller does not get it as a hit, and the
+    // breadcrumbs name its lane (D553).
     const contentsOf = (r: Record<string, unknown>): string[] => (r['results'] as Array<{ content: string }>).map((h) => h.content)
-    expect(contentsOf(q2)).toContain('note one')
+    expect(contentsOf(q2)).not.toContain('note one')
     expect(contentsOf(q2)).toContain('note two')
+    expect((q2['trails'] as { runs: Array<{ lanes: Array<{ agent_id: string }> }> }).runs[0]!.lanes.map((l) => l.agent_id)).toEqual(['a1'])
     // An ambiguous caller alike: a main session with two live subagents
-    // finds the first session's tester row, outside its lane.
+    // is answered from its lane, the first session's tester row a breadcrumb.
     withRaw((db) => { registerSelf(db, 's3', MAIN, 400); registerSubagent(db, 's3', 'b1', 'tester', MAIN, 401); registerSubagent(db, 's3', 'b2', 'reviewer', MAIN, 402) })
     const amb = await client(s, 's3')
     const q3 = parseToolResult(await amb.c.callTool({ name: 'treecontext_query', arguments: { query: 'note' } }))
-    expect(q3['scope']).toEqual({ searched: 'the whole store', why: 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies' })
-    expect(contentsOf(q3)).toContain('note one')
+    expect(q3['scope']).toEqual({
+      lane: 'main', searched: laneWords,
+      caller: "the caller could not be told apart: several subagents of this session are live, so this search is answered as the session's own agent's would be, from its own lane",
+      widen: 'pass scope "all" to search the whole store',
+    })
+    expect(contentsOf(q3)).not.toContain('note one')
     await amb.close()
     const all = parseToolResult(await c.callTool({ name: 'treecontext_query', arguments: { query: 'note', scope: 'all' } }))
     expect(all['scope']).toBeUndefined()
+    expect(contentsOf(all)).toContain('note one')
     await close()
     await s.close()
   })

@@ -61,6 +61,13 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   packet?: string
   notYetEnded?: string[]
   oldestBriefDays?: number
+  /** Unit 14: the last search reply, the scenario's agent names for the
+   *  recorded ids, another run of the store, and the lanes with no summary
+   *  the Given put there. */
+  searchReply?: Record<string, unknown>
+  agents?: Record<string, string>
+  otherRun?: string
+  lanesWithout?: string[]
 }
 
 /** A label as the read gives it: quoted, cut, marked as the client's. */
@@ -549,6 +556,215 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     // briefs' one line (asserted above).
     expect(w.packet).toContain('plan: wire the login form')
     expect(w.packet).toContain('at: CSRF test failing in login.test')
+  })
+
+  // ── Unit 14: what a search returns (src/search-aside.ts, the query ──
+  // tool in src/server/server.ts). Every store is recordings replayed
+  // through the hooks; every search is a call to the real query tool over
+  // the recorded session the scenario's agent is in (the server names the
+  // session as Claude Code's connection would, ccSessionId), the caller
+  // read from the registry the replay wrote (D240). The scenario's "r7",
+  // "r3" and agent names stand for the recorded ones, kept in the world.
+  const searchAs = async (w: WorkflowReadingWorld, session: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const client = await mcpOver(w, { ccSessionId: session })
+    const reply = parseTool(await client.callTool({ name: 'treecontext_query', arguments: args }))
+    w.searchReply = reply
+    return reply
+  }
+  const hitsOf = (w: WorkflowReadingWorld): Array<{ nodeId: string; content: string; metadata: Record<string, unknown> }> =>
+    (w.searchReply!['results'] as Array<{ nodeId: string; content: string; metadata: Record<string, unknown> }>)
+  const sessionOf = (events: Array<Record<string, unknown>>): string => String(events.find((e) => e['hook_event_name'] === 'SessionStart')!['session_id'])
+  const launchOfEvents = (events: Array<Record<string, unknown>>): { run: string; label: string | null } => {
+    const l = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).find((x) => x !== null)!
+    return { run: l.run, label: l.label }
+  }
+  /** The registry's live subagents of a session, read off the store file. */
+  const liveOf = (w: WorkflowReadingWorld, session: string): string[] => {
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      return (db.prepare("SELECT agent_id FROM session_registry WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL").all(session) as Array<{ agent_id: string }>).map((r) => r.agent_id)
+    } finally { db.close() }
+  }
+  const mentions = (text: string, word: string): boolean => new RegExp(`(^|[^\\p{L}\\p{N}])${word}([^\\p{L}\\p{N}]|$)`, 'iu').test(text)
+
+  // D545, asking by name: workflow-3-subagents-2-calls (2.1.328) as "r7",
+  // replayed to the moment its third subagent is the one still running
+  // ("agent-a05"), the others stopped ("agent-a06" is the first started);
+  // workflow-1-subagent-1-call (2.1.328) as "r3", whose one subagent ran
+  // `echo one`. Every lane's Bash call echoes, so each mentions "echo".
+  reg.define(/^the workflow run "r7" of (3) default subagents, among them "agent-a05" and "agent-a06", whose lane mentions "echo"$/, async (w: WorkflowReadingWorld, n: unknown) => {
+    const events = recordedSession('2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const starts = events.filter((e) => e['hook_event_name'] === 'SubagentStart')
+    expect(starts).toHaveLength(Number(n))
+    for (const s of starts) expect(s['agent_type']).toBe('workflow-subagent')
+    // The moment two have stopped and one runs: the last stop's line.
+    const stops = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStop' ? [i] : []))
+    const until = stops[stops.length - 1]!
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    replayRecordedSession(w, events, { lines: (l) => l < until })
+    await drainStaging(w)
+    const session = sessionOf(events)
+    const live = liveOf(w, session)
+    expect(live).toEqual([String(events[until]!['agent_id'])])
+    const a06 = String(starts[0]!['agent_id'])
+    expect(a06).not.toBe(live[0])
+    const a06Rows = rawJournal(w).filter((r) => r.metadata['_writer_agent_id'] === a06 && r.metadata['tool_name'] === 'Bash')
+    expect(a06Rows.some((r) => mentions(r.content, 'echo'))).toBe(true)
+    Object.assign(w, { run: launchOfEvents(events).run, launchSession: session, agents: { 'agent-a05': live[0]!, 'agent-a06': a06 } })
+  })
+
+  reg.define(/^an earlier workflow run "r3" whose default subagent's lane mentions "echo"$/, async (w: WorkflowReadingWorld) => {
+    const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    clientRunFilesBeside(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    replayRecordedSession(w, events)
+    await drainStaging(w)
+    const r3 = launchOfEvents(events).run
+    expect(r3).not.toBe(w.run)
+    const lane = rawJournal(w).filter((r) => r.metadata['_writer_run'] === r3 && r.metadata['tool_name'] === 'Bash')
+    expect(lane.some((r) => mentions(r.content, 'echo'))).toBe(true)
+    w.otherRun = r3
+  })
+
+  reg.define(/^"agent-a05" searches "echo" asking for its run "r7" by name$/, async (w: WorkflowReadingWorld) => {
+    // The search is made in the session while "agent-a05" is its one
+    // running subagent; what it names is the run.
+    expect(liveOf(w, w.launchSession!)).toEqual([w.agents!['agent-a05']])
+    await searchAs(w, w.launchSession!, { query: 'echo', run: w.run!, top_k: 20 })
+    expect(w.searchReply!['scope']).toMatchObject({ run: w.run })
+  })
+
+  reg.define(/^the reply "agent-a05" receives carries the row of "agent-a06" that mentions "echo"$/, (w: WorkflowReadingWorld) => {
+    expect(hitsOf(w).some((h) => h.metadata['_writer_agent_id'] === w.agents!['agent-a06'] && mentions(h.content, 'echo'))).toBe(true)
+  })
+
+  reg.define(/^"agent-a05" searches "echo" asking for the whole store by name$/, async (w: WorkflowReadingWorld) => {
+    await searchAs(w, w.launchSession!, { query: 'echo', scope: 'all', top_k: 20 })
+  })
+
+  reg.define(/^the reply "agent-a05" receives carries the row of the run "r3" that mentions "echo"$/, (w: WorkflowReadingWorld) => {
+    expect(hitsOf(w).some((h) => h.metadata['_writer_run'] === w.otherRun && mentions(h.content, 'echo'))).toBe(true)
+  })
+
+  // D552: workflow-subagent-endings (2.1.327), finished. Its "neutral-1"
+  // subagent ran `echo "visible: ..."`, the only row of the store with the
+  // word; the scenario calls that lane "agent-a17".
+  reg.define(/^the finished workflow run "r7" whose subagent "agent-a17" holds the only match for "visible", in a tool call's output$/, async (w: WorkflowReadingWorld) => {
+    const events = recordedSession('2.1.327', 'workflow-subagent-endings.ndjson')
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.327', 'workflow-subagent-endings.ndjson')
+    replayRecordedSession(w, events)
+    await drainStaging(w)
+    const holding = rawJournal(w).filter((r) => mentions(r.content, 'visible'))
+    expect(holding).toHaveLength(1)
+    expect(holding[0]!.metadata['tool_name']).toBe('Bash')
+    expect(holding[0]!.content.slice(holding[0]!.content.indexOf('\nOutput:\n'))).toMatch(/visible/)
+    const session = sessionOf(events)
+    // Finished: its result arrived and no subagent of it runs.
+    expect(liveOf(w, session)).toEqual([])
+    Object.assign(w, { run: launchOfEvents(events).run, launchSession: session, agents: { 'agent-a17': String(holding[0]!.metadata['_writer_agent_id']) } })
+  })
+
+  reg.define(/^the main agent searches "(visible|CSRF token mismatch)" without asking for the whole store$/, async (w: WorkflowReadingWorld, words: unknown) => {
+    await searchAs(w, w.launchSession!, { query: String(words) })
+    // The session's own agent, read so (no subagent of it runs): its lane.
+    expect(w.searchReply!['scope']).toMatchObject({ lane: 'main' })
+  })
+
+  reg.define(/^the main agent's search reply says (1) more match lies in the lane "agent-a17" of the run "r7"$/, (w: WorkflowReadingWorld, n: unknown) => {
+    expect(hitsOf(w)).toEqual([])
+    const crumbs = w.searchReply!['trails'] as { says: string; runs: Array<{ run: string; matches: number; lanes: Array<{ agent_id: string; matches: number }> }> }
+    expect(crumbs, 'the reply leaves no breadcrumbs').toBeDefined()
+    expect(crumbs.says).toBe(`${String(n)} more match lies in a subagent's trail, which this search does not return: 1 in the workflow run "${w.run!}".`)
+    expect(crumbs.runs).toHaveLength(1)
+    expect(crumbs.runs[0]).toMatchObject({ run: w.run, matches: Number(n) })
+    expect(crumbs.runs[0]!.lanes).toEqual([expect.objectContaining({ agent_id: w.agents!['agent-a17'], matches: Number(n) })])
+  })
+
+  // D551, no match anywhere: workflow-1-subagent-1-call (2.1.328), in
+  // which no row holds any of the three words.
+  reg.define(/^a store in which no row holds "CSRF token mismatch"$/, async (w: WorkflowReadingWorld) => {
+    const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    replayRecordedSession(w, events)
+    await drainStaging(w)
+    const rows = rawJournal(w)
+    expect(rows.length).toBeGreaterThan(0)
+    // A search's words match any of them (D554), so none of the three is held.
+    for (const word of ['CSRF', 'token', 'mismatch']) expect(rows.filter((r) => mentions(r.content, word))).toEqual([])
+    w.launchSession = sessionOf(events)
+  })
+
+  reg.define(/^the main agent's search reply says no match lies anywhere in the store$/, (w: WorkflowReadingWorld) => {
+    expect(hitsOf(w)).toEqual([])
+    expect(w.searchReply!['trails']).toBeUndefined()
+    expect(w.searchReply!['nothing_matched']).toBe("Nothing matched anywhere in the store: not in this lane's rows, not in any subagent's trail, not in any other lane.")
+  })
+
+  // D556, D631, D662: the count line, rows 0|0 and 3|3. The lanes that
+  // have one: workflow-1-subagent-1-call (2.1.328, one subagent ending
+  // with its reply), the session the main agent searches from. The 3 not
+  // yet ended: session-killed-with-workflow-running (2.1.328) up to the
+  // kill, its 3 subagents started and none stopped (replayed second, so no
+  // later start of another session judges them).
+  reg.define(/^a store holding (0|3) subagent lanes that have no summary, (0|3) of them not yet ended, among lanes that have one$/, async (w: WorkflowReadingWorld, without: unknown, live: unknown) => {
+    expect(without).toBe(live)
+    await openCaptureWorld(w)
+    const done = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    clientRunFilesBeside(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    replayRecordedSession(w, done)
+    w.launchSession = sessionOf(done)
+    const withSummary = done.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id']))
+    w.lanesWithout = []
+    if (Number(without) > 0) {
+      const killed = recordedSession('2.1.328', 'session-killed-with-workflow-running.ndjson')
+      const second = killed.findIndex((e, i) => i > 1 && e['hook_event_name'] === 'SessionStart')
+      clientRunFilesBeside(w, '2.1.328', 'session-killed-with-workflow-running.ndjson')
+      replayRecordedSession(w, killed, { lines: (l) => l < second - 1 })
+      w.lanesWithout = killed.slice(0, second).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
+      expect(killed.slice(0, second).filter((e) => e['hook_event_name'] === 'SubagentStop')).toHaveLength(0)
+      expect(liveOf(w, sessionOf(killed))).toEqual(expect.arrayContaining(w.lanesWithout))
+    }
+    await drainStaging(w)
+    expect(w.lanesWithout).toHaveLength(Number(without))
+    expect(withSummary).toHaveLength(1)
+    expect(rawJournal(w).filter((r) => r.metadata['kind'] === 'subagent-summary').map((r) => r.metadata['_writer_agent_id'])).toEqual(withSummary)
+  })
+
+  reg.define(/^the main agent's own note "login form wired" is the only row in the store that mentions "login"$/, async (w: WorkflowReadingWorld) => {
+    expect(rawJournal(w).filter((r) => mentions(r.content, 'login'))).toEqual([])
+    const client = await mcpOver(w, { ccSessionId: w.launchSession! })
+    const r = parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content: 'login form wired' } }))
+    expect(r).toMatchObject({ writer: 'main', writer_src: 'self' })
+    expect(rawJournal(w).filter((n) => mentions(n.content, 'login')).map((n) => n.content)).toEqual(['login form wired'])
+  })
+
+  reg.define(/^the main agent makes an ordinary search for "login"$/, async (w: WorkflowReadingWorld) => {
+    await searchAs(w, w.launchSession!, { query: 'login' })
+    expect(w.searchReply!['scope']).toMatchObject({ lane: 'main' })
+  })
+
+  const COUNT_LINES: Record<string, string> = {
+    'that no lane lacks a summary, and nothing on how to list any': 'No subagent lane lacks a summary.',
+    '3 lanes have no summary, 3 of them not yet ended, and how to list them':
+      '3 subagent lanes have no summary, 3 of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.',
+  }
+  reg.define(/^the main agent's search reply ends with one line saying (that no lane lacks a summary, and nothing on how to list any|3 lanes have no summary, 3 of them not yet ended, and how to list them)$/, (w: WorkflowReadingWorld, saying: unknown) => {
+    const keys = Object.keys(w.searchReply!)
+    expect(keys.at(-1)).toBe('lanes_with_no_summary')
+    expect(w.searchReply!['lanes_with_no_summary']).toBe(COUNT_LINES[String(saying)])
+  })
+
+  reg.define(/^the main agent's search reply names none of the (0|3) lanes$/, (w: WorkflowReadingWorld, n: unknown) => {
+    expect(w.lanesWithout).toHaveLength(Number(n))
+    const text = JSON.stringify(w.searchReply)
+    for (const id of w.lanesWithout!) expect(text).not.toContain(id)
+  })
+
+  reg.define(/^the main agent's search reply returns the note "login form wired" as its (1) hit$/, (w: WorkflowReadingWorld, n: unknown) => {
+    expect(hitsOf(w).map((h) => h.content)).toEqual(['login form wired'])
+    expect(hitsOf(w)).toHaveLength(Number(n))
   })
 
   reg.define(/^the packet names every one of the (3) subagents not yet ended$/, (w: WorkflowReadingWorld, n: unknown) => {

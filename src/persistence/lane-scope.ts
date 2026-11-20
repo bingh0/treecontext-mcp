@@ -126,6 +126,39 @@ export interface LaneSql { sql: string; params: unknown[] }
 export type LaneReading = 'search' | 'trail'
 
 /**
+ * The helpers' trails a placed lane's search cuts (D553): the rows of the
+ * sessions the lane's search reads (its checkout's, and for `main` the
+ * sessions the registry never held) that carry a helper's agent id and
+ * are not its report; never an import, never an undetermined writer's row.
+ * Exactly the rows laneRowsSql's first part leaves out for being a
+ * helper's trail, as one SQL predicate under the alias prefix `p`.
+ */
+export function laneTrailsSql(db: RegistryHandle, lane: PlacedLane, p: string): LaneSql {
+  const checkout = checkoutOfLane(lane)
+  const isMain = checkout === null
+  const j = (k: string): string => `json_extract(${p}metadata_json, '$.${k}')`
+  const registry = hasRegistry(db)
+  const params: unknown[] = []
+  const placed = !registry
+    ? 'SELECT NULL WHERE 0'
+    : isMain
+      ? "SELECT sr.session_id FROM session_registry sr WHERE sr.agent_id = '' AND sr.worktree IS NULL"
+      : "SELECT sr.session_id FROM session_registry sr WHERE sr.agent_id = '' AND sr.worktree = ?"
+  if (registry && !isMain) params.push(checkout)
+  const neverHeld = registry
+    ? `(${p}session_key IS NULL OR ${p}session_key NOT IN (SELECT sh.session_id FROM session_registry sh))`
+    : '1'
+  const notImported = `substr(COALESCE(${p}session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'`
+  const notReport = `COALESCE(${j('kind')}, '') NOT IN (${REPORT_KINDS.map((k) => `'${k}'`).join(', ')})`
+  const notUnknown = `COALESCE(${j('_writer_src')}, '') != 'unregistered'`
+  return {
+    sql: `(${notUnknown} AND ${notImported} AND (${p}session_key IN (${placed})${isMain ? ` OR ${neverHeld}` : ''})`
+      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport})`,
+    params,
+  }
+}
+
+/**
  * The lane's rows as one SQL predicate over `nodes` under the alias
  * prefix `p` ('' or 'n.'). `ids`, for a search, are entries the lane's
  * live pointers and briefs reference (one hop), found though they sit

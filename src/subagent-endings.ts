@@ -317,28 +317,99 @@ export function laneIdsOfRun(db: RegistryHandle, run: string): string[] {
   return (db.prepare('SELECT agent_id FROM session_registry WHERE workflow_run = ?').all(run) as Array<{ agent_id: string }>).map((r) => r.agent_id)
 }
 
+/** The newest summary row each registration's lane holds, by agent id:
+ *  one read of the summaries for every lane given, by the sessions their
+ *  rows sit in (a run of a thousand lanes is one or two sessions), never
+ *  one scan per lane; each lane takes the newest of its own sessions'. */
+function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[]): Map<string, { at: number; nodeId: string }> {
+  const chains = new Map<string, string[]>()
+  const sessionsOf = (r: RawReg): string[] => {
+    if (!r.workflow_run) return [r.session_id]
+    let c = chains.get(r.session_id)
+    if (c === undefined) { c = sessionsContinuing(db, r.session_id); chains.set(r.session_id, c) }
+    return c
+  }
+  const sessions = [...new Set(rows.flatMap(sessionsOf))]
+  const bySession = new Map<string, { at: number; nodeId: string }>()
+  const key = (session: string, agent: string): string => `${session}\u0000${agent}`
+  for (let i = 0; i < sessions.length; i += 500) {
+    const chunk = sessions.slice(i, i + 500)
+    try {
+      // A cheap text test before the JSON read (metadata_json is always
+      // JSON.stringify's text, so the kind's value is spelled as written).
+      const found = db.prepare(
+        `SELECT node_id, created_at, session_key, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
+          WHERE session_key IN (${chunk.map(() => '?').join(', ')}) AND instr(metadata_json, ?) > 0 AND json_extract(metadata_json, '$.kind') = ?
+            AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL ORDER BY created_at, rowid`,
+      ).all(...chunk, JSON.stringify(SUBAGENT_SUMMARY_KIND), SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string; created_at: number; session_key: string; agent: string }>
+      for (const f of found) {
+        const k = key(f.session_key, f.agent)
+        if ((bySession.get(k)?.at ?? -Infinity) <= f.created_at) bySession.set(k, { at: f.created_at, nodeId: f.node_id })
+      }
+    } catch { /* no journal: no summaries */ }
+  }
+  const out = new Map<string, { at: number; nodeId: string }>()
+  for (const r of rows) {
+    for (const s of sessionsOf(r)) {
+      const f = bySession.get(key(s, r.agent_id))
+      if (f !== undefined && (out.get(r.agent_id)?.at ?? -Infinity) <= f.at) out.set(r.agent_id, f)
+    }
+  }
+  return out
+}
+
+/** One subagent lane of the store as the count line and the list of lanes
+ *  with no summary read it (D556): who, of which type and run, when it
+ *  started and was settled, and its outcome, the same reading a run's lanes
+ *  get (lanesOfRun), from the same evidence. */
+export interface StoreLane {
+  agent_id: string
+  agent_type: string | null
+  session_id: string
+  /** The sessions its rows may sit in (its own, and for a workflow lane
+   *  those that continue it across a /clear). */
+  sessions: readonly string[]
+  run: string | null
+  started_at: number
+  resumed_at: number | null
+  outcome: SubagentOutcome
+  settled_at: number | null
+}
+
+/**
+ * Every subagent lane the store's registry holds, workflow and Agent-tool
+ * alike (never a ticket-door worker, never a session's own agent), each
+ * with the outcome lanesOfRun reads (subagentOutcomeOf over the same
+ * evidence), oldest start first. Two reads whatever the size: the
+ * registrations, and the summaries of the sessions they sit in.
+ */
+export function subagentLanesOfStore(db: RegistryHandle): StoreLane[] {
+  if (!hasRegistry(db)) return []
+  const notWorker = registryHasColumn(db, 'kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
+  const rows = db.prepare(`SELECT * FROM session_registry WHERE agent_id != ''${notWorker} ORDER BY started_at, agent_id`).all() as RawReg[]
+  const newest = newestSummariesOf(db, rows)
+  const chains = new Map<string, string[]>()
+  return rows.map((r) => {
+    const reading = subagentOutcomeOf(evidenceOf(r, newest.get(r.agent_id)?.at ?? null))
+    let sessions = [r.session_id]
+    if (r.workflow_run) {
+      sessions = chains.get(r.session_id) ?? sessionsContinuing(db, r.session_id)
+      chains.set(r.session_id, sessions)
+    }
+    return {
+      agent_id: r.agent_id, agent_type: r.agent_type, session_id: r.session_id, sessions, run: r.workflow_run ?? null,
+      started_at: r.started_at, resumed_at: r.resumed_at ?? null, outcome: reading.outcome, settled_at: reading.settledAt,
+    }
+  })
+}
+
 /** Every lane of a workflow run, oldest start first, as a reader reads it
  *  (D494/D635, D536, D611). `runFile` is the client's run file read as a
  *  file (readRunFile), or null where none was found. */
 export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAttempts | null = null): LaneRead[] {
   if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
   const rows = db.prepare('SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id').all(run) as RawReg[]
-  // One read of the summaries for the whole run, by the sessions its lanes'
-  // rows sit in (a run of a thousand lanes is one or two sessions), never
-  // one scan per lane.
-  const sessions = [...new Set(rows.flatMap((r) => laneSessionsOf(db, r)))]
-  const newest = new Map<string, { at: number; nodeId: string }>()
-  for (let i = 0; i < sessions.length; i += 500) {
-    const chunk = sessions.slice(i, i + 500)
-    try {
-      const found = db.prepare(
-        `SELECT node_id, created_at, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
-          WHERE session_key IN (${chunk.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$.kind') = ?
-            AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL ORDER BY created_at, rowid`,
-      ).all(...chunk, SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string; created_at: number; agent: string }>
-      for (const f of found) if ((newest.get(f.agent)?.at ?? -Infinity) <= f.created_at) newest.set(f.agent, { at: f.created_at, nodeId: f.node_id })
-    } catch { /* no journal: no summaries */ }
-  }
+  const newest = newestSummariesOf(db, rows)
   return rows.map((r) => {
     const summary = newest.get(r.agent_id) ?? null
     const reading = subagentOutcomeOf(evidenceOf(r, summary?.at ?? null))

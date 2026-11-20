@@ -21,7 +21,7 @@ import {
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
 import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS } from './run-kinds.js'
-import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, waitingLanesOf } from './workflow-runs.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, WORKFLOW_LABEL_KEY, waitingLanesOf } from './workflow-runs.js'
 import { hasLegColumns } from './persistence/leg-registry.js'
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { downDuring } from './persistence/outage.js'
@@ -225,16 +225,38 @@ function lastHeardOf(db: RegistryHandle, lanes: readonly LaneRead[], chain: read
  * Nothing of the caller's session is read: the sessions are the run's own
  * (RunCensus.chain), so the line and the read count the same rows.
  */
+/** The client's run file of a run, read as the census reads it, from its
+ *  open row's paths; null where the run has no open row or no file is
+ *  found. */
+function runFileOfOpen(db: RegistryHandle, run: string, m: Record<string, unknown>, openSession: string | null): ReturnType<typeof readRunFile> {
+  return readRunFile(runFileCandidates({ run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: openSession }), new Set(laneIdsOfRun(db, run)))
+}
+
+/**
+ * A run's labels as the census gives them, without the rest of the census:
+ * the run's own (the workflow's name its launch gave) and each subagent's
+ * from the client's run file (choice 10 of the census), for a reader that
+ * names lanes (the breadcrumbs of a search, the list of lanes with no
+ * summary, search-aside.ts). The client's words, unquoted: the reader
+ * quotes them.
+ */
+export function runLabelsOf(db: RegistryHandle, run: string, o: { treeId: number | null }): { run: string | null; lanes: ReadonlyMap<string, string | null> } {
+  const open = runOpenOf(db as unknown as RunsHandle, o.treeId, run)
+  if (open === null) return { run: null, lanes: new Map() }
+  const m = (open.metadata ?? {}) as Record<string, unknown>
+  const file = runFileOfOpen(db, run, m, str(m['_cc_session_id']))
+  const lanes = new Map<string, string | null>()
+  for (const [id, a] of file?.byAgent ?? []) lanes.set(id, a.label)
+  return { run: str(m[WORKFLOW_LABEL_KEY]), lanes }
+}
+
 export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: number | null }): RunCensus {
   const open = runOpenOf(db as unknown as RunsHandle, o.treeId, run)
   const m = (open?.metadata ?? {}) as Record<string, unknown>
   const openSession = str(m['_cc_session_id'])
   const launchSessions = openSession !== null ? [] : (db.prepare(`SELECT session_id FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND session_id IS NOT NULL GROUP BY session_id ORDER BY MIN(launched_at)`).all(run) as Array<{ session_id: string }>).map((r) => r.session_id)
   const chain = openSession !== null ? sessionsContinuing(db, openSession) : [...new Set(launchSessions.flatMap((s) => sessionsContinuing(db, s)))]
-  const laneIds = new Set(laneIdsOfRun(db, run))
-  const runFile = open !== null
-    ? readRunFile(runFileCandidates({ run, transcriptDir: str(m[WORKFLOW_TRANSCRIPT_DIR_KEY]), sessionTranscript: str(m[WORKFLOW_SESSION_TRANSCRIPT_KEY]), sessionId: openSession }), laneIds)
-    : null
+  const runFile = open !== null ? runFileOfOpen(db, run, m, openSession) : null
   const lanes = lanesOfRun(db, run, runFile)
   const agents = lanes.map((l) => l.agent_id)
   const sessions = [...new Set([...chain, ...lanes.flatMap((l) => sessionsContinuing(db, l.session_id))])]

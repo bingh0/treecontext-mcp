@@ -55,9 +55,9 @@ import { metadataFilterSql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
 import { readFindings, type FieldFinding } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
-import { checkoutOfLane, isPlacedLane, laneRowsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
+import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
-import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
+import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
   retireLeg, retirePhantoms, settleLegKey, legWriterOf, workerLaneOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
@@ -93,10 +93,11 @@ import {
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH,
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
-import { readRunCensus, type RunCensus } from './workflow-run-census.js'
+import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
+import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
-import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, type StoreLane } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -415,6 +416,18 @@ function laneScopeSql(scope: QueryOptions['laneScope'], p: string): { sql: strin
     parts.push(`json_extract(${p}metadata_json, '$._writer') IN (${scope.writers.map(() => '?').join(',')})`)
     params.push(...scope.writers)
   }
+  for (const prefix of scope.writerPrefixes ?? []) {
+    parts.push(`json_extract(${p}metadata_json, '$._writer') LIKE ? ESCAPE '\\'`)
+    params.push(`${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)
+  }
+  if ((scope.runs ?? []).length > 0) {
+    parts.push(`json_extract(${p}metadata_json, '$._writer_run') IN (${scope.runs!.map(() => '?').join(',')})`)
+    params.push(...scope.runs!)
+  }
+  if ((scope.agentIds ?? []).length > 0) {
+    parts.push(`json_extract(${p}metadata_json, '$._writer_agent_id') IN (${scope.agentIds!.map(() => '?').join(',')})`)
+    params.push(...scope.agentIds!)
+  }
   if (scope.ids.length > 0) {
     parts.push(`${p}node_id IN (${scope.ids.map(() => '?').join(',')})`)
     params.push(...scope.ids)
@@ -503,6 +516,9 @@ function syncDirectory(dir: string): void {
     if (fd !== null) closeSync(fd)
   }
 }
+
+/** A search's lane scope (QueryOptions.laneScope). */
+export type QueryLaneScope = NonNullable<QueryOptions['laneScope']>
 
 export class FlatStore implements MemoryStore {
   private readonly db: Database
@@ -741,13 +757,20 @@ export class FlatStore implements MemoryStore {
    * briefing its role (`brief_for` = the role), and the entries those
    * pointers and briefs reference, one hop.
    */
-  subagentScopeFor(sessionId: string, role: string): { writers: string[]; ids: string[] } {
+  subagentScopeFor(sessionId: string, role: string, lane?: { agentId?: string; run?: string | null }): QueryLaneScope {
     this.ensureOpen()
     const spawner = laneWriterOf({ _writer: selfWriterOf(selfOf(this.db, sessionId)) })
+    // D545: a workflow lane writes as `<type>@<id>` (agentStampOf). A
+    // default subagent's scope is its own lane, the launch of its run with
+    // the script captured with it, and the plan; a named type's is its
+    // role's trail (the type, and each workflow lane of the type), its
+    // role's briefs and the plan, as D150 has it.
+    const type = lane?.agentId !== undefined && role.endsWith(`@${lane.agentId}`) ? role.slice(0, -(lane.agentId.length + 1)) : null
+    const named = type !== null && type !== WORKFLOW_SUBAGENT_AGENT_TYPE ? type : null
     // D545, D532: the briefs of the catch-all role are every default
     // workflow subagent's and no one's: a default subagent's search does not
     // reach them (`= NULL` matches no row).
-    const briefRole = role === CATCH_ALL_BRIEF_ROLE ? null : role
+    const briefRole = named ?? (role === CATCH_ALL_BRIEF_ROLE || type !== null ? null : role)
     const rows = this.db.prepare(
       `SELECT node_id, metadata_json, session_key FROM nodes WHERE tree_id = ? AND COALESCE(source_label, '') != 'auto-capture' AND (
          json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active'
@@ -763,7 +786,118 @@ export class FlatStore implements MemoryStore {
       ids.add(r.node_id)
       for (const ref of refIdsOf(meta)) ids.add(ref)
     }
+    if (named !== null) return { writers: [named, role], ids: [...ids], writerPrefixes: [`${named}@`] }
+    if (type !== null && lane?.run) for (const id of this.launchIdsOf(lane.run)) ids.add(id)
     return { writers: [role], ids: [...ids] }
+  }
+
+  /** A workflow run's launch as rows (D545): its open row and the captured
+   *  Workflow call of each launch the journal saw, whose input is the
+   *  script; read by the launching sessions, so the session index answers. */
+  private launchIdsOf(run: string): string[] {
+    const ids: string[] = []
+    const open = runOpenOf(this.db, this.treeId, run)
+    if (open) ids.push(open.nodeId)
+    let launches: Array<{ session_id: string | null; call: string | null }> = []
+    try {
+      launches = this.db.prepare(`SELECT session_id, launch_tool_use_id AS call FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).all(run) as typeof launches
+    } catch { /* no launches table: the open row alone */ }
+    const openCall = open?.metadata[WORKFLOW_LAUNCH_CALL_KEY]
+    const openSession = open?.metadata['_cc_session_id']
+    if (typeof openCall === 'string' && typeof openSession === 'string') launches.push({ session_id: openSession, call: openCall })
+    const calls = launches.filter((l): l is { session_id: string; call: string } => typeof l.session_id === 'string' && typeof l.call === 'string')
+    if (calls.length === 0) return ids
+    const sessions = [...new Set(calls.map((l) => l.session_id))]
+    const rows = this.db.prepare(
+      `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key IN (${sessions.map(() => '?').join(',')})
+         AND json_extract(metadata_json, '$.tool_use_id') IN (${calls.map(() => '?').join(',')})`,
+    ).all(this.treeId, ...sessions, ...calls.map((l) => l.call)) as Array<{ node_id: string }>
+    for (const r of rows) ids.push(r.node_id)
+    return ids
+  }
+
+  /** D545: a search of a workflow run by name: every lane of it, by the
+   *  run its rows carry and by its lanes' agent ids (a row written before
+   *  its lane was placed carries no run), its launch and its script. Null
+   *  where the store knows no such run. */
+  runScopeFor(run: string): QueryLaneScope | null {
+    this.ensureOpen()
+    const agentIds = laneIdsOfRun(this.db, run)
+    const ids = this.launchIdsOf(run)
+    if (agentIds.length === 0 && ids.length === 0) return null
+    return { writers: [], ids, runs: [run], agentIds }
+  }
+
+  /**
+   * What a lane's search cut that the reply owes the agent (D553, D636):
+   * the matches of the words in the trails of the lane's helpers (the rows
+   * of its sessions that carry a subagent's agent id and are not its
+   * report), by run and lane; and whether any row of the store's tree
+   * matches the words at all. The same MATCH the search ran, and the same
+   * span of time. Two reads: one GROUP BY over the trails' matches, one
+   * LIMIT 1 over the whole tree, and that only when asked.
+   */
+  searchAside(text: string, lane: PlacedLane | null, o: { timeRange?: { after?: number; before?: number }; anywhere?: boolean } = {}): { trails: TrailMatch[]; anywhere: boolean | null } {
+    this.ensureOpen()
+    const phrase = buildFtsMatch(this.pruneHighDfTokens(ftsTokens(text)))
+    if (phrase === '') return { trails: [], anywhere: o.anywhere ? false : null }
+    const time: string[] = []
+    const timeParams: unknown[] = []
+    if (o.timeRange?.after !== undefined) { time.push('n.created_at >= ?'); timeParams.push(o.timeRange.after) }
+    if (o.timeRange?.before !== undefined) { time.push('n.created_at <= ?'); timeParams.push(o.timeRange.before) }
+    const timeSql = time.map((t) => ` AND ${t}`).join('')
+    let trails: TrailMatch[] = []
+    if (lane !== null) {
+      const t = laneTrailsSql(this.db, lane, 'n.')
+      trails = (this.db.prepare(
+        `SELECT json_extract(n.metadata_json, '$._writer_run') AS run, json_extract(n.metadata_json, '$._writer_agent_id') AS agent,
+                json_extract(n.metadata_json, '$._writer') AS writer, COUNT(*) AS matches
+           FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
+          WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${timeSql}
+          GROUP BY run, agent`,
+      ).all(phrase, this.treeId, ...t.params, ...timeParams) as Array<{ run: string | null; agent: string; writer: string | null; matches: number }>)
+        .map((r) => ({ run: r.run, agent_id: r.agent, writer: r.writer, matches: Number(r.matches) }))
+    }
+    let anywhere: boolean | null = null
+    if (o.anywhere) {
+      anywhere = this.db.prepare(
+        `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${timeSql} LIMIT 1`,
+      ).get(phrase, this.treeId, ...timeParams) !== undefined
+    }
+    return { trails, anywhere }
+  }
+
+  /** D556: every subagent lane of the store with its outcome, the reading
+   *  a run's lanes get (subagent-endings.ts subagentLanesOfStore). */
+  subagentLanes(): StoreLane[] {
+    this.ensureOpen()
+    return subagentLanesOfStore(this.db)
+  }
+
+  /** A run's labels, the client's words (workflow-run-census.ts runLabelsOf). */
+  runLabels(run: string): RunLabels {
+    this.ensureOpen()
+    return runLabelsOf(this.db, run, { treeId: this.treeId })
+  }
+
+  /** How many rows each lane holds in this tree, by agent id: the rows of
+   *  its sessions that carry its agent id. One read for the lanes given. */
+  laneRowCounts(lanes: readonly StoreLane[]): Map<string, number> {
+    this.ensureOpen()
+    const out = new Map<string, number>()
+    if (lanes.length === 0) return out
+    const sessions = [...new Set(lanes.flatMap((l) => l.sessions))]
+    const agents = [...new Set(lanes.map((l) => l.agent_id))]
+    const rows = this.db.prepare(
+      `SELECT session_key AS s, json_extract(metadata_json, '$._writer_agent_id') AS agent, COUNT(*) AS n FROM nodes
+        WHERE tree_id = ? AND session_key IN (${sessions.map(() => '?').join(',')})
+          AND json_extract(metadata_json, '$._writer_agent_id') IN (${agents.map(() => '?').join(',')}) GROUP BY s, agent`,
+    ).all(this.treeId, ...sessions, ...agents) as Array<{ s: string; agent: string; n: number }>
+    for (const l of lanes) {
+      const own = new Set(l.sessions)
+      out.set(l.agent_id, rows.filter((r) => r.agent === l.agent_id && own.has(r.s)).reduce((n, r) => n + Number(r.n), 0))
+    }
+    return out
   }
 
   // ── Legs, workers and runs (D279–D352) ────────────────────────────

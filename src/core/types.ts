@@ -368,8 +368,12 @@ export interface QueryOptions {
    * same set, so nothing outside it rides in as a neighbor. FlatStore
    * only. The MCP server sets it for a caller it resolves to a live
    * subagent (its role's trail plus the plan it was spawned under).
+   * D545: `writerPrefixes` reaches every writer that starts with one
+   * (a named type's workflow lanes, `<type>@<id>`); `runs` and `agentIds`
+   * reach a workflow run's lanes by the run their rows carry or their
+   * agent ids (a search of a run by name).
    */
-  laneScope?: { writers: string[]; ids: string[] }
+  laneScope?: { writers: string[]; ids: string[]; writerPrefixes?: string[]; runs?: string[]; agentIds?: string[] }
   /**
    * D374, D376: confine the search to a placed lane, `main` or
    * `worktree:<name>`, as the session registry reads it at the moment of
