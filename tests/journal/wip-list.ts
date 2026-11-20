@@ -1,0 +1,259 @@
+/**
+ * The charter tier's debt register as the runners hold it: whole-feature
+ * entries come from wip-register.ts (each with a written ruling), and the
+ * scenario-scoped entries below hold open exactly the scenarios still
+ * awaiting binding or the code they describe. gherkin-node-test ratchets
+ * the list in both directions: an unbound step outside it fails the run,
+ * and a fully bound entry still listed fails until removed.
+ *
+ * Every shard (tests/journal/shards/<feature>.test.ts) passes this whole
+ * list, as the shard rule requires; a shard uses only the entries of its
+ * own feature. scripts/release-gate.ts and tests/feature-guards.test.ts
+ * read this file as text, so keep the `CHARTER_WIP` line and the closing
+ * `]` at the left margin.
+ */
+import { type WipEntry } from 'gherkin-node-test/vitest'
+import { wholeFeatureWip } from './wip-register.js'
+
+export const CHARTER_WIP: WipEntry[] = [
+  // Seven of nine scenarios bound 2026-08-01 (round-2 register audit,
+  // Tier 3) — including the two the audit predicted would bind red
+  // (single-entry merge, provenance stamp); the R3/F5 fixes landed
+  // first, so they bound green.
+  // journal-namespaces left the register 2026-08-12 — fully bound.
+  // The capture-side blocker was one namespace option on the world's
+  // store open; provenance filter/weight bound against the server
+  // with a demonstrated baseline reorder.
+  // journal-install left the register 2026-08-03 — fully bound against
+  // the real CLI in a redirected HOME, and (for the boundary scenarios)
+  // against the agent's own config reader, the OS's interpreter lookup,
+  // and the linked command a user actually types. The binding wave
+  // falsified two clauses that had read true as prose: per-agent failure
+  // isolation, and doctor's fix commands being ones that clear the
+  // finding they are printed for.
+  // Whole-feature entries live in wip-register.ts, where each one costs a
+  // written ruling and the release gate can see it. A bare string here
+  // would be an entire unbound surface with nobody having decided that is
+  // acceptable — which is how 0.0.9-beta shipped.
+  // The beta.3 subagent cut's three surfaces (journal-legs,
+  // journal-workers, journal-runs) are whole-feature rulings in
+  // wip-register.ts, partly bound by unit 1 on 2026-11-01: each ruling
+  // carries the scenarios still unbound, with the unit that owns each.
+  ...wholeFeatureWip(),
+  // The beta.3 subagent cut (2026-10-31): scenarios added to bound files
+  // by the scope run, unbound until their build (D295, D319). Scenario-
+  // scoped so the rest of each file keeps gating. journal-install's
+  // idle-compaction scenarios (D290, D304, D338) bound with unit 8 and
+  // left this list, but one: the 2.1.295 scenario's install clause asked
+  // for a line of a run where the key was already on, which D361 rules
+  // out. The owner split it at the final gate (2026-11-01, D367): the key
+  // absent at 2.1.295 is written off naming the settings line and no
+  // /config row; the key on at 2.1.295 is doctor's settings-line-only row.
+  // Both halves bind, and the file has no open scenario.
+  // journal-workers left the whole-feature register 2026-11-01 (unit 4).
+  // The D288 parent outline's Antigravity row, held open here by the
+  // outline's title until the owner ruled, was removed on 2026-11-09
+  // (owner, "Adopt all (Recommended)"; the fence's Antigravity CLI entry,
+  // D370 amended by D383): an agy main registers no parent, and its case
+  // moved to the D294 declared-parent outline below. The outline's Claude
+  // Code and Codex rows bind, and its entry left this list.
+  // The headless build's unit 5 (D384, D389) bound its five scenarios on
+  // 2026-11-08, through both spawners, and they left this list.
+  //
+  // The seven rulings of 2026-11-09 (D391-D398; fence: Sanctioned
+  // changes, "The seven rulings of 2026-11-09"): new and reworded
+  // scenarios, unbound until the unit that owns each: unit 7a the store
+  // and the export (D391 curated dedup and lanes, D398 the skeleton's
+  // error-tail line), unit 7b the doors and the hooks (D382's fourth row,
+  // D393 the cut's process group, D397 the error stream kept open, the
+  // D294 outline). Scenario-scoped so the rest of each file keeps gating.
+  // The reworded scenarios' old step definitions were deleted with no
+  // consumer left; their units rebind them.
+  // Unit 7a bound its six scenarios on 2026-11-09 (D391: a worker's
+  // curated dedup is its own lane's, a hit's reply names the survivor's
+  // writer and lane and arms no other lane's pointer, the two @D86
+  // scenarios reworded to sessions of one lane; D398: the skeleton's
+  // reply names the legs whose summary row holds an error stream's end),
+  // and they left this list.
+  // Unit 7b bound its four on 2026-11-09 and they left this list too: the
+  // D294 outline (Codex CLI and Antigravity CLI mains through
+  // `treecontext run --parent --parent-cli`), D393 (a real `sleep` in the
+  // worker's process group, host-skipped on win32), D397 (a real
+  // background process holding the worker's error stream) and D382's
+  // fourth row, tagged @D291 (the re-run's own first message, through the
+  // real door).
+  // The headless build (2026-11-07, D381-D390; fence: Sanctioned changes,
+  // "The headless build"): scenarios added to bound files and five bound
+  // scenarios reworded, unbound until the unit of the draft's build plan
+  // that owns each (unit 1 convergence and capture mode, unit 2 tool
+  // approvals and doctor's Codex rows, unit 3 Antigravity CLI, unit 4
+  // orientation, unit 6 documentation). Scenario-scoped so the rest of
+  // each file keeps gating. The reworded scenarios' old step definitions
+  // were deleted with no consumer left; their units rebind them.
+  // journal-install left the register 2026-11-08 with unit 3 (D383):
+  // unit 1 bound D385 and D386, unit 2 D381 and D390 for Codex CLI and
+  // Claude Code, and unit 3 Antigravity CLI, the rows of the D386 and
+  // off-and-on outlines that named it, the install message and the
+  // `--no-tool-approvals` scenario whose Given names it, and the @D51
+  // uninstall scenario reworded for the permission rules.
+  // journal-agent-surface left this list 2026-11-08 with unit 4 (D382):
+  // the @D8 scenario's new Then and the four worker scenarios bind.
+  // journal-clients left this list 2026-11-08 with unit 6 (D388): the
+  // README's headless-workers section and the matrices' permission modes
+  // bound, the last of its open scenarios.
+  // The main checkout's own lane (D372-D376, D378, 2026-11-02) left this
+  // list with the main-lane build: the pre-stamp door's four scenarios
+  // and the @D376 scenario's added Then bound with unit U3b.
+  // The driver switch, D278 (2026-10-11): three @D51 install scenarios
+  // reworded from "loads the native database binding" to "meets the Node
+  // floor and runs this package" (fence: Sanctioned changes, 2026-10-11)
+  // kept their bindings through the build; the two @D278 doctor rows and
+  // the @D278 storage scenario sat here from the charter commit (c227c81)
+  // until the chunk-1 build landed node:sqlite the same day, and left the
+  // register with it — bound against doctor's real report, the manifest
+  // and the lockfile's production tree.
+  // Unit 8 (D400-D402, 2026-11-09): unit 8a bound journal-capture's
+  // three scenarios (failed calls, calls refused before running, a call
+  // journaled once) through the replay of recorded Claude Code events;
+  // unit 8b bound the @D402 scenario (the event list and its guard).
+  // Beta.4 charter (3), 2026-11-09 (D403, D404, D406-D420; fence: Sanctioned
+  // changes, the entries of that date): new and reworded scenarios, unbound
+  // until the unit that owns each (unit 9 D403-D404, D419 and D420, unit 10 D406-D412,
+  // unit 11 D413-D418; a scenario tagged for two units sits with the later).
+  // Scenario-scoped so the rest of each file keeps gating. The reworded
+  // scenarios' old step definitions were deleted with no consumer left; the
+  // doctor-per-client outline's Then lost its definition too (its Codex and
+  // Antigravity rows' modes are reworded; its VS Code, Cursor and OpenCode rows
+  // wait with it, and their Given lost the removed installer step).
+  // journal-capture left the register again with unit 11 (D415, D421).
+  // journal-workers left the register again on 2026-11-10: the D288 parent
+  // outline's Antigravity row, back in unit 11's charter under D416, was
+  // removed with D421 and D422 (an agy main registers no self in beta.4);
+  // the outline's Claude Code and Codex rows bind.
+  {
+    feature: 'journal-clients',
+    scenarios: [
+      // Unit 10: unit 10 (D406-D412, Codex CLI 0.167.0 captured through its own hooks, doctor reading Codex's trust, the experimental capture flag removed).
+      // Unit 11: unit 11 (D413-D418, Antigravity CLI 1.5.3 captured through a named hook, its output read from agy's transcript).
+      // Not bound in unit 11's budget: README and doctor say it (README §5 `agy -p`, doctor's preset clause, bound by the D414 outline); the worker run through `treecontext run` replaying the recorded refusal (tests/fixtures/agy-hooks/1.5.3/headless-refusal.*) needs the run world in this wave.
+      "the README and doctor say when a headless agy worker returns nothing because agy refused it a tool",
+    ],
+  },
+  {
+    feature: 'journal-install',
+    scenarios: [
+      // Unit 10: unit 10 (D406-D412, Codex CLI 0.167.0 captured through its own hooks, doctor reading Codex's trust, the experimental capture flag removed).
+      // Unit 11: unit 11 (D413-D418, Antigravity CLI 1.5.3 captured through a named hook, its output read from agy's transcript).
+      // Held for the release gate: its fourth Then is a real agy run firing both the developer's hook and treecontext's with no error in agy's log, which no build test makes (no live agy). Gate: the commands in the unit 11 report.
+      "install writes Antigravity CLI its own named hook beside the developer's",
+    ],
+  },
+  // journal-orchestration left the register with unit 11 (D421).
+  {
+    feature: 'journal-search-modes',
+    scenarios: [
+      // Dense has no path in this build — stays open until the tier
+      // ladder's bench gate ever admits it (see the fence).
+      'dense fusion is an explicit opt-in that fuses, never replaces',
+      // Unbindable until dense exists: no code reads a model path, so
+      // "installed and reachable" cannot be established for real. The
+      // old binding was vacuous (adversarial review 2026-07-31, F3).
+      'a present embedding model changes nothing until asked',
+    ],
+  },
+  // journal-capture left the register 2026-07-24 — fully bound (the
+  // skipTools filter fell to the charter in the same change).
+  // journal-storage left the register 2026-08-12 — fully bound; the
+  // durability family closed in one wave (notes below).
+  // (The archive/tombstone family bound 2026-07-24 when the valve
+  // learned to archive.)
+  // 'a store that cannot get under budget says so' left the
+  // register 2026-08-12. The audit was right that no machinery was
+  // missing: the binding drives all three protection classes
+  // (authorship, decay_exempt, newest-session) past the byte
+  // budget, proves the sweep reclaims nothing, and asserts the
+  // condition at both surfaces — status().retention and the MCP
+  // panel's storage_warning.
+  // 'frequently relied-on history evicts last' left the register
+  // 2026-08-12 — the one durability bind that was FEATURE work,
+  // built to the 2026-07-23 ruling: exportJson's single-entry
+  // branch records _relied_count (whole-journal exports are
+  // backup, never reliance), retentionSweep orders eviction by
+  // (reliance ASC, latest ASC) with the newest session outside
+  // the order entirely. Zero reliance data reproduces the old
+  // oldest-first order exactly, which is why every previously
+  // bound eviction scenario passed unchanged.
+  // 'a crash mid-write never corrupts the store' left the register
+  // 2026-08-12 — the predicted "one SIGKILL subprocess script" was
+  // exactly right: tests/helpers/crash-writer.cjs hammers atomic
+  // staging+nodes pairs under production pragmas and dies
+  // mid-stream; the binding then proves integrity, pair atomicity,
+  // and that no REPORTED commit was lost.
+  // 'concurrent sessions do not corrupt each other' left the
+  // register 2026-08-12. The "subprocess harness" was one CJS
+  // helper: the second session takes its lock refusal from the
+  // real O_CREAT|O_EXCL primitive on the real lockfile path,
+  // stages 40 captures hook-style while the writer ingests
+  // interleaved, and the drain proves 40-of-40 landed — none lost,
+  // none doubled.
+  // 'a poison event cannot wedge ingestion' left the register
+  // 2026-08-06. The register was right that no machinery was
+  // needed: ingestion-fidelity's trigger-based fault injection
+  // covered it, and the retirement-ordering clause only needed a
+  // fault whose blast radius includes the dead-letter record
+  // itself — which the capture-gap node earns for free by quoting
+  // a prefix of the content that failed.
+  // 'schema changes never eat a store' left the register 2026-08-05.
+  // Its reason ("needs a migration harness") turned out to need no
+  // harness at all: the real migration bodies replay onto an empty
+  // database to build a genuine old store, which beats any fixture
+  // snapshot because it cannot drift from the migrations it stands in
+  // for. Binding it found that a pending DESTRUCTIVE migration gates
+  // every pending ADDITIVE one too, and that since #19 landed no
+  // pre-current store has an additive-only pending set — so the
+  // charter's "additive run automatically" reading is unreachable for
+  // every real store. Left as an owner question, not silently blessed.
+  // journal-media left the register 2026-07-23 — fully bound.
+  // journal-library left the register at critic pass 4 (2026-07-26):
+  // its wip reason ("needs an in-process MCP server harness") expired
+  // when the search-modes wave built mcpOver, and the last three
+  // scenarios bound in the same pass.
+  // journal-recall left the register 2026-08-12 — fully bound. The
+  // latency probe bound with injected timings exactly as the audit
+  // predicted (zero sleeps), and the index-cap knob bound through the
+  // real hook route (env → subprocess → staging.index_len → FTS view),
+  // floor rejection included.
+  // (The broad-query scenario bound 2026-08-01 when the owner ruled
+  // recency on by default at 0.5 — the ruling banked at critic
+  // pass 4.)
+  // The latency panel ships and CreateServerOptions.sessionStats is
+  // a documented production seam — the register audit's probe bound
+  // the count≥5 && mean>250ms hint with zero sleeps by injecting
+  // recorded timings. Its old "needs a deterministic slowness
+  // harness" reason went stale 2026-07-31; the scenario is bound and
+  // manifest-passed (this note's "awaiting binding" tail outlived its
+  // own resolution — corrected by audit run 1).
+  // Renamed by the index-cap-expansion wave (the old titles were
+  // 'a very long conversational message is findable by its beginning
+  // and its end' — now bound under its new any-of-its-words name —
+  // and 'full indexing of conversational text is a configuration
+  // choice'). The knob scenario's machinery (TREECONTEXT_INDEX_CAP,
+  // covered by tests/hooks/index-cap-expansion.test.ts) is bound
+  // in-registry too, through the real hook route — the "no binding
+  // yet" tail here was stale against the manifest (audit run 1).
+  // 'recall needs no embedding model' bound at critic pass 3 — the
+  // deletion phase made it checkable in-process (no embedder exists
+  // to accidentally load).
+  // journal-agent-surface left the register 2026-08-12 — fully bound.
+  // (Channel comparison bound 2026-08-01: the owner admitted the
+  // session-start reminder to the charter surface — it already
+  // taught the protocol via SESSION_REMINDER_TEXT and its drift
+  // test; the charter binding adds the live-handshake surface.)
+  // 'installing the AGENTS.md block twice yields one block' left
+  // the register 2026-08-12, CLI-driven as the note asked: the
+  // real init subprocess, a stale block updated in place around
+  // surviving hand-written prose, and a third run announcing the
+  // fixed point.
+  // ('tool schemas describe only what the backend does' bound with
+  // the search-modes wave, 2026-07-26.)
+]
