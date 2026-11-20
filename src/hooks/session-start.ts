@@ -21,6 +21,7 @@ import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/held-events.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
+import { packetRoom } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines } from '../packet-runs.js'
 
 /** The packet when the session before this clear cannot be identified. */
@@ -451,7 +452,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // unknown predecessor, a read that failed) opens with the lines.
       if (!carriedFound && kept.length > 0) payload = [...kept, payload].join('\n')
       if (briefs !== null && briefs.oneLine !== null) {
-        const room = SOURCE_BUDGETS[source] - payload.length
+        const room = packetRoom(SOURCE_BUDGETS[source]) - payload.length
         payload = [payload, ...liveBriefLinesWithin(briefs, room)].filter((l) => l !== '').join('\n')
       }
       // The upgrade's window, told once (door-wait.ts): how many events

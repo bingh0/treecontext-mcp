@@ -1,4 +1,5 @@
 import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
+import { packetRoom } from '../packet-limit.js'
 import * as fs from 'fs'
 import { fileURLToPath } from 'node:url'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
@@ -813,7 +814,7 @@ export function buildRehydrationPayload(
     } else {
       parts.push('No prior snapshot. Call treecontext_query for context if needed.')
     }
-    return enforceCharCap(parts.join('\n'), budget)
+    return enforceCharCap(parts.join('\n'), packetRoom(budget))
   }
 
   const staging = getRecentStaging(db, sessionId, source === 'startup' ? 20 : 10)
@@ -848,7 +849,7 @@ export function buildRehydrationPayload(
     parts.push('No prior context available. Use treecontext_query to search project memory.')
   }
 
-  return enforceCharCap(parts.join('\n'), budget)
+  return enforceCharCap(parts.join('\n'), packetRoom(budget))
 }
 
 export function stripAnsi(text: string): string {

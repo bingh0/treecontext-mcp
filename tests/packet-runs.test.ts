@@ -25,6 +25,8 @@ import { openCaptureWorld, runHook, type CaptureWorld } from './journal/capture-
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { composeRunsSection, heardAt, type PacketRun } from '../src/packet-runs.js'
+import { openRunsOf } from '../src/packet-runs.js'
+import { briefsForPacket } from '../src/brief-policy.js'
 import { buildClearPacket, SESSION_LINK_PREFIX, PACKET_BUDGET_CHARS } from '../src/checkpoints.js'
 import { SOURCE_BUDGETS } from '../src/hooks/shared.js'
 
@@ -432,5 +434,119 @@ describe('a run stopped unfinished is said in the checkout it was stopped in (D5
     expect(fromMain).not.toContain('stopped unfinished')
     const fromWorktree = contextOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: 'wt-session-0002', cwd: wt }).stdout)
     expect(fromWorktree).toContain('stopped unfinished')
+  }, 240_000)
+})
+
+// ── D630: "under" a limit is fewer characters than it (src/packet-limit.ts) ──
+
+describe('a packet of exactly its limit is over it and gives way (D630), tested at the limit and one character under', () => {
+  /** A packet through the real clear builder, with a synthetic section. */
+  async function clearPacket(opts: { kept?: string[]; runs: PacketRun[] }): Promise<string> {
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.insert('plan: chapter', { metadata: { next_session: true, _cc_session_id: 'sess-1' }, createdAt: NOW - 600 })
+    await w.store!.insert('a turn', { metadata: { source: 'auto-capture', role: 'user', session_id: 'sess-1' }, createdAt: NOW - 100 })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try { return buildClearPacket(db, ['sess-1'], NOW, '2026-11-20', opts.kept ?? [], { compose: (room) => composeRunsSection(opts.runs, room, NOW), briefs: { full: 0, one: 0 } }).text } finally { db.close() }
+  }
+  const sizeOf = (ls: string[]): number => ls.reduce((n, l) => n + l.length + 1, 0)
+
+  it('the runs section\'s names: a packet that every name would bring to exactly the limit names fewer; one character under names all', async () => {
+    const runs = (): PacketRun[] => [mk('r7', { total: 40, pending: 20 })]
+    const bare = (await clearPacket({ runs: [mk('r7', { total: 40, pending: 0 })] })).length - sizeOf(composeRunsSection([mk('r7', { total: 40, pending: 0 })], Infinity, NOW))
+    const fullTotal = bare + sizeOf(composeRunsSection(runs(), Infinity, NOW))
+    // A kept line (never gives way) pads the packet with every name to exactly the limit / one under.
+    const padded = (n: number): string[] => ['p'.repeat(n - 1)]
+    const atLimit = await clearPacket({ runs: runs(), kept: padded(PACKET_BUDGET_CHARS - fullTotal) })
+    const oneUnder = await clearPacket({ runs: runs(), kept: padded(PACKET_BUDGET_CHARS - fullTotal - 1) })
+    expect(atLimit).toContain('counted and not named')
+    expect(atLimit.length).toBeLessThan(PACKET_BUDGET_CHARS)
+    expect(oneUnder).not.toContain('counted and not named')
+    expect(oneUnder.length).toBe(PACKET_BUDGET_CHARS - 1)
+  }, 240_000)
+
+  it('the runs to one line: lines of all the runs that would bring the packet to exactly the limit give way to one line; one under names every run', async () => {
+    const runs = (): PacketRun[] => [mk('r1', { total: 4, pending: 0 }), mk('r2', { total: 4, pending: 0, lastHeard: at('08:00') })]
+    const bare = (await clearPacket({ runs: [] })).length
+    const fullTotal = bare + sizeOf(composeRunsSection(runs(), Infinity, NOW))
+    const padded = (n: number): string[] => ['p'.repeat(n - 1)]
+    const atLimit = await clearPacket({ runs: runs(), kept: padded(PACKET_BUDGET_CHARS - fullTotal) })
+    const oneUnder = await clearPacket({ runs: runs(), kept: padded(PACKET_BUDGET_CHARS - fullTotal - 1) })
+    expect(atLimit.split('\n').filter((l) => l.startsWith('Workflow run "'))).toHaveLength(1)
+    expect(atLimit).toMatch(/1 more run still open/)
+    expect(oneUnder.split('\n').filter((l) => l.startsWith('Workflow run "'))).toHaveLength(2)
+    expect(oneUnder.length).toBe(PACKET_BUDGET_CHARS - 1)
+  }, 240_000)
+
+  /** The briefs in full against the limit, through the real session-start hook for `source`:
+   *  the briefs are tuned so the packet with them in full is `target` characters. */
+  async function withBriefs(source: 'clear' | 'resume', target: number): Promise<string> {
+    const w = world()
+    await openCaptureWorld(w)
+    let events: Events | null = null
+    let sessionId = 'resume-session-0001'
+    if (source === 'clear') {
+      events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+      replayRecordedSession(w, events, { lines: (l) => l < 26 })
+      sessionId = sessionOf(events)
+    }
+    const fire = (): string => {
+      if (events !== null) return contextAt(replayRecordedSession(w, events, { lines: (l) => l === 26 || l === 27 }), 27)
+      const out = runHook(w, 'session-start', { hook_event_name: 'SessionStart', source, session_id: sessionId }).stdout.trim()
+      return out === '' ? '' : contextOf(out)
+    }
+    expect(sessionId).toBeTruthy()
+    // The packet without briefs, by the same hook where the source allows a second start; the clear's is measured by the builder.
+    let bare: number
+    if (events === null) bare = fire().length
+    else {
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      try { bare = buildClearPacket(db as never, [sessionId], Date.now() / 1000, '2026-11-20', [], undefined).text.length } finally { db.close() }
+      const open = openRunsOf(new DatabaseSync(w.dbPath!, { readOnly: true }) as never, null, [sessionId])
+      bare = bare + sizeOfLines(composeRunsSection(open, Infinity, Date.now() / 1000))
+    }
+    // The briefs' lines: Σ(length + 1) must be target - bare - (a join newline when a packet precedes them is already inside Σ).
+    const want = target - bare
+    const now = Date.now() / 1000
+    const make = async (i: number, r: number, k: number, ro: number): Promise<number> => {
+      const run = `r${String(i)}`.padEnd(r, 'x'), key = 'k'.padEnd(k, 'y'), role = 'q'.padEnd(ro, 'z')
+      await w.store!.openRun({ run, by: 'harness' })
+      await w.store!.writeBrief('review the form', { run, key, role, by: 'harness', at: now })
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      try {
+        const live = briefsForPacket(db as never, null, now).live
+        return live.map((l) => l.length + 1).reduce((a, b) => a + b, 0)
+      } finally { db.close() }
+    }
+    // One brief of 20-character names gives the line's length; the others
+    // are as long, the last tuned by the lengths of its names (each
+    // character of a name counts 1:1 in the line, the run's twice).
+    const S = source === 'clear' ? 12 : 4
+    // A probe brief gives the line's length, then its run is closed (a closed run's brief is no longer in effect).
+    const l0 = await make(0, S, S, S)
+    await w.store!.closeRun({ run: 'r0'.padEnd(S, 'x'), reason: 'probe done', by: 'harness' })
+    const n = Math.max(1, Math.floor(want / l0))
+    for (let i = 1; i < n; i++) await make(i, S, S, S)
+    let d = want - n * l0
+    const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
+    const dr = clamp(2 * Math.trunc(d / 2), 2 * (4 - S), 2 * (60 - S)); d -= dr
+    const dk = clamp(d, 1 - S, 60 - S); d -= dk
+    const dro = clamp(d, 1 - S, 60 - S); d -= dro
+    expect(d, `the briefs cannot be tuned to the target (l0 ${String(l0)} want ${String(want)} bare ${String(bare)})`).toBe(0)
+    const total = await make(n - 1, S + dr / 2, S + dk, S + dro)
+    expect(total + bare, `the briefs and the packet should come to ${String(target)} (l0 ${String(l0)} n ${String(n)} want ${String(want)} bare ${String(bare)} total ${String(total)} dr ${String(dr)} dk ${String(dk)} dro ${String(dro)})`).toBe(target)
+    return fire()
+  }
+  const sizeOfLines = (ls: string[]): number => ls.reduce((n, l) => n + l.length + 1, 0)
+
+  it.each([['clear', 3000], ['resume', 500]] as const)('the briefs in full in a %s packet: at exactly %i they give way to one line, one under they stay in full', async (source, limit) => {
+    const at = await withBriefs(source, limit)
+    expect(at.length).toBeLessThan(limit)
+    expect(at).toMatch(/^Briefs in effect: \d+, the oldest written 0 days ago; the status lists them\.$/m)
+    expect(at).not.toMatch(/^Brief in effect:/m)
+    const under = await withBriefs(source, limit - 1)
+    expect(under.length).toBe(limit - 1)
+    expect(under).toMatch(/^Brief in effect:/m)
+    expect(under).not.toMatch(/^Briefs in effect:/m)
   }, 240_000)
 })

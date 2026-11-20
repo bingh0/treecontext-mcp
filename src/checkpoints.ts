@@ -19,6 +19,7 @@ import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
 import { MAIN_WRITER, SESSION_LINK_PREFIX, sessionChainWith } from './persistence/session-registry.js'
+import { packetRoom } from './packet-limit.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
 import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, resolvedCallEntrySql } from './persistence/capture-marks.js'
@@ -459,6 +460,8 @@ export function hookNowSec(): number {
 // ── The /clear packet (D187, D162, D198, D206) ─────────────────────
 
 export const PACKET_BUDGET_CHARS = 3000
+/** The most characters a clear packet's text may hold (D630: under its budget). */
+const PACKET_MOST = packetRoom(PACKET_BUDGET_CHARS)
 export const PACKET_TURNS = 5
 // The clips that keep the packet inside its budget by construction. Worst
 // case, every piece at its clip (two referrer lines, five turns, the
@@ -594,6 +597,9 @@ function placeRuns(lines: readonly string[], head: number, kept: readonly string
   const everything = runs.compose(Infinity)
   let reserve = 0
   if (fixed + linesLen(everything) + linesLen(rest) + runs.briefs.full > PACKET_BUDGET_CHARS) reserve = runs.briefs.one
+  // D630: every length here counts each line with its newline, one more than
+  // the text it makes (n lines hold the sum less one), so "the sum is at most
+  // the budget" is "the packet is under it": no further allowance.
   const room = PACKET_BUDGET_CHARS - fixed - reserve
   // The re-orientation after the section (the developer's turns, the way to
   // checkpoint) never gives way to the runs: D162, D187. The section is
@@ -685,7 +691,7 @@ export function buildClearPacket(
   if (runs !== undefined) return { text: placeRuns(lines, head, oneLiners, runs), nudged }
   // The nudge is marked as said only when it is in the packet.
   let text = lines.join('\n')
-  if (text.length > PACKET_BUDGET_CHARS) text = `${text.slice(0, PACKET_BUDGET_CHARS - 40)}\n… (packet cut at its budget)`
+  if (text.length > PACKET_MOST) text = `${text.slice(0, PACKET_BUDGET_CHARS - 40)}\n… (packet cut at its budget)`
   if (oneLiners.length > 0) {
     const opening = lines.slice(0, head).join('\n')
     // Where the cut left the chapter and the bookmark whole, the lines
