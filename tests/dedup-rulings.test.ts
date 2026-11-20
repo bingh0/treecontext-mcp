@@ -66,6 +66,44 @@ describe('ruling 14: a captured call with its own id is never folded into anothe
     expect(read<{ n: number }>(path, "SELECT COUNT(*) AS n FROM nodes WHERE dedup_class = 'auto'")[0]!.n).toBe(4)
   })
 
+  it('a call delivered again after an identical call of another id, or a row with no id, between is still its own one row', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const x = await s.insert('Bash: npm test\nOutput: ok', call('toolu_x', T))
+      const y = await s.insert('Bash: npm test\nOutput: ok', call('toolu_y', T + 1))
+      expect(y.nodeId).not.toBe(x.nodeId)
+      const again = await s.insert('Bash: npm test\nOutput: ok', call('toolu_x', T + 2))
+      expect([again.deduplicated, again.nodeId]).toEqual([true, x.nodeId])
+      const z = await s.insert('Bash: npm ci\nOutput: ok', call('toolu_z', T + 3))
+      const bare = await s.insert('Bash: npm ci\nOutput: ok', call(null, T + 4))
+      expect(bare.nodeId).toBe(z.nodeId)
+      const zAgain = await s.insert('Bash: npm ci\nOutput: ok', call('toolu_z', T + 5))
+      expect([zAgain.deduplicated, zAgain.nodeId]).toEqual([true, z.nodeId])
+    } finally { await s.close() }
+    expect(read<{ n: number }>(path, "SELECT COUNT(*) AS n FROM nodes WHERE dedup_class = 'auto'")[0]!.n).toBe(3)
+  })
+
+  it('an import and a merge find a re-delivered call by its id past an identical call of another id', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    const text = 'Bash: make lint\nOutput: ok'
+    try {
+      const file = JSON.stringify({ version: 1, nodes: [['toolu_p', T], ['toolu_q', T + 1], ['toolu_p', T + 2]].map(([id, at]) => ({ content: text, createdAt: at, metadata: call(id as string, at as number).metadata })) })
+      const r = await s.importJson(file)
+      expect([r.importedCount, r.alreadyPresent]).toEqual([2, 1])
+    } finally { await s.close() }
+    // The namespace "side" holds the call toolu_p again; the merge into
+    // "project", which holds toolu_p then toolu_q, finds it present.
+    const side = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
+    try { await side.insert(text, call('toolu_p', T + 3)) } finally { await side.close() }
+    const project = await open(path)
+    try {
+      const m = project.mergeFromNamespace('side', { label: 'm' })
+      expect([m.importedCount, m.skippedDuplicate]).toEqual([0, 1])
+    } finally { await project.close() }
+  })
+
   it('a captured row with no id still folds into its lane\'s identical row inside the window (D2)', async () => {
     const path = tmpPath()
     const s = await open(path)

@@ -632,22 +632,37 @@ export class FlatStore implements MemoryStore {
   }
 
   /**
-   * The row a captured row folds into, if any (D2's window, D509's lane
-   * key): the live anchor of its lane and text. Owner ruling 14: a call
-   * that carries the client's own id folds only into the row of that same
-   * call (a re-delivery of it), never into another call's row, nor into a
-   * row with no id; a row with no id folds as before. One predicate for
-   * the insert, the import and the merge.
+   * The row a captured row folds into, if any, and whether the fold rides
+   * the lane's window anchor (D2's window, D509's lane key).
+   *
+   * A row with no call id folds into the live anchor of its lane and text,
+   * as before. Left as built, for the owner: that anchor may be a row that
+   * carries an id, so an id-less copy of a call folds into the call's row.
+   *
+   * Owner ruling 14: a call that carries the client's own id folds only
+   * into the row of that same call, a re-delivery of it, found by its
+   * session, its id and its text inside the window, never through the
+   * anchor: the anchor is one per lane and text and moves to the newest
+   * identical row, so a call of another id (or a row with none) between
+   * the two deliveries would hide the first. Never into another call's row
+   * nor a row with no id. One predicate for the insert, the import and the
+   * merge.
    */
   private autoFoldTarget(
     treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, createdAt: number,
-  ): { nodeId: string; lastSeen: number } | undefined {
-    const anchor = this.persistence.liveAnchor(treeId, sessionKey, fp, createdAt, DEDUP_WINDOW_SECS)
-    if (anchor === undefined) return undefined
+  ): { nodeId: string; viaAnchor: boolean } | undefined {
     const id = callIdOf(meta)
-    if (id === null) return anchor
-    const held = this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(anchor.nodeId) as { metadata_json: string | null } | undefined
-    return held !== undefined && callIdOf(parseMeta(held.metadata_json)) === id ? anchor : undefined
+    if (id === null) {
+      const anchor = this.persistence.liveAnchor(treeId, sessionKey, fp, createdAt, DEDUP_WINDOW_SECS)
+      return anchor === undefined ? undefined : { nodeId: anchor.nodeId, viaAnchor: true }
+    }
+    // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
+    // read to the session's rows inside the window.
+    const own = this.db.prepare(
+      `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key = ? AND created_at BETWEEN ? AND ?
+         AND fingerprint = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.tool_use_id') = ? LIMIT 1`,
+    ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id) as { node_id: string } | undefined
+    return own === undefined ? undefined : { nodeId: own.node_id, viaAnchor: false }
   }
 
   /** D375: the recovery row already written for this claim, the same
@@ -2430,7 +2445,9 @@ export class FlatStore implements MemoryStore {
         const sessionKey = anchorKeyOf(meta)
         const anchor = this.autoFoldTarget(this.treeId, sessionKey, fp, meta, createdAt)
         if (anchor) {
-          this.persistence.slideAnchor(this.treeId, sessionKey, fp, createdAt)
+          // The window slides only for its own anchor's row: a re-delivered
+          // call found by its id leaves the lane's anchor where it is.
+          if (anchor.viaAnchor) this.persistence.slideAnchor(this.treeId, sessionKey, fp, createdAt)
           const sup = this.applySupersedes(ownSupersedes, anchor.nodeId)
           return { nodeId: anchor.nodeId, path: [anchor.nodeId], depth: 0, deduplicated: true, driftDetected: false, staleNodes: [], ...withForeign(sup, missed, false), ...this.unrecordedRefs(meta, anchor.nodeId) }
         }
