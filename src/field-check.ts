@@ -44,14 +44,33 @@
  * a second one. The moment is the event's own (the hook's start, the
  * recorded one when replayed), never the clock at the check.
  *
- * Nothing here clears a finding: the journal has no sign that the client
- * went back, and the rulings do not say one should.
+ * A finding clears when its signal is seen working again (the owner's
+ * ruling of 2026-11-20): a result with what the finding said was missing, a
+ * launch that carries its run id, a stop whose path names its run, a run
+ * file found. That moment is kept apart (`field_working:<id>`, the latest
+ * only) and the finding keeps the latest moment it was seen broken
+ * (`last_at`), so the doctor says "last seen broken at". Cleared is a
+ * reading of those two moments, never a deletion: a finding is cleared
+ * while the working moment is later than the last broken one, so a replay
+ * of either event, in either order, cannot clear and re-raise it; only a
+ * broken sighting later than the working one raises it again, as a new
+ * finding (its own moment, carried by a packet once more). The working
+ * moment is written only where a finding is held, so a healthy store takes
+ * no extra write per result, launch or stop.
+ * The signs that can be seen working again: the subagent events (a result
+ * whose run has lanes), the default type (a default subagent of the
+ * expected type), the launch's run id (a launch that carries one), the
+ * stop's path (a placed subagent's stop whose path names its run), the run
+ * file (found where the journal looks). The sign that cannot: "two-results",
+ * a message that appears to hold more than one notification. One notification
+ * in a message does not show that no other was dropped, so that finding stays
+ * as it is.
  */
 import { dirname } from 'node:path'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
 import { hasWorkflowCandidates, hasWorkflowLanes, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { readClientFile, sessionStopNoticerOf } from './subagent-endings.js'
-import { runFileMissingBesideSubagents, workflowRunOfTranscriptPath, readTaskNotificationOf, type NotificationUsage } from './workflow-runs.js'
+import { runFileMissingBesideSubagents, runFileFound, workflowRunOfTranscriptPath, readTaskNotificationOf, type NotificationUsage } from './workflow-runs.js'
 import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
 
 export { FIELD_SCRIPT_PREFIX }
@@ -100,9 +119,22 @@ export interface FieldFinding {
   either: boolean
   /** When a packet carried the finding, or null while none has. */
   carriedAt: number | null
+  /** The latest moment the sign was seen: `at` on a first sighting, later
+   *  on every repeat ("last seen broken at"). */
+  lastAt: number
+  /** The moment the signal was last seen working again, where that is later
+   *  than the last broken sighting: the finding is cleared. Null while it
+   *  stands. */
+  clearedAt: number | null
 }
 
-interface StoredFinding { at: number; version: string | null; run: string | null; task: string | null; agents: number | null; either: boolean; carried_at: number | null }
+interface StoredFinding { at: number; version: string | null; run: string | null; task: string | null; agents: number | null; either: boolean; carried_at: number | null; last_at?: number }
+
+/** The signs that can never be seen working again (see the head). */
+export const NOT_CLEARABLE: readonly AssumptionId[] = ['two-results']
+
+/** The store_config key prefix of the latest moment a signal was seen working. */
+export const FIELD_WORKING_PREFIX = 'field_working:'
 
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[]; run(...p: unknown[]): unknown }
 export interface ConfigHandle { prepare(sql: string): Prepared }
@@ -114,6 +146,9 @@ const iso = (sec: number): string => new Date(sec * 1000).toISOString()
  *  saw it, and on which version of the client. */
 export function findingSentence(f: FieldFinding): string {
   const version = f.version ?? 'unknown (the client\'s transcript named none)'
+  if (f.clearedAt !== null) {
+    return `the assumption that ${ASSUMPTION_WORDS[f.id]} looked broken, first seen ${iso(f.at)}, last seen broken at ${iso(f.lastAt)}, on client version ${version}; seen working again at ${iso(f.clearedAt)}`
+  }
   if (f.id === 'two-results') {
     return `a message appears to hold more than one task notification, since ${iso(f.at)}, on client version ${version}: only the first is read, so a result may have been missed, or the second may be text a subagent or a script wrote (the journal cannot tell which)`
   }
@@ -141,15 +176,28 @@ const hasConfig = (db: ConfigHandle): boolean => {
   try { db.prepare('SELECT 1 FROM store_config LIMIT 1').get(); return true } catch { return false }
 }
 
-const parse = (id: AssumptionId, value: string): FieldFinding | null => {
+const parse = (id: AssumptionId, value: string, workingAt: number | null = null): FieldFinding | null => {
   try {
     const s = JSON.parse(value) as StoredFinding
     if (typeof s.at !== 'number') return null
-    return { id, at: s.at, version: s.version ?? null, run: s.run ?? null, task: s.task ?? null, agents: s.agents ?? null, either: s.either === true, carriedAt: s.carried_at ?? null }
+    const lastAt = typeof s.last_at === 'number' && s.last_at > s.at ? s.last_at : s.at
+    return {
+      id, at: s.at, version: s.version ?? null, run: s.run ?? null, task: s.task ?? null, agents: s.agents ?? null, either: s.either === true,
+      carriedAt: s.carried_at ?? null, lastAt, clearedAt: workingAt !== null && workingAt > lastAt && !NOT_CLEARABLE.includes(id) ? workingAt : null,
+    }
   } catch { return null }
 }
 
-/** Every finding the store holds, oldest sighting first. */
+const workingMoment = (db: ConfigHandle, id: AssumptionId): number | null => {
+  try {
+    const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(`${FIELD_WORKING_PREFIX}${id}`) as { value: string } | undefined
+    if (!row) return null
+    const at = Number(row.value)
+    return Number.isFinite(at) ? at : null
+  } catch { return null }
+}
+
+/** Every finding the store holds, cleared ones too (`clearedAt`), oldest sighting first. */
 export function readFindings(db: ConfigHandle): FieldFinding[] {
   if (!hasConfig(db)) return []
   let rows: Array<{ key: string; value: string }> = []
@@ -158,7 +206,7 @@ export function readFindings(db: ConfigHandle): FieldFinding[] {
   for (const r of rows) {
     const id = r.key.slice(FIELD_FINDING_PREFIX.length) as AssumptionId
     if (!(id in ASSUMPTION_WORDS)) continue
-    const f = parse(id, r.value)
+    const f = parse(id, r.value, workingMoment(db, id))
     if (f) out.push(f)
   }
   return out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
@@ -183,26 +231,56 @@ export interface Sighting {
 export function noteSighting(db: ConfigHandle, s: Sighting): boolean {
   if (!hasConfig(db)) return false
   const key = `${FIELD_FINDING_PREFIX}${s.id}`
-  const stored: StoredFinding = { at: s.at, version: s.version, run: s.run ?? null, task: s.task ?? null, agents: s.agents ?? null, either: s.either === true, carried_at: null }
+  const stored: StoredFinding = { at: s.at, last_at: s.at, version: s.version, run: s.run ?? null, task: s.task ?? null, agents: s.agents ?? null, either: s.either === true, carried_at: null }
+  const working = workingMoment(db, s.id)
   const r = db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(key, JSON.stringify(stored)) as { changes?: number | bigint }
-  if (Number(r.changes ?? 0) > 0) return true
+  if (Number(r.changes ?? 0) > 0) return working === null || s.at > working
   const held = db.prepare('SELECT value FROM store_config WHERE key = ?').get(key) as { value: string } | undefined
-  const was = held ? parse(s.id, held.value) : null
+  const was = held ? parse(s.id, held.value, working) : null
   if (!was) return false
+  // A cleared finding and a sighting after the working one: the signal broke
+  // again, a new finding from this moment (carried once more by a packet).
+  // A sighting at or before the working moment (a replay of the event that
+  // was cleared, or one held behind it) changes nothing but the latest moment.
+  if (was.clearedAt !== null && working !== null && s.at > working) {
+    db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify(stored), key)
+    return true
+  }
   const earlier = s.at < was.at
   const firmer = was.either && s.either !== true
-  if (!earlier && !firmer) return false
+  const later = s.at > was.lastAt
+  if (!earlier && !firmer && !later) return false
   const next: StoredFinding = earlier
-    ? { ...stored, either: was.either && s.either === true, carried_at: was.carriedAt }
-    : { at: was.at, version: was.version, run: was.run, task: was.task, agents: s.agents ?? was.agents, either: false, carried_at: was.carriedAt }
+    ? { ...stored, last_at: was.lastAt, either: was.either && s.either === true, carried_at: was.carriedAt }
+    : { at: was.at, last_at: Math.max(was.lastAt, s.at), version: was.version, run: was.run, task: was.task, agents: firmer ? (s.agents ?? was.agents) : was.agents, either: firmer ? false : was.either, carried_at: was.carriedAt }
   db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify(next), key)
   return false
+}
+
+/**
+ * Record that a signal was seen working at `at` (the event's own moment):
+ * the finding about it, if the store holds one, reads as cleared once this
+ * is later than the last broken sighting. Only the latest moment is kept; an
+ * earlier one (a replay) changes nothing. Nothing is written where no
+ * finding is held. Never for a sign in NOT_CLEARABLE. Returns true when it
+ * wrote a later moment.
+ */
+export function noteWorking(db: ConfigHandle, id: AssumptionId, at: number): boolean {
+  if (NOT_CLEARABLE.includes(id) || !hasConfig(db)) return false
+  try {
+    if (db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`${FIELD_FINDING_PREFIX}${id}`) === undefined) return false
+    const key = `${FIELD_WORKING_PREFIX}${id}`
+    const was = workingMoment(db, id)
+    if (was !== null && was >= at) return false
+    db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(at))
+    return true
+  } catch { return false }
 }
 
 /** The findings no packet has carried yet, marked carried as of `at` (once
  *  per finding: a later session finds none). */
 export function takeNewFindings(db: ConfigHandle, at: number): FieldFinding[] {
-  const fresh = readFindings(db).filter((f) => f.carriedAt === null)
+  const fresh = readFindings(db).filter((f) => f.carriedAt === null && f.clearedAt === null)
   for (const f of fresh) {
     const held = db.prepare('SELECT value FROM store_config WHERE key = ?').get(`${FIELD_FINDING_PREFIX}${f.id}`) as { value: string } | undefined
     if (!held) continue
@@ -308,6 +386,8 @@ export function checkLaunch(db: ConfigHandle, e: { toolName: unknown; response: 
       noteSighting(db, { id: 'launch-run-id', at: e.at, version: clientVersionOf(e.transcriptPath), task: none.task })
       return
     }
+    // A launch that carries its run id: the sign working again.
+    noteWorking(db, 'launch-run-id', e.at)
     if (!hasConfig(db)) return
     // A later launch of the same run that names a type (or whose script the
     // journal cannot read as naming none) leaves the run with no mark.
@@ -349,6 +429,9 @@ export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string;
     if (asked) forgetDefaultAgents(db, e.run)
     // The run file's sign, whatever the lanes: the file the close read.
     if (runFileMissingBesideSubagents(db, e.run)) noteSighting(db, { id: 'run-file', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
+    else if (runFileFound(db, e.run)) noteWorking(db, 'run-file', e.at)
+    // Subagent events came for the run: that sign working again.
+    if (lanes.length > 0) noteWorking(db, 'subagent-events', e.at)
     if (lanes.length === 0) {
       // A notice with no usage of the client's own at its tail (e.usage
       // null: none there, or text after the closing tag) neither raises nor
@@ -364,8 +447,9 @@ export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string;
       noteSighting(db, { id: 'subagent-events', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task, agents: count === null && done === null ? null : Math.max(count ?? 0, done ?? 0), either: !replies })
       return
     }
-    if (asked && !lanes.some((t) => t === WORKFLOW_SUBAGENT_AGENT_TYPE)) {
-      noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
+    if (asked) {
+      if (lanes.some((t) => t === WORKFLOW_SUBAGENT_AGENT_TYPE)) noteWorking(db, 'default-type', e.at)
+      else noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
     }
   } catch { /* the check never costs the recording */ }
 }
@@ -401,6 +485,24 @@ export function stopLosesItsRun(db: RegistryHandle, e: { sessionId: string; agen
   try {
     if (typeof e.agentTranscriptPath !== 'string' || e.agentTranscriptPath === '') return null
     if (workflowRunOfTranscriptPath(e.agentTranscriptPath) !== null) return null
+    return placedOpenRunOfStop(db, e)
+  } catch { return null }
+}
+
+/** The stop's sign working again: the same lane (placed by something other
+ *  than a stop's path, in a run still open) stops with a path that names
+ *  that run. The run, or null where it does not. */
+export function stopKeepsItsRun(db: RegistryHandle, e: { sessionId: string; agentId: string; agentTranscriptPath: unknown }): string | null {
+  try {
+    if (typeof e.agentTranscriptPath !== 'string' || e.agentTranscriptPath === '') return null
+    const named = workflowRunOfTranscriptPath(e.agentTranscriptPath)
+    if (named === null) return null
+    return placedOpenRunOfStop(db, e) === named ? named : null
+  } catch { return null }
+}
+
+function placedOpenRunOfStop(db: RegistryHandle, e: { sessionId: string; agentId: string }): string | null {
+  try {
     if (!hasWorkflowLanes(db)) return null
     const lane = db.prepare("SELECT workflow_run, workflow_placed_by, kind FROM session_registry WHERE session_id = ? AND agent_id = ?").get(e.sessionId, e.agentId) as
       { workflow_run: string | null; workflow_placed_by: string | null; kind: string | null } | undefined
@@ -413,6 +515,11 @@ export function stopLosesItsRun(db: RegistryHandle, e: { sessionId: string; agen
 /** Raise the stop's sighting (see stopLosesItsRun) at the stop's own moment. */
 export function raiseStopPath(db: ConfigHandle, e: { run: string; transcriptPath: unknown; at: number }): void {
   try { noteSighting(db, { id: 'stop-path', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run }) } catch { /* the check never costs the recording */ }
+}
+
+/** The stop's sign seen working again (see stopKeepsItsRun), at the stop's own moment. */
+export function clearStopPath(db: ConfigHandle, e: { at: number }): void {
+  try { noteWorking(db, 'stop-path', e.at) } catch { /* the check never costs the recording */ }
 }
 
 // ── The doctor's section on workflow runs (D574) ──────────────────────
@@ -510,10 +617,10 @@ export function workflowRunsRow(r: WorkflowRunsReading): { status: 'ok' | 'warn'
   if (listed.length > 0) parts.push(`stopped unfinished: ${named(listed.map((s) => s.run))} (the client's list of background tasks stopped naming ${listed.length === 1 ? 'its workflow' : 'their workflows'}, noticed ${iso(Math.max(...listed.map((s) => s.at)))}, no result arrived)`)
   if (withSession.length > 0) parts.push(`stopped unfinished with ${withSession.length === 1 ? 'its session' : 'their sessions'}: ${named(withSession.map((s) => s.run))} (the session ended at an exit or was found gone, noticed ${iso(Math.max(...withSession.map((s) => s.at)))}, no result arrived)`)
   if (r.gaps.length > 0) parts.push(`with a gap in a lane: ${named(r.gaps)}`)
-  for (const f of r.findings) parts.push(`finding: ${findingDetail(f)}`)
+  for (const f of r.findings) parts.push(`${f.clearedAt !== null ? 'finding, cleared' : 'finding'}: ${findingDetail(f)}`)
   const stopped = r.stopped.length > 0 || r.gaps.length > 0
   return {
-    status: r.findings.length > 0 || stopped ? 'warn' : 'ok',
+    status: r.findings.some((f) => f.clearedAt === null) || stopped ? 'warn' : 'ok',
     detail: parts.length > 0 ? parts.join('; ') : 'none open, none stopped unfinished, none with a gap, no finding of the check',
   }
 }

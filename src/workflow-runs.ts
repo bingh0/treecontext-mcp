@@ -745,6 +745,22 @@ export function runFileMissingBesideSubagents(db: RegistryHandle, run: string): 
   return false
 }
 
+/**
+ * The affirmative of runFileMissingBesideSubagents: a candidate path of the
+ * run's file, confined as that reads, holds an entry of any kind (lstat
+ * finds it). The field check's run-file sign seen working again. False where
+ * the launch left no candidate or nothing is found.
+ */
+export function runFileFound(db: RegistryHandle, run: string): boolean {
+  const c = runFileCandidatesOf(db, run)
+  if (c === null) return false
+  for (const p of c.paths) {
+    if (workflowRunOfTranscriptPath(p) !== run || !confinedUnder(p, c.root)) continue
+    try { lstatSync(p); return true } catch { /* not there */ }
+  }
+  return false
+}
+
 /** One run's file, read as a file (readClientFile, under the session's own
  *  transcript directory) at a path whose run directory is the run's own
  *  (`.../workflows/<run>/journal.jsonl`), so another run's file is never

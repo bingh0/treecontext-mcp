@@ -67,7 +67,7 @@ it('the worst /clear packet stays under the client\'s cap with the chapter summa
   const lines = packet.split('\n')
   const late = lines.filter((l) => l.startsWith('The record of workflow run '))
   const stopped = lines.filter((l) => / stopped unfinished: /.test(l))
-  const findings = lines.filter((l) => /looks broken/.test(l))
+  const findings = lines.filter((l) => /looks broken|appears to hold more than one task notification/.test(l))
   const pass = lines.filter((l) => l.includes('an earlier version recorded with no name'))
   expect(pass).toEqual([runByPassLine({ named: 99_999, unsettled: 99_999 })])
   // every kind is there, at its most, and the chapter and bookmark whole

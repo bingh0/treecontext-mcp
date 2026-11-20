@@ -1563,10 +1563,14 @@ to say.
   a lane:` the runs that lost an event; and `finding:` an assumption of
   the journal that looks broken (the client stopped sending subagent
   start and stop events, a launch's result carries no run id, or no
-  default subagent reports the type `workflow-subagent`), since when and on
-  which client version. Open runs alone are `ok`: a workflow is running,
-  or its result has not arrived. A run stopped, a gap or a finding is
-  `warn`. What to do: read the run with `treecontext_export` and `run`.
+  default subagent reports the type `workflow-subagent`, or a message
+  appears to hold more than one task notification, so a result may have
+  gone unread), since when and on which client version. A finding clears
+  when its signal is seen working again (the row then says when it was last
+  seen broken and when it was seen working again, and no longer warns); the
+  message sign cannot be seen working again and stays. Open runs alone are `ok`: a workflow is running,
+  or its result has not arrived. A run stopped, a gap or a finding that
+  stands is `warn`. What to do: read the run with `treecontext_export` and `run`.
   A stopped run stays listed for as long as the store keeps the run; the
   doctor does not close it, and nothing closes a workflow's run by hand. A
   finding is something seen, never a verdict on the client: the journal

@@ -1703,6 +1703,8 @@ export function createServer(
               says: findingSentence(f),
               since: new Date(f.at * 1000).toISOString(),
               client_version: f.version,
+              last_seen_broken_at: new Date(f.lastAt * 1000).toISOString(),
+              ...(f.clearedAt !== null ? { cleared: true, seen_working_again_at: new Date(f.clearedAt * 1000).toISOString() } : {}),
             })),
           }
         }

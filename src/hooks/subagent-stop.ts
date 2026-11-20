@@ -70,7 +70,7 @@ import { eventNowSec, replaying, whyLate } from './replay-context.js'
 import { outageWaitOf, waitAtDoor } from './door-wait.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
-import { stopLosesItsRun, raiseStopPath } from '../field-check.js'
+import { stopLosesItsRun, stopKeepsItsRun, raiseStopPath, clearStopPath, FIELD_FINDING_PREFIX } from '../field-check.js'
 import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
 
 /**
@@ -273,6 +273,20 @@ function raiseStopPathOn(dbPath: string, run: string, sessionTranscript: unknown
   }
 }
 
+/** The stop's sign seen working again (field-check.ts stopKeepsItsRun); called
+ *  only where the guard's read found a finding of it held. */
+function clearStopPathOn(dbPath: string, at: number): void {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
+    clearStopPath(db, { at })
+  } catch (err) {
+    dbg('hook:subagent-stop', 'field check at a stop FAILED', { error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
 /** D487: the client's list of background tasks at a subagent's stop
  *  (background-tasks.ts), after the stop itself is written. */
 function noteListAtStop(input: Record<string, unknown>): void {
@@ -329,6 +343,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // lane the registry places in an open run stops with a path naming none;
     // read on the guard's connection below, written only where it shows.
     let lostRun: string | null = null
+    let keptRun = false
     if (ref && !codex) {
       let guard: DatabaseType | null = null
       try {
@@ -336,11 +351,16 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
         guard.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()
         stop = atStopOn(guard, ref, agentType)
         if (transcript !== null && workflowRunOfTranscriptPath(transcript) === null) lostRun = stopLosesItsRun(guard, { sessionId: ref.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript })
+        // The sign working again, only where a finding of it is held.
+        else if (transcript !== null && stopKeepsItsRun(guard, { sessionId: ref.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript }) !== null) {
+          keptRun = guard.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`${FIELD_FINDING_PREFIX}stop-path`) !== undefined
+        }
       } catch (err) {
         dbg('hook:subagent-stop', 'registration lookup FAILED — kept as a subagent summary', { error: err instanceof Error ? err.message : String(err) })
       } finally { if (guard) guard.close() }
     }
     if (lostRun !== null && ref) raiseStopPathOn(dbPath, lostRun, input['transcript_path'], at)
+    else if (keptRun) clearStopPathOn(dbPath, at)
     const internal = stop.internal
     // The report, from where the client put it (D492, D493, D371):
     //  - the reply the subagent handed back through its own tool call (a

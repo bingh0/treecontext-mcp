@@ -28,7 +28,7 @@ import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine, HELD_PENDING_FILE }
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../src/workflow-runs.js'
 import { recordHookGap } from '../src/hooks/gap-ledger.js'
 import {
-  noteSighting, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
+  noteSighting, noteWorking, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
   scriptNamesAgentType, ASSUMPTION_WORDS, TRANSCRIPT_HEAD_BYTES, TRANSCRIPT_TAIL_BYTES, checkLaunch, readWorkflowRuns, workflowRunsRow,
   FIELD_SCRIPT_PREFIX, type FieldFinding, type ConfigHandle, type WorkflowRunsReading,
 } from '../src/field-check.js'
@@ -83,7 +83,8 @@ describe('what a finding keeps (library)', () => {
     expect(noteSighting(db, { id: 'launch-run-id', at: 1000, version: '9.9.0', task: 't1' })).toBe(true)
     expect(noteSighting(db, { id: 'launch-run-id', at: 1000, version: '9.9.0', task: 't1' })).toBe(false)
     expect(noteSighting(db, { id: 'launch-run-id', at: 2000, version: '9.9.1', task: 't2' })).toBe(false)
-    expect(readFindings(db)).toEqual([{ id: 'launch-run-id', at: 1000, version: '9.9.0', run: null, task: 't1', agents: null, either: false, carriedAt: null }])
+    // the first moment stays; the latest broken sighting moves (lastAt)
+    expect(readFindings(db)).toEqual([{ id: 'launch-run-id', at: 1000, version: '9.9.0', run: null, task: 't1', agents: null, either: false, carriedAt: null, lastAt: 2000, clearedAt: null }])
   })
 
   it('a sighting of an earlier moment (an event replayed behind a later one) moves the moment back; it never moves forward', () => {
@@ -389,7 +390,11 @@ describe('the counts are the tail usage\'s, whatever the result or the failures 
     expect(own.count).toBeGreaterThan(0)
     expect(agentsOfResult(prompt)).toEqual(own)
     runHook(w, 'user-prompt-submit', { ...at(result), prompt })
-    expect(findingsOf(w)).toMatchObject([{ id: 'subagent-events', run: l.run, either: false }])
+    // A prompt that holds a second opening of the tag (the composed one) also
+    // appears to hold more than one notification: that note rides beside.
+    const forged = prompt.split('<task-notification>').length > 2
+    expect(findingsOf(w).filter((f) => f.id !== 'two-results')).toMatchObject([{ id: 'subagent-events', run: l.run, either: false }])
+    expect(findingsOf(w).some((f) => f.id === 'two-results')).toBe(forged)
   }, 240_000)
 })
 
@@ -922,4 +927,114 @@ describe('a message that appears to hold more than one notification is noted (th
     runHook(w, 'user-prompt-submit', { session_id: String(y!['session_id']), prompt, hook_event_name: 'UserPromptSubmit', cwd: w.proj })
     expect(findingsOf(w).filter((f) => f.id === 'two-results')).toHaveLength(1)
   }, 240_000)
+})
+
+describe('a finding clears when its signal is seen working again (the owner\'s ruling of 2026-11-20; library)', () => {
+  const T1 = 1_700_000_000
+  const sighting = (id: 'launch-run-id' | 'stop-path' | 'two-results', at: number) => ({ id, at, version: '9.9.0' as string | null })
+
+  it('is cleared by a later working moment, keeps the moment it was last seen broken, and the doctor says so and no longer warns', () => {
+    const db = memoryConfig()
+    expect(noteSighting(db, sighting('stop-path', T1))).toBe(true)
+    // seen broken again, later: the first moment stays, the last moves
+    noteSighting(db, sighting('stop-path', T1 + 50))
+    expect(readFindings(db)[0]).toMatchObject({ at: T1, lastAt: T1 + 50, clearedAt: null })
+    expect(noteWorking(db, 'stop-path', T1 + 100)).toBe(true)
+    const [f] = readFindings(db)
+    expect(f).toMatchObject({ id: 'stop-path', at: T1, lastAt: T1 + 50, clearedAt: T1 + 100 })
+    expect(findingSentence(f!)).toContain(`last seen broken at ${new Date((T1 + 50) * 1000).toISOString()}`)
+    expect(findingSentence(f!)).toContain(`seen working again at ${new Date((T1 + 100) * 1000).toISOString()}`)
+    const reading: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: [f!], any: true }
+    const row = workflowRunsRow(reading)!
+    expect(row.status).toBe('ok')
+    expect(row.detail).toContain('finding, cleared:')
+    expect(row.detail).toContain('last seen broken at')
+    // a standing finding warns
+    expect(workflowRunsRow({ ...reading, findings: [{ ...f!, clearedAt: null }] })!.status).toBe('warn')
+    db.close()
+  })
+
+  it('a replay of the broken event, or of the working one, neither clears and re-raises nor changes what is held; a packet never carries a cleared finding', () => {
+    const db = memoryConfig()
+    noteSighting(db, sighting('launch-run-id', T1))
+    noteWorking(db, 'launch-run-id', T1 + 100)
+    const held = readFindings(db)
+    // the same broken event again (a replay): the same cleared finding
+    expect(noteSighting(db, sighting('launch-run-id', T1))).toBe(false)
+    expect(readFindings(db)).toEqual(held)
+    // the working one again, and an earlier one: nothing moves
+    expect(noteWorking(db, 'launch-run-id', T1 + 100)).toBe(false)
+    expect(noteWorking(db, 'launch-run-id', T1 + 10)).toBe(false)
+    expect(readFindings(db)).toEqual(held)
+    expect(takeNewFindings(db, T1 + 200)).toEqual([])
+    db.close()
+  })
+
+  it('a broken sighting after the working moment raises it again as a new finding, carried by a packet once more', () => {
+    const db = memoryConfig()
+    noteSighting(db, sighting('launch-run-id', T1))
+    expect(takeNewFindings(db, T1 + 5)).toHaveLength(1)
+    noteWorking(db, 'launch-run-id', T1 + 100)
+    expect(takeNewFindings(db, T1 + 110)).toEqual([])
+    expect(noteSighting(db, sighting('launch-run-id', T1 + 300))).toBe(true)
+    const [f] = readFindings(db)
+    expect(f).toMatchObject({ at: T1 + 300, lastAt: T1 + 300, clearedAt: null, carriedAt: null })
+    expect(takeNewFindings(db, T1 + 400)).toHaveLength(1)
+    db.close()
+  })
+
+  it('a working moment is written only where a finding is held, and never for the one sign that cannot be seen working again', () => {
+    const db = memoryConfig()
+    expect(noteWorking(db, 'stop-path', T1)).toBe(false)
+    expect((db as unknown as ConfigHandle).prepare("SELECT COUNT(*) AS n FROM store_config WHERE key LIKE 'field_working:%'").get()).toEqual({ n: 0 })
+    noteSighting(db, sighting('two-results', T1))
+    expect(noteWorking(db, 'two-results', T1 + 100)).toBe(false)
+    expect(readFindings(db)[0]).toMatchObject({ id: 'two-results', clearedAt: null })
+    db.close()
+  })
+})
+
+describe('a finding clears when the client is seen doing again what the finding said it stopped doing (recorded session, installed hooks)', () => {
+  it('a recorded workflow replayed whole clears the findings of the signs it shows working: the launch\'s run id, the subagent events, the stop\'s path, the run file; the message sign stays', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    // Findings seeded by the check itself, at a moment before the replay:
+    // the store holds them as if an earlier session had raised them.
+    const seed = new DatabaseSync(w.dbPath!)
+    for (const id of ['launch-run-id', 'subagent-events', 'stop-path', 'run-file', 'two-results'] as const) {
+      noteSighting(seed as unknown as ConfigHandle, { id, at: 1_000_000, version: '9.0.0' })
+    }
+    seed.close()
+    expect(findingsOf(w).map((f) => [f.id, f.clearedAt])).toEqual([
+      ['launch-run-id', null], ['run-file', null], ['stop-path', null], ['subagent-events', null], ['two-results', null],
+    ])
+    clientRunFilesBeside(w, V, THREE)
+    replayRecordedSession(w, recordedSession(V, THREE))
+    const after = Object.fromEntries(findingsOf(w).map((f) => [f.id, f]))
+    for (const id of ['launch-run-id', 'subagent-events', 'stop-path', 'run-file']) {
+      expect(after[id]!.clearedAt, `${id} cleared`).not.toBeNull()
+      expect(after[id]!.lastAt).toBe(1_000_000)
+    }
+    expect(after['two-results']!.clearedAt).toBeNull()
+    const row = runsRow(doctor(w))
+    expect(row[0]).toContain('finding, cleared: the assumption that the launch\'s result carries the run\'s id looked broken')
+    expect(row[0]).toContain('last seen broken at 1970-01-12T13:46:40.000Z')
+    expect(row[0]).toContain('appears to hold more than one task notification')
+  }, 240_000)
+
+  it('a launch with no run id raises the finding, the next launch that carries one clears it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, THREE)
+    const { event } = launchOf(events)
+    const cwd = w.proj!
+    const at = (e: Record<string, unknown>, response: unknown): Record<string, unknown> => ({ ...e, cwd, session_id: w.sessionId, transcript_path: replayedTranscriptPath(w, e, 'transcript_path'), tool_response: response })
+    const broken = { ...(event['tool_response'] as Record<string, unknown>) }
+    delete broken['runId']
+    runHook(w, 'post-tool-use', at(event, broken))
+    expect(findingsOf(w)[0]).toMatchObject({ id: 'launch-run-id', clearedAt: null })
+    runHook(w, 'post-tool-use', at(event, event['tool_response']))
+    expect(findingsOf(w)[0]!.clearedAt).not.toBeNull()
+    expect(runsRow(doctor(w))[0]).toContain('seen working again at')
+  }, 120_000)
 })
