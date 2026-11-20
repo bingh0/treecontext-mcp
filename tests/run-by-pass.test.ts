@@ -21,7 +21,10 @@ import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync 
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { spawn } from 'node:child_process'
 import { spawnNodeTs, spawnNodeTsAsync } from './helpers/cli-spawn.js'
+import { lockStore, killAndReap } from './journal/run-world.js'
+import { readPendingLines } from '../src/persistence/held-events.js'
 import { composeUnnamedStore } from './helpers/compose-unnamed-store.js'
 import { openCaptureSandbox, openCaptureWorld, adoptCaptureStore, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
@@ -36,6 +39,7 @@ import { BY_NEVER_IDENTIFIED, BY_RECORDS, WHY_LIBRARY_NAMED_NO_ONE, WHY_IMPORTED
 
 const FIXTURES = join(TS_ROOT, 'tests', 'fixtures', 'installs', '0.1.0-beta.4', 'unnamed-runs')
 const OPENER = join(TS_ROOT, 'tests', 'helpers', 'store-opener.ts')
+const HOOK_CLOCK = new URL('./helpers/hook-clock.mjs', import.meta.url).href
 const dirs: string[] = []
 const worldDefers: Array<() => unknown> = []
 afterEach(async () => {
@@ -267,41 +271,90 @@ describe('the pass\'s cost and a hook met during it', () => {
     expect(decoded(db).filter((r) => r.src === BY_RECORDS)).toHaveLength(1600)
   }, 60_000)
 
-  it('a real hook fired while the pass holds the store is accounted for afterwards', async () => {
+  /**
+   * A store an earlier build wrote (schema 37, the 7-run recording), its
+   * write lock held by another process as the upgrade's ladder holds it
+   * (store-write-locker.cjs: BEGIN IMMEDIATE, readers left reading), and
+   * the main agent's recorded prompt and Bash call (2.1.327
+   * workflow-stopped-by-tool) fired through the real hooks at a set moment.
+   * `releaseAfterMs`: a killer process ends the lock that long after the
+   * hooks start (inside the hooks' 7 s budget), or null: held until the
+   * hooks have returned (past it). Then this build opens the store
+   * (migration and pass) and the drain runs.
+   */
+  async function hookAgainstHeldStore(releaseAfterMs: number | null): Promise<{ calls: Array<{ created_at: number }>; prompts: number; gaps: number; pending: number; heldWhole: number; at: number; ms: number }> {
+    const w: CaptureWorld & { dbPath?: string } = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    const locker = await lockStore(w as never, 'writes')
+    if (releaseAfterMs !== null) {
+      const killer = spawn(process.execPath, ['-e', `setTimeout(() => { try { process.kill(${locker.pid!}, 'SIGKILL') } catch {} }, ${releaseAfterMs})`], { stdio: 'ignore' })
+      worldDefers.push(() => { try { killer.kill('SIGKILL') } catch { /* gone */ } })
+    }
+    const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    const bash = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Bash' && e['agent_id'] === undefined)
+    const prompt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit')
+    const session = String(events[bash]!['session_id'])
+    const at = Math.floor(Date.now() / 1000) - 3600
+    const t0 = Date.now()
+    replayRecordedSession(w, events, { lines: (l) => l === prompt || l === bash, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) } })
+    const ms = Date.now() - t0
+    const heldWhole = readPendingLines(w.dbPath!).length
+    await killAndReap(locker)
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      return {
+        calls: raw.prepare("SELECT created_at FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.tool_name') = 'Bash'").all(session) as Array<{ created_at: number }>,
+        prompts: (raw.prepare("SELECT count(*) AS n FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.role') = 'user'").get(session) as { n: number }).n,
+        gaps: (raw.prepare("SELECT count(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").get() as { n: number }).n,
+        pending: readPendingLines(w.dbPath!).length,
+        heldWhole, at, ms,
+      }
+    } finally { raw.close() }
+  }
+
+  it('a store released inside the hooks\' budget: the prompt and the call are stored once, at their moment, no gap, nothing held', async () => {
+    const r = await hookAgainstHeldStore(2000)
+    expect([r.calls.length, r.prompts, r.gaps, r.pending, r.heldWhole]).toEqual([1, 1, 0, 0, 0])
+    expect(Math.abs(r.calls[0]!.created_at - r.at)).toBeLessThan(5)
+  }, 120_000)
+
+  it('a store held past the hooks\' budget (an upgrade\'s long pass): both events wait whole, and after the open and a drain are stored once at their moment, no gap, nothing left pending', async () => {
+    const r = await hookAgainstHeldStore(null)
+    // Held whole beside the store, not dropped as gaps.
+    expect(r.heldWhole).toBe(2)
+    expect([r.calls.length, r.prompts, r.gaps, r.pending]).toEqual([1, 1, 0, 0])
+    expect(Math.abs(r.calls[0]!.created_at - r.at)).toBeLessThan(5)
+  }, 120_000)
+
+  it('smoke: a real pass over a composed 5,000-run store with a hook fired during it loses nothing', async () => {
     const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
     openCaptureSandbox(w)
     mkdirSync(dirname(w.dbPath!), { recursive: true })
     composeUnnamedStore(w.dbPath!, 5000, 'each')
     const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
     const bash = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Bash' && e['agent_id'] === undefined)
-    const prompt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit')
     const session = String(events[bash]!['session_id'])
     const opener = spawnNodeTsAsync(OPENER, [w.dbPath!], { home: w.home! })
     const exited = new Promise<number | null>((resolve) => opener.once('exit', (code) => resolve(code)))
-    let stderr = ''
-    opener.stderr.on('data', (c: Buffer) => { stderr += c.toString() })
     const backup = `${w.dbPath!}.pre-migration-v37.bak`
     const deadline = Date.now() + 60_000
     while (!existsSync(backup)) { if (Date.now() > deadline) throw new Error('no backup'); await new Promise((r) => setTimeout(r, 20)) }
-    await new Promise((r) => setTimeout(r, 300))
-    let during = true
-    void exited.then(() => { during = false })
-    // Started while the opener still holds the store (its hooks start a
-    // second or so later, still well inside a pass of about 6 s).
-    const firedDuring = during
-    replayRecordedSession(w, events, { lines: (l) => l === prompt || l === bash })
-    expect(await exited, stderr).toBe(0)
+    replayRecordedSession(w, events, { lines: (l) => l === bash })
+    expect(await exited).toBe(0)
     await adoptCaptureStore(w)
     await drainStaging(w)
     const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
     try {
       const calls = raw.prepare("SELECT count(*) AS n FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.tool_name') = 'Bash'").get(session) as { n: number }
       const gaps = raw.prepare("SELECT count(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").get() as { n: number }
-      expect([calls.n, gaps.n]).toEqual([1, 0])
+      expect([calls.n, gaps.n, readPendingLines(w.dbPath!).length]).toEqual([1, 0, 0])
     } finally { raw.close() }
-    console.log(`the hooks started ${firedDuring ? 'during' : 'after'} the pass (still running when they returned: ${String(during)}); the call is in the store`)
-    expect(firedDuring).toBe(true)
-  }, 120_000)
+  }, 180_000)
 })
 
 describe('one rule with the live heal, and a session end settles only its own', () => {

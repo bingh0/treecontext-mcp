@@ -133,7 +133,24 @@ export function outageWaitOf(dbPath: string, sessionId: string, also: readonly s
   if (isCodexHook()) return doorWaitOf(dbPath, sessionId, also)
   const door = doorWaitOf(dbPath, sessionId, also)
   if (door !== null) {
-    if (door.schema !== null) return door
+    if (door.schema !== null) {
+      // A store below this build's schema can still be one that cannot be
+      // written now: the upgrade's own ladder holds its write lock while it
+      // migrates (the pass over runs recorded "unnamed", D548, can outlast
+      // a hook's budget on a large store). An event met then waits whole
+      // as at any outage, never staged into a lock it cannot get past (it
+      // was a gap there: unit 8's review). A store merely served by an
+      // older build takes the probe's write and its events go as before.
+      if (opts.probe === false || sessionOutageOf(dbPath, [sessionId, ...also]) === null) {
+        if (opts.probe === false) return door
+        const refused = storeWriteRefusal(dbPath, hookDeadlineLeft(HOOK_STARTED_AT))
+        if (refused === null) return door
+        const id = markSessionOutage(dbPath, sessionId, refused, Date.now())
+        return { ...door, outage: refused, outageId: id, probed: true }
+      }
+      const o = sessionOutageOf(dbPath, [sessionId, ...also])!
+      return { ...door, outage: o.refusal, outageId: o.id }
+    }
     const o = sessionOutageOf(dbPath, [sessionId, ...also])
     return o !== null ? { ...door, outage: o.refusal, outageId: o.id } : door
   }
