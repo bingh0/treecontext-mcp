@@ -46,6 +46,7 @@ import type { Database } from './database.js'
 import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY } from '../references.js'
 import { placementsOf, type PlacedLane } from './lane-scope.js'
 import { sessionOf, NO_SESSION } from '../dedup-identity.js'
+import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, isGuessedWriterSrc } from './curated-index.js'
 import { sessionChainWith } from '../checkpoints.js'
 import { agentStampOf, selfOf, selfWriterOf } from './session-registry.js'
 import { capRefusalsOf, confirmedCapRefusal, legOf, legWriterOf, workerOfSession, settleLegKey, unsettleLegKey, recordOpenedRun, WORKER_AGENT_ID } from './leg-registry.js'
@@ -536,7 +537,33 @@ export function healWriterFromEcho(db: Database, opts: {
     if (JSON.stringify(next) !== JSON.stringify(meta)) {
       db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(next), now, opts.nodeId)
     }
+    if (row.dedup_class === GUESSED_CURATED_CLASS) settleGuessedClass(db, opts.nodeId, row.tree_id)
     return result
   })
 }
 
+/**
+ * Owner ruling 16: a note written under a guessed writer held no curated
+ * slot (curated-index.ts GUESSED_CURATED_CLASS), so no later note was
+ * folded into it. Once its echo names the writer exactly, the row is a
+ * known writer's note: it takes the slot when no other row holds that text
+ * in its tree, and later identical notes fold into it; when another row
+ * already holds it (a known writer's, or another guessed row healed
+ * first), the row takes `curated_dup`, outside the index, as an update's
+ * twin does (store.ts arbiterUpdateValues). The two rows stay two, never
+ * merged into one: each is its own writer's record, in its own lane, and
+ * each echo healed its own row. The class follows the row's metadata the
+ * way every update recomputes it, so the column never diverges from its
+ * derivation. Idempotent: a row already settled is left as it is.
+ */
+export function settleGuessedClass(db: Database, nodeId: string, treeId: number): void {
+  const r = db.prepare('SELECT dedup_class, fingerprint, metadata_json FROM nodes WHERE node_id = ?').get(nodeId) as
+    | { dedup_class: string; fingerprint: string | null; metadata_json: string | null }
+    | undefined
+  if (!r || r.dedup_class !== GUESSED_CURATED_CLASS) return
+  if (isGuessedWriterSrc(parse(r.metadata_json)?.['_writer_src'])) return
+  const holder = db.prepare(
+    `SELECT 1 AS x FROM nodes WHERE tree_id = ? AND fingerprint = ? AND ${CURATED_INDEX_WHERE} AND node_id != ? LIMIT 1`,
+  ).get(treeId, r.fingerprint, nodeId)
+  db.prepare('UPDATE nodes SET dedup_class = ? WHERE node_id = ?').run(holder !== undefined ? CURATED_DUP_CLASS : 'curated', nodeId)
+}

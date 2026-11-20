@@ -104,7 +104,9 @@ function ownersOf(s: Session): Map<string, Owner> {
  *  window, DEDUP_WINDOW_SECS, 300 s from the last occurrence, by the lane's
  *  session and agent): a call whose agent made the identical call (tool,
  *  input and result) earlier in the same session, its hook run within 300 s
- *  of that one's. Read from the recording and the replay's clock only. */
+ *  of that one's. Read from the recording and the replay's clock only.
+ *  Owner ruling 14: a call the client gave its own id (`tool_use_id`) is
+ *  never folded, so only a call with none can be. */
 function foldsOf(s: Session, owners: Map<string, Owner>): Set<string> {
   const out = new Set<string>()
   const key = (e: Record<string, unknown>): string => JSON.stringify([e['tool_name'], e['tool_input'], e['tool_response'] ?? e['error']])
@@ -112,6 +114,7 @@ function foldsOf(s: Session, owners: Map<string, Owner>): Set<string> {
   for (const [id, o] of [...owners].sort((x, y) => x[1].line - y[1].line)) {
     const e = s.events[o.line]!
     if (!TOOL_EVENTS.has(String(e['hook_event_name']))) continue
+    if (typeof e['tool_use_id'] === 'string' && e['tool_use_id'] !== '') continue
     const k = `${o.session}|${o.agent ?? ''}|${key(e)}`
     const at = s.fired.get(o.line)?.startedAt
     const prev = last.get(k)
@@ -474,9 +477,9 @@ describe('the tools door while a workflow runs: an insert through the real MCP s
   }, 300_000)
 })
 
-// ── 1d. A probe for the owner (the confirmation's item 4): pins today's ──
+// ── 1d. The owner's ruling 16 on the probe of the confirmation's item 4 ─
 
-describe('OWNER QUESTION, pinned as built: two live workflow subagents insert the same note while the main agent works beside them', () => {
+describe('owner ruling 16: two live workflow subagents insert the same note while the main agent works beside them', () => {
   // As workflow-identical-notes' subagents did (beta.4 answered the second
   // and third "deduplicated", "already in your own lane"). The replay of
   // workflow-main-agent-works-alongside stops after the main agent's own
@@ -484,10 +487,10 @@ describe('OWNER QUESTION, pinned as built: two live workflow subagents insert th
   // made through the real MCP server of that session, as two subagents'
   // calls reach it (one server, one connection: nothing in the call names
   // the caller). No echo of this build's inserts is recorded, so no heal
-  // follows. This pins what the store does today; whether two subagents'
-  // identical notes should be one row stamped main is the owner's question,
-  // not a ruling this test makes.
-  it('the first is stored stamped main, concurrent; the second is answered as a duplicate of it, one row in all', async () => {
+  // follows. The owner ruled (16) that a note is never folded into a row
+  // whose writer is only a guess: two rows, each its own call's, each
+  // healed by its own echo when one comes (tests/dedup-rulings.test.ts).
+  it('the first is stored stamped main, concurrent; the second is its own row, not deduplicated, two rows in all', async () => {
     const w = world()
     await openCaptureWorld(w)
     const s = prepared(w, '2.1.328', 'workflow-main-agent-works-alongside.ndjson')
@@ -499,16 +502,14 @@ describe('OWNER QUESTION, pinned as built: two live workflow subagents insert th
     const call = async (): Promise<Record<string, unknown>> => parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content: 'no issues found' } }))
     const first = await call()
     const second = await call()
-    console.log(`[row-integrity] owner probe: first reply ${JSON.stringify(first)}`)
-    console.log(`[row-integrity] owner probe: second reply ${JSON.stringify(second)}`)
     await drainStaging(w)
     expect([first['writer'], first['writer_src'], first['deduplicated'] ?? false]).toEqual(['main', 'concurrent', false])
-    expect(second['deduplicated']).toBe(true)
-    expect(second['node_id']).toBe(first['node_id'])
+    expect([second['writer'], second['writer_src'], second['deduplicated'] ?? false]).toEqual(['main', 'concurrent', false])
+    expect(second['node_id']).not.toBe(first['node_id'])
     const db = new DatabaseSync(w.dbPath!, { readOnly: true })
     try {
       const rows = db.prepare("SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_src') AS src FROM nodes WHERE content = 'no issues found'").all()
-      expect(rows).toEqual([{ writer: 'main', src: 'concurrent' }])
+      expect(rows).toEqual([{ writer: 'main', src: 'concurrent' }, { writer: 'main', src: 'concurrent' }])
     } finally { db.close() }
   }, 300_000)
 })

@@ -48,3 +48,40 @@ export const WORKER_INDEX_WHERE = `dedup_class = '${WORKER_CURATED_CLASS}'`
 
 export const WORKER_INDEX_DDL =
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_nodes_worker_curated_fp ON nodes(tree_id, session_key, fingerprint) WHERE ${WORKER_INDEX_WHERE};`
+
+/**
+ * A note whose writer is only a guess (owner ruling 16, migration 045): a
+ * row the tools door stamped `provisional`, `concurrent` or `ambiguous`,
+ * whose call's echo has not yet named its writer (D240). Such a row holds
+ * no curated slot, so no later note is ever folded into it: two subagents'
+ * identical notes written while the store cannot tell them apart are two
+ * rows, each healed by its own echo. The class lies outside both unique
+ * indexes above (their predicates name `'curated'` and `'worker_curated'`
+ * alone), so the indexes keep their definitions; what changes is which
+ * rows they hold, and 045 moves the existing rows whose stamp is still a
+ * guess out of the curated index into this class. When the echo names the
+ * writer exactly, the row takes the slot if no other row holds it, and
+ * `curated_dup` (outside the index, as an update's twin does) if one does
+ * (writer-heal.ts settleGuessedClass): the two rows stay two, never merged.
+ */
+export const GUESSED_CURATED_CLASS = 'curated_guessed'
+
+/** A curated row outside the index because another row holds its text's
+ *  slot (store.ts arbiterUpdateValues; writer-heal.ts settleGuessedClass). */
+export const CURATED_DUP_CLASS = 'curated_dup'
+
+/** The writer stamps that are a guess (D240; writer-heal.ts NOT_EXACT_SRC). */
+export const GUESSED_WRITER_SRCS: readonly string[] = ['provisional', 'concurrent', 'ambiguous']
+
+export function isGuessedWriterSrc(src: unknown): boolean {
+  return typeof src === 'string' && GUESSED_WRITER_SRCS.includes(src)
+}
+
+/** A note's classes, the slot holder's and the guessed writer's: an import
+ *  of a file with no ids matches its content across both (importJson), so
+ *  a file imported twice still lands once. */
+export const CURATED_TEXT_CLASSES_SQL = `('curated', '${GUESSED_CURATED_CLASS}')`
+
+export function isCuratedNoteClass(cls: string): boolean {
+  return cls === 'curated' || cls === GUESSED_CURATED_CLASS
+}

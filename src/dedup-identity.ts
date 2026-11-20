@@ -20,7 +20,7 @@
  */
 import { isIdentityRow, RUN_DEDUP_CLASS } from './run-kinds.js'
 import { recoveryIdentityOf } from './persistence/recovery-snapshot.js'
-import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
+import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, isGuessedWriterSrc } from './persistence/curated-index.js'
 import { WORKER_AGENT_ID } from './persistence/leg-registry.js'
 
 /** Sentinel session key for rows with no resolvable session identity.
@@ -82,7 +82,7 @@ export function isAutoCaptureSource(source: string | null | undefined): boolean 
 export function dedupClassOf(
   sourceLabel: string | null | undefined,
   meta: Record<string, unknown> | null,
-): 'auto' | 'curated' | typeof RUN_DEDUP_CLASS | typeof WORKER_CURATED_CLASS {
+): 'auto' | 'curated' | typeof RUN_DEDUP_CLASS | typeof WORKER_CURATED_CLASS | typeof GUESSED_CURATED_CLASS {
   if (isAutoCaptureSource(effectiveSource(sourceLabel, meta))) return 'auto'
   // D329: a run's rows (a checkpoint, a brief, a run's open and close) are
   // identified by their place in the run, never by their text: two legs
@@ -95,7 +95,18 @@ export function dedupClassOf(
   if (isIdentityRow(meta) || recoveryIdentityOf(meta) !== null) return RUN_DEDUP_CLASS
   // D391: a ticket-door worker's curated row dedups in its own lane, its
   // session, never against another lane's (curated-index.ts).
-  return isWorkerLaneStamp(meta) ? WORKER_CURATED_CLASS : 'curated'
+  if (isWorkerLaneStamp(meta)) return WORKER_CURATED_CLASS
+  // Owner ruling 16: a note whose writer is only a guess holds no slot, so
+  // nothing is ever folded into it (curated-index.ts).
+  return isGuessedWriterSrc(meta?.['_writer_src']) ? GUESSED_CURATED_CLASS : 'curated'
+}
+
+/** Owner ruling 14: the client's own id for a captured tool call. A call
+ *  that carries one is never folded into another row; only a re-delivery
+ *  of the same call (the same id) finds its own row. */
+export function callIdOf(meta: Record<string, unknown> | null): string | null {
+  const id = meta?.['tool_use_id']
+  return typeof id === 'string' && id !== '' ? id : null
 }
 
 /**

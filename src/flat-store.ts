@@ -39,7 +39,7 @@ import { contentFingerprint } from './fingerprint.js'
 import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } from './run-by.js'
 import { dbg } from './debug.js'
 import { CAPTURE_SEQ_COLUMN, CAPTURE_SEQ_FIELD, captureOrder, importOrder } from './persistence/capture-seq.js'
-import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, parseMeta, NO_SESSION } from './dedup-identity.js'
+import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, callIdOf, parseMeta, NO_SESSION } from './dedup-identity.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
 import { RECOVERY_SNAPSHOT_SOURCE, recoveryIdentityOf } from './persistence/recovery-snapshot.js'
@@ -57,7 +57,7 @@ import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, R
 import { readFindings, type FieldFinding } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
-import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
+import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, CURATED_TEXT_CLASSES_SQL, isCuratedNoteClass } from './persistence/curated-index.js'
 import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
@@ -618,14 +618,36 @@ export class FlatStore implements MemoryStore {
   ): boolean {
     const cls = dedupClassOf(sourceLabel, meta)
     if (cls === 'auto') {
-      return this.persistence.liveAnchor(treeId, anchorKeyOf(meta), fp, createdAt, DEDUP_WINDOW_SECS) !== undefined
+      return this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt) !== undefined
     }
+    // Owner ruling 16: a guessed writer's note is a duplicate only of the
+    // row holding the slot, whose writer is known.
+    if (cls === GUESSED_CURATED_CLASS) return this.persistence.curatedHolder(treeId, fp) !== undefined
     // A recovery row dedups by its claim (D375); a run's rows by identity
     // alone, never by text (D329).
     // D391: a worker's curated row dedups within its own session alone.
     if (cls === WORKER_CURATED_CLASS) return this.persistence.workerHolder(treeId, sessionOf(meta), fp) !== undefined
     if (cls !== 'curated') return this.recoveryHolder(treeId, meta) !== undefined
     return this.persistence.curatedHolder(treeId, fp) !== undefined
+  }
+
+  /**
+   * The row a captured row folds into, if any (D2's window, D509's lane
+   * key): the live anchor of its lane and text. Owner ruling 14: a call
+   * that carries the client's own id folds only into the row of that same
+   * call (a re-delivery of it), never into another call's row, nor into a
+   * row with no id; a row with no id folds as before. One predicate for
+   * the insert, the import and the merge.
+   */
+  private autoFoldTarget(
+    treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, createdAt: number,
+  ): { nodeId: string; lastSeen: number } | undefined {
+    const anchor = this.persistence.liveAnchor(treeId, sessionKey, fp, createdAt, DEDUP_WINDOW_SECS)
+    if (anchor === undefined) return undefined
+    const id = callIdOf(meta)
+    if (id === null) return anchor
+    const held = this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(anchor.nodeId) as { metadata_json: string | null } | undefined
+    return held !== undefined && callIdOf(parseMeta(held.metadata_json)) === id ? anchor : undefined
   }
 
   /** D375: the recovery row already written for this claim, the same
@@ -2406,7 +2428,7 @@ export class FlatStore implements MemoryStore {
       // D415: a turn's opening prompt is never folded into an earlier turn's.
       if (isAuto && meta?.['kind'] !== TURN_PROMPT_KIND) {
         const sessionKey = anchorKeyOf(meta)
-        const anchor = this.persistence.liveAnchor(this.treeId, sessionKey, fp, createdAt, DEDUP_WINDOW_SECS)
+        const anchor = this.autoFoldTarget(this.treeId, sessionKey, fp, meta, createdAt)
         if (anchor) {
           this.persistence.slideAnchor(this.treeId, sessionKey, fp, createdAt)
           const sup = this.applySupersedes(ownSupersedes, anchor.nodeId)
@@ -2440,7 +2462,12 @@ export class FlatStore implements MemoryStore {
         sourceLabel: source,
         metadata: meta,
       }
-      const inserted = this.persistence.insertNode(this.treeId, node)
+      // Owner ruling 16: a note whose writer is only a guess holds no slot
+      // (its class is outside the curated index), so nothing is folded
+      // into it; it is itself folded only into a row whose writer is known,
+      // the holder of the slot, exactly as any note is.
+      const guessedHolder = dedupClassOf(source, meta) === GUESSED_CURATED_CLASS ? this.persistence.curatedHolder(this.treeId, fp) : undefined
+      const inserted = guessedHolder === undefined && this.persistence.insertNode(this.treeId, node)
       if (!inserted) {
         // Curated twin: the index refused the row, so the survivor is the
         // one row holding this (tree_id, fingerprint) slot. A dedup hit
@@ -2450,9 +2477,9 @@ export class FlatStore implements MemoryStore {
         // does NOT merge pointer flags — bound asymmetry, amendment 7.)
         // D391: a worker's slot is its session's; every other curated
         // row's is the tree's.
-        const survivor = dedupClassOf(source, meta) === WORKER_CURATED_CLASS
+        const survivor = guessedHolder ?? (dedupClassOf(source, meta) === WORKER_CURATED_CLASS
           ? this.persistence.workerHolder(this.treeId, sessionOf(meta), fp)
-          : this.persistence.curatedHolder(this.treeId, fp)
+          : this.persistence.curatedHolder(this.treeId, fp))
         if (survivor === undefined) {
           // Structurally unreachable inside this transaction: the refusal
           // proves the survivor exists. Refuse loudly over dropping data.
@@ -3912,7 +3939,7 @@ export class FlatStore implements MemoryStore {
       // those out (D221), but an id-less file imported twice must still
       // land once.
       const curatedAnywhere = this.db.prepare(
-        "SELECT 1 FROM nodes WHERE fingerprint = ? AND dedup_class = 'curated' LIMIT 1",
+        `SELECT 1 FROM nodes WHERE fingerprint = ? AND dedup_class IN ${CURATED_TEXT_CLASSES_SQL} LIMIT 1`,
       )
       // Sessions this store archived (tombstones). An entry claiming one
       // is likely this store's own archive pasted back through the import
@@ -4012,7 +4039,7 @@ export class FlatStore implements MemoryStore {
           if (carried.has(fileId)) { alreadyPresent++; continue }
         } else if (
           this.isDuplicateInStore(fp, sourceLabel, meta, createdAt)
-          || (dedupClassOf(sourceLabel, meta) === 'curated' && curatedAnywhere.get(fp) !== undefined)
+          || (isCuratedNoteClass(dedupClassOf(sourceLabel, meta)) && curatedAnywhere.get(fp) !== undefined)
         ) {
           // Content is the check only where the file carries no identity
           // (D164): content alone cannot tell a repeat from a second

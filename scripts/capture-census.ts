@@ -16,10 +16,12 @@
  *                 Input section holds the call's input text. One node
  *                 accounts for at most one call.
  *   deduplicated  session-scoped dedup (D80): an EARLIER node of the same
- *                 session and tool, inside the product's dedup window, whose
- *                 Input section equals the call's composed input exactly.
- *                 One node may stand for several calls. Output equality is
- *                 NOT checked.
+ *                 session and tool, carrying no call id, inside the
+ *                 product's dedup window, whose Input section equals the
+ *                 call's composed input exactly. One node may stand for
+ *                 several calls. Output equality is NOT checked. A node
+ *                 with a call id never stands for another call (owner
+ *                 ruling 14: such a call is never folded).
  * LOST            none of the above
  *
  * Exit 0 only when every call is observed; 1 when any call is LOST; 3 when
@@ -348,7 +350,10 @@ export function classify(calls: TranscriptCall[], store: StoreView): CensusRow[]
     if (best) { claimed.add(best); status.set(call, 'before-id'); continue }
     if (call.at !== null && !emptyInput) {
       const composed = composeToolText(call.input)
-      const survivor = nodes.some((n) => n.at !== null && n.at < call.at! && call.at! - n.at <= DEDUP_WINDOW_SECS && inputSectionOf(n.text) === composed)
+      // Owner ruling 14: a row that carries a call id is that call's alone,
+      // never folded into, so only a row with no id can stand for another
+      // call (the fold kept for rows the client gave no id).
+      const survivor = nodes.some((n) => n.toolUseId === null && n.at !== null && n.at < call.at! && call.at! - n.at <= DEDUP_WINDOW_SECS && inputSectionOf(n.text) === composed)
       if (survivor) { status.set(call, 'deduplicated'); continue }
     }
     status.set(call, 'LOST')

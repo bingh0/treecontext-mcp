@@ -132,6 +132,12 @@ describe('capture census classification (synthetic transcript and store)', () =>
     expect(statusOf()['t_noresult']).toBe('LOST')
   })
 
+  it('a node that carries another call\'s id never stands for a call (owner ruling 14: such a call is never folded)', () => {
+    const db = syntheticStore()
+    db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.tool_use_id', 't_other') WHERE node_id = 'n4'").run()
+    expect(statusOf(db)['t_twin2']).toBe('LOST')
+  })
+
   it('a survivor outside the dedup window, or later than the call, does not deduplicate', () => {
     const db = syntheticStore()
     db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.created_at', ?) WHERE node_id = 'n4'").run(T0 + 51 - DEDUP_WINDOW_SECS - 10)
