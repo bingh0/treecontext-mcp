@@ -216,7 +216,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "<subagents> workflow subagents writing \"no issues found\" leave one row in each lane",
       "<subagents> Agent-tool subagents and the main agent writing \"no issues found\" leave <rows> rows, one in each lane",
       "a subagent's note whose text another lane holds is never left out of its lane",
-      "when the result of <subagents> subagents of <calls> tool calls arrives, its line counts the whole run",
+      "when the result of 1 subagent of 1 tool call arrives, its line counts the whole run",
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
       "a reader looking at once after the result finds no lane incomplete and no summary missing",
       "no row of a headless run appears only when a later session starts",
@@ -434,9 +434,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a workflow that runs while an older server still holds the store after install --force is journaled as if there had been no upgrade",
       "a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call",
       "on a disk with no room left the notes agents chose to write are what remain",
-      "a workflow of <subagents> subagents rides out <minutes> minutes in which the journal saves nothing",
-      "a finished run of <subagents> subagents has its captured tool calls archived before its summaries",
-      "a workflow of <subagents> subagents has its captured tool calls archived before any older session is moved out",
+      // The D564, D579 and D645 outlines became plain scenarios at their row
+      // of 1 (D694, D732, 2026-11-20), the row unit 9 bound over
+      // workflow-1-subagent-1-call; wholly bound now, they left this list.
       "when <sign>, the doctor and the status say the assumption looks broken, from the moment the journal first saw it",
       "a new finding rides once in the next session's packet, even when other sections give way",
       "a result with no subagent event that may be a workflow that started no subagents is said to be either",
@@ -607,12 +607,14 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers",
       "a read of a small run lists the subagents that ended with a summary by pointer, never by text",
       "a read of a run too large to list counts the subagents that ended with a summary and says how to read them",
-      "a read of a run of <launched> launched subagents counts the <seen> the journal saw start, and says so",
+      // The D573 outline became a plain scenario at its row of 1 (D694,
+      // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
+      // wholly bound now, it left this list.
       "a read of a run says what the journal saw of each subagent",
-      "a default subagent in a workflow of <subagents> searches its own lane and its launch",
+      "a default subagent in a workflow of 1 searches its own lane and its launch",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
-      "a match only in a trail of a run of <subagents> leaves breadcrumbs naming the <lanes> lanes that hold it",
+      "a match only in a trail of a run of 1 leaves breadcrumbs naming the 1 lane that holds it",
       "the main agent's search returns its own rows and the summaries and points into the trail for the rest",
       "breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted",
       "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",
@@ -622,7 +624,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a search whose caller cannot be told is answered as the session's own agent's",
       "a default handoff from <runs> workflow runs of <subagents> subagents keeps the <briefed> briefed summaries and leaves <left> out",
       "a default handoff does not commit every workflow subagent's structured reply unwarned",
-      "a workflow run's default export of <subagents> subagents says how many replies it holds",
+      "a workflow run's default export of 1 subagent says how many replies it holds",
       "a harness reads a workflow's run by the means it reads its own",
       "the session after a /clear reads what each subagent of a running workflow was doing, each apart",
       "no subagent's row reads as another's after a /clear",

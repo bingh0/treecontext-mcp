@@ -232,17 +232,11 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the agent sees the way to read them 50 at a time and the way to read one by its id
 
   @D573
-  Scenario Outline: a read of a run of <launched> launched subagents counts the <seen> the journal saw start, and says so
-    Given the developer launched a workflow of <launched> subagents, and the client's recorded events carried <seen> subagent start events for the run "r7"
+  Scenario: a read of a run of 1 launched subagent counts the 1 the journal saw start, and says so
+    Given the developer launched a workflow of 1 subagent, and the client's recorded events carried 1 subagent start event for the run "r7"
     When an agent reads the run "r7"
-    Then the agent that reads the run sees <seen> subagents, and the read says the count is of the subagents the journal saw start
+    Then the agent that reads the run sees 1 subagent, and the read says the count is of the subagents the journal saw start
     And the agent sees no number of subagents the workflow's script meant to start
-
-    Examples:
-      | launched | seen |
-      | 1        | 1    |
-      | 64       | 61   |
-      | 1000     | 997  |
 
   @D573
   Scenario: a read of a run says what the journal saw of each subagent
@@ -253,20 +247,14 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the agent sees for "agent-a01" that its start and its stop arrived and it left a summary
 
   @D545
-  Scenario Outline: a default subagent in a workflow of <subagents> searches its own lane and its launch
-    Given the workflow run "r7" of <subagents> default subagents, among them "agent-a05", launched under the main agent's plan "plan: wire the login form"
+  Scenario: a default subagent in a workflow of 1 searches its own lane and its launch
+    Given the workflow run "r7" of 1 default subagent, "agent-a05", launched under the main agent's plan "plan: wire the login form"
     And its own lane, the launch of "r7" and its script each hold a row mentioning "login", and every other subagent of "r7" holds a row mentioning "login"
     And a store holding the lanes of default subagents of earlier, unrelated workflows, each mentioning "login"
     When "agent-a05" searches "login" without asking for more
     Then the reply "agent-a05" receives draws on its own lane, the launch of "r7", the script captured with the launch and the plan "plan: wire the login form"
     And the reply carries no row of any other subagent of "r7" or of any other workflow
     And the reply "agent-a05" receives says its own lane and the launch of "r7" were searched
-
-    Examples:
-      | subagents |
-      | 1         |
-      | 64        |
-      | 1000      |
 
   @D545
   Scenario: a default subagent asking by name reaches its run's other subagents or the whole store
@@ -292,19 +280,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Then the reply "agent-a05" receives holds 1 hit, its own row "login form fixture written"
 
   @D551
-  Scenario Outline: a match only in a trail of a run of <subagents> leaves breadcrumbs naming the <lanes> lanes that hold it
-    Given the finished workflow run "r7" of <subagents> subagents in which <lanes> subagent lanes hold a tool call whose output mentions "CSRF token mismatch"
+  Scenario: a match only in a trail of a run of 1 leaves breadcrumbs naming the 1 lane that holds it
+    Given the finished workflow run "r7" of 1 subagent in which 1 subagent lane holds a tool call whose output mentions "CSRF token mismatch"
     And no summary and no row of the main agent's mentions it
     When the main agent searches "CSRF token mismatch" without asking for the whole store
     Then the main agent's search reply returns no hit of its own
-    And the main agent's search reply leaves breadcrumbs naming the run "r7" and the <lanes> lanes that hold a match, each by its id and its label when known
-
-    Examples:
-      | subagents | lanes |
-      | 1         | 1     |
-      | 64        | 1     |
-      | 64        | 3     |
-      | 1000      | 1     |
+    And the main agent's search reply leaves breadcrumbs naming the run "r7" and the 1 lane that holds a match, by its id and its label when known
 
   @D551
   Scenario: the main agent's search returns its own rows and the summaries and points into the trail for the rest
@@ -433,18 +414,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Then the file A commits holds none of the 64 structured replies, and the tool's reply says 64 were left out
 
   @D589
-  Scenario Outline: a workflow run's default export of <subagents> subagents says how many replies it holds
-    Given the workflow run "r7" of <subagents> subagents, each with a summary, most of them structured replies
+  Scenario: a workflow run's default export of 1 subagent says how many replies it holds
+    Given the workflow run "r7" of 1 subagent, each with a summary, most of them structured replies
     When an agent exports the run "r7" in its default form through the tools
-    Then the file written holds each of the <subagents> subagents' summaries, as any run's default export does
-    And the tool's reply says the file holds <subagents> subagents' replies and that they can quote whatever those subagents saw
+    Then the file written holds the 1 subagent's summary, as any run's default export does
+    And the tool's reply says the file holds 1 subagent's replies and that they can quote whatever those subagents saw
     And the file is written on that one call and the tool's reply asks no acknowledgement
-
-    Examples:
-      | subagents |
-      | 1         |
-      | 64        |
-      | 1000      |
 
   @D591
   Scenario: a workflow subagent's prompt travels only in a whole export

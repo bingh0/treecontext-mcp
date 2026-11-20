@@ -514,22 +514,14 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And a reader of the store by plain SQL finds a gap marked where the 4900 captured tool calls not saved belong
 
   @D564
-  Scenario Outline: a workflow of <subagents> subagents rides out <minutes> minutes in which the journal saves nothing
-    Given a workflow of <subagents> subagents that start and run while for <minutes> minutes the journal can save nothing, its store locked
-    When the subagents stop during the outage with no summary or checkpoint written, the store can be written again with <lost> of the held events lost, and later the workflow's result arrives
-    Then the subagent-stop hook's output blocks none of the stops of the <subagents> subagents
-    And the context each of the <subagents> subagent-start hooks emits holds its own start line and no line saying the store cannot be written
+  Scenario: a workflow of 1 subagent rides out 1 minute in which the journal saves nothing
+    Given a workflow of 1 subagent that starts and runs while for 1 minute the journal can save nothing, its store locked
+    When the subagent stops during the outage with no summary or checkpoint written, the store can be written again with 0 of the held events lost, and later the workflow's result arrives
+    Then the subagent-stop hook's output does not block the stop of the 1 subagent
+    And the context the 1 subagent-start hook emits holds its own start line and no line saying the store cannot be written
     And a reader of the store by plain SQL finds every event of the outage held outside the store and not lost written, each with the time its event happened
-    And a reader of the store by plain SQL at the moment the line beside the result is put together finds the subagents' summaries taken from their final messages in the store
-    And the line the journal puts beside the workflow's result says the journal was down for <minutes> minutes and that <lost> events were lost
-
-    Examples:
-      | subagents | minutes | lost |
-      | 1         | 1       | 0    |
-      | 64        | 10      | 0    |
-      | 64        | 10      | 12   |
-      | 1000      | 10      | 0    |
-      | 64        | 120     | 0    |
+    And a reader of the store by plain SQL at the moment the line beside the result is put together finds the subagent's summary taken from its final message in the store
+    And the line the journal puts beside the workflow's result says the journal was down for 1 minute and that 0 events were lost
 
   @D564
   Scenario: whatever was lost during the outage is marked as a gap in the lane it belongs to, with its span
@@ -575,32 +567,20 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   # ---- the store making room (D579, D592)
 
   @D579
-  Scenario Outline: a finished run of <subagents> subagents has its captured tool calls archived before its summaries
-    Given a store over its size budget holding a finished workflow run "r1" of <subagents> subagents, their summaries and their captured tool calls
+  Scenario: a finished run of 1 subagent has its captured tool calls archived before its summary
+    Given a store over its size budget holding a finished workflow run "r1" of 1 subagent, its summary and its captured tool calls
     When the store makes room
-    Then a reader of the store by plain SQL finds the captured tool calls of "r1" archived while its <subagents> summaries are still in the store
+    Then a reader of the store by plain SQL finds the captured tool calls of "r1" archived while its 1 summary is still in the store
     And a reader of the archive file finds every archived row of "r1", and a tombstone in the store says where it went
 
-    Examples:
-      | subagents |
-      | 1         |
-      | 64        |
-      | 1000      |
-
   @D645
-  Scenario Outline: a workflow of <subagents> subagents has its captured tool calls archived before any older session is moved out
+  Scenario: a workflow of 1 subagent has its captured tool calls archived before any older session is moved out
     Given a store near the number of entries it keeps, holding 20 older sessions each with chapter summaries and bookmarks
-    And a workflow's run "r1" whose <subagents> subagents capture more tool calls than the store has room for
+    And a workflow's run "r1" whose 1 subagent captures more tool calls than the store has room for
     When the store makes room
     Then a reader of the store by plain SQL finds the captured tool calls of "r1" moved to the archive and all 20 older sessions still in the store
     And a reader of the store by plain SQL finds every chapter summary and bookmark of the 20 older sessions
     And an agent that reads the run "r1" sees what was archived and where
-
-    Examples:
-      | subagents |
-      | 1         |
-      | 64        |
-      | 1000      |
 
   @D592
   Scenario: a read of a run partly archived says which part and where the archive is

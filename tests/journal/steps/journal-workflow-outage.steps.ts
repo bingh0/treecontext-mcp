@@ -338,7 +338,7 @@ async function readRun(w: WorkflowOutageWorld): Promise<Record<string, unknown>>
 export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void => {
   // ── D564: an outage the workflow rides out ──────────────────────────
 
-  reg.define(/^a workflow of (1) subagents that start and run while for (1) minutes the journal can save nothing, its store locked$/, async (w: WorkflowOutageWorld, n: unknown, minutes: unknown) => {
+  reg.define(/^a workflow of (1) subagent that starts and runs while for (1) minute the journal can save nothing, its store locked$/, async (w: WorkflowOutageWorld, n: unknown, minutes: unknown) => {
     const wo = await openWorkflow(w, Number(n))
     // The hook's clock: the outage's first event at 10:00, its last (the
     // subagents' stops, the When's) as many minutes and five seconds later,
@@ -356,7 +356,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     fire(w, outage.filter((l) => l < stops[0]!), { clock: wo.clock })
   })
 
-  reg.define(/^the subagents stop during the outage with no summary or checkpoint written, the store can be written again with (0) of the held events lost, and later the workflow's result arrives$/, async (w: WorkflowOutageWorld, lost: unknown) => {
+  reg.define(/^the subagent stops during the outage with no summary or checkpoint written, the store can be written again with (0) of the held events lost, and later the workflow's result arrives$/, async (w: WorkflowOutageWorld, lost: unknown) => {
     const wo = w.wo!
     // none lost: every event of the outage waits whole
     expect(Number(lost)).toBe(0)
@@ -372,7 +372,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     fire(w, [wo.resultLine], { clock: wo.clock! })
   })
 
-  reg.define(/^the subagent-stop hook's output blocks none of the stops of the (1) subagents$/, (w: WorkflowOutageWorld, n: unknown) => {
+  reg.define(/^the subagent-stop hook's output does not block the stop of the (1) subagent$/, (w: WorkflowOutageWorld, n: unknown) => {
     const stops = w.wo!.fired.filter((f) => f.event === 'SubagentStop')
     expect(stops).toHaveLength(Number(n))
     for (const s of stops) {
@@ -382,7 +382,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     }
   })
 
-  reg.define(/^the context each of the (1) subagent-start hooks emits holds its own start line and no line saying the store cannot be written$/, (w: WorkflowOutageWorld, n: unknown) => {
+  reg.define(/^the context the (1) subagent-start hook emits holds its own start line and no line saying the store cannot be written$/, (w: WorkflowOutageWorld, n: unknown) => {
     const starts = w.wo!.fired.filter((f) => f.event === 'SubagentStart')
     expect(starts).toHaveLength(Number(n))
     for (const s of starts) {
@@ -398,13 +398,13 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     expectHeldThenWritten(w, w.wo!.unlockedAt!)
   })
 
-  reg.define(/^a reader of the store by plain SQL at the moment the line beside the result is put together finds the subagents' summaries taken from their final messages in the store$/, (w: WorkflowOutageWorld) => {
+  reg.define(/^a reader of the store by plain SQL at the moment the line beside the result is put together finds the subagent's summary taken from its final message in the store$/, (w: WorkflowOutageWorld) => {
     const wo = w.wo!
     const finals = wo.events.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => ({ agent: String(e['agent_id']), content: String(e['last_assistant_message']) }))
     expect([...wo.summariesAtLine!].sort((a, b) => a.agent.localeCompare(b.agent))).toEqual([...finals].sort((a, b) => a.agent.localeCompare(b.agent)))
   })
 
-  reg.define(/^the line the journal puts beside the workflow's result says the journal was down for (1) minutes and that (0) events were lost$/, (w: WorkflowOutageWorld, minutes: unknown, lost: unknown) => {
+  reg.define(/^the line the journal puts beside the workflow's result says the journal was down for (1) minute and that (0) events were lost$/, (w: WorkflowOutageWorld, minutes: unknown, lost: unknown) => {
     const result = w.wo!.fired.find((f) => f.line === w.wo!.resultLine)!
     const line = contextOf(result.stdout)
     expect(line, 'no line beside the result').not.toBeNull()
@@ -615,7 +615,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
 
   // ── D579, D645, D592: the store making room ─────────────────────────
 
-  reg.define(/^a store over its size budget holding a finished workflow run "(?:r1)" of (1) subagents, their summaries and their captured tool calls$/, async (w: WorkflowOutageWorld, n: unknown) => {
+  reg.define(/^a store over its size budget holding a finished workflow run "(?:r1)" of (1) subagent, its summary and its captured tool calls$/, async (w: WorkflowOutageWorld, n: unknown) => {
     await recordedRun(w, Number(n))
     const wo = w.wo!
     expect(rowsOf(w.dbPath!, 'SELECT ended_at FROM workflow_launches WHERE run = ?', wo.run)[0]!['ended_at']).not.toBeNull()
@@ -647,7 +647,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     wo.fired = []
   })
 
-  reg.define(/^a workflow's run "(?:r1)" whose (1) subagents capture more tool calls than the store has room for$/, (w: WorkflowOutageWorld, n: unknown) => {
+  reg.define(/^a workflow's run "(?:r1)" whose (1) subagent captures more tool calls than the store has room for$/, (w: WorkflowOutageWorld, n: unknown) => {
     const wo = w.wo!
     expect(wo.agents).toHaveLength(Number(n))
     return (async () => {
@@ -687,7 +687,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     await makeRoom(w)
   })
 
-  reg.define(/^a reader of the store by plain SQL finds the captured tool calls of "(?:r1)" archived while its (1) summaries are still in the store$/, (w: WorkflowOutageWorld, n: unknown) => {
+  reg.define(/^a reader of the store by plain SQL finds the captured tool calls of "(?:r1)" archived while its (1) summary is still in the store$/, (w: WorkflowOutageWorld, n: unknown) => {
     const wo = w.wo!
     expect(runCalls(w, wo.run), 'the run\'s captured calls are still in the store').toEqual([])
     expect(tombstonesOf(w, wo.run)).toHaveLength(1)

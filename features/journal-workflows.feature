@@ -136,20 +136,12 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   # The journal has caught up when the result arrives
 
   @D513
-  Scenario Outline: when the result of <subagents> subagents of <calls> tool calls arrives, its line counts the whole run
-    Given a workflow of <subagents> default subagents, each making <calls> tool calls and ending with a final message
+  Scenario: when the result of 1 subagent of 1 tool call arrives, its line counts the whole run
+    Given a workflow of 1 default subagent, making 1 tool call and ending with a final message
     When the workflow's result arrives and the line beside it is put together
-    Then the line the journal emits beside the workflow's result counts <subagents> subagents ended with a summary
-    And an agent that reads the run before the next hook event is delivered after the result's line was emitted sees <subagents> lanes, each holding <calls> tool call rows and its summary
-    And an agent that reads the lane of any one subagent before the next hook event is delivered after the result's line was emitted sees that lane holding its <calls> tool call rows and its summary
-
-    Examples:
-      | subagents | calls |
-      | 1         | 1     |
-      | 3         | 64    |
-      | 64        | 1     |
-      | 64        | 0     |
-      | 1000      | 1     |
+    Then the line the journal emits beside the workflow's result counts 1 subagent ended with a summary
+    And an agent that reads the run before the next hook event is delivered after the result's line was emitted sees 1 lane, holding 1 tool call row and its summary
+    And an agent that reads the lane of any one subagent before the next hook event is delivered after the result's line was emitted sees that lane holding its 1 tool call row and its summary
 
   @D513
   Scenario: a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal

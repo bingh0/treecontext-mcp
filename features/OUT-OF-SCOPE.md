@@ -1571,6 +1571,21 @@ re-decided, and the previous text is in git history.
   journal-workflow-continuity, the interviewer's draft, with no steps yet
   (direction: adds; D695, D706). Bound scenarios touched: none. (D693,
   D695, D665, D689, D706, 2026-11-19)
+- **The eight outlines of one row become plain scenarios** — in
+  journal-workflows, journal-workflow-continuity and
+  journal-workflow-reading, the outlines of D513, D564, D579, D645,
+  D573, D545, D551 and D589 lose their rows at 64, 1000 and 64 calls
+  (direction: narrows, as the 49 rows before them, D665) and become
+  plain scenarios at the row of 1 they kept, its values written into
+  their titles and steps, a plural made singular where the number is 1
+  (direction: rewords). The steps already bound for the row of 1 keep
+  their bindings, their patterns made singular with the words; the
+  rulings' spread lines are withdrawn, a spread naming only an outline
+  (D732 to D740). Bound scenarios touched: none was wholly bound, each
+  outline being held in the suite's register for its larger rows; the
+  plain scenarios of D564, D579, D645 and D573 are wholly bound by the
+  steps their row of 1 already had and leave the register, the other
+  four stay in it. (D694, D732, 2026-11-20)
 
 ---
 

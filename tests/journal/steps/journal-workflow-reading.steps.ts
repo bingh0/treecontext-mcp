@@ -246,7 +246,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
 
   // ── D573, row 1|1: the same recording ─────────────────────────────
 
-  reg.define(/^the developer launched a workflow of (1) subagents, and the client's recorded events carried (1) subagent start events for the run "r7"$/, async (w: WorkflowReadingWorld, launched: unknown, seen: unknown) => {
+  reg.define(/^the developer launched a workflow of (1) subagent, and the client's recorded events carried (1) subagent start event for the run "r7"$/, async (w: WorkflowReadingWorld, launched: unknown, seen: unknown) => {
     await recordedRun(w, 'workflow-1-subagent-1-call.ndjson', '2.1.328')
     // What the script meant to start: its own agent() calls, as the launch
     // carries the script; and what the client's events showed start.
@@ -260,7 +260,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     await readTheRun(w)
   })
 
-  reg.define(/^the agent that reads the run sees (1) subagents, and the read says the count is of the subagents the journal saw start$/, (w: WorkflowReadingWorld, seen: unknown) => {
+  reg.define(/^the agent that reads the run sees (1) subagent, and the read says the count is of the subagents the journal saw start$/, (w: WorkflowReadingWorld, seen: unknown) => {
     const rr = runReadOf(w)
     expect(rr.counts['subagents']).toBe(Number(seen))
     expect(rr.counts_of).toMatch(/^the subagents the journal saw start;/)

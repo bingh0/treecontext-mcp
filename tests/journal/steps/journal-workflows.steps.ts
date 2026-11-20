@@ -731,7 +731,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // and need the subagent's captured call in the journal by then, which
   // this build does not do (the call waits in staging for the server's
   // drain): they stay unbound, so the row stays held.
-  reg.define(/^a workflow of (1) default subagents, each making (1) tool calls and ending with a final message$/, async (w: WorkflowsWorld, n: unknown, c: unknown) => {
+  reg.define(/^a workflow of (1) default subagent, making (1) tool call and ending with a final message$/, async (w: WorkflowsWorld, n: unknown, c: unknown) => {
     w.wf = recordedOfSize(Number(n), Number(c))
     await openCaptureWorld(w)
     clientRunFilesBeside(w, '2.1.328', w.wf.file)
@@ -742,7 +742,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     replayFromResult(w)
   })
 
-  reg.define(/^the line the journal emits beside the workflow's result counts (\d+) subagents ended with a summary$/, (w: WorkflowsWorld, n: unknown) => {
+  reg.define(/^the line the journal emits beside the workflow's result counts (\d+) subagents? ended with a summary$/, (w: WorkflowsWorld, n: unknown) => {
     const count = Number(n)
     expect(oneLineBeside(w)).toContain(`: ${count} subagent${count === 1 ? '' : 's'}, ${count} ended with a summary, 0 stopped leaving no summary, 0 ended without a stop event;`)
   })
