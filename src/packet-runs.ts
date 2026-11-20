@@ -1,0 +1,220 @@
+/**
+ * The session-start packet's section on workflow runs (D491, D529, D539,
+ * D584, D643): the runs still open after a /clear, and the runs stopped
+ * unfinished since the last session.
+ *
+ * Every fact comes from the one census (workflow-run-census.ts) that the
+ * line beside a result and a reader's read of a run come from, so the packet
+ * and the read cannot disagree. Nothing here reads a lane a second way.
+ *
+ * Words: a subagent with no stop event is "not yet ended", never "running",
+ * since the journal knows that no stop has come and not that work goes on
+ * (D529); a run's label is the client's, quoted and marked; the journal
+ * never says "paused" or "waiting" of a run. The client's own status word
+ * for a run is not passed on: no recording holds one other than "running"
+ * (choice 1, in the unit's report).
+ *
+ * Order of giving way (D643, D539), inside compose(): every subagent not
+ * yet ended is named; when that would pass the room, the named subagents
+ * give way to counts (the runs heard from most recently keep theirs
+ * longest); when the runs' own lines with their counts still do not fit,
+ * the runs heard from most recently are named with their counts and the
+ * others give way to one line.
+ */
+import type { DatabaseSync as DatabaseType } from 'node:sqlite'
+import { readWorkflowRuns } from './field-check.js'
+import { readRunCensus, type RunCensus } from './workflow-run-census.js'
+import { quoteClientText } from './workflow-result-line.js'
+import { CLIENT_WORDS_MARK, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY } from './subagent-endings.js'
+import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
+import type { RegistryHandle } from './persistence/session-registry.js'
+
+type Db = DatabaseType
+
+/** One run, as the packet needs it. */
+export interface PacketRun {
+  run: string
+  label: string | null
+  total: number
+  /** Every subagent with no stop event yet, oldest start first, each with the label the client's run file gave it. */
+  notYetEnded: Array<{ id: string; label: string | null }>
+  noStop: number
+  /** When the journal last heard from any of the run's subagents, or null. */
+  lastHeard: number | null
+  /** Lanes that wait for their run and may be this run's: counted in none (D669). */
+  notYetKnown?: number
+}
+
+const p2 = (n: number): string => String(n).padStart(2, '0')
+
+/** A moment as the packet says it: the local time of day, with the date
+ *  when it is not today (choice 2: a run stuck for days must not read as
+ *  heard from this morning). */
+export function heardAt(t: number, nowSec: number): string {
+  const d = new Date(t * 1000)
+  const now = new Date(nowSec * 1000)
+  const time = `${p2(d.getHours())}:${p2(d.getMinutes())}`
+  const same = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+  return same ? time : `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${time}`
+}
+
+const plural = (n: number, word: string): string => `${String(n)} ${word}${n === 1 ? '' : 's'}`
+const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
+
+function labelWords(label: string | null): string {
+  return label === null ? 'label unknown' : `label ${quoteClientText(label)}, ${CLIENT_WORDS_MARK}`
+}
+
+/** When the journal last heard from any of a run's subagents: the newest
+ *  of their registrations, resumptions and the rows their lanes wrote. */
+function lastHeardOf(db: Db, census: RunCensus): number | null {
+  if (census.lanes.length === 0) return null
+  const ids = new Set(census.lanes.map((l) => l.agent_id))
+  let best = Math.max(...census.lanes.map((l) => Math.max(l.started_at, l.resumed_at ?? -Infinity)))
+  const sessions = [...new Set([...census.chain, ...census.lanes.map((l) => l.session_id)])]
+  if (sessions.length === 0) return Number.isFinite(best) ? best : null
+  try {
+    const rows = db.prepare(
+      `SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, MAX(created_at) AS at FROM nodes
+        WHERE session_key IN (${inList(sessions.length)}) AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL GROUP BY agent`,
+    ).all(...sessions) as Array<{ agent: string; at: number }>
+    for (const r of rows) if (ids.has(r.agent) && r.at > best) best = r.at
+  } catch { /* no rows to read: the registrations alone */ }
+  return Number.isFinite(best) ? best : null
+}
+
+function packetRunOf(db: Db, census: RunCensus): PacketRun {
+  const label = census.open?.metadata[WORKFLOW_LABEL_KEY]
+  return {
+    run: census.run,
+    label: typeof label === 'string' && label !== '' ? label : null,
+    total: census.subagents.length,
+    notYetEnded: census.subagents.filter((s) => s.outcome === 'live').map((s) => ({ id: s.id, label: s.label })),
+    noStop: census.lanes.filter((l) => l.outcome === OUTCOME_NO_STOP).length,
+    lastHeard: lastHeardOf(db, census),
+    notYetKnown: census.notYetKnown,
+  }
+}
+
+/** The runs of this /clear chain that are still open, heard from most
+ *  recently first (D643's order for what gives way: the stuck ones last). */
+export function openRunsOf(db: Db, treeId: number | null, chain: readonly string[]): PacketRun[] {
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { sessions: chain })
+  const runs = reading.open.map((run) => packetRunOf(db, readRunCensus(db as unknown as RegistryHandle, run, { treeId })))
+  return runs.sort((a, b) => (b.lastHeard ?? -Infinity) - (a.lastHeard ?? -Infinity) || a.run.localeCompare(b.run))
+}
+
+const READ_LINE = "Read a run: treecontext_export with run set to its id; one subagent's lane: treecontext_export with writer set to its id."
+
+function heardWords(r: PacketRun, nowSec: number): string {
+  return r.lastHeard === null ? 'the journal has heard from none of its subagents' : `last heard from at ${heardAt(r.lastHeard, nowSec)}`
+}
+
+function runLine(r: PacketRun, nowSec: number): string {
+  const ended = r.total - r.notYetEnded.length
+  return `Workflow run "${r.run}" (${labelWords(r.label)}), still open: ${plural(r.total, 'subagent')}, ${ended} ended, ${r.notYetEnded.length} not yet ended, ${r.noStop} gave no stop; ${heardWords(r, nowSec)}.${(r.notYetKnown ?? 0) > 0 ? ` ${plural(r.notYetKnown!, 'lane')} whose run is not yet known may be its own, counted in none.` : ''}`
+}
+
+function pointer(s: { id: string; label: string | null }): string {
+  return s.label === null ? s.id : `${s.id} (${quoteClientText(s.label)}, ${CLIENT_WORDS_MARK})`
+}
+
+/** The names part of a run's line when `k` of its subagents not yet ended are named. */
+function namesPart(r: PacketRun, k: number): string {
+  const n = r.notYetEnded.length
+  if (n === 0 || k === 0) return ''
+  const named = r.notYetEnded.slice(0, k).map(pointer).join(', ')
+  return ` Not yet ended: ${named}${k < n ? `, and ${n - k} more counted and not named` : ''}.`
+}
+
+/** How many of a run's subagents not yet ended may be named in `budget`
+ *  characters of names part (the most that fit, in turn, oldest first). */
+function namesThatFit(r: PacketRun, budget: number): number {
+  const n = r.notYetEnded.length
+  let best = 0
+  let len = ' Not yet ended: '.length
+  for (let k = 1; k <= n; k++) {
+    len += pointer(r.notYetEnded[k - 1]!).length + (k > 1 ? 2 : 0)
+    const total = len + (k < n ? `, and ${n - k} more counted and not named`.length : 0) + 1
+    if (total <= budget) best = k
+    else if (len > budget) break
+  }
+  return best
+}
+
+const lineLen = (lines: readonly string[]): number => lines.reduce((m, l) => m + l.length + 1, 0)
+
+/**
+ * The section, in `room` characters (each line counted with its newline):
+ * one line to a run, then the one line saying how to read a run. The room
+ * is never a reason to drop the counts of the runs it can show, nor to
+ * leave the section empty: the run heard from most recently is always named
+ * with its counts (D539: a run is not dropped to make room).
+ */
+export function composeRunsSection(runs: readonly PacketRun[], room: number, nowSec: number): string[] {
+  if (runs.length === 0) return []
+  const base = (r: PacketRun): string => runLine(r, nowSec)
+  const full = [...runs.map((r) => base(r) + namesPart(r, r.notYetEnded.length)), READ_LINE]
+  if (lineLen(full) <= room) return full
+
+  // The named subagents give way to counts, a run at a time from the one
+  // heard from least recently, while the runs' own lines still all fit.
+  const baseLines = runs.map(base)
+  const more = (hidden: readonly PacketRun[]): string => {
+    const heard = hidden.map((r) => r.lastHeard).filter((t): t is number => t !== null)
+    const oldest = heard.length > 0 ? `the oldest of them last heard from at ${heardAt(Math.min(...heard), nowSec)}` : 'the journal has heard from none of them'
+    return `${plural(hidden.length, 'more run')} still open, ${oldest}; the doctor lists them.`
+  }
+  let shown = runs.length
+  while (shown > 1 && lineLen([...baseLines.slice(0, shown), ...(shown < runs.length ? [more(runs.slice(shown))] : []), READ_LINE]) > room) shown--
+  const hidden = runs.slice(shown)
+  const lines = baseLines.slice(0, shown)
+  const fixed = [...lines, ...(hidden.length > 0 ? [more(hidden)] : []), READ_LINE]
+  let left = room - lineLen(fixed)
+  // Names in turn, run by run, in what is left.
+  for (let i = 0; i < shown && left > 0; i++) {
+    const r = runs[i]!
+    const k = namesThatFit(r, left)
+    if (k > 0) {
+      const extra = namesPart(r, k)
+      lines[i] = lines[i]! + extra
+      left -= extra.length
+    }
+  }
+  return [...lines, ...(hidden.length > 0 ? [more(hidden)] : []), READ_LINE]
+}
+
+// ── Runs stopped unfinished since the last session (D519, D528, D643) ──
+
+const STOPPED_CARRIED_PREFIX = 'packet_stopped_run:'
+/** A packet carries at most this many such lines, each one line; the rest are counted in one (choice 3). */
+export const STOPPED_LINES_MAX = 5
+
+/**
+ * One line each for the runs (of any session: a plain exit and a restart are
+ * two unlinked sessions, D519) the client's list of background
+ * tasks stopped naming with no result since an earlier packet, and a
+ * count of those past STOPPED_LINES_MAX. A run is carried once: marked in
+ * the store's config at this packet. Lines are outside what gives way.
+ */
+export function takeStoppedRunLines(db: Db, treeId: number | null): string[] {
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0])
+  const get = db.prepare('SELECT 1 FROM store_config WHERE key = ?')
+  const fresh = reading.stopped.filter((s) => get.get(`${STOPPED_CARRIED_PREFIX}${s.run}:${String(s.at)}`) === undefined)
+  const out: string[] = []
+  for (const s of fresh.slice(0, STOPPED_LINES_MAX)) {
+    const census = readRunCensus(db as unknown as RegistryHandle, s.run, { treeId })
+    const r = packetRunOf(db, census)
+    const summary = census.lanes.filter((l) => l.outcome === OUTCOME_WITH_SUMMARY).length
+    const noSummary = census.lanes.filter((l) => l.outcome === OUTCOME_NO_SUMMARY).length
+    out.push(
+      `Workflow run "${s.run}" (${labelWords(r.label)}) stopped unfinished: the client's list of background tasks stopped naming it and no result arrived; `
+      + `${plural(r.total, 'subagent')}, ${summary} ended with a summary, ${noSummary} stopped leaving no summary, ${r.noStop} ended without a stop event. `
+      + `Read the run: treecontext_export with run ${quoteClientText(s.run)}.`,
+    )
+  }
+  if (fresh.length > STOPPED_LINES_MAX) out.push(`…and ${fresh.length - STOPPED_LINES_MAX} more runs stopped unfinished; the doctor lists them.`)
+  const mark = db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)')
+  for (const s of fresh.slice(0, STOPPED_LINES_MAX)) mark.run(`${STOPPED_CARRIED_PREFIX}${s.run}:${String(s.at)}`, String(Date.now() / 1000))
+  return out
+}

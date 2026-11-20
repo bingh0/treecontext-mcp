@@ -406,13 +406,13 @@ export interface WorkflowRunsReading {
 }
 
 /** What the store can say of its workflow runs for the doctor. Read only. */
-export function readWorkflowRuns(db: RegistryHandle & ConfigHandle): WorkflowRunsReading {
+export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { sessions: readonly string[] }): WorkflowRunsReading {
   const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }
   out.any = out.findings.length > 0
-  let launches: Array<{ run: string; launched_at: number; ended_at: number | null; unlisted_at: number | null }> = []
+  let launches: Array<{ run: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null }> = []
   try {
     launches = db.prepare(
-      `SELECT l.run AS run, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at FROM workflow_launches l
+      `SELECT l.run AS run, ${only !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at FROM workflow_launches l
         WHERE l.launched_at = (SELECT MAX(launched_at) FROM workflow_launches WHERE run = l.run) ORDER BY l.launched_at, l.run`,
     ).all() as typeof launches
   } catch { return out }
@@ -435,6 +435,8 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle): WorkflowRun
   }
   for (const l of launches) {
     if (l.ended_at !== null) continue
+    // The packet reads the runs of its own /clear chain only (packet-runs.ts).
+    if (only !== undefined && (l.session_id === null || !only.sessions.includes(l.session_id))) continue
     const closed = newestCloses().get(l.run)
     if (closed !== undefined && closed > l.launched_at) continue
     if (l.unlisted_at !== null) out.stopped.push({ run: l.run, at: l.unlisted_at })

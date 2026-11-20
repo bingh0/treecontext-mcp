@@ -20,6 +20,7 @@ import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/held-events.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
+import { openRunsOf, composeRunsSection, takeStoppedRunLines } from '../packet-runs.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -370,7 +371,18 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           dbg('hook:session-start', 'the field check\'s findings could not be read — carried at a later start', { error: messageOf(err) })
         }
       }
-      const kept = [...found, ...(briefs?.aside ?? [])]
+      // D643, D519, D528: the runs stopped unfinished since the last session
+      // are lines of the same kind, after the field check's, each carried
+      // once, read in the chain of the session this packet is for.
+      let stopped: string[] = []
+      if (source !== 'compact') {
+        try {
+          stopped = takeStoppedRunLines(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)))
+        } catch (err) {
+          dbg('hook:session-start', 'the runs stopped unfinished could not be read — carried at a later start', { error: messageOf(err) })
+        }
+      }
+      const kept = [...found, ...stopped, ...(briefs?.aside ?? [])]
       if (source === 'clear') {
         try {
           const now = new Date()
@@ -387,7 +399,22 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // id. Say so; never claim the session has no checkpoint (D216).
             payload = UNKNOWN_PREDECESSOR
           } else {
-            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, kept)
+            // D491, D529, D643: the runs still open, after the lines that never give way.
+            let runsPlacement: Parameters<typeof buildClearPacket>[5]
+            try {
+              const open = openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), chain)
+              if (open.length > 0) {
+                const at = now.getTime() / 1000
+                const live = briefs?.live ?? []
+                runsPlacement = {
+                  compose: (room) => composeRunsSection(open, room, at),
+                  briefs: { full: live.reduce((n, l) => n + l.length + 1, 0), one: briefs?.oneLine != null ? briefs.oneLine.length + 1 : 0 },
+                }
+              }
+            } catch (err) {
+              dbg('hook:session-start', 'the open runs could not be read — left out of the packet', { error: messageOf(err) })
+            }
+            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, kept, runsPlacement)
             carriedFound = true
             if (packet.nudged) {
               try { markNudged(db, chain, localDate) } catch (err) {

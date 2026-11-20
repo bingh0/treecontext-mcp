@@ -566,6 +566,46 @@ export function localDateOf(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
+/** What the packet needs to place the section on open runs (D643): the
+ *  section composed in a room (packet-runs.ts composeRunsSection), and the
+ *  size of the briefs in effect in full and as the one line they give way
+ *  to, which come after it. */
+export interface PacketRunsPlacement {
+  compose: (room: number) => string[]
+  briefs: { full: number; one: number }
+}
+
+const linesLen = (ls: readonly string[]): number => ls.reduce((n, l) => n + l.length + 1, 0)
+
+/**
+ * The packet when it carries a section on runs (D643's order): the chapter
+ * summary and the bookmark (`head` lines, never reduced), the lines that
+ * never give way, the runs, then the rest of the re-orientation (the
+ * developer's recent turns and the way to checkpoint), then the briefs,
+ * which the caller adds. When all of it would pass the packet's limit the
+ * briefs give way first (their one line is kept room for), then what is
+ * left of the re-orientation gives way to the runs (choice 4), then the
+ * runs' named subagents to counts, then the runs to one line.
+ */
+function placeRuns(lines: readonly string[], head: number, kept: readonly string[], runs: PacketRunsPlacement): string {
+  const opening = lines.slice(0, head)
+  const rest = lines.slice(head)
+  const fixed = linesLen(opening) + linesLen(kept)
+  const everything = runs.compose(Infinity)
+  let reserve = 0
+  if (fixed + linesLen(everything) + linesLen(rest) + runs.briefs.full > PACKET_BUDGET_CHARS) reserve = runs.briefs.one
+  const room = PACKET_BUDGET_CHARS - fixed - reserve
+  const section = linesLen(everything) + linesLen(rest) <= room ? everything : runs.compose(room)
+  let tail = [...rest]
+  const left = room - linesLen(section)
+  if (linesLen(tail) > left) {
+    const text = tail.join('\n')
+    const cut = left - 42
+    tail = cut > 0 ? [`${text.slice(0, cut)}\n… (packet cut at its budget)`] : []
+  }
+  return [...opening, ...kept, ...section, ...tail].join('\n')
+}
+
 export interface ClearPacket {
   text: string
   /** True when the packet carries the nudge, so the caller can mark it. */
@@ -580,7 +620,9 @@ export interface ClearPacket {
  * handoff; the reminder. Bounded by PACKET_BUDGET_CHARS by construction —
  * every variable-length line is clipped — with a final cut as a backstop.
  */
-export function buildClearPacket(db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = []): ClearPacket {
+export function buildClearPacket(
+  db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = [], runs?: PacketRunsPlacement,
+): ClearPacket {
   // The chain's root names "this session" for the once-a-day nudge: every
   // clear mints a new id, and a mark keyed on the newest would never be
   // found again (D216).
@@ -643,6 +685,7 @@ export function buildClearPacket(db: DatabaseType, chain: string[], nowSec: numb
     }
   }
 
+  if (runs !== undefined) return { text: placeRuns(lines, head, oneLiners, runs), nudged }
   let text = lines.join('\n')
   if (text.length > PACKET_BUDGET_CHARS) text = `${text.slice(0, PACKET_BUDGET_CHARS - 40)}\n… (packet cut at its budget)`
   if (oneLiners.length > 0) {

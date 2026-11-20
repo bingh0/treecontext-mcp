@@ -398,6 +398,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // a briefed subagent of 3 across 2 runs, and a brief naming the run
     // "login-rework" with a checkpoint written by a subagent (D479). Pinned
     // below the charter by tests/workflow-handoff.test.ts, from recordings.
+    // Unit 12 (the packet's section on open runs and the give-way order,
+    // src/packet-runs.ts, placeRuns in src/checkpoints.ts) binds none of the
+    // charter's scenarios, each named in the unit's report: every one of
+    // them states a size or a word no recording holds (64, 20, 30, 400 and
+    // 1000 subagents, six stuck runs, "paused", "waiting", 15:42, the
+    // agent-a09 names, a run completed late, which is not built since the
+    // outage span D564 is not). Pinned below the charter by
+    // tests/packet-runs.test.ts, from the recorded step A of
+    // terminal-clear-stop-restart (a run of 3 open across a /clear).
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
