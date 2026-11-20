@@ -318,7 +318,7 @@ export function referencedBy(db: ReadHandle, nodeId: string, nowSec: number = Da
   if (!target) return null
   const rows = db.prepare(
     `SELECT n.node_id, n.created_at, n.metadata_json, n.session_key FROM node_refs r JOIN nodes n ON n.node_id = r.node_id
-      WHERE r.ref_id = ? AND n.tree_id = ? ORDER BY n.created_at DESC, n.rowid DESC`,
+      WHERE r.ref_id = ? AND n.tree_id = ? ORDER BY n.created_at DESC, n.insert_generation DESC, n.rowid DESC`,
   ).all(nodeId, target.tree_id) as Array<{ node_id: string; created_at: number; metadata_json: string | null; session_key: string | null }>
   if (rows.length === 0) return null
   // D379: "another lane" as every reader reads it, the registry placing

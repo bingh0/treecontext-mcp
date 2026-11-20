@@ -339,7 +339,7 @@ export function passOverUnnamedRuns(db: Database, now: number): RunByPassReport 
   const rows = db.prepare(`${RUN_ROW_SQL}
       AND (json_extract(metadata_json, '$.${OPENED_BY_KEY}') = '${UNNAMED_BY}' OR json_extract(metadata_json, '$.${CLOSED_BY_KEY}') = '${UNNAMED_BY}')
       AND substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'
-    ORDER BY created_at, rowid`).all() as unknown as Row[]
+    ORDER BY created_at, insert_generation, rowid`).all() as unknown as Row[]
   if (rows.length === 0) return null
   const runs = new Map<string, boolean>()
   const book = new EchoBook(db)

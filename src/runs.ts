@@ -279,7 +279,7 @@ SELECT n.node_id, n.created_at,
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND r.run = ?2)
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$._writer_run') = ?1)
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND r.run IS NULL AND g.rowid IS NOT NULL)
- ORDER BY n.created_at, n.rowid`
+ ORDER BY n.created_at, n.insert_generation, n.rowid`
 
 // ── Reads ──────────────────────────────────────────────────────────
 
@@ -426,7 +426,7 @@ export function importedLegsOf(db: RunReadHandle, treeId: number | null, run: st
       WHERE ${treeClause(treeId)} AND ${RUN_ROW_WHERE}
         AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ? AND json_extract(metadata_json, '$.kind') = '${LEG_REGISTRATION_KIND}'
         AND substr(session_key, 1, ${HANDOFF_LANE_PREFIX.length}) = '${HANDOFF_LANE_PREFIX}'
-      ORDER BY created_at, rowid`,
+      ORDER BY created_at, insert_generation, rowid`,
   ).all(...treeParams(treeId), run) as RawRow[]
   const seen = new Set<string>()
   const out: ImportedLeg[] = []
@@ -459,7 +459,7 @@ export function checkpointsUnder(db: RunReadHandle, treeId: number | null, run: 
       WHERE ${treeClause(treeId)} AND ${RUN_ROW_WHERE}
         AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ? AND json_extract(metadata_json, '$.kind') = '${CHECKPOINT_KIND}'
         AND json_extract(metadata_json, '$.${KEY_META_KEY}') = ?
-      ORDER BY created_at, rowid`,
+      ORDER BY created_at, insert_generation, rowid`,
   ).all(...treeParams(treeId), run, key) as RawRow[]
   return rows.map(toCheckpoint).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.createdAt - b.createdAt)
 }
@@ -556,7 +556,7 @@ function runRowsOfKind(db: RunReadHandle, treeId: number | null, run: string, ki
       WHERE ${treeClause(treeId)} AND ${RUN_ROW_WHERE}
         AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ? AND json_extract(metadata_json, '$.kind') = ?
         AND ${lanePredicate(imported)}
-      ORDER BY created_at, rowid`,
+      ORDER BY created_at, insert_generation, rowid`,
   ).all(...treeParams(treeId), run, kind) as RawRow[]).map((r) => ({
     nodeId: r.node_id, createdAt: r.created_at, content: decodeContent(r.content as string | Buffer | null), metadata: parseMeta(r.metadata_json) ?? {},
   }))
@@ -672,7 +672,7 @@ function liveBriefs(db: RunReadHandle, treeId: number | null, role: string | nul
     `SELECT node_id, created_at, content, metadata_json, session_key FROM nodes
       WHERE ${treeClause(treeId)} AND ${RUN_ROW_WHERE} AND json_extract(metadata_json, '$.kind') = '${BRIEF_KIND}'
         ${role === null ? '' : `AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?`} AND ${lanePredicate(false)}
-      ORDER BY created_at DESC, rowid DESC`,
+      ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
   ).all(...treeParams(treeId), ...(role === null ? [] : [role])) as RawRow[]
   const closed = new Map<string, boolean>()
   const isClosed = (run: string): boolean => {
@@ -694,7 +694,7 @@ export function briefsOfKey(db: RunReadHandle, treeId: number | null, run: strin
     `SELECT node_id, created_at, content, metadata_json, session_key FROM nodes
       WHERE ${treeClause(treeId)} AND ${RUN_ROW_WHERE} AND json_extract(metadata_json, '$.kind') = '${BRIEF_KIND}'
         AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ? AND json_extract(metadata_json, '$.${KEY_META_KEY}') = ? AND ${lanePredicate(false)}
-      ORDER BY created_at DESC, rowid DESC`,
+      ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
   ).all(...treeParams(treeId), run, key) as RawRow[]
   return unsupersededBriefs(rows.map(toBrief))
 }

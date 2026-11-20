@@ -1779,8 +1779,9 @@ function claudeChildSteps(define: (re: RegExp, fn: (w: WorkersWorld, ...caps: st
   }
 
   // What differs between two doors' rows by construction: the row's own
-  // identity, its moments, its lane and its writer stamp.
-  const OWN_COLUMNS = new Set(['node_id', 'created_at', 'updated_at', 'session_key', 'last_accessed_at'])
+  // identity, its moments (its capture sequence number among them), its
+  // lane and its writer stamp.
+  const OWN_COLUMNS = new Set(['node_id', 'created_at', 'updated_at', 'session_key', 'last_accessed_at', 'insert_generation'])
   const STAMP_KEYS = new Set(['session_id', '_cc_session_id', '_writer', '_writer_src', '_writer_agent_id'])
 
   define(/^a reader with the store file and plain SQL sees the two first-moment rows equal column for column apart from their writer stamps, lanes and moments$/, (w) => {

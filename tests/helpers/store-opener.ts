@@ -9,6 +9,8 @@
  *  its first row, inside the ladder's transaction, as a machine losing
  *  power mid-upgrade would cut it. The patch is this process's own copy of
  *  the ladder; the store's code is this build's.
+ *  --die-in-capture-seq: the same for migration 45, killed after it has
+ *  numbered every row, before the ladder's transaction commits.
  */
 import { DatabaseSync } from 'node:sqlite'
 import { migrations } from '../../src/persistence/migrations/index.js'
@@ -32,6 +34,13 @@ if (flag === '--die-in-run-by-pass') {
       m.up(db)
     },
   }
+}
+if (flag === '--die-in-capture-seq') {
+  // Migration 45 numbers every row, then this process is killed before
+  // the ladder's transaction commits, as a machine losing power would.
+  const i = migrations.findIndex((m) => m.version === 45)
+  const m = migrations[i]!
+  migrations[i] = { ...m, up(db) { m.up(db); process.kill(process.pid, 'SIGKILL') } }
 }
 const { FlatStore } = await import('../../src/flat-store.js')
 const { openNodeSqlite } = await import('../../src/persistence/node-sqlite.js')

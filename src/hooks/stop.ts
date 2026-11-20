@@ -303,7 +303,7 @@ function workerAtStopOn(db: DatabaseSync, sessionId: string): WorkerAtStop | nul
     const checkpointSinceStart = leg.run !== null && leg.key !== null
       && checkpointsUnder(db, null, leg.run, leg.key).some((c) => !c.imported && c.createdAt >= since)
     const first = db.prepare(
-      `SELECT node_id, content FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at, rowid LIMIT 1`,
+      `SELECT node_id, content FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at, insert_generation, rowid LIMIT 1`,
     ).get(leg.sessionId, FIRST_MOMENT_KIND) as { node_id: string; content: string | Buffer } | undefined
     return { leg, checkpointSinceStart, prompt: first ? decodeContent(first.content) : null, firstMomentId: first?.node_id ?? null }
   } catch {

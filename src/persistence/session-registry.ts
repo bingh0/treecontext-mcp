@@ -216,16 +216,29 @@ export function registryHeldSession(db: RegistryHandle, sessionId: string): bool
   }
 }
 
+/** Migration 045 (owner ruling 20): `started_schema`, the schema of the
+ *  build that recorded a session's start, written at the session's first
+ *  registration and never changed by a later one (a resume re-registers
+ *  the same id). NULL on a session registered before 045: the doctor's
+ *  "Session ends" row leaves such sessions out (session-ends.ts). */
+export const SESSION_START_SCHEMA_COLUMNS: Array<[name: string, decl: string]> = [['started_schema', 'INTEGER']]
+
+/** The first schema whose registrations carry `started_schema`. */
+export const STARTED_SCHEMA_FROM = 45
+
 /** Register (or re-register, on resume and clear) a session's self.
- *  Returns the worktree lane name it registered (worktreeLaneName). */
-export function registerSelf(db: RegistryHandle, sessionId: string, self: GitSelf, at: number): string | null {
+ *  Returns the worktree lane name it registered (worktreeLaneName).
+ *  `startedSchema` is the schema of the build registering it (the session
+ *  start hook passes its own); it is recorded at the first registration. */
+export function registerSelf(db: RegistryHandle, sessionId: string, self: GitSelf, at: number, startedSchema: number = STARTED_SCHEMA_FROM): string | null {
   const worktree = worktreeLaneName(db, self)
+  const marked = registryHasColumn(db, 'started_schema')
   db.prepare(
-    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at, stopped_at)
-     VALUES (?, '', NULL, ?, ?, ?, ?, ?, ?, NULL)
+    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at, stopped_at${marked ? ', started_schema' : ''})
+     VALUES (?, '', NULL, ?, ?, ?, ?, ?, ?, NULL${marked ? ', ?' : ''})
      ON CONFLICT (session_id, agent_id) DO UPDATE SET worktree = excluded.worktree, branch = excluded.branch,
        cwd = excluded.cwd, toplevel = excluded.toplevel, common_dir = excluded.common_dir, stopped_at = NULL`,
-  ).run(sessionId, worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)
+  ).run(sessionId, worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at, ...(marked ? [startedSchema] : []))
   return worktree
 }
 

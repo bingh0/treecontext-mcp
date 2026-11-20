@@ -505,13 +505,16 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
 /** The sessions of a store with no end recorded, and how many of them have
  *  no client process recorded, so a kill of one is never noticed (D528):
  *  a client this build does not recognise (clientOf), a hook command with a
- *  process in front of the hook, a session from before 0.1.0-beta.5. Read
- *  only; null where the store keeps no such facts. */
+ *  process in front of the hook. Only sessions whose start a build of
+ *  schema 45 or later recorded are counted (owner ruling 20,
+ *  `started_schema`): a session from before keeps no process facts by
+ *  construction and is left out. Read only; null where the store keeps no
+ *  such facts. */
 export function unwatchedSessions(db: RegistryHandle): { open: number; unwatched: number } | null {
-  if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return null
+  if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended') || !registryHasColumn(db, 'started_schema')) return null
   const r = db.prepare(
     `SELECT COUNT(*) AS open, SUM(CASE WHEN pid IS NULL THEN 1 ELSE 0 END) AS unwatched FROM session_registry
-      WHERE agent_id = '' AND ended IS NULL AND COALESCE(kind, '') != 'worker'`,
+      WHERE agent_id = '' AND ended IS NULL AND COALESCE(kind, '') != 'worker' AND started_schema IS NOT NULL`,
   ).get() as { open: number; unwatched: number | null }
   return { open: r.open, unwatched: r.unwatched ?? 0 }
 }
@@ -522,7 +525,7 @@ export function unwatchedSessionsRow(u: { open: number; unwatched: number } | nu
   return {
     status: 'ok',
     detail: `${u.unwatched} of ${u.open} ${u.open === 1 ? 'session' : 'sessions'} with no end recorded ${u.unwatched === 1 ? 'has' : 'have'} no client process recorded, so a kill of ${u.unwatched === 1 ? 'it' : 'one of them'} is never noticed`
-      + ' (a client this build does not recognise, a hook command with a process in front of the hook, or a session from before 0.1.0-beta.5);'
+      + ' (a client this build does not recognise, or a hook command with a process in front of the hook; sessions from before 0.1.0-beta.5 are left out);'
       + ' treecontext_export with session reads one',
   }
 }

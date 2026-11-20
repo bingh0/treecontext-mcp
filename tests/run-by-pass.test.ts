@@ -92,7 +92,7 @@ describe('the upgrade\'s pass over runs recorded "unnamed" (D541, D548)', () => 
     const ms = Date.now() - t0
     expect(first.status, first.stderr).toBe(0)
     expect(passLines(first.stderr)).toHaveLength(1)
-    expect(version(db)).toBe(44)
+    expect(version(db)).toBe(45)
     const after = rows(db)
     expect(after.filter((r) => r.src === BY_RECORDS).map((r) => r.by)).toEqual(Array(10).fill('main'))
     expect(after.filter((r) => r.src === BY_NEVER_IDENTIFIED).map((r) => r.by)).toEqual([null, null, null, null])

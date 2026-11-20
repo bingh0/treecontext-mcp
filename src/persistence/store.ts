@@ -25,6 +25,7 @@ import { legReturnStamp, type LegRef } from './leg-registry.js'
 import { dbg, warn } from '../debug.js'
 import { readRunByPassReport, runByPassLine, RUN_BY_PASS_VERSION } from './run-by-names.js'
 import { CURATED_INDEX_WHERE, WORKER_CURATED_CLASS, WORKER_INDEX_WHERE } from './curated-index.js'
+import { CAPTURE_SEQ_COLUMN, NEXT_CAPTURE_SEQ_SQL } from './capture-seq.js'
 
 // ── Row types ───────────────────────────────────────────────────────
 
@@ -1144,8 +1145,8 @@ export class Persistence {
         'INSERT INTO nodes (node_id, tree_id, parent_id, depth, is_leaf, content, summary, ' +
           'created_at, updated_at, summary_stale, ' +
           'read_only, decay_exempt, decay_rate, utility_score, source_label, metadata_json, index_col, ' +
-          'fingerprint, dedup_class, session_key, relied_count, index_len, preview_len) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
+          'fingerprint, dedup_class, session_key, relied_count, index_len, preview_len, ' + CAPTURE_SEQ_COLUMN + ') ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' + NEXT_CAPTURE_SEQ_SQL + ') ' +
           `ON CONFLICT(tree_id, fingerprint) WHERE ${CURATED_INDEX_WHERE} DO NOTHING`,
       )
     }
@@ -1162,8 +1163,8 @@ export class Persistence {
         'INSERT INTO nodes (node_id, tree_id, parent_id, depth, is_leaf, content, summary, ' +
           'created_at, updated_at, summary_stale, ' +
           'read_only, decay_exempt, decay_rate, utility_score, source_label, metadata_json, index_col, ' +
-          'fingerprint, dedup_class, session_key, relied_count, index_len, preview_len) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
+          'fingerprint, dedup_class, session_key, relied_count, index_len, preview_len, ' + CAPTURE_SEQ_COLUMN + ') ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' + NEXT_CAPTURE_SEQ_SQL + ') ' +
           `ON CONFLICT(tree_id, session_key, fingerprint) WHERE ${WORKER_INDEX_WHERE} DO NOTHING`,
       )
     }

@@ -18,6 +18,7 @@ import { hostProbe, processReadings } from '../persistence/process-probe.js'
 import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomentFactsOf } from '../first-moment.js'
 import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
+import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf } from '../session-ends.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
@@ -87,7 +88,7 @@ async function workerStart(db: DatabaseType, dbPath: string, sessionId: string, 
     linkClientSession(db, ref, sessionId, { linkedBy: LINKED_BY_SESSION_START, at })
     const leg = legOf(db, ref)!
     const first = db.prepare(
-      "SELECT node_id FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = 'first-moment' ORDER BY created_at, rowid LIMIT 1",
+      "SELECT node_id FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = 'first-moment' ORDER BY created_at, insert_generation, rowid LIMIT 1",
     ).get(lane) as { node_id: string } | undefined
     return {
       systemMessage: `treecontext: this session is the ${leg.role ?? 'unnamed'} worker of the lane ${lane}, read from its ticket.`,
@@ -329,7 +330,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       self = gitSelfOf(cwd ?? process.cwd())
       if (hasRegistry(db)) {
         const at = Date.now() / 1000
-        self = { ...self, worktree: registerSelf(db, sessionId, self, at) }
+        self = { ...self, worktree: registerSelf(db, sessionId, self, at, maxSupportedVersion) }
         placed = true
         // D515: the journal now knows this session; a run its agent opened
         // or closed before it was identified is named where the records show

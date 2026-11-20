@@ -486,7 +486,7 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
 
   it('the doctor\'s row counts the sessions a kill of which is never noticed', () => {
     expect(unwatchedSessionsRow({ open: 3, unwatched: 0 })).toBeNull()
-    expect(unwatchedSessionsRow({ open: 3, unwatched: 2 })?.detail).toBe('2 of 3 sessions with no end recorded have no client process recorded, so a kill of one of them is never noticed (a client this build does not recognise, a hook command with a process in front of the hook, or a session from before 0.1.0-beta.5); treecontext_export with session reads one')
+    expect(unwatchedSessionsRow({ open: 3, unwatched: 2 })?.detail).toBe('2 of 3 sessions with no end recorded have no client process recorded, so a kill of one of them is never noticed (a client this build does not recognise, or a hook command with a process in front of the hook; sessions from before 0.1.0-beta.5 are left out); treecontext_export with session reads one')
   })
 
   it('no export carries a session\'s process facts: the default handoff, a run\'s export and the whole form', async () => {

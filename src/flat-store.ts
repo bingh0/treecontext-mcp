@@ -38,6 +38,7 @@ import type { PersistedNode } from './persistence/store.js'
 import { contentFingerprint } from './fingerprint.js'
 import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } from './run-by.js'
 import { dbg } from './debug.js'
+import { CAPTURE_SEQ_COLUMN, CAPTURE_SEQ_FIELD, captureOrder, importOrder } from './persistence/capture-seq.js'
 import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, parseMeta, NO_SESSION } from './dedup-identity.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
@@ -206,7 +207,7 @@ const IMPORT_MAX_NODES = 10_000
 /** The columns every export reads, in one spelling. */
 const EXPORT_COLUMNS =
   'SELECT node_id, parent_id, depth, is_leaf, content, summary, created_at, updated_at, ' +
-  'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json'
+  'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json, ' + CAPTURE_SEQ_COLUMN
 
 /** One exported entry, the shape every export file carries. */
 export interface ExportedNode {
@@ -224,6 +225,10 @@ export interface ExportedNode {
   utilityScore: unknown
   sourceLabel: unknown
   metadata: Record<string, unknown> | null
+  /** The row's capture sequence number in the store that wrote the file
+   *  (owner ruling 15, persistence/capture-seq.ts): at one instant, the
+   *  order of capture. Absent from a file an older build wrote. */
+  captureSeq?: number
 }
 
 function exportNode(r: Record<string, unknown>): ExportedNode {
@@ -242,7 +247,14 @@ function exportNode(r: Record<string, unknown>): ExportedNode {
     utilityScore: r['utility_score'],
     sourceLabel: r['source_label'],
     metadata: parseMeta(r['metadata_json'] as string | null),
+    ...captureSeqField(r),
   }
+}
+
+/** The exported row's capture sequence number, when its store numbered it. */
+function captureSeqField(r: Record<string, unknown>): { captureSeq?: number } {
+  const v = r[CAPTURE_SEQ_COLUMN]
+  return typeof v === 'number' || typeof v === 'bigint' ? { [CAPTURE_SEQ_FIELD]: Number(v) } : {}
 }
 
 // conversation_window (W5): neighbor entries are head-truncated at 700
@@ -720,7 +732,7 @@ export class FlatStore implements MemoryStore {
       `SELECT node_id, metadata_json, session_key FROM nodes WHERE tree_id = ?
          AND (json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active')
          AND ${own.sql}
-       ORDER BY created_at DESC, rowid DESC`,
+       ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
     ).all(this.treeId, ...own.params) as Array<{ node_id: string; metadata_json: string | null; session_key: string | null }>
     const briefs = this.db.prepare(
       `SELECT node_id, metadata_json FROM nodes WHERE tree_id = ?
@@ -2094,7 +2106,7 @@ export class FlatStore implements MemoryStore {
     const worker = leg.kind === 'worker'
     const r = this.db.prepare(
       `SELECT node_id FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = ?
-          ${worker ? '' : "AND json_extract(metadata_json, '$._writer_agent_id') = ?"} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+          ${worker ? '' : "AND json_extract(metadata_json, '$._writer_agent_id') = ?"} ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
     ).get(...(worker ? [ref.sessionId, SUBAGENT_SUMMARY_KIND] : [ref.sessionId, SUBAGENT_SUMMARY_KIND, ref.agentId])) as { node_id: string } | undefined
     return r?.node_id ?? null
   }
@@ -2607,7 +2619,7 @@ export class FlatStore implements MemoryStore {
         bookmarks = (this.db.prepare(
           `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key IN (${chain.map(() => '?').join(',')})
              AND json_extract(metadata_json, '$.kind') = '${BOOKMARK_KIND}'
-             AND json_extract(metadata_json, '$.next_session') = 1 ORDER BY created_at, rowid`,
+             AND json_extract(metadata_json, '$.next_session') = 1 ORDER BY created_at, insert_generation, rowid`,
         ).all(this.treeId, ...chain) as Array<{ node_id: string }>).map((r) => r.node_id).filter((id) => !targets.includes(id))
       }
     }
@@ -2852,9 +2864,9 @@ export class FlatStore implements MemoryStore {
     if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where); params.push(...metaSql.params) }
 
     let orderBy: string
-    if (sortBy === 'chronological') orderBy = 'n.created_at ASC'
-    else if (sortBy === 'reverse_chronological') orderBy = 'n.created_at DESC'
-    else orderBy = phrase ? 'score ASC' : 'n.created_at DESC' // bm25: more-negative = better
+    if (sortBy === 'chronological') orderBy = captureOrder('ASC', 'n.')
+    else if (sortBy === 'reverse_chronological') orderBy = captureOrder('DESC', 'n.')
+    else orderBy = phrase ? 'score ASC' : captureOrder('DESC', 'n.') // bm25: more-negative = better
 
     // Rank-then-fetch: the ranked pool query is SLIM — no content column —
     // so SQLite's sorter records stay small and no blob is materialized
@@ -3041,14 +3053,14 @@ export class FlatStore implements MemoryStore {
        WHERE tree_id = ?
          AND session_key = ?
          AND (created_at < ? OR (created_at = ? AND rowid < ?))${inScope}
-       ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+       ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT ?`,
     )
     const afterStmt = this.db.prepare(
       `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len FROM nodes
        WHERE tree_id = ?
          AND session_key = ?
          AND (created_at > ? OR (created_at = ? AND rowid > ?))${inScope}
-       ORDER BY created_at ASC, rowid ASC LIMIT ?`,
+       ORDER BY created_at ASC, insert_generation ASC, rowid ASC LIMIT ?`,
     )
     const anchorStmt = this.db.prepare(
       `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len FROM nodes
@@ -3056,7 +3068,7 @@ export class FlatStore implements MemoryStore {
          AND session_key = ?
          AND (created_at < ? OR (created_at = ? AND rowid < ?))
          AND json_extract(metadata_json,'$.role') = 'user'${inScope}
-       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+       ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT 1`,
     )
 
     for (const hit of hits) {
@@ -3213,7 +3225,7 @@ export class FlatStore implements MemoryStore {
          WHERE tree_id = ?
            AND (json_extract(metadata_json, '$.next_session') = 1
                 OR json_extract(metadata_json, '$.status') = 'active')
-         ORDER BY created_at DESC`,
+         ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
       )
       .all(this.treeId) as unknown as Array<NodeRow & { content: unknown; session_key: string | null }>
     const allPointers = pointerRows.length
@@ -3251,7 +3263,7 @@ export class FlatStore implements MemoryStore {
         .prepare(
           `SELECT node_id, json_extract(metadata_json, '$.superseded_by') AS by FROM nodes
             WHERE tree_id = ? AND json_extract(metadata_json, '$.superseded_by') IN (${ids.map(() => '?').join(',')})
-            ORDER BY created_at DESC`,
+            ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
         )
         .all(this.treeId, ...ids) as Array<{ node_id: string; by: string }>
       for (const r of rows) supersededBy.set(r.by, [...(supersededBy.get(r.by) ?? []), r.node_id])
@@ -3316,7 +3328,7 @@ export class FlatStore implements MemoryStore {
       `SELECT node_id, content, created_at, metadata_json, session_key FROM nodes WHERE tree_id = ?
          AND (json_extract(metadata_json, '$._supersedes_pending') IS NOT NULL
               OR json_extract(metadata_json, '$._bookmark_retire_pending') IS NOT NULL)
-       ORDER BY created_at DESC LIMIT ${FlatStore.MAX_RESUME_POINTERS}`,
+       ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT ${FlatStore.MAX_RESUME_POINTERS}`,
     ).all(this.treeId) as Array<{ node_id: string; content: unknown; created_at: number; metadata_json: string | null; session_key: string | null }>
     if (rows.length === 0) return []
     const sel = this.db.prepare('SELECT content, metadata_json, session_key FROM nodes WHERE node_id = ? AND tree_id = ?')
@@ -3447,7 +3459,7 @@ export class FlatStore implements MemoryStore {
          WHERE tree_id = ?
            AND (json_extract(metadata_json, '$.next_session') = 1
                 OR json_extract(metadata_json, '$.status') = 'active')
-         ORDER BY created_at DESC`,
+         ORDER BY created_at DESC, insert_generation DESC, rowid DESC`,
       )
       .all(this.treeId) as unknown as Array<{
       content: unknown
@@ -3595,7 +3607,7 @@ export class FlatStore implements MemoryStore {
     // so an id export is a single-row lookup.
     const rows = opts?.nodeId
       ? this.db.prepare(`${columns} AND node_id = ?`).all(this.treeId, opts.nodeId)
-      : this.db.prepare(`${columns} ORDER BY created_at ASC LIMIT ?`).all(this.treeId, max)
+      : this.db.prepare(`${columns} ORDER BY created_at ASC, insert_generation ASC, rowid ASC LIMIT ?`).all(this.treeId, max)
     if (opts?.nodeId && rows.length === 0) {
       // Match MemTree.exportJson semantics: a missing id is an explicit
       // error, not an empty export — a silent `nodes: []` is exactly what
@@ -3704,7 +3716,7 @@ export class FlatStore implements MemoryStore {
     const params = lane ? [this.treeId, ...lane.params] : [this.treeId, writer, writer, writer]
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(...params) as { n: number }).n)
     const rows = this.db.prepare(
-      `${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+      `${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT ?`,
     ).all(...params, limit) as Array<Record<string, unknown>>
     return { nodes: rows.reverse().map((r) => exportNode(r)), total }
   }
@@ -3723,8 +3735,8 @@ export class FlatStore implements MemoryStore {
         + (leftOut !== null ? ` AND NOT ${leftOut}` : '')
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(this.treeId) as { n: number }).n)
     const rows = limit === undefined
-      ? this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at ASC, node_id ASC`).all(this.treeId)
-      : (this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, node_id DESC LIMIT ?`)
+      ? this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at ASC, insert_generation ASC, rowid ASC`).all(this.treeId)
+      : (this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, insert_generation DESC, rowid DESC LIMIT ?`)
           .all(this.treeId, Math.max(0, limit)) as Array<Record<string, unknown>>).reverse()
     return { nodes: (rows as Array<Record<string, unknown>>).map((r) => exportNode(r)), total }
   }
@@ -3790,7 +3802,7 @@ export class FlatStore implements MemoryStore {
       return { nodes: [], total: ids.length + extra, innerRuns: [] }
     }
     const rows = ids.length === 0 ? [] : this.db.prepare(
-      `${EXPORT_COLUMNS} FROM nodes WHERE tree_id = ? AND node_id IN (SELECT value FROM json_each(?)) ORDER BY created_at ASC, rowid ASC`,
+      `${EXPORT_COLUMNS} FROM nodes WHERE tree_id = ? AND node_id IN (SELECT value FROM json_each(?)) ORDER BY created_at ASC, insert_generation ASC, rowid ASC`,
     ).all(this.treeId, JSON.stringify(ids)) as Array<Record<string, unknown>>
     // A registration row an earlier import brought goes on as the clean row
     // it arrived as (same id, the sender's claim, the session of the lane it
@@ -3814,7 +3826,11 @@ export class FlatStore implements MemoryStore {
       const reg = registrationNode(leg) as unknown as ExportedNode
       if (!held.has(String(reg.nodeId))) nodes.push(reg)
     }
-    nodes.sort((a, b) => Number(a.createdAt) - Number(b.createdAt) || String(a.nodeId).localeCompare(String(b.nodeId)))
+    // The order of capture (owner ruling 15): the rows came in it; at one
+    // instant a synthesized registration (no number) follows the rows, in
+    // the order it was added (a stable sort on the moment and the number).
+    const seqOf = (n: ExportedNode): number => n.captureSeq ?? Number.POSITIVE_INFINITY
+    nodes.sort((a, b) => Number(a.createdAt) - Number(b.createdAt) || (seqOf(a) === seqOf(b) ? 0 : seqOf(a) < seqOf(b) ? -1 : 1))
     // The runs the legs opened are not carried by this skeleton (D311,
     // D360): their names, so the importer knows what it does not hold.
     const inner = new Set<string>()
@@ -3908,7 +3924,12 @@ export class FlatStore implements MemoryStore {
               "WHERE json_extract(metadata_json, '$._archived_session') IS NOT NULL",
           ).all() as Array<{ s: unknown }>).map((r) => String(r.s)))
         : new Set<string>()
-      for (const raw of importNodes) {
+      // Owner ruling 15: the rows land in the order they were captured
+      // (capture-seq.ts importOrder), so the numbers this store gives them
+      // keep that order at every instant; a file an older build wrote
+      // carries no number and its file order stands in.
+      for (const at of importOrder(importNodes)) {
+        const raw = importNodes[at]
         // Nothing is refused (D165): an entry that is not an object at all
         // cannot land, and is counted rather than failing the import.
         if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) { skippedMalformed++; continue }
@@ -4274,7 +4295,10 @@ export class FlatStore implements MemoryStore {
           'n.read_only, n.decay_exempt, n.decay_rate, n.utility_score ' +
           'FROM nodes n JOIN trees t ON t.tree_id = n.tree_id ' +
           'WHERE t.namespace = ? AND t.ensemble_index = 0' +
-          (opts.nodeId !== undefined ? ' AND n.node_id = ?' : ''),
+          (opts.nodeId !== undefined ? ' AND n.node_id = ?' : '') +
+          // Owner ruling 15: copied in the order of capture, so this
+          // tree's numbers keep the source's order at every instant.
+          ` ORDER BY ${captureOrder('ASC', 'n.')}`,
       )
       .all(...(opts.nodeId !== undefined ? [sourceNamespace, opts.nodeId] : [sourceNamespace])) as unknown as Array<
         NodeRow & {
@@ -4341,7 +4365,10 @@ export class FlatStore implements MemoryStore {
         'SELECT n.node_id, n.content, n.summary, n.created_at, n.source_label, n.metadata_json, ' +
           'n.read_only, n.decay_exempt, n.decay_rate, n.utility_score ' +
           `FROM ${alias}.nodes n JOIN ${alias}.trees t ON t.tree_id = n.tree_id ` +
-          'WHERE t.namespace = ? AND t.ensemble_index = 0',
+          'WHERE t.namespace = ? AND t.ensemble_index = 0' +
+          // Owner ruling 15: in the source store's order of capture (both
+          // stores are at this schema: the merge refuses a mismatch).
+          ` ORDER BY ${captureOrder('ASC', 'n.')}`,
       )
       // F3: once per SOURCE namespace, into the same-named namespace of
       // this store, created when missing. Copying only 'project' would
@@ -4456,7 +4483,7 @@ export class FlatStore implements MemoryStore {
     const rows = this.db
       .prepare(
         'SELECT node_id, content, created_at, metadata_json, source_label ' +
-          ', decay_exempt, read_only, session_key, relied_count FROM nodes WHERE tree_id = ? ORDER BY created_at ASC',
+          ', decay_exempt, read_only, session_key, relied_count FROM nodes WHERE tree_id = ? ORDER BY created_at ASC, insert_generation ASC, rowid ASC',
       )
       .all(this.treeId) as unknown as Array<NodeRow & { decay_exempt: number; read_only: number; session_key: string | null; relied_count: number }>
 
@@ -4649,7 +4676,7 @@ export class FlatStore implements MemoryStore {
     const calls = this.db.prepare(
       'SELECT node_id, created_at, metadata_json, source_label, decay_exempt, read_only, LENGTH(CAST(content AS BLOB)) AS bytes, '
         + "json_extract(metadata_json, '$._writer_run') AS run FROM nodes WHERE tree_id = ? AND source_label = 'auto-capture' "
-        + "AND json_extract(metadata_json, '$._writer_run') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY created_at ASC",
+        + "AND json_extract(metadata_json, '$._writer_run') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY created_at ASC, insert_generation ASC, rowid ASC",
     ).all(this.treeId) as unknown as Array<{ node_id: string; created_at: number; metadata_json: string | null; source_label: string | null; decay_exempt: number; read_only: number; bytes: number; run: string }>
     const byRun = new Map<string, typeof calls>()
     for (const c of calls) {
@@ -4776,7 +4803,7 @@ export class FlatStore implements MemoryStore {
   // (ArchiveExtra, below the class: what an archive carries beside its rows.)
   private static readonly ARCHIVE_COLUMNS =
     'node_id, parent_id, depth, is_leaf, content, summary, created_at, updated_at, ' +
-    'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json'
+    'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json, ' + CAPTURE_SEQ_COLUMN + ', rowid AS _rid'
 
   /** First non-colliding `<archiveDir>/<base>[-n].json`, creating the dir. */
   private nextArchivePath(base: string): string {
@@ -4812,7 +4839,10 @@ export class FlatStore implements MemoryStore {
           .all(this.treeId, ...chunk) as Array<Record<string, unknown>>),
       )
     }
-    full.sort((a, b) => Number(a['created_at']) - Number(b['created_at']))
+    // The order of capture (capture-seq.ts): the chunks come back in no
+    // order, so the tiebreak at one instant is spelled here too.
+    const seqOf = (r: Record<string, unknown>): number => (r[CAPTURE_SEQ_COLUMN] == null ? Number.POSITIVE_INFINITY : Number(r[CAPTURE_SEQ_COLUMN]))
+    full.sort((a, b) => Number(a['created_at']) - Number(b['created_at']) || seqOf(a) - seqOf(b) || Number(a['_rid']) - Number(b['_rid']))
     this.writeArchiveFile(path, full, extra)
     return path
   }
@@ -4833,6 +4863,7 @@ export class FlatStore implements MemoryStore {
       utilityScore: r['utility_score'],
       sourceLabel: r['source_label'],
       metadata: parseMeta(r['metadata_json'] as string | null),
+      ...captureSeqField(r),
     }))
     // 'wx' + explicit mode: the archive is the last copy of evicted rows
     // and lands 0600 on create, never umask-default (docs/security.md §3).
@@ -5010,7 +5041,7 @@ export class FlatStore implements MemoryStore {
       .prepare(
         'SELECT node_id, content, summary, created_at, read_only, decay_exempt, decay_rate, ' +
           'utility_score, source_label, metadata_json, index_len, preview_len, LENGTH(CAST(content AS BLOB)) AS byte_len ' +
-          'FROM nodes WHERE tree_id = ? ORDER BY created_at ASC',
+          'FROM nodes WHERE tree_id = ? ORDER BY created_at ASC, insert_generation ASC, rowid ASC',
       )
       .all(this.treeId) as unknown as Array<{
         node_id: string

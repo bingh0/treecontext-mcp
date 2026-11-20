@@ -189,7 +189,7 @@ async function sendBack(store: FlatStore, db: DatabaseType, ref: LegRef, leg: Le
   })
   const first = db.prepare(
     `SELECT node_id FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
-        AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at, rowid LIMIT 1`,
+        AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at, insert_generation, rowid LIMIT 1`,
   ).get(ref.sessionId, ref.agentId, FIRST_MOMENT_KIND) as { node_id: string } | undefined
   const message = hooksSendBackMessage({ facts, ref, firstMomentId: first?.node_id ?? null, rows: laneRowsOf(db, leg), capRefused: capRefusalOf(leg) })
   const sent = store.recordWorkerSendBack(ref, {
