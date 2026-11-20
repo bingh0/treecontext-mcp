@@ -872,13 +872,14 @@ export class FlatStore implements MemoryStore {
     return { trails, anywhere }
   }
 
-  /** D556: every subagent lane of the store with its outcome, the reading
+  /** D556: subagent lanes of the store with their outcome, the reading
    *  a run's lanes get (subagent-endings.ts subagentLanesOfStore). A store
    *  with no subagent lane reads nothing more than that it has none. The
-   *  reading is kept until anything in the store changes (laneReadKey) and
-   *  read again whole after any change, so it is never other than a fresh
-   *  read would give. */
-  subagentLanes(): StoreLane[] {
+   *  store-wide reading is kept until anything in the store changes
+   *  (laneReadKey) and read again whole after any change, so it is never
+   *  other than a fresh read would give. When `sessionId` is given, only
+   *  lanes registered in that session's /clear chain are returned. */
+  subagentLanes(sessionId?: string): StoreLane[] {
     this.ensureOpen()
     // A reading taken inside this connection's own open transaction is
     // neither kept nor served from what was kept: a rollback undoes the
@@ -886,14 +887,20 @@ export class FlatStore implements MemoryStore {
     // left it, so the key could not tell the two apart.
     const inTransaction = this.db.inTransaction
     const key = this.laneReadKey()
-    if (!inTransaction && this.lanesCache !== null && this.lanesCache.key === key) return this.lanesCache.lanes
-    let lanes: StoreLane[] = []
-    if (hasSubagentLane(this.db)) {
-      this.laneReadCount += 1
-      lanes = subagentLanesOfStore(this.db)
+    let lanes: StoreLane[]
+    if (!inTransaction && this.lanesCache !== null && this.lanesCache.key === key) {
+      lanes = this.lanesCache.lanes
+    } else {
+      lanes = []
+      if (hasSubagentLane(this.db)) {
+        this.laneReadCount += 1
+        lanes = subagentLanesOfStore(this.db)
+      }
+      if (!inTransaction) this.lanesCache = { key, lanes }
     }
-    if (!inTransaction) this.lanesCache = { key, lanes }
-    return lanes
+    if (sessionId === undefined || lanes.length === 0) return lanes
+    const chain = new Set(registryChainOf(this.db, sessionId))
+    return lanes.filter((l) => chain.has(l.session_id))
   }
 
   /** Whether the store holds any subagent lane at all (one row read). */

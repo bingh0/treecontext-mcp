@@ -320,7 +320,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(crumbs.runs[0]!.lanes_holding_a_match).toBe(3)
   }, 240_000)
 
-  it('the count line agrees with a plain read of the registry and the summary rows (workflow-stopped-by-tool and workflow-subagent-endings, 2.1.327; workflow-1-subagent-1-call and session-killed-with-workflow-running to the kill, 2.1.328)', async () => {
+  it('the count line agrees with a plain read of the registry and the summary rows, scoped to this session\'s chain and store-wide with no session id (workflow-stopped-by-tool and workflow-subagent-endings, 2.1.327; workflow-1-subagent-1-call and session-killed-with-workflow-running to the kill, 2.1.328)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = await replay(w, '2.1.327', 'workflow-stopped-by-tool.ndjson')
@@ -334,21 +334,48 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     // came in that life and nothing settled it.
     const db = new DatabaseSync(w.dbPath!, { readOnly: true })
     const rows = db.prepare(
-      `SELECT r.agent_id, r.stopped_at, r.ended, COALESCE(r.resumed_at, r.started_at) AS life,
+      `SELECT r.session_id, r.agent_id, r.stopped_at, r.ended, COALESCE(r.resumed_at, r.started_at) AS life,
               EXISTS (SELECT 1 FROM nodes n WHERE n.session_key = r.session_id
                         AND json_extract(n.metadata_json, '$.kind') = 'subagent-summary'
                         AND json_extract(n.metadata_json, '$._writer_agent_id') = r.agent_id
                         AND n.created_at >= COALESCE(r.resumed_at, r.started_at)) AS summarized
          FROM session_registry r WHERE r.agent_id != '' AND COALESCE(r.kind, '') != 'worker'`,
-    ).all() as Array<{ agent_id: string; stopped_at: number | null; ended: string | null; life: number; summarized: number }>
+    ).all() as Array<{ session_id: string; agent_id: string; stopped_at: number | null; ended: string | null; life: number; summarized: number }>
     db.close()
     const stopped = (r: (typeof rows)[number]): boolean => r.stopped_at !== null && r.stopped_at >= r.life
     const without = rows.filter((r) => !(stopped(r) && r.summarized === 1))
     const live = without.filter((r) => !stopped(r) && r.ended === null)
     expect(without.length).toBeGreaterThanOrEqual(5)
     expect(live).toHaveLength(3)
-    const r = await search(w, sessionOf(events), { query: 'anything' })
-    expect(r['lanes_with_no_summary']).toBe(`${String(without.length)} subagent lanes have no summary, ${String(live.length)} of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.`)
+    const caller = sessionOf(events)
+    const ownWithout = without.filter((r) => r.session_id === caller)
+    const ownLive = live.filter((r) => r.session_id === caller)
+    expect(ownWithout.length).toBe(2)
+    expect(ownLive.length).toBe(0)
+    // Caller with a session id: counts its own session's chain only.
+    const r = await search(w, caller, { query: 'anything' })
+    expect(r['lanes_with_no_summary']).toBe(`${String(ownWithout.length)} subagent lanes have no summary, ${String(ownLive.length)} of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.`)
+    // List request still reaches the whole store.
+    const listed = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { list_lanes_with_no_summary: {} } }))['list_lanes_with_no_summary'] as { count: number }
+    expect(listed.count).toBe(without.length)
+    // Caller with no session id keeps today's store-wide behaviour.
+    const noSession = parseTool(await (await mcpOver(w, { transport: 'http', claudeCwd: '/no-such-cwd-for-session' })).callTool({ name: 'treecontext_query', arguments: { query: 'anything' } }))
+    expect(noSession['lanes_with_no_summary']).toBe(`${String(without.length)} subagent lanes have no summary, ${String(live.length)} of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.`)
+  }, 240_000)
+
+  it('the count line includes lanes from an earlier session in this /clear chain and excludes unrelated sessions', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    // Earlier session in the chain with live subagents (before their stops),
+    // followed by /clear into a new session.
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const clearStart = events.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'clear')
+    replayRecordedSession(w, events, { lines: (l) => l <= clearStart })
+    // An unrelated session with 3 more live lanes in the same store.
+    await replay(w, '2.1.328', 'session-killed-with-workflow-running.ndjson', (l) => l < 14)
+    const afterClear = String(events[clearStart]!['session_id'])
+    const r = await search(w, afterClear, { query: 'anything' })
+    expect(r['lanes_with_no_summary']).toBe('3 subagent lanes have no summary, 3 of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.')
   }, 240_000)
 
   it('a run relaunched is searched by name with each launch\'s call (workflow-relaunch-2-replayed-1-ran, 2.1.328)', async () => {

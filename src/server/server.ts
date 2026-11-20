@@ -441,7 +441,7 @@ export function createServer(
    * them never fails the search; the line says it could not be read.
    */
   const searchAsideOf = (
-    store: Stamping, text: string, lane: string | null, timeRange: { after?: number; before?: number } | undefined, hits: number,
+    store: Stamping, text: string, lane: string | null, sessionId: string | null, timeRange: { after?: number; before?: number } | undefined, hits: number,
   ): Record<string, unknown> => {
     if (typeof store.subagentLanes !== 'function' || typeof store.searchAside !== 'function' || typeof store.runLabels !== 'function'
       || typeof store.hasSubagentLanes !== 'function' || typeof store.laneHasHelpers !== 'function') return {}
@@ -451,7 +451,7 @@ export function createServer(
     try {
       // A store with no subagent lane reads nothing more for the line.
       lanes = store.hasSubagentLanes()
-      line = countLine(lanes ? store.subagentLanes() : [])
+      line = countLine(lanes ? (sessionId !== null ? store.subagentLanes(sessionId) : store.subagentLanes()) : [])
     } catch (err) {
       line = `The lanes that have no summary could not be counted: ${err instanceof Error ? err.message : String(err)}`
     }
@@ -1414,7 +1414,8 @@ export function createServer(
         const response: Record<string, unknown> = { results }
         if (adaptiveMeta) response._adaptive = adaptiveMeta
         if (scopeNote) response.scope = scopeNote
-        if (aside !== null) Object.assign(response, searchAsideOf(scoping, query, aside.lane, timeRange, results.length))
+        const asideSession = cc.ccSessionId !== null && !cc.ambiguous ? cc.ccSessionId : null
+        if (aside !== null) Object.assign(response, searchAsideOf(scoping, query, aside.lane, asideSession, timeRange, results.length))
 
         // D287: the reply ceiling, the last defence under the client's 16 MB
         // stdio message guard; the bounded preview (D4) is the first.
