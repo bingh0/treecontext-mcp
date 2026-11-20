@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { lintFeature, lintStepDefinitionSource, parseFeature } from 'gherkin-node-test'
 import { WHOLE_FEATURE_WIP } from './journal/wip-register.js'
+import { ALL_HOST_SKIP_TITLES } from './journal/shard.js'
 import { GUARDED_DOOR_CALLS, DOOR_ROW_KINDS } from './journal/standins.js'
 
 // ── Debt registers ──────────────────────────────────────────────────────────
@@ -44,22 +45,32 @@ import { GUARDED_DOOR_CALLS, DOOR_ROW_KINDS } from './journal/standins.js'
 // outlives any one suite. The click: rework a file, delete its entry.
 const EXECUTOR_ONLY = new Set<string>([])
 
-// Directories whose features are EXECUTED by gnt's vitest adapter: one
-// runner .test.ts per directory calls runFeatures(dir), which discovers
-// every .feature in the directory itself and enforces its own binding
-// ratchet — the unbound-step debt register is the runner file's `wip:`
-// list (grep-able there, scenario-scoped, ratcheted in both directions by
-// gnt). Features under these directories are therefore banned from the WIP
-// register below: one debt ledger per feature, never two.
-const GNT_RUN_DIRS = new Map([
+// Directories whose features are EXECUTED by gnt's vitest adapter, one
+// feature per test file (gnt 0.12.1 sharding): each .feature has exactly
+// one shard file `<shards>/<basename>.test.ts` that calls runFeatures with
+// `only: [<basename>]`, and the vitest config's gnt reporter joins the
+// shards into one run and writes the manifest. The binding ratchet is
+// gnt's own; the unbound-step debt register is the `wip` list every shard
+// passes whole (tests/journal/wip-list.ts for the charter tier — grep-able
+// there, scenario-scoped, ratcheted in both directions by gnt; the design
+// tier holds none). Features under these directories are therefore banned
+// from the WIP register below: one debt ledger per feature, never two.
+// `shared` is the module the shards of the directory run through, if any.
+interface GntRunDir { shards: string; shared?: string }
+const GNT_RUN_DIRS = new Map<string, GntRunDir>([
   // Most-specific prefix first: the design tier is a subdirectory of the
   // intent tier's root.
-  ['features/design/', 'tests/features-design.test.ts'],
-  ['features/', 'tests/journal/features.test.ts'],
+  ['features/design/', { shards: 'tests/features-design/' }],
+  ['features/', { shards: 'tests/journal/shards/', shared: 'tests/journal/shard.ts' }],
 ])
-const gntRunnerFor = (file: string): string | undefined => {
-  for (const [dir, runner] of GNT_RUN_DIRS) if (file.startsWith(dir)) return runner
+const gntRunDirFor = (file: string): [string, GntRunDir] | undefined => {
+  for (const entry of GNT_RUN_DIRS) if (file.startsWith(entry[0])) return entry
   return undefined
+}
+/** The shard file of a feature file, repo-relative. */
+const shardOf = (file: string): string | undefined => {
+  const hit = gntRunDirFor(file)
+  return hit && `${hit[1].shards}${file.split('/').pop()!.replace(/\.feature$/, '')}.test.ts`
 }
 
 // The spec-first WIP register retired with the second executor
@@ -101,6 +112,9 @@ const walk = (ext: string): string[] =>
 
 const featureFiles = walk('.feature')
 const read = (rel: string) => readFileSync(join(TESTS_DIR, '..', rel), 'utf8')
+/** The shard files of a directory (repo-relative, POSIX), sorted. */
+const shardFilesIn = (dir: string): string[] =>
+  walkFrom(join(TESTS_DIR, '..', dir), dir, '.test.ts')
 // Strict (gnt 0.12, "Lint from the first commit"): a spec-quality finding
 // such as `vague-then` is an error here, not a warning. The corpus had no
 // strict finding when this was switched on (2026-11-15).
@@ -112,14 +126,19 @@ describe('feature-file guards (gherkin-node-test lints and executes the corpus)'
     for (const f of EXECUTOR_ONLY) {
       expect(featureFiles, `register entry names a missing file: ${f}`).toContain(f)
     }
-    for (const [dir, runner] of GNT_RUN_DIRS) {
+    for (const [dir, { shards, shared }] of GNT_RUN_DIRS) {
       expect(featureFiles.some((f) => f.startsWith(dir)),
         `GNT_RUN_DIRS entry covers no feature files: ${dir}`).toBe(true)
-      // The runner must exist and genuinely execute — an empty or renamed
-      // runner file would otherwise leave a whole directory bound to nothing.
-      const src = read(runner)
-      expect(src, `${runner}: does not import the gnt vitest adapter`).toContain('gherkin-node-test/vitest')
-      expect(src, `${runner}: does not call runFeatures`).toContain('runFeatures(')
+      // The shared module must exist and genuinely execute — an empty or
+      // renamed one would leave a whole directory bound to nothing.
+      if (shared !== undefined) {
+        const src = read(shared)
+        expect(src, `${shared}: does not bind the gnt runner`).toContain('gnt.bindRunner(')
+        expect(src, `${shared}: does not call runFeatures`).toContain('runFeatures(')
+        expect(src, `${shared}: shards must run one feature each (only)`).toContain('only: [base]')
+        expect(src, `${shared}: shards must all pass the whole wip list`).toContain('wip: CHARTER_WIP')
+      }
+      expect(shardFilesIn(shards).length, `${shards}: no shard files`).toBeGreaterThan(0)
     }
   })
 
@@ -165,7 +184,7 @@ describe('feature-file guards (gherkin-node-test lints and executes the corpus)'
     // statement-attached `// step-lint: allow <rule> -- <reason>` marker
     // naming its prover; a marker whose rule no longer fires is itself a
     // finding.
-    const runnerFiles = [...GNT_RUN_DIRS.values()]
+    const runnerFiles = [...GNT_RUN_DIRS.values()].flatMap((d) => shardFilesIn(d.shards))
     const stepsFiles = walk('.steps.ts')
     const harnessFiles = walkFrom(join(TESTS_DIR, 'journal'), 'tests/journal/', '.ts')
       .filter((f) => !f.endsWith('.test.ts') && !f.endsWith('.steps.ts'))
@@ -193,9 +212,62 @@ describe('feature-file guards (gherkin-node-test lints and executes the corpus)'
 
     const problems: string[] = []
     for (const file of featureFiles) {
-      if (!gntRunnerFor(file)) problems.push(`${file}: outside every GNT_RUN_DIRS directory — no runner discovers it`)
+      if (!gntRunDirFor(file)) problems.push(`${file}: outside every GNT_RUN_DIRS directory — no runner discovers it`)
     }
     expect(problems).toEqual([])
+  })
+
+  test('every feature file has exactly one shard test file, and every shard a feature file', () => {
+    // What the single whole-directory runner gave for free (it discovered
+    // every .feature itself) the shards must be held to: gnt's reporter
+    // names an unrun feature on a full run, but only then. Here it fails
+    // the guard run too, and also names a shard whose feature went.
+    const problems: string[] = []
+    for (const file of featureFiles) {
+      const hit = gntRunDirFor(file)
+      if (!hit) continue
+      const base = file.split('/').pop()!.replace(/\.feature$/, '')
+      const shard = shardOf(file)!
+      const found = shardFilesIn(hit[1].shards).filter((f) => f === shard)
+      if (found.length !== 1) { problems.push(`${file}: no shard file ${shard}`); continue }
+      const src = read(shard)
+      if (hit[1].shared === undefined) {
+        // The runFeatures call itself: this feature's definer, its own `only`.
+        if (!src.includes(`only: ['${base}']`)) problems.push(`${shard}: does not run only '${base}'`)
+        if (!src.includes(`{ '${base}': `)) problems.push(`${shard}: registers no definer for '${base}'`)
+        if (!/manifest: join\(HERE, '..\/..\/features\/design\/run-manifest\.ndjson'\)/.test(src)) problems.push(`${shard}: not the design manifest`)
+        if (src.includes('wip')) problems.push(`${shard}: the design tier holds no wip list`)
+      } else if (!/runCharterShard\('/.test(src) || !src.includes(`runCharterShard('${base}'`)) {
+        // The shared module carries the manifest, the wip list and the host skips.
+        problems.push(`${shard}: does not call runCharterShard('${base}', ...)`)
+      }
+    }
+    for (const [dir, { shards }] of GNT_RUN_DIRS) {
+      for (const shard of shardFilesIn(shards)) {
+        if (!featureFiles.some((f) => shardOf(f) === shard)) problems.push(`${shard}: no feature file under ${dir} for this shard`)
+      }
+    }
+    // A whole-directory runFeatures call beside the shards is red in gnt
+    // (and would run every feature twice): only shard files and the shared
+    // module may call it.
+    const allowed = new Set([...GNT_RUN_DIRS.values()].flatMap((d) => [...shardFilesIn(d.shards), ...(d.shared ? [d.shared] : [])]))
+    for (const f of walkFrom(TESTS_DIR, 'tests/', '.ts')) {
+      if (f === 'tests/feature-guards.test.ts' || allowed.has(f)) continue
+      if (/\brunFeatures\(/.test(read(f)) && !f.endsWith('.steps.ts')) problems.push(`${f}: calls runFeatures outside the shards`)
+    }
+    expect(problems).toEqual([])
+  })
+
+  test('every host skip names a scenario of a charter feature', () => {
+    // The check that closed the single charter runner (every host skip names
+    // a scenario this run registered) saw the whole directory; a shard sees
+    // only its own feature, so it is held here, over every host's list (the
+    // win32 skips and the pid-sandbox skips alike, whatever this host is).
+    const titles = new Set(featureFiles
+      .filter((f) => !f.startsWith('features/design/') && f.startsWith('features/'))
+      .flatMap((f) => parseFeature(read(f), f).scenarios.map((sc) => sc.name)))
+    expect(ALL_HOST_SKIP_TITLES.length, 'the host-skip list is empty').toBeGreaterThan(0)
+    expect(ALL_HOST_SKIP_TITLES.filter((t) => !titles.has(t))).toEqual([])
   })
 
   test('only @bug and ruling-id tags are tagged', () => {
@@ -249,14 +321,14 @@ describe('feature-file guards (gherkin-node-test lints and executes the corpus)'
     })
 
     test('the runner declares no whole-feature wip outside the register', () => {
-      const runnerSrc = read('tests/journal/features.test.ts')
-      const wipBlock = runnerSrc.slice(runnerSrc.indexOf('wip: ['))
-      const bare = [...wipBlock.slice(0, wipBlock.indexOf('\n  ],')).matchAll(/^\s{4}'([a-z0-9-]+)',$/gm)]
+      const wipSrc = read('tests/journal/wip-list.ts')
+      const wipBlock = wipSrc.slice(wipSrc.indexOf('export const CHARTER_WIP'))
+      const bare = [...wipBlock.slice(0, wipBlock.indexOf('\n]')).matchAll(/^\s{2}'([a-z0-9-]+)',$/gm)]
         .map(m => m[1])
       expect(bare,
         'a whole-feature wip entry was added inline instead of as a ruling in wip-register.ts')
         .toEqual([])
-      expect(runnerSrc, 'the runner no longer sources whole-feature wip from the register')
+      expect(wipSrc, 'the wip list no longer sources whole-feature wip from the register')
         .toContain('...wholeFeatureWip()')
     })
 
@@ -267,9 +339,9 @@ describe('feature-file guards (gherkin-node-test lints and executes the corpus)'
       // refusing on the ruling until its own leaving condition holds. gnt
       // fails a scenario entry that has become fully bound, so the list
       // cannot outlive that signal silently either.
-      const runnerSrc = read('tests/journal/features.test.ts')
+      // A feature has a definer when its shard registers one.
       for (const ruling of WHOLE_FEATURE_WIP) {
-        const bound = runnerSrc.includes(`'${ruling.feature}': `)
+        const bound = read(`tests/journal/shards/${ruling.feature}.test.ts`).includes(`runCharterShard('${ruling.feature}', `)
         expect(bound ? (ruling.scenarios?.length ?? 0) > 0 : ruling.scenarios === undefined,
           bound
             ? `${ruling.feature} has a definer registered: its ruling must list the scenarios still open, or be removed`
@@ -626,7 +698,7 @@ describe('a step that says an event is as Codex sends it replays a Codex recordi
 
 /** How many steps say an event is as Antigravity sends it (unit 11). */
 const AGY_CLAIMS_TODAY = 9
-/** Claims of a scenario still in the wip register, unbound (tests/journal/features.test.ts, unit 11): checked again when it is bound. */
+/** Claims of a scenario still in the wip register, unbound (tests/journal/wip-list.ts, unit 11): checked again when it is bound. */
 const AGY_HELD = ['an `agy -p` worker, as Antigravity sends its events, under agy\'s default with no permission preset set, that reaches for a shell command no rule of agy\'s allows']
 
 describe('a step that says an event is as Antigravity sends it replays an agy recording', () => {

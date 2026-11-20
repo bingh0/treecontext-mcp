@@ -2688,7 +2688,7 @@ const INVALID_ROW = 'my instructions were invalid; I did no work and stop here'
 // recorded no numbering" is the stand-in harness's `earlierBuild` wrapper.
 // The worker runs until the binding lets it go (`waitFor`) or a signal ends
 // it. Every Then reads the store file. A host that cannot make the sandbox
-// shows these scenarios skipped (features.test.ts HOST_SKIPS).
+// shows these scenarios skipped (shard.ts HOST_SKIPS).
 
 /** A worker of the run started through the wrapper and left running: its
  *  registration is read once the worker says it is running. */

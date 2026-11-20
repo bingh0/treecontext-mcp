@@ -6,7 +6,7 @@
  * tsconfig.bench.json. Both are clean; `tsconfig.json` — the one that also
  * includes `tests` — was not, for months. That gap became load-bearing
  * on 2026-08-27: the world-split docs (tests/journal/README.md, and the header
- * of tests/journal/features.test.ts) name `tsc -p tsconfig.json --noEmit` as
+ * of tests/journal/shard.ts and its shards) name `tsc -p tsconfig.json --noEmit` as
  * the gate that enforces the per-wave world partition, because the deletion
  * probe proved vitest's in-run typecheck cannot see it — vitest reads only
  * *.test-d.ts, and the suite stayed green with a wave field deleted while tsc

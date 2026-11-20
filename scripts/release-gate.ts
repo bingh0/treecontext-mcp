@@ -88,8 +88,8 @@ interface OpenScenarios { feature: string; titles: string[]; examples: number }
  * examples are still open, so the line counts them.
  */
 export function openScenarioWip(root: string = ROOT): OpenScenarios[] {
-  const src = readFileSync(join(root, 'tests', 'journal', 'features.test.ts'), 'utf8')
-  const block = src.slice(src.indexOf('wip: ['))
+  const src = readFileSync(join(root, 'tests', 'journal', 'wip-list.ts'), 'utf8')
+  const block = src.slice(src.indexOf('export const CHARTER_WIP'))
   const unbound = new Map<string, number>()
   try {
     for (const line of readFileSync(join(root, 'run-manifest.ndjson'), 'utf8').split('\n')) {

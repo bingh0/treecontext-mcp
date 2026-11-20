@@ -2,12 +2,12 @@
  * Shared world for the journal charter suite: the core World interface, and
  * the store/MCP helpers common to all waves.
  *
- * Extracted from tests/journal/features.test.ts (the executor-migration
+ * Extracted from the single charter runner (the executor-migration
  * mega-runner) 2026-08-26 as one interface of ~97 optional fields; split by
  * usage 2026-08-27 into this core plus one interface per wave, each beside
  * its harness or at the top of its steps file. Wave-specific harnesses live
  * beside this file, definers in ./steps/, and the runner map — which names
- * every wave world — stays in features.test.ts.
+ * every wave world — lives in the shards of tests/journal/shards/.
  *
  * The dependency runs one way: a wave interface imports this one, never the
  * reverse. (It did once: sPanes/sRaw pulled PaneKey in from sidecar-world.)
@@ -32,7 +32,7 @@ export const T0 = 1_700_000_000
 /**
  * The CORE world: what world.ts's own helpers read, plus every field two or
  * more wave families read. Everything else moved to a wave interface — see
- * the map in features.test.ts.
+ * the shards in tests/journal/shards/.
  *
  * The test for membership here is usage, not topic: a field stays only if
  * deleting it would break either a helper below or step files from two

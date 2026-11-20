@@ -50,7 +50,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   // registration as a worker, the first-moment row through its
   // session-start hook, the send-back once across both doors). Its one
   // unbound row, the Antigravity parent of the parent outline, is a
-  // scenario-scoped wip entry in features.test.ts: no hook adapter exists
+  // scenario-scoped wip entry in wip-list.ts: no hook adapter exists
   // for Antigravity, a charter question for the owner.
   // journal-runs left this register on 2026-11-01 (unit 6) by its own
   // leaving condition: the run export forms (the skeleton by default, the
@@ -73,7 +73,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   // bound (D186); as of 2026-10-08 its remaining scenarios (the subagent
   // summary and trail, scoped search, worktree self, self registration,
   // and the two lane scenarios on server-stamped writers, D169/D190) are
-  // bound too, and features.test.ts carries none of them as wip.
+  // bound too, and wip-list.ts carries none of them as wip.
   // journal-handoff left this register at the beta.1 build (2026-10-08):
   // the import rule is bound (marked and counted, store-wide identity,
   // claims as data, the packet's handoff line); as of 2026-10-08 the
