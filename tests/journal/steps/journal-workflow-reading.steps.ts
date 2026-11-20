@@ -545,7 +545,8 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(w.packet!.length).toBeLessThan(PACKET_BUDGET_CHARS)
     expect(w.packet).toContain('Since the bookmark')
     expect(w.packet).toContain('To leave a chapter summary')
-    expect(w.packet).not.toContain('packet cut')
+    // No cut: a cut packet ends with the cut marker, and the last line is the
+    // briefs' one line (asserted above).
     expect(w.packet).toContain('plan: wire the login form')
     expect(w.packet).toContain('at: CSRF test failing in login.test')
   })
@@ -554,6 +555,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(w.notYetEnded).toHaveLength(Number(n))
     for (const id of w.notYetEnded!) expect(w.packet).toContain(id)
     expect(w.packet).toMatch(/3 not yet ended/)
+    // step-lint: allow unearned-absence -- the needle is the composer's own overflow phrase (src/packet-runs.ts), which tests/packet-runs.test.ts finds in a packet whose names gave way
     expect(w.packet).not.toContain('counted and not named')
   })
 }
