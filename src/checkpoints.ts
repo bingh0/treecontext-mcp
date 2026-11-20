@@ -583,9 +583,9 @@ const linesLen = (ls: readonly string[]): number => ls.reduce((n, l) => n + l.le
  * never give way, the runs, then the rest of the re-orientation (the
  * developer's recent turns and the way to checkpoint), then the briefs,
  * which the caller adds. When all of it would pass the packet's limit the
- * briefs give way first (their one line is kept room for), then what is
- * left of the re-orientation gives way to the runs (choice 4), then the
- * runs' named subagents to counts, then the runs to one line.
+ * briefs give way first (their one line is kept room for), then the runs'
+ * named subagents to counts, then the runs to one line. The turns and the
+ * way to checkpoint stay whole and are never cut.
  */
 function placeRuns(lines: readonly string[], head: number, kept: readonly string[], runs: PacketRunsPlacement): string {
   const opening = lines.slice(0, head)
@@ -595,14 +595,11 @@ function placeRuns(lines: readonly string[], head: number, kept: readonly string
   let reserve = 0
   if (fixed + linesLen(everything) + linesLen(rest) + runs.briefs.full > PACKET_BUDGET_CHARS) reserve = runs.briefs.one
   const room = PACKET_BUDGET_CHARS - fixed - reserve
-  const section = linesLen(everything) + linesLen(rest) <= room ? everything : runs.compose(room)
-  let tail = [...rest]
-  const left = room - linesLen(section)
-  if (linesLen(tail) > left) {
-    const text = tail.join('\n')
-    const cut = left - 42
-    tail = cut > 0 ? [`${text.slice(0, cut)}\n… (packet cut at its budget)`] : []
-  }
+  // The re-orientation after the section (the developer's turns, the way to
+  // checkpoint) never gives way to the runs: D162, D187. The section is
+  // composed in the room it leaves, so the named subagents give way first.
+  const section = runs.compose(room - linesLen(rest))
+  const tail = [...rest]
   return [...opening, ...kept, ...section, ...tail].join('\n')
 }
 
@@ -686,6 +683,7 @@ export function buildClearPacket(
   }
 
   if (runs !== undefined) return { text: placeRuns(lines, head, oneLiners, runs), nudged }
+  // The nudge is marked as said only when it is in the packet.
   let text = lines.join('\n')
   if (text.length > PACKET_BUDGET_CHARS) text = `${text.slice(0, PACKET_BUDGET_CHARS - 40)}\n… (packet cut at its budget)`
   if (oneLiners.length > 0) {
@@ -696,7 +694,7 @@ export function buildClearPacket(
       ? [opening, ...oneLiners, ...(text.length > opening.length ? [text.slice(opening.length + 1)] : [])].join('\n')
       : [text, ...oneLiners].join('\n')
   }
-  return { text, nudged }
+  return { text, nudged: nudged && text.includes(CHAPTER_NUDGE) }
 }
 
 /** Record that today's nudge was shown. Best effort: a store that cannot

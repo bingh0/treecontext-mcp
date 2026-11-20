@@ -51,6 +51,7 @@ import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchChe
 import { metadataFilterSql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
 import { readFindings, type FieldFinding } from './field-check.js'
+import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS } from './persistence/curated-index.js'
 import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
@@ -1126,6 +1127,14 @@ export class FlatStore implements MemoryStore {
   briefLines(nowSec: number = Date.now() / 1000): string[] {
     this.ensureOpen()
     return briefLinesOf(this.db, this.treeId, nowSec)
+  }
+
+  /** The status's list of workflow runs: those open and those stopped
+   *  unfinished, of a lane (every lane when none), from the census
+   *  (packet-runs.ts runsForStatus). Null when there are none. */
+  workflowRunsForStatus(lane: string | undefined, nowSec: number = Date.now() / 1000): Record<string, unknown> | null {
+    this.ensureOpen()
+    return runsForStatus(this.db as unknown as Parameters<typeof runsForStatus>[0], this.treeId, lane, nowSec)
   }
 
   /** The rows a leg left in its lane, the door's own not counted

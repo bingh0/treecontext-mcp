@@ -406,7 +406,7 @@ export interface WorkflowRunsReading {
 }
 
 /** What the store can say of its workflow runs for the doctor. Read only. */
-export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { sessions: readonly string[] }): WorkflowRunsReading {
+export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { session: (sessionId: string | null) => boolean }): WorkflowRunsReading {
   const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }
   out.any = out.findings.length > 0
   let launches: Array<{ run: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null }> = []
@@ -435,8 +435,8 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { ses
   }
   for (const l of launches) {
     if (l.ended_at !== null) continue
-    // The packet reads the runs of its own /clear chain only (packet-runs.ts).
-    if (only !== undefined && (l.session_id === null || !only.sessions.includes(l.session_id))) continue
+    // The packet and the status read the runs of one /clear chain or one lane (packet-runs.ts).
+    if (only !== undefined && !only.session(l.session_id)) continue
     const closed = newestCloses().get(l.run)
     if (closed !== undefined && closed > l.launched_at) continue
     if (l.unlisted_at !== null) out.stopped.push({ run: l.run, at: l.unlisted_at })

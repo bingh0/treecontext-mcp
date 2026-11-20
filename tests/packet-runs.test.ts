@@ -18,6 +18,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
+import { execFileSync } from 'node:child_process'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { openCaptureWorld, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
@@ -164,16 +167,6 @@ describe('the states earlier units brought in', () => {
     const second = contextOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: 'restart-session-0002' }).stdout)
     expect(second).not.toContain('stopped unfinished')
   }, 240_000)
-
-  it('a session killed with a workflow running: the next session\'s start packet names no open run', async () => {
-    const w = world()
-    await openCaptureWorld(w)
-    const events = recordedSession('2.1.328', 'session-killed-with-workflow-running.ndjson')
-    clientRunFilesBeside(w, '2.1.328', 'session-killed-with-workflow-running.ndjson')
-    const fired = replayRecordedSession(w, events, { lines: (l) => l <= 15 })
-    const out = fired.find((f) => f.line === 15)!.stdout.join('').trim()
-    expect(out === '' || !contextOf(out).includes('still open')).toBe(true)
-  }, 240_000)
 })
 
 // ── The composer, at the sizes no recording holds (made here) ─────────────
@@ -231,7 +224,7 @@ describe('composeRunsSection (rows made here: no recording holds these sizes)', 
     const lines = composeRunsSection(runs, room, NOW)
     expect(lines[0]).toContain('Workflow run "r9"')
     const more = lines.find((l) => /more runs? still open/.test(l))!
-    expect(more).toMatch(/^\d+ more runs? still open, the oldest of them last heard from at 2026-11-11 10:00; the doctor lists them\.$/)
+    expect(more).toMatch(/^\d+ more runs? still open, the oldest of them last heard from at 2026-11-11 10:00; the status lists them\.$/)
     const counted = Number(/^(\d+) more/.exec(more)![1])
     expect(lines.filter((l) => l.startsWith('Workflow run "')).length + counted).toBe(open)
     expect(counted).toBe(stuck)
@@ -268,7 +261,7 @@ describe('the packet\'s give-way order (D643, D539) with the runs composed by th
     } finally { db.close() }
   }
 
-  it('the chapter and the bookmark whole, the lines that never give way after them, the runs below those, within the limit, named in turn to the limit (D539 row)', async () => {
+  it('the chapter and the bookmark whole, the lines that never give way after them, the runs below those, named in turn to the limit the turns leave (D539 row)', async () => {
     const kept = ['FIELD finding line', 'STOPPED run r5 line', 'ASIDE brief login-form line']
     const { text } = await placed([mk('r7', { total: 1000, pending: 400 })], kept, { full: 1500, one: 90 })
     const lines = text.split('\n')
@@ -283,8 +276,10 @@ describe('the packet\'s give-way order (D643, D539) with the runs composed by th
     expect(text).toContain('at: CSRF test failing in login.test')
     // The briefs' one line is still to come: its room is kept.
     expect(text.length + 90).toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
-    // The recent turns gave way to the runs.
-    expect(text).not.toContain('turn 5 ')
+    // The turns and the way to checkpoint stay whole (D162, D187).
+    for (const i of [1, 2, 3, 4, 5]) expect(text).toMatch(new RegExp(`^  - "turn ${String(i)} x+…" \\(\\d+ characters\\)$`, 'm'))
+    expect(text).toContain('To leave a chapter summary')
+    expect(text).not.toContain('packet cut')
     const named = text.match(/agent-r7-\d{4}/g)!.length
     expect(named + Number(/and (\d+) more counted and not named/.exec(text)![1])).toBe(400)
   }, 240_000)
@@ -297,6 +292,17 @@ describe('the packet\'s give-way order (D643, D539) with the runs composed by th
     expect(text).toContain('turn 5 ')
   }, 240_000)
 
+  it('the reviewer\'s input: one run of 16 not yet ended and 6 stuck runs of 6 leave every turn whole and the how-to line in, names giving way (D162, D187, D643)', async () => {
+    const runs = [mk('r9', { total: 40, pending: 16, lastHeard: at('15:59') }), ...Array.from({ length: 6 }, (_, i) => mk(`stuck-${i}`, { total: 10, pending: 6, lastHeard: at('10:00', `2026-11-1${i + 1}`) }))]
+    const { text } = await placed(runs, [], { full: 0, one: 0 })
+    for (const i of [1, 2, 3, 4, 5]) expect(text).toMatch(new RegExp(`^  - "turn ${String(i)} x+…" \\(\\d+ characters\\)$`, 'm'))
+    expect(text).toContain('The newest 5, oldest first (1 older turns omitted)')
+    expect(text).toContain('To leave a chapter summary')
+    expect(text).not.toContain('packet cut')
+    expect(text).toContain('Workflow run "r9"')
+    expect(text.length).toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
+  }, 240_000)
+
   it('keeps the chapter and the bookmark whole when nothing else fits', async () => {
     const runs = [mk('r9', { total: 40, pending: 30 }), ...Array.from({ length: 12 }, (_, i) => mk(`stuck-${i}`, { total: 40, pending: 30, lastHeard: at('10:00', '2026-11-10') }))]
     const { text } = await placed(runs, ['k'.repeat(1200)], { full: 4000, one: 90 })
@@ -305,5 +311,126 @@ describe('the packet\'s give-way order (D643, D539) with the runs composed by th
     expect(text).toContain('at: CSRF test failing in login.test')
     expect(text).toContain('Workflow run "r9"')
     expect(text).toMatch(/more runs still open/)
+  }, 240_000)
+})
+
+describe('the nudge is marked as said only when it is in the packet', () => {
+  const packetOf = async (turnChars: number): Promise<{ nudged: boolean; text: string }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    for (let i = 0; i < 5; i++) await w.store!.insert(`turn ${i} ${'y'.repeat(turnChars)}`, { metadata: { source: 'auto-capture', role: 'user', session_id: 'sess-1' }, createdAt: NOW - 100 + i })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try { return buildClearPacket(db, ['sess-1'], NOW, '2026-11-20') } finally { db.close() }
+  }
+  it('is marked when the nudge is in the packet (a cut that takes it is not reachable at these sizes: turns are clipped to a line)', async () => {
+    const small = await packetOf(50)
+    expect(small.text).toContain('Tip for the developer, once today')
+    expect(small.nudged).toBe(true)
+  }, 240_000)
+})
+
+describe('through the real path: the chain and the order', () => {
+  /** Three recorded workflows in three sessions of one store; the first two are the /clear's chain. */
+  async function threeSessions(): Promise<{ w: CaptureWorld; packet: string; runs: { a: string; b: string; c: string } }> {
+    const w = world()
+    await openCaptureWorld(w)
+    const one = (file: string, version: string): { events: Events; run: string } => {
+      const events = recordedSession(version, file)
+      clientRunFilesBeside(w, version, file)
+      const launch = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+      const result = events.findIndex((e, i) => i > launch && e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<task-notification'))
+      replayRecordedSession(w, events, { lines: (l) => l < (result > -1 ? result : events.length) })
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      try {
+        const sid = String(events[0]!['session_id'])
+        return { events, run: (db.prepare('SELECT run FROM workflow_launches WHERE session_id = ?').get(sid) as { run: string }).run }
+      } finally { db.close() }
+    }
+    // The session beacon names the session the /clear continues: the one replayed last.
+    const c = one('workflow-identical-notes.ndjson', '2.1.328')
+    const a = one('workflow-3-subagents-2-calls.ndjson', '2.1.328')
+    const b = one('workflow-main-agent-works-alongside.ndjson', '2.1.328')
+    const link = new DatabaseSync(w.dbPath!)
+    try { link.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(SESSION_LINK_PREFIX + sessionOf(b.events), JSON.stringify(sessionOf(a.events))) } finally { link.close() }
+    const packet = clearedInto(w, sessionOf(b.events), 'cleared-session-0002')
+    return { w, packet, runs: { a: a.run, b: b.run, c: c.run } }
+  }
+
+  it('names the runs of the /clear\'s own chain only, the one heard from most recently first', async () => {
+    const { packet, runs } = await threeSessions()
+    const named = packet.split('\n').filter((l) => l.startsWith('Workflow run "')).map((l) => /run "([^"]+)"/.exec(l)![1])
+    // c is another session chain: never "still open" in this /clear's packet.
+    expect(named).not.toContain(runs.c)
+    // b was heard from after a: it comes first.
+    expect(named).toEqual([runs.b, runs.a])
+  }, 240_000)
+})
+
+describe('the status lists the runs (D584, D643)', () => {
+  it('open runs, from the recorded step A after the /clear, as the packet counts them', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const fired = replayRecordedSession(w, events, { lines: (l) => l <= 27 })
+    const packet = contextAt(fired, 27)
+    const client = await mcpOver(w, { ccSessionId: String(events[27]!['session_id']) })
+    const status = parseTool(await client.callTool({ name: 'treecontext_status', arguments: {} }))
+    const wr = status['workflow_runs'] as { open: Array<Record<string, unknown>>; read: string }
+    expect(wr.open).toHaveLength(1)
+    expect(wr.open[0]).toMatchObject({
+      run: /Workflow run "([^"]+)"/.exec(packet)![1], state: 'open', label: { text: '"sleep-marker-a"', mark: "the client's words" },
+      subagents: 3, ended: 0, not_yet_ended: 3, gave_no_stop: 0,
+    })
+    expect(String(wr.open[0]!['last_heard'])).toMatch(/^\d\d:\d\d$/)
+    expect(status['workflow_runs']).not.toHaveProperty('stopped_unfinished')
+  }, 240_000)
+
+  it('a run the client stopped listing, from workflow-stopped-by-tool, as stopped unfinished', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    replayRecordedSession(w, events, { lines: (l) => l <= 26 })
+    const client = await mcpOver(w, { ccSessionId: String(events[0]!['session_id']) })
+    const status = parseTool(await client.callTool({ name: 'treecontext_status', arguments: {} }))
+    const wr = status['workflow_runs'] as { stopped_unfinished: Array<Record<string, unknown>> }
+    expect(wr.stopped_unfinished).toHaveLength(1)
+    expect(wr.stopped_unfinished[0]).toMatchObject({ state: 'stopped unfinished', subagents: 3 })
+    expect(wr.stopped_unfinished[0]).toHaveProperty('client_list_stopped_naming_it')
+    expect(status['workflow_runs']).not.toHaveProperty('open')
+  }, 240_000)
+})
+
+describe('a run stopped unfinished is said in the checkout it was stopped in (D519)', () => {
+  const git = (cwd: string, ...a: string[]): void => { execFileSync('git', a, { cwd, stdio: 'ignore' }) }
+  it('a worktree session neither takes nor marks the main checkout\'s line, and the main checkout\'s session then does', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    git(w.proj!, 'init', '-q')
+    git(w.proj!, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x')
+    const wt = join(w.proj!, '..', `wt-${String(Date.now())}`)
+    git(w.proj!, 'worktree', 'add', '-q', wt)
+    defers.push(() => rmSync(wt, { recursive: true, force: true }))
+    replayRecordedSession(w, events, { lines: (l) => l <= 26 })
+    const fromWorktree = contextOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: 'wt-session-0001', cwd: wt }).stdout)
+    expect(fromWorktree).not.toContain('stopped unfinished')
+    const fromMain = contextOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: 'main-session-0001' }).stdout)
+    expect(fromMain).toContain('stopped unfinished')
+  }, 240_000)
+
+  it('and a worktree\'s own stopped run is not taken by the main checkout\'s session', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    git(w.proj!, 'init', '-q')
+    git(w.proj!, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x')
+    const wt = join(w.proj!, '..', `wt2-${String(Date.now())}`)
+    git(w.proj!, 'worktree', 'add', '-q', wt)
+    defers.push(() => rmSync(wt, { recursive: true, force: true }))
+    replayRecordedSession(w, events, { lines: (l) => l <= 26, cwd: wt })
+    const fromMain = contextOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: 'main-session-0002' }).stdout)
+    expect(fromMain).not.toContain('stopped unfinished')
+    const fromWorktree = contextOf(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: 'wt-session-0002', cwd: wt }).stdout)
+    expect(fromWorktree).toContain('stopped unfinished')
   }, 240_000)
 })

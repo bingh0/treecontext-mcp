@@ -1336,6 +1336,15 @@ export function createServer(
         dbg('server', 'briefs could not be read in status', { error: err instanceof Error ? err.message : String(err) })
       }
 
+      // D584, D643: the packet's one lines about runs it did not name point
+      // here: the runs open and the runs stopped unfinished, of this lane.
+      try {
+        const runs = typeof (c as unknown as FlatStore).workflowRunsForStatus === 'function' ? (c as unknown as FlatStore).workflowRunsForStatus(lane) : null
+        if (runs !== null) response.workflow_runs = runs
+      } catch (err) {
+        dbg('server', 'workflow runs could not be read in status', { error: err instanceof Error ? err.message : String(err) })
+      }
+
       if (phantoms && (phantoms.retired.length > 0 || phantoms.unchecked.length > 0)) {
         response.workers = {
           ...(phantoms.retired.length > 0 ? {

@@ -23,6 +23,7 @@
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { readWorkflowRuns } from './field-check.js'
+import { placedLaneOf } from './persistence/lane-scope.js'
 import { readRunCensus, type RunCensus } from './workflow-run-census.js'
 import { quoteClientText } from './workflow-result-line.js'
 import { CLIENT_WORDS_MARK, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY } from './subagent-endings.js'
@@ -99,7 +100,8 @@ function packetRunOf(db: Db, census: RunCensus): PacketRun {
 /** The runs of this /clear chain that are still open, heard from most
  *  recently first (D643's order for what gives way: the stuck ones last). */
 export function openRunsOf(db: Db, treeId: number | null, chain: readonly string[]): PacketRun[] {
-  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { sessions: chain })
+  const inChain = new Set(chain)
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: (id) => id !== null && inChain.has(id) })
   const runs = reading.open.map((run) => packetRunOf(db, readRunCensus(db as unknown as RegistryHandle, run, { treeId })))
   return runs.sort((a, b) => (b.lastHeard ?? -Infinity) - (a.lastHeard ?? -Infinity) || a.run.localeCompare(b.run))
 }
@@ -163,7 +165,7 @@ export function composeRunsSection(runs: readonly PacketRun[], room: number, now
   const more = (hidden: readonly PacketRun[]): string => {
     const heard = hidden.map((r) => r.lastHeard).filter((t): t is number => t !== null)
     const oldest = heard.length > 0 ? `the oldest of them last heard from at ${heardAt(Math.min(...heard), nowSec)}` : 'the journal has heard from none of them'
-    return `${plural(hidden.length, 'more run')} still open, ${oldest}; the doctor lists them.`
+    return `${plural(hidden.length, 'more run')} still open, ${oldest}; the status lists them.`
   }
   let shown = runs.length
   while (shown > 1 && lineLen([...baseLines.slice(0, shown), ...(shown < runs.length ? [more(runs.slice(shown))] : []), READ_LINE]) > room) shown--
@@ -190,17 +192,34 @@ const STOPPED_CARRIED_PREFIX = 'packet_stopped_run:'
 /** A packet carries at most this many such lines, each one line; the rest are counted in one (choice 3). */
 export const STOPPED_LINES_MAX = 5
 
+/** A reader of runs that keeps the launches of one lane (`main` or
+ *  `worktree:<name>`), read from each launching session's registration
+ *  (D519: the next session started in that checkout). A lane of null
+ *  keeps every launch (a status that cannot place its caller). */
+function laneKeeper(db: Db, lane: string | null): (sessionId: string | null) => boolean {
+  const memo = new Map<string, string | null>()
+  return (id) => {
+    if (lane === null) return true
+    if (id === null) return false
+    if (!memo.has(id)) memo.set(id, placedLaneOf(db as unknown as RegistryHandle, id))
+    return memo.get(id) === lane
+  }
+}
+
 /**
- * One line each for the runs (of any session: a plain exit and a restart are
- * two unlinked sessions, D519) the client's list of background
- * tasks stopped naming with no result since an earlier packet, and a
- * count of those past STOPPED_LINES_MAX. A run is carried once: marked in
- * the store's config at this packet. Lines are outside what gives way.
+ * One line each for the runs of the starting session's checkout (its lane,
+ * and the namespace the census reads, D519) the client's list of background
+ * tasks stopped naming with no result since an earlier packet, and a count
+ * of those past STOPPED_LINES_MAX. A run is carried once: marked in the
+ * store's config at this packet. A session the registry does not place
+ * takes none. Lines are outside what gives way.
  */
-export function takeStoppedRunLines(db: Db, treeId: number | null): string[] {
-  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0])
+export function takeStoppedRunLines(db: Db, treeId: number | null, lane: string | null): string[] {
+  if (lane === null) return []
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane) })
   const get = db.prepare('SELECT 1 FROM store_config WHERE key = ?')
-  const fresh = reading.stopped.filter((s) => get.get(`${STOPPED_CARRIED_PREFIX}${s.run}:${String(s.at)}`) === undefined)
+  const fresh = reading.stopped.filter((s) => readRunCensus(db as unknown as RegistryHandle, s.run, { treeId }).open !== null || treeId === null)
+    .filter((s) => get.get(`${STOPPED_CARRIED_PREFIX}${s.run}:${String(s.at)}`) === undefined)
   const out: string[] = []
   for (const s of fresh.slice(0, STOPPED_LINES_MAX)) {
     const census = readRunCensus(db as unknown as RegistryHandle, s.run, { treeId })
@@ -213,8 +232,41 @@ export function takeStoppedRunLines(db: Db, treeId: number | null): string[] {
       + `Read the run: treecontext_export with run ${quoteClientText(s.run)}.`,
     )
   }
-  if (fresh.length > STOPPED_LINES_MAX) out.push(`…and ${fresh.length - STOPPED_LINES_MAX} more runs stopped unfinished; the doctor lists them.`)
+  if (fresh.length > STOPPED_LINES_MAX) out.push(`…and ${fresh.length - STOPPED_LINES_MAX} more runs stopped unfinished; the status lists them.`)
   const mark = db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)')
   for (const s of fresh.slice(0, STOPPED_LINES_MAX)) mark.run(`${STOPPED_CARRIED_PREFIX}${s.run}:${String(s.at)}`, String(Date.now() / 1000))
   return out
+}
+
+// ── The status's list of runs (D584, D643: the packet's one lines point here) ──
+
+/** The runs of each kind the status names; the rest are counted. */
+export const STATUS_RUNS_MAX = 10
+
+/** The status's reading of the workflow runs of the caller's lane (every
+ *  lane when `lane` is undefined): the runs still open and the runs stopped
+ *  unfinished, each one bounded entry from the same census as the packet. */
+export function runsForStatus(db: Db, treeId: number | null, lane: string | undefined, nowSec: number): Record<string, unknown> | null {
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane ?? null) })
+  if (reading.open.length === 0 && reading.stopped.length === 0) return null
+  const entry = (run: string, state: 'open' | 'stopped unfinished', at: number | null): Record<string, unknown> => {
+    const r = packetRunOf(db, readRunCensus(db as unknown as RegistryHandle, run, { treeId }))
+    return {
+      run, state,
+      label: r.label === null ? 'label unknown' : { text: quoteClientText(r.label), mark: CLIENT_WORDS_MARK },
+      subagents: r.total, ended: r.total - r.notYetEnded.length, not_yet_ended: r.notYetEnded.length, gave_no_stop: r.noStop,
+      last_heard: r.lastHeard === null ? 'the journal has heard from none of its subagents' : heardAt(r.lastHeard, nowSec),
+      ...(at !== null ? { client_list_stopped_naming_it: heardAt(at, nowSec) } : {}),
+    }
+  }
+  const heardOf = new Map(reading.open.map((run) => [run, packetRunOf(db, readRunCensus(db as unknown as RegistryHandle, run, { treeId })).lastHeard ?? -Infinity] as const))
+  const openRuns = [...reading.open].sort((a, b) => heardOf.get(b)! - heardOf.get(a)! || a.localeCompare(b))
+  const stopped = [...reading.stopped].sort((a, b) => b.at - a.at || a.run.localeCompare(b.run))
+  return {
+    ...(openRuns.length > 0 ? { open: openRuns.slice(0, STATUS_RUNS_MAX).map((r) => entry(r, 'open', null)) } : {}),
+    ...(openRuns.length > STATUS_RUNS_MAX ? { more_open: `${openRuns.length - STATUS_RUNS_MAX} more runs still open, the least recently heard from, not named here; treecontext_export with run reads one` } : {}),
+    ...(stopped.length > 0 ? { stopped_unfinished: stopped.slice(0, STATUS_RUNS_MAX).map((s) => entry(s.run, 'stopped unfinished', s.at)) } : {}),
+    ...(stopped.length > STATUS_RUNS_MAX ? { more_stopped_unfinished: `${stopped.length - STATUS_RUNS_MAX} more runs stopped unfinished, the least recently stopped, not named here; treecontext_export with run reads one` } : {}),
+    read: 'treecontext_export with run set to a run\'s id reads it; the label is the client\'s words; a subagent with no stop event is "not yet ended"',
+  }
 }

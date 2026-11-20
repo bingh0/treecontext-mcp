@@ -20,6 +20,7 @@ import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine } from '../persistence/held-events.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
+import { placedLaneOf } from '../persistence/lane-scope.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines } from '../packet-runs.js'
 
 /** The packet when the session before this clear cannot be identified. */
@@ -377,7 +378,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       let stopped: string[] = []
       if (source !== 'compact') {
         try {
-          stopped = takeStoppedRunLines(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)))
+          stopped = takeStoppedRunLines(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), placedLaneOf(db, sessionId))
         } catch (err) {
           dbg('hook:session-start', 'the runs stopped unfinished could not be read — carried at a later start', { error: messageOf(err) })
         }
