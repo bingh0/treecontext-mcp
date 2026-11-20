@@ -19,7 +19,7 @@ import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomen
 import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf } from '../session-ends.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -324,7 +324,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // D528: the client's process, so a later start can tell this session
         // gone from one idle in another terminal (session-ends.ts). The
         // wrapper execs into node, so the hook's parent is the client.
-        try { recordSessionProcess(db, sessionId, process.ppid, { at, source }) } catch (err) {
+        try {
+          if (!recordSessionProcess(db, sessionId, process.ppid, { at, source })) {
+            // Local facts, for the debug log only, never the store.
+            const id = processIdentityOf(process.ppid)
+            dbg('hook:session-start', 'the hook\'s parent is not a client this build recognises — no client process recorded, so this session is never found gone', { pid: process.ppid, exe: id?.exe ?? null, argv0: id?.argv[0] ?? null })
+          }
+        } catch (err) {
           dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
         }
         // F3: no subagent survives its session's (re)start. A startup,

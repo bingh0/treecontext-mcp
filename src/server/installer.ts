@@ -6529,6 +6529,10 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       const { readWorkflowRuns, workflowRunsRow } = await import('../field-check.js')
       const row = workflowRunsRow(readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0]))
       if (row !== null) results.push({ check: 'Workflow runs', status: row.status, detail: `${boundStore}: ${row.detail}` })
+      // D528: the sessions whose kill the journal can never notice.
+      const { unwatchedSessions, unwatchedSessionsRow } = await import('../session-ends.js')
+      const unwatched = unwatchedSessionsRow(unwatchedSessions(db as never))
+      if (unwatched !== null) results.push({ check: 'Session ends', status: unwatched.status, detail: `${boundStore}: ${unwatched.detail}` })
     } catch {
       // The schema section reports an unreadable store in its own voice.
     } finally {

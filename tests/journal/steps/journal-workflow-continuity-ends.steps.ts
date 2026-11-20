@@ -22,8 +22,12 @@
  *    checkout at line 15. The killed session's client is a stand-in process
  *    that runs its session-start hook and exits (`client: 'passing'`): the
  *    process the hook records as its client is gone afterwards, as a killed
- *    client's is. Every other hook's parent is this test's own process,
- *    alive throughout, as the next session's client is.
+ *    client's is. The next session's client is a stand-in that stays alive
+ *    (`lingering`). Both stand-ins are node running a script where Claude
+ *    Code's npm install keeps its entry script (standins.ts
+ *    clientStandInScript), so the product recognises them as it recognises
+ *    a real client; every other hook's parent is this test's own process,
+ *    which is no client, and records nothing.
  *
  * An agent reading a run reads it through the export tool's `run`, served
  * over the store (`mcpOver`), with the reader's clock (only Date) set to the
@@ -413,7 +417,11 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     const next = events.findIndex((e) => e['session_id'] === w.weSessions!['S2'])
     const start = events.findIndex((e, i) => i >= next && e['hook_event_name'] === 'SessionStart')
     const at = yesterdayLocal(11)
-    w.wePacket = contextOf(fire(w, events, next, start, at))
+    // S2's client a stand-in that stays alive while the scenario reads.
+    w.wePacket = contextOf([
+      ...fire(w, events, next, start - 1, at),
+      ...fire(w, events, start, start, at + (start - next), { lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) } }),
+    ])
     await drainStaging(w)
     w.weAt = { ...w.weAt, noticed: startMomentOf(w, w.weSessions!['S2']!, at + (start - next)) }
   }

@@ -175,8 +175,11 @@ on this machine, by a later session's start and by a read of the session,
 to tell whether that session's client still runs (a killed session is
 then recorded as found gone). They leave the store in no export and no
 handoff: the default handoff, a run's export and the whole form carry
-none of them. A worker's registration has kept the same facts since
-0.1.0-beta.3 (D297).
+none of them. A read of a session (`treecontext_export` with `session`)
+shows the local agent that session's client process number, and, for a
+session registered on another machine, that machine's name; a backup
+(`treecontext backup`) copies the whole store, these columns included. A
+worker's registration has kept the same facts since 0.1.0-beta.3 (D297).
 
 **Retention:** the eviction valve archives whole sessions to JSON and
 writes tombstones *before* deleting rows, and refuses to evict at all

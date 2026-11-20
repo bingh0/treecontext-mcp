@@ -19,6 +19,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { openCaptureWorld, drainStaging, hookJson, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
@@ -28,7 +31,7 @@ import { markSessionWaiting } from '../src/persistence/held-events.js'
 import { hostProbe, type ProcessProbe } from '../src/persistence/process-probe.js'
 import { AGENTS } from '../src/server/agents.js'
 import {
-  judgeSessionProcess, stopWithSession, CLIENT_COMMAND_NAMES, judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
+  judgeSessionProcess, stopWithSession, clientOf, processIdentityOf, unwatchedSessionsRow, judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
   SESSION_GONE, SESSION_ENDED_BY_EVENT, sessionGoneNoticer,
 } from '../src/session-ends.js'
 import { OUTCOME_NO_STOP, NOTICED_BY_WORKFLOW_RESULT, sessionStopNoticerOf } from '../src/subagent-endings.js'
@@ -70,14 +73,19 @@ const killedLines = (events: Events): { start: number; next: number; nextStart: 
   return { start, next, nextStart }
 }
 
-/** The killed session to its last event, its client the test's own
- *  process (alive) or a passing stand-in (gone after its start). */
+/** A client stand-in that stays alive (a node process running a script at
+ *  Claude Code's npm entry path, standins.ts), ended when the test ends. */
+const lingering = (w: CaptureWorld): { lingering: { onClient: (pid: number) => void } } =>
+  ({ lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) } })
+
+/** The killed session to its last event, its client a stand-in that stays
+ *  alive (alive) or one that exits after its start (passing). */
 async function killedUpToKill(w: CaptureWorld, client: 'alive' | 'passing'): Promise<{ events: Events; S1: string; S2: string; run: string; taskId: string }> {
   await openCaptureWorld(w)
   const events = KILLED()
   const { start, next } = killedLines(events)
   replayRecordedSession(w, events, { lines: (l) => l < start })
-  replayRecordedSession(w, events, { lines: (l) => l === start, ...(client === 'passing' ? { client: 'passing' as const } : {}) })
+  replayRecordedSession(w, events, { lines: (l) => l === start, ...(client === 'passing' ? { client: 'passing' as const } : lingering(w)) })
   replayRecordedSession(w, events, { lines: (l) => l > start && l < next })
   await drainStaging(w)
   return { events, S1: String(events[start]!['session_id']), S2: String(events[next]!['session_id']), ...launchOf(events) }
@@ -108,8 +116,8 @@ describe('a later start finds a killed session gone: the race with the store\'s 
     const judged = judgeOtherSessions(db as never, k.S2, { probe: probeWith({ gone: pid }) })
     expect(judged.gone).toHaveLength(1)
     // `claude --resume` of S1 in another process, registered in between.
-    expect(pid).toBe(process.pid)
-    expect(recordSessionProcess(db as never, k.S1, process.ppid, { recordable: () => true })).toBe(true)
+    expect(pid).not.toBe(process.pid)
+    expect(recordSessionProcess(db as never, k.S1, process.pid, { recordable: () => true })).toBe(true)
     inImmediate(db as never, () => settleGoneSession(db as never, judged.gone[0]!, { noticingSession: k.S2, at: 2_000_000_001 }))
     expect(self(w, k.S1)['ended']).toBeNull()
     expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
@@ -137,12 +145,20 @@ describe('what a start leaves as it is, and says why', () => {
     expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
   }, 120_000)
 
-  it('a hook whose parent is a shell (an install before D251) or a cmd.exe records no client process', () => {
-    expect(recordableClientProcess(4242, () => ['dash'])).toBe(false)
-    expect(recordableClientProcess(4242, () => ['bash'])).toBe(false)
-    expect(recordableClientProcess(4242, () => [])).toBe(false)
-    expect(recordableClientProcess(4242, () => ['claude'])).toBe(process.platform !== 'win32')
-    expect(recordableClientProcess(1, () => ['claude'])).toBe(false)
+  it('the client is judged from what it is: its executable, never a bare name (clientOf)', () => {
+    const v = '/home/u/.local/share/claude/versions/2.1.329'
+    expect(clientOf({ exe: v, argv: ['claude bg-spare', '--bg-spare', '/tmp/x.sock'] })).toBe('claude')
+    expect(clientOf({ exe: '/home/u/.local/bin/claude', argv: ['claude'] })).toBe('claude')
+    expect(clientOf({ exe: '/usr/bin/codex', argv: ['codex'] })).toBe('codex')
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js'] })).toBe('claude')
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '-e', 'setTimeout(()=>{},1500)'] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['claude bg-spare'] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/dash', argv: ['sh', '-c', 'x'] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/timeout', argv: ['timeout', '60', 'node'] })).toBeNull()
+    // The executable unreadable (another user's process): argv[0]'s first word.
+    expect(clientOf({ exe: null, argv: ['claude bg-pty-host'] })).toBe('claude')
+    expect(clientOf({ exe: null, argv: ['node', '/x/node_modules/@anthropic-ai/claude-code/cli.js'] })).toBeNull()
+    expect(recordableClientProcess(1, () => ({ exe: v, argv: ['claude'] }))).toBe(false)
   })
 
   it('a session still running beside the start (its client this test\'s own process) is left open with its run', async () => {
@@ -177,6 +193,9 @@ describe('the killed session found gone by the next start, through the hooks', (
     const row = doctor.stdout.split('\n').find((l) => /Workflow runs:/.test(l))
     expect(row).toContain(`stopped unfinished with its session: ${k.run} (the session ended at an exit or was found gone, noticed `)
     expect(row).not.toContain('stopped unfinished: ')
+    // S2's start ran under this test's own process, which is no client: the
+    // doctor counts it among the sessions a kill of which is never noticed.
+    expect(doctor.stdout.split('\n').find((l) => /Session ends:/.test(l))).toMatch(/: 1 of 1 session with no end recorded has no client process recorded, so a kill of it is never noticed \(/)
     const read = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run: k.run } }))
     expect((read['run_read'] as { facts: Record<string, unknown> }).facts).toMatchObject({ state: 'stopped with its session', noticed_by: noticer })
     const session = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: k.S1 } }))
@@ -310,7 +329,7 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     if (order === 'exit-held-then-resume') markSessionWaiting(w.dbPath!, S2)
     replayRecordedSession(w, events, { lines: (l) => l === 116 })
     if (order === 'exit-then-resume') await drainStaging(w)
-    replayRecordedSession(w, events, { lines: (l) => l === 99 })
+    replayRecordedSession(w, events, { lines: (l) => l === 99, ...lingering(w) })
     await drainStaging(w)
     expect(rows(w, "SELECT 1 FROM held_events WHERE kind = 'session-end' AND session_id = ?", S2), 'the exit is held').toHaveLength(1)
     return { w, S2 }
@@ -379,8 +398,10 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
-    replayRecordedSession(w, events, { lines: (l) => l <= 27 })
+    replayRecordedSession(w, events, { lines: (l) => l === 0, ...lingering(w) })
+    replayRecordedSession(w, events, { lines: (l) => l > 0 && l <= 27 })
     const S1 = String(events[0]!['session_id'])
+    expect(self(w, S1)['pid']).not.toBeNull()
     const S2 = String(events[27]!['session_id'])
     const db = writable(w)
     const gone = probeWith({ gone: Number(self(w, S1)['pid']) })
@@ -409,17 +430,70 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     replayRecordedSession(w, events, { lines: (l) => l >= next && l <= nextStart })
     expect(self(w, S1)['ended']).toBeNull()
     expect(launch(w, run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
-    // Only a client's name is recorded: every capture client install detects by command, and node.
-    for (const a of AGENTS.filter((x) => ['claude', 'codex', 'agy'].includes(x.slug))) for (const c of a.detectCommands ?? []) expect(CLIENT_COMMAND_NAMES.has(c), c).toBe(true)
-    expect(recordableClientProcess(4242, () => ['timeout'])).toBe(false)
-    expect(recordableClientProcess(4242, () => ['flock'])).toBe(false)
+    // Every capture client install detects by its command is a client by that executable name.
+    for (const a of AGENTS.filter((x) => ['claude', 'codex', 'agy'].includes(x.slug))) for (const c of a.detectCommands ?? []) expect(clientOf({ exe: `/opt/bin/${c}`, argv: [c] }), c).toBe(c)
   }, 180_000)
+
+  // Real processes, as the review read them: a copy of a binary at a path
+  // shaped as Claude Code's native install is a client whatever its title;
+  // node is not, whatever its title, unless it runs the npm entry script.
+  const copiedAt = (rel: string): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-native-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const file = join(dir, rel)
+    mkdirSync(join(file, '..'), { recursive: true })
+    copyFileSync('/bin/sh', file)
+    chmodSync(file, 0o755)
+    return file
+  }
+  const alive = (cmd: string, args: string[], o: { argv0?: string } = {}): number => {
+    const c = spawn(cmd, args, { stdio: 'ignore', ...o })
+    defers.push(() => { try { c.kill() } catch { /* ended */ } })
+    return c.pid!
+  }
+  const settle = (): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200) }
+
+  it.skipIf(process.platform !== 'linux')('a process whose executable sits at …/claude/versions/9.9.9 is a client, under the title "claude bg-spare" too; a node process under that title, or a bare node one-liner, is not', () => {
+    const native = copiedAt(join('claude', 'versions', '9.9.9'))
+    const a = alive(native, ['-c', 'sleep 30; exit 0'])
+    const b = alive(native, ['-c', 'sleep 30; exit 0'], { argv0: 'claude bg-spare' })
+    const c = alive(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { argv0: 'claude bg-spare' })
+    const d = alive(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'])
+    settle()
+    expect(processIdentityOf(b)?.argv[0]).toBe('claude bg-spare')
+    expect([a, b, c, d].map((p) => recordableClientProcess(p))).toEqual([true, true, false, false])
+  })
+
+  it.skipIf(process.platform !== 'linux')('a session whose start ran under a native-shaped client is recorded; one under a bare node one-liner records nothing and is never found gone', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = KILLED()
+    const { start, next, nextStart } = killedLines(events)
+    const S1 = String(events[start]!['session_id'])
+    const native = copiedAt(join('claude', 'versions', '9.9.9'))
+    replayRecordedSession(w, events, { lines: (l) => l < start })
+    replayRecordedSession(w, events, { lines: (l) => l === start, wrapper: [native, '-c', '"$@"; exit $?', 'claude'] })
+    expect(self(w, S1)['pid'], 'the native-shaped parent was recorded').not.toBeNull()
+    // The same start under a node one-liner standing in front of the hook.
+    replayRecordedSession(w, events, { lines: (l) => l === start, wrapper: [process.execPath, '-e', "process.exit(require('node:child_process').spawnSync(process.argv[1], process.argv.slice(2), { stdio: 'inherit' }).status ?? 1)"] })
+    expect(self(w, S1)['pid']).toBeNull()
+    replayRecordedSession(w, events, { lines: (l) => l > start && l < next })
+    const { run } = launchOf(events)
+    replayRecordedSession(w, events, { lines: (l) => l >= next && l <= nextStart })
+    expect(self(w, S1)['ended']).toBeNull()
+    expect(launch(w, run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
+  }, 180_000)
+
+  it('the doctor\'s row counts the sessions a kill of which is never noticed', () => {
+    expect(unwatchedSessionsRow({ open: 3, unwatched: 0 })).toBeNull()
+    expect(unwatchedSessionsRow({ open: 3, unwatched: 2 })?.detail).toBe('2 of 3 sessions with no end recorded have no client process recorded, so a kill of one of them is never noticed (a client this build does not recognise, a hook command with a process in front of the hook, or a session from before 0.1.0-beta.5); treecontext_export with session reads one')
+  })
 
   it('no export carries a session\'s process facts: the default handoff, a run\'s export and the whole form', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'alive')
     const facts = rows<{ pid: number; host: string; proc_start_token: string | null; proc_start: number | null }>(w, "SELECT pid, host, proc_start_token, proc_start FROM session_registry WHERE session_id = ? AND agent_id = ''", k.S1)[0]!
-    expect(facts.pid).toBe(process.pid)
+    expect(facts.pid).not.toBeNull()
     const client = await mcpOver(w)
     const outs = [
       await client.callTool({ name: 'treecontext_export', arguments: {} }),

@@ -1293,19 +1293,39 @@ export interface ReplayedEvent {
 /** The client stand-in of `replayRecordedSession`'s `client: 'passing'`:
  *  runs the hook as its own child, the payload on the hook's stdin and its
  *  output on the stand-in's, and exits with the hook's status. */
-const PASSING_CLIENT = "const r = require('node:child_process').spawnSync(process.argv[1], process.argv.slice(2), { stdio: 'inherit' }); process.exit(r.status === null ? 1 : r.status)"
+const PASSING_CLIENT = "const r = require('node:child_process').spawnSync(process.argv[2], process.argv.slice(3), { stdio: 'inherit' }); process.exit(r.status === null ? 1 : r.status)"
 
 /** The lingering client stand-in: reads the payload from a file, runs the
  *  hook as its child with it, writes the hook's status and output to a
  *  file, and stays alive until it is ended. */
-const LINGERING_CLIENT = "const fs = require('node:fs'); const [, payload, out, ...cmd] = process.argv; const r = require('node:child_process').spawnSync(cmd[0], cmd.slice(1), { input: fs.readFileSync(payload), encoding: 'utf8' }); fs.writeFileSync(out + '.tmp', JSON.stringify({ status: r.status, stdout: r.stdout, stderr: r.stderr })); fs.renameSync(out + '.tmp', out); setInterval(() => {}, 1e9)"
+const LINGERING_CLIENT = "const fs = require('node:fs'); const [, , payload, out, ...cmd] = process.argv; const r = require('node:child_process').spawnSync(cmd[0], cmd.slice(1), { input: fs.readFileSync(payload), encoding: 'utf8' }); fs.writeFileSync(out + '.tmp', JSON.stringify({ status: r.status, stdout: r.stdout, stderr: r.stderr })); fs.renameSync(out + '.tmp', out); setInterval(() => {}, 1e9)"
+
+/**
+ * A client stand-in's script, written where the npm install of Claude Code
+ * keeps its entry script (`<dir>/node_modules/@anthropic-ai/claude-code/
+ * cli.js`), so node running it is the client the product recognises by the
+ * same rule it applies to a real one (session-ends.ts clientOf): no seam.
+ * One file per script, per test process.
+ */
+const standInFiles = new Map<string, string>()
+export function clientStandInScript(source: string): string {
+  let file = standInFiles.get(source)
+  if (file === undefined) {
+    const dir = join(mkdtempSync(join(tmpdir(), 'tc-client-')), 'node_modules', '@anthropic-ai', 'claude-code')
+    mkdirSync(dir, { recursive: true })
+    file = join(dir, 'cli.js')
+    writeFileSync(file, source)
+    standInFiles.set(source, file)
+  }
+  return file
+}
 
 function lingeringHook(args: string[], payload: string, env: NodeJS.ProcessEnv, onClient: (pid: number) => void): { status: number | null; stdout: string; stderr: string; error?: Error } {
   const dir = mkdtempSync(join(tmpdir(), 'tc-lingering-'))
   const input = join(dir, 'payload.json')
   const out = join(dir, 'result.json')
   writeFileSync(input, payload)
-  const child = spawn(process.execPath, ['-e', LINGERING_CLIENT, input, out, process.execPath, ...args], { env, cwd: TS_ROOT, stdio: 'ignore', detached: true })
+  const child = spawn(process.execPath, [clientStandInScript(LINGERING_CLIENT), input, out, process.execPath, ...args], { env, cwd: TS_ROOT, stdio: 'ignore', detached: true })
   child.unref()
   onClient(child.pid!)
   const until = Date.now() + 60_000
@@ -1328,7 +1348,8 @@ export function replayRecordedSession(
      *  cannot be read; by default the recorded transcript as it stood. */
     transcript?: 'recorded' | 'unreadable'
     /** `passing`: each hook is run as the child of a client stand-in, a node
-     *  process that runs the hook and exits with it, so the process a hook
+     *  process running a script where Claude Code's npm install keeps its
+     *  entry script (clientStandInScript), that runs the hook and exits with it, so the process a hook
      *  records as its client (its parent) is gone once the hook has run: a
      *  client killed after the event (D528). By default the hook's parent is
      *  this test's own process, alive throughout. */
@@ -1384,7 +1405,7 @@ export function replayRecordedSession(
         : opts.wrapper !== undefined
           ? spawnSync(opts.wrapper[0]!, [...opts.wrapper.slice(1), process.execPath, ...args], { input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
           : opts.client === 'passing'
-            ? spawnSync(process.execPath, ['-e', PASSING_CLIENT, process.execPath, ...args], { input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
+            ? spawnSync(process.execPath, [clientStandInScript(PASSING_CLIENT), process.execPath, ...args], { input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
             : spawnSync(process.execPath, args, {
               input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000,
             })

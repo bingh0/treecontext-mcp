@@ -59,16 +59,16 @@
  *    record is not whole yet; a later start judges it); Windows (the hook's
  *    parent is a passing cmd.exe, so no process is recorded there), and a
  *    hook whose parent is a shell (an install from before D251's `exec`,
- *    whose parent dies with the hook), and any parent not named as a
- *    client (CLIENT_COMMAND_NAMES: a wrapper a developer put in front of
- *    the hook dies with it): no process is recorded for these;
+ *    whose parent dies with the hook), and any parent that is not a client
+ *    (clientOf: a wrapper a developer put in front of the hook dies with
+ *    it): no process is recorded for these;
  *  - only a start that runs live notices: a start that waits at the door
  *    and is replayed later notices nothing, since a process found gone then
  *    may have lived past the start's moment (no time is ever guessed); the
  *    next live start notices.
  */
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readlinkSync } from 'node:fs'
 import { hostProbe, processReadings, sameProcessStart, type ProcessProbe } from './persistence/process-probe.js'
 import { hasRegistry, registryChainOf, registryHasColumn, retireAllSubagents, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-endings.js'
@@ -175,43 +175,86 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
 
 // ── The client's process, recorded at a session's start ────────────
 
-/** The command names a client whose hooks treecontext installs runs as
- *  (server/agents.ts: the commands install detects each capture client by,
- *  `claude`, `codex`, `agy`), and `node`, which Claude Code installed from
- *  npm runs as. Only a hook whose parent is one of these records its
- *  parent as the session's client (choice 7 of unit 5): a shell left by an
- *  install before D251's `exec`, or a process a developer's edited hook
- *  command put in front of the hook (`timeout`, `flock`, `nice`, `env`
- *  without exec, ...), dies with the hook, and a live session would be
- *  found gone. What it cannot tell: a wrapper that is itself named so (a
- *  `node` script in front of the hook) and a client renamed on disk. */
-export const CLIENT_COMMAND_NAMES: ReadonlySet<string> = new Set(['claude', 'codex', 'agy', 'node'])
+/**
+ * Which client a process is, judged from what it is: its executable, read
+ * where the system says (Linux: the link /proc/<pid>/exe, which a process
+ * cannot rename), and only where that cannot be read, its argv[0]. Only a
+ * hook whose parent is a client records that parent as its session's
+ * client (choice 7 of unit 5, as the review of its fixes amended it): a
+ * shell left by an install before D251's `exec`, or any process a
+ * developer's edited hook command put in front of the hook (`timeout`,
+ * `flock`, `nice`, a node one-liner), dies with the hook, and a live
+ * session would be found gone.
+ *  - Claude Code's native install: an executable named `claude`, or at
+ *    `…/claude/versions/<n.n.n>` (the real file `~/.local/bin/claude` links
+ *    to; a session the client's background daemon runs, and its spare
+ *    process, run that file under a title of their own, `claude bg-spare`,
+ *    which is not read while the executable can be);
+ *  - Codex and Antigravity: an executable named `codex` or `agy`, the
+ *    commands install detects them by (server/agents.ts);
+ *  - node is never a client by its name: a node process is Claude Code only
+ *    when it runs the npm package's own entry script,
+ *    `…/node_modules/@anthropic-ai/claude-code/cli.js` (the package's
+ *    published layout; not verified on a machine with the npm install).
+ * What it cannot tell: a wrapper copied or linked to such a path, a client
+ * renamed on disk or installed elsewhere, a client whose executable cannot
+ * be read (another user's process) and whose argv[0] is not one of these.
+ * Anything else records nothing, and its session is never found gone (the
+ * doctor counts such sessions).
+ */
+export type ClientName = 'claude' | 'codex' | 'agy'
+const CLIENT_EXECUTABLES: ReadonlySet<string> = new Set<ClientName>(['claude', 'codex', 'agy'])
+const NATIVE_CLAUDE = /[\\/]claude[\\/]versions[\\/]\d+\.\d+\.\d+[^\\/]*$/
+const NPM_CLAUDE_ENTRY = /[\\/]node_modules[\\/]@anthropic-ai[\\/]claude-code[\\/]cli\.m?js$/
+const NODE_EXECUTABLE = /^(node|nodejs)(\.exe)?$/
 
-/** The names a process goes by: its command name and the base name of the
- *  program it was started as (argv[0]); empty where neither can be read. A
- *  node program's command name is its main thread's, "MainThread", so the
- *  program's own name is read too. */
-function commandNamesOf(pid: number): string[] {
-  const base = (p: string): string => p.split(/[\\/]/).pop() ?? p
+/** What the system says a process is: its executable (null where it cannot
+ *  be read) and its arguments, argv[0] first. */
+export interface ProcessIdentity { exe: string | null; argv: string[] }
+
+const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
+
+/** The client a process identity is, or null (the rule above). */
+export function clientOf(id: ProcessIdentity): ClientName | null {
+  if (id.exe !== null && id.exe !== '') {
+    const exe = id.exe.replace(/ \(deleted\)$/, '')
+    const name = baseName(exe)
+    if (NATIVE_CLAUDE.test(exe)) return 'claude'
+    if (CLIENT_EXECUTABLES.has(name)) return name as ClientName
+    if (NODE_EXECUTABLE.test(name)) return id.argv.slice(1).some((a) => NPM_CLAUDE_ENTRY.test(a)) ? 'claude' : null
+    return null
+  }
+  // The executable cannot be read: argv[0]'s first word only, by its name.
+  const first = baseName((id.argv[0] ?? '').split(' ')[0] ?? '')
+  return CLIENT_EXECUTABLES.has(first) ? first as ClientName : null
+}
+
+/** A process's identity as this system gives it; null where it is gone. */
+export function processIdentityOf(pid: number): ProcessIdentity | null {
   try {
     if (process.platform === 'linux') {
-      const out: string[] = []
-      try { const c = readFileSync(`/proc/${pid}/comm`, 'utf8').trim(); if (c !== '') out.push(c) } catch { /* gone */ }
-      try { const a = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0] ?? ''; if (a !== '') out.push(base(a)) } catch { /* gone */ }
-      return out
+      let argv: string[]
+      try { argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter((x, i, all) => x !== '' || i < all.length - 1) } catch { return null }
+      let exe: string | null = null
+      try { exe = readlinkSync(`/proc/${pid}/exe`) } catch { exe = null }
+      return { exe, argv }
     }
-    const out = execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim()
-    return out === '' ? [] : [base(out)]
-  } catch { return [] }
+    // macOS (untested): ps gives the executable's path as comm and the
+    // arguments as args; an argument holding a space is not told apart.
+    const ps = (f: string): string => execFileSync('ps', ['-o', `${f}=`, '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim()
+    const comm = ps('comm')
+    if (comm === '') return null
+    return { exe: comm.startsWith('/') ? comm : null, argv: ps('args').split(' ') }
+  } catch { return null }
 }
 
 /** Whether a start may record `pid` as its session's client process: never
- *  on Windows (a passing cmd.exe), only a process named as a client is
- *  (CLIENT_COMMAND_NAMES), never a name it cannot read. Exported for a
- *  test. */
-export function recordableClientProcess(pid: number, names: (pid: number) => readonly string[] = commandNamesOf): boolean {
+ *  on Windows (a passing cmd.exe), only a process that is a client
+ *  (clientOf). Exported for a test. */
+export function recordableClientProcess(pid: number, identity: (pid: number) => ProcessIdentity | null = processIdentityOf): boolean {
   if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 1) return false
-  return names(pid).some((n) => CLIENT_COMMAND_NAMES.has(n.replace(/^-/, '')))
+  const id = identity(pid)
+  return id !== null && clientOf(id) !== null
 }
 
 /**
@@ -445,4 +488,31 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
     unknown: `this machine cannot say whether process ${row.pid} exists`,
   }
   return { ...base, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+}
+
+// ── What the journal cannot watch (the doctor's row) ────────────────
+
+/** The sessions of a store with no end recorded, and how many of them have
+ *  no client process recorded, so a kill of one is never noticed (D528):
+ *  a client this build does not recognise (clientOf), a hook command with a
+ *  process in front of the hook, a session from before 0.1.0-beta.5. Read
+ *  only; null where the store keeps no such facts. */
+export function unwatchedSessions(db: RegistryHandle): { open: number; unwatched: number } | null {
+  if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return null
+  const r = db.prepare(
+    `SELECT COUNT(*) AS open, SUM(CASE WHEN pid IS NULL THEN 1 ELSE 0 END) AS unwatched FROM session_registry
+      WHERE agent_id = '' AND ended IS NULL AND COALESCE(kind, '') != 'worker'`,
+  ).get() as { open: number; unwatched: number | null }
+  return { open: r.open, unwatched: r.unwatched ?? 0 }
+}
+
+/** The doctor's row on it, in its voice; null where there is nothing to say. */
+export function unwatchedSessionsRow(u: { open: number; unwatched: number } | null): { status: 'ok'; detail: string } | null {
+  if (u === null || u.unwatched === 0) return null
+  return {
+    status: 'ok',
+    detail: `${u.unwatched} of ${u.open} ${u.open === 1 ? 'session' : 'sessions'} with no end recorded ${u.unwatched === 1 ? 'has' : 'have'} no client process recorded, so a kill of ${u.unwatched === 1 ? 'it' : 'one of them'} is never noticed`
+      + ' (a client this build does not recognise, a hook command with a process in front of the hook, or a session from before 0.1.0-beta.5);'
+      + ' treecontext_export with session reads one',
+  }
 }
