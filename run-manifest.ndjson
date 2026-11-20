@@ -738,7 +738,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a run's opener and closer read \"not yet known\" until the journal learns which session it was","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session ended by a /clear stops no workflow","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session registered on another machine is left as it is and a reader is told it cannot be checked from here","status":"unbound"}
-{"file":"features/journal-workflow-continuity.feature","title":"a session still running in another terminal of the same checkout is left open with its workflow","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session still running in another terminal of the same checkout is left open with its workflow","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session that ends with the reason \"logout\" while its workflow's run is open leaves the run open [2]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session that ends with the reason \"resume\" while its workflow's run is open leaves the run open [1]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a store with no \"unnamed\" runs opens with no wait and no line about them","status":"unbound"}
