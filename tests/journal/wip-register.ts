@@ -284,7 +284,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // workflow-stopped-by-tool).
     // Still held open:
     //  - "<run> is still closed by hand through the tools": rows 1 and 2
-    //    work (tests/workflow-run-close.test.ts holds them), but row 3, a
+    //    run bound in the charter (a listed outline's rows whose steps all
+    //    match run; only a row with an unmatched step waits), but row 3, a
     //    main agent closing the run a brief names while a workflow's
     //    reviewers work, is named closer "the main agent" by the Then, and
     //    the store holds that closer pending until the call's echo arrives
