@@ -59,7 +59,9 @@
  *    record is not whole yet; a later start judges it); Windows (the hook's
  *    parent is a passing cmd.exe, so no process is recorded there), and a
  *    hook whose parent is a shell (an install from before D251's `exec`,
- *    whose parent dies with the hook): no process is recorded for either;
+ *    whose parent dies with the hook), and any parent not named as a
+ *    client (CLIENT_COMMAND_NAMES: a wrapper a developer put in front of
+ *    the hook dies with it): no process is recorded for these;
  *  - only a start that runs live notices: a start that waits at the door
  *    and is replayed later notices nothing, since a process found gone then
  *    may have lived past the start's moment (no time is ever guessed); the
@@ -133,7 +135,9 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[],
   }
   // D669: a lane whose run is not yet known, and an Agent-tool subagent,
   // end with the session too, as what they are: no run is guessed for them.
-  for (const s of sessions) retireAllSubagents(db, s, at, noticer)
+  // Only a subagent of a life the stop ends: one started (or started
+  // again) after `at` is not settled by it.
+  for (const s of sessions) retireAllSubagents(db, s, at, noticer, { startedBy: at })
   return runs
 }
 
@@ -154,35 +158,60 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
   try { payload = JSON.parse(e.payload) as Record<string, unknown> } catch { /* a cut payload: no reason read */ }
   const reason = sessionEndReasonOf(payload)
   const noticer = sessionEndNoticer(reason)
+  // An end older than the session's latest start (a resume that registered
+  // before an end held at the door landed) ends nothing: that life is over
+  // and the session runs again. The latest start is `resumed_at` where the
+  // session was started again under its id (recordSessionProcess), else
+  // its first start.
+  const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
+  const startedAfter = db.prepare(`SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = '' AND ${life} > ?`).get(e.sessionId, e.receivedAt)
+  if (startedAfter !== undefined) return
   db.prepare(
     `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?
-      WHERE session_id = ? AND agent_id = '' AND (ended IS NULL OR ended = ?) AND started_at <= ?`,
+      WHERE session_id = ? AND agent_id = '' AND (ended IS NULL OR ended = ?) AND ${life} <= ?`,
   ).run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, e.sessionId, SESSION_GONE, e.receivedAt)
   if (reason === EXIT_REASON) stopWithSession(db, registryChainOf(db, e.sessionId), e.receivedAt, noticer)
 }
 
 // ── The client's process, recorded at a session's start ────────────
 
-/** Shells a hook's parent may be when the settings command did not `exec`
- *  (an install from before D251): its parent dies with the hook. */
-const SHELLS = new Set(['sh', 'dash', 'bash', 'zsh', 'ksh', 'mksh', 'fish', 'busybox', 'ash'])
+/** The command names a client whose hooks treecontext installs runs as
+ *  (server/agents.ts: the commands install detects each capture client by,
+ *  `claude`, `codex`, `agy`), and `node`, which Claude Code installed from
+ *  npm runs as. Only a hook whose parent is one of these records its
+ *  parent as the session's client (choice 7 of unit 5): a shell left by an
+ *  install before D251's `exec`, or a process a developer's edited hook
+ *  command put in front of the hook (`timeout`, `flock`, `nice`, `env`
+ *  without exec, ...), dies with the hook, and a live session would be
+ *  found gone. What it cannot tell: a wrapper that is itself named so (a
+ *  `node` script in front of the hook) and a client renamed on disk. */
+export const CLIENT_COMMAND_NAMES: ReadonlySet<string> = new Set(['claude', 'codex', 'agy', 'node'])
 
-/** The command name of a process, or null where it cannot be read. */
-function commandNameOf(pid: number): string | null {
+/** The names a process goes by: its command name and the base name of the
+ *  program it was started as (argv[0]); empty where neither can be read. A
+ *  node program's command name is its main thread's, "MainThread", so the
+ *  program's own name is read too. */
+function commandNamesOf(pid: number): string[] {
+  const base = (p: string): string => p.split(/[\\/]/).pop() ?? p
   try {
-    if (process.platform === 'linux') return readFileSync(`/proc/${pid}/comm`, 'utf8').trim() || null
+    if (process.platform === 'linux') {
+      const out: string[] = []
+      try { const c = readFileSync(`/proc/${pid}/comm`, 'utf8').trim(); if (c !== '') out.push(c) } catch { /* gone */ }
+      try { const a = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0] ?? ''; if (a !== '') out.push(base(a)) } catch { /* gone */ }
+      return out
+    }
     const out = execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim()
-    return out === '' ? null : (out.split('/').pop() ?? null)
-  } catch { return null }
+    return out === '' ? [] : [base(out)]
+  } catch { return [] }
 }
 
 /** Whether a start may record `pid` as its session's client process: never
- *  on Windows (a passing cmd.exe), never a shell, never a name it cannot
- *  read. Exported for a test. */
-export function recordableClientProcess(pid: number, name: (pid: number) => string | null = commandNameOf): boolean {
+ *  on Windows (a passing cmd.exe), only a process named as a client is
+ *  (CLIENT_COMMAND_NAMES), never a name it cannot read. Exported for a
+ *  test. */
+export function recordableClientProcess(pid: number, names: (pid: number) => readonly string[] = commandNamesOf): boolean {
   if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 1) return false
-  const n = name(pid)
-  return n !== null && !SHELLS.has(n.replace(/^-/, ''))
+  return names(pid).some((n) => CLIENT_COMMAND_NAMES.has(n.replace(/^-/, '')))
 }
 
 /**
@@ -193,21 +222,38 @@ export function recordableClientProcess(pid: number, name: (pid: number) => stri
  * live again: its end is cleared in the same statement. Returns whether a
  * process was recorded.
  */
-export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid: number, o: { probe?: ProcessProbe; recordable?: (pid: number) => boolean } = {}): boolean {
+export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid: number, o: { probe?: ProcessProbe; recordable?: (pid: number) => boolean; at?: number; source?: string } = {}): boolean {
   if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return false
   const probe = o.probe ?? hostProbe
   const ok = (o.recordable ?? recordableClientProcess)(pid)
   const r = ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }
   const ns = registryHasColumn(db, 'proc_ns')
+  // A session started again under its id (a resume, a /restart; never a
+  // compaction, which is the same life going on): its latest life begins
+  // at this start, kept as a subagent's is (`resumed_at`, migration 041:
+  // "started again under the same id ... its latest life begins there").
+  const again = o.at !== undefined && o.source !== 'compact' && registryHasColumn(db, 'resumed_at')
   db.prepare(
-    `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''},
+    `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''}${again ? ', resumed_at = CASE WHEN started_at < ? THEN ? ELSE resumed_at END' : ''},
         ended = CASE WHEN ended IN (?, ?) THEN NULL ELSE ended END,
         noticed_at = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_at END,
         noticed_by = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_by END
       WHERE session_id = ? AND agent_id = ''`,
-  ).run(ok ? probe.host() : null, ok ? pid : null, r.start, r.token, ...(ns ? [r.ns] : []),
+  ).run(ok ? probe.host() : null, ok ? pid : null, r.start, r.token, ...(ns ? [r.ns] : []), ...(again ? [o.at!, o.at!] : []),
     SESSION_ENDED_BY_EVENT, SESSION_GONE, SESSION_ENDED_BY_EVENT, SESSION_GONE, SESSION_ENDED_BY_EVENT, SESSION_GONE, sessionId)
   return ok
+}
+
+/** The latest start of a session started again under its id (a resume, a
+ *  /restart; never a compaction): `resumed_at`, where the store has it.
+ *  recordSessionProcess writes it at a start run live; a start that waited
+ *  at the door of a store below this build's schema writes it when replayed
+ *  (hooks/session-start.ts sessionStartDoor), at the start's own moment, so
+ *  a store that went through the upgrade's window reads as one that did
+ *  not. */
+export function markStartedAgain(db: RegistryHandle, sessionId: string, at: number, source: string): void {
+  if (source === 'compact' || !hasRegistry(db) || !registryHasColumn(db, 'resumed_at')) return
+  db.prepare("UPDATE session_registry SET resumed_at = ? WHERE session_id = ? AND agent_id = '' AND started_at < ? AND COALESCE(resumed_at, 0) < ?").run(at, sessionId, at, at)
 }
 
 // ── A later start finds a session gone (D528) ──────────────────────
@@ -250,7 +296,7 @@ export function judgeSessionProcess(row: { host: string | null; pid: number; sta
  * to settle (no end recorded, or an open launch, or a live subagent), judged
  * from this host. Reads only; nothing is held while /proc is read.
  */
-export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?: ProcessProbe; waiting?: (session: string) => boolean } = {}): { gone: SessionJudged[]; undecided: GonePass['undecided'] } {
+export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?: ProcessProbe; waiting?: (session: string) => boolean; continues?: readonly string[] } = {}): { gone: SessionJudged[]; undecided: GonePass['undecided'] } {
   const out: { gone: SessionJudged[]; undecided: GonePass['undecided'] } = { gone: [], undecided: [] }
   if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return out
   const probe = o.probe ?? hostProbe
@@ -263,7 +309,12 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
           OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != '' AND a.stopped_at IS NULL AND a.ended IS NULL AND COALESCE(a.kind, '') != 'worker'))
       ORDER BY s.started_at, s.session_id`,
   ).all(self, SESSION_GONE) as SelfRow[]
+  // The sessions the starting one continues (its /clear chain as the store
+  // links it, and the predecessor its start names, with that one's chain):
+  // the same conversation going on, never judged by its own start (D603).
+  const continued = new Set([...registryChainOf(db, self), ...(o.continues ?? []).flatMap((c) => registryChainOf(db, c))])
   for (const r of rows) {
+    if (continued.has(r.session_id)) continue
     const v = judgeSessionProcess({ host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null }, probe)
     if (v === 'live') continue
     if (v !== 'gone') { out.undecided.push({ session: r.session_id, why: v }); continue }
@@ -313,8 +364,8 @@ export function inImmediate<T>(db: RegistryHandle & { exec?: (sql: string) => un
  * transaction a session, at the start's moment, by that start. Returns what
  * it settled and what it left undecided, and why.
  */
-export function noticeGoneSessions(db: RegistryHandle & { exec?: (sql: string) => unknown }, o: { session: string; at: number; probe?: ProcessProbe; waiting?: (session: string) => boolean }): GonePass {
-  const judged = judgeOtherSessions(db, o.session, { ...(o.probe ? { probe: o.probe } : {}), ...(o.waiting ? { waiting: o.waiting } : {}) })
+export function noticeGoneSessions(db: RegistryHandle & { exec?: (sql: string) => unknown }, o: { session: string; at: number; probe?: ProcessProbe; waiting?: (session: string) => boolean; continues?: readonly string[] }): GonePass {
+  const judged = judgeOtherSessions(db, o.session, { ...(o.probe ? { probe: o.probe } : {}), ...(o.waiting ? { waiting: o.waiting } : {}), ...(o.continues ? { continues: o.continues } : {}) })
   const pass: GonePass = { gone: [], undecided: judged.undecided }
   for (const j of judged.gone) {
     inImmediate(db, () => settleGoneSession(db, j, { noticingSession: o.session, at: o.at }))

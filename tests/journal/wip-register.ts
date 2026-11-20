@@ -350,7 +350,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // the D528 kill outline's 3|0|3 and the D543 outline's "is noticed gone
     // at the next session's start" (session-killed-with-workflow-running,
     // 2.1.328, the killed client a stand-in process that exits after its
-    // start). Still held, each with what would unblock it:
+    // start). Unit 5's fixes bound D528's session still running in another
+    // terminal (the same recording, S1's client a stand-in that stays
+    // alive). Still held, each with what would unblock it:
     //  - the D528 outline's row 3|1|2 and the D543 outline's exit row, the
     //    D519 exit outline, D520: a recording of a session killed, or exited,
     //    while a workflow of 3 has 1 subagent finished and 2 working (none
@@ -360,8 +362,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    recording of two /clears;
     //  - D637's Agent-tool subagent live across a /clear; D649 (a session
     //    end with the reason "resume" or "logout" while a workflow is open);
-    //    D650 (/compact while a workflow runs); D528's two sessions in one
-    //    checkout and its session of another machine (the read says "cannot
+    //    D650 (/compact while a workflow runs); D528's session of another
+    //    machine (the read says "cannot
     //    be checked from here", unit-tested only); D648 (a store of 40
     //    sessions written before beta.5): no recording holds any of them;
     //  - D652: the packet and the doctor already leave an imported run out
@@ -379,7 +381,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "an exit does not leave the session unmarked, its subagents live for good, or the next session uninformed",
       "a killed session's workflow of <total> subagents is settled when the next session's start notices it gone",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
-      "a session still running in another terminal of the same checkout is left open with its workflow",
       "sessions from before beta.5 with no end recorded are left as they are at the first beta.5 session start",
       "a session that ends with the reason <reason> while its workflow's run is open leaves the run open",
       "a compaction while a workflow runs leaves the run's lanes and counts as they were",

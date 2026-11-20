@@ -19,7 +19,7 @@ import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomen
 import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain } from '../session-ends.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -198,7 +198,11 @@ export function sessionStartDoor(input: Record<string, unknown>, extra: Record<s
   const db = openHookDb(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined))
   if (!hasRegistry(db)) return
   const predecessor = typeof extra?.['predecessor'] === 'string' ? extra['predecessor'] : null
-  retireLeftLive(db, sessionId, predecessor, typeof extra?.['source'] === 'string' ? extra['source'] : normalizeSource(input['source']), at)
+  const source = typeof extra?.['source'] === 'string' ? extra['source'] : normalizeSource(input['source'])
+  // A start that waited at the door of an older store recorded no latest
+  // start where the store had no column for it then (session-ends.ts).
+  markStartedAgain(db, sessionId, at, source)
+  retireLeftLive(db, sessionId, predecessor, source, at)
 }
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
@@ -320,7 +324,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // D528: the client's process, so a later start can tell this session
         // gone from one idle in another terminal (session-ends.ts). The
         // wrapper execs into node, so the hook's parent is the client.
-        try { recordSessionProcess(db, sessionId, process.ppid) } catch (err) {
+        try { recordSessionProcess(db, sessionId, process.ppid, { at, source }) } catch (err) {
           dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
         }
         // F3: no subagent survives its session's (re)start. A startup,
@@ -341,7 +345,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // one that waits notices nothing (its moment would be a guess
             // by the time it is replayed), and the next live start does.
             try {
-              const pass = noticeGoneSessions(db, { session: sessionId, at, waiting: (s) => sessionsWaiting(dbPath, [s]) })
+              const pass = noticeGoneSessions(db, { session: sessionId, continues: predecessor !== null ? [predecessor] : [], at, waiting: (s) => sessionsWaiting(dbPath, [s]) })
               if (pass.gone.length > 0 || pass.undecided.length > 0) dbg('hook:session-start', 'sessions found gone', { gone: pass.gone.length, undecided: pass.undecided })
             } catch (err) {
               dbg('hook:session-start', 'the sessions gone could not be noticed — a later start notices them', { error: messageOf(err) })

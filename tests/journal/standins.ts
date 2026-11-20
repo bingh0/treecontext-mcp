@@ -278,7 +278,8 @@
  * message), `exit`.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
@@ -1294,6 +1295,27 @@ export interface ReplayedEvent {
  *  output on the stand-in's, and exits with the hook's status. */
 const PASSING_CLIENT = "const r = require('node:child_process').spawnSync(process.argv[1], process.argv.slice(2), { stdio: 'inherit' }); process.exit(r.status === null ? 1 : r.status)"
 
+/** The lingering client stand-in: reads the payload from a file, runs the
+ *  hook as its child with it, writes the hook's status and output to a
+ *  file, and stays alive until it is ended. */
+const LINGERING_CLIENT = "const fs = require('node:fs'); const [, payload, out, ...cmd] = process.argv; const r = require('node:child_process').spawnSync(cmd[0], cmd.slice(1), { input: fs.readFileSync(payload), encoding: 'utf8' }); fs.writeFileSync(out + '.tmp', JSON.stringify({ status: r.status, stdout: r.stdout, stderr: r.stderr })); fs.renameSync(out + '.tmp', out); setInterval(() => {}, 1e9)"
+
+function lingeringHook(args: string[], payload: string, env: NodeJS.ProcessEnv, onClient: (pid: number) => void): { status: number | null; stdout: string; stderr: string; error?: Error } {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-lingering-'))
+  const input = join(dir, 'payload.json')
+  const out = join(dir, 'result.json')
+  writeFileSync(input, payload)
+  const child = spawn(process.execPath, ['-e', LINGERING_CLIENT, input, out, process.execPath, ...args], { env, cwd: TS_ROOT, stdio: 'ignore', detached: true })
+  child.unref()
+  onClient(child.pid!)
+  const until = Date.now() + 60_000
+  while (!existsSync(out) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  if (!existsSync(out)) throw new Error('the lingering client ran no hook within 60 s')
+  const r = JSON.parse(readFileSync(out, 'utf8')) as { status: number | null; stdout: string; stderr: string }
+  rmSync(dir, { recursive: true, force: true })
+  return r
+}
+
 export function replayRecordedSession(
   w: CaptureWorld, events: Array<Record<string, unknown>>, opts: {
     sessionId?: string; lines?: (line: number, payload: Record<string, unknown>) => boolean
@@ -1311,6 +1333,15 @@ export function replayRecordedSession(
      *  client killed after the event (D528). By default the hook's parent is
      *  this test's own process, alive throughout. */
     client?: 'passing'
+    /** `lingering`: each hook is run as the child of a client stand-in that
+     *  stays alive after the hook has run (a session still running in
+     *  another terminal, D528): a node process with real readings, its pid
+     *  handed to `onClient`, which the caller ends. */
+    lingering?: { onClient: (pid: number) => void }
+    /** A command put in front of the hook, as a developer's edited hook
+     *  command would (`timeout 60`): the hook's parent is that process,
+     *  which ends with the hook. */
+    wrapper?: string[]
   } = {},
 ): ReplayedEvent[] {
   for (const e of events) {
@@ -1348,11 +1379,15 @@ export function replayRecordedSession(
       const dispatch = hookDispatchOf(command)
       if (dispatch === null) continue
       const args = nodeTsArgs(CLI_TS, ['hook', dispatch, ...hookArgsOf(command)])
-      const r = opts.client === 'passing'
-        ? spawnSync(process.execPath, ['-e', PASSING_CLIENT, process.execPath, ...args], { input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
-        : spawnSync(process.execPath, args, {
-          input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000,
-        })
+      const r = opts.lingering !== undefined
+        ? lingeringHook(args, JSON.stringify(payload), env, opts.lingering.onClient)
+        : opts.wrapper !== undefined
+          ? spawnSync(opts.wrapper[0]!, [...opts.wrapper.slice(1), process.execPath, ...args], { input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
+          : opts.client === 'passing'
+            ? spawnSync(process.execPath, ['-e', PASSING_CLIENT, process.execPath, ...args], { input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
+            : spawnSync(process.execPath, args, {
+              input: JSON.stringify(payload), env, cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000,
+            })
       if (r.status !== 0) throw new Error(`hook ${dispatch} for line ${line} (${String(payload['hook_event_name'])}) exited ${r.status}${r.error ? `: ${r.error.message}` : ''}\n${r.stderr ?? ''}`)
       hooks.push(dispatch)
       stdout.push(r.stdout ?? '')

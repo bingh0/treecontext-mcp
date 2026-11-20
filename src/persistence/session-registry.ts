@@ -297,8 +297,12 @@ const WORKFLOW_SUBAGENT_TYPE_NAME = 'workflow-subagent'
  *  workflow run, and any subagent of the type a default workflow subagent
  *  reports, a lane or not (one that started while no run was joinable is
  *  still the workflow's). Only the Agent tool's are settled. */
-export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean } = {}): number {
+export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number } = {}): number {
   if (!hasRegistry(db)) return 0
+  // `startedBy`: only a subagent whose latest life began by then (a
+  // session's end settles nothing started after it, session-ends.ts).
+  const life = opts.startedBy === undefined ? ''
+    : ` AND ${registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ${Number(opts.startedBy)}`
   const keep = opts.keepWorkflowLanes
     ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}${hasWorkflowPlacement(db) ? ' AND COALESCE(workflow_wait, 0) != 1' : ''}`
     : ''
@@ -310,12 +314,12 @@ export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: nu
     const release = registryHasColumn(db, 'reply') ? ', reply = NULL, reply_at = NULL' : ''
     const r = db.prepare(
       `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?${release}
-        WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}`,
+        WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}${life}`,
     ).run(at, noticedBy, sessionId) as { changes?: number }
     return r.changes ?? 0
   }
   const r = db.prepare(
-    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}`,
+    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}${life}`,
   ).run(at, sessionId) as { changes?: number }
   return r.changes ?? 0
 }

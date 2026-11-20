@@ -165,6 +165,19 @@ API (`src/persistence/backup.ts`) for a consistent copy of a live store
 and writes the result `0o600`. Do not copy `.db` files raw — the WAL
 sidecars make raw copies inconsistent.
 
+**Process facts on a session's registration** (`src/session-ends.ts`):
+each session's start keeps, on that session's own registration in the
+store, the facts of the client process its hooks run under: this
+machine's host name, the process id, the process's start moment and, on
+Linux, its exact start token (boot id and ticks since boot) and the
+numbering of processes (pid namespace) it belongs to. They are read only
+on this machine, by a later session's start and by a read of the session,
+to tell whether that session's client still runs (a killed session is
+then recorded as found gone). They leave the store in no export and no
+handoff: the default handoff, a run's export and the whole form carry
+none of them. A worker's registration has kept the same facts since
+0.1.0-beta.3 (D297).
+
 **Retention:** the eviction valve archives whole sessions to JSON and
 writes tombstones *before* deleting rows, and refuses to evict at all
 when it cannot archive (`src/flat-store.ts`). Nothing is deleted

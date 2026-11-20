@@ -26,8 +26,9 @@ import { spawnCli } from './helpers/cli-spawn.js'
 import { workflowLaunchOf, noteListedTasks } from '../src/workflow-runs.js'
 import { markSessionWaiting } from '../src/persistence/held-events.js'
 import { hostProbe, type ProcessProbe } from '../src/persistence/process-probe.js'
+import { AGENTS } from '../src/server/agents.js'
 import {
-  judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
+  judgeSessionProcess, stopWithSession, CLIENT_COMMAND_NAMES, judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
   SESSION_GONE, SESSION_ENDED_BY_EVENT, sessionGoneNoticer,
 } from '../src/session-ends.js'
 import { OUTCOME_NO_STOP, NOTICED_BY_WORKFLOW_RESULT, sessionStopNoticerOf } from '../src/subagent-endings.js'
@@ -137,11 +138,11 @@ describe('what a start leaves as it is, and says why', () => {
   }, 120_000)
 
   it('a hook whose parent is a shell (an install before D251) or a cmd.exe records no client process', () => {
-    expect(recordableClientProcess(4242, () => 'dash')).toBe(false)
-    expect(recordableClientProcess(4242, () => 'bash')).toBe(false)
-    expect(recordableClientProcess(4242, () => null)).toBe(false)
-    expect(recordableClientProcess(4242, () => 'claude')).toBe(process.platform !== 'win32')
-    expect(recordableClientProcess(1, () => 'claude')).toBe(false)
+    expect(recordableClientProcess(4242, () => ['dash'])).toBe(false)
+    expect(recordableClientProcess(4242, () => ['bash'])).toBe(false)
+    expect(recordableClientProcess(4242, () => [])).toBe(false)
+    expect(recordableClientProcess(4242, () => ['claude'])).toBe(process.platform !== 'win32')
+    expect(recordableClientProcess(1, () => ['claude'])).toBe(false)
   })
 
   it('a session still running beside the start (its client this test\'s own process) is left open with its run', async () => {
@@ -289,4 +290,149 @@ describe('a list that names a run stopped with its session again', () => {
     expect(launch(w, k.run)['unlisted_at']).toBeNull()
     expect(lanes(w, k.run).every((l) => l.ended === null)).toBe(true)
   }, 120_000)
+})
+
+describe('unit 5 fixes: what the review found the suite did not hold', () => {
+  const tableDump = (w: CaptureWorld): string => JSON.stringify([rows(w, 'SELECT * FROM session_registry ORDER BY session_id, agent_id'), rows(w, 'SELECT * FROM workflow_launches ORDER BY task_id')])
+
+  // terminal-clear-stop-restart (2.1.327): S2 (after the /clear) is resumed
+  // at line 99 and exits at line 116. Composed by order only: the exit is
+  // fired before the resume's start, held at the door, so the drain lands
+  // it after the resume registered.
+  const resumedAndExited = async (order: 'exit-held-then-resume' | 'exit-then-resume'): Promise<{ w: CaptureWorld; S2: string }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    expect([events[99]!['source'], events[116]!['reason']]).toEqual(['resume', 'prompt_input_exit'])
+    replayRecordedSession(w, events, { lines: (l) => l < 99 })
+    await drainStaging(w)
+    const S2 = String(events[99]!['session_id'])
+    if (order === 'exit-held-then-resume') markSessionWaiting(w.dbPath!, S2)
+    replayRecordedSession(w, events, { lines: (l) => l === 116 })
+    if (order === 'exit-then-resume') await drainStaging(w)
+    replayRecordedSession(w, events, { lines: (l) => l === 99 })
+    await drainStaging(w)
+    expect(rows(w, "SELECT 1 FROM held_events WHERE kind = 'session-end' AND session_id = ?", S2), 'the exit is held').toHaveLength(1)
+    return { w, S2 }
+  }
+
+  for (const order of ['exit-held-then-resume', 'exit-then-resume'] as const) {
+    it(`a session resumed after an end it received earlier is live (${order})`, async () => {
+      const { w, S2 } = await resumedAndExited(order)
+      expect(self(w, S2)).toMatchObject({ ended: null, noticed_at: null, noticed_by: null })
+      const client = await mcpOver(w)
+      expect((parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: S2 } }))['session_read'] as Record<string, unknown>)['state']).toBe('live')
+    }, 180_000)
+  }
+
+  it('an end or a session stop settles no launch made after it and no subagent started after it', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const db = writable(w)
+    const [l] = rows<{ launched_at: number }>(w, 'SELECT launched_at FROM workflow_launches WHERE run = ?', k.run)
+    const before = tableDump(w)
+    inImmediate(db as never, () => stopWithSession(db as never, [k.S1], l!.launched_at - 1, 'a stop before the launch'))
+    expect(tableDump(w)).toBe(before)
+  }, 120_000)
+
+  it('a resume clears an earlier end: found gone, then started again under its id, it is live, its latest life begun then', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const db = writable(w)
+    noticeGoneSessions(db as never, { session: k.S2, at: 2_000_000_000, probe: probeWith({ gone: Number(self(w, k.S1)['pid']) }) })
+    expect(self(w, k.S1)['ended']).toBe(SESSION_GONE)
+    recordSessionProcess(db as never, k.S1, process.pid, { at: 2_000_000_100, source: 'resume' })
+    expect(self(w, k.S1)).toMatchObject({ ended: null, noticed_at: null, noticed_by: null })
+    expect(rows(w, "SELECT resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ''", k.S1)).toEqual([{ resumed_at: 2_000_000_100 }])
+  }, 120_000)
+
+  it('an end with the reason "other" while the run is open records the end and settles nothing (D649)', async () => {
+    // COMPOSED, said as such: session-killed-with-workflow-running's S1 to
+    // its subagents' calls, then the recording's own end event (line 19,
+    // reason "other") fired under S1's id.
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const end = k.events.findIndex((e) => e['hook_event_name'] === 'SessionEnd')
+    expect(k.events[end]!['reason']).toBe('other')
+    const before = JSON.stringify([lanes(w, k.run), launch(w, k.run)])
+    replayRecordedSession(w, k.events, { lines: (l) => l === end, sessionId: k.S1 })
+    expect(self(w, k.S1)).toMatchObject({ ended: SESSION_ENDED_BY_EVENT, noticed_by: 'the client\'s session end event (SessionEnd), reason "other"' })
+    expect(JSON.stringify([lanes(w, k.run), launch(w, k.run)])).toBe(before)
+  }, 120_000)
+
+  it('a pid handed on to a live process that started at another moment is the session gone; the same start is live; another numbering decides nothing and writes nothing', async () => {
+    const row = { host: hostProbe.host(), pid: process.pid, start: hostProbe.startMoment(process.pid), token: hostProbe.startToken!(process.pid), ns: hostProbe.pidNamespace!('self') }
+    expect(judgeSessionProcess(row, hostProbe)).toBe('live')
+    // pid reuse: the id is held by a live process (this one) whose start is another.
+    expect(judgeSessionProcess({ ...row, start: (row.start ?? 0) - 3600, token: row.token === null ? null : `${row.token}0` }, hostProbe)).toBe('gone')
+    expect(judgeSessionProcess({ ...row, ns: 'pid:[1]' }, hostProbe)).toBe('other-numbering')
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const db = writable(w)
+    const before = tableDump(w)
+    const pass = noticeGoneSessions(db as never, { session: k.S2, at: 2_000_000_000, probe: { ...hostProbe, pidNamespace: () => 'pid:[1]' } })
+    expect(pass.undecided).toEqual([{ session: k.S1, why: 'other-numbering' }])
+    expect(tableDump(w)).toBe(before)
+  }, 120_000)
+
+  it('a start never judges the session it continues: its /clear chain, or the predecessor its start names (D603)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    replayRecordedSession(w, events, { lines: (l) => l <= 27 })
+    const S1 = String(events[0]!['session_id'])
+    const S2 = String(events[27]!['session_id'])
+    const db = writable(w)
+    const gone = probeWith({ gone: Number(self(w, S1)['pid']) })
+    const before = tableDump(w)
+    // S1 has live workflow lanes and a process this probe calls gone: only its link to S2 keeps it.
+    expect(noticeGoneSessions(db as never, { session: S2, at: 2_000_000_000, probe: gone })).toEqual({ gone: [], undecided: [] })
+    // A predecessor named by the start, not yet linked in the store.
+    db.prepare("DELETE FROM store_config WHERE key LIKE 'session_chain:%'").run()
+    expect(noticeGoneSessions(db as never, { session: S2, continues: [S1], at: 2_000_000_000, probe: gone })).toEqual({ gone: [], undecided: [] })
+    expect(tableDump(w)).toBe(before)
+    // The control: unlinked and unnamed, S1 is found gone.
+    expect(noticeGoneSessions(db as never, { session: S2, at: 2_000_000_000, probe: gone }).gone).toEqual([S1])
+  }, 240_000)
+
+  it('a hook whose parent is a process a developer put in front of it (timeout) records no client, and its session is never found gone', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = KILLED()
+    const { start, next, nextStart } = killedLines(events)
+    replayRecordedSession(w, events, { lines: (l) => l < start })
+    replayRecordedSession(w, events, { lines: (l) => l === start, wrapper: ['timeout', '120'] })
+    replayRecordedSession(w, events, { lines: (l) => l > start && l < next })
+    const S1 = String(events[start]!['session_id'])
+    expect(self(w, S1)['pid']).toBeNull()
+    const { run } = launchOf(events)
+    replayRecordedSession(w, events, { lines: (l) => l >= next && l <= nextStart })
+    expect(self(w, S1)['ended']).toBeNull()
+    expect(launch(w, run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
+    // Only a client's name is recorded: every capture client install detects by command, and node.
+    for (const a of AGENTS.filter((x) => ['claude', 'codex', 'agy'].includes(x.slug))) for (const c of a.detectCommands ?? []) expect(CLIENT_COMMAND_NAMES.has(c), c).toBe(true)
+    expect(recordableClientProcess(4242, () => ['timeout'])).toBe(false)
+    expect(recordableClientProcess(4242, () => ['flock'])).toBe(false)
+  }, 180_000)
+
+  it('no export carries a session\'s process facts: the default handoff, a run\'s export and the whole form', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'alive')
+    const facts = rows<{ pid: number; host: string; proc_start_token: string | null; proc_start: number | null }>(w, "SELECT pid, host, proc_start_token, proc_start FROM session_registry WHERE session_id = ? AND agent_id = ''", k.S1)[0]!
+    expect(facts.pid).toBe(process.pid)
+    const client = await mcpOver(w)
+    const outs = [
+      await client.callTool({ name: 'treecontext_export', arguments: {} }),
+      await client.callTool({ name: 'treecontext_export', arguments: { run: k.run } }),
+      await client.callTool({ name: 'treecontext_export', arguments: { form: 'whole', secrets_acknowledged: true } }),
+    ].map((r) => JSON.stringify(r))
+    for (const o of outs) {
+      expect(o.length).toBeGreaterThan(50)
+      if (facts.proc_start_token !== null) expect(o).not.toContain(facts.proc_start_token)
+      expect(o).not.toMatch(new RegExp(`pid\\\\?"\\s*:\\s*${facts.pid}\\b`))
+      expect(o).not.toMatch(/proc_start|proc_ns/)
+      expect(o).not.toContain(`"host`)
+      if (facts.proc_start !== null) expect(o).not.toContain(String(facts.proc_start))
+    }
+  }, 180_000)
 })

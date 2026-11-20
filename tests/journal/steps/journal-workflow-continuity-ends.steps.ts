@@ -55,6 +55,8 @@ export interface WorkflowEndsWorld extends CaptureWorld {
   weAt?: Record<string, number>
   /** The packet the new session's start handed its agent. */
   wePacket?: string
+  /** S1's registry rows and launch as SQLite held them before S2's start. */
+  weBefore?: string
 }
 
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
@@ -73,7 +75,7 @@ const sql = <T>(w: CaptureWorld, query: string, ...params: Array<string | number
 
 /** Claude Code firing the recorded lines `from` to `to` (inclusive), each
  *  received by its hook one second after the one before, the first at `at`. */
-function fire(w: CaptureWorld, events: Array<Record<string, unknown>>, from: number, to: number, at: number, opts: { client?: 'passing' } = {}): string[] {
+function fire(w: CaptureWorld, events: Array<Record<string, unknown>>, from: number, to: number, at: number, opts: { client?: 'passing'; lingering?: { onClient: (pid: number) => void } } = {}): string[] {
   const out: string[] = []
   for (let i = from; i <= to; i++) out.push(...replayRecordedSession(w, events, { lines: (l) => l === i, env: clockAt(at + (i - from)), ...opts }).flatMap((r) => r.stdout))
   return out
@@ -240,6 +242,39 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     await nextSessionStarts(w)
   })
 
+  // ── a session still running in another terminal (D528) ────────────
+
+  // session-killed-with-workflow-running's S1 to its subagents' calls, its
+  // client a stand-in that stays alive (a node process with real readings,
+  // ended when the scenario ends): S1 still runs when S2 starts.
+  reg.define(/^a session "S1" still running in another terminal of the checkout, whose workflow's run "r1" has "s2" and "s3" "not yet ended"$/, async (w: WorkflowEndsWorld) => {
+    await killedSession(w, 'lingering')
+    for (const n of ['s2', 's3']) {
+      expect(sql(w, 'SELECT ended, stopped_at FROM session_registry WHERE agent_id = ?', w.weRun!.names[n]!), n).toEqual([{ ended: null, stopped_at: null }])
+    }
+    w.weBefore = snapshotOfS1(w)
+  })
+
+  reg.define(/^the session "S2" starts in that checkout on the same machine$/, async (w: WorkflowEndsWorld) => {
+    await nextSessionStarts(w)
+  })
+
+  reg.define(/^an agent that reads the session "S1" sees it live, not gone$/, async (w: WorkflowEndsWorld) => {
+    const read = await readSession(w, w.weSessions!['S1']!)
+    expect(read['state']).toBe('live')
+    expect(read['state']).not.toBe('gone')
+    expect(read['noticed_by']).toBeUndefined()
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it open, with "s2" and "s3" each "not yet ended" as before, none settled$/, async (w: WorkflowEndsWorld) => {
+    const head = headOf(await readRunAt(w, w.weRun!.run, w.weAt!['noticed']! + 600))
+    expect(head.facts['state']).toBe('open')
+    for (const n of ['s2', 's3']) expect(head.named.find((x) => x.agent_id === w.weRun!.names[n])?.outcome, n).toBe(OUTCOME_LIVE)
+    // S2's start wrote nothing of S1: its registrations and its launch are
+    // as SQLite held them before, byte for byte.
+    expect(snapshotOfS1(w)).toBe(w.weBefore)
+  })
+
   reg.define(/^an agent that reads the session "S1" sees it gone, noticed by the start of the session "S2", at the moment of that start$/, async (w: WorkflowEndsWorld) => {
     const read = await readSession(w, w.weSessions!['S1']!)
     expect(read['state']).toBe('gone')
@@ -342,7 +377,13 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
   })
 
   // (kept for the Given above)
-  const killedSession = async (w: WorkflowEndsWorld): Promise<void> => {
+  /** S1's registry rows (its own and its subagents') and its launches, whole. */
+  const snapshotOfS1 = (w: WorkflowEndsWorld): string => JSON.stringify([
+    sql(w, 'SELECT * FROM session_registry WHERE session_id = ? ORDER BY agent_id', w.weSessions!['S1']!),
+    sql(w, 'SELECT * FROM workflow_launches WHERE session_id = ? ORDER BY task_id', w.weSessions!['S1']!),
+  ])
+
+  const killedSession = async (w: WorkflowEndsWorld, client: 'passing' | 'lingering' = 'passing'): Promise<void> => {
     await openCaptureWorld(w)
     const events = recordedSession(KILLED.version, KILLED.file)
     const next = events.findIndex((e, i) => i > 1 && e['hook_event_name'] === 'SessionStart')
@@ -351,7 +392,9 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     expect(events.slice(0, next).some((e) => e['hook_event_name'] === 'SessionEnd')).toBe(false)
     const start = events.findIndex((e) => e['hook_event_name'] === 'SessionStart')
     fire(w, events, 0, start - 1, yesterdayLocal(10))
-    fire(w, events, start, start, yesterdayLocal(10) + start, { client: 'passing' })
+    fire(w, events, start, start, yesterdayLocal(10) + start, client === 'passing' ? { client: 'passing' } : {
+      lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) },
+    })
     const lastOfS1 = events.findIndex((e, i) => i > start && e['session_id'] !== events[start]!['session_id']) - 1
     fire(w, events, start + 1, lastOfS1, yesterdayLocal(10) + start + 1)
     await drainStaging(w)
