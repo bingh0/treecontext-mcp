@@ -266,7 +266,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     const rr = runReadOf(w)
     expect(rr.counts_of).toContain("nothing is said of how many subagents the workflow's script meant to start")
     expect(Object.keys(rr.counts).sort()).toEqual(['ended_with_a_summary', 'ended_without_a_stop_event', 'not yet ended', 'stopped_leaving_no_summary', 'subagents', 'under_a_brief', 'workers'])
-    expect(Object.keys(rr.facts).sort()).toEqual(['closed_at', 'label', 'launched', 'opened_at', 'run', 'state'])
+    expect(Object.keys(rr.facts).sort()).toEqual(['closed_at', 'label', 'last_heard', 'launched', 'opened_at', 'run', 'state'])
   })
 
   // ── Unit 15: what a handoff and an export carry of a run (D567, D591) ──
