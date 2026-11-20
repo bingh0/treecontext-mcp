@@ -1543,7 +1543,16 @@ export class FlatStore implements MemoryStore {
           const lane = workflowLaneStateOf(this.db, o.sessionId, a.agentId)
           if (a.agentType === WORKFLOW_SUBAGENT_TYPE) {
             if (lane?.run != null) {
-              if (sameTurn.has(lane.run) && (lane.placedBy === null || lane.placedBy === PLACED_BY_START || lane.placedBy === PLACED_BY_LAUNCH)) {
+              // A start of this turn placed by counting in another run, of
+              // this turn or an earlier one, is a guess now (unit 4's
+              // fixes, 2): this launch's call may have begun before that
+              // start, and the store holds nothing that orders the two
+              // finer than the turn's prompt (the call's PreToolUse is not
+              // wired, and the launch's own row is written after the call
+              // returned). A join an earlier open made by counting is a
+              // guess only where its run was launched in this same turn.
+              const byCount = lane.placedBy === null || lane.placedBy === PLACED_BY_START
+              if (lane.run !== o.launch.run && (byCount || (sameTurn.has(lane.run) && lane.placedBy === PLACED_BY_LAUNCH))) {
                 this.db.prepare('UPDATE session_registry SET workflow_run = NULL, workflow_placed_by = NULL WHERE session_id = ? AND agent_id = ?').run(lane.sessionId, a.agentId)
                 markWaiting(this.db, lane.sessionId, a.agentId, o.at, joinable)
               }

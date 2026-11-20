@@ -28,7 +28,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { mcpOver, parseTool } from './journal/world.js'
@@ -327,6 +327,10 @@ const CENSUS: Array<[version: string, file: string, everyEvent: boolean]> = [
   ['2.1.327', 'workflow-stopped-and-relaunched.ndjson', false],
   ['2.1.327', 'terminal-clear-stop-restart.ndjson', true],
   ['2.1.327', 'agent-tool-failures-and-turn-limits.ndjson', false],
+  // An Agent-tool subagent's summary, resumed after it (two stops, two
+  // summary rows): its report staged and stamped by the drain from the
+  // staged agent type, the path no workflow lane takes.
+  ['2.1.328', 'agent-tool-resumed-after-summary.ndjson', false],
 ]
 
 describe('the census: every recorded call is one row, of its own writer, lane, run and moment', () => {
@@ -338,6 +342,23 @@ describe('the census: every recorded call is one row, of its own writer, lane, r
         const s = prepared(w, version, file)
         if (mode === 'at the end') {
           keep(s, replayRecordedSession(w, s.events))
+          // Before any drain: a workflow lane's summary is in the store when
+          // its stop's hook returns, written by the hooks door (D487, D654),
+          // never left to a staged row the drain stamps later.
+          const runs = recordedRuns(version, file, s.events)
+          const before = new DatabaseSync(w.dbPath!, { readOnly: true })
+          try {
+            for (const [agent, run] of runs) {
+              const reports = s.events.flatMap((e, line) => (e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === agent && reportOf(s.events, line) !== null ? [line] : []))
+              if (reports.length === 0 || !s.events.some((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_id'] === agent)) continue
+              const got = before.prepare("SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?").all(agent) as Array<{ writer: string; run: string }>
+              expect(got.length, `${agent}: its summary in the store at its stop, before any drain`).toBe(reports.length)
+              const type = s.events.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_id'] === agent)!['agent_type']
+              // Its writer's label as the door wrote it, before a drain's
+              // restamp of a marked lane could set it right.
+              for (const g of got) expect([g.writer, g.run], `${agent}: its summary's writer and run at its stop`).toEqual([recordedWriterOf(agent, typeof type === 'string' ? type : null, run), run])
+            }
+          } finally { before.close() }
           await drainStaging(w)
         } else {
           for (let i = 0; i < s.events.length; i++) {
@@ -450,6 +471,45 @@ describe('the tools door while a workflow runs: an insert through the real MCP s
     expect([reply['writer'], reply['writer_src']]).toEqual(['main', 'concurrent'])
     expect([meta['_writer'], meta['_writer_src'], meta['_writer_agent_id'], meta['_writer_run']]).toEqual(['main', 'concurrent', undefined, undefined])
     expect((meta['_writer_candidates'] as Array<{ agent_id: string }>).map((c) => c.agent_id).sort()).toEqual(live)
+  }, 300_000)
+})
+
+// ── 1d. A probe for the owner (the confirmation's item 4): pins today's ──
+
+describe('OWNER QUESTION, pinned as built: two live workflow subagents insert the same note while the main agent works beside them', () => {
+  // As workflow-identical-notes' subagents did (beta.4 answered the second
+  // and third "deduplicated", "already in your own lane"). The replay of
+  // workflow-main-agent-works-alongside stops after the main agent's own
+  // call beside its three live subagents; two inserts of the same text are
+  // made through the real MCP server of that session, as two subagents'
+  // calls reach it (one server, one connection: nothing in the call names
+  // the caller). No echo of this build's inserts is recorded, so no heal
+  // follows. This pins what the store does today; whether two subagents'
+  // identical notes should be one row stamped main is the owner's question,
+  // not a ruling this test makes.
+  it('the first is stored stamped main, concurrent; the second is answered as a duplicate of it, one row in all', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const s = prepared(w, '2.1.328', 'workflow-main-agent-works-alongside.ndjson')
+    const firstStart = s.events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const mainCall = s.events.findIndex((e, i) => i > firstStart && e['agent_id'] === undefined && e['hook_event_name'] === 'PostToolUse')
+    replayRecordedSession(w, s.events, { lines: (l) => l <= mainCall })
+    await drainStaging(w)
+    const client = await mcpOver(w, { ccSessionId: String(s.events[0]!['session_id']) })
+    const call = async (): Promise<Record<string, unknown>> => parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content: 'no issues found' } }))
+    const first = await call()
+    const second = await call()
+    console.log(`[row-integrity] owner probe: first reply ${JSON.stringify(first)}`)
+    console.log(`[row-integrity] owner probe: second reply ${JSON.stringify(second)}`)
+    await drainStaging(w)
+    expect([first['writer'], first['writer_src'], first['deduplicated'] ?? false]).toEqual(['main', 'concurrent', false])
+    expect(second['deduplicated']).toBe(true)
+    expect(second['node_id']).toBe(first['node_id'])
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const rows = db.prepare("SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_src') AS src FROM nodes WHERE content = 'no issues found'").all()
+      expect(rows).toEqual([{ writer: 'main', src: 'concurrent' }])
+    } finally { db.close() }
   }, 300_000)
 })
 
@@ -643,7 +703,7 @@ describe('a start\'s hook beside a second launch of its message: the open marks 
   })
 })
 
-describe('an authoritative placement beats a start\'s, in either order (the review\'s table: placeAtStop and placeFromRunFile overwrite)', () => {
+describe('an authoritative placement beats a start\'s count, in either order: the stop\'s path and the client\'s run file', () => {
   const where = { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }
   const setup = async (): Promise<{ w: CaptureWorld; db: DatabaseSync }> => {
     const w = world()
@@ -675,11 +735,30 @@ describe('an authoritative placement beats a start\'s, in either order (the revi
     placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
     expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_STOP_PATH])
   })
-  it('the run file after the start\'s join: the file places only what names no run, so the start\'s guess stands until the stop\'s path (as placementOf rules)', async () => {
+  it('the run file after the start\'s join: the client\'s record overrules a placement by count, the lane marked to be stamped anew', async () => {
     const { db } = await setup()
     placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
-    expect(placeFromRunFile(db as never, 's1', 13, runFile)).toBe(0)
+    expect(placeFromRunFile(db as never, 's1', 13, runFile)).toBe(1)
+    expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_RUN_FILE])
+    expect((db.prepare("SELECT workflow_restamp AS r FROM session_registry WHERE agent_id = 'a1'").get() as { r: number }).r).toBe(13)
+  })
+  it('a run file confirming the start\'s join changes nothing: no placement, no new mark to stamp anew', async () => {
+    const { db } = await setup()
+    placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
+    db.prepare("UPDATE session_registry SET workflow_restamp = NULL WHERE agent_id = 'a1'").run()
+    expect(placeFromRunFile(db as never, 's1', 13, { files: new Map([['wf_A', { run: 'wf_A', started: new Set(['a1']), whole: true }]]) })).toBe(0)
     expect(lane(db)).toEqual(['wf_A', null, PLACED_BY_START])
+    expect((db.prepare("SELECT workflow_restamp AS r FROM session_registry WHERE agent_id = 'a1'").get() as { r: number | null }).r).toBeNull()
+  })
+  it('the run file never moves a lane its stop\'s path placed, and the stop\'s path moves one the run file placed', async () => {
+    const { db } = await setup()
+    expect(placeAtStop(db as never, 's1', 'a1', stopPath, 13)).toBe('wf_B')
+    expect(placeFromRunFile(db as never, 's1', 14, { files: new Map([['wf_A', { run: 'wf_A', started: new Set(['a1']), whole: true }]]) })).toBe(0)
+    expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_STOP_PATH])
+    const other = await setup()
+    expect(placeFromRunFile(other.db as never, 's1', 13, { files: new Map([['wf_A', { run: 'wf_A', started: new Set(['a1']), whole: true }]]) })).toBe(1)
+    expect(placeAtStop(other.db as never, 's1', 'a1', stopPath, 14)).toBe('wf_B')
+    expect(lane(other.db)).toEqual(['wf_B', null, PLACED_BY_STOP_PATH])
   })
   it('the start\'s join written after the run file: still the file\'s run', async () => {
     const { db } = await setup()
@@ -687,6 +766,105 @@ describe('an authoritative placement beats a start\'s, in either order (the revi
     placeAtStart(db as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, 12, true)
     expect(lane(db)).toEqual(['wf_B', null, PLACED_BY_RUN_FILE])
   })
+})
+
+describe('a run of an earlier turn still open when a new turn launches another (the confirmation\'s defect, cross-turn)', () => {
+  // COMPOSED, said as such: one session S. workflow-main-agent-works-
+  // alongside (2.1.328) through the main agent's Stop (line 21): its run A
+  // open, its three subagents mid-call, the client still listing it. Then a
+  // new turn: workflow-1-subagent-1-call (2.1.328) from its prompt, replayed
+  // under S's id, with its subagent's SubagentStart fired before its
+  // launch's PostToolUse (the client runs the two hooks at once; the start
+  // reads the joinable runs while the launch's hook is still writing).
+  // Every payload is the client's; the client's run files of both are where
+  // the client keeps them, B's under S.
+  const compose = async (): Promise<{ w: CaptureWorld; a: Events; b: Events; S: string; runA: string; runB: string; agent: string; bStart: number; bLaunch: number }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.328', 'workflow-main-agent-works-alongside.ndjson')
+    const a = recordedSession('2.1.328', 'workflow-main-agent-works-alongside.ndjson')
+    const b = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    // B's run files, byte for byte, where the client keeps a run's files for
+    // the session that launched it: under S, the session B is replayed in.
+    const bFiles = join(RECORDED_HOOK_EVENTS, '2.1.328', 'run-files', 'workflow-1-subagent-1-call')
+    cpSync(join(bFiles, String(b[0]!['session_id'])), join(w.proj!, String(a[0]!['session_id'])), { recursive: true })
+    const aStop = a.findIndex((e, i) => i > 4 && e['hook_event_name'] === 'Stop')
+    expect(a.slice(0, aStop).some((e) => e['hook_event_name'] === 'SubagentStop')).toBe(false)
+    replayRecordedSession(w, a, { lines: (l) => l <= aStop })
+    const S = String(a[0]!['session_id'])
+    const bLaunch = b.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const bStart = b.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    expect(bStart).toBe(bLaunch + 1)
+    const runA = workflowLaunchOf(a[4]!['tool_name'], a[4]!['tool_response'])!.run
+    const runB = workflowLaunchOf(b[bLaunch]!['tool_name'], b[bLaunch]!['tool_response'])!.run
+    const prompt = b.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit')
+    replayRecordedSession(w, b, { sessionId: S, lines: (l) => l >= prompt && l < bLaunch })
+    return { w, a, b, S, runA, runB, agent: String(b[bStart]!['agent_id']), bStart, bLaunch }
+  }
+  const reg = (w: CaptureWorld, agent: string): Record<string, unknown> => {
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try { return db.prepare('SELECT workflow_run, workflow_wait, workflow_placed_by, workflow_candidates FROM session_registry WHERE agent_id = ?').get(agent) as Record<string, unknown> } finally { db.close() }
+  }
+
+  it('the start written before the new launch\'s open: the open leaves it waiting on both runs, never in the earlier run by count', async () => {
+    const c = await compose()
+    replayRecordedSession(c.w, c.b, { sessionId: c.S, lines: (l) => l === c.bStart })
+    // The start counted one joinable run, the earlier turn's.
+    expect([reg(c.w, c.agent)['workflow_run'], reg(c.w, c.agent)['workflow_placed_by']]).toEqual([c.runA, PLACED_BY_START])
+    replayRecordedSession(c.w, c.b, { sessionId: c.S, lines: (l) => l === c.bLaunch })
+    const r = reg(c.w, c.agent)
+    expect([r['workflow_run'], r['workflow_wait'], r['workflow_placed_by']]).toEqual([null, 1, null])
+    expect(JSON.parse(String(r['workflow_candidates'])).sort()).toEqual([c.runA, c.runB].sort())
+  }, 300_000)
+
+  it('the new launch\'s open between the start\'s read and its join: the join is not written over the wait', async () => {
+    const c = await compose()
+    const hookDb = new DatabaseSync(c.w.dbPath!)
+    defers.push(() => hookDb.close())
+    const at = Date.now() / 1000
+    registerSubagent(hookDb as never, c.S, c.agent, WORKFLOW_SUBAGENT_TYPE, { worktree: null, branch: null, cwd: c.w.proj!, toplevel: null, commonDir: null }, at)
+    let opened = false
+    const staged = {
+      prepare(sql: string) {
+        const st = hookDb.prepare(sql)
+        if (!sql.startsWith('SELECT run, MIN(launched_at)')) return st
+        return {
+          get: st.get.bind(st), run: st.run.bind(st),
+          all: (...p: unknown[]) => {
+            const r = (st.all as (...x: unknown[]) => unknown[])(...p)
+            c.w.store!.openWorkflowRun({ sessionId: c.S, launch: workflowLaunchOf(c.b[c.bLaunch]!['tool_name'], c.b[c.bLaunch]!['tool_response'])!, at: at + 0.001 })
+            opened = true
+            return r
+          },
+        }
+      },
+    }
+    expect(placeAtStart(staged as never, c.S, c.agent, WORKFLOW_SUBAGENT_TYPE, at, true)).toEqual([c.runA])
+    expect(opened, 'the staged moment (the start\'s read of the joinable runs) was never reached').toBe(true)
+    const r = reg(c.w, c.agent)
+    expect([r['workflow_run'], r['workflow_wait'], r['workflow_placed_by']]).toEqual([null, 1, null])
+    expect(JSON.parse(String(r['workflow_candidates'])).sort()).toEqual([c.runA, c.runB].sort())
+  }, 300_000)
+
+  it('never stopped: the new run\'s file places it in the new run at the result, its call stamped anew with that run', async () => {
+    const c = await compose()
+    const stop = c.b.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    const end = c.b.findIndex((e) => e['hook_event_name'] === 'SessionEnd')
+    const order = [c.bStart, c.bLaunch, ...c.b.map((_, i) => i).filter((i) => i > c.bStart && i !== stop && i < end)]
+    for (const i of order) {
+      replayRecordedSession(c.w, c.b, { sessionId: c.S, lines: (l) => l === i })
+      await drainStaging(c.w)
+    }
+    await drainStaging(c.w)
+    const r = reg(c.w, c.agent)
+    expect([r['workflow_run'], r['workflow_wait'], r['workflow_placed_by']]).toEqual([c.runB, null, PLACED_BY_RUN_FILE])
+    const db = new DatabaseSync(c.w.dbPath!, { readOnly: true })
+    try {
+      const rows = db.prepare(`SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$._writer_run') AS run FROM nodes
+          WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.tool_use_id') IS NOT NULL`).all(c.agent) as Array<{ writer: string; run: string }>
+      expect(rows).toEqual([{ writer: `${WORKFLOW_SUBAGENT_TYPE}@${c.agent}`, run: c.runB }])
+    } finally { db.close() }
+  }, 300_000)
 })
 
 // ── 3. Best effort at size: every 2.1.328 session at once in one store ──

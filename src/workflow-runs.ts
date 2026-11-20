@@ -760,15 +760,20 @@ function readOneRunFile(db: RegistryHandle, run: string, maxBytes: number): { re
   return null
 }
 
-/** The session's waiting lanes and unplaced live subagents a run file may
- *  place (D669): its chain's, never a worker. */
-function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: string; agent_id: string; workflow_wait: number | null; workflow_candidates: string | null }> {
+/** The session's lanes a run file may place (D669): its chain's, never a
+ *  worker; its waiting lanes and unplaced live subagents, and its live
+ *  lanes placed only by their start's count of the joinable runs (`run`
+ *  then names that run), the weakest evidence the store has, which the
+ *  client's own record may correct (unit 4's fixes, 2). */
+function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: string; agent_id: string; run: string | null; workflow_wait: number | null; workflow_candidates: string | null }> {
   const chain = registryChainOf(db, sessionId)
   const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'
   return db.prepare(
-    `SELECT session_id, agent_id, workflow_wait, ${cand} FROM session_registry WHERE session_id IN (${inList(chain.length)}) AND agent_id != '' AND workflow_run IS NULL
-        AND COALESCE(kind, '') != 'worker' AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL))`,
-  ).all(...chain) as Array<{ session_id: string; agent_id: string; workflow_wait: number | null; workflow_candidates: string | null }>
+    `SELECT session_id, agent_id, workflow_run AS run, workflow_wait, ${cand} FROM session_registry WHERE session_id IN (${inList(chain.length)}) AND agent_id != ''
+        AND COALESCE(kind, '') != 'worker'
+        AND ((workflow_run IS NULL AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL)))
+          OR (workflow_run IS NOT NULL AND workflow_placed_by = ? AND stopped_at IS NULL AND ended IS NULL))`,
+  ).all(...chain, PLACED_BY_START) as Array<{ session_id: string; agent_id: string; run: string | null; workflow_wait: number | null; workflow_candidates: string | null }>
 }
 
 /**
@@ -825,6 +830,18 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
   for (const u of unplaced) {
     const named = [...read.files.values()].filter((f): f is RunFileRead => f !== null && f.started.has(u.agent_id)).map((f) => f.run)
     const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched })
+    if (u.run !== null) {
+      // Placed by its start's count: the file overrules it where it names
+      // exactly one other launched run; one naming the same run confirms
+      // it and nothing changes (no restamp); none naming it says nothing.
+      if (to !== null && to.run !== u.run) {
+        db.prepare(
+          'UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ?, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND workflow_run = ? AND workflow_placed_by = ?',
+        ).run(to.run, to.by, at, u.session_id, u.agent_id, u.run, PLACED_BY_START)
+        placed++
+      }
+      continue
+    }
     if (to !== null) {
       placeLane(db, u.session_id, u.agent_id, to.run, to.by, at)
       placed++
