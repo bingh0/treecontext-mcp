@@ -11,7 +11,7 @@
  */
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { WORKFLOW_LAUNCHES_TABLE, OPENED_VIA_WORKFLOW } from './workflow-runs.js'
-import { OPENED_VIA_KEY, runOpenOf, importedRunOpenedViaOf, type RunReadHandle } from './runs.js'
+import { OPENED_VIA_KEY, runOpenOf, runClosesOf, importedRunOpenedViaOf, type RunReadHandle } from './runs.js'
 
 /** The reply's kind, as the brief refusal's is `brief-for-catch-all-role`. */
 export const WORKFLOW_RUN_CLOSE_REFUSAL_KIND = 'workflow-run-close'
@@ -19,12 +19,27 @@ export const WORKFLOW_RUN_CLOSE_REFUSAL_KIND = 'workflow-run-close'
 export const WORKFLOW_RUN_CLOSE_REFUSAL =
   'A workflow\'s run is never closed by hand, and nothing was changed: it ends when the workflow finishes, when it is stopped, or when its session ends.'
 
+export const WORKFLOW_RUN_CLOSE_REFUSAL_ENDED =
+  'This workflow\'s run has already ended, and nothing was changed: a workflow\'s run is never closed by hand.'
+
 /** Thrown by the store at the close; the tool turns it into a refusal reply. */
 export class WorkflowRunCloseRefusedError extends Error {
-  constructor(readonly run: string) {
-    super(WORKFLOW_RUN_CLOSE_REFUSAL)
+  constructor(readonly run: string, readonly ended = false) {
+    super(ended ? WORKFLOW_RUN_CLOSE_REFUSAL_ENDED : WORKFLOW_RUN_CLOSE_REFUSAL)
     this.name = 'WorkflowRunCloseRefusedError'
   }
+}
+
+/** Whether a workflow's run has already ended in this store's tree:
+ *  either closed here or with no live launch remaining. */
+export function isWorkflowRunEnded(db: RegistryHandle, treeId: number | null, run: string): boolean {
+  if (runClosesOf(db as unknown as RunReadHandle, treeId, run).length > 0) return true
+  try {
+    const anyLaunch = db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? LIMIT 1`).get(run) !== undefined
+    if (!anyLaunch) return false
+    const liveLaunch = db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1`).get(run) !== undefined
+    return !liveLaunch
+  } catch { return false }
 }
 
 /** Whether `run` is a workflow's, in this store's tree. Two signals, each

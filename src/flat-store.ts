@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
-import { WorkflowRunCloseRefusedError, isWorkflowRun } from './workflow-run-close.js'
+import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { actOnSessionEnd, sessionReadOf } from './session-ends.js'
 import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
@@ -2198,7 +2198,9 @@ export class FlatStore implements MemoryStore {
     // D542, D543: a workflow's run is closed by no one's hand, whoever asks
     // and whichever door the close comes through (closeRun, the tools'
     // insert and the library's insert all land here).
-    if (runKind === RUN_CLOSE_KIND && typeof meta?.['run'] === 'string' && isWorkflowRun(this.db, this.treeId, meta['run'])) throw new WorkflowRunCloseRefusedError(meta['run'])
+    if (runKind === RUN_CLOSE_KIND && typeof meta?.['run'] === 'string' && isWorkflowRun(this.db, this.treeId, meta['run'])) {
+      throw new WorkflowRunCloseRefusedError(meta['run'], isWorkflowRunEnded(this.db, this.treeId, meta['run']))
+    }
     let runSupersedes: string[] | null = null
     if (runKind !== null && meta) {
       const m: Record<string, unknown> = { ...meta }

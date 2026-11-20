@@ -25,7 +25,7 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { exportRun } from '../src/handoff.js'
 import { readWorkflowRuns } from '../src/field-check.js'
 import { workflowLaunchOf } from '../src/workflow-runs.js'
-import { WorkflowRunCloseRefusedError, WORKFLOW_RUN_CLOSE_REFUSAL, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../src/workflow-run-close.js'
+import { WorkflowRunCloseRefusedError, WORKFLOW_RUN_CLOSE_REFUSAL, WORKFLOW_RUN_CLOSE_REFUSAL_ENDED, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../src/workflow-run-close.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -79,21 +79,26 @@ describe('a workflow still going', () => {
 })
 
 describe('a workflow that finished, and one the client stopped listing', () => {
-  it('a finished run is not closed a second time by hand', async () => {
-    const { w, run } = await replayed(ALONE, Infinity)
+  it('a finished run is not closed a second time by hand, and gets the short refusal form', async () => {
+    const { w, run, session } = await replayed(ALONE, Infinity)
     expect(closesOf(w, run)).toBe(1)
-    await expect(w.store!.closeRun({ run, by: 'harness', reason: 'again' })).rejects.toBeInstanceOf(WorkflowRunCloseRefusedError)
+    const reply = await closeThroughTools(w, session, run)
+    expect(reply).toEqual({ refused: true, kind: WORKFLOW_RUN_CLOSE_REFUSAL_KIND, run, reason: WORKFLOW_RUN_CLOSE_REFUSAL_ENDED })
+    expect(reply['reason']).toBe("This workflow's run has already ended, and nothing was changed: a workflow's run is never closed by hand.")
+    await expect(w.store!.closeRun({ run, by: 'harness', reason: 'again' })).rejects.toMatchObject({ name: 'WorkflowRunCloseRefusedError', ended: true, message: WORKFLOW_RUN_CLOSE_REFUSAL_ENDED })
     expect(closesOf(w, run)).toBe(1)
   })
 
-  it('a run the client\'s list stopped naming is refused, and stays as the journal read it', async () => {
+  it('a run the client\'s list stopped naming is refused with the short form, and stays as the journal read it', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
     replayRecordedSession(w, events, { lines: (l) => l <= 25 })
     const run = sql<{ run: string; unlisted_at: number | null }>(w, 'SELECT run, unlisted_at FROM workflow_launches')[0]!
     expect(run.unlisted_at).not.toBeNull()
-    await expect(w.store!.closeRun({ run: run.run, by: 'harness', reason: 'done' })).rejects.toBeInstanceOf(WorkflowRunCloseRefusedError)
+    const reply = await closeThroughTools(w, String(events[0]!['session_id']), run.run)
+    expect(reply).toEqual({ refused: true, kind: WORKFLOW_RUN_CLOSE_REFUSAL_KIND, run: run.run, reason: WORKFLOW_RUN_CLOSE_REFUSAL_ENDED })
+    await expect(w.store!.closeRun({ run: run.run, by: 'harness', reason: 'done' })).rejects.toMatchObject({ name: 'WorkflowRunCloseRefusedError', ended: true, message: WORKFLOW_RUN_CLOSE_REFUSAL_ENDED })
     expect(closesOf(w, run.run)).toBe(0)
   })
 })
