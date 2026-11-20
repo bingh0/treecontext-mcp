@@ -423,7 +423,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a /restart that reports <after> afterwards is the same conversation going on",
       "a /restart is not read as an unrelated conversation",
       "<run> is still closed by hand through the tools",
-      "<asker> asking from the command line to close a workflow's run is refused with the same reply",
+      "<asker> asking <door> to close a workflow's run is refused with the same reply",
       "a workflow's run left open is settled when its session <ending>",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",

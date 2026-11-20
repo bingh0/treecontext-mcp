@@ -3,10 +3,9 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 import { expect } from 'vitest'
-import { type ChildProcess } from 'node:child_process'
 import { parseTool, rawAll } from '../world.js'
 import type { FlatStore } from '../../../src/flat-store.js'
-import { runHook, drainStaging, bashPayload, spawnHooksInBatches, adoptCaptureStore, hookJson } from '../capture-harness.js'
+import { runHook, drainStaging, bashPayload, spawnHooksInBatches, hookJson } from '../capture-harness.js'
 import { SUBAGENT_SUMMARY_KIND } from '../../../src/handoff.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND } from '../../../src/run-kinds.js'
 import { inEffectLine, CHECKPOINT_CAP_CHARS, OVER_CAP_KEY, type CheckpointRecord } from '../../../src/runs.js'
@@ -18,7 +17,7 @@ import { NOTICED_BY_SESSION_START, type LegRef } from '../../../src/persistence/
 import { keyLookupReply } from '../../../src/key-lookup.js'
 import {
   type RunWorld, openRunWorld, briefFor, seedCheckpoints, sessionClient, insertEchoed, subagentStopHook, blocks,
-  rawOne, rawMetaOf, rawContentOf, rawRegistration, rawCheckpoints, cpLabel, startContext, sessionStartHook, agentToolReturns, agentToolLaunchesInBackground, lockStore, killAndReap,
+  rawOne, rawMetaOf, rawContentOf, rawRegistration, rawCheckpoints, cpLabel, startContext, sessionStartHook, agentToolReturns, agentToolLaunchesInBackground, lockStore,
 } from '../run-world.js'
 import { hooksLeg, hooksSubagent, recordedSession, replayRecordedSession } from '../standins.js'
 import { ENDED_NO_STOP, OUTCOME_NO_STOP, NOTICED_BY_AGENT_RETURN, subagentOutcomeOf } from '../../../src/subagent-endings.js'
@@ -169,11 +168,6 @@ async function lockWhole(w: HooksWorld): Promise<void> {
   await w.store!.close()
   delete w.store
   w.facts!['locker'] = await lockStore(w, 'whole')
-}
-
-async function unlock(w: HooksWorld): Promise<void> {
-  await killAndReap(w.facts!['locker'] as ChildProcess)
-  await adoptCaptureStore(w)
 }
 
 /** A leg's lane, oldest first, from the file. */
@@ -855,26 +849,6 @@ export function hooksDoorSteps(define: Define): void {
     expect(startContext(w.facts!['start:builder'] as string)).toBeNull()
   })
 
-  define(/^the store, once writable, holds no first-moment row for the builder and carries a capture-gap marker at the builder's start naming the dropped event$/, async (w) => {
-    await unlock(w)
-    // The owner's ruling of 2026-11-20: every subagent's start waits out an
-    // outage. The builder's start waited whole and is replayed once the
-    // store takes writes: the moment to hand it its brief had passed, so it
-    // is registered as a plain subagent, never a leg, and its start is
-    // marked as a gap saying the brief was not handed to it.
-    await drainUntilGapsSettle(w, 'subagent-start')
-    const agentId = w.legs!['builder']!.agentId
-    expect(rawAll(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?", FIRST_MOMENT_KIND, agentId)).toHaveLength(0)
-    const regs = legFactsOf(w, agentId)
-    expect(regs.length, JSON.stringify(regs)).toBeLessThanOrEqual(1)
-    for (const r of regs) expect(Object.values(r).every((v) => v === null), JSON.stringify(r)).toBe(true)
-    const gaps = hookGaps(w, 'subagent-start')
-    expect(gaps).toHaveLength(1)
-    expect([gaps[0]!.m['agent_id'], gaps[0]!.m['agent_type'], gaps[0]!.m['session_id']]).toEqual([agentId, 'builder', w.sessionId])
-    expect(gaps[0]!.content).toMatch(/^\[capture gap\] The subagent-start event of the builder subagent/)
-    expect(gaps[0]!.content).toContain('started cold')
-  })
-
   // D314, D298: a store that takes the registration but refuses the
   // first-moment row. The fault is the store's own, made with raw SQL on
   // the file (no stand-in): a trigger that raises on any insert of a row
@@ -930,36 +904,8 @@ export function hooksDoorSteps(define: Define): void {
     expect(startContext(w.facts!['start:control'] as string), 'the control builder was handed its brief').not.toBeNull()
   })
 
-  define(/^a builder leg whose start was dropped at an unreachable store, with a capture-gap marker at its start$/, async (w) => {
-    await openRunWorld(w)
-    await briefFor(w, 'builder', RUN, 'login-form', { checkpointer: 'builder' })
-    await lockWhole(w)
-    hooksSubagent(w, 'builder', 'builder')
-    await unlock(w)
-    // Its start waited out the outage and was replayed with its brief not
-    // handed to it (the owner's ruling of 2026-11-20): a gap at its start.
-    await drainUntilGapsSettle(w, 'subagent-start')
-    expect(hookGaps(w, 'subagent-start')).toHaveLength(1)
-  })
-
   define(/^the subagent-stop hook's output does not block the stop$/, (w) => {
     expect(w.stops!['builder']!.trim()).toBe('')
-  })
-
-  define(/^the store holds the builder's summary row and no registration for it$/, async (w) => {
-    await drainStaging(w)
-    const agentId = w.legs!['builder']!.agentId
-    const rows = rawAll<{ node_id: string; m: string }>(w,
-      "SELECT node_id, metadata_json AS m FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?", SUBAGENT_SUMMARY_KIND, agentId)
-    expect(rows).toHaveLength(1)
-    expect(rawContentOf(w, rows[0]!.node_id)).toBe('builder stopping; no checkpoint')
-    expect(JSON.parse(rows[0]!.m)['_writer']).toBe('builder')
-    // No leg registration: a start that waited out an outage is registered
-    // as a plain subagent at its replay (the owner's ruling of 2026-11-20),
-    // every leg fact unset.
-    const regs = legFactsOf(w, agentId)
-    expect(regs.length, JSON.stringify(regs)).toBeLessThanOrEqual(1)
-    for (const r of regs) expect(Object.values(r).every((v) => v === null), JSON.stringify(r)).toBe(true)
   })
 
   // ── D325: the client's cap ──

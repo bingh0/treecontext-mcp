@@ -247,12 +247,12 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
     And the harness looking up the key "login-form" on the run "r1" counts one keyless leg among the run's facts
 
   @D314
-  Scenario: a leg through the hooks door starts cold when the store is unreachable, and the gap is marked
+  Scenario: a leg through the hooks door that starts while the store is unreachable waits out the outage, and its start is written late
     Given a brief row for the builder role naming the key "login-form"
     And a store that is locked for longer than the hook's time budget
     When a builder subagent starts
     Then the context the subagent-start hook emits for the builder carries no brief
-    And the store, once writable, holds no first-moment row for the builder and carries a capture-gap marker at the builder's start naming the dropped event
+    And the store, once writable, holds the builder's first-moment row with the time its start happened, and carries no capture-gap marker at the builder's start
 
   @D314 @D298
   Scenario: a subagent whose first-moment row the store cannot write is not registered as a leg, and its start is marked as a gap
@@ -378,8 +378,8 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
     Then the context the subagent-start hook emits for the new builder says its predecessor ended without a checkpoint, names its predecessor's lane, and names checkpoint number 3 as the one in effect
 
   @D334 @D314
-  Scenario: a leg whose start was dropped stops unasked and its summary still lands
-    Given a builder leg whose start was dropped at an unreachable store, with a capture-gap marker at its start
-    When the builder stops with no checkpoint written, the store now writable
+  Scenario: a leg whose start and stop wait out an outage stops unasked and its summary lands after its start
+    Given a builder leg whose start waited out an unreachable store
+    When the builder stops with no checkpoint written, the store still unreachable
     Then the subagent-stop hook's output does not block the stop
-    And the store holds the builder's summary row and no registration for it
+    And the store, once writable, holds the builder's first-moment row and then its summary row, in the order their events happened

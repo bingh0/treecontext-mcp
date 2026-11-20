@@ -1586,6 +1586,45 @@ re-decided, and the previous text is in git history.
   plain scenarios of D564, D579, D645 and D573 are wholly bound by the
   steps their row of 1 already had and leave the register, the other
   four stay in it. (D694, D732, 2026-11-20)
+- **A close asked from the command line reads as the doors that exist**
+  — journal-workflow-continuity "<asker> asking from the command line
+  to close a workflow's run is refused with the same reply" reads
+  "<asker> asking <door> to close a workflow's run is refused with the
+  same reply", its rows an external harness through the library and an
+  agent through the tools (direction: rewords). The command line has no
+  close of a run; the developer's close by hand stays deferred (D544).
+  Bound scenarios touched: none. (D754, 2026-11-20)
+- **The packet's clip of a long chapter, and a number of subagents a run
+  can reach** — journal-workflow-reading "with <stuck> runs stuck open
+  for days the most recently heard from are named and the others
+  counted in one line": its last step "the packet carries the chapter
+  summary and the bookmark whole" reads that the packet carries the
+  chapter summary's first line clipped at 280 characters and the
+  bookmark's at 200, each with its length in full and the way to fetch
+  it, and cut no further for the runs (direction: rewords, to the clip
+  the packet has made since its first release). "the list of subagents
+  not yet ended has no number of its own": 20 subagents not yet ended
+  read 16, the most the client runs at once (direction: rewords).
+  Bound scenarios touched: none. (D769, D770, 2026-11-20)
+- **Every subagent's start and stop wait out an outage** — journal-legs
+  "a leg through the hooks door starts cold when the store is
+  unreachable, and the gap is marked" reads "a leg through the hooks
+  door that starts while the store is unreachable waits out the outage,
+  and its start is written late": its last step, no first-moment row and
+  a capture-gap marker naming the dropped event, reads the builder's
+  first-moment row written with the time its start happened and no
+  capture-gap marker at its start. "a leg whose start was dropped stops
+  unasked and its summary still lands" reads "a leg whose start and stop
+  wait out an outage stops unasked and its summary lands after its
+  start", its Given a builder leg whose start waited out an unreachable
+  store, its stop made while the store is still unreachable, and its
+  last step the builder's first-moment row and then its summary row in
+  the order their events happened (direction: rewords; the start that
+  is dropped becomes a start that waits, as a workflow subagent's does,
+  D564). Bound scenarios touched: those two; both are held in the
+  suite's register until the build round that makes the hooks wait for
+  every subagent lands, their old step definitions removed with no
+  consumer left. (D741 amends D314, 2026-11-20)
 
 ---
 
@@ -1622,3 +1661,7 @@ and two Out of reach (D596, D618), written
 The build of `beta.5` (2026-11-19, D664 to D691) added one Declined
 entry, contract rows at sizes no recording holds (D665), and one Named
 assumption, the two signals that place a workflow's subagent (D670).
+The owner's rulings of 2026-11-20 (D730 to D787) added four Sanctioned
+changes: the eight outlines of one row made plain scenarios, the close
+asked from the command line, the packet's clip and a reachable number of
+subagents, and every subagent's start and stop waiting out an outage.

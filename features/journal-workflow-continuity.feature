@@ -315,16 +315,16 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | the run "login-rework" a brief names, with a workflow subagent "s2" working under that brief          | the main agent | the run "login-rework" |
 
   @D543
-  Scenario Outline: <asker> asking from the command line to close a workflow's run is refused with the same reply
+  Scenario Outline: <asker> asking <door> to close a workflow's run is refused with the same reply
     Given a workflow whose run "r1" is open
-    When <asker> asks from the command line to close the run "r1"
+    When <asker> asks <door> to close the run "r1"
     Then <asker> receives a refusal saying that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends
     And a reader of the store by plain SQL finds the run "r1" open
 
     Examples:
-      | asker               |
-      | the developer       |
-      | an external harness |
+      | asker               | door                |
+      | an external harness | through the library |
+      | an agent            | through the tools   |
 
   @D543
   Scenario: a workflow's run whose result never arrives stays open, reading when the journal last heard from it

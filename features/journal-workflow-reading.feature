@@ -137,10 +137,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D491
   Scenario: the list of subagents not yet ended has no number of its own
-    Given the workflow run "r7" of 64 subagents still open, 20 of them not yet ended
-    And the packet with all 20 named stays under its limit
+    Given the workflow run "r7" of 64 subagents still open, 16 of them not yet ended
+    And the packet with all 16 named stays under its limit
     When the developer types /clear and sends the next prompt
-    Then the packet handed to the new session's agent names all 20 subagents not yet ended
+    Then the packet handed to the new session's agent names all 16 subagents not yet ended
 
   @D491
   Scenario: subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole
@@ -185,7 +185,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Then the packet handed to the new session's agent names "r9" with its counts
     And the packet gives the open runs it does not name as one line saying how many more are open, when the oldest of them was last heard from, and that the status lists them
     And the runs the packet names and the runs that line counts make <open> open runs together
-    And the packet carries the chapter summary and the bookmark whole
+    And the packet carries the chapter summary's first line clipped at 280 characters and the bookmark's at 200, each with its length in full and the way to fetch it, and cut no further for the runs
 
     Examples:
       | stuck | open |
