@@ -154,13 +154,18 @@ re-run it, Claude Code keeps summarising idle sessions.
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
 
-- The store's schema moves from 37 to 44 (migrations 038 to 044, all
+- The store's schema moves from 37 to 45 (migrations 038 to 045, all
   additive) the first time a beta.5 server opens it, after the automatic
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
   beside it (the number is the schema the store was at). beta.4 then
   refuses the store (`SchemaVersionError`), so going back to beta.4 means
   restoring that copy, without what was written after the upgrade.
-- Migration 044 is the one that changes rows already in the store. Runs
+- Migration 045 numbers every row in the order it was captured, so rows of
+  one instant keep that order through export, import and merge (rows from
+  before keep the order they already had), takes notes whose writer is
+  still a guess out of deduplication, and records the schema each new
+  session started under.
+- Migration 044 also changes rows already in the store. Runs
   an earlier build recorded with "unnamed" as the opener or closer are
   named where the journal's own records show who (the call's own echo and
   the session's registration), and read "never identified", with why,
