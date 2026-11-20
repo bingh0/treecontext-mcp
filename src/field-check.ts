@@ -59,7 +59,7 @@ export { FIELD_SCRIPT_PREFIX }
 /** The store_config key prefix of a finding. */
 export const FIELD_FINDING_PREFIX = 'field_finding:'
 
-export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file'
+export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results'
 
 /** The assumption each finding is about, in the scenarios' words. */
 export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
@@ -68,6 +68,7 @@ export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
   'default-type': `a default subagent reports the type "${WORKFLOW_SUBAGENT_AGENT_TYPE}"`,
   'stop-path': 'the transcript path at a workflow subagent\'s stop names its run',
   'run-file': 'the client\'s run file of a workflow is found where the journal looks for it',
+  'two-results': 'a message from the client holds one task notification',
 }
 
 export const ASSUMPTION_IDS = Object.keys(ASSUMPTION_WORDS) as AssumptionId[]
@@ -81,6 +82,7 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
   'default-type': (f) => `no default subagent of the run ${f.run ?? 'unknown'} reported the type "${WORKFLOW_SUBAGENT_AGENT_TYPE}"`,
   'stop-path': (f) => `a subagent placed in the open run ${f.run ?? 'unknown'} stopped with a transcript path that names no run`,
   'run-file': (f) => `the result of the run ${f.run ?? 'unknown'} came with no run file where the journal looks for it, though the files of its subagents are there`,
+  'two-results': (f) => `a message${f.task !== null ? ` opening with the notification of task ${f.task}` : ''} appears to hold more than one task notification`,
 }
 
 export interface FieldFinding {
@@ -112,6 +114,9 @@ const iso = (sec: number): string => new Date(sec * 1000).toISOString()
  *  saw it, and on which version of the client. */
 export function findingSentence(f: FieldFinding): string {
   const version = f.version ?? 'unknown (the client\'s transcript named none)'
+  if (f.id === 'two-results') {
+    return `a message appears to hold more than one task notification, since ${iso(f.at)}, on client version ${version}: only the first is read, so a result may have been missed, or the second may be text a subagent or a script wrote (the journal cannot tell which)`
+  }
   if (f.id === 'subagent-events' && f.either) {
     return `the result may be either a workflow that started no subagents or the assumption that ${ASSUMPTION_WORDS[f.id]} looking broken, since ${iso(f.at)}, on client version ${version}`
   }
@@ -125,6 +130,7 @@ export function findingDetail(f: FieldFinding): string {
 
 /** The one line a session's packet carries for a new finding. */
 export function findingPacketLine(f: FieldFinding): string {
+  if (f.id === 'two-results') return `treecontext: a message appears to hold more than one task notification, since ${iso(f.at)}; only the first was read, so a result may have been missed; \`treecontext doctor\` has the detail.`
   const body = f.id === 'subagent-events' && f.either
     ? `the result of a workflow may be either a workflow that started no subagents or the assumption that ${ASSUMPTION_WORDS[f.id]} looking broken`
     : `the assumption that ${ASSUMPTION_WORDS[f.id]} looks broken`
@@ -361,6 +367,23 @@ export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string;
     if (asked && !lanes.some((t) => t === WORKFLOW_SUBAGENT_AGENT_TYPE)) {
       noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
     }
+  } catch { /* the check never costs the recording */ }
+}
+
+/**
+ * The message's sign (the owner's ruling of 2026-11-20): a message that
+ * opens with a workflow's task notification and holds more than one
+ * `<task-notification>` opening. Only the first is read (readTaskNotificationOf),
+ * so a result may have gone unread; the note says "appears to hold" because
+ * the text alone cannot tell a second notification from words a subagent or
+ * the script wrote that quote the tag. Called for a workflow's message only
+ * (its launch is known, or its tail usage is a workflow's). Best effort and
+ * never throws.
+ */
+export function checkNotifications(db: ConfigHandle, e: { notifications: number; task: string; run: string | null; transcriptPath: unknown; at: number }): void {
+  try {
+    if (e.notifications <= 1) return
+    noteSighting(db, { id: 'two-results', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
   } catch { /* the check never costs the recording */ }
 }
 

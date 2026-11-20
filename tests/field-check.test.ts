@@ -886,3 +886,40 @@ describe('the two signals the join of two workflows rests on, watched (the owner
     expect(findingsOf(w)).toEqual([])
   }, 240_000)
 })
+
+describe('a message that appears to hold more than one notification is noted (the prompt hook, a prompt composed from two recorded notifications)', () => {
+  // COMPOSED, said as such: no recording holds two notifications in one
+  // prompt. two-workflows-at-once (2.1.328) is replayed but for its two
+  // result prompts; one prompt whose text is the two recorded notifications
+  // is then sent to the real hook. A second notification the client sent
+  // cannot be told from text a subagent or a script wrote, so the note says
+  // "appears to hold" and never that a result was missed.
+  it('raises one finding that says "appears to hold", and a prompt with one notification raises none', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, 'two-workflows-at-once.ndjson')
+    const results = events.filter((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null)
+    expect(results).toHaveLength(2)
+    const [x, y] = results
+    replayRecordedSession(w, events, { lines: (_l, e) => e !== x && e !== y })
+    const single = runHook(w, 'user-prompt-submit', { session_id: String(x!['session_id']), prompt: String(x!['prompt']), hook_event_name: 'UserPromptSubmit', cwd: w.proj })
+    expect(single.status).toBe(0)
+    expect(findingsOf(w).filter((f) => f.id === 'two-results')).toEqual([])
+    const prompt = `${String(y!['prompt'])}\n${String(x!['prompt'])}`
+    expect(readTaskNotificationOf(prompt)!.notifications).toBe(2)
+    expect(readTaskNotificationOf(String(x!['prompt']))!.notifications).toBe(1)
+    runHook(w, 'user-prompt-submit', { session_id: String(y!['session_id']), prompt, hook_event_name: 'UserPromptSubmit', cwd: w.proj })
+    const found = findingsOf(w).filter((f) => f.id === 'two-results')
+    expect(found).toHaveLength(1)
+    expect(findingSentence(found[0]!)).toContain('appears to hold more than one task notification')
+    expect(findingSentence(found[0]!)).toContain('a result may have been missed')
+    expect(findingSentence(found[0]!)).not.toMatch(/was missed|were missed|missed a result/)
+    expect(findingPacketLine(found[0]!)).toContain('appears to hold')
+    const row = runsRow(doctor(w))
+    expect(row).toHaveLength(1)
+    expect(row[0]).toContain('appears to hold more than one task notification')
+    // the same prompt again is the same finding
+    runHook(w, 'user-prompt-submit', { session_id: String(y!['session_id']), prompt, hook_event_name: 'UserPromptSubmit', cwd: w.proj })
+    expect(findingsOf(w).filter((f) => f.id === 'two-results')).toHaveLength(1)
+  }, 240_000)
+})

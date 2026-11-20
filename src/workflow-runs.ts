@@ -200,6 +200,12 @@ export interface ReadNotification {
    *  `workflow`): the client always writes one there, so a forged copy
    *  makes two and this reads null. */
   diagnostics: string | null
+  /** How many `<task-notification>` openings the prompt holds, the first
+   *  included. More than one is a prompt that APPEARS to hold more than one
+   *  notification (only the first is read): a second may be the client's,
+   *  or text a subagent or a script wrote that quotes the tag, which the
+   *  text cannot tell apart. */
+  notifications: number
 }
 
 const NOTE_OPEN = '<task-notification>'
@@ -225,7 +231,9 @@ const occurrences = (s: string, tag: string): number => s.split(tag).length - 1
  * or after the client's usage. Null for a prompt that does not open with
  * the notification's tag.
  *  - One notification per prompt: nothing after the first is ever read as
- *    another.
+ *    another; `notifications` counts the openings so a prompt that appears
+ *    to hold more can be noted (the doctor says "appears to": it cannot
+ *    tell a second notification from text that quotes the tag).
  *  - The head: the task id, tool-use id and status, the first of each
  *    before the summary (HEAD_ENDS).
  *  - The tail: the client's usage is the LAST `<usage>` opening in the
@@ -254,8 +262,9 @@ export function readTaskNotificationOf(prompt: unknown): ReadNotification | null
   const taskId = tag('task-id')
   if (taskId === null) return null
   const done: TaskNotification = { taskId, toolUseId: tag('tool-use-id'), status: tag('status') }
+  const notifications = occurrences(prompt, NOTE_OPEN)
   const trimmed = prompt.trimEnd()
-  if (!trimmed.endsWith(NOTE_CLOSE) || trimmed.length - NOTE_CLOSE.length < headEnd) return { done, usage: null, workflow: false, diagnostics: null }
+  if (!trimmed.endsWith(NOTE_CLOSE) || trimmed.length - NOTE_CLOSE.length < headEnd) return { done, usage: null, workflow: false, diagnostics: null, notifications }
   const inner = trimmed.slice(0, trimmed.length - NOTE_CLOSE.length).trimEnd()
   let usageText: string | null = null
   if (inner.endsWith(USAGE_CLOSE)) {
@@ -276,6 +285,7 @@ export function readTaskNotificationOf(prompt: unknown): ReadNotification | null
     usage: usageText !== null ? { count: num('agent_count'), done: num('agents_done') } : null,
     workflow: usageText !== null && usageText.includes('<agent_count>'),
     diagnostics,
+    notifications,
   }
 }
 

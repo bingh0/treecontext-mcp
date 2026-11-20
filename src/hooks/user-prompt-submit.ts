@@ -5,8 +5,8 @@ import { runByPassReportKeyOf, takeRunByPassReportOf, runByPassLine } from '../p
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
-import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type NotificationUsage, type ReadNotification } from '../workflow-runs.js'
-import { checkResult } from '../field-check.js'
+import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification } from '../workflow-runs.js'
+import { checkResult, checkNotifications } from '../field-check.js'
 import { resultLineOf, unseenLaunchLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
 import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
@@ -107,7 +107,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         if (namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId)) lines.push(UNAVAILABLE_RESULT_LINE)
       } else {
         const said = await closeWorkflowRunAt(dbPath, session_id, r, at)
-        fieldCheckAtResult(dbPath, session_id, r.usage, input, r.done, at)
+        fieldCheckAtResult(dbPath, session_id, r, input, at)
         if (said !== null) lines.push(said.line)
       }
       // D496, D497: the line beside the result, as added context; the
@@ -153,7 +153,7 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   if (r !== null) {
     const dbPath = resolveDbPath(input['cwd'] as string | undefined)
     const said = await closeWorkflowRunAt(dbPath, sessionId, r, at)
-    fieldCheckAtResult(dbPath, sessionId, r.usage, input, r.done, at)
+    fieldCheckAtResult(dbPath, sessionId, r, input, at)
     // D588: a workflow's result that waited out an outage closed its run
     // just now, at the result's moment: the run's record was completed
     // late, which the next session's packet says once.
@@ -299,11 +299,15 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
  *  or stop event came for the run, or none of its subagents reported the
  *  default type. A task no workflow run names is no result of one. Best
  *  effort; the recording does not depend on it. */
-function fieldCheckAtResult(dbPath: string, sessionId: string, usage: NotificationUsage | null, input: Record<string, unknown>, done: TaskNotification, at: number): void {
+function fieldCheckAtResult(dbPath: string, sessionId: string, read: ReadNotification, input: Record<string, unknown>, at: number): void {
+  const { done, usage } = read
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath)
     const run = workflowRunOfTask(db, done.taskId, sessionId)
+    // A message appearing to hold more than one notification, where the
+    // first is a workflow's (its launch is known, or its tail usage says so).
+    if (run !== null || isWorkflowNotification(read)) checkNotifications(db, { notifications: read.notifications, task: done.taskId, run, transcriptPath: input['transcript_path'], at })
     if (run === null) return
     checkResult(db, { run, task: done.taskId, usage, transcriptPath: input['transcript_path'], at })
   } catch (err) {
