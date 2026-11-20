@@ -5462,3 +5462,257 @@ D691 2026-11-19 [I>V]
   serves: N33
   touches: D617 D663
 # the interviewer's draft, accepted whole: the authorizations of the night, 2026-11-19, item 6 of six; the visionary: "okay, yes agree with all of the above"
+
+D692 2026-11-19 [V] ratifies D688
+  resp:  the build item of `D141` as amended by `D687` lands with the `256 MiB` default and the discovery clause of `D419`, as `D688` has it [V]
+  touches: D688 D687
+# the visionary, 2026-11-19 morning, by structured questions, item 11 of the second set: the ratifying line put to him, "D692 ratifies D688", confirmed; in the same item he confirmed the reading of his "256 MB" as `256 MiB`, `268435456` bytes, which `D687` had entered as said to him and unanswered; that confirmation adds nothing to `D687`'s slots and is recorded here only
+
+D693 2026-11-19 [I>V]
+  resp:  a literal in a scenario that no recording holds, a count, a summary's text, an agent type's name, a prompt, is reworded to what the recording the scenario would be bound from holds, where the scenario's meaning is unchanged; each feature file's rewordings are one commit, listed for the visionary's read; a scenario whose meaning would change with its literal is not reworded, stays unbound in the suite's register, and is listed [I>V]
+  ->     boundary
+  serves: N33
+  touches: D664 D689 D608 D609 D494 D485 D593 D533
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 1: the option he chose among the interviewer's, in the interviewer's wording; no words of his own are recorded; the examples put: `D608`'s "5 callers" where the recording has 3, `D609`'s 3 calls after a resume where it has 1, `D494`'s 3 subagents against a recording of 8, `D485`'s "no issues found" where the recordings say "r1" and "r2", `D593`'s "builder" type, `D533`'s named prompt, "and the like"; extends the sanctioned rewordings of `D689`
+
+D694 2026-11-19 [I>V]
+  resp:  the eight scenario outlines left with one row once their extreme-size rows went (`D665`), those of `D513`, `D564`, `D579`, `D645`, `D573`, `D545`, `D551` and `D589`, become plain scenarios, the remaining row's values written into their steps; nothing else in them changes [I>V]
+  ->     boundary
+  serves: N33
+  touches: D665 D689 D513 D564 D579 D645 D573 D545 D551 D589
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 3: the option he chose of three put (keep the outline, give it a second small row, or make it a plain scenario), in the interviewer's wording; the strict feature lint refuses an outline of one row, which is why the eight were left untouched by the removal of `6d3d92a`; each of the eight rulings names its outline by title in a spread line, which a plain scenario does not carry, and the feature edit waits on how those spreads are to read (the charter editor's report of 2026-11-20)
+
+D695 2026-11-19 [I>V]
+  resp:  the outline of the line beside a result held under `3000` characters has its row of `400` characters become `620`, the shortest such line naming five subagents being about `615` characters, so the row is one a line can reach; and one scenario is added for a workflow that runs across `treecontext install --force` while the older server still holds the store, drafted by the interviewer from the gate's ruling on the upgrade's window [I>V]
+  ->     boundary
+  serves: N33 N38
+  touches: D642 D630 D498 D689
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 4: both fixes, the option he chose, in the interviewer's wording; the `615` is the builder's measure at unit `11` (`src/workflow-result-line.ts`, choice 1); the gate's ruling on the upgrade's window is `D706`, the added scenario cites it; the added scenario's text was not put to him and waits for his read; each fix is its own commit
+
+D696 2026-11-19 [I] amends D675
+  resp:  held client events that no session in the store takes with it, from a session quit before any prompt or a line that could not be read, are trimmed into an archive file once they are older than the later of two moments: the latest activity of the oldest session the store keeps, and thirty days before the sweep; the pass runs from any namespace's sweep, once in a while per store [I]
+  ->     structural
+  serves: N33 N38
+  touches: D675 D674 D673
+# built in commit `c55eb42` at the retention follow-ups of 2026-11-19, beyond the trim `D682` ratified (the note under `D682` says so); the thirty days give a store whose oldest session is very old a cutoff all the same; restates `D675` whole with the second moment; ratified by `D699`
+
+D697 2026-11-19 [I] amends D676
+  resp:  `stores merge` carries held client events and workflow launches with the rest of the store; a plain archive import restores those of them whose session is a row's session in the importing store, and leaves the others in the file, saying how many it left, since the store's next sweep would archive them again [I]
+  ->     structural
+  serves: N33 N38
+  touches: D676 D696 D48
+# built in commit `c55eb42`, beyond the import `D683` ratified (the note under `D683` says so); restates `D676` whole with the import's limit; ratified by `D700`
+
+D698 2026-11-19 [I]
+  resp:  the retention valve takes a workflow's launch with its session only when the launch's result has arrived, or when the client stopped listing it at least a day before and no lane of its run is live; it never takes a launch whose run a lane still waits on (`D669`), since a later stop's transcript path or run file can place that lane only while the launch is in the store [I]
+  ->     structural
+  serves: N33 N38
+  touches: D674 D669 D678 D615
+# built in commits `c55eb42` (the result, or a day unlisted with no live lane: a mark of the list can be wrong and a later list clears it, so a fresh one stays) and `a3ee3cb` (unit `2b`'s finding R7, a lane still waiting); not covered by the ratifications of `D681` to `D683`; ratified by `D701`
+
+D699 2026-11-19 [V] ratifies D696
+  resp:  held client events no session takes with it are trimmed past the later of the oldest session's latest activity and thirty days, as `D696` has it [V]
+  touches: D696
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 5: "ratify" chosen for the three rules the build had made beyond his ratification of the night (`D682`, `D683`), put as one item in the interviewer's wording; one answer, one ratifies entry for each
+
+D700 2026-11-19 [V] ratifies D697
+  resp:  an archive import restores only the held events and launches the importing store can place and leaves the rest in the file, as `D697` has it [V]
+  touches: D697
+# as `D699`
+
+D701 2026-11-19 [V] ratifies D698
+  resp:  the valve keeps a workflow's launch that may still be running, as `D698` has it [V]
+  touches: D698
+# as `D699`
+
+D702 2026-11-19 [I]
+  resp:  the client's failure event naming a subagent outranks the client's list of what runs in the background: a failure that arrives after a list has settled that subagent is recorded as what noticed its end, and no later list, nor the undoing of a settlement a list made, brings a subagent a failure named back to live [I]
+  ->     structural
+  serves: N33 N35
+  touches: D607 D678 D608 D536
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit `2`, finding R4 (a failure event after a list's settlement was discarded, and a later undo revived the subagent); derived from `D607` (the failure event is the client stating that one subagent failed, and why) and `D678` (the list says only what still runs); a subagent that acts again under its id is live again as `D608` has it, which this does not touch; built in commit `7a86a90`; ratified by `D707`
+
+D703 2026-11-19 [I]
+  resp:  a subagent's reply held on its registration until its summary is written is cleared once its summary row is written, or once the subagent is settled without one, and never kept beside the store's byte budget [I]
+  ->     structural
+  serves: N33 N38
+  touches: D674 D690 D492
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit `2`, finding R8 (a reply of a quarter of a megabyte kept on the registry row for good, outside the budget's gauge); derived from `D674` (what the hooks hold is bounded and counted); built in commits `7a86a90` and `65b8cf5` (cut as valid JSON at a stated cap, released at the session-start settlement and refused after a stop); ratified by `D708`
+
+D704 2026-11-19 [I]
+  resp:  when a lane is placed in its run, every row it wrote before it was placed follows it into the run, its summary, its remarks and the mark of a resume among them, whatever order the drain wrote them in [I]
+  ->     structural
+  serves: N33
+  touches: D669 D509 D560
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit `2b`, findings R1 and R5 (a row drained before its lane joined the run kept no run, and a restamp left the run of a summary unchanged); derived from `D669` (a subagent stays in its own lane until a signal places it, and then is in its run) and `D560` (a row carries its lane and its run); built in commit `a3ee3cb`; ratified by `D709`
+
+D705 2026-11-19 [I]
+  resp:  a run's count of subagents whose run is "not yet known" covers only the lanes that began to wait while that run was one they could belong to; a waiting lane stops waiting once every run it could have belonged to has ended and each one's run file, found and whole, names it nowhere; a run file not found leaves it waiting [I]
+  ->     structural
+  serves: N33 N35
+  touches: D669 D678 D573
+# the interviewer's gate ruling of 2026-11-19, set at the review of unit `2b`, finding R2 (every waiting lane of a session was counted in every open run, and a lane no run would claim waited for good); derived from `D669` ("the run's count says so") and `D573` (a count that explains itself); built in commits `a3ee3cb` and `9c0d612` (only a whole run file rules a lane out); ratified by `D710`
+
+D706 2026-11-19 [I]
+  resp:  while an older server still holds a store below this build's schema after `treecontext install --force`, every client event this build's hooks would act on, and every event of a subagent with its captured row, waits whole beside the store in the order it arrived, and nothing of it is guessed or dropped; once this build's server has migrated the store its drain replays them in order through the hooks' own code, each at its recorded moment and each exactly once; what can no longer be done at the replay is a gap that says what and why; the next session to start is told in one line how many events waited and were replayed; the journal after the upgrade reads as a store at this build's schema from the start would [I]
+  ->     structural
+  serves: N33 N38
+  touches: D673 D674 D563 D265 D541
+# the interviewer's gate ruling of 2026-11-19, set at the mid-build gate (`D691`), its second probe: this build's hooks against a store an older server held at the schemas of `0.1.0-beta.4` and after, all thirty-nine recordings replayed: hooks never failed the client, but the journal after the upgrade was silently wrong (subagents live for good, summaries lost with no gap, rows under one shared writer); the larger of two options taken, the cheaper being gaps only; derived from `D563` (whatever is not saved is a gap, never passed over in silence) and `D673` (a held event reaches the store only through the build that reads it); built in commits `3b1ebb4` and `ca31466` and judged by the reviewer's unchanged probe, the journal equal to a current-schema store's; ratified by `D711`
+
+D707 2026-11-19 [V] ratifies D702
+  resp:  the client's failure event outranks its list, as `D702` has it [V]
+  touches: D702
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 6: "ratify" chosen for the interviewer's five gate rulings, put as one item in the interviewer's wording; one answer, one ratifies entry for each, as `D680` to `D686`
+
+D708 2026-11-19 [V] ratifies D703
+  resp:  a held reply is cleared once its summary is written, as `D703` has it [V]
+  touches: D703
+# as `D707`
+
+D709 2026-11-19 [V] ratifies D704
+  resp:  a placed lane's rows follow the lane, as `D704` has it [V]
+  touches: D704
+# as `D707`
+
+D710 2026-11-19 [V] ratifies D705
+  resp:  the count of lanes whose run is not yet known covers only those that began to wait while the run was joinable, as `D705` has it [V]
+  touches: D705
+# as `D707`
+
+D711 2026-11-19 [V] ratifies D706
+  resp:  in the upgrade's window events wait whole and are replayed, as `D706` has it [V]
+  touches: D706
+# as `D707`
+
+D712 2026-11-19 [I>V]
+  resp:  the doctor's workflow section names a run whose workflow the client no longer lists and whose result never came as "stopped unfinished"; where the store knows how such a run stopped, the reading of the run may add it [I>V]
+  ->     structural
+  serves: N33 N35
+  touches: D574 D622 D639 D615 D519
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 7: the label confirmed, the option he chose, in the interviewer's wording; raised at the review of unit `10`, whose doctor section uses the label (`src/field-check.ts`) where `D639` reads the same ending as stopped before finishing
+
+D713 2026-11-19 [I>V] amends D656
+  pre:   a client release stops doing one of the things `D612` and `D670` hold as assumed [I>V]
+  trig:  a workflow's result arrives for which no subagent start or stop event came; or a launch's result carries no run id; or no default subagent of a workflow reports the expected type; or a workflow subagent placed in an open run stops with a transcript path that names no run; or a workflow's result comes with no run file where the journal looks for it, though the files of its subagents are there; and afterwards a session starts, or the doctor or the status is read [I>V]
+  resp:  the journal notices from what it does and does not receive; the packet of the next session to start carries one line saying which assumption looks broken and that the doctor has the detail, once for each new finding, a line that stays when other sections give way (`D643`); the doctor and the status each say which assumption looks broken, since the moment the journal first saw it, and on which version of the client it was seen; a workflow's result with no subagent event is also what a workflow that started no subagents sends (`D521`), and where the journal cannot tell the two apart the line says it may be either; it is said as something seen and not as a verdict on the client, and the journal goes on recording whatever it still receives; nobody has to remember to check after a client's update [I>V]
+  sib:   D571
+  serves: N35 N33
+  touches: D656 D585 D670 D669 D668 D612 D569 D521 D494 D536 D564 D643 D529
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 8: two join signals are enough for his "enough undocumented signals" (`D668`), the transcript path at a stop and the client's run file, and the field check watches both and reports when either stops working; the option he chose, in the interviewer's wording; it answers the question the note under `D670` left open; restates `D656` whole with the two signs added to the trigger, in the words unit `10` built them (`src/field-check.ts`), and the second assumption of `D670` read as the run file being found where the journal looks for it
+
+D714 2026-11-19 [I>V] amends D593
+  pre:   a workflow of {1000} subagents in a session whose instructions tell every session to run the orientation routine first [I>V]
+  trig:  a workflow subagent starts [I>V]
+  resp:  a workflow subagent of the default type is told in one line at its start that it need not run the orientation routine and to begin from its prompt, as a headless worker is told today (`D382`); a subagent of a named agent type that starts while a workflow of its session is open is told in one line that a workflow is running in this session and that if it is one of its subagents it need not run the routine, a line that holds for a subagent the Agent tool started too, since the start event cannot tell the two apart; no new hook is wired for it; a subagent that works under a brief starts with its brief and the checkpoint in effect in front of it, as `D500` has it; a subagent that searches the journal anyway is answered as `D545` has it [I>V]
+  why:   {1000} is the most subagents the client allows in one run, where a routine of several tool calls for each becomes thousands made for the journal's sake [I>V]
+  sib:   D594
+  spread: each of <subagents> workflow subagents is told in one line it need not run the orientation routine
+  serves: N37 N33
+  touches: D593 D382 D583 D500 D545 D501 D485 D150 D671
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 9: the default type keeps the plain line, a named type started while a workflow is open gets the conditional one, the option he chose, in the interviewer's wording, the line as put: "a workflow is running in this session; if you are one of its subagents you need not run the Session Start routine"; raised at unit `3`, where a named type started by a script (`D671`) and one the Agent tool started send the same start event; restates `D593` whole with the named type's line
+
+D715 2026-11-19 [I>V]
+  resp:  a workflow's subagent that has sent no stop event reads as "not yet ended" wherever the journal shows it, the read of its run included, which no longer says "live" for it [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D525 D526 D547 D522 D643 D498
+# the visionary, 2026-11-19 morning, by structured questions, the second set, item 10: the option he chose, in the interviewer's wording, put as the word for a subagent with no stop event at the result; raised at unit `13`, whose read of a run said "live" where the packet and the line said "not yet ended"; it let the binding of `D525`'s row of 3 and 2 and of `D526` read the run in the one word; which surfaces carry the word is `D722`
+
+D716 2026-11-19 [I]
+  resp:  a run read as stopped unfinished stays in the doctor's workflow section for as long as the store keeps the run; the section has no time bound of its own [I]
+  ->     structural
+  serves: N33 N35
+  touches: D574 D622 D712 D643
+# the interviewer's resolution from the record, 2026-11-19, the question review of the build's queue, question 2 (does a run stopped unfinished age out of the doctor); derived from `D574` and `D622`, which set no bound, where `D643` bounds the packet's line to a run stopped since the last session: a bound is written where one is meant; awaiting the visionary's ratification
+
+D717 2026-11-19 [I]
+  resp:  the doctor's row on briefs names a brief addressed to every default subagent of every workflow as no longer handed out, as `D532` has it, beside the one section on workflow runs; that section's "nothing else for workflows" counts the doctor's sections, and a row about briefs that names such a brief is not a second section about workflows [I]
+  ->     structural
+  serves: N33 N35
+  touches: D574 D622 D532 D505
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 3; derived from `D532`, which extends to the doctor the readers of `D505`, whose notes stand beside `D574`'s section; the binding of `D574`'s scenario then counts sections and not lines holding the word "workflow", which a stale brief's line would hold; awaiting the visionary's ratification
+
+D718 2026-11-19 [I]
+  resp:  the limit of `3000` characters holds each addition on its own, the session-start packet and the line beside a workflow's result each; all a hook adds to one turn together stays within the client's own cap of `10000` characters on what a hook may inject [I]
+  ->     structural
+  serves: N37 N34
+  touches: D630 D642 D643 D325
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 4 (does the limit cover the hook's whole added context); derived from `D630` and `D642`, which hold "the addition" under the limit, and `D325`, which names the client's cap; awaiting the visionary's ratification
+
+D719 2026-11-19 [I]
+  resp:  a workflow's result that the client delivers twice gets the line of `D496` beside it each time, never nothing beside the second [I]
+  ->     structural
+  serves: N33 N34
+  touches: D496 D497
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 5; derived from `D496`, whose line comes beside a workflow's result, and `D497`, the failure it guards against, a result with nothing beside it; awaiting the visionary's ratification
+
+D720 2026-11-19 [I]
+  resp:  a workflow's result whose launch the journal never saw still gets one line beside it: the run as the client's diagnostics name it, or else the task the notification names; "label unknown", unless the journal saw an earlier launch of the run, then that launch's label and that it is this launch the journal did not see; that the journal did not see the launch, so it cannot say which of the subagents it saw were this run's and gives no counts; a status other than completed in the client's words; the line closes, settles and marks nothing; a result whose task or run belongs to another session's chain gets no line [I]
+  ->     structural
+  serves: N33 N34
+  touches: D497 D496 D642 D573 D679
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 6: its premise, that `D497` lets such a result go without a line, was wrong, `D497` being the failure entry; the review's resolution had the line give "counts of what the journal saw start"; the build gives none, on `D573` (no count the journal cannot explain), and this entry takes the build's (commits `2254e69` and `e08cae9`, `unseenLaunchLine` in `src/workflow-result-line.ts`); the difference is the interviewer's to put to the visionary; awaiting his ratification
+
+D721 2026-11-19 [I]
+  resp:  the skeleton export of a workflow's run, inline or to a file, keeps its subagents' summary rows, as a run's default export keeps its summaries; the rule that a read of a run carries no summary's text is the read's (`D522`), not the export's [I]
+  ->     structural
+  serves: N33 N27
+  touches: D479 D589 D522 D300
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 11; derived from `D479` (nothing a harness does with a run today changes) and `D589` (each subagent's summary in the default export); built at the fixes of unit `13`; awaiting the visionary's ratification
+
+D722 2026-11-19 [I]
+  resp:  the word "not yet ended" of `D715` is on every surface that shows a workflow's subagent: the read of its run, the packet, the line beside its result, the key lookup for such a leg and the text of a gap row about it; a gap row never says of a workflow's subagent that it reads live until its session next starts, a workflow's subagent being settled at its workflow's end [I]
+  ->     structural
+  serves: N33 N34
+  touches: D715 D615 D519 D547 D608
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 13; derived from `D615` and `D519`; what a subagent the Agent tool started reads as until settled is left as it stands and is not entered here, being one of the questions still with the visionary; built at the fixes of unit `13`; awaiting the visionary's ratification
+
+D723 2026-11-19 [I]
+  resp:  a brief is refused, or set aside as no longer handed out, for the role "workflow-subagent" only where its role is that name exactly; a role that merely resembles it is a named type like any other [I]
+  ->     structural
+  serves: N33
+  touches: D502 D532
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 19; derived from `D502`, whose harm, one brief reaching every default subagent of every workflow, needs the client's exact type name; awaiting the visionary's ratification
+
+D724 2026-11-19 [I]
+  resp:  a brief whose written time is ahead of this machine's clock by more than the slack the packet allows a sender's clock is said to be written that far in the future by the writer's clock, shown as written and not corrected, never `0 days ago` [I]
+  ->     structural
+  serves: N33 N23
+  touches: D184 D505
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 20; derived from `D184` (a skewed clock is said, never corrected); built at the fixes of unit `17` (commit `7df5957`, the slack the packet's five minutes); awaiting the visionary's ratification
+
+D725 2026-11-19 [I]
+  resp:  the doctor's line on an install that does not wire the client's failure event says what is lost for both kinds of subagent the event settles, a workflow's and one the Agent tool started, each in the word the journal reads it with [I]
+  ->     structural
+  serves: N33 N35
+  touches: D607 D519 D715 D547
+# the interviewer's resolution from the record, 2026-11-19, the question review, question 25: the doctor says "a failed subagent reads live until its workflow finishes", where `D607` covers the Agent tool's subagents too; the same words are a literal of the charter (`features/journal-workflow-continuity.feature`, the doctor scenario of `D519` and `D607`), which is not reworded by this entry; awaiting the visionary's ratification
+
+D726 2026-11-19 [I]
+  resp:  a task notification is read only from what the client alone writes: its head, before the summary, for the task, the call and the status, and the usage element that ends the prompt for the client's counts; a prompt carries one notification, and nothing after the first is read as another; a notification is a workflow's when a launch the journal holds names its task, or else when that closing usage holds the client's count of agents; its diagnostics are read only for a workflow's notification and only when the prompt holds exactly one diagnostics element; a summary, a note, a result, the failures or text a model wrote never makes a notification a workflow's, closes a run or counts a subagent; every other notification is read as an Agent-tool subagent's [I]
+  ->     structural
+  serves: N33 N35
+  touches: D496 D612 D572 D656
+# the build of `beta.5`, 2026-11-19, the fixes of unit `11` (commits `2bdf6c6`, `690564b` and `e08cae9`, `readTaskNotificationOf` in `src/workflow-runs.ts`): the review found a summary the main model wrote for the script, or a closing tag in the failures, could forge a second notification that closed another run of the session, and the field check reading counts from anywhere in the prompt; the interviewer proposed one notification per prompt with the fields from its head, and the builder chose the tail usage as the client's own; awaiting the visionary's ratification
+
+D727 2026-11-19 [I]
+  resp:  a subagent whose lane only waits for its run, so that whether it is a workflow's is not yet known, is said to be not settled and not yet known to be a workflow's subagent, in a gap row and in the key lookup alike; it reads neither "not yet ended" nor live [I]
+  ->     structural
+  serves: N33
+  touches: D669 D722 D705
+# the build of `beta.5`, 2026-11-19, the second fixes of unit `13` (commit `cfaacb5`, `unsettledLine` in `src/persistence/held-events.ts` and `src/key-lookup.ts`): a waiting lane may be a workflow's or one the Agent tool started, so neither word of the two kinds is claimed for it; awaiting the visionary's ratification
+
+D728 2026-11-19 [I]
+  resp:  in the session-start packet the briefs in effect come last and give way first, to one line, as `D643` has it; the lines of briefs no longer handed out sit with the lines that never give way, the first whole with the way to brief a workflow, and take at most `1500` characters, the rest counted in one line that says the status lists them; in the packet only, a role, run or key in a brief's line is cut at `60` characters, the status and the doctor showing it whole since a developer types a run's name to close it [I]
+  ->     structural
+  serves: N33 N37
+  touches: D643 D505 D532 D539
+# the build of `beta.5`, 2026-11-19, the fixes of unit `17` (commits `53b02b1` and `7df5957`, `src/brief-policy.ts`, `src/hooks/session-start.ts`): the review counted forty briefs at about six and a half thousand characters, enough to pass the client's cap and lose the chapter; the bound of `1500` characters on the lines of briefs no longer handed out departs from `D643`, which has them never give way; that departure is open with the visionary; awaiting his ratification
+
+D729 2026-11-19 [I]
+  resp:  the locks beside the install record and the bindings file are one mechanism: a lock whose holder has died is broken at once, and a live holder's only once it has stood past `30 seconds`; every removal of a lock, a takeover's and a holder's own release, re-reads it and removes it under a guard, so a fresh lock another process took in between is never removed, and a holder lets go of its own lock only [I]
+  ->     structural
+  serves: N9 N23
+  touches: D361 D419
+# the build of `beta.5`, 2026-11-19 (commits `046b47c` and `79a6bff`, `src/server/lock-file.ts`): six processes over one stale install-record lock kept twenty-six updates of thirty, and the bindings lock broke a live holder's lock after five seconds while it was merely slow; awaiting the visionary's ratification

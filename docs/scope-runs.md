@@ -318,3 +318,14 @@ the day are D664 to D691).
   readback: Opus builders, Opus reviewers on the failure ladder, the
   Fable gate last, now run by the interviewer with contract questions
   held for the visionary's morning read (D691).
+
+### Build note, 2026-11-19, second set — review depth for the remaining units
+
+Put to the visionary by structured question on the morning of
+2026-11-19, the second set of the day, item 2, with options in the
+interviewer's wording; he chose: review sized to the unit, one Opus
+review pass scaled to the unit, one confirmation after its fixes, and
+the full Fable gate at the end (D691). No words of his own are recorded.
+It belongs to the run and not to the contract, so it is recorded here
+and not in the docket; the docket's entries of that set are D692 to
+D715.

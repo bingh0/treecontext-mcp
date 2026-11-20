@@ -713,7 +713,10 @@ selected (D613, D614).
   as load: the subagent stays in its own lane with its run "not yet
   known" until its stop event's transcript path or the client's run file
   places it, and is never put in a guessed run; both signals are named
-  assumptions on the fence. [ruled: D668, D669, D670]
+  assumptions on the fence. [ruled: D668, D669, D670] A placed lane's
+  rows all follow it into its run, and a run counts as "not yet known"
+  only the lanes that began to wait while it was joinable; a lane every
+  such run's whole file rules out stops waiting. [ruled: D704, D705]
 - **A workflow's run is a run like any other, opened without a brief
   and closed by nobody's call.** It opens at the launch, lists its
   lanes, and closes when its result arrives; nobody closes it by hand,
@@ -738,7 +741,8 @@ selected (D613, D614).
   client's stated one as the client's. A subagent that acts again under
   the same id is live again in its one lane; a stalled attempt and its
   retry are two subagents, joined only as enrichment. [ruled: D536,
-  D607, D608, D611] The build registers the client's
+  D607, D608, D611] The client's failure event outranks its list: no
+  later list brings back a subagent a failure named. [ruled: D702] The build registers the client's
   failure event, which install does not wire today. [chosen]
 - **Every row stands on its own, and complete beats quick.** A row
   carries when its event happened, its writer, its lane and its run;
@@ -754,9 +758,16 @@ selected (D613, D614).
   event; held events leave with their session at the valve and count in
   the byte budget, the pending file beside an older store is cut and
   then gapped past fixed sizes, never dropped in silence; those no
-  session takes with it are trimmed past the oldest session kept; a
-  merge carries them, with the workflow launches, and a plain archive
-  import restores them. [ruled: D673, D674, D675, D676]
+  session takes with it are trimmed past the later of the oldest
+  session kept and thirty days; a merge carries them, with the workflow
+  launches, and a plain archive import restores those the importing
+  store can place. [ruled: D673, D674, D696, D697] The valve keeps a
+  workflow's launch that may still be running, and a reply held for a
+  summary is cleared once the summary is written. [ruled: D698, D703]
+  While an older server holds the store after an upgrade, every event
+  the hooks would act on waits whole and is replayed in order by this
+  build's drain once it has migrated the store, so the journal reads as
+  if there had been no upgrade. [ruled: D706]
 - **The store keeps what was seen; the words shown are worked out when
   read.** An outcome, "not yet ended", "never identified", "stopped
   before finishing", is a reading of the evidence a row holds, so a
@@ -766,7 +777,10 @@ selected (D613, D614).
   backup, and each is ruled: naming the runs recorded as unnamed, and
   giving old lanes the summaries their replies held (D541, D548, D558).
   [chosen; the visionary's "language should reflect what the current
-  state is", D540]
+  state is", D540] A workflow's subagent with no stop event reads "not
+  yet ended" wherever it is shown. [ruled: D715] The doctor's label for
+  a run the client stopped listing with no result is "stopped
+  unfinished". [ruled: D712]
 - **Readers start from summaries and are told what lies behind them.**
   A session's own agent searches its own rows and its subagents'
   summaries; its reply leaves breadcrumbs to matches left in
@@ -774,6 +788,26 @@ selected (D613, D614).
   can list and walk. What is added to a conversation unasked, the
   packet and the line beside a result, is held under one size.
   [ruled: D553, D556, D538, D584]
+- **Settled during the build from the record, awaiting the visionary's
+  ratification (2026-11-19).** A run stopped unfinished stays in the
+  doctor's section while the store keeps it, and a row about briefs is
+  not a second section about workflows. [ruled: D716, D717] The limit
+  holds each addition on its own, all of a turn's within the client's
+  cap; a result delivered twice gets its line twice; a result whose
+  launch the journal never saw gets a line that gives no counts and
+  closes nothing. [ruled: D718, D719, D720] A notification is read only
+  from what the client alone writes, its head and its closing usage.
+  [ruled: D726] A run's skeleton export keeps the summary rows.
+  [ruled: D721] "Not yet ended" is on every surface that shows a
+  workflow's subagent, and a lane that only waits for its run is said to
+  be not settled and not yet known to be a workflow's. [ruled: D722,
+  D727] The role "workflow-subagent" is matched exactly; a brief dated
+  ahead of the clock says so; the packet bounds the lines of briefs and
+  cuts their names. [ruled: D723, D724, D728] The doctor says what an
+  unwired failure event loses for both kinds of subagent. [ruled: D725]
+  The locks beside the install record and the bindings file break a
+  dead holder's lock at once and a live one's only past a fixed age,
+  and remove only the lock they judged. [ruled: D729]
 - **Upkeep is owed to a signal, never to a calendar.** Probes are run
   again and payloads recorded anew only when the field check or a user
   reports something; no client is held at a version. [ruled: D572]
@@ -974,3 +1008,4 @@ newest lines had been prepended out of order.*
 - **2026-11-18** — post-draft pass (D617, interactive gate): the beta.5 section's citations corrected after the decisions review: restated rulings tagged `ruled` and no longer `chosen`; a `/restart` no longer said to carry a run; the three steps that write to an older store at the upgrade named (D541, D548, D558); the wider deferral of the other clients cited (D618).
 - **2026-11-18** — the interactive gate's rulings (D621 to D659) folded in: how the contract is bound (D634, D654, D655); the run's endings, the result line and the packet each restated whole in the docket (D639, D642, D643).
 - **2026-11-19** — the build's rulings of the day entered (D664 to D691): sizes bound from real recordings and extremes declined as contract rows (D664, D665); undocumented signals as hints and the two-runs join (D668 to D670); named agent types as lanes (D671); the drain at a headless exit (D672); the interviewer's gate rulings on held client events and on a run's close and membership, ratified (D673 to D686); the store-byte budget default to `256 MiB` (D687, D688). The "How the contract is bound" bullet restated; a held-events bullet added; the D141 and D255 index lines carry their amendments.
+- **2026-11-19** — the visionary's second set of rulings of the day entered (D692 to D715): D688 ratified; three rules the build had made and five gate rulings ratified (D696 to D711), the held-events bullet restated with them and the upgrade's window added; the doctor's "stopped unfinished", the join signals watched, the named type's start line and "not yet ended" (D712 to D715). The build's own resolutions and decisions entered as the interviewer's, awaiting ratification (D716 to D729), in one bullet of their own.
