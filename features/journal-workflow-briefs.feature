@@ -75,7 +75,7 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
     Examples:
       | reviewers | defaults | total | start |
       | 1         | 2        | 3     | 3     |
-      | 1         | 0        | 1     | 3     |
+      | 2         | 0        | 2     | 3     |
       | 1         | 2        | 3     | 1     |
       | 1         | 2        | 3     | 64    |
       | 2         | 2        | 4     | 3     |

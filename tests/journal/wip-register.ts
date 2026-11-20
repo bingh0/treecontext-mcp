@@ -374,6 +374,19 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // no recording of a workflow starting a `general-purpose` subagent; the
     // D499, D500 and D549 scenarios and the workers' scenarios (D507, D508,
     // D530, D531, D633) are other units'.
+    // The charter pass of D693 for units 16 and 18 (2026-11-20) reworded
+    // one row: the D500/D499 outline's row of 1 reviewer and 0 default
+    // subagents reads 2 and 0, the size of workflow-named-agent-type
+    // (2.1.328), the only recording whose workflow starts a named type; the
+    // brief and the checkpoint in effect are the journal's own state,
+    // written through the library. Waiting on a new recording: a workflow
+    // that starts a reviewer beside default subagents (D499, D500 and the
+    // outline's other rows), two launches each starting a reviewer (D499),
+    // reviewers that write a checkpoint through treecontext before they end
+    // (D500, D549), and every worker scenario (D507, D508, D530, D531,
+    // D633): no recording holds a workflow subagent starting a headless
+    // worker with `treecontext run`. D549's 64 reviewers stay as 6d3d92a
+    // left them.
     scenarios: [
       "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
       "the brief's run names the workflow launch each of its legs ran in",
