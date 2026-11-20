@@ -73,6 +73,8 @@ import { hostProbe, processReadings, sameProcessStart, type ProcessProbe } from 
 import { hasRegistry, registryChainOf, registryHasColumn, retireAllSubagents, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-endings.js'
 import { forgetDefaultAgents } from './field-check-marks.js'
+import { neverIdentifiedRunRowsOfSession } from './persistence/run-by-names.js'
+import { WHY_SESSION_ENDED } from './run-by.js'
 
 /** `ended` on a session's own registration: its end event arrived. */
 export const SESSION_ENDED_BY_EVENT = 'session-end'
@@ -158,6 +160,14 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
   try { payload = JSON.parse(e.payload) as Record<string, unknown> } catch { /* a cut payload: no reason read */ }
   const reason = sessionEndReasonOf(payload)
   const noticer = sessionEndNoticer(reason)
+  // D540: a session the journal never identified ends: a run its agent
+  // opened or closed, not yet known, reads "never identified", with why.
+  // Named all the same if its echo or the session's registration turns up
+  // later (run-by-names.ts). Any reason: nothing names it at its end.
+  if (db.prepare("SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ''").get(e.sessionId) === undefined) {
+    neverIdentifiedRunRowsOfSession(db as never, e.sessionId, WHY_SESSION_ENDED, e.receivedAt)
+    return
+  }
   // An end older than the session's latest start (a resume that registered
   // before an end held at the door landed) ends nothing: that life is over
   // and the session runs again. The latest start is `resumed_at` where the

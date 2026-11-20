@@ -48,6 +48,7 @@ import { WORKFLOW_SUBAGENT_START_LINE } from '../../../src/hooks/subagent-start.
 import { UNAVAILABLE_RESULT_LINE } from '../../../src/hooks/workflow-result.js'
 import { ARCHIVED_RUN_KEY } from '../../../src/run-kinds.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
+import { readRunByStep } from './journal-workflow-continuity-run-by.steps.js'
 
 type Events = Array<Record<string, unknown>>
 
@@ -731,6 +732,8 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
   })
 
   reg.define(/^an agent reads the run "(?:r1)"$/, async (w: WorkflowOutageWorld) => {
+    // The same words read a run's opener and closer (the run-by steps).
+    if (w.wo === undefined) { await readRunByStep(w as never); return }
     w.wo!.runRead = await readRun(w)
   })
 

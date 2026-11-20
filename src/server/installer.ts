@@ -6533,6 +6533,10 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       const { unwatchedSessions, unwatchedSessionsRow } = await import('../session-ends.js')
       const unwatched = unwatchedSessionsRow(unwatchedSessions(db as never))
       if (unwatched !== null) results.push({ check: 'Session ends', status: unwatched.status, detail: `${boundStore}: ${unwatched.detail}` })
+      // D541: the runs whose opener or closer reads "never identified".
+      const { neverIdentifiedRunsRow } = await import('../persistence/run-by-names.js')
+      const never = neverIdentifiedRunsRow(db as never)
+      if (never !== null) results.push({ check: 'Runs never identified', status: never.status, detail: `${boundStore}: ${never.detail}` })
     } catch {
       // The schema section reports an unreadable store in its own voice.
     } finally {

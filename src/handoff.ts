@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { sessionOf, NO_SESSION } from './dedup-identity.js'
 import { WRITER_STAMP_KEYS } from './persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND } from './run-kinds.js'
+import type { RunByWording } from './run-by.js'
 import { runReadOf, lanesReadingOf, RUN_READ_LIST_LIMIT, type RunRead } from './run-read.js'
 import type { RunCensus } from './workflow-run-census.js'
 import { FIRST_MOMENTS_NOTE, doorLineNote, errorTailNote, firstMomentLegName, summaryLegName, type RunForm } from './run-export.js'
@@ -219,6 +220,9 @@ export interface HandoffExporter {
   /** The workflow runs a default handoff gives a line each, and how many
    *  workflow subagents' summaries its rows leave out (D567, D586). */
   workflowHandoff?(): { runs: RunCensus[]; leftOut: number }
+  /** Who opened and who closed a run, as a reader is told it (run-by.ts,
+   *  D515, D540, D639): FlatStore.runBy. */
+  runBy?(run: string): { opened_by: RunByWording | null; closed_by: RunByWording | null }
 }
 
 /** The version of treecontext that wrote a file: this package's own. Both
@@ -426,6 +430,9 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     ...(opts.run !== undefined
       ? { run: opts.run, ...runLines, ...(innerRuns.length > 0 ? { inner_runs: innerRuns } : {}) }
       : {}),
+    // D515, D540, D639: who opened the run and who closed it, each in the
+    // one of four the row's state reads as now.
+    ...(opts.run !== undefined && typeof store.runBy === 'function' ? { run_by: store.runBy(opts.run) } : {}),
     // D494/D635, D536, D611: a workflow run's lanes, each subagent's
     // outcome read from its evidence when the export was made, the three
     // outcomes counted apart, and what the client's run file shows, as

@@ -36,6 +36,7 @@ import type {
 import { Persistence } from './persistence/store.js'
 import type { PersistedNode } from './persistence/store.js'
 import { contentFingerprint } from './fingerprint.js'
+import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } from './run-by.js'
 import { dbg } from './debug.js'
 import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, parseMeta, NO_SESSION } from './dedup-identity.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
@@ -94,7 +95,7 @@ import {
 import { registryChainOf } from './persistence/session-registry.js'
 import { readRunCensus, type RunCensus } from './workflow-run-census.js'
 import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
-import { lanesReadingOf } from './run-read.js'
+import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
 import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
@@ -445,6 +446,16 @@ function idsIn(v: unknown): string[] {
 function stampedWriter(stamped: Record<string, unknown> | undefined): string | null {
   const w = stamped?.['_writer']
   return typeof w === 'string' && w.trim() !== '' ? w : null
+}
+
+/** A run's open or close that names no one (D515, D516, D540): not yet
+ *  known when a door stamped it and could not tell the writer, or the
+ *  session it was called in was not identified (the tools door; learned
+ *  from the call's echo or the session's registration, run-by-names.ts);
+ *  never identified when the library's caller named no one, with no session
+ *  to learn it from. Never "unnamed". */
+function unknownBy(pending: boolean, stamped: Record<string, unknown> | undefined): Record<string, unknown> {
+  return pending || stamped !== undefined ? { [BY_SRC_KEY]: BY_PENDING } : { [BY_SRC_KEY]: BY_NEVER_IDENTIFIED, [BY_WHY_KEY]: WHY_LIBRARY_NAMED_NO_ONE }
 }
 
 /** A run's open or close line, with the caller's own words after it when
@@ -1009,7 +1020,7 @@ export class FlatStore implements MemoryStore {
     const parentLegRef = pending ? undefined : opts.parentLeg
     const parentLeg = parentLegRef ? legOf(this.db, parentLegRef) : null
     const by = pending ? null
-      : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped) ?? 'unnamed')
+      : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped))
     const line = runOpenLine(opts.run, by, opts.parentRun ?? null, parentLegRef ? (parentLeg?.role ?? null) : undefined)
     const r = await this.insert(withNote(line, opts.note), {
       createdAt: at,
@@ -1017,7 +1028,7 @@ export class FlatStore implements MemoryStore {
       metadata: {
         ...opts.stamped,
         kind: RUN_OPEN_KIND, run: opts.run, [OPENED_VIA_KEY]: 'explicit',
-        ...(by !== null ? { [OPENED_BY_KEY]: by } : { [BY_SRC_KEY]: BY_PENDING }),
+        ...(by !== null ? { [OPENED_BY_KEY]: by } : unknownBy(pending, opts.stamped)),
         ...(opts.parentRun ? { [PARENT_RUN_KEY]: opts.parentRun } : {}),
         ...(parentLegRef ? { [PARENT_LEG_KEY]: { session_id: parentLegRef.sessionId, agent_id: parentLegRef.agentId, role: parentLeg?.role ?? null } } : {}),
       },
@@ -1041,7 +1052,7 @@ export class FlatStore implements MemoryStore {
     const at = opts.at ?? Date.now() / 1000
     const open = runOpenOf(this.db, this.treeId, opts.run)
     const by = opts.pendingBy === true ? null
-      : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped) ?? 'unnamed')
+      : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped))
     const refs = [...new Set([...(open ? [open.nodeId] : []), ...idsIn(opts.stamped?.['refs'])])]
     const r = await this.insert(withNote(runCloseLine(opts.run, by, opts.reason), opts.note), {
       createdAt: at,
@@ -1049,7 +1060,7 @@ export class FlatStore implements MemoryStore {
       metadata: {
         ...opts.stamped,
         kind: RUN_CLOSE_KIND, run: opts.run, [REASON_KEY]: opts.reason,
-        ...(by !== null ? { [CLOSED_BY_KEY]: by } : { [BY_SRC_KEY]: BY_PENDING }),
+        ...(by !== null ? { [CLOSED_BY_KEY]: by } : unknownBy(opts.pendingBy === true, opts.stamped)),
         ...(refs.length > 0 ? { refs } : {}),
       },
     })
@@ -1510,7 +1521,8 @@ export class FlatStore implements MemoryStore {
           metadata: {
             kind: RUN_OPEN_KIND, run: o.launch.run,
             [OPENED_VIA_KEY]: OPENED_VIA_WORKFLOW,
-            ...(by !== null ? { [OPENED_BY_KEY]: by } : {}),
+            // D515: not yet known, until the session's registration names it.
+            ...(by !== null ? { [OPENED_BY_KEY]: by } : { [BY_SRC_KEY]: BY_PENDING }),
             ...(label !== null ? { [WORKFLOW_LABEL_KEY]: label } : {}),
             ...(o.launch.taskId !== null ? { [WORKFLOW_TASK_KEY]: o.launch.taskId } : {}),
             ...(o.launchCallId ? { [WORKFLOW_LAUNCH_CALL_KEY]: o.launchCallId } : {}),
@@ -1808,6 +1820,20 @@ export class FlatStore implements MemoryStore {
     // from the census, so a reply carrying both cannot disagree with itself.
     const census = this.runCensus(run)
     return census !== null ? lanesReadingOf(census) : null
+  }
+
+  /** Who opened and who closed a run, as a reader is told it (run-by.ts):
+   *  a workflow's run by its census, open again after a relaunch and naming
+   *  no closer when it stopped unfinished (D639). */
+  runBy(run: string): ReturnType<typeof runByRead> {
+    this.ensureOpen()
+    const census = this.runCensus(run)
+    const workflow = census === null || census.launches === 0 ? undefined : {
+      open: census.closed === false && census.unlistedAt === null,
+      stopped: census.closed === false && census.unlistedAt !== null
+        ? ((census.stoppedWithSession ?? null) !== null ? STATE_STOPPED_WITH_SESSION : STATE_STOPPED_BEFORE_FINISHING) : null,
+    }
+    return runByRead(this.db, this.treeId, run, workflow)
   }
 
   /** The census of a workflow run, the reading the line beside a result is

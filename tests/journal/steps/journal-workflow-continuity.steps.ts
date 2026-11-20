@@ -65,10 +65,11 @@ import { IngestionLoop } from '../../../src/server/ingestion.js'
 import { type WorkflowCloseWorld, workflowContinuityCloseDefiner } from './journal-workflow-continuity-close.steps.js'
 import type { WorkflowOutageWorld } from './journal-workflow-outage.steps.js'
 import { type WorkflowEndsWorld, workflowContinuityEndsDefiner } from './journal-workflow-continuity-ends.steps.js'
+import { type RunByWorld, workflowContinuityRunByDefiner } from './journal-workflow-continuity-run-by.steps.js'
 
 type HookBlock = Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; timeout?: number }> }>>
 
-export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld, WorkflowOutageWorld, WorkflowEndsWorld {
+export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld, WorkflowOutageWorld, WorkflowEndsWorld, RunByWorld {
   wcSettings?: HookBlock
   wcList?: EventList
   wcDoctor?: CliRun
@@ -342,6 +343,7 @@ const workflowLines = (out: string): string[] => out.split('\n').filter((l) => /
 export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>): void => {
   workflowContinuityCloseDefiner(reg)
   workflowContinuityEndsDefiner(reg)
+  workflowContinuityRunByDefiner(reg)
   reg.define(/^a fresh install of (\S+)$/, async (w: WorkflowContinuityWorld, release: unknown) => {
     const r = isThisRelease(String(release))
     expect(r.ok, `this build is not cut for ${String(release)}: ${r.why}`).toBe(true)

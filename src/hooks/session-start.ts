@@ -25,6 +25,7 @@ import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
 import { lateRunTold } from '../persistence/outage.js'
+import { nameRunRowsOfSession, takeRunByPassReport, runByPassLine } from '../persistence/run-by-names.js'
 
 /** The packet when the session before this clear cannot be identified. */
 export const UNKNOWN_PREDECESSOR =
@@ -321,6 +322,15 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         const at = Date.now() / 1000
         self = { ...self, worktree: registerSelf(db, sessionId, self, at) }
         placed = true
+        // D515: the journal now knows this session; a run its agent opened
+        // or closed before it was identified is named where the records show
+        // who (the call's echo, run-by-names.ts), never by a guess.
+        try {
+          const named = nameRunRowsOfSession(db as never, sessionId, at)
+          if (named.length > 0) dbg('hook:session-start', 'runs named now the session is identified', { rows: named.length })
+        } catch (err) {
+          dbg('hook:session-start', 'the runs of this session not yet named could not be read — named at its echo or a later start', { error: messageOf(err) })
+        }
         // D528: the client's process, so a later start can tell this session
         // gone from one idle in another terminal (session-ends.ts). The
         // wrapper execs into node, so the hook's parent is the client.
@@ -427,7 +437,19 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           dbg('hook:session-start', 'the runs completed late could not be read — carried at a later start', { error: messageOf(err) })
         }
       }
-      const kept = [...found, ...stopped, ...late, ...(briefs?.aside ?? [])]
+      // D541, D548: what the upgrade's pass over runs recorded as "unnamed"
+      // did, said once, at the first start after it, with the lines that
+      // never give way. A store the pass had nothing to do in says nothing.
+      let upgraded: string[] = []
+      if (source !== 'compact') {
+        try {
+          const r = takeRunByPassReport(db)
+          if (r !== null) upgraded = [runByPassLine(r)]
+        } catch (err) {
+          dbg('hook:session-start', 'the upgrade pass\'s report could not be read — told at a later start', { error: messageOf(err) })
+        }
+      }
+      const kept = [...upgraded, ...found, ...stopped, ...late, ...(briefs?.aside ?? [])]
       if (source === 'clear') {
         try {
           const now = new Date()

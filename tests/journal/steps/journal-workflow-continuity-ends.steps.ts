@@ -176,6 +176,50 @@ async function stepAUpToClear(w: WorkflowEndsWorld): Promise<void> {
   expect(sql(w, "SELECT 1 FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL AND ended IS NULL", w.weRun.run)).toHaveLength(3)
 }
 
+/** session-killed-with-workflow-running's S1 up to its subagents' calls,
+ *  its client a passing stand-in (killed) or one that lingers. Exported
+ *  for the run-by steps (D540's ending at a kill). */
+export const killedSession = async (w: WorkflowEndsWorld, client: 'passing' | 'lingering' = 'passing'): Promise<void> => {
+  await openCaptureWorld(w)
+  const events = recordedSession(KILLED.version, KILLED.file)
+  const next = events.findIndex((e, i) => i > 1 && e['hook_event_name'] === 'SessionStart')
+  expect(next, 'the recording holds the next session\'s start').toBeGreaterThan(1)
+  // The killed session sent no end event.
+  expect(events.slice(0, next).some((e) => e['hook_event_name'] === 'SessionEnd')).toBe(false)
+  const start = events.findIndex((e) => e['hook_event_name'] === 'SessionStart')
+  fire(w, events, 0, start - 1, yesterdayLocal(10))
+  fire(w, events, start, start, yesterdayLocal(10) + start, client === 'passing' ? { client: 'passing' } : {
+    lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) },
+  })
+  const lastOfS1 = events.findIndex((e, i) => i > start && e['session_id'] !== events[start]!['session_id']) - 1
+  fire(w, events, start + 1, lastOfS1, yesterdayLocal(10) + start + 1)
+  await drainStaging(w)
+  w.weRun = { ...workflowOf(events, lastOfS1), events }
+  w.weSessions = { S1: String(events[start]!['session_id']), S2: String(events[next]!['session_id']) }
+  const [self] = sql<{ pid: number | null; ended: string | null }>(w, "SELECT pid, ended FROM session_registry WHERE session_id = ? AND agent_id = ''", w.weSessions['S1']!)
+  expect(self?.pid, 'the killed session\'s client process was recorded').not.toBeNull()
+  expect(self?.ended).toBeNull()
+  expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', w.weRun.run)).toEqual([{ ended_at: null, unlisted_at: null }])
+  expect(sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL AND ended IS NULL', w.weRun.run).map((r) => r.agent_id))
+    .toContain(w.weRun.names['s2'])
+}
+
+/** The next session S2 starts in the checkout and notices S1. */
+export const nextSessionStarts = async (w: WorkflowEndsWorld): Promise<void> => {
+  const events = w.weRun!.events
+  const next = events.findIndex((e) => e['session_id'] === w.weSessions!['S2'])
+  const start = events.findIndex((e, i) => i >= next && e['hook_event_name'] === 'SessionStart')
+  const at = yesterdayLocal(11)
+  // S2's client a stand-in that stays alive while the scenario reads.
+  w.wePacket = contextOf([
+    ...fire(w, events, next, start - 1, at),
+    ...fire(w, events, start, start, at + (start - next), { lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) } }),
+  ])
+  await drainStaging(w)
+  w.weAt = { ...w.weAt, noticed: startMomentOf(w, w.weSessions!['S2']!, at + (start - next)) }
+}
+
+
 export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>): void => {
   // ── a /clear (D637, D519) ───────────────────────────────────────
 
@@ -386,45 +430,6 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     sql(w, 'SELECT * FROM session_registry WHERE session_id = ? ORDER BY agent_id', w.weSessions!['S1']!),
     sql(w, 'SELECT * FROM workflow_launches WHERE session_id = ? ORDER BY task_id', w.weSessions!['S1']!),
   ])
-
-  const killedSession = async (w: WorkflowEndsWorld, client: 'passing' | 'lingering' = 'passing'): Promise<void> => {
-    await openCaptureWorld(w)
-    const events = recordedSession(KILLED.version, KILLED.file)
-    const next = events.findIndex((e, i) => i > 1 && e['hook_event_name'] === 'SessionStart')
-    expect(next, 'the recording holds the next session\'s start').toBeGreaterThan(1)
-    // The killed session sent no end event.
-    expect(events.slice(0, next).some((e) => e['hook_event_name'] === 'SessionEnd')).toBe(false)
-    const start = events.findIndex((e) => e['hook_event_name'] === 'SessionStart')
-    fire(w, events, 0, start - 1, yesterdayLocal(10))
-    fire(w, events, start, start, yesterdayLocal(10) + start, client === 'passing' ? { client: 'passing' } : {
-      lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) },
-    })
-    const lastOfS1 = events.findIndex((e, i) => i > start && e['session_id'] !== events[start]!['session_id']) - 1
-    fire(w, events, start + 1, lastOfS1, yesterdayLocal(10) + start + 1)
-    await drainStaging(w)
-    w.weRun = { ...workflowOf(events, lastOfS1), events }
-    w.weSessions = { S1: String(events[start]!['session_id']), S2: String(events[next]!['session_id']) }
-    const [self] = sql<{ pid: number | null; ended: string | null }>(w, "SELECT pid, ended FROM session_registry WHERE session_id = ? AND agent_id = ''", w.weSessions['S1']!)
-    expect(self?.pid, 'the killed session\'s client process was recorded').not.toBeNull()
-    expect(self?.ended).toBeNull()
-    expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', w.weRun.run)).toEqual([{ ended_at: null, unlisted_at: null }])
-    expect(sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL AND ended IS NULL', w.weRun.run).map((r) => r.agent_id))
-      .toContain(w.weRun.names['s2'])
-  }
-
-  const nextSessionStarts = async (w: WorkflowEndsWorld): Promise<void> => {
-    const events = w.weRun!.events
-    const next = events.findIndex((e) => e['session_id'] === w.weSessions!['S2'])
-    const start = events.findIndex((e, i) => i >= next && e['hook_event_name'] === 'SessionStart')
-    const at = yesterdayLocal(11)
-    // S2's client a stand-in that stays alive while the scenario reads.
-    w.wePacket = contextOf([
-      ...fire(w, events, next, start - 1, at),
-      ...fire(w, events, start, start, at + (start - next), { lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) } }),
-    ])
-    await drainStaging(w)
-    w.weAt = { ...w.weAt, noticed: startMomentOf(w, w.weSessions!['S2']!, at + (start - next)) }
-  }
 
   reg.define(/^its session is noticed gone at the next session's start$/, async (w: WorkflowEndsWorld) => {
     await nextSessionStarts(w)

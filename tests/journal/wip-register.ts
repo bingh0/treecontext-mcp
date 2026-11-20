@@ -372,6 +372,34 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    workflow lanes' registrations, so the importing store's read has no
     //    lanes to show. What would unblock it: a run export that carries its
     //    workflow lanes and a read of imported lanes, marked as imported.
+    // Unit 8 (2026-11-20) bound who opened and closed a run (D515, D516,
+    // D540's four states, D541's pass, its doctor count, D548's first
+    // session and its store with none), the older stores recorded by the
+    // published 0.1.0-beta.4 itself (tests/fixtures/installs/0.1.0-beta.4/
+    // make-unnamed-runs-stores.mjs). Rows bound inside outlines still held
+    // here: the "never identified" outline's row "ends"; the endings
+    // outline's rows for a result (workflow-3-subagents-2-calls), a kill
+    // (session-killed-with-workflow-running) and an unlisting
+    // (workflow-stopped-by-tool). Still held, each with what would unblock it:
+    //  - the "never identified" row "is noticed gone": a session the journal
+    //    never identified has no registration, so no client process is on
+    //    record for a later start to find gone; it would need the server to
+    //    record its client's process on the row it could not place;
+    //  - "named when evidence turns up later": nothing ties an imported
+    //    run row from another store to this store's unidentified row (the
+    //    run's name alone is not evidence of who wrote this row); needs a
+    //    ruling on what an import may correct, and a recorded store pair;
+    //  - the endings outline's exit row: as D519's exit (no recording);
+    //  - the relaunch of a run reading "stopped before finishing": no
+    //    recording holds a stop, a list that drops it, then a relaunch
+    //    (workflow-stopped-and-relaunched relaunches before any list drops
+    //    it; workflow-relaunch-of-finished-run relaunches a finished run);
+    //  - D558's two scenarios: the pass over lanes is not built; it needs an
+    //    older store holding workflow lanes with structured replies, which
+    //    the generator above could record by replaying a 2.1.327 workflow
+    //    through 0.1.0-beta.4's hooks, and a reading of which reply the
+    //    records tie to one subagent (0.1.0-beta.4 journaled every subagent
+    //    of a type under one writer). Row 349|5 is an extreme size (D665).
     scenarios: [
       "a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent",
       "a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session",
@@ -397,17 +425,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "<run> is still closed by hand through the tools",
       "<asker> asking from the command line to close a workflow's run is refused with the same reply",
       "a workflow's run left open is settled when its session <ending>",
-      "a run's opener and closer read \"not yet known\" until the journal learns which session it was",
-      "a run opened in a session not yet identified is never recorded as \"unnamed\"",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",
-      "a run in the state <state> has its opener or closer read <wording>",
       "a workflow's run closed with no agent named reads <ending> after <event>",
       "a workflow's run that has ended is open again when it is relaunched",
-      "of <runs> \"unnamed\" runs, <named> are named from the records once and <unsettled> read \"never identified\"",
-      "the doctor counts the runs read \"never identified\" and those written before beta.5",
-      "the first session after the upgrade waits for the pass over <runs> runs, behind a backup, and <told>",
-      "a store with no \"unnamed\" runs opens with no wait and no line about them",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
       "a lane whose reply the records do not tie to its subagent is left without a summary",
       "a workflow that runs while an older server still holds the store after install --force is journaled as if there had been no upgrade",

@@ -25,3 +25,24 @@ SubagentStop), each command naming `--client claude-code`, and neither
 SessionEnd nor StopFailure; it wrote no `tc-session-end` and no
 `tc-stop-failure` script. Read by the journal-workflow-continuity binding
 of "an installation made before 0.1.0-beta.5".
+
+`unnamed-runs/<name>/treecontext.db` (recorded 2026-11-20, Linux): stores
+the published `treecontext-mcp@0.1.0-beta.4` wrote, each made by
+`make-unnamed-runs-stores.mjs` (beside this file) running that build's own
+library (`FlatStore`), its own MCP server's insert tool (the caller an MCP
+client over a linked pair) and its own hook scripts (`post-tool-use`,
+`session-start`) against a scratch home and project under the system's
+temporary directory, then copied out with `VACUUM INTO`. Nothing in them is
+this build's writing or written by hand. Each run is opened and closed
+through the insert tool by a Claude Code session no hook had registered,
+which 0.1.0-beta.4 records as opened and closed by "unnamed"; the calls'
+PostToolUse echoes are captured and drained by 0.1.0-beta.4's own drain. A
+"settled" session is registered afterwards by 0.1.0-beta.4's SessionStart
+hook (source `resume`), so the journal's own records then show who it was;
+an "unsettled" one never is; a "library" run is opened through the library
+with no one named. `runs-0` holds one run of a session registered before
+its calls (named at insert); `runs-1-named-1`, `runs-1-named-0` and
+`runs-7-named-5` (5 settled, 1 unsettled, 1 library) hold that many runs
+recorded "unnamed". `strings` over each finds no home directory, user or
+host name. Read by the journal-workflow-continuity binding of the upgrade's
+pass (D541, D548) and tests/run-by-pass.test.ts.

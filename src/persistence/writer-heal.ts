@@ -53,6 +53,7 @@ import {
   storeSupersedesFor, runOpenLine, runCloseLine, BY_SRC_KEY, BY_PENDING, BY_ECHO, RUN_OPEN_KIND, RUN_CLOSE_KIND,
   OPENED_BY_KEY, CLOSED_BY_KEY, REASON_KEY, PARENT_RUN_KEY, PARENT_LEG_KEY,
 } from '../runs.js'
+import { BY_NEVER_IDENTIFIED, BY_WHY_KEY } from '../run-by.js'
 
 const BOOKMARK = 'bookmark'
 
@@ -489,7 +490,10 @@ export function healWriterFromEcho(db: Database, opts: {
     // registration name the run back. Nothing here is set at insert from a
     // guess, so there is nothing to undo.
     const runKind = next['kind']
-    if ((runKind === RUN_OPEN_KIND || runKind === RUN_CLOSE_KIND) && next[BY_SRC_KEY] === BY_PENDING && typeof next['run'] === 'string') {
+    // D540: a row read "never identified" is named by its echo all the
+    // same, when the echo turns up late, as any late correction is.
+    if ((runKind === RUN_OPEN_KIND || runKind === RUN_CLOSE_KIND) && (next[BY_SRC_KEY] === BY_PENDING || next[BY_SRC_KEY] === BY_NEVER_IDENTIFIED) && typeof next['run'] === 'string') {
+      delete next[BY_WHY_KEY]
       const run = next['run']
       const parentRun = typeof next[PARENT_RUN_KEY] === 'string' ? next[PARENT_RUN_KEY] : null
       const reason = typeof next[REASON_KEY] === 'string' ? next[REASON_KEY] : ''

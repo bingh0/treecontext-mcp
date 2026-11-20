@@ -670,8 +670,14 @@ export function createServer(
           // D283, D293: a writer the registry read provisionally,
           // concurrently or ambiguously is not yet known, so the row records
           // nothing that depends on who until the call's echo names it.
-          const pendingBy = typeof m['_writer_src'] === 'string' && NON_EXACT_STAMPS.has(m['_writer_src'])
-          const pendingNote = 'The writer could not be told apart at insert, so who this is by is pending: the call\'s own echo sets it when it is captured.'
+          // D515, D516: a session the journal has not identified (no stamp,
+          // the caller naming no one) is not yet known, never "unnamed": the
+          // call's echo, or the session's registration, names it later.
+          const unidentified = by === undefined && typeof m['_writer'] !== 'string'
+          const pendingBy = unidentified || (typeof m['_writer_src'] === 'string' && NON_EXACT_STAMPS.has(m['_writer_src']))
+          const pendingNote = unidentified
+            ? 'The journal has not identified the session this call came from, so who this is by is not yet known: it is named when the journal learns which session it was, and reads "never identified" if the session ends first.'
+            : 'The writer could not be told apart at insert, so who this is by is pending: the call\'s own echo sets it when it is captured.'
           const at = Date.now() / 1000
           if (marker === RUN_OPEN_KIND) {
             // An inner run opened by a registered leg names that leg as the
