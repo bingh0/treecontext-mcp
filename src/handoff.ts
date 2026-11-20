@@ -473,7 +473,7 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   // reply stays within the size a reply is limited to, else counted. A
   // file lists them all; a page asked for is that page.
   if (runRead !== null && runRead.summarizedListed && inline
-    && Buffer.byteLength(text, 'utf8') > (opts.runReadLimit ?? RUN_READ_LIST_LIMIT)) {
+    && text.length > (opts.runReadLimit ?? RUN_READ_LIST_LIMIT)) {
     text = textWith(runReadOf(census!, { list: false }))
   }
   return { text, entries: nodes.length, total, omitted, notes, runLines, innerRuns, innerRunsLine, leftOutLine }

@@ -11,8 +11,8 @@
  * its stop, its summary, any gap in its lane). It carries no summary's
  * text: a summary is a pointer (the entry's id), read with
  * treecontext_export and node_id. The subagents that ended with a summary
- * are listed too when the whole reply stays within the size a reply is
- * limited to (RUN_READ_LIST_LIMIT, measured by handoff.ts on the reply it
+ * are listed too when the whole reply stays within the conversation-sized
+ * budget (RUN_READ_LIST_LIMIT, measured by handoff.ts on the reply it
  * builds), else counted, with the way to read them RUN_READ_PAGE at a time
  * and the way to read one by its id.
  *
@@ -28,7 +28,6 @@
  * Where the rulings were silent, the builder's picks are marked "choice N"
  * where they are made; the list is in the unit's report.
  */
-import { REPLY_CEILING_BYTES } from './server/reply-ceiling.js'
 import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, CLIENT_WORDS_MARK, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, outcomeCounts, type LaneRead } from './subagent-endings.js'
 import type { RunCensus } from './workflow-run-census.js'
 import { quoteClientText, type ResultLineSubagent } from './workflow-result-line.js'
@@ -38,14 +37,10 @@ import { heardAt } from './heard-at.js'
 /** The subagents that ended with a summary a page of the read holds. */
 export const RUN_READ_PAGE = 50
 
-/** The size a reply is limited to, past which the subagents that ended
- *  with a summary are counted and not listed (D522), in bytes of the whole
- *  inline reply: the reply ceiling the tools' replies already have
- *  (reply-ceiling.ts, D287). Choice 1: the docket asks for "the limit the
- *  tools' replies already have", and the one the server names is that
- *  ceiling; which limit D522 means is the owner's to say, and this is the
- *  one place it is set (read by handoff.ts buildHandoff alone). */
-export const RUN_READ_LIST_LIMIT = REPLY_CEILING_BYTES
+/** The conversation-sized budget in characters of the whole inline reply,
+ *  past which the subagents that ended with a summary are counted and not
+ *  listed (D522; read by handoff.ts buildHandoff alone). */
+export const RUN_READ_LIST_LIMIT = 25_000
 
 /** A run whose launch the journal never saw (one an earlier build opened):
  *  how often it was launched is not claimed, and whether it is open is not

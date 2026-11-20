@@ -538,30 +538,33 @@ describe('a run too large to list (D522: SYNTHETIC, no recording holds a run of 
   })
 
   it('the reply\'s lanes hold only the others once the summarized are counted, and every lane when they are listed', () => {
-    const c = census(1000, 9)
-    const exporter: HandoffExporter = {
-      namespace: 'project', handoffRows: () => ({ nodes: [], total: 0 }), runRows: () => ({ nodes: [], total: 0 }),
-      runLanes: () => ({ lanes: c.lanes as unknown[], outcomes: {}, run_file: {} }), runCensus: () => c,
+    expect(RUN_READ_LIST_LIMIT).toBe(25_000)
+    const makeRead = (c: RunCensus) => {
+      const exporter: HandoffExporter = {
+        namespace: 'project', handoffRows: () => ({ nodes: [], total: 0 }), runRows: () => ({ nodes: [], total: 0 }),
+        runLanes: () => ({ lanes: c.lanes as unknown[], outcomes: {}, run_file: {} }), runCensus: () => c,
+      }
+      type Head = { lanes: unknown[]; run_read: { ended_with_a_summary: { listed: unknown; count: number } } }
+      return (o: { runReadLimit?: number; path?: string | null }): Head => JSON.parse(buildHandoff(exporter, { form: 'skeleton', project: 'p', path: o.path ?? null, ...(o.path === undefined || o.path === null ? { inlineLimit: 10 } : {}), ...(o.runReadLimit !== undefined ? { runReadLimit: o.runReadLimit } : {}), run: 'r7' }).text) as Head
     }
-    type Head = { lanes: unknown[]; run_read: { ended_with_a_summary: { listed: unknown; count: number } } }
-    const read = (o: { runReadLimit?: number; path?: string | null }): Head => JSON.parse(buildHandoff(exporter, { form: 'skeleton', project: 'p', path: o.path ?? null, ...(o.path === undefined || o.path === null ? { inlineLimit: 10 } : {}), ...(o.runReadLimit !== undefined ? { runReadLimit: o.runReadLimit } : {}), run: 'r7' }).text) as Head
-    // 1000 lanes of this shape fit the reply ceiling, so they are listed.
-    const whole = read({})
-    expect(whole.lanes).toHaveLength(1000)
-    expect(Array.isArray(whole.run_read.ended_with_a_summary.listed)).toBe(true)
-    // Over a smaller limit they are counted: the reply's lanes are the 9 worth a look.
-    const counted = read({ runReadLimit: 20_000 })
+    // A small run fits the 25,000-character budget, so every lane is listed.
+    const small = makeRead(census(10, 3))({})
+    expect(small.lanes).toHaveLength(10)
+    expect(Array.isArray(small.run_read.ended_with_a_summary.listed)).toBe(true)
+    // 1000 lanes pass RUN_READ_LIST_LIMIT, so they are counted: the reply's lanes are the 9 worth a look.
+    const readBig = makeRead(census(1000, 9))
+    const counted = readBig({})
     expect(counted.lanes).toHaveLength(9)
     expect(counted.run_read.ended_with_a_summary).toMatchObject({ count: 991, listed: expect.stringMatching(/^no/) })
     // A file lists every subagent whatever the limit: no reply is limited there.
-    const file = read({ path: 'x.json', runReadLimit: 20_000 })
+    const file = readBig({ path: 'x.json' })
     expect(file.lanes).toHaveLength(1000)
     expect(Array.isArray(file.run_read.ended_with_a_summary.listed)).toBe(true)
   })
 
-  it('the limit is of the whole reply: listed at exactly the limit, counted one byte over it, and the entries count toward it', () => {
-    const c = census(60, 2)
-    const nodes = Array.from({ length: 40 }, (_, i) => ({ nodeId: `row-${i}`, content: 'x'.repeat(500), metadata: { kind: 'note' } }))
+  it('the limit is of the whole reply: listed at exactly the limit, counted one character over it, and the entries count toward it', () => {
+    const c = census(10, 2)
+    const nodes = Array.from({ length: 20 }, (_, i) => ({ nodeId: `row-${i}`, content: 'x'.repeat(500), metadata: { kind: 'note' } }))
     const exporter: HandoffExporter = {
       namespace: 'project', handoffRows: () => ({ nodes: [], total: 0 }), runRows: () => ({ nodes, total: nodes.length }), runCensus: () => c,
     }
@@ -571,15 +574,15 @@ describe('a run too large to list (D522: SYNTHETIC, no recording holds a run of 
     }
     const whole = built()
     expect(Array.isArray(whole.listed)).toBe(true)
-    const size = Buffer.byteLength(whole.text, 'utf8')
+    const size = whole.text.length
     expect(size).toBeLessThan(RUN_READ_LIST_LIMIT)
     // Exactly at the limit: listed, the reply the same.
     expect(built(size).text).toBe(whole.text)
-    // One byte over the reply's size: counted.
+    // One character over the reply's size: counted.
     expect(built(size - 1).listed).toEqual(expect.stringMatching(/^no/))
     // The listing alone fits a limit the whole reply does not: counted (the
-    // 40 entries of 500 characters count toward the size).
-    const listing = Buffer.byteLength(JSON.stringify((JSON.parse(whole.text) as { run_read: { ended_with_a_summary: { listed: unknown } } }).run_read.ended_with_a_summary.listed), 'utf8')
+    // 25 entries of 500 characters count toward the size).
+    const listing = JSON.stringify((JSON.parse(whole.text) as { run_read: { ended_with_a_summary: { listed: unknown } } }).run_read.ended_with_a_summary.listed).length
     expect(listing + 1000).toBeLessThan(size)
     expect(built(listing + 1000).listed).toEqual(expect.stringMatching(/^no/))
   })
