@@ -359,7 +359,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     const listed = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { list_lanes_with_no_summary: {} } }))['list_lanes_with_no_summary'] as { count: number }
     expect(listed.count).toBe(without.length)
     // Caller with no session id keeps today's store-wide behaviour.
-    const noSession = parseTool(await (await mcpOver(w, { transport: 'http', claudeCwd: '/no-such-cwd-for-session' })).callTool({ name: 'treecontext_query', arguments: { query: 'anything' } }))
+    const noSession = parseTool(await (await mcpOver(w, { claudePid: 2_000_000_000, claudeCwd: '/no-such-cwd-for-session' })).callTool({ name: 'treecontext_query', arguments: { query: 'anything' } }))
     expect(noSession['lanes_with_no_summary']).toBe(`${String(without.length)} subagent lanes have no summary, ${String(live.length)} of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.`)
   }, 240_000)
 
