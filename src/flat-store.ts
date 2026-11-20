@@ -1039,8 +1039,6 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     const at = opts.at ?? Date.now() / 1000
     const open = runOpenOf(this.db, this.treeId, opts.run)
-    // D542, D543: a workflow's run is closed by no one's hand, whoever asks.
-    if (isWorkflowRun(this.db, opts.run, open?.metadata ?? null)) throw new WorkflowRunCloseRefusedError(opts.run)
     const by = opts.pendingBy === true ? null
       : opts.leg ? legWriterOf(legOf(this.db, opts.leg) ?? { role: null, agentId: opts.leg.agentId }) : (opts.by ?? stampedWriter(opts.stamped) ?? 'unnamed')
     const refs = [...new Set([...(open ? [open.nodeId] : []), ...idsIn(opts.stamped?.['refs'])])]
@@ -1920,6 +1918,10 @@ export class FlatStore implements MemoryStore {
     // D502: a brief for the role every default workflow subagent shares is
     // refused with nothing stored; the tool turns this into its reply.
     if (runKind === BRIEF_KIND && meta?.['brief_for'] === CATCH_ALL_BRIEF_ROLE) throw new BriefRefusedError()
+    // D542, D543: a workflow's run is closed by no one's hand, whoever asks
+    // and whichever door the close comes through (closeRun, the tools'
+    // insert and the library's insert all land here).
+    if (runKind === RUN_CLOSE_KIND && typeof meta?.['run'] === 'string' && isWorkflowRun(this.db, this.treeId, meta['run'])) throw new WorkflowRunCloseRefusedError(meta['run'])
     let runSupersedes: string[] | null = null
     if (runKind !== null && meta) {
       const m: Record<string, unknown> = { ...meta }
@@ -3839,7 +3841,24 @@ export class FlatStore implements MemoryStore {
         .all(treeId) as Array<{ src: string }>
       for (const p of pointers) carried.add(p.src)
     }
+    const workflowCloseRows = new Set<string>()
+    {
+      const viaOf = new Map<string, boolean>()
+      const parsed = rows.map((r) => ({ r, m: parseMeta(r.metadata_json) }))
+      for (const { m } of parsed) if (m?.['kind'] === RUN_OPEN_KIND && typeof m['run'] === 'string' && m[OPENED_VIA_KEY] === OPENED_VIA_WORKFLOW) viaOf.set(m['run'], true)
+      for (const { r, m } of parsed) {
+        if (m?.['kind'] !== RUN_CLOSE_KIND || typeof m['run'] !== 'string') continue
+        if (viaOf.get(m['run']) === true || isWorkflowRun(this.db, treeId, m['run'])) workflowCloseRows.add(r.node_id)
+      }
+    }
     for (const r of rows) {
+      // D542, D543, D652: a close of a workflow's run that another namespace
+      // or store holds ends nothing here. Copied into a lane that is no
+      // handoff lane it would hide the run from the packet, the status and
+      // the doctor and leave the result's own close unwritten, so it is not
+      // copied (choice 2: counted with the duplicates, which keeps the
+      // disclosed counts summing to the source's).
+      if (workflowCloseRows.has(r.node_id)) { skippedDuplicate++; continue }
       if (!opts.preserveIds && carried.has(r.node_id)) {
         // Present by back-pointer: the same idempotent class the
         // cross-store merge counts as present-by-id, so it shares the

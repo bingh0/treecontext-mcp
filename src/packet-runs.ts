@@ -73,7 +73,7 @@ function packetRunOf(census: RunCensus): PacketRun {
  *  recently first (D643's order for what gives way: the stuck ones last). */
 export function openRunsOf(db: Db, treeId: number | null, chain: readonly string[]): PacketRun[] {
   const inChain = new Set(chain)
-  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: (id) => id !== null && inChain.has(id) })
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: (id) => id !== null && inChain.has(id), treeId })
   const runs = reading.open.map((run) => packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId })))
   return runs.sort((a, b) => (b.lastHeard ?? -Infinity) - (a.lastHeard ?? -Infinity) || a.run.localeCompare(b.run))
 }
@@ -188,7 +188,7 @@ function laneKeeper(db: Db, lane: string | null): (sessionId: string | null) => 
  */
 export function takeStoppedRunLines(db: Db, treeId: number | null, lane: string | null): string[] {
   if (lane === null) return []
-  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane) })
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane), treeId })
   const get = db.prepare('SELECT 1 FROM store_config WHERE key = ?')
   const fresh = reading.stopped.filter((s) => readRunCensus(db as unknown as RegistryHandle, s.run, { treeId }).open !== null || treeId === null)
     .filter((s) => get.get(`${STOPPED_CARRIED_PREFIX}${s.run}:${String(s.at)}`) === undefined)
@@ -255,7 +255,7 @@ export const STATUS_RUNS_MAX = 10
  *  lane when `lane` is undefined): the runs still open and the runs stopped
  *  unfinished, each one bounded entry from the same census as the packet. */
 export function runsForStatus(db: Db, treeId: number | null, lane: string | undefined, nowSec: number): Record<string, unknown> | null {
-  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane ?? null) })
+  const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane ?? null), treeId })
   if (reading.open.length === 0 && reading.stopped.length === 0) return null
   const entry = (run: string, state: 'open' | 'stopped unfinished', at: number | null): Record<string, unknown> => {
     const r = packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId }))

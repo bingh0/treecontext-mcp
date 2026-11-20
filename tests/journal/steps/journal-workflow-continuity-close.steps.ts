@@ -5,10 +5,10 @@
  * tests/journal/wip-register.ts, each with why.
  *
  * Bound here:
- *  - "<run> is still closed by hand through the tools" (D542): a run an
- *    agent or a harness opened itself, and the run a brief names with a
- *    workflow subagent working under it, are still closed through the
- *    tools' insert, as before;
+ *  - the D542 outline "<run> is still closed by hand through the tools"
+ *    is held in wip for its third row only: no recording binds it (see the
+ *    wip register); its first two rows, a run an agent and a run a harness
+ *    opened itself, still close through the tools, and are checked here;
  *  - "a workflow's run whose result never arrives stays open, reading when
  *    the journal last heard from it" (D543, D529);
  *  - "... reads stopped before finishing once the client no longer lists
@@ -29,7 +29,6 @@
  * The scenario's name for a run ("r1") and for a subagent ("s2", "s3") is a
  * handle: the client's own run id and agent ids stand behind them.
  */
-import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
@@ -38,6 +37,7 @@ import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from '../c
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '../standins.js'
 import { workflowLaunchOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_NO_STOP } from '../../../src/subagent-endings.js'
+import { WORKFLOW_RUN_CLOSE_REFUSAL, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../../../src/workflow-run-close.js'
 
 export interface WorkflowCloseWorld extends CaptureWorld {
   /** The workflow a scenario replays: the client's run and task ids, and the
@@ -47,6 +47,8 @@ export interface WorkflowCloseWorld extends CaptureWorld {
   wclSession?: string
   /** The run a scenario asked to close, and the tools' reply. */
   wclClosed?: { run: string; reply: Record<string, unknown> }
+  /** The rows of the run before an ask to close it, as SQLite held them. */
+  wclRows?: string[]
   /** What an agent's read of the run returned. */
   wclRead?: Record<string, unknown>
 }
@@ -106,7 +108,6 @@ const headOf = (read: Record<string, unknown>): RunReadHead => {
  *  its Given says: the line past which the session has got further. */
 const ALONGSIDE = { version: '2.1.328', file: 'workflow-main-agent-works-alongside.ndjson' }
 const STOPPED_BY_TOOL = { version: '2.1.327', file: 'workflow-stopped-by-tool.ndjson' }
-const NAMED_TYPE = { version: '2.1.328', file: 'workflow-named-agent-type.ndjson' }
 
 /** The line of the first event of a kind, from `after`, in a recording. */
 const lineOf = (events: Array<Record<string, unknown>>, name: string, after = -1, pick: (e: Record<string, unknown>) => boolean = () => true): number => {
@@ -143,31 +144,29 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
     expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'")).toEqual([])
   })
 
-  // D499: a brief names a run, and a subagent of a workflow works under it.
-  // The brief is written before the workflow's subagents start, so the real
-  // SubagentStart hook hands it to the two reviewers of the recording, who
-  // are then working (cut before their first stop).
-  reg.define(/^the run "(login-rework)" a brief names, with a workflow subagent "(s2)" working under that brief$/, async (w: WorkflowCloseWorld, run: unknown, name: unknown) => {
+  // The run a scenario names "r1" is the client's id for the recorded workflow.
+  const runNamed = (w: WorkflowCloseWorld, run: string): string => (w.wclRun !== undefined && run === 'r1' ? w.wclRun.run : run)
+  const rowsOfRun = (w: WorkflowCloseWorld, run: string): string[] =>
+    sql<{ node_id: string; metadata_json: string }>(w, "SELECT node_id, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY node_id", run).map((r) => `${r.node_id} ${r.metadata_json}`)
+
+  reg.define(/^a workflow whose run "r1" is still running and open$/, async (w: WorkflowCloseWorld) => {
     await openCaptureWorld(w)
-    const r = recorded(NAMED_TYPE.version, NAMED_TYPE.file, ['s2'])
-    await w.store!.openRun({ run: String(run), by: 'harness' })
-    await w.store!.writeBrief('review the login form', { run: String(run), key: 'login-form', role: 'reviewer', by: 'harness' })
-    const lastStart = lineOf(r.events, 'SubagentStart', lineOf(r.events, 'SubagentStart'))
-    // a fresh session: the recording's own, from its first event
-    fire(w, r.events, 0, lastStart, yesterdayLocal(10))
+    const r = recorded(ALONGSIDE.version, ALONGSIDE.file, ['s1', 's2', 's3'])
+    const cut = lineOf(r.events, 'SubagentStop')
+    expect(listNames(r.events[cut]!, r.task), 'the client\'s list at the cut names the workflow').toBe(true)
+    clientRunFilesBeside(w, ALONGSIDE.version, ALONGSIDE.file)
+    fire(w, r.events, 0, cut, yesterdayLocal(10))
+    await drainStaging(w)
+    w.wclRun = { ...r, version: ALONGSIDE.version, file: ALONGSIDE.file }
     w.wclSession = String(r.events[0]!['session_id'])
-    w.wclRun = { run: r.run, task: r.task, names: r.names, version: NAMED_TYPE.version, file: NAMED_TYPE.file }
-    const lane = sql<{ run: string | null }>(w, 'SELECT run FROM session_registry WHERE agent_id = ?', r.names[String(name)]!)
-    expect(lane, 'the subagent is registered once').toHaveLength(1)
-    expect(lane[0]!.run, 'the subagent works under the brief').toBe(String(run))
-    // and it is a subagent of a workflow launched in the session, whose own
-    // run is another run than the brief's, the workflow still going
-    expect(sql(w, 'SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL', r.run)).toHaveLength(1)
-    expect(r.run).not.toBe(String(run))
-    expect(sql(w, 'SELECT 1 FROM workflow_launches WHERE ended_at IS NOT NULL')).toEqual([])
+    const [launch] = sql<{ ended_at: number | null }>(w, 'SELECT ended_at FROM workflow_launches WHERE run = ?', r.run)
+    expect(launch?.ended_at, 'the run is open: no result arrived').toBeNull()
+    expect(sql(w, "SELECT 1 FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL", r.run).length, 'two of its subagents are working').toBe(2)
   })
 
-  reg.define(/^(an agent|a harness|the main agent) asks through the tools to close the run "([^"]+)"$/, async (w: WorkflowCloseWorld, closer: unknown, run: unknown) => {
+  reg.define(/^(an agent|a harness|the main agent|the workflow's own subagent "s2") asks through the tools to close the run "([^"]+)"$/, async (w: WorkflowCloseWorld, closer: unknown, run: unknown) => {
+    w.wclRows = w.wclRun !== undefined ? rowsOfRun(w, runNamed(w, String(run))) : []
+    run = runNamed(w, String(run))
     // A harness has no session behind it (no registration to stamp from): it
     // names itself, as it does opening a run through the tools.
     const session = closer === 'a harness' ? {} : { ccSessionId: w.wclSession! }
@@ -175,21 +174,8 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
     const reason = 'the work is done'
     const metadata: Record<string, unknown> = { kind: 'run-close', run, reason, ...(closer === 'a harness' ? { closed_by: 'harness' } : {}) }
     const input = { content: reason, metadata }
-    const res = await client.callTool({ name: 'treecontext_insert', arguments: input })
-    const reply = parseTool(res)
+    const reply = parseTool(await client.callTool({ name: 'treecontext_insert', arguments: input }))
     w.wclClosed = { run: String(run), reply }
-    // The client fires PostToolUse for a call of the tools, naming no agent
-    // for the main agent's own: the echo that tells the store who called
-    // when two subagents were working and the call alone could not. The
-    // payload is the recording's own PostToolUse of a tools call by the main
-    // agent (the session's `treecontext_status`) with the call and its
-    // response put in place (choice 1: the one payload this file builds
-    // from a recording, since no recording holds a main agent closing a run).
-    if (closer !== 'a harness') {
-      const base = recordedSession(NAMED_TYPE.version, NAMED_TYPE.file).find((e) => e['hook_event_name'] === 'PostToolUse' && String(e['tool_name']).startsWith('mcp__treecontext__') && e['agent_id'] === undefined)!
-      runHook(w, 'post-tool-use', { ...base, session_id: w.wclSession!, cwd: w.proj!, transcript_path: join(w.proj!, 'transcript.jsonl'), tool_name: 'mcp__treecontext__treecontext_insert', tool_use_id: `toolu_close_${String(run)}`, tool_input: input, tool_response: (res as { content: unknown }).content })
-      await drainStaging(w)
-    }
   })
 
   reg.define(/^a reader of the store by plain SQL finds the run "([^"]+)" closed by (an agent|a harness|the main agent)$/, (w: WorkflowCloseWorld, run: unknown, closer: unknown) => {
@@ -199,8 +185,25 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
          FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?`, String(run))
     expect(rows, `the run ${String(run)} has not exactly one close`).toHaveLength(1)
     // The agent's name is the one the store stamped from its registration
-    // (the session's own agent is "main"); a harness names itself.
+    // (the session's own agent is "main"); a harness names itself. (The
+    // outline's third row, a main agent closing the run a brief names while a
+    // workflow's subagents work, is held in wip: the store cannot name the
+    // closer until the call's echo arrives, see tests/workflow-run-close.test.ts.)
     expect([rows[0]!.by, rows[0]!.why, rows[0]!.door]).toEqual([closer === 'a harness' ? 'harness' : 'main', 'the work is done', 'tools'])
+  })
+
+  reg.define(/^the agent that asked for the close receives a refusal saying that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends$/, (w: WorkflowCloseWorld) => {
+    const reply = w.wclClosed!.reply
+    expect(reply).toEqual({ refused: true, kind: WORKFLOW_RUN_CLOSE_REFUSAL_KIND, run: w.wclRun!.run, reason: WORKFLOW_RUN_CLOSE_REFUSAL })
+    expect(String(reply['reason'])).toMatch(/never closed by hand.*when the workflow finishes, when it is stopped, or when its session ends/)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the run "r1" open and its rows unchanged$/, (w: WorkflowCloseWorld) => {
+    const run = w.wclRun!.run
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?", run)).toEqual([])
+    expect(sql<{ ended_at: number | null }>(w, 'SELECT ended_at FROM workflow_launches WHERE run = ?', run).map((l) => l.ended_at)).toEqual([null])
+    expect(rowsOfRun(w, run)).toEqual(w.wclRows)
+    expect(w.wclRows!.length, 'the run has rows to compare').toBeGreaterThan(1)
   })
 
   // ── D543, D529: a run whose result never arrives ──────────────────────
@@ -209,7 +212,7 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
   // subagents, the first stopping at line 33; its stop's list of background
   // tasks still names the workflow. Cut there, the session is alive, no
   // result has come, and "s2" and "s3" (the second and third to start) have
-  // not ended. The events come in a second apart from 10:00:00 yesterday,
+  // not ended. The events come in a second apart (see the Given's moments),
   // so the run is last heard from at 10:00.
   reg.define(/^a workflow whose run "r1" has subagents "s2" and "s3" not yet ended, last heard from at 10:00, in a session that stays alive, and the client's list still names its workflow$/, async (w: WorkflowCloseWorld) => {
     await openCaptureWorld(w)
@@ -219,8 +222,19 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
     // s1 stops at the cut; the other two have not stopped by it
     expect(r.events[cut]!['agent_id']).toBe(r.names['s1'])
     clientRunFilesBeside(w, ALONGSIDE.version, ALONGSIDE.file)
-    fire(w, r.events, 0, cut, yesterdayLocal(10))
+    // The moments differ by minutes, so that only the run's own subagents'
+    // rows can say "10:00": the launch and the subagents' starts (lines 0 to
+    // 8) at 9:50, everything from the first call on, up to the cut, at 10:00
+    // (the run's own last event is the cut's stop), and then a later event of
+    // the main agent's, a tool call from another recorded session put into
+    // this one's id, at 10:20.
+    fire(w, r.events, 0, 8, yesterdayLocal(9, 50))
+    fire(w, r.events, 9, cut, yesterdayLocal(10))
+    const other = recordedSession('2.1.327', 'workflow-stopped-by-tool.ndjson')
+    const call = other.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === undefined && e['tool_name'] === 'Bash')
+    replayRecordedSession(w, other, { sessionId: String(r.events[0]!['session_id']), lines: (l) => l === call, env: clockAt(yesterdayLocal(10, 20)) })
     await drainStaging(w)
+    expect(Math.floor(sql<{ t: number }>(w, "SELECT MAX(created_at) AS t FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = 'Bash' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL")[0]!.t), 'a later event of the main agent is in the store').toBe(yesterdayLocal(10, 20))
     w.wclRun = { ...r, version: ALONGSIDE.version, file: ALONGSIDE.file }
     const [launch] = sql<{ ended_at: number | null; unlisted_at: number | null }>(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', r.run)
     expect(launch, 'the journal saw the launch').toBeDefined()

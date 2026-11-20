@@ -638,7 +638,7 @@ describe('the doctor\'s read of the runs is one pass over the nodes (F4)', () =>
   it('200 open launches in a store of 200,000 nodes read in well under the seconds a scan per launch took', () => {
     const db = new DatabaseSync(':memory:')
     db.exec(`CREATE TABLE store_config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE nodes (node_id TEXT PRIMARY KEY, metadata_json TEXT, created_at REAL, source_label TEXT);
+      CREATE TABLE nodes (node_id TEXT PRIMARY KEY, metadata_json TEXT, created_at REAL, source_label TEXT, session_key TEXT);
       CREATE TABLE workflow_launches (run TEXT, launched_at REAL, ended_at REAL, unlisted_at REAL)`)
     const node = db.prepare('INSERT INTO nodes (node_id, metadata_json, created_at, source_label) VALUES (?, ?, ?, NULL)')
     const launch = db.prepare('INSERT INTO workflow_launches (run, launched_at, ended_at, unlisted_at) VALUES (?, ?, NULL, NULL)')
@@ -799,8 +799,13 @@ describe('the doctor\'s row, below the charter (mutants of the review)', () => {
     expect(runsRow(doctor(w))[0]).toContain(`open: ${run}`)
     await expect(w.store!.closeRun({ run, reason: 'closed by the developer', by: 'the developer' })).rejects.toThrow(/never closed by hand/)
     expect(runsRow(doctor(w))[0]).toContain(`open: ${run}`)
-    // the close row an earlier build wrote for such a run, as that build wrote it
-    await w.store!.insert('closed by the developer', { metadata: { kind: 'run-close', run, reason: 'closed by the developer', closed_by: 'the developer' } })
+    // the close row an earlier build wrote for such a run, as that build
+    // wrote it, put in by SQL (this build's insert refuses it too): a
+    // harness run closed as any is, its row then named for the workflow's run
+    await w.store!.openRun({ run: 'tmp', by: 'the developer' })
+    await w.store!.closeRun({ run: 'tmp', reason: 'closed by the developer', by: 'the developer' })
+    const db = new DatabaseSync(w.dbPath!)
+    try { db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.run', ?) WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = 'tmp'").run(run) } finally { db.close() }
     expect(runsRow(doctor(w))[0]).not.toContain('open:')
   }, 240_000)
 })

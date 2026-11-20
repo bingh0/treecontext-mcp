@@ -584,6 +584,16 @@ export function importedRunRowsOf(db: RunReadHandle, treeId: number | null, run:
   }))
 }
 
+/** What an imported open row of a run says opened it (`opened_via`), or
+ *  null where the run has no imported open row (D652). */
+export function importedRunOpenedViaOf(db: RunReadHandle, treeId: number | null, run: string): string | null {
+  for (const r of runRowsOfKind(db, treeId, run, RUN_OPEN_KIND, true)) {
+    const via = r.metadata[OPENED_VIA_KEY]
+    if (typeof via === 'string') return via
+  }
+  return null
+}
+
 /** How many briefs of a run's key arrived by import (D360): in effect for
  *  no role here, and read back as imported. */
 export function importedBriefsCount(db: RunReadHandle, treeId: number | null, run: string, key: string): number {

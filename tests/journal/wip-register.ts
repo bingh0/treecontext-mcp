@@ -273,18 +273,33 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // interviewer's draft for the owner's read, has no steps yet: it would
     // bind from workflow-3-subagents-2-calls (2.1.328) through the harness
     // of tests/upgrade-window.test.ts.
-    // Unit 7 bound "<run> is still closed by hand through the tools" (D542,
-    // all three rows), and the two D543 scenarios of a run whose result never
-    // arrives (it stays open reading when the journal last heard from it,
-    // from main-agent-works-alongside; it reads stopped before finishing once
-    // the client's list drops its workflow, from workflow-stopped-by-tool).
-    // Still held open: "<asker> asking through the tools ... is refused" (the
-    // subagent row needs a recorded subagent calling the tools, and the
-    // tools stamp a subagent's call only provisionally); the command-line
-    // outline (no command of the CLI closes a run, so there is no surface to
-    // ask); the "left open is settled when its session <ending>" outline (the
-    // settling at a session's end and at the next start's notice is not built
-    // yet, and the exit row has no recording).
+    // Unit 7 bound "<asker> asking through the tools to close a running
+    // workflow's run is refused and nothing changes" (D542, D641: both rows,
+    // from main-agent-works-alongside cut at its subagents' work; the call
+    // does not tell the store which agent made it, so the subagent row binds
+    // the refusal and not the asker), and the two D543 scenarios of a run
+    // whose result never arrives (it stays open reading when the journal last
+    // heard from it, from main-agent-works-alongside; it reads stopped before
+    // finishing once the client's list drops its workflow, from
+    // workflow-stopped-by-tool).
+    // Still held open:
+    //  - "<run> is still closed by hand through the tools": rows 1 and 2
+    //    work (tests/workflow-run-close.test.ts holds them), but row 3, a
+    //    main agent closing the run a brief names while a workflow's
+    //    reviewers work, is named closer "the main agent" by the Then, and
+    //    the store holds that closer pending until the call's echo arrives
+    //    (two live subagents make the stamp ambiguous). What would bind it:
+    //    a recording of a main agent's own treecontext_insert of a run-close
+    //    while workflow subagents run, with its PostToolUse echo.
+    //  - the command-line outline: no command of the CLI closes a run, so
+    //    there is no surface to ask (the refusal sits in the store's insert,
+    //    which any command would take).
+    //  - "a workflow's run left open is settled when its session <ending>":
+    //    the settling at a session's end and at the next start's notice is
+    //    not built yet, and the exit row has no recording. NOTE for the
+    //    release: the refusal's sentence (D641) says a workflow's run ends
+    //    "... or when its session ends"; that promise is this outline, so a
+    //    release must not ship the refusal without the settling.
     // The charter pass of D693 for units 5 to 9 (2026-11-20) reworded one
     // literal: the D528 kill outline's row 1|0|1 reads 3|0|3, the size of
     // session-killed-with-workflow-running (2.1.328: 3 subagents working,
@@ -350,7 +365,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch",
       "a /restart that reports <after> afterwards is the same conversation going on",
       "a /restart is not read as an unrelated conversation",
-      "<asker> asking through the tools to close a running workflow's run is refused and nothing changes",
+      "<run> is still closed by hand through the tools",
       "<asker> asking from the command line to close a workflow's run is refused with the same reply",
       "a workflow's run left open is settled when its session <ending>",
       "a run's opener and closer read \"not yet known\" until the journal learns which session it was",

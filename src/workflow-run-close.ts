@@ -11,7 +11,7 @@
  */
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { WORKFLOW_LAUNCHES_TABLE, OPENED_VIA_WORKFLOW } from './workflow-runs.js'
-import { OPENED_VIA_KEY } from './runs.js'
+import { OPENED_VIA_KEY, runOpenOf, importedRunOpenedViaOf, type RunReadHandle } from './runs.js'
 
 /** The reply's kind, as the brief refusal's is `brief-for-catch-all-role`. */
 export const WORKFLOW_RUN_CLOSE_REFUSAL_KIND = 'workflow-run-close'
@@ -27,11 +27,17 @@ export class WorkflowRunCloseRefusedError extends Error {
   }
 }
 
-/** Whether `run` is a workflow's: the journal saw a launch of it, or its
- *  open row says a workflow's launch opened it. A run an agent or a harness
- *  opened, and the run a brief names, are not. */
-export function isWorkflowRun(db: RegistryHandle, run: string, openMetadata: Record<string, unknown> | null): boolean {
-  if (openMetadata?.[OPENED_VIA_KEY] === OPENED_VIA_WORKFLOW) return true
+/** Whether `run` is a workflow's, in this store's tree. Two signals, each
+ *  enough alone: the journal saw a launch of it, or an open row says a
+ *  workflow's launch opened it (this store's own open row, or the one that
+ *  arrived by import, D652: nothing here settles or closes such a run
+ *  either). A run this tree's own open row says a harness or an agent
+ *  opened is not a workflow's, whatever a launch of another namespace's
+ *  run of the same id says (choice 1: the launches table has no tree). */
+export function isWorkflowRun(db: RegistryHandle, treeId: number | null, run: string): boolean {
+  const own = runOpenOf(db as unknown as RunReadHandle, treeId, run)
+  if (own !== null) return own.metadata[OPENED_VIA_KEY] === OPENED_VIA_WORKFLOW
+  if (importedRunOpenedViaOf(db as unknown as RunReadHandle, treeId, run) === OPENED_VIA_WORKFLOW) return true
   try {
     return db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? LIMIT 1`).get(run) !== undefined
   } catch { return false }

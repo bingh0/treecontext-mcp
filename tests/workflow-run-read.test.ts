@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS, type ReplayedEvent } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
+import { heardAt } from '../src/heard-at.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
@@ -97,6 +98,14 @@ const q = <T>(w: CaptureWorld, sql: string, ...args: unknown[]): T[] => {
 const summariesOf = (w: CaptureWorld): Array<{ id: string; text: string }> =>
   q<{ id: string; text: string }>(w, "SELECT node_id AS id, content AS text FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")
 
+/** When the journal last heard from the run's own subagents, by plain SQL, a
+ *  second way: the newest of their registrations and of the rows written
+ *  under their ids (never a row of the main agent, never the reader's clock). */
+const newestHeard = (w: CaptureWorld, run: string): number =>
+  q<{ t: number }>(w, `SELECT MAX(t) AS t FROM (
+      SELECT started_at AS t FROM session_registry WHERE workflow_run = '${run}'
+      UNION ALL SELECT n.created_at FROM nodes n WHERE json_extract(n.metadata_json, '$._writer_agent_id') IN (SELECT agent_id FROM session_registry WHERE workflow_run = '${run}'))`)[0]!.t
+
 async function replayedWhole(version: string, file: string): Promise<{ w: CaptureWorld; events: Events; fired: ReplayedEvent[] }> {
   const w = world()
   await openCaptureWorld(w)
@@ -111,7 +120,7 @@ describe('what the read gives of a run (D522, D573)', () => {
     const [wf] = launchesOf(events)
     const reply = await readRun(w, wf!.run)
     const rr = reply.run_read
-    expect(rr.facts).toEqual({ run: wf!.run, label: said('w3x2'), state: 'closed', opened_at: expect.any(String), closed_at: expect.any(String), launched: 'once', last_heard: expect.any(String) })
+    expect(rr.facts).toEqual({ run: wf!.run, label: said('w3x2'), state: 'closed', opened_at: expect.any(String), closed_at: expect.any(String), launched: 'once', last_heard: heardAt(newestHeard(w, wf!.run), Date.now() / 1000) })
     expect(rr.counts).toEqual({ subagents: 3, ended_with_a_summary: 3, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 0, 'not yet ended': 0, under_a_brief: 0, workers: 0 })
     expectSameAsLine(rr, addedContext(fired, resultLines(events)[0]!))
     // The lanes beside the read are counted as the read counts them.

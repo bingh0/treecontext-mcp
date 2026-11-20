@@ -48,6 +48,7 @@
  * went back, and the rulings do not say one should.
  */
 import { dirname } from 'node:path'
+import { HANDOFF_LANE_PREFIX } from './handoff.js'
 import { hasWorkflowCandidates, hasWorkflowLanes, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { readClientFile } from './subagent-endings.js'
 import { runFileMissingBesideSubagents, workflowRunOfTranscriptPath, readTaskNotificationOf, type NotificationUsage } from './workflow-runs.js'
@@ -406,20 +407,26 @@ export interface WorkflowRunsReading {
 }
 
 /** What the store can say of its workflow runs for the doctor. Read only. */
-export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { session: (sessionId: string | null) => boolean }): WorkflowRunsReading {
+export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { session?: (sessionId: string | null) => boolean; treeId?: number | null }): WorkflowRunsReading {
   const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }
   out.any = out.findings.length > 0
   let launches: Array<{ run: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null }> = []
   try {
     launches = db.prepare(
-      `SELECT l.run AS run, ${only !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at FROM workflow_launches l
+      `SELECT l.run AS run, ${only?.session !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at FROM workflow_launches l
         WHERE l.launched_at = (SELECT MAX(launched_at) FROM workflow_launches WHERE run = l.run) ORDER BY l.launched_at, l.run`,
     ).all() as typeof launches
   } catch { return out }
   if (launches.length > 0) out.any = true
-  // Closed by hand after the launch (D544's close of a run by a caller):
-  // the newest close row of each run, read once for all of them (a read per
-  // launch scanned every node each time). Only where a launch is open.
+  // A close row after the launch ends the run for these readers only where
+  // this store wrote it. A workflow's run is closed by no one's hand
+  // (D542, D543), so such a row is one a build before the refusal allowed;
+  // and a close that arrived by import (a handoff lane's, D360, D652) or
+  // from another namespace ends nothing here. The newest close row of each
+  // run, read once for all of them (a read per launch scanned every node
+  // each time), in this tree where the caller names one. Only where a
+  // launch is open.
+  const tree = only?.treeId
   let closedAt: Map<string, number> | null = null
   const newestCloses = (): Map<string, number> => {
     if (closedAt !== null) return closedAt
@@ -427,8 +434,10 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { ses
     try {
       const rows = db.prepare(
         `SELECT json_extract(metadata_json, '$.run') AS run, MAX(created_at) AS at FROM nodes
-          WHERE metadata_json LIKE '%"run-close"%' AND json_extract(metadata_json, '$.kind') = 'run-close' GROUP BY run`,
-      ).all() as Array<{ run: string | null; at: number }>
+          WHERE metadata_json LIKE '%"run-close"%' AND json_extract(metadata_json, '$.kind') = 'run-close'
+            AND substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) <> '${HANDOFF_LANE_PREFIX}'
+            ${tree === null || tree === undefined ? '' : 'AND tree_id = ?'} GROUP BY run`,
+      ).all(...(tree === null || tree === undefined ? [] : [tree])) as Array<{ run: string | null; at: number }>
       for (const r of rows) if (typeof r.run === 'string') closedAt.set(r.run, r.at)
     } catch { /* a store with no nodes to read has no closes */ }
     return closedAt
@@ -436,7 +445,7 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { ses
   for (const l of launches) {
     if (l.ended_at !== null) continue
     // The packet and the status read the runs of one /clear chain or one lane (packet-runs.ts).
-    if (only !== undefined && !only.session(l.session_id)) continue
+    if (only?.session !== undefined && !only.session(l.session_id)) continue
     const closed = newestCloses().get(l.run)
     if (closed !== undefined && closed > l.launched_at) continue
     if (l.unlisted_at !== null) out.stopped.push({ run: l.run, at: l.unlisted_at })
