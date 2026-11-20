@@ -262,7 +262,7 @@ export const SKILL_REFERENCE_BODY: string = [
 /** D382: the one line of every session's card a worker of a run skips the
  *  routine by. It names the worker's line and not the opening the
  *  instruction block quotes: the 2KB cap leaves this card no room for it. */
-export const WORKER_SKIP_LINE = 'Skip this if your first message opens with treecontext naming you a worker.'
+export const WORKER_SKIP_LINE = 'Skip this if your first message opens with treecontext naming you a worker or workflow subagent.'
 
 const SESSION_START_LINES: readonly string[] = [
   'SESSION START — do this BEFORE any other work:',
@@ -299,13 +299,13 @@ const CARD_BODY: readonly string[] = [
   '  note with metadata.kind="bookmark".',
   '- Chapter summary: when the developer says "checkpoint", insert a curated',
   '  summary with metadata.next_session=true and supersedes: [the previous',
-  '  chapter\'s id]. Then suggest that this is a good moment to /clear.',
+  '  chapter\'s id]. Then suggest it is a good moment to /clear.',
   'After a /clear, your first reply opens with the re-orientation packet you',
   'received at session start, shown to the developer as is, in order:',
   'chapter, bookmark, recent developer turns.',
   'Handoff: export the chapter summaries to a file in the repository and',
   'commit it; the teammate pulls and imports it with treecontext_import',
-  'and the file\'s path.',
+  'and its path.',
   'When capture or recall looks wrong, run `treecontext doctor` before',
   'anything else.',
   'Long form: load the treecontext-reference skill on demand.',
