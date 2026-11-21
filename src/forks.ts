@@ -50,7 +50,7 @@ export const FORK_KIND_WORDS: Readonly<Record<ForkLink['kind'], string>> = {
 
 /** The session whose end, given the reason "resume", carries `promptId`:
  *  the original of a /branch (D885), the newest such end; null for none. */
-export function branchOriginByPrompt(db: RegistryHandle, sessionId: string, promptId: string): { session: string; endedAt: number } | null {
+export function branchOriginByPrompt(db: RegistryHandle, sessionId: string, promptId: string, at?: number): { session: string; endedAt: number } | null {
   if (promptId === '') return null
   try {
     const rows = db.prepare(
@@ -59,7 +59,11 @@ export function branchOriginByPrompt(db: RegistryHandle, sessionId: string, prom
     for (const r of rows) {
       let p: Record<string, unknown>
       try { p = JSON.parse(r.payload) as Record<string, unknown> } catch { continue }
-      if (p['prompt_id'] === promptId && p['reason'] === BRANCH_END_REASON) return { session: r.session_id, endedAt: r.received_at }
+      if (p['prompt_id'] !== promptId || p['reason'] !== BRANCH_END_REASON) continue
+      // Argon 9.1: the window is checked on this side too: an end long
+      // before the fork's start is another /branch's, never this one's.
+      if (at !== undefined && Math.abs(at - r.received_at) > FORK_PROMPT_WINDOW_S) continue
+      return { session: r.session_id, endedAt: r.received_at }
     }
   } catch { /* no held events: no sign */ }
   return null
@@ -85,6 +89,9 @@ export interface TranscriptOrigin {
 
 /** The provenance row's version this build reads. */
 export const DERIVED_FROM_VERSION = 1
+/** D906: the client's words in a provenance entry that name a fork's
+ *  origin; every other via (`subprocess`, any unknown) names none. */
+export const FORK_VIAS: ReadonlySet<string> = new Set(['branch', 'fork', 'background'])
 
 /**
  * The session a fork's transcript names as the one it came from, read as
@@ -95,7 +102,10 @@ export const DERIVED_FROM_VERSION = 1
  *     "v":1,"sessionId":<the fork>,"sessions":[{"type":"claude_code_session",
  *     "id":…,"via":…}]}`; of several such rows the newest (the last in the
  *     file), and in it the first `claude_code_session` entry that is not the
- *     fork itself. A row of another version or shape is silently unused;
+ *     fork itself and whose via is `branch`, `fork` or `background` (D906:
+ *     `subprocess` and an unknown via name no origin). A row of another
+ *     version or shape is silently unused; a row older than a carried row
+ *     naming another session is inherited, and passed over (Argon 13);
  *  2. else the carried rows: rows whose `sessionId` is the fork's and whose
  *     `session_id` or `requestSessionId` names another session, the newest
  *     of them (by its `timestamp`, then its place).
@@ -113,7 +123,10 @@ export function originFromTranscript(transcriptPath: unknown, sessionId: string)
   const tail = Buffer.byteLength(head) >= FORK_TRANSCRIPT_MAX_BYTES ? readClientFile(transcriptPath, FORK_TRANSCRIPT_TAIL_BYTES, root, 'tail') : null
   const text = tail !== null ? `${head}\n${tail}` : head
   let best: { origin: string; at: number; place: number } | null = null
-  let provenance: { origin: string; via: string | null } | null = null
+  let provenance: { origin: string; via: string | null; place: number } | null = null
+  /** Argon 13: the place of the last carried row naming another session
+   *  than the provenance row does, to tell an inherited row. */
+  const carriedPlaces: Array<{ origin: string; place: number }> = []
   const okId = (v: unknown): v is string => typeof v === 'string' && v !== '' && v !== sessionId && v.length <= 128
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
@@ -126,11 +139,14 @@ export function originFromTranscript(transcriptPath: unknown, sessionId: string)
     if (r['sessionId'] !== sessionId) continue
     if (r['type'] === 'derived-from') {
       if (r['v'] !== DERIVED_FROM_VERSION || !Array.isArray(r['sessions'])) continue
+      // D906: only an entry whose via is a fork's word names an origin; a
+      // "subprocess" entry (a session started from another session's
+      // shell) and any via this build does not know never do. The newest
+      // such row decides: one with no qualifying entry names none.
       const entry = (r['sessions'] as unknown[]).find((e): e is Record<string, unknown> => e !== null && typeof e === 'object' && !Array.isArray(e)
-        && (e as Record<string, unknown>)['type'] === 'claude_code_session' && okId((e as Record<string, unknown>)['id']))
-      if (entry === undefined) continue
-      const via = typeof entry['via'] === 'string' && /^[a-z_-]{1,32}$/.test(entry['via']) ? entry['via'] : null
-      provenance = { origin: String(entry['id']), via }
+        && (e as Record<string, unknown>)['type'] === 'claude_code_session' && okId((e as Record<string, unknown>)['id'])
+        && typeof (e as Record<string, unknown>)['via'] === 'string' && FORK_VIAS.has((e as Record<string, unknown>)['via'] as string))
+      provenance = entry === undefined ? null : { origin: String(entry['id']), via: String(entry['via']), place: i }
       continue
     }
     const named = [r['session_id'], r['requestSessionId']].find(okId)
@@ -138,7 +154,12 @@ export function originFromTranscript(transcriptPath: unknown, sessionId: string)
     const ts = typeof r['timestamp'] === 'string' ? Date.parse(r['timestamp']) : NaN
     const at = Number.isFinite(ts) ? ts : -Infinity
     if (best === null || at > best.at || (at === best.at && i > best.place)) best = { origin: named, at, place: i }
+    carriedPlaces.push({ origin: named, place: i })
   }
+  // Argon 13, D906: a provenance row older than a carried row naming
+  // another session is the original's own, inherited (a copy of a branch
+  // whose own row is not written yet): the carried rows decide.
+  if (provenance !== null && carriedPlaces.some((c) => c.place > provenance!.place && c.origin !== provenance!.origin)) provenance = null
   if (provenance !== null) {
     return {
       origin: provenance.origin, readable: true, by: 'derived-from',
@@ -190,7 +211,7 @@ export function linkForkAtStart(db: RegistryHandle, input: Record<string, unknow
   const existing = forkLinkOf(db, sessionId)
   if (existing !== null && existing.kind !== 'unknown') return existing
   const promptId = typeof input['prompt_id'] === 'string' ? input['prompt_id'] : ''
-  const branch = branchOriginByPrompt(db, sessionId, promptId)
+  const branch = branchOriginByPrompt(db, sessionId, promptId, o.at)
   // The transcript is read at every fork's start: its provenance row (or
   // its carried rows) names the origin, and the client's word `via` is kept.
   const read = originFromTranscript(input['transcript_path'], sessionId)
@@ -256,13 +277,17 @@ export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, pro
   if (promptId === '') return []
   const out: string[] = []
   for (const fork of forksOfPrompt(db as never, promptId)) {
-    deleteForkPrompt(db as never, promptId, fork)
     if (fork === endingSession) continue
     const link = forkLinkOf(db, fork)
-    if (link === null || link.promptId !== promptId || link.awaitsPrompt !== true) continue
-    if (Math.abs(at - (link.startedAt ?? link.at)) > FORK_PROMPT_WINDOW_S) continue
+    // A row no link waits on any more goes; one out of its window goes
+    // (no later end can be its /branch's). Argon 9.2: a row is never
+    // dropped by an end that is not its fork's origin, so the origin's own
+    // end, landing later, still finds it.
+    if (link === null || link.promptId !== promptId || link.awaitsPrompt !== true) { deleteForkPrompt(db as never, promptId, fork); continue }
+    if (Math.abs(at - (link.startedAt ?? link.at)) > FORK_PROMPT_WINDOW_S) { deleteForkPrompt(db as never, promptId, fork); continue }
+    if (link.origin !== null && link.origin !== endingSession) continue
+    deleteForkPrompt(db as never, promptId, fork)
     if (link.kind === 'branch') {
-      if (link.origin !== endingSession) continue
       const { awaitsPrompt: _a, ...rest } = link
       void _a
       recordForkLinkMoving(db, fork, { ...rest, sign: `${link.sign}; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume", which landed after it` })
@@ -270,7 +295,6 @@ export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, pro
       continue
     }
     if (link.kind !== 'copy' && link.kind !== 'unknown') continue
-    if (link.origin !== null && link.origin !== endingSession) continue
     const { awaitsPrompt: _b, ...rest } = link
     void _b
     recordForkLinkMoving(db, fork, ({

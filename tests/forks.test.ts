@@ -64,8 +64,9 @@ describe('a copy\'s transcript (D887)', () => {
       { type: 'derived-from', v: 1, sessionId: copy, sessions: [{ type: 'claude_code_session', id: 'S8', via: 'Not A Word!' }] },
       { type: 'user', sessionId: copy, session_id: 'S1', timestamp: '2026-11-21T10:00:00.000Z' },
     ])
-    // the last row is well formed: its via is not a word and is dropped
-    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S8', readable: true, by: 'derived-from', carriedNamed: 'S1' })
+    // D906: the last row's via is no fork's word, so it names no origin
+    // (it was taken, its via dropped, before D906): the carried rows decide
+    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S1', readable: true, by: 'carried rows' })
   })
 
   it('names none where no row is carried, and says when the file cannot be read', () => {

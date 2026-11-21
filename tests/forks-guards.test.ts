@@ -771,6 +771,87 @@ describe('the readers of the history edge (D904)', () => {
   })
 })
 
+describe('the link decision (round six: D906, Argon 9, 13, 14, 15)', () => {
+  const write = (lines: unknown[]): string => { const d = mkdtempSync(join(tmpdir(), 'tc-fguard-ld-')); dirs.push(d); const p = join(d, 't.jsonl'); writeFileSync(p, lines.map((l) => JSON.stringify(l)).join('\n') + '\n'); return p }
+  const df = (self: string, sessions: Array<{ id: string; via: string }>): unknown => ({ type: 'derived-from', v: 1, sessionId: self, sessions: sessions.map((s) => ({ type: 'claude_code_session', ...s })) })
+  it('D906: a --fork-session copy started from another session\'s shell is a copy of the original via "fork", never of the launching session', async () => {
+    const { originFromTranscript } = await import('../src/forks.js')
+    const t = write([df('C', [{ id: 'L', via: 'subprocess' }, { id: 'O', via: 'fork' }, { id: 'L', via: 'subprocess' }])])
+    expect(originFromTranscript(t, 'C')).toMatchObject({ origin: 'O', via: 'fork', by: 'derived-from' })
+  })
+  it('D906: an ordinary session with only a "subprocess" entry is no fork, and an unknown via is ignored', async () => {
+    const { originFromTranscript } = await import('../src/forks.js')
+    expect(originFromTranscript(write([df('W', [{ id: 'P', via: 'subprocess' }])]), 'W')).toEqual({ origin: null, readable: true })
+    expect(originFromTranscript(write([df('X', [{ id: 'P', via: 'teleport' }])]), 'X')).toEqual({ origin: null, readable: true })
+    // a fork's start reading such a transcript is told its origin is not known
+    const { db } = await fresh()
+    registerSelf(db as never, 'P', self, 100)
+    const link = linkForkAtStart(db as never, { session_id: 'W', transcript_path: write([df('W', [{ id: 'P', via: 'subprocess' }])]) }, { at: 121, clientPid: -1, recordable: false })
+    expect(link).toMatchObject({ origin: null, kind: 'unknown' })
+  })
+  it('Argon 13: an inherited provenance row older than newer carried rows of another session is passed over for the carried rows', async () => {
+    const { originFromTranscript } = await import('../src/forks.js')
+    const row = (origin: string, i: number): unknown => ({ type: 'user', sessionId: 'C', session_id: origin, timestamp: new Date(1e12 + i * 1000).toISOString() })
+    const t = write([row('S1', 1), df('C', [{ id: 'S1', via: 'branch' }]), row('S2', 2), row('S2', 3)])
+    expect(originFromTranscript(t, 'C')).toEqual({ origin: 'S2', readable: true, by: 'carried rows' })
+  })
+  it('Argon 9.1: an end sharing the prompt id long before the fork\'s start is no /branch of it', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S1', ?, 100)").run(JSON.stringify({ session_id: 'S1', reason: 'resume', prompt_id: 'p-old' }))
+    const link = linkForkAtStart(db as never, { session_id: 'S2', prompt_id: 'p-old' }, { at: 500, clientPid: -1, recordable: false })
+    expect(link.kind).toBe('unknown')
+  })
+  it('Argon 9.2: an unrelated session\'s resume end with the same prompt id leaves the fork\'s row for its origin\'s end', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); registerSelf(db as never, 'X', self, 100)
+    const dir = mkdtempSync(join(tmpdir(), 'tc-fguard-t-')); dirs.push(dir)
+    const t = join(dir, 'A.jsonl')
+    writeFileSync(t, `${JSON.stringify(df('A', [{ id: 'S1', via: 'background' }]))}\n`)
+    const first = linkForkAtStart(db as never, { session_id: 'A', prompt_id: 'P9', transcript_path: t }, { at: 121, clientPid: -1, recordable: false })
+    expect(first).toMatchObject({ kind: 'copy', origin: 'S1', awaitsPrompt: true })
+    end(db, 'X', 'resume', 122, 'P9')
+    expect(forkLinkOf(db as never, 'A')!.kind).toBe('copy')
+    end(db, 'S1', 'resume', 123, 'P9')
+    expect(forkLinkOf(db as never, 'A')).toMatchObject({ kind: 'branch', origin: 'S1' })
+  })
+  it('Argon 14: a late-linked copy\'s pointer names the moment of its start, not of the event that linked it', async () => {
+    const { copyChapterPointerLine } = await import('../src/forks.js')
+    const src = readFileSync(join(process.cwd(), 'src/hooks/session-start.ts'), 'utf8')
+    expect(src).toContain('copyChapterPointerLine(l.origin, l.startedAt ?? l.at, originChapterAsOfFork(db, l.origin, l.startedAt ?? l.at))')
+    expect(copyChapterPointerLine('S1', 100, null)).toContain(new Date(100_000).toISOString())
+  })
+  it('Argon 15A: a session a /clear started (its link in the store) is never linked as a fork of an unseen start', async () => {
+    const { linkForkAtEvent } = await import('../src/hooks/fork-event.js')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const { mkdirSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
+    const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
+    const undo = inHome(home)
+    try {
+      const dbPath = resolveDbPath(proj)
+      mkdirSync(dirname(dbPath), { recursive: true })
+      const st = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 }); await st.close()
+      const db = new DatabaseSync(dbPath)
+      registerSelf(db as never, 'S1', self, 100)
+      launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+      // S3 continues S1 by a /clear; its own registration not landed (a held start, an outage).
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S1'))
+      linkForkAtEvent({ session_id: 'S3', cwd: proj, hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'a2', agent_type: 'workflow-subagent' })
+      expect(forkLinkOf(db as never, 'S3')).toBeNull()
+      expect(ownerOfTask(db, 't1')).toBe('S1')
+      db.close()
+    } finally { undo() }
+  })
+  it('Argon 15B: below the worker schema no worker-linked marker is written, so the event after the upgrade looks again', async () => {
+    const src = readFileSync(join(process.cwd(), 'src/hooks/fork-event.ts'), 'utf8')
+    const body = src.slice(src.indexOf('function linkWorkerClientSession'), src.indexOf('/** What an event names of a session'))
+    expect(body.indexOf('if (!hasLegColumns(db)) return')).toBeGreaterThan(-1)
+    expect(body.indexOf('if (!hasLegColumns(db)) return')).toBeLessThan(body.indexOf('writeFileSync(workerLinkedPath'))
+  })
+})
+
 describe('Argon\'s action probes (A1 to A3) as regression rows: after the move every action reads the row as before forks', () => {
   const L = (db: DatabaseSync): string => (db.prepare('SELECT task_id, session_id, unlisted_at, ended_at FROM workflow_launches ORDER BY task_id').all() as Array<{ task_id: string; session_id: string; unlisted_at: number | null; ended_at: number | null }>)
     .map((r) => `${r.task_id}@${r.session_id}:${r.ended_at !== null ? 'ended' : r.unlisted_at !== null ? `unlisted${r.unlisted_at}` : 'open'}`).join(' ')
