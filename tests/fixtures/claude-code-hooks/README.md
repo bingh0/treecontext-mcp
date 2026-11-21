@@ -505,3 +505,58 @@ collected).
 
 These four hold what the note above listed as missing, a `claude agents`
 view (the third recording); they still hold no `attach` view.
+
+### Three more 2.1.330 recordings: reviewers across three launches, and workers started by the second of three subagents
+
+Three further interactive recordings of the same day and client (Claude Code
+2.1.330, `claude --model haiku --permission-mode bypassPermissions` in a fresh
+probe directory, the dump hook on every event name, the owner's configuration
+and the treecontext MCP server and hooks loaded, each into a throwaway store).
+Each is the dump files in name order, one payload per line, no event dropped or
+reordered. The main agent and every subagent ran on `claude-haiku-5-5`. The dump
+carries no hook output, so treecontext's own session-start text does not appear
+except where a `treecontext run` worker's `UserPromptSubmit` quotes it. Scrubbed
+with the same six substitutions in the same order as the sets above. Counts, for
+the three recordings in the order of the table below: the client's folder name
+230, 109 and 124; the scratch directory 97, 56 and 70; the configuration
+directory 131, 70 and 83; the home directory and the user name as a whole word
+nothing further, because every occurrence sat inside the strings of substitutions
+1 to 3. The sixth (the sign-in notice, from `Warning:` to the end of its last
+sentence) is replaced 6 times: lines 41 and 42 of
+`workflow-3-subagents-second-starts-1-worker`, and 44, 45, 59 and 60 of
+`workflow-3-subagents-second-starts-2-workers` (each pair is a `PostToolUse` and
+the `PostToolBatch` that repeats it); `workflow-reviewers-one-then-one-then-two`
+has no worker and no notice. The scrub changed no event name, key order or line
+count. Run files are committed for all three under
+`run-files/<recording>/<session>/`: 3 journals and 3 run records for the
+reviewers recording, 1 and 1 for each of the others, scrubbed the same way (each
+run record holds the folder name once and the configuration directory once, so
+those two substitutions changed one place each; the journals held none of the
+strings).
+
+Read and scanned, every line of every recording and run file: the owner's
+pasted scripts, the brief, the framed worker prompts, every final and
+intermediate message, every `tool_input`, `tool_response` and `tool_calls`
+entry, the run records and the journals. Nothing private was found beyond the
+sign-in notice. Kept, with the reason:
+
+- the store names `rec1g-6fcaf5` and `rec1h-da2341` (`Store from binding:` line):
+  throwaway stores made for the recording, as in the earlier sets;
+- `/home/dev/.nvm/versions/node/v24.22.3/bin/treecontext`, in the output of
+  `command -v treecontext` and `which treecontext` (lines 6 and 7, 29 and 30 of
+  `workflow-3-subagents-second-starts-2-workers`): the ordinary install path of
+  the binary, already present in 2.1.330's `workflow-detached-worker-alive-at-result`;
+- the text of `worker-task.md` (one sentence asking the worker to call
+  `treecontext_insert` once), quoted in the `Read`, `cat` and framed-prompt
+  payloads: the recording's own task;
+- worker session names `worker-<hex>`, summary row and node ids, session, agent,
+  task and tool-use ids and the `/tmp/claude-1000/...` task paths: the client's
+  or treecontext's own, kept as before;
+- `sk-` (inside `task-notification`) and `token` (`context_tokens`,
+  `subagent_tokens`, a command that prints the word `r4`): not credentials.
+
+| Recording | What it shows |
+| --- | --- |
+| `workflow-reviewers-one-then-one-then-two.ndjson` | 97 lines, 1 session. A brief is written first (lines 7 and 8: `treecontext_insert`, `kind` `brief`, `run` `login-rework`, `key` `login-form`, `brief_for` `reviewer`, `checkpointer` `reviewer`; the response has no `checkpoint` block, `writer` `main`, `writer_src` `self`). Then three `Workflow` launches, each answered by a notification: **1.** `wreviewone` (13, 14; notification 38): three subagents, one `reviewer` (`SubagentStart` 16) and two `workflow-subagent` (15, 18). **2.** `wreviewtwo` (44 to 48; notification 61): one `reviewer` (47). **3.** `wreviewthree` (65 to 70; notification 92): two `reviewer` (68, 69). Each reviewer calls `ToolSearch` then `treecontext_insert` (`kind` `checkpoint`, `run` `login-rework`, `key` `login-form`) and then `echo r<n>` before it stops: four checkpoints in all, answered with numbers 1 (reviewer 1, line 32; `writer_candidates` the reviewer and the default subagent still running), 2 (reviewer 2, 56; one candidate), 3 (reviewer 4, 81; two candidates) and 4 (reviewer 3, 87; one candidate). Every answer says `writer` `main`, `writer_src` `concurrent` and `supersedes` empty with `supersedes_src` `pending`: the later checkpoints under the key do not name the earlier ones. The agent type is on every event of a reviewer, `PreToolUse` included. Three untyped `SubagentStop` (53, 76, 96); the `Stop` after each launch (26, 50, 72) lists that launch's workflow as `running`; `SessionEnd` `prompt_input_exit` at 97. The first two launches repeat the situation of `workflow-reviewers-under-a-brief` (an earlier recording, another session); the third launch is new. |
+| `workflow-3-subagents-second-starts-1-worker.ndjson` | 52 lines, 2 sessions (main `cd4383ef`, 40 lines; one worker, `e276901e`, 12 lines). A workflow of 3 `workflow-subagent` (`SubagentStart` 10, 13, 14), of which only the second (label `a2`, `aea551e7`) runs a worker, with the Bash call `treecontext run --run login-rework --role builder --key login-form --parent "$CLAUDE_CODE_SESSION_ID" --prompt-file worker-task.md -- claude -p ...` (`PreToolUse` 28, `PostToolUse` 41, `PostToolBatch` 42); the other two run `echo a1` and `echo a3`. The main agent read `worker-task.md` with `Read` before launching (4 to 7), which the script did not ask for. The worker is a session of its own (lines 29 to 40: `InstructionsLoaded`, `SessionStart` `startup`, `UserPromptSubmit` with treecontext's framing and the spawner's prompt, `ToolSearch`, one `treecontext_insert`, `Stop`, `SessionEnd` `other`), with no `agent_id`, no `agent_type` and no link to the workflow or to the subagent. Its checkpoint is number 1 under `login-form` on `login-rework`, `writer` `builder`, `writer_src` `declared`, `supersedes` empty from the store. It starts and ends inside the subagent's Bash call. After the notification (44) the main agent read the run's journal with `cat` (45, 46). Untyped `SubagentStop` 26 and 51; `SessionEnd` `prompt_input_exit` 52. |
+| `workflow-3-subagents-second-starts-2-workers.ndjson` | 67 lines, 3 sessions (main `c919f245`, 43 lines; workers `b49bf539` and `e2d427ab`, 12 lines each). The same, but the second subagent (`a2`, `ade44cef`) is told to make the `treecontext run` call twice, each as its own call and the second only after the first finished. It first read `worker-task.md` (28 to 30), then `PreToolUse` 31 and `PostToolUse` 44 for the first call, `PreToolUse` 46 and `PostToolUse` 59 for the second: the first worker session (lines 32 to 43) ends before the second call begins, and the second (47 to 58) is a separate session. The main agent first ran `cat worker-task.md && ... command -v treecontext ...` itself (4 to 7). Each worker inserts one checkpoint: number 1 (39) and number 2 (54), the second with `supersedes` naming the first (`supersedes_src` `store`); the second worker's framed prompt (49) quotes checkpoint number 1's text and its time. The run record counts 3 tool calls for `a2`. Untyped `SubagentStop` 26 and 66; `SessionEnd` `prompt_input_exit` 67. |
