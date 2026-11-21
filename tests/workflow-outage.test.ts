@@ -171,6 +171,48 @@ describe('a named-type subagent\'s start and stop wait out an outage like a defa
     expect(rowsOf(w.dbPath!, 'SELECT stopped_at IS NOT NULL AS s FROM session_registry WHERE agent_id = ?', first)).toEqual([{ s: 1 }])
     expect(rowsOf(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' AND json_extract(metadata_json, '$.agent_id') = ?", first)).toEqual([])
   }, LONG)
+
+  /** What an untyped stop came to: held or not, then its rows once drained. */
+  const untypedOutcome = (w: WorkflowOutageWorld, agent: string): Record<string, unknown> => ({
+    rows: rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$._writer') AS writer FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY rowid", agent),
+    gaps: rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$.hook') AS hook FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' AND json_extract(metadata_json, '$.agent_id') = ?", agent),
+  })
+  const sessionOfAgent = (w: WorkflowOutageWorld, agent: string): string => String(rowsOf(w.dbPath!, 'SELECT session_id AS s FROM session_registry WHERE agent_id = ?', agent)[0]!['s'])
+
+  it('D263: a stop naming no agent type, in the recorded workflow\'s own session, under a lock no event of the session met yet: not held, and it comes to what it came to before every subagent waited out an outage', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 20))
+    const session = sessionOfAgent(w, wo.agents[0]!)
+    await lockWrites(w)
+    const internal = runHook(w, 'subagent-stop', { session_id: session, hook_event_name: 'SubagentStop', agent_id: 'internal-agent-2', stop_hook_active: false, last_assistant_message: 'the client\'s own agent' })
+    expect(internal.status).toBe(0)
+    expect(waiting(w)).toEqual([])
+    await unlock(w)
+    await drain(w.dbPath!)
+    // As at 5d82e1c, before every subagent waited out an outage: its staging
+    // write meets the lock past its budget and the stop is a gap, nothing held.
+    expect(untypedOutcome(w, 'internal-agent-2')).toEqual({ rows: [], gaps: [{ hook: 'subagent-stop' }] })
+  }, LONG)
+
+  it('D263: a stop naming no agent type, in the session of a named start held by the outage, is held behind it and drains after it, in order', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    await lockWrites(w)
+    fire(w, [12])
+    expect(waiting(w)).toEqual([{ hook: 'subagent-start', outage: expect.stringMatching(/locked/i) }])
+    const session = String(readPendingLines(w.dbPath!).map(heldEventOfLine)[0]!.sessionId)
+    runHook(w, 'subagent-stop', { session_id: session, hook_event_name: 'SubagentStop', agent_id: 'internal-agent-3', stop_hook_active: false, last_assistant_message: 'the client\'s own agent' })
+    expect(waiting(w).map((e) => e.hook)).toEqual(['subagent-start', 'subagent-stop'])
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    const order = rowsOf(w.dbPath!, `SELECT json_extract(payload, '$.agent_id') AS agent FROM held_events WHERE kind = ? AND session_id = ? ORDER BY id`, DOOR_EVENT_KIND, session).map((r) => r['agent'])
+    expect(order).toEqual([wo.agents[0], 'internal-agent-3'])
+    // Replayed after the start it waited behind: the internal agent's report, no gap.
+    expect(untypedOutcome(w, 'internal-agent-3')).toEqual({ rows: [{ kind: 'internal-summary', writer: 'claude-code' }], gaps: [] })
+  }, LONG)
 })
 
 describe('after an outage', () => {
