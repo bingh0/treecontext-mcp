@@ -148,6 +148,43 @@ LC_ALL=C awk 1 dump/*.json > raw.ndjson   # awk 1 adds a missing line end
 wc -l < raw.ndjson ; ls dump | wc -l      # the two numbers must be equal
 ```
 
+### The watcher
+
+Recordings 3 and 4 need you to act at one moment: one subagent finished, two
+still in their pause. This small script watches the dump folder and tells you.
+Make the file `~/scratch/tc-recordings/ready.sh` once:
+
+````bash
+cat > ~/scratch/tc-recordings/ready.sh <<'EOF'
+#!/bin/sh
+# usage: run in a scratch directory (rec3, rec4a, rec4b) from a second terminal,
+# after pasting the workflow prompt. It watches the dump folder and says when to act:
+# one workflow subagent has stopped and two have started their pause.
+cd "${1:-.}" || exit 1
+while :; do
+  python3 - <<'PY'
+import json,glob,sys
+stop=0; calls=0
+for f in glob.glob('dump/*.json'):
+    try: e=json.load(open(f))
+    except Exception: continue
+    n=e.get('hook_event_name'); t=e.get('agent_type')
+    if n=='SubagentStop' and t=='workflow-subagent': stop+=1
+    if n=='PreToolUse' and t=='workflow-subagent' and 'pause.sh' in str((e.get('tool_input') or {}).get('command','')) and 'cat ' not in str((e.get('tool_input') or {}).get('command','')): calls+=1
+state='ACT NOW' if (stop==1 and calls==2) else ('TOO LATE, start again' if stop>1 else 'wait')
+print(f'workflow subagents stopped: {stop} (want 1)   pauses started: {calls} (want 2)   -> {state}')
+sys.exit(0 if state=='wait' else 1)
+PY
+  [ $? -ne 0 ] && { printf '\a'; break; }
+  sleep 1
+done
+EOF
+chmod +x ~/scratch/tc-recordings/ready.sh
+````
+
+Before each real run the `dump` folder must be empty (`rm dump/*` after the
+`hi` check), or the check session ends up in the recording.
+
 ### Time and cost
 
 These are estimates. The repo records no token counts for the earlier probes.
@@ -499,19 +536,30 @@ tool call, and are still in it when you exit.
    ```
    ````
 
-3. The moment to act. Do not exit yet. Wait until you can see both of these:
-   - One subagent has finished. In another terminal, count the stops:
-     `grep -l SubagentStop dump/* | wc -l` must print `1`.
-   - Two subagents have made a call. Their calls carry the subagent's id, so:
-     `grep -l PreToolUse $(grep -l agent_id dump/*) | wc -l` must print
-     `3` (the fast one's `echo` and the two `sleep`s). If the main agent's own
-     events carry an `agent_id` the number is off; then count the `Bash` calls
-     whose command is `sh pause.sh 90` instead: `grep -l 'sh pause.sh 90' dump/*`.
+3. The moment to act. Do not exit yet. In a second terminal, in the same
+   scratch directory, run the watcher (it is written out under "The watcher"
+   below):
+
+   ```bash
+   ~/scratch/tc-recordings/ready.sh .
+   ```
+
+   It prints one line a second and stops with `ACT NOW` (and a bell) when one
+   workflow subagent has stopped and two have started their pause. If it says
+   `TOO LATE`, the slow ones finished: start again.
+   - Do not count `SubagentStop` files by hand. Claude Code also sends a
+     `SubagentStop` with no agent type for its own small helpers (one after
+     each of the main agent's turns), so a plain count reads 2 or 3 at the
+     right moment, and a leftover check session in `dump` adds more (found on
+     the first try of this recording, 2026-11-21). The watcher counts only
+     stops whose `agent_type` is `workflow-subagent`.
+   - A slow subagent may read `pause.sh` before it runs it. That is one more
+     call and does no harm.
    - You can also watch it in Claude Code: type `/workflows`, look at the list of
      agents (one marked finished, two still running a Bash tool), then press
      Escape to go back. Do not press `x` in that view: it stops the run. How the
      view marks a finished agent is not recorded (**first try is a probe**); the
-     file counts above are the reliable check. The earlier terminal session
+     watcher is the reliable check. The earlier terminal session
      (the owner's kit) used this view to select one agent and stop it with
      `x`; here you only look.
    - You have about 80 seconds from the launch. It normally takes under 15.
