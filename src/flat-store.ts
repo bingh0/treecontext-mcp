@@ -38,7 +38,7 @@ import type { PersistedNode } from './persistence/store.js'
 import { contentFingerprint } from './fingerprint.js'
 import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } from './run-by.js'
 import { dbg } from './debug.js'
-import { CAPTURE_SEQ_COLUMN, CAPTURE_SEQ_FIELD, captureOrder, importOrder, numberUnnumberedRows, rowTiebreak } from './persistence/capture-seq.js'
+import { CAPTURE_SEQ_FIELD, captureOrder, importOrder, rowTiebreak } from './persistence/capture-seq.js'
 import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, callIdOf, parseMeta, NO_SESSION } from './dedup-identity.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
@@ -207,7 +207,7 @@ const IMPORT_MAX_NODES = 10_000
 /** The columns every export reads, in one spelling. */
 const EXPORT_COLUMNS =
   'SELECT node_id, parent_id, depth, is_leaf, content, summary, created_at, updated_at, ' +
-  'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json, ' + CAPTURE_SEQ_COLUMN
+  'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json, rowid AS _rid'
 
 /** One exported entry, the shape every export file carries. */
 export interface ExportedNode {
@@ -225,9 +225,11 @@ export interface ExportedNode {
   utilityScore: unknown
   sourceLabel: unknown
   metadata: Record<string, unknown> | null
-  /** The row's capture sequence number in the store that wrote the file
-   *  (owner ruling 15, persistence/capture-seq.ts): at one instant, the
-   *  order of capture. Absent from a file an older build wrote. */
+  /** The row's place in the order of capture of the store that wrote the
+   *  file (owner ruling 15, persistence/capture-seq.ts): its rowid there,
+   *  which orders the rows as their capture numbers do. Only its order
+   *  among the file's rows means anything. Absent from a file an older
+   *  build wrote. */
   captureSeq?: number
 }
 
@@ -251,9 +253,12 @@ function exportNode(r: Record<string, unknown>): ExportedNode {
   }
 }
 
-/** The exported row's capture sequence number, when its store numbered it. */
+/** The exported row's place in its store's order of capture: its rowid,
+ *  which orders the store's rows as their capture numbers do and places a
+ *  row with no number (an older server's, in the upgrade window) where it
+ *  was written (capture-seq.ts). Every row read with `_rid` carries one. */
 function captureSeqField(r: Record<string, unknown>): { captureSeq?: number } {
-  const v = r[CAPTURE_SEQ_COLUMN]
+  const v = r['_rid']
   return typeof v === 'number' || typeof v === 'bigint' ? { [CAPTURE_SEQ_FIELD]: Number(v) } : {}
 }
 
@@ -687,17 +692,6 @@ export class FlatStore implements MemoryStore {
     if (opts.schemaCeiling !== undefined) openOpts.schemaCeiling = opts.schemaCeiling
     if (opts.readOnly) openOpts.readOnly = true
     const persistence = Persistence.openLexical(db, openOpts)
-    // Rows an older server inserted with no capture sequence number in the
-    // upgrade window are numbered at this build's next open (capture-seq.ts).
-    // Best-effort: a busy store numbers them at a later open.
-    if (!opts.readOnly) {
-      try {
-        const n = numberUnnumberedRows(db)
-        if (n > 0) dbg('store', 'rows with no capture sequence number numbered', { rows: n })
-      } catch (err) {
-        dbg('store', 'rows with no capture sequence number left for a later open', { error: err instanceof Error ? err.message : String(err) })
-      }
-    }
     const treeId = persistence.ensureTree(0, opts.namespace ?? 'project')
     return new FlatStore(db, persistence, treeId, opts)
   }
@@ -4869,7 +4863,7 @@ export class FlatStore implements MemoryStore {
   // (ArchiveExtra, below the class: what an archive carries beside its rows.)
   private static readonly ARCHIVE_COLUMNS =
     'node_id, parent_id, depth, is_leaf, content, summary, created_at, updated_at, ' +
-    'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json, ' + CAPTURE_SEQ_COLUMN + ', rowid AS _rid'
+    'summary_stale, read_only, decay_exempt, utility_score, source_label, metadata_json, rowid AS _rid'
 
   /** First non-colliding `<archiveDir>/<base>[-n].json`, creating the dir. */
   private nextArchivePath(base: string): string {
@@ -4908,7 +4902,7 @@ export class FlatStore implements MemoryStore {
     // The order of capture (capture-seq.ts): the chunks come back in no
     // order, so the tiebreak at one instant is spelled here too.
     const keyOf = (r: Record<string, unknown>): { seq: number | null; rid: number | null } => ({
-      seq: r[CAPTURE_SEQ_COLUMN] == null ? null : Number(r[CAPTURE_SEQ_COLUMN]),
+      seq: null,
       rid: r['_rid'] == null ? null : Number(r['_rid']),
     })
     const at = new Map(full.map((r, i) => [r, i]))

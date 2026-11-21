@@ -26,15 +26,15 @@
  * (tests/capture-seq.test.ts holds this over random inserts and deletes
  * from two processes). So every reading inside a store breaks a tie at one
  * instant by rowid (`captureOrder`), which every index on `created_at`
- * already supplies, and which places a row with no number where it was
- * written. The number is for what leaves the store: an export's
- * `captureSeq`, an import's order (importOrder), and the files' sorts.
+ * already supplies, and what leaves the store carries the rowid as its
+ * place in that order (an export's and an archive's `captureSeq`), which an
+ * import reads back (importOrder).
  *
- * A row with no number: one an older server still running in the upgrade
- * window inserted. Readings in the store place it by its rowid like any
- * other; an export carries no `captureSeq` for it, so an import places it
- * after the numbered rows of its instant. The next open of the store by
- * this build numbers it (numberUnnumberedRows), so the window is short.
+ * A row with no number (one an older server still running in the upgrade
+ * window inserted) is therefore no special case anywhere: it has a rowid,
+ * it is read in its place, and its export carries its place like any
+ * other. Nothing renumbers the table: the number is written at insert and
+ * held unique, and the rowid answers for the order.
  */
 
 /** The column holding the capture sequence number. */
@@ -55,28 +55,6 @@ export const CAPTURE_SEQ_INDEX_DDL =
  *  header). `alias` is a table alias with its dot (`'n.'`), or empty. */
 export function captureOrder(dir: 'ASC' | 'DESC' = 'ASC', alias = ''): string {
   return `${alias}created_at ${dir}, ${alias}rowid ${dir}`
-}
-
-/**
- * Number the rows that carry no number (an older server's inserts in the
- * upgrade window), at an open of the store by this build. Every row is
- * numbered again by its rowid, which is the order the numbered rows
- * already had (header) and the place each unnumbered row was written: two
- * passes, through negative numbers, so the unique index never sees a
- * repeat mid-update. Linear in the store, and run only when a row with no
- * number exists (one index probe otherwise). Returns how many rows had
- * none; 0 on a store below 045 (no index yet).
- */
-export function numberUnnumberedRows(db: { prepare(sql: string): { get(...a: unknown[]): unknown }; exec(sql: string): void; transaction<T>(fn: () => T): T }): number {
-  if (db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'index' AND name = 'idx_nodes_capture_seq'").get() === undefined) return 0
-  if (db.prepare(`SELECT 1 AS x FROM nodes WHERE ${CAPTURE_SEQ_COLUMN} IS NULL LIMIT 1`).get() === undefined) return 0
-  return db.transaction(() => {
-    const n = (db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${CAPTURE_SEQ_COLUMN} IS NULL`).get() as { n: number }).n
-    if (n === 0) return 0
-    db.exec(`UPDATE nodes SET ${CAPTURE_SEQ_COLUMN} = -rowid`)
-    db.exec(`UPDATE nodes SET ${CAPTURE_SEQ_COLUMN} = rowid`)
-    return n
-  })
 }
 
 /** The order of two rows of one store read into JS at one instant: by

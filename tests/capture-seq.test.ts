@@ -43,10 +43,11 @@ const read = <T>(path: string, q: string, ...p: Array<string | number>): T[] => 
 }
 const version = (path: string): number => read<{ user_version: number }>(path, 'PRAGMA user_version')[0]!.user_version
 const sha = (p: string): string => createHash('sha256').update(readFileSync(p)).digest('hex')
-/** The store's rows in the order of capture, as its readers order them. */
+/** The store's rows in the order of capture, as its readers order them
+ *  (created_at, then rowid: capture-seq.ts). */
 const inOrder = (path: string, namespace = 'project'): string[] =>
   read<{ c: string }>(path, `SELECT CAST(n.content AS TEXT) AS c FROM nodes n JOIN trees t ON t.tree_id = n.tree_id
-    WHERE t.namespace = ? ORDER BY n.created_at, n.insert_generation, n.rowid`, namespace).map((r) => r.c)
+    WHERE t.namespace = ? ORDER BY n.created_at, n.rowid`, namespace).map((r) => r.c)
 
 /** A seeded generator, so a failing case names its seed. */
 function rng(seed: number): () => number {
@@ -238,7 +239,7 @@ describe('the order of capture travels through export, import and a stores merge
 
 
 describe('inside a store the number orders the rows as rowid does (ruling 15, capture-seq.ts)', () => {
-  it('over random inserts and deletes from two processes at once, with an older server\'s unnumbered rows among them: the numbered rows read in rowid order, and the next open numbers the rest in their place', async () => {
+  it('over random inserts and deletes from two processes at once, with an older server\'s unnumbered rows among them: the numbered rows read in rowid order, and an export, then an import, keep every row\'s place, the unnumbered ones included', async () => {
     for (const seed of [11, 12, 13]) {
       const dir = tmp()
       const path = join(dir, 'treecontext.db')
@@ -255,10 +256,20 @@ describe('inside a store the number orders the rows as rowid does (ruling 15, ca
       const numbered = read<{ g: number }>(path, 'SELECT insert_generation AS g FROM nodes WHERE insert_generation IS NOT NULL ORDER BY rowid').map((r) => r.g)
       expect(numbered.every((g, i) => i === 0 || g > numbered[i - 1]!), `seed ${seed}`).toBe(true)
       expect(read<{ n: number }>(path, 'SELECT COUNT(*) AS n FROM nodes WHERE insert_generation IS NULL')[0]!.n, `seed ${seed}`).toBeGreaterThan(0)
-      const byRowid = read<{ id: string }>(path, 'SELECT node_id AS id FROM nodes ORDER BY created_at, rowid').map((r) => r.id)
-      await (await open(path)).close()
-      expect(read<{ n: number }>(path, 'SELECT COUNT(*) AS n FROM nodes WHERE insert_generation IS NULL OR insert_generation != rowid')[0]!.n, `seed ${seed}`).toBe(0)
-      expect(read<{ id: string }>(path, 'SELECT node_id AS id FROM nodes ORDER BY created_at, insert_generation').map((r) => r.id), `seed ${seed}`).toEqual(byRowid)
+      const byRowid = inOrder(path)
+      // What leaves the store carries every row's place, numbered or not:
+      // a shuffled export imported elsewhere reads in the same order.
+      const exporter = await open(path)
+      const file = JSON.parse(exporter.exportJson({ maxExportNodes: 10_000 })) as { nodes: Array<{ captureSeq?: number }> }
+      await exporter.close()
+      expect(file.nodes.every((n) => typeof n.captureSeq === 'number'), `seed ${seed}`).toBe(true)
+      const r = rng(seed)
+      for (let i = file.nodes.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [file.nodes[i], file.nodes[j]] = [file.nodes[j]!, file.nodes[i]!] }
+      const other = join(dir, 'other.db')
+      const importer = await open(other)
+      await importer.importJson(JSON.stringify(file))
+      await importer.close()
+      expect(inOrder(other), `seed ${seed}`).toEqual(byRowid)
     }
   }, 300_000)
 })
@@ -300,5 +311,56 @@ describe('the files a store writes list rows of one instant in the order of capt
       expect(nodes.every((n) => typeof n.captureSeq === 'number')).toBe(true)
       expect(readdirSync(join(dir, 'archive'))).toContain('order.json')
     } finally { await s.close() }
+  })
+})
+
+describe('no open rewrites the store for a row with no number (ruling 15, capture-seq.ts)', () => {
+  it('a hook\'s open of a store of 100,000 rows holding an older server\'s unnumbered row writes nothing', async () => {
+    const { hookStoreOn } = await import('../src/hooks/hook-store.js')
+    const path = join(tmp(), 'treecontext.db')
+    await (await open(path)).close()
+    const raw = new DatabaseSync(path)
+    try {
+      raw.exec('BEGIN')
+      raw.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+        INSERT INTO nodes (node_id, tree_id, content, summary, created_at, updated_at, source_label, metadata_json, insert_generation)
+        SELECT 'r' || i, 1, 'row ' || i, '', ${T} + i / 4, ${T}, 'auto-capture', '{"source":"auto-capture","session_id":"s1"}', i FROM n`)
+      // An older server's row (no number), then this build's next row.
+      raw.exec(`INSERT INTO nodes (node_id, tree_id, content, summary, created_at, updated_at, source_label) VALUES ('old', 1, 'old', '', ${T + 30000}, ${T}, 'auto-capture')`)
+      raw.exec(`INSERT INTO nodes (node_id, tree_id, content, summary, created_at, updated_at, source_label, insert_generation) VALUES ('new', 1, 'new', '', ${T + 30000}, ${T}, 'auto-capture', (SELECT MAX(insert_generation) + 1 FROM nodes))`)
+      raw.exec('COMMIT')
+    } finally { raw.close() }
+    // What the hook's own connection changed, counted by SQLite: an open's
+    // bookkeeping is a handful of rows; a renumbering of the table is every
+    // row's, twice.
+    const db = new DatabaseSync(path)
+    const t0 = Date.now()
+    const h = await hookStoreOn(db, path, 's1')
+    const ms = Date.now() - t0
+    const changed = (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n
+    if (h && 'store' in h) await h.store.close()
+    db.close()
+    console.log(`[capture-seq] a hook's open of 100,002 rows with one unnumbered: ${ms} ms, ${changed} rows changed`)
+    expect(h !== null && 'store' in h).toBe(true)
+    expect(changed).toBeLessThan(100)
+    expect(read(path, "SELECT node_id, insert_generation AS g FROM nodes WHERE node_id IN ('old', 'new') ORDER BY rowid")).toEqual([{ node_id: 'old', g: null }, { node_id: 'new', g: 100001 }])
+  }, 120_000)
+})
+
+describe('the rules a merge and the id lookup keep (rulings 14 and 15)', () => {
+  it('a namespace merge copies rows of one instant in their order of capture', async () => {
+    const path = join(tmp(), 'treecontext.db')
+    const side = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000, namespace: 'side' })
+    const order: string[] = []
+    try {
+      for (let i = 0; i < 12; i++) {
+        const c = `side row ${i}`
+        await side.insert(c, { createdAt: T, metadata: { source: 'auto-capture', role: 'tool', session_id: SESSION, tool_use_id: `toolu_side_${i}` } })
+        order.push(c)
+      }
+    } finally { await side.close() }
+    const project = await open(path)
+    try { project.mergeFromNamespace('side', { label: 'm' }) } finally { await project.close() }
+    expect(inOrder(path)).toEqual(order)
   })
 })
