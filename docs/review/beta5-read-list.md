@@ -1,5 +1,7 @@
 # beta.5 read list: scenarios whose wording would change what they claim
 
+All sixteen were approved by the owner on 2026-11-21 and applied in commit 03be6d8 (D788 to D791).
+
 For the owner, 2026-11-20 (ruling D785). Nothing below has been changed in
 the feature files. Each item shows where the scenario is, the sentence as it
 stands, the sentence proposed, and one line on what the change means. Mark
@@ -41,7 +43,7 @@ like "paused". Every recording gives only "running", and the journal does
 not store an open run's status word yet. Your ruling to pass on other
 words (D749) stays, but it is not built and not tested.
 
-Answer: yes / no
+Answer: yes
 
 ## 2. A read of a run the developer paused (D491)
 
@@ -68,7 +70,7 @@ Proposed:
 What changes: the run is one the client still lists as running, not one
 the developer paused. This is the run in our recording of a real /clear.
 
-Answer: yes / no
+Answer: yes
 
 ## 3. A handoff where every workflow subagent was briefed (D567, row 2 | 3 | 3 | 0)
 
@@ -88,7 +90,7 @@ What changes: the row still shows "all briefed, none left out", but with
 one run. The handoff's line for each run is then shown for one run only.
 Our only recording of briefed subagents is one run of two reviewers.
 
-Answer: yes / no
+Answer: yes
 
 ## 4. A handoff of replies that are all structured (D568)
 
@@ -114,7 +116,7 @@ Proposed:
 What changes: the run has 2 structured replies, not one from every
 subagent. This is our recording with structured replies.
 
-Answer: yes / no
+Answer: yes
 
 ## 5. A run's export that says how many replies it holds (D589)
 
@@ -142,7 +144,7 @@ What changes: "most of them structured replies" becomes "2 of 6". At one
 subagent the present sentence is not true: the recorded subagent ends with
 a plain message.
 
-Answer: yes / no
+Answer: yes
 
 ## 6. A workflow carried across a /clear (D489)
 
@@ -178,7 +180,7 @@ the terminal script (a /clear while subagents that have each made a call
 still run) would test the scenario as written. If you mark "no", the
 scenario waits for that recording.
 
-Answer: yes / no
+Answer: yes
 
 ## 7. A /clear does not end the subagents still working (D490)
 
@@ -200,7 +202,7 @@ after the /clear only.)
 What changes: as in item 6, no subagent has rows before the /clear, and
 none has finished. Recording 4 would test the scenario as written.
 
-Answer: yes / no
+Answer: yes
 
 ## 8. A /restart under a new session id (D603's second row, and D604)
 
@@ -231,7 +233,7 @@ Proposed:
 What changes: Claude Code keeps the session id at a /restart. The journal
 no longer claims to handle a /restart that changes the id.
 
-Answer: yes / no
+Answer: yes
 
 ## 9. A relaunch with all replayed, and with none replayed (D524 rows 3 | 3 | 0 and 3 | 0 | 3)
 
@@ -257,7 +259,7 @@ What changes: the "all replayed" case is a finished run that is relaunched,
 not a stopped one. For "none replayed", the test uses only part of a
 recording. Your yes also accepts that.
 
-Answer: yes / no
+Answer: yes
 
 ## 10. A relaunch before any list, at a run of 1 (D616 row 1 | 0 | 1)
 
@@ -276,7 +278,7 @@ Proposed:
 What changes: the row is about three subagents, not one. The claim (each
 unfinished subagent settled at the relaunch) is the same.
 
-Answer: yes / no
+Answer: yes
 
 ## 11. A result that arrives after the stop was noticed (D610)
 
@@ -295,7 +297,7 @@ What changes: no recording shows a stopped workflow sending a result
 later. If you mark "no", the scenario stays and is not tested until a
 client is seen doing this.
 
-Answer: yes / no
+Answer: yes
 
 ## 12. A subagent of a named type searches its role's earlier trail (D545)
 
@@ -320,7 +322,7 @@ What changes: only the role's name. To test the scenario, we still need a
 second recording of a reviewer workflow in a later session (the earlier
 trail). The terminal script's recording 2 gives it.
 
-Answer: yes / no
+Answer: yes
 
 ## 13. The main agent's search points into a subagent's trail (D551)
 
@@ -344,7 +346,7 @@ recording. A "no" means you want the sentence changed to fit a recording
 we already have. That would weaken the claim, because no recording has
 that shared word.
 
-Answer: yes / no
+Answer: yes
 
 ## 14. Rows written "in the same instant" (D560, with ruling D752)
 
@@ -377,7 +379,7 @@ rule that no order is made up between two agents' rows of one instant
 (D560). Mark "no" if the sequence number should order rows within one
 agent only.
 
-Answer: yes / no
+Answer: yes
 
 ## 15. An archive file's name and a clock time in the outage scenarios (unit 9)
 
@@ -411,7 +413,7 @@ journal drains. That moment runs on the machine's real clock, so the test
 cannot set it. The other clock times in these scenarios (10:00, 16:00,
 10:02 to 10:07, 11:00) are set by the test and stay.
 
-Answer: yes / no
+Answer: yes
 
 ## 16. The short refusal for a run that has already ended (ruling D760)
 
@@ -423,4 +425,4 @@ someone asks to close a workflow's run that has already ended:
 
 The refusal for a run still open stays as it is.
 
-Answer: yes / no
+Answer: yes
