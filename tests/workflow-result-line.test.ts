@@ -558,3 +558,22 @@ describe('the line beside a workflow\'s result whose launch the journal never sa
     expect(line).not.toMatch(/\d+ subagents?/)
   })
 })
+
+describe('the workers clause beside the count under each brief (units 16 and 18 together)', () => {
+  it('the workers follow the subagent count they stand apart from, then the count under each brief, then the worker still going is named', () => {
+    const out = line(runOf({
+      run: 'wf_both',
+      subagents: [
+        sub('agent-a1', 'summary', { brief: { run: 'login-rework', key: 'login-form', checkpoints: [3] } }),
+        sub('agent-a2', 'summary'),
+      ],
+      workers: [{ startedBy: 'agent-a2', stillGoing: true }, { startedBy: 'agent-a2', stillGoing: false }],
+    }))
+    const counts = out.indexOf(': 2 subagents, 2 ended with a summary, 0 stopped leaving no summary, 0 ended without a stop event; 2 workers apart from them.')
+    const brief = out.indexOf(' 1 subagent worked under the brief of the run "login-rework" and the key "login-form".')
+    const going = out.indexOf('a worker of "agent-a2" is still going')
+    expect(counts).toBeGreaterThan(-1)
+    expect(brief).toBeGreaterThan(counts)
+    expect(going).toBeGreaterThan(brief)
+  })
+})
