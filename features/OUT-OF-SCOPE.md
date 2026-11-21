@@ -549,18 +549,32 @@ re-decided, and the previous text is in git history.
   `--fork-session`, and a fork made by a move to the background, is
   linked to its original by its transcript: first the provenance row the
   client writes into it (`derived-from`, version 1, naming the original
-  and the client's word `via`), then the rows it carried naming the
-  original's session; a branch's sign is its end and its start sharing a
-  prompt id, `via` deciding no kind; the process each kind runs in is assumed
-  too: a `/branch`'s start in the same client process as the original, a
-  `/fork` copy and a background fork each in another, a `claude agents`
-  screen session in its own. All are things Claude Code does and has not
-  promised, each read as one hint among several under the owner's ruling
-  on undocumented signals (D668), none described as documented. A copy
-  whose transcript does not name its original reads as a fork whose
-  origin is not known. Reopens when a recording shows any of them
-  otherwise, or when the client documents another link. (D897 amends
-  D876, D901 amends D897, 2026-11-21)
+  and the client's word `via`), only an entry whose `via` is `branch`,
+  `fork` or `background` naming an origin (`subprocess`, a session
+  started from another session's shell, and any other `via` naming
+  none), then the rows it carried naming the original's session; a
+  branch's sign is its end and its start sharing a prompt id, or its
+  provenance row with `via` `branch`. Verified on Claude Code 2.1.330 by
+  the round-six recordings' sidecars and a headless probe, no longer
+  assumed: every hook is spawned through a shell, the client being the
+  hook's grandparent; a branch's start finds its transcript already
+  holding the original's rows and its provenance row, so a branch is
+  linked at its start; a `/fork` copy's start finds two rows and none of
+  the original's, its provenance row written before its first prompt, and
+  a `--fork-session` copy's start finds no transcript yet, so a copy is
+  linked at its first later event and told its line there (D905); a
+  `/branch`'s original, its branch and a `/clear` in it run in one client
+  process, a `/fork` copy attached from another terminal in another.
+  Still assumed: the same process for a move to the background and a
+  `claude agents` screen session in its own; when a `--fork-session`
+  copy's provenance row is written relative to its first prompt. All are
+  things Claude Code does and has not promised, each read as one hint
+  among several under the owner's ruling on undocumented signals (D668),
+  none described as documented. A copy whose transcript does not name its
+  original reads as a fork whose origin is not known. Reopens when a
+  recording shows any of them otherwise, or when the client documents
+  another link. (D897 amends D876, D901 amends D897, D906 amends D901,
+  2026-11-21)
 
 ## Out of reach by construction
 
