@@ -163,11 +163,28 @@ The `reviewer` agent file is already in `rec2b/.claude/agents/`.
    ```
    ````
 
-4. Wait for the second result message. Type `/exit`.
+4. Wait for the second result message. Paste this to launch the third
+   workflow (two reviewers in one launch, for the row of the D549 outline
+   that has two reviewers writing under the one key):
+
+   ````text
+   Call the Workflow tool with exactly this script, unchanged. Do not change
+   anything in it. Do nothing else.
+
+   ```js
+   export const meta = { name: 'wreviewthree', description: 'a third launch with two reviewers', phases: [{ title: 'Run' }] }
+   const rev = (i) => () => agent('Load the treecontext_insert tool with ToolSearch. Call treecontext_insert once with the content "reviewer ' + i + ' checked: ok" and the metadata {"kind": "checkpoint", "run": "login-rework", "key": "login-form"}. Then run the Bash command `echo r' + i + '` and reply with only the word r' + i + '.', { label: 'r' + i, phase: 'Run', agentType: 'reviewer' })
+   const r = await parallel([rev(3), rev(4)])
+   return r
+   ```
+   ````
+
+5. Wait for the third result message. Type `/exit`.
 
 **A good result.** As the first reviewers recording, with one `reviewer` and
-two `workflow-subagent` starts in the first launch and one `reviewer` in the
-second, each reviewer's `treecontext_insert` before its stop.
+two `workflow-subagent` starts in the first launch, one `reviewer` in the
+second and two in the third, each reviewer's `treecontext_insert` before its
+stop.
 
 ## 2c. A reviewer that stops without a checkpoint (if you choose it in read list 3, item B4)
 
