@@ -51,7 +51,13 @@ import { TS_ROOT } from '../proc.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, CLIENT_WORDS_MARK } from '../../../src/subagent-endings.js'
 import { STATE_STOPPED_WITH_SESSION } from '../../../src/run-read.js'
-import { FORK_LINK_PREFIX } from '../../../src/persistence/fork-links.js'
+import { FORK_LINK_PREFIX, forkLinkOf, type ForkLink } from '../../../src/persistence/fork-links.js'
+import { forkStartLine } from '../../../src/forks.js'
+import { selfLines, buildClearPacket } from '../../../src/checkpoints.js'
+import { gitSelfOf } from '../../../src/hooks/git-self.js'
+import { UNKNOWN_PREDECESSOR } from '../../../src/hooks/session-start.js'
+import { unlistedByOfSessionStop } from '../../../src/subagent-endings.js'
+import { sessionEndNoticer, sessionGoneNoticer } from '../../../src/session-ends.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 
 export interface ForksWorld extends CaptureWorld, InstallWorld {
@@ -329,6 +335,36 @@ function endMomentOf(w: CaptureWorld, session: string, clock: number): number {
   return e!.received_at
 }
 
+/** A session's fork link as the store holds it, whole. */
+const linkOf = (w: CaptureWorld, session: string): ForkLink => {
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try { return forkLinkOf(db as never, session)! } finally { db.close() }
+}
+
+/** The moment a run's open row was written, as the result line says it. */
+const headOpenedAt = (w: CaptureWorld, run: string): string => {
+  const [r] = sql<{ created_at: number }>(w, "SELECT created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open' AND json_extract(metadata_json, '$.run') = ?", run)
+  return new Date(r!.created_at * 1000).toISOString()
+}
+
+/** The lines of the checkout's own thread a session's start would be shown
+ *  now (checkpoints.ts selfLines over the world's project). */
+const threadLinesOf = (w: CaptureWorld): string[] => {
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try {
+    const lines = selfLines(db as never, gitSelfOf(w.proj!), Date.now() / 1000)
+    expect(lines.length, 'the checkout has a thread to show').toBeGreaterThan(0)
+    return lines
+  } finally { db.close() }
+}
+
+/** The /clear packet of a chain as buildClearPacket composes it with no
+ *  line put in place of its own, read now. */
+const plainClearPacketOf = (w: CaptureWorld, chain: string[]): string => {
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try { return buildClearPacket(db as never, chain, Date.now() / 1000, '1970-01-01').text } finally { db.close() }
+}
+
 /** The /clear packet's line of a run still open (packet-runs.ts runLine). */
 const openRunLine = (text: string, run: string): string | undefined => text.split('\n').find((l) => l.startsWith(`Workflow run "${run}"`))
 
@@ -477,8 +513,9 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     // the counts of the one run: its 3 subagents, each ended with a summary
     expect(line).toMatch(/\b3 subagents\b/)
     expect(line).toMatch(/\b3 ended with a summary\b/)
-    // A run carried by a /branch is never said to come from a /clear.
-    expect(line).not.toContain('/clear')
+    // A run carried by a /branch is said to have come through the /branch
+    // (workflow-result-line.ts), the line naming where it was opened.
+    expect(line).toContain(`, opened at ${String(headOpenedAt(w, fk.run!.run))} before this session's /branch`)
   })
 
   // ── the original after a /branch (D886) ──────────────────────────────
@@ -638,7 +675,9 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     const ctx = fk.starts['S2'] ?? ''
     expect(ctx, 'the branch\'s start emitted no context').toContain(`forked from session ${fk.sessions['S1']!} as a branch`)
-    expect(ctx).not.toMatch(/still open/)
+    // Exactly the one line of a branch with nothing open to carry: the
+    // composer's own (forks.ts forkStartLine), no run line after it.
+    expect(ctx.split('\n')).toEqual([forkStartLine(linkOf(w, fk.sessions['S2']!))])
     expect(openRunLine(ctx, fk.run!.run)).toBeUndefined()
   })
 
@@ -700,7 +739,8 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const launches = sql<{ unlisted_at: number | null; unlisted_by: string | null }>(w, 'SELECT unlisted_at, unlisted_by FROM workflow_launches WHERE run = ?', fk.run!.run)
     expect(launches).toHaveLength(1)
     expect(launches[0]!.unlisted_at).toBe(fk.at['noticed'])
-    expect(String(launches[0]!.unlisted_by)).not.toContain('named again')
+    // Stopped once, by the gone notice: the whole trace is that one stop.
+    expect(launches[0]!.unlisted_by).toBe(unlistedByOfSessionStop(sessionGoneNoticer(fk.sessions['S3']!)))
   })
 
   // ── what a fork is told at its start (D889) ──────────────────────────
@@ -732,12 +772,12 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(ctx, 'the branch\'s start emitted no context').not.toBe('')
     expect(ctx).not.toContain(fk.notes!['chapter'])
     expect(ctx).not.toContain(fk.notes!['bookmark'])
-    // the checkout's own thread (selfLines) and the developer's turns:
-    // S1's prompt, as the client sent it
-    expect(ctx).not.toMatch(/main lane's own|own chapter summary|own bookmark|Recent developer turns|Prior session snapshot/i)
+    // the checkout's own thread: every line the start of a session of this
+    // checkout would be shown of it (checkpoints.ts selfLines, read now),
+    // the chapter and the bookmark among them; and S1's prompt as sent
+    for (const l of threadLinesOf(w)) expect(ctx).not.toContain(l)
     const prompt = String(fk.events.find((e) => e['hook_event_name'] === 'UserPromptSubmit')!['prompt'])
     expect(ctx).not.toContain(prompt.trim().split('\n')[0]!)
-    expect(ctx).not.toContain('Call the Workflow tool')
   })
 
   reg.define(/^the context the session-start hook emits for the session "S2" carries one line saying the session was forked from "S1" as a branch$/, (w: ForksWorld) => {
@@ -831,7 +871,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
 
   reg.define(/^a home with no earlier treecontext entries in the client's settings$/, async (w: ForksWorld) => {
     await openInstallWorld(w, ['.claude'])
-    expect(existsSync(settingsPath(w)) ? JSON.stringify(JSON.parse(readFileSync(settingsPath(w), 'utf8'))) : '').not.toMatch(/tc-session-start/)
+    expect(existsSync(settingsPath(w)) ? sessionStartsOf(w) : []).toEqual([])
   })
 
   reg.define(/^the developer runs treecontext install of (\S+)$/, (w: ForksWorld, release: unknown) => {
@@ -1164,7 +1204,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const ctx = fk.starts['S2'] ?? ''
     expect(ctx, 'the copy\'s start emitted no context').not.toBe('')
     expect(ctx).not.toContain(fk.notes!['chapter'])
-    expect(ctx).not.toMatch(/main lane's own|own chapter summary|own bookmark|Recent developer turns|Prior session snapshot/i)
+    for (const l of threadLinesOf(w)) expect(ctx).not.toContain(l)
     const prompt = String(fk.events.find((e) => e['hook_event_name'] === 'UserPromptSubmit')!['prompt'])
     expect(ctx).not.toContain(prompt)
   })
@@ -1179,7 +1219,9 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
 
   reg.define(/^the context the session-start hook emits for the session "S2" carries no line about a run$/, (w: ForksWorld) => {
     const fk = fkOf(w)
-    expect(fk.starts['S2'] ?? '').not.toMatch(/Workflow run|workflow run|open run|still open/)
+    // Exactly the copy's one line, which says nothing of a run when its
+    // original has none open (forks.ts forkStartLine).
+    expect((fk.starts['S2'] ?? '').split('\n')).toEqual([forkStartLine(linkOf(w, fk.sessions['S2']!))])
   })
 
   // ── a copy's transcript read later (D887) ────────────────────────────
@@ -1215,7 +1257,8 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     const lines = (fk.starts['S2'] ?? '').split('\n').filter((l) => l.includes('a fork whose origin the journal does not know'))
     expect(lines, fk.starts['S2']).toHaveLength(1)
-    expect(fk.starts['S2']).not.toMatch(/forked from session/)
+    // Exactly that line: the composer's own for a fork whose origin is not known.
+    expect((fk.starts['S2'] ?? '').split('\n')).toEqual([forkStartLine({ origin: null, kind: 'unknown', sign: '', at: 0, start: 'seen' })])
   })
 
   reg.define(/^a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1" from the moment of that next event$/, (w: ForksWorld) => {
@@ -1588,7 +1631,8 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     const launches = sql<{ run: string; ended_at: number | null; unlisted_at: number | null; unlisted_by: string }>(w, 'SELECT run, ended_at, unlisted_at, unlisted_by FROM workflow_launches')
     expect(launches).toHaveLength(1)
     expect(launches[0]).toMatchObject({ run: fk.run!.run, ended_at: null, unlisted_at: fk.at['exit'] })
-    expect(String(launches[0]!.unlisted_by)).not.toContain('named again')
+    // Not reopened: the whole trace is the exit's one stop.
+    expect(launches[0]!.unlisted_by).toBe(unlistedByOfSessionStop(sessionEndNoticer('prompt_input_exit')))
     expect(JSON.stringify(sql(w, 'SELECT * FROM workflow_launches'))).toBe(fk.snapshot)
     expect(sql(w, "SELECT DISTINCT json_extract(metadata_json, '$.run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') IN ('run-open', 'run-close')")).toEqual([{ run: fk.run!.run }])
     expect(sql(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open'")).toEqual([{ n: 1 }])
@@ -1607,8 +1651,8 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     // No result closed it: no close row, no ended launch, no client status on it.
     expect(sql(w, 'SELECT ended_at, client_status FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ ended_at: null, client_status: null }])
     expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'")).toEqual([])
-    // The prompt hook put no line beside the notification.
-    expect(contextOf(fk.beside ?? [])).not.toContain(`workflow run "${fk.run!.run}"`)
+    // The prompt hook put no line beside the notification: it printed nothing.
+    expect(contextOf(fk.beside ?? [])).toBe('')
     expect(fk.beside, 'the notification reached the prompt hook').toBeDefined()
   })
 
@@ -1689,7 +1733,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     fk.starts['S3'] = testMadeClear(w, c, fk.sessions['S2']!, s3, fk.at['result']! + 60)
     await drainStaging(w)
     expect(sql(w, 'SELECT value FROM store_config WHERE key = ?', `session_chain:${s3}`)).toEqual([{ value: JSON.stringify(fk.sessions['S2']) }])
-    expect(fk.starts['S3']).not.toMatch(/could not tell which session this clear continues/)
+    expect(fk.starts['S3']).not.toContain(UNKNOWN_PREDECESSOR.split('\n')[0]!)
   })
 
   reg.define(/^an agent that reads the session "S2" sees that the journal never saw its start, so the moment of its start, the line it would have been told there and which session its own writes before that event belong to are not known$/, async (w: ForksWorld) => {
@@ -1765,6 +1809,9 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     const at = lastFired(fk) + 60
     fk.starts['S3'] = testMadeClear(w, c, fk.sessions['S2']!, s3, at)
     await drainStaging(w)
+    // The control for the Then: the packet this chain gets at this moment
+    // with nothing put in place of buildClearPacket's own line.
+    fk.notes = { ...fk.notes, plain: plainClearPacketOf(w, [s3, fk.sessions['S2']!]) }
     const tools = await toolsOf(w, c)
     const r = await callAt(tools, at + 30, 'treecontext_insert', { content: 'Chapter: the copy goes on from its /clear.', metadata: { next_session: true } })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
@@ -1780,7 +1827,13 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(line).toContain(`made at ${new Date(Number(link['at']) * 1000).toISOString()}`)
     expect(line).toContain(fk.notes!['c1-id'])
     expect(line).toContain(`treecontext_export and node_id "${fk.notes!['c1-id']}"`)
-    expect(packet).not.toMatch(/No chapter summary (or bookmark )?exists/)
+    // The packet this chain got at the /clear without the copy's pointer
+    // says that no chapter summary exists (checkpoints.ts buildClearPacket,
+    // read then with nothing in place of that line): the line replaced.
+    const plain = fk.notes!['plain']!
+    const said = plain.split('\n').find((l) => l.startsWith('No chapter summary'))
+    expect(said, plain).toBeDefined()
+    expect(packet).not.toContain(said!.split(';')[0]!)
   })
 
   reg.define(/^a reader of the store by plain SQL finds the chapter summary "c1" still live$/, (w: ForksWorld) => {

@@ -23,8 +23,22 @@ import { keptClientWordsOfStopped } from '../src/hooks/user-prompt-submit.js'
 import { doorWaitOf } from '../src/hooks/door-wait.js'
 import { markSessionWaiting } from '../src/persistence/held-events.js'
 import { retireLeftLive } from '../src/hooks/session-start.js'
+import { redirectHome } from './helpers/home.js'
 
 const self = { worktree: null, branch: 'main', cwd: '/x', toplevel: '/x', commonDir: '/x/.git' }
+
+/** The home redirected (tests/helpers/home.ts), the bindings file in it and
+ *  any further variables set; the returned call puts everything back. */
+function inHome(home: string, more: Record<string, string> = {}): () => void {
+  const undoHome = redirectHome(home)
+  const vars: Record<string, string> = { TREECONTEXT_BINDINGS_FILE: join(home, '.treecontext', 'bindings.json'), ...more }
+  const prev = new Map(Object.keys(vars).map((k) => [k, process.env[k]] as const))
+  Object.assign(process.env, vars)
+  return () => {
+    for (const [k, v] of prev) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    undoHome()
+  }
+}
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 async function fresh(): Promise<{ db: DatabaseSync; path: string }> {
@@ -272,8 +286,7 @@ describe('F10: a fork start held through an outage and replayed with its origin 
     const { resolveDbPath } = await import('../src/hooks/shared.js')
     const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
     const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
-    const saved = { HOME: process.env['HOME'], USERPROFILE: process.env['USERPROFILE'], B: process.env['TREECONTEXT_BINDINGS_FILE'] }
-    process.env['HOME'] = home; process.env['USERPROFILE'] = home; process.env['TREECONTEXT_BINDINGS_FILE'] = join(home, '.treecontext', 'bindings.json')
+    const undo = inHome(home)
     try {
       const dbPath = resolveDbPath(proj)
       const { mkdirSync } = await import('node:fs')
@@ -286,7 +299,7 @@ describe('F10: a fork start held through an outage and replayed with its origin 
       const { existsSync } = await import('node:fs')
       expect(existsSync(forkPendingPath(dbPath, 'F10'))).toBe(true)
     } finally {
-      for (const [k, v] of [['HOME', saved.HOME], ['USERPROFILE', saved.USERPROFILE], ['TREECONTEXT_BINDINGS_FILE', saved.B]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+      undo()
     }
   })
 })
@@ -299,8 +312,7 @@ describe('F5: a late link and its registration land together or not at all', () 
     const { dirname } = await import('node:path')
     const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
     const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
-    const saved = { HOME: process.env['HOME'], USERPROFILE: process.env['USERPROFILE'], B: process.env['TREECONTEXT_BINDINGS_FILE'] }
-    process.env['HOME'] = home; process.env['USERPROFILE'] = home; process.env['TREECONTEXT_BINDINGS_FILE'] = join(home, '.treecontext', 'bindings.json')
+    const undo = inHome(home)
     try {
       const dbPath = resolveDbPath(proj)
       mkdirSync(dirname(dbPath), { recursive: true })
@@ -318,7 +330,7 @@ describe('F5: a late link and its registration land together or not at all', () 
       expect(db.prepare("SELECT 1 AS one FROM session_registry WHERE session_id = 'S2' AND agent_id = ''").all()).toEqual([{ one: 1 }])
       db.close()
     } finally {
-      for (const [k, v] of [['HOME', saved.HOME], ['USERPROFILE', saved.USERPROFILE], ['TREECONTEXT_BINDINGS_FILE', saved.B]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+      undo()
     }
   })
 })
@@ -461,9 +473,7 @@ describe('N-E and F9: a stale worker ticket is looked up once; a session\'s mark
     const { dirname } = await import('node:path')
     const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
     const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
-    const saved = { HOME: process.env['HOME'], USERPROFILE: process.env['USERPROFILE'], B: process.env['TREECONTEXT_BINDINGS_FILE'], T: process.env['TREECONTEXT_TICKET'], L: process.env['TREECONTEXT_WORKER_SESSION'] }
-    process.env['HOME'] = home; process.env['USERPROFILE'] = home; process.env['TREECONTEXT_BINDINGS_FILE'] = join(home, '.treecontext', 'bindings.json')
-    process.env['TREECONTEXT_TICKET'] = JSON.stringify({ v: 1, run: 'gone', no_key: true, role: 'r', parent: { id: 'p' }, minted_at: 1 }); process.env['TREECONTEXT_WORKER_SESSION'] = 'worker-stale'
+    const undo = inHome(home, { TREECONTEXT_TICKET: JSON.stringify({ v: 1, run: 'gone', no_key: true, role: 'r', parent: { id: 'p' }, minted_at: 1 }), TREECONTEXT_WORKER_SESSION: 'worker-stale' })
     try {
       const dbPath = resolveDbPath(proj)
       mkdirSync(dirname(dbPath), { recursive: true })
@@ -473,7 +483,8 @@ describe('N-E and F9: a stale worker ticket is looked up once; a session\'s mark
       forgetForkMarkers(dbPath, 'W1')
       expect(readdirSync(sessionsDir(dbPath))).not.toContain('worker-linked-W1')
     } finally {
-      for (const [k, v] of [['HOME', saved.HOME], ['USERPROFILE', saved.USERPROFILE], ['TREECONTEXT_BINDINGS_FILE', saved.B], ['TREECONTEXT_TICKET', saved.T], ['TREECONTEXT_WORKER_SESSION', saved.L]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+      undo()
     }
   })
 })
+
