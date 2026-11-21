@@ -567,9 +567,10 @@ tool call, and are still in it when you exit.
      (the owner's kit) used this view to select one agent and stop it with
      `x`; here you only look.
    - You have about 80 seconds from the launch. It normally takes under 15.
-4. At that moment, quit: type `/exit` and press Enter. If Claude Code asks
-   whether to exit while a background task is running, say yes. (What it asks
-   is not recorded: **first try is a probe**, write down what it asked.) Do not press Ctrl+C: that is a different
+4. At that moment, quit: type `/exit` and press Enter. Claude Code shows a
+   confirmation prompt, because subagents are still running: confirm the exit.
+   (Seen by the owner on 2026-11-21; the recording then ends with `SessionEnd`,
+   reason `prompt_input_exit`, and no stop for the two slow subagents.) Do not press Ctrl+C: that is a different
    kind of exit.
 5. Join the files (see "Collect and scrub"). The `sleep`s end
    by themselves; any later events still belong to the session, so wait about
