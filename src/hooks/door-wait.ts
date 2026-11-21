@@ -44,7 +44,7 @@ import { hookClientFrom, isCodexHook } from './hook-client.js'
 import { replaying } from './replay-context.js'
 import { pragmaValue } from '../persistence/node-sqlite.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
-import { conversationChainWith } from '../persistence/session-registry.js'
+import { conversationChainWith } from '../fork-history-read.js'
 import {
   DOOR_EVENT_KIND, PENDING_HARD_BYTES, WAITING_SESSIONS_DIR, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes, sessionsWaiting,
   doorEventName, readPendingLines, heldEventOfLine, tellOnce, markSessionOutage, sessionOutageOf, type HeldEvent,

@@ -70,14 +70,13 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readlinkSync } from 'node:fs'
 import { hostProbe, processReadings, sameProcessStart, type ProcessProbe } from './persistence/process-probe.js'
-import { hasRegistry, registryChainOf, registryHasColumn, retireAllSubagents, retireNamedSubagent, type RegistryHandle } from './persistence/session-registry.js'
-import { workScopeOf, carriesOpenWork, type WorkScope } from './fork-scope.js'
-import { branchAtResumeEnd } from './forks.js'
+import { hasRegistry, registryChainOf, registryHasColumn, retireAllSubagents, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-endings.js'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { neverIdentifiedRunRowsOfSession, releaseRunByPassReportOf } from './persistence/run-by-names.js'
 import { WHY_SESSION_ENDED } from './run-by.js'
-import { forkLinkOf, forksOf, openForkIds, forkWorkEnded, deleteForkPrompt, type ForkLink } from './persistence/fork-links.js'
+import { branchAtResumeEnd } from './forks.js'
+import { forkLinkOf, forksOf, deleteForkPrompt, type ForkLink } from './persistence/fork-links.js'
 
 /** `ended` on a session's own registration: its end event arrived. */
 export const SESSION_ENDED_BY_EVENT = 'session-end'
@@ -122,24 +121,14 @@ function hasLaunches(db: RegistryHandle): boolean {
  * sessions, as ended without a stop event, by `noticer`. Returns the runs
  * stopped. The caller holds the transaction.
  */
-export function stopWithSession(db: RegistryHandle, sessions: readonly string[] | WorkScope, at: number, noticer: string): string[] {
-  // A list of sessions is a scope with no fork in it (as before the fork unit).
-  const scope: WorkScope = Array.isArray(sessions)
-    ? { own: [...sessions], carriedIn: { tasks: new Set(), lanes: new Set() }, carriedAway: { tasks: new Set(), lanes: new Set() } }
-    : sessions as WorkScope
+export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string): string[] {
   const runs: string[] = []
-  if (scope.own.length === 0 && scope.carriedIn.tasks.size === 0 && scope.carriedIn.lanes.size === 0) return runs
+  if (sessions.length === 0) return runs
   if (hasLaunches(db)) {
-    // The own sessions' launches, less what a walked fork carried away, and
-    // what this session's walked edges carried in (fork-scope.ts).
-    const away = [...scope.carriedAway.tasks]
-    const inn = [...scope.carriedIn.tasks]
-    const ownPart = scope.own.length > 0 ? `(session_id IN (${inList(scope.own.length)})${away.length > 0 ? ` AND task_id NOT IN (${inList(away.length)})` : ''})` : '0'
-    const inPart = inn.length > 0 ? ` OR task_id IN (${inList(inn.length)})` : ''
     const stopped = db.prepare(
       `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?
-        WHERE (${ownPart}${inPart}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ? RETURNING run`,
-    ).all(at, unlistedByOfSessionStop(noticer), ...scope.own, ...away, ...inn, at) as Array<{ run: string }>
+        WHERE session_id IN (${inList(sessions.length)}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ? RETURNING run`,
+    ).all(at, unlistedByOfSessionStop(noticer), ...sessions, at) as Array<{ run: string }>
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1')
     for (const run of new Set(stopped.map((s) => s.run))) {
       if (live.get(run) !== undefined) continue
@@ -151,16 +140,8 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[] 
   // D669: a lane whose run is not yet known, and an Agent-tool subagent,
   // end with the session too, as what they are: no run is guessed for them.
   // Only a subagent of a life the stop ends: one started (or started
-  // again) after `at` is not settled by it. A lane a walked fork carried
-  // away is the fork's; one carried in is this session's.
-  for (const s of scope.own) {
-    const except = new Set([...scope.carriedAway.lanes].filter((k) => k.startsWith(`${s}\u0000`)).map((k) => k.slice(s.length + 1)))
-    retireAllSubagents(db, s, at, noticer, { startedBy: at, ...(except.size > 0 ? { except } : {}) })
-  }
-  for (const k of scope.carriedIn.lanes) {
-    const [s, a] = k.split('\u0000')
-    if (s !== undefined && a !== undefined) retireNamedSubagent(db, s, a, at, noticer, { startedBy: at })
-  }
+  // again) after `at` is not settled by it.
+  for (const s of sessions) retireAllSubagents(db, s, at, noticer, { startedBy: at })
   return runs
 }
 
@@ -206,7 +187,7 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
     `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?
       WHERE session_id = ? AND agent_id = '' AND (ended IS NULL OR ended = ?) AND ${life} <= ?`,
   ).run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, e.sessionId, SESSION_GONE, e.receivedAt)
-  if (reason === EXIT_REASON) stopWithSession(db, workScopeOf(db, e.sessionId, { clearLine: true }), e.receivedAt, noticer)
+  if (reason === EXIT_REASON) stopWithSession(db, registryChainOf(db, e.sessionId), e.receivedAt, noticer)
   // F7: a /branch whose fork's start ran before this end landed is known
   // now, by the prompt id both carry: the fork is upgraded to a branch (or a
   // branch its provenance row made is corroborated).
@@ -363,7 +344,7 @@ export interface GonePass {
   undecided: Array<{ session: string; why: Undecided }>
 }
 
-interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null; ended?: string | null }
+interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null }
 
 /** The verdict on one session's recorded process, from this host. */
 export function judgeSessionProcess(row: { host: string | null; pid: number; start: number | null; token: string | null; ns: string | null }, probe: ProcessProbe): 'gone' | 'live' | Undecided {
@@ -391,37 +372,18 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
   const ns = registryHasColumn(db, 'proc_ns')
   const open = hasLaunches(db) ? ' OR EXISTS (SELECT 1 FROM workflow_launches l WHERE l.session_id = s.session_id AND l.ended_at IS NULL AND l.unlisted_at IS NULL)' : ''
   const rows = db.prepare(
-    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token, s.ended${ns ? ', s.proc_ns' : ''} FROM session_registry s
+    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''} FROM session_registry s
       WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.session_id != ? AND COALESCE(s.kind, '') != 'worker' AND COALESCE(s.ended, '') != ?
         AND (s.ended IS NULL${open}
           OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != '' AND a.stopped_at IS NULL AND a.ended IS NULL AND COALESCE(a.kind, '') != 'worker'))
       ORDER BY s.started_at, s.session_id`,
   ).all(self, SESSION_GONE) as SelfRow[]
-  // F2: work a walked fork carried is judged with the carrying fork, by the
-  // fork's process, even where the fork ended by its client's word (a
-  // `claude stop`, a /resume of another session): no launch or lane carries
-  // the fork's own id, so the query above never selects it for that work.
-  const listed = new Set(rows.map((r) => r.session_id))
-  for (const fork of openForkIds(db)) {
-    if (listed.has(fork) || fork === self) continue
-    const link = forkLinkOf(db, fork)
-    // A fork all of whose carried work has ended leaves the list, so a start
-    // never judges every fork in history (F9).
-    if (link === null || !carriesOpenWork(db, link)) { forkWorkEnded(db, fork); continue }
-    const r = db.prepare(`SELECT session_id, host, pid, proc_start, proc_start_token, ended${ns ? ', proc_ns' : ''} FROM session_registry WHERE session_id = ? AND agent_id = '' AND pid IS NOT NULL AND COALESCE(ended, '') != ? AND COALESCE(kind, '') != 'worker'`)
-      .get(fork, SESSION_GONE) as SelfRow | undefined
-    if (r !== undefined) { rows.push(r); listed.add(fork) }
-  }
   // The sessions the starting one continues (its /clear chain as the store
   // links it, and the predecessor its start names, with that one's chain):
   // the same conversation going on, never judged by its own start (D603).
   const continued = new Set([...registryChainOf(db, self), ...(o.continues ?? []).flatMap((c) => registryChainOf(db, c))])
   for (const r of rows) {
     if (continued.has(r.session_id)) continue
-    // D886, F1: an original whose work a fork carried is judged as any
-    // session is: its gone notice reaches its own work and never what the
-    // fork carried away (fork-scope.ts), so a resumed original is found gone
-    // like any other, and one long ended changes nothing.
     const v = judgeSessionProcess({ host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null }, probe)
     if (v === 'live') continue
     if (v !== 'gone') { out.undecided.push({ session: r.session_id, why: v }); continue }
@@ -445,10 +407,7 @@ export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: 
   db.prepare(
     "UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ? WHERE session_id = ? AND agent_id = '' AND ended IS NULL",
   ).run(SESSION_GONE, o.at, noticer, judged.session)
-  // D886, F3: the session found gone stops its own work, as before the fork
-  // unit (each session of a /clear line is judged for itself), and what a
-  // walked fork edge of it carried in; never what a fork carried away.
-  return stopWithSession(db, workScopeOf(db, judged.session, { clearLine: false }), o.at, noticer)
+  return stopWithSession(db, [judged.session], o.at, noticer)
 }
 
 /** A transaction on a hook's handle (one BEGIN IMMEDIATE, rolled back on a

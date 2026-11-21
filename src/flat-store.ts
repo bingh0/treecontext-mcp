@@ -96,7 +96,6 @@ import {
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH,
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
-import { crossesFork, laneInScope, workScopeOf } from './fork-scope.js'
 import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
@@ -990,15 +989,7 @@ export class FlatStore implements MemoryStore {
       if (!inTransaction) this.lanesCache = { key, lanes }
     }
     if (sessionId === undefined || lanes.length === 0) return lanes
-    const walk = registryChainOf(this.db, sessionId)
-    const chain = new Set(walk)
-    // N-D (the fork unit): where the conversation crosses a fork, only the
-    // lanes the fork carried and its own, never what an original resumed
-    // after it started since; a session with no fork reads as before.
-    if (crossesFork(this.db, sessionId, walk)) {
-      const scope = workScopeOf(this.db, sessionId, { clearLine: true })
-      return lanes.filter((l) => laneInScope(scope, l.session_id, l.agent_id))
-    }
+    const chain = new Set(registryChainOf(this.db, sessionId))
     return lanes.filter((l) => chain.has(l.session_id))
   }
 

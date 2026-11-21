@@ -121,9 +121,7 @@ describe('what the read gives of a run (D522, D573)', () => {
     const [wf] = launchesOf(events)
     const reply = await readRun(w, wf!.run)
     const rr = reply.run_read
-    // D886: the session it was launched in, and its session now (no fork carried it).
-    const launchedIn = String(events[0]!['session_id'])
-    expect(rr.facts).toEqual({ run: wf!.run, label: said('w3x2'), state: 'closed', opened_at: expect.any(String), closed_at: expect.any(String), launched: 'once', last_heard: heardAt(newestHeard(w, wf!.run), Date.now() / 1000), launched_in: launchedIn, session: launchedIn })
+    expect(rr.facts).toEqual({ run: wf!.run, label: said('w3x2'), state: 'closed', opened_at: expect.any(String), closed_at: expect.any(String), launched: 'once', last_heard: heardAt(newestHeard(w, wf!.run), Date.now() / 1000) })
     expect(rr.counts).toEqual({ subagents: 3, ended_with_a_summary: 3, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 0, 'not yet ended': 0, under_a_brief: 0, workers: 0 })
     expectSameAsLine(rr, addedContext(fired, resultLines(events)[0]!))
     // The lanes beside the read are counted as the read counts them.

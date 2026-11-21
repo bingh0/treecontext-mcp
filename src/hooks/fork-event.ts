@@ -41,7 +41,6 @@ import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
 import { gitSelfOf } from './git-self.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { recordSessionProcess, inImmediate } from '../session-ends.js'
-import { withCarried } from '../fork-scope.js'
 
 /** The budget the link may wait for the store: the event's own hook comes next. */
 const FORK_EVENT_TIMEOUT_MS = 400
@@ -260,7 +259,7 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
     const read = originFromTranscript(input['transcript_path'], sessionId)
     if (read.origin !== null && !isWorkerSession(db, read.origin)) {
       const branch = read.via === 'branch'
-      const next = withCarried(db, {
+      const next: ForkLink = ({
         ...link, origin: read.origin, kind: branch ? 'branch' : 'copy', at,
         ...(read.via !== undefined ? { via: read.via } : {}), ...(read.carriedNamed !== undefined ? { disagrees: `its carried rows name ${read.carriedNamed}` } : {}),
         sign: transcriptSign(read, event),
@@ -278,7 +277,7 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
     // Linked already by a list (evidence only): this event names work to
     // follow; the edge carries what the origin has open now.
     if (work.follow && link.origin === origin) {
-      inImmediate(db, () => recordForkLink(db, sessionId, withCarried(db, { ...link, followed: true })))
+      inImmediate(db, () => recordForkLink(db, sessionId, ({ ...link, followed: true })))
       rmSync(forkPendingPath(dbPath, sessionId), { force: true })
     }
     return
@@ -288,7 +287,7 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // events): the client's word `via` and, where it names another session,
   // the disagreement.
   const read = originFromTranscript(input['transcript_path'], sessionId)
-  const next: ForkLink = withCarried(db, {
+  const next: ForkLink = ({
     origin, kind: 'event', at, start: startSeen ? 'seen' : 'not seen',
     ...(link?.startedAt !== undefined ? { startedAt: link.startedAt } : {}),
     ...(work.follow ? { followed: true } : {}),

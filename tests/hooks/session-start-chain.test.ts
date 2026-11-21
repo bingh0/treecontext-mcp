@@ -188,11 +188,6 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/worker-starts.ts', line: 'parent_declared: string | null; started_at: number; stopped_at: number | null', reason: 'the row type of a run\'s workers (unit 18)' },
   { file: 'src/worker-starts.ts', line: 'const cols = \'session_id, agent_type, run, run_key, parent_session, parent_declared, started_at, stopped_at', reason: 'the columns a read of a run\'s workers reads (kind `worker`, agent id `worker`): a SELECT, sets nothing' },
   { file: 'src/worker-starts.ts', line: 'startedAt: w.started_at, stoppedAt: w.stopped_at', reason: 'the worker\'s row read into the run\'s reading' },
-  { file: 'src/fork-scope.ts', line: 'for (const r of db.prepare(`SELECT session_id, agent_id FROM session_registry WHERE agent_id != \'\' AND stopped_at IS NULL', reason: 'what a walked fork edge carries: a read of the live lanes, sets nothing' },
-  { file: 'src/fork-scope.ts', line: 'const q = db.prepare(`SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ? AND stopped_at IS NULL', reason: 'whether a lane a fork carried is still live: a SELECT, sets nothing' },
-  { file: 'src/persistence/session-registry.ts', line: 'const live = db.prepare(`SELECT agent_id FROM session_registry WHERE session_id = ? AND agent_id != \'\' AND stopped_at IS NULL', reason: 'the live subagents a retirement with exceptions walks (fork-scope.ts): a read' },
-  { file: 'src/persistence/session-registry.ts', line: 'WHERE session_id = ? AND agent_id = ? AND agent_id != \'\' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}', reason: 'one named subagent settled as the start\'s settling settles each (retireNamedSubagent): sets ended, never stopped_at; excludes the self\'s agent id' },
-  { file: 'src/persistence/session-registry.ts', line: '`UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != \'\'', reason: 'one named subagent retired on a store without the ended column (retireNamedSubagent); excludes the self\'s agent id' },
 ]
 
 /** Lines of a file's code (comments stripped) that name stopped_at. */

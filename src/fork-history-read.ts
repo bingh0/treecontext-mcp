@@ -1,0 +1,107 @@
+/**
+ * READ-ONLY: the history edges of a fork (features/journal-forks.feature,
+ * D891, D904). Nothing here stops, settles, unlists, retires, registers or
+ * places work, and no action path imports it (tests/forks-guards.test.ts
+ * greps the action files for this module's name).
+ *
+ * Who owns open work is the row: a branch's link moved what the original's
+ * conversation had open to the branch (fork-move.ts), and every action
+ * reads `workflow_launches.session_id` and `session_registry.session_id`
+ * as it did before forks. What the conversation SAID and DID before the
+ * branch stays under the original's id (journal nodes, staging rows, held
+ * events, run-by rows), so a reader of history crosses the link here:
+ *  - the conversation behind a session: its /clear links, then a fork
+ *    that took its origin's work (a branch, or a fork linked by an event
+ *    that followed its origin's work; never a copy or an unknown fork);
+ *  - the sessions continuing a session forward the same way;
+ *  - where a moved run was launched and which fork took it.
+ */
+import { SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'
+import { FORK_LINK_PREFIX, forkLinkOf, movedNow, parseForkLink, walksFork, walkedForksOf } from './persistence/fork-links.js'
+
+/** As the /clear chain's own bound (session-registry.ts). */
+const MAX_CHAIN = 64
+
+/** The origin a session's fork link leads a history reader to, read with
+ *  `lookup` (one store_config value), or null. */
+function historyOriginWith(lookup: (key: string) => string | undefined, sessionId: string): string | null {
+  let l = null
+  try { l = parseForkLink(lookup(FORK_LINK_PREFIX + sessionId)) } catch { l = null }
+  return walksFork(l) ? l.origin : null
+}
+
+/**
+ * The conversation ending at `sessionId`, newest first: each hop the /clear
+ * link (`session_chain:`), else a fork's link to the origin whose work it
+ * took (D886, D888, D891), never a copy's or an unknown fork's. Bounded and
+ * cycle-safe. For readers only: the /clear chain alone (sessionChainWith,
+ * registryChainOf) is what every action reads.
+ */
+export function conversationChainWith(lookup: (key: string) => string | undefined, sessionId: string): string[] {
+  const chain = [sessionId]
+  for (let cur = sessionId; chain.length < MAX_CHAIN;) {
+    let prev: unknown
+    try { prev = JSON.parse(lookup(SESSION_LINK_PREFIX + cur) ?? 'null') } catch { prev = null }
+    if (typeof prev !== 'string') prev = historyOriginWith(lookup, cur)
+    if (typeof prev !== 'string' || chain.includes(prev)) break
+    chain.push(prev)
+    cur = prev
+  }
+  return chain
+}
+
+/** conversationChainWith read from the store; the session alone where the
+ *  store keeps no links. */
+export function conversationChainOf(db: RegistryHandle, sessionId: string): string[] {
+  try {
+    const cfg = db.prepare('SELECT value FROM store_config WHERE key = ?')
+    return conversationChainWith((k) => (cfg.get(k) as { value: string } | undefined)?.value, sessionId)
+  } catch {
+    return [sessionId]
+  }
+}
+
+/** A session and the sessions continuing it, oldest first: its /clear
+ *  successor (the one the store returns first, as the /clear-only read
+ *  chooses), then the forks that took its work in the order they were
+ *  linked (the successor rule, D903); breadth first, each once, at most 64. */
+export function conversationContinuing(db: RegistryHandle, sessionId: string): string[] {
+  const out = [sessionId]
+  try {
+    const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
+    for (let i = 0; i < out.length && out.length < 64; i++) {
+      const cur = out[i]!
+      const clear = later.get(JSON.stringify(cur)) as { key: string } | undefined
+      for (const n of [...(clear ? [clear.key.slice('session_chain:'.length)] : []), ...walkedForksOf(db, cur)]) {
+        if (!out.includes(n) && out.length < 64) out.push(n)
+      }
+    }
+  } catch { return out }
+  return out
+}
+
+/** Where a run moved by a fork's link was launched, and the fork that took
+ *  it now (D886, D888, D904): read from the moved sets, back from the
+ *  launch row's session (a second branch moves it on; its `from` is the
+ *  first branch, whose own moved set names the session it was launched
+ *  in). Null for a run no link moved. */
+export function runMovedOf(db: RegistryHandle, run: string): { launchedIn: string; takenBy: { session: string; by: 'branch' | 'event' } } | null {
+  let rows: Array<{ task_id: string; session_id: string | null }> = []
+  try { rows = db.prepare('SELECT task_id, session_id FROM workflow_launches WHERE run = ? ORDER BY launched_at DESC, rowid DESC').all(run) as typeof rows } catch { return null }
+  for (const r of rows) {
+    if (r.session_id === null) continue
+    const link = forkLinkOf(db, r.session_id)
+    const moved = movedNow(link)
+    if (link === null || moved === null) continue
+    let from = moved.tasks.find((t) => t.task === r.task_id)?.from
+    if (from === undefined) continue
+    for (let hops = 0; hops < MAX_CHAIN; hops++) {
+      const here: string = from
+      const back: string | undefined = movedNow(forkLinkOf(db, here))?.tasks.find((t) => t.task === r.task_id)?.from
+      if (back === undefined || back === here) break
+      from = back
+    }
+    return { launchedIn: from, takenBy: { session: r.session_id, by: link.kind === 'branch' ? 'branch' : 'event' } }
+  }
+  return null
+}

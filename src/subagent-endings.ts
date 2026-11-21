@@ -43,7 +43,6 @@ import {
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
-import { walkedForksOf, walkedForkEdges } from './persistence/fork-links.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
 
@@ -299,33 +298,20 @@ function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
   return r.workflow_run ? sessionsContinuing(db, r.session_id) : [r.session_id]
 }
 
-/** A session and the sessions that continue it across a /clear or a
- *  branch, oldest first (the links checkpoints.ts records, and the walked
- *  fork edges of fork-links.ts), at most 64. */
+/** A session and the sessions that continue it across a /clear, oldest
+ *  first (the links checkpoints.ts records), at most 64. */
 export function sessionsContinuing(db: RegistryHandle, sessionId: string): string[] {
-  // The successor rule (fork-links.ts, F4): a session's /clear successor,
-  // then its walked forks in the order they were linked; every one of them,
-  // breadth first, at most 64 (two branches of one original both continue
-  // it, each holding what was open at its fork).
+  const out = [sessionId]
   try {
     const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
-    return continuationsWalk(sessionId, (cur) => {
-      // One /clear successor, the one the read before forks chose (the first
-      // row the store returns), so a session with no fork walks exactly as
-      // before; its walked forks are added after it by the one rule.
-      const clear = later.get(JSON.stringify(cur)) as { key: string } | undefined
-      return [...(clear ? [clear.key.slice('session_chain:'.length)] : []), ...walkedForksOf(db, cur)]
-    })
-  } catch { return [sessionId] }
-}
-
-/** A session and every session continuing it by `next`, breadth first,
- *  each once, at most 64. */
-function continuationsWalk(sessionId: string, next: (s: string) => string[]): string[] {
-  const out = [sessionId]
-  for (let i = 0; i < out.length && out.length < 64; i++) {
-    for (const n of next(out[i]!)) { if (!out.includes(n) && out.length < 64) out.push(n) }
-  }
+    for (let cur = sessionId, hops = 0; hops < 64; hops++) {
+      const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
+      if (!next) break
+      cur = next.key.slice('session_chain:'.length)
+      if (out.includes(cur)) break
+      out.push(cur)
+    }
+  } catch { /* no links */ }
   return out
 }
 
@@ -356,27 +342,23 @@ const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_j
 /** Every /clear link of the store read once, as sessionsContinuing walks
  *  them one by one: a lane's sessions for a store-wide read. */
 function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
-  // Every /clear link and walked fork edge read once; the walk is
-  // sessionsContinuing's, by the same successor rule.
-  // One /clear successor per session, the one the read before forks chose
-  // (the last row the scan returns wins, as it did), so a session with no
-  // fork walks exactly as before; walked forks are added after it.
-  const clearNext = new Map<string, string>()
+  const next = new Map<string, string>()
   try {
     for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
-      clearNext.set(r.value, r.key.slice('session_chain:'.length))
+      next.set(r.value, r.key.slice('session_chain:'.length))
     }
   } catch { /* no links */ }
-  const forks = new Map<string, string[]>()
-  for (const [forked, origin] of walkedForkEdges(db)) forks.set(origin, [...(forks.get(origin) ?? []), forked])
   const memo = new Map<string, string[]>()
   return (sessionId) => {
     const hit = memo.get(sessionId)
     if (hit) return hit
-    const out = continuationsWalk(sessionId, (s) => {
-      const c = clearNext.get(JSON.stringify(s))
-      return [...(c !== undefined ? [c] : []), ...(forks.get(s) ?? [])]
-    })
+    const out = [sessionId]
+    for (let cur = sessionId, hops = 0; hops < 64; hops++) {
+      const n = next.get(JSON.stringify(cur))
+      if (n === undefined || out.includes(n)) break
+      out.push(n)
+      cur = n
+    }
     memo.set(sessionId, out)
     return out
   }

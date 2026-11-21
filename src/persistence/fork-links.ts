@@ -8,25 +8,27 @@
  *  - a BRANCH: its start shares its prompt id with the end of another
  *    session given the reason `resume` (D885); the same client process
  *    corroborates where it can be told, and never links by itself. At a
- *    /branch the original has ended in the same conversation, so a branch
- *    edge is walked like a /clear's: the branch's chain reaches the
- *    original and the original's /clear line (D886, D891);
+ *    /branch the original has ended in the same conversation, so the link
+ *    MOVES what the original's conversation had open to the branch (D904,
+ *    fork-move.ts): from then the branch's id is on those rows and every
+ *    action reads the row; the history before the branch is read through
+ *    the link by readers only (fork-history-read.ts, D891);
  *  - a COPY (/fork, --fork-session): its transcript names the session it
- *    was copied from (D887). A copy takes nothing: its edge is never walked;
+ *    was copied from (D887). A copy takes nothing: no move, no history;
  *  - linked by an EVENT: a fork whose start named nothing of another
  *    session, or whose start the journal never saw, linked at the first of
  *    its events that names a subagent or a task of another session (D888).
- *    Its edge is walked only once an event of it named work of the origin
- *    to follow (`followed`): a task a list of background tasks names is
- *    evidence of the origin only (D887, D888);
- *  - origin NOT KNOWN: no sign (D868); never walked, never a guess.
+ *    It takes the origin's work only once an event of it named work of the
+ *    origin to follow (`followed`): a task a list of background tasks names
+ *    is evidence of the origin only (D887, D888);
+ *  - origin NOT KNOWN: no sign (D868); takes nothing, never a guess.
  *
  * Storage: one store_config row per fork, `session_fork:<forked>`, its
  * value JSON (ForkLink). The /clear chain's own precedent (`session_chain:`
  * in store_config), so no migration: a store of any schema that has
  * store_config holds it, and an earlier build reads past the key.
  *
- * This module is a leaf (no imports): the registry's chain walk reads it.
+ * This module is a leaf (no imports).
  */
 
 /** The store_config key prefix of a fork's link. */
@@ -48,7 +50,7 @@ export interface ForkLink {
   start: 'seen' | 'not seen'
   /** Linked by an event: whether one of its events named work of the
    *  origin to follow (a subagent's event, a workflow's notification);
-   *  only then is the edge walked. */
+   *  only then does it take the origin's work. */
   followed?: boolean
   /** A branch: whether its start ran in the client process the original's
    *  start recorded (`same`), another (`other`), or that cannot be told. */
@@ -60,11 +62,13 @@ export interface ForkLink {
   via?: string
   /** Where two hints named different sessions: what the one not taken named. */
   disagrees?: string
-  /** What the walked edge carried: the launches (task ids) and the lanes
-   *  (`<session>\u0000<agent>`) of the origin's conversation still open
-   *  when the fork was linked or followed (round three, F1). A walked edge
-   *  reaches these and nothing the origin starts later. */
-  carried?: { tasks: string[]; lanes: string[] }
+  /** What the link moved to the fork (the re-key, D904): the launches
+   *  (task ids) and the subagent rows (agent ids) of the origin's
+   *  conversation still open when the fork was linked as a branch, by the
+   *  session each was moved from, and when. Ownership is the row: after
+   *  the move the fork's id is on them, and every action reads the row.
+   *  `back`: the moved set was moved back (the link was found wrong). */
+  moved?: MovedSet
   /** The prompt id the fork's start carried, kept where the start could not
    *  yet be matched to an end given the reason "resume" (F7). */
   promptId?: string
@@ -98,32 +102,49 @@ export function parseForkLink(value: string | undefined | null): ForkLink | null
     ...(typeof o['startedAt'] === 'number' ? { startedAt: o['startedAt'] } : {}),
     ...(typeof o['via'] === 'string' ? { via: o['via'] } : {}),
     ...(typeof o['disagrees'] === 'string' ? { disagrees: o['disagrees'] } : {}),
-    ...(carriedOf(o['carried']) !== null ? { carried: carriedOf(o['carried'])! } : {}),
+    ...(movedOf(o['moved']) !== null ? { moved: movedOf(o['moved'])! } : {}),
     ...(typeof o['promptId'] === 'string' ? { promptId: o['promptId'] } : {}),
     ...(typeof o['upgraded'] === 'string' ? { upgraded: o['upgraded'] } : {}),
     ...(o['awaitsPrompt'] === true ? { awaitsPrompt: true } : {}),
   }
 }
 
-function carriedOf(v: unknown): { tasks: string[]; lanes: string[] } | null {
+/** What a link moved: each launch and subagent row by the session it was
+ *  moved from, the moment of the move, and where the move was undone. */
+export interface MovedSet {
+  at: number
+  tasks: Array<{ task: string; from: string }>
+  /** `merged`: the fork held a row of that agent id already; the two are one row now. */
+  lanes: Array<{ agent: string; from: string; merged?: true }>
+  back?: { at: number; why: string }
+}
+
+function movedOf(v: unknown): MovedSet | null {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return null
   const o = v as Record<string, unknown>
-  const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === 'string') : [])
-  return { tasks: strs(o['tasks']), lanes: strs(o['lanes']) }
+  const objs = (x: unknown): Array<Record<string, unknown>> => (Array.isArray(x) ? x.filter((y): y is Record<string, unknown> => y !== null && typeof y === 'object' && !Array.isArray(y)) : [])
+  const back = o['back'] as Record<string, unknown> | undefined
+  return {
+    at: typeof o['at'] === 'number' ? o['at'] : 0,
+    tasks: objs(o['tasks']).flatMap((y) => (typeof y['task'] === 'string' && typeof y['from'] === 'string' ? [{ task: y['task'], from: y['from'] }] : [])),
+    lanes: objs(o['lanes']).flatMap((y) => (typeof y['agent'] === 'string' && typeof y['from'] === 'string'
+      ? [{ agent: y['agent'], from: y['from'], ...(y['merged'] === true ? { merged: true as const } : {}) }]
+      : [])),
+    ...(back && typeof back['at'] === 'number' && typeof back['why'] === 'string' ? { back: { at: back['at'], why: back['why'] } } : {}),
+  }
 }
 
-/** Whether a fork's edge is walked as the same conversation going on: a
- *  branch, or a fork linked by an event once it followed work it named. */
+/** The moved set a link holds now (none where it was moved back). */
+export function movedNow(l: ForkLink | null): MovedSet | null {
+  return l?.moved !== undefined && l.moved.back === undefined ? l.moved : null
+}
+
+/** Whether a fork is the same conversation going on, so takes the
+ *  origin's open work (the move, D904) and its history is read through it
+ *  (fork-history-read.ts): a branch, or a fork linked by an event once it
+ *  followed work it named. */
 export function walksFork(l: ForkLink | null): l is ForkLink & { origin: string } {
   return l !== null && l.origin !== null && (l.kind === 'branch' || (l.kind === 'event' && l.followed === true))
-}
-
-/** The origin a session's walked fork edge leads to, read with `lookup`
- *  (one store_config value), or null. */
-export function walkedForkOrigin(lookup: (key: string) => string | undefined, sessionId: string): string | null {
-  let l: ForkLink | null = null
-  try { l = parseForkLink(lookup(FORK_LINK_PREFIX + sessionId)) } catch { l = null }
-  return walksFork(l) ? l.origin : null
 }
 
 /** A handle that prepares statements (a hook's raw node:sqlite handle and a
@@ -146,12 +167,8 @@ export const FORKS_OF_PREFIX = 'session_forks_of:'
  *  an id never overwrite each other; deleted at the upgrade, at the fork's
  *  end, and once the window for the end has passed. */
 export const FORK_PROMPT_PREFIX = 'fork_prompt:'
-/** The key listing the forks whose walked edge still carries open work
- *  (F9: a session's start judges only these, never every fork in history). */
-export const FORKS_OPEN_KEY = 'session_forks_open'
-
 /** Record (or replace) a session's fork link, its origin's list of forks,
- *  its prompt row and its place in the open-work list, together (a
+ *  and its prompt row, together (a
  *  savepoint, so a caller's transaction holds them all). A session is never
  *  its own origin. */
 export function recordForkLink(db: Handle, sessionId: string, link: ForkLink): void {
@@ -165,9 +182,6 @@ export function recordForkLink(db: Handle, sessionId: string, link: ForkLink): v
     if (link.origin !== null && !forkIdsOf(db, link.origin).includes(sessionId)) setForksOf(db, link.origin, [...forkIdsOf(db, link.origin), sessionId])
     if (prior?.promptId && (prior.promptId !== link.promptId || link.awaitsPrompt !== true)) deleteForkPrompt(db, prior.promptId, sessionId)
     if (link.promptId !== undefined && link.promptId !== '' && link.awaitsPrompt === true) db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(promptKey(link.promptId, sessionId), JSON.stringify(sessionId))
-    const open = openForkIds(db).filter((s) => s !== sessionId)
-    const carries = walksFork(link) && link.carried !== undefined && (link.carried.tasks.length > 0 || link.carried.lanes.length > 0)
-    db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORKS_OPEN_KEY, JSON.stringify(carries ? [...open, sessionId] : open))
     exec('RELEASE fork_link')
   } catch (err) {
     try { exec('ROLLBACK TO fork_link'); exec('RELEASE fork_link') } catch { /* rolled back */ }
@@ -189,20 +203,6 @@ export function forksOfPrompt(db: Handle, promptId: string): string[] {
 /** Drop a fork's prompt row (N-C). */
 export function deleteForkPrompt(db: Handle, promptId: string, fork: string): void {
   try { db.prepare('DELETE FROM store_config WHERE key = ?').run(promptKey(promptId, fork)) } catch { /* none */ }
-}
-
-/** The forks whose walked edge may still carry open work (F9). */
-export function openForkIds(db: Handle): string[] {
-  try {
-    const r = db.prepare('SELECT value FROM store_config WHERE key = ?').get(FORKS_OPEN_KEY) as { value: string } | undefined
-    const v = r ? JSON.parse(r.value) as unknown : []
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-  } catch { return [] }
-}
-
-/** A fork all of whose carried work has ended leaves the open-work list (F9). */
-export function forkWorkEnded(db: Handle, fork: string): void {
-  try { db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORKS_OPEN_KEY, JSON.stringify(openForkIds(db).filter((s) => s !== fork))) } catch { /* listed again, judged again */ }
 }
 
 function forkIdsOf(db: Handle, origin: string): string[] {
@@ -229,21 +229,8 @@ export function forksOf(db: Handle, origin: string): Array<{ session: string; li
   }).sort(byLinked)
 }
 
-/** The sessions whose walked edge leads to `origin` (the branches of it,
+/** The forks of `origin` that took its work (the branches of it,
  *  and the forks linked by an event that followed its work), oldest first. */
 export function walkedForksOf(db: Handle, origin: string): string[] {
   return forksOf(db, origin).filter((f) => walksFork(f.link)).map((f) => f.session)
-}
-
-/** Every walked fork edge of the store, read once by a key range (F9):
- *  forked session to origin, in the successor rule's order. */
-export function walkedForkEdges(db: Handle): Map<string, string> {
-  const all: Array<{ session: string; link: ForkLink }> = []
-  try {
-    for (const r of db.prepare("SELECT key, value FROM store_config WHERE key >= 'session_fork:' AND key < 'session_fork;'").all() as Array<{ key: string; value: string }>) {
-      const l = parseForkLink(r.value)
-      if (walksFork(l)) all.push({ session: r.key.slice(FORK_LINK_PREFIX.length), link: l })
-    }
-  } catch { /* none */ }
-  return new Map(all.sort(byLinked).map((f) => [f.session, f.link.origin!]))
 }

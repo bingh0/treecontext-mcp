@@ -24,9 +24,7 @@ import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markS
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers } from './fork-event.js'
-import { walksFork, walkedForkOrigin, forksOf as forksOfStart } from '../persistence/fork-links.js'
-import { workScopeOf, crossesFork } from '../fork-scope.js'
-import { launchTasksInScope } from '../workflow-runs.js'
+import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -193,15 +191,7 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
  *  subagents not yet ended; they work on into the new session. */
 export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
   for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
-    // D886, D894: what a session had open when a /branch carried it on is
-    // the branch's: no start of that session (a /resume of the original)
-    // settles, retires or takes it back.
-    // F1: only the lanes a walked fork carried away are left alone; the
-    // session's own, started after the fork (a resumed original's), are
-    // retired as any session's are.
-    const away = workScopeOf(db, id, { clearLine: false }).carriedAway.lanes
-    const except = new Set([...away].filter((k) => k.startsWith(`${id}\u0000`)).map((k) => k.slice(id.length + 1)))
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', ...(except.size > 0 ? { except } : {}) })
+    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }
@@ -232,8 +222,7 @@ export function heldContext(refusal: string, read: boolean, source?: string, los
 /** A session's chain (itself, then each session it continues): each hop
  *  the store's link, else the predecessor a /clear's start still waiting
  *  beside the store names (its link is written at its replay), else, for
- *  the session itself, the predecessor this start read, else a walked fork
- *  edge (a branch: D891). */
+ *  the session itself, the predecessor this start read. */
 export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId: string, predecessor: string | null): string[] {
   const pending = new Map<string, string>()
   try {
@@ -250,9 +239,6 @@ export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId:
     let next: unknown = null
     try { next = JSON.parse((link.get(SESSION_LINK_PREFIX + cur) as { value: string } | undefined)?.value ?? 'null') } catch { next = null }
     if (typeof next !== 'string') next = pending.get(cur) ?? (cur === sessionId ? predecessor : null)
-    // D891: a /clear in a branch continues through the branch to the
-    // original and its own /clear line (fork-links.ts).
-    if (typeof next !== 'string') next = walkedForkOrigin((k) => (link.get(k) as { value: string } | undefined)?.value, cur)
     if (typeof next !== 'string' || chain.includes(next)) break
     chain.push(next)
     cur = next
@@ -375,36 +361,16 @@ function copyPointerOf(db: DatabaseType, chain: readonly string[]): string | nul
   return null
 }
 
-/** N-D: where a session's conversation crosses a fork, the open runs it is
- *  shown are those with a launch in its scope (what the fork carried and its
- *  own), never what an original resumed after the fork started since; a run
- *  no launch names is kept. A session with no fork is shown them all, as before. */
-function runsInScope<R extends { run: string }>(db: DatabaseType, sessionId: string, chain: readonly string[], runs: R[]): R[] {
-  if (!crossesFork(db, sessionId, chain)) return runs
-  const tasks = new Set(launchTasksInScope(db, sessionId))
-  const q = db.prepare('SELECT task_id FROM workflow_launches WHERE run = ?')
-  return runs.filter((r) => {
-    const own = (q.all(r.run) as Array<{ task_id: string }>).map((x) => x.task_id)
-    return own.length === 0 || own.some((t) => tasks.has(t))
-  })
-}
-
-/** The chain a fork's start reads its runs in: the store's links, the
- *  fork's own edge among them. */
-function registryChainOfStart(db: DatabaseType, sessionId: string): string[] {
-  return registryChainOf(db, sessionId)
-}
-
-/** D894: the line a session is told at a start when a fork carried on the
- *  work it had open (a /resume of the original after a /branch): each run
- *  still open that went with it, by id, and the session it went with. */
-export function wentWithForkLines(db: DatabaseType, dbPath: string, sessionId: string): string[] {
-  void dbPath
+/** D894: the line a session is told at a start when a branch's link moved
+ *  the work it had open (a /resume of the original after a /branch): each
+ *  run still open that went with it, by id, and the session it went with. */
+export function wentWithForkLines(db: DatabaseType, sessionId: string): string[] {
   const out: string[] = []
   for (const f of forksOfStart(db, sessionId)) {
-    if (f.link.kind !== 'branch' || !f.link.carried) continue
-    const open = f.link.carried.tasks.flatMap((t) => {
-      const r = db.prepare('SELECT run FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NULL').get(t) as { run: string } | undefined
+    const moved = movedNow(f.link)
+    if (moved === null) continue
+    const open = moved.tasks.filter((t) => t.from === sessionId || registryChainOf(db, sessionId).includes(t.from)).flatMap((t) => {
+      const r = db.prepare('SELECT run FROM workflow_launches WHERE task_id = ? AND session_id = ? AND ended_at IS NULL AND unlisted_at IS NULL').get(t.task, f.session) as { run: string } | undefined
       return r ? [r.run] : []
     })
     const runs = [...new Set(open)]
@@ -748,7 +714,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // D491, D529, D643: the runs still open, after the lines that never give way.
             let runsPlacement: Parameters<typeof buildClearPacket>[5]
             try {
-              const open = runsInScope(db, sessionId, chain, openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), chain))
+              const open = openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), chain)
               if (open.length > 0) {
                 const at = now.getTime() / 1000
                 const live = briefs?.live ?? []
@@ -788,10 +754,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         try {
           const tree = hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId))
           if (link !== null && walksFork(link)) {
-            const open = runsInScope(db, sessionId, registryChainOfStart(db, sessionId), openRunsOf(db, tree, registryChainOfStart(db, sessionId)))
+            const open = openRunsOf(db, tree, registryChainOf(db, sessionId))
             runLines = composeRunsSection(open, packetRoom(SOURCE_BUDGETS.fork), now)
           } else if (link !== null && link.kind === 'copy' && link.origin !== null) {
-            stays = openRunsOf(db, tree, registryChainOfStart(db, link.origin)).map((r) => r.run)
+            stays = openRunsOf(db, tree, registryChainOf(db, link.origin)).map((r) => r.run)
           }
         } catch (err) {
           dbg('hook:session-start', 'the runs a fork carried could not be read — left out of its line', { error: messageOf(err) })
@@ -819,7 +785,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // is told, in one line, that the runs it had open went with the branch.
         let went: string[] = []
         if (source !== 'compact') {
-          try { went = wentWithForkLines(db, dbPath, sessionId) } catch (err) {
+          try { went = wentWithForkLines(db, sessionId) } catch (err) {
             dbg('hook:session-start', 'what went with a branch could not be read — not said', { error: messageOf(err) })
           }
         }

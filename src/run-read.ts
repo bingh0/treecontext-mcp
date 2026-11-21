@@ -296,12 +296,15 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     ...(census.open !== null ? { opened_at: iso(census.open.createdAt) } : {}),
     ...(census.closedAt !== null && census.closed === true ? { closed_at: iso(census.closedAt) } : {}),
     launched: census.launches === 0 ? LAUNCH_NOT_SEEN : census.launches === 1 ? 'once' : `${census.launches} times`,
-    // D886, D888: the session the run was launched in, the fork it was
-    // carried into and by what, and the run's session now (for an exit, a
-    // kill and the client's list alike, the session it was carried into).
-    ...((census.launchedIn ?? null) !== null ? { launched_in: census.launchedIn } : {}),
-    ...((census.carriedInto ?? null) !== null ? { carried_into: { session: census.carriedInto!.session, by: census.carriedInto!.by === 'branch' ? 'a branch' : 'an event of the fork that named its work' } } : {}),
-    ...((census.carriedInto ?? null) !== null || (census.launchedIn ?? null) !== null ? { session: census.carriedInto?.session ?? census.launchedIn } : {}),
+    // D886, D888, D904: for a run a fork's link moved, the session it was
+    // launched in, the fork it went with and by what, and the run's session
+    // now (for an exit, a kill and the client's list alike, the fork's). A
+    // run no link moved reads as it did before forks.
+    ...((census.carriedInto ?? null) !== null && (census.launchedIn ?? null) !== null ? {
+      launched_in: census.launchedIn,
+      carried_into: { session: census.carriedInto!.session, by: census.carriedInto!.by === 'branch' ? 'a branch' : 'an event of the fork that named its work' },
+      session: census.carriedInto!.session,
+    } : {}),
     // D862: what the client said of the run after it stopped with its
     // session, quoted and marked as its words; nothing depends on it.
     ...((census.clientWords ?? null) !== null ? {
