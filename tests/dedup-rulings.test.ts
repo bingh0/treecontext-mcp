@@ -33,6 +33,7 @@ import { parseToolResult } from './helpers/mcp-result.js'
 import { climbTo44, write44 } from './helpers/store-at-44.js'
 import { existsSync } from 'node:fs'
 import { SUBAGENT_HOLDER_SQL, MAIN_TWIN_SQL, LANE_TWINS_SQL } from '../src/persistence/curated-index.js'
+import { foldMemoryOf, FOLDS_KEPT } from '../src/persistence/fold-memory.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 const dirs: string[] = []
@@ -487,6 +488,9 @@ describe('D802, its review: twins name their first, folds an echo proves wrong a
     s.store.healWriterFromEcho({ nodeId, echoSessionId: 's1', echoTs: Date.now() / 1000, deduplicated, agentId, agentType: agentId === null ? null : 'workflow-subagent' })
   }
 
+  const memory = (s: FlatStore, id: string): { entries: unknown[]; given_up?: number } | null => foldMemoryOf(s.store.database as never, id) as never
+  const restoredTo = (path: string, id: string): string[] => JSON.parse(read<{ t: string | null }>(path, "SELECT json_extract(metadata_json, '$._restored_to') AS t FROM nodes WHERE node_id = ?", id)[0]!.t ?? '[]') as string[]
+
   it('F1: four repeats of a subagent under a concurrent stamp are four rows of its lane, the three later marked twins naming the first, visible in a hit and an export; a provisional note of the lane folds into the first', async () => {
     const path = tmpPath()
     const s = await store(path)
@@ -529,7 +533,7 @@ describe('D802, its review: twins name their first, folds an echo proves wrong a
     })
   }
 
-  it('F2 (P1): a note folded into a self-stamped row whose echo then names a subagent is landed again in its own lane, naming the row it was folded into; what the fold armed is taken off that row', async () => {
+  it('F2 (P1): a note folded into a self-stamped row whose echo then names a subagent waits for its own echo, then is landed again in its own lane with its exact writer, the survivor pointing to it; what the fold armed comes off', async () => {
     const path = tmpPath()
     const s = await store(path)
     try {
@@ -537,13 +541,18 @@ describe('D802, its review: twins name their first, folds an echo proves wrong a
       const m = await s.insert('the plan holds', { metadata: { ...stamp('self'), next_session: true } })
       expect([m.deduplicated, m.nodeId]).toEqual([true, r.nodeId])
       heal(s, r.nodeId, 'a1')
+      // Its own stamp may still be corrected: it waits, remembered.
+      expect(rows(path, 'the plan holds')).toHaveLength(1)
+      expect(memory(s, r.nodeId)?.entries).toHaveLength(1)
+      heal(s, m.nodeId, null, true)
       const held = rows(path, 'the plan holds')
       expect(held).toHaveLength(2)
-      expect(held.map((x) => [x.agent, x.cls, x.restored, x.next])).toEqual(expect.arrayContaining([[null, 'curated', r.nodeId, 1], ['a1', 'curated_subagent', null, null]]))
-      // The folded call's own echo, after: nothing more lands.
-      heal(s, m.nodeId, null, true)
-      expect(rows(path, 'the plan holds')).toHaveLength(2)
-      expect(read<{ f: string | null }>(path, "SELECT json_extract(metadata_json, '$._folds_unconfirmed') AS f FROM nodes WHERE node_id = ?", r.nodeId)).toEqual([{ f: null }])
+      const restored = held.find((x) => x.restored === r.nodeId)!
+      expect([restored.agent, restored.src, restored.cls, restored.next]).toEqual([null, 'echo', 'curated', 1])
+      const survivor = held.find((x) => x.node_id === r.nodeId)!
+      expect([survivor.agent, survivor.cls, survivor.next]).toEqual(['a1', 'curated_subagent', null])
+      expect(restoredTo(path, r.nodeId)).toEqual([restored.node_id])
+      expect(memory(s, r.nodeId)).toBeNull()
     } finally { await s.close() }
   })
 
@@ -561,15 +570,16 @@ describe('D802, its review: twins name their first, folds an echo proves wrong a
     } finally { await s.close() }
   })
 
-  it('F2 control: a survivor whose echo confirms its lane lands nothing again and forgets its folds', async () => {
+  it('F2 control: a fold both echoes confirm as the survivor\'s lane lands nothing again and is forgotten', async () => {
     const path = tmpPath()
     const s = await store(path)
     try {
       const r = await s.insert('the plan holds', { metadata: stamp('self') })
-      await s.insert('the plan holds', { metadata: stamp('self') })
+      const m = await s.insert('the plan holds', { metadata: stamp('self') })
       heal(s, r.nodeId, null)
+      heal(s, m.nodeId, null, true)
       expect(rows(path, 'the plan holds').map((x) => x.node_id)).toEqual([r.nodeId])
-      expect(read<{ f: string | null }>(path, "SELECT json_extract(metadata_json, '$._folds_unconfirmed') AS f FROM nodes WHERE node_id = ?", r.nodeId)).toEqual([{ f: null }])
+      expect(memory(s, r.nodeId)).toBeNull()
     } finally { await s.close() }
   })
 
@@ -604,6 +614,188 @@ describe('D802, its review: twins name their first, folds an echo proves wrong a
         expect(plan(LANE_TWINS_SQL, 1, 'fp', 'a1')).toContain('idx_nodes_note_fp')
       } finally { db.close() }
     })
+  })
+})
+
+describe('D802, its second review: the fold memory settles every reading, keeps lanes\' tags, stays out of the rows, and points forward', () => {
+  const stamp = (src: string, agent?: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    _cc_session_id: 's1', _writer: agent !== undefined ? `workflow-subagent@${agent}` : 'main', _writer_src: src,
+    ...(agent !== undefined ? { _writer_agent_id: agent } : {}), ...extra,
+  })
+  const lanes = (path: string, text: string): Array<[string | null, string | null, number | null]> =>
+    (read(path, `SELECT json_extract(metadata_json, '$._writer_agent_id') AS a, json_extract(metadata_json, '$._writer_src') AS src, json_extract(metadata_json, '$.next_session') AS ns
+      FROM nodes WHERE CAST(content AS TEXT) = ? ORDER BY created_at, rowid`, text) as Array<{ a: string | null; src: string | null; ns: number | null }>).map((r) => [r.a, r.src, r.ns])
+  async function store(path: string): Promise<FlatStore> {
+    const s = await open(path)
+    const db = new DatabaseSync(path)
+    try { registerSelf(db, 's1', MAIN, 100) } finally { db.close() }
+    return s
+  }
+  const heal = (s: FlatStore, nodeId: string, agentId: string | null, deduplicated: boolean, at: number, windowSecs?: number): void => {
+    s.store.healWriterFromEcho({ nodeId, echoSessionId: 's1', echoTs: at, deduplicated, agentId, agentType: agentId === null ? null : 'workflow-subagent', ...(windowSecs !== undefined ? { windowSecs } : {}) })
+  }
+  const memory = (s: FlatStore, id: string): { entries: unknown[]; given_up?: number } | null => foldMemoryOf(s.store.database as never, id) as never
+  const T0 = (): number => Date.now() / 1000
+
+  it('N1 (A): a note stamped self that is really a2\'s, folded into a main row its echo confirmed, is landed again in a2\'s lane by its own echo', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const t = T0()
+      const m = await s.insert('A text', { metadata: stamp('self'), createdAt: t })
+      heal(s, m.nodeId, null, false, t + 1)
+      const i = await s.insert('A text', { metadata: stamp('self'), createdAt: t + 2 })
+      expect([i.deduplicated, i.nodeId]).toEqual([true, m.nodeId])
+      heal(s, i.nodeId, 'a2', true, t + 3)
+      expect(lanes(path, 'A text')).toEqual([[null, 'echo', null], ['a2', 'echo', null]])
+    } finally { await s.close() }
+  })
+
+  for (const order of ['the survivor\'s echo first', 'the folded call\'s echo first'] as const) {
+    it(`N1 (A2, A3): a self survivor really a1's and a self fold really a2's, ${order}: each note ends in its own lane, the main lane holding nothing`, async () => {
+      const path = tmpPath()
+      const s = await store(path)
+      try {
+        const t = T0()
+        const r = await s.insert('A2 text', { metadata: stamp('self'), createdAt: t })
+        const i = await s.insert('A2 text', { metadata: stamp('self'), createdAt: t + 1 })
+        if (order === 'the survivor\'s echo first') {
+          heal(s, r.nodeId, 'a1', false, t + 2)
+          // The fold's own stamp may still be corrected: nothing is landed
+          // as read in the main lane meanwhile; it waits for its echo.
+          expect(lanes(path, 'A2 text')).toEqual([['a1', 'echo', null]])
+          heal(s, i.nodeId, 'a2', true, t + 3)
+        }
+        else { heal(s, i.nodeId, 'a2', true, t + 1.5); heal(s, r.nodeId, 'a1', false, t + 2) }
+        expect(lanes(path, 'A2 text')).toEqual([['a1', 'echo', null], ['a2', 'echo', null]])
+        expect(memory(s, r.nodeId)).toBeNull()
+      } finally { await s.close() }
+    })
+  }
+
+  it('N2 (E): a tag the survivor\'s own lane also asked for stays on it when another lane\'s fold is landed again; the landed note keeps its own', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const t = T0()
+      const a = await s.insert('E text', { metadata: stamp('echo', 'a1'), createdAt: t })
+      const p1 = await s.insert('E text', { metadata: stamp('provisional', 'a1', { next_session: true }), createdAt: t + 1 }) // really main
+      const p2 = await s.insert('E text', { metadata: stamp('provisional', 'a1', { next_session: true }), createdAt: t + 3 }) // really a1
+      heal(s, p2.nodeId, 'a1', true, t + 3.2)
+      heal(s, p1.nodeId, null, true, t + 1.2)
+      expect(lanes(path, 'E text')).toEqual([['a1', 'echo', 1], [null, 'echo', 1]])
+      expect(a.nodeId).toBe(p1.nodeId)
+    } finally { await s.close() }
+  })
+
+  it('N2 (E, mirrored): the other lane\'s fold judged first, while the lane\'s own fold still waits for its echo: the tag stays, the landed note has its own', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const t = T0()
+      await s.insert('E text', { metadata: stamp('echo', 'a1'), createdAt: t })
+      const p1 = await s.insert('E text', { metadata: stamp('provisional', 'a1', { next_session: true }), createdAt: t + 1 }) // really main, arms the tag
+      const p2 = await s.insert('E text', { metadata: stamp('provisional', 'a1', { next_session: true }), createdAt: t + 3 }) // really a1
+      heal(s, p1.nodeId, null, true, t + 1.2)
+      expect(lanes(path, 'E text')).toEqual([['a1', 'echo', 1], [null, 'echo', 1]])
+      heal(s, p2.nodeId, 'a1', true, t + 3.2)
+      expect(lanes(path, 'E text')).toEqual([['a1', 'echo', 1], [null, 'echo', 1]])
+    } finally { await s.close() }
+  })
+
+  it('N2: a tag only the other lane\'s fold asked for comes off when that fold is landed again', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const t = T0()
+      await s.insert('F text', { metadata: stamp('echo', 'a1'), createdAt: t })
+      const p = await s.insert('F text', { metadata: stamp('provisional', 'a1', { next_session: true }), createdAt: t + 1 })
+      heal(s, p.nodeId, null, true, t + 1.2)
+      expect(lanes(path, 'F text')).toEqual([['a1', 'echo', null], [null, 'echo', 1]])
+    } finally { await s.close() }
+  })
+
+  it('N3 (a): past the echo window the retention sweep judges a remembered fold as read and clears the memory; a fold of the survivor\'s lane as read is dropped', async () => {
+    const path = tmpPath()
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000 })
+    { const db = new DatabaseSync(path); try { registerSelf(db, 's1', MAIN, 100) } finally { db.close() } }
+    try {
+      const t = T0() - 300
+      const r = await s.insert('old text', { metadata: stamp('self'), createdAt: t })
+      await s.insert('old text', { metadata: stamp('self'), createdAt: t + 1 })
+      expect(memory(s, r.nodeId)?.entries).toHaveLength(1)
+      s.retentionSweep()
+      expect(memory(s, r.nodeId)).toBeNull()
+      expect(lanes(path, 'old text')).toEqual([[null, 'self', null]])
+    } finally { await s.close() }
+  })
+
+  it('N3 (a): a fold waiting for its own echo after its survivor moved lanes is landed as read once the window has passed; N1\'s third part: a late echo heals that landed row', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const t = T0() - 300
+      const r = await s.insert('late text', { metadata: stamp('self'), createdAt: t })
+      await s.insert('late text', { metadata: stamp('self'), createdAt: t + 1 })
+      heal(s, r.nodeId, 'a1', false, t + 2)
+      expect(s.store.expireFoldMemories()).toBe(1)
+      expect(lanes(path, 'late text')).toEqual([['a1', 'echo', null], [null, 'self', null]])
+      expect(memory(s, r.nodeId)).toBeNull()
+      // An echo the window let through (here a wider one) finds no fold
+      // remembered, and heals the row landed as read through the
+      // survivor's forward pointer.
+      heal(s, r.nodeId, 'a2', true, t + 1.1, 10_000)
+      expect(lanes(path, 'late text')).toEqual([['a1', 'echo', null], ['a2', 'echo', null]])
+    } finally { await s.close() }
+  })
+
+  it('N3 (b): the memory is in the store\'s own config, never on the row: not in its metadata, a hit, an export, an import or a merge', async () => {
+    const path = tmpPath()
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
+    { const db = new DatabaseSync(path); try { registerSelf(db, 's1', MAIN, 100) } finally { db.close() } }
+    let exported = ''
+    let r = ''
+    try {
+      r = (await s.insert('kept text', { metadata: stamp('self') })).nodeId
+      await s.insert('kept text', { metadata: stamp('self', undefined, { next_session: true }) })
+      expect(memory(s, r)?.entries).toHaveLength(1)
+      expect(read(path, "SELECT 1 FROM store_config WHERE key = ?", `fold_memory:${r}`)).toHaveLength(1)
+      const raw = read<{ m: string }>(path, 'SELECT metadata_json AS m FROM nodes WHERE node_id = ?', r)[0]!.m
+      expect(raw).not.toContain('fold')
+      const hits = await s.query('kept text', { topK: 5 })
+      expect(JSON.stringify(hits)).not.toContain('fold')
+      exported = s.exportJson()
+      expect(exported).not.toContain('fold')
+    } finally { await s.close() }
+    const project = await open(path)
+    try {
+      const m = project.mergeFromNamespace('side', { label: 'm' })
+      expect(m.importedCount).toBe(1)
+      expect(read(path, "SELECT key FROM store_config WHERE key LIKE 'fold_memory:%'")).toEqual([{ key: `fold_memory:${r}` }])
+    } finally { await project.close() }
+    const other = tmpPath()
+    const o = await open(other)
+    try {
+      await o.importJson(exported)
+      expect(read(other, "SELECT 1 FROM store_config WHERE key LIKE 'fold_memory:%'")).toEqual([])
+      expect(read<{ m: string }>(other, "SELECT metadata_json AS m FROM nodes WHERE CAST(content AS TEXT) = 'kept text'")[0]!.m).not.toContain('fold')
+    } finally { await o.close() }
+  })
+
+  it(`N3 (c): past ${FOLDS_KEPT} remembered folds a fold is made all the same and counted as given up, never dropping one remembered`, async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const t = T0()
+      const r = await s.insert('many text', { metadata: stamp('self'), createdAt: t })
+      for (let k = 0; k < FOLDS_KEPT + 3; k++) {
+        const f = await s.insert('many text', { metadata: stamp('self', undefined, { k }), createdAt: t + 0.01 * (k + 1) })
+        expect(f.nodeId).toBe(r.nodeId)
+      }
+      const m = memory(s, r.nodeId)!
+      expect([m.entries.length, m.given_up]).toEqual([FOLDS_KEPT, 3])
+      expect((m.entries[0] as { meta: { k: number } }).meta.k).toBe(0)
+    } finally { await s.close() }
   })
 })
 

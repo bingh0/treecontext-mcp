@@ -40,7 +40,7 @@ import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } 
 import { dbg } from './debug.js'
 import { CAPTURE_SEQ_FIELD, captureOrder, importOrder, rowTiebreak } from './persistence/capture-seq.js'
 import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, callIdOf, parseMeta, NO_SESSION, subagentLaneOf } from './dedup-identity.js'
-import { foldIsUnsettled } from './persistence/fold-memory.js'
+import { foldIsUnsettled, tagsAsked } from './persistence/fold-memory.js'
 import { ECHO_HEAL_WINDOW_SECS } from './persistence/capture-constants.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
@@ -2575,7 +2575,8 @@ export class FlatStore implements MemoryStore {
           if (meta!['status'] === 'active' && survivorMeta?.['status'] !== 'active') armed.status_was = typeof survivorMeta?.['status'] === 'string' ? survivorMeta['status'] as string : null
         }
         if (held.sameLane) this.mergePointerFlags(survivor, meta)
-        if (remember) this.persistence.rememberFold(survivor, { at: createdAt, source: source ?? null, meta: meta!, ...(Object.keys(armed).length > 0 ? { armed } : {}) })
+        const asked = tagsAsked(meta)
+        if (remember) this.persistence.rememberFold(survivor, { at: createdAt, source: source ?? null, meta: meta!, ...(Object.keys(asked).length > 0 ? { asked } : {}), ...(Object.keys(armed).length > 0 ? { armed } : {}) })
         const flags = held.sameLane ? {} : this.unarmedFlags(meta)
         const sup = heldStamp ? {} : this.applySupersedes(withPriorBookmarks(survivor), survivor)
         return {
@@ -4594,6 +4595,10 @@ export class FlatStore implements MemoryStore {
       // The sweep blocks the event loop; give the owning process's
       // interval-renewed leases their full TTL of headroom first.
       try { this.maintenanceHeartbeat?.() } catch { /* best-effort */ }
+      // D802 (fold-memory.ts): the folds no echo can settle any more, past
+      // the echo window, judged as read and the store's memory of them
+      // cleared. Housekeeping like the rest: a failure skips it.
+      try { this.persistence.expireFoldMemories() } catch (err) { dbg('retention', 'fold memory expiry failed', { error: err instanceof Error ? err.message : String(err) }) }
       return this.runRetentionSweep(lease)
     } finally {
       try {

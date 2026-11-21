@@ -15,7 +15,7 @@ import { encodeContent, decodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
 import { sessionOf, dedupClassOf, reliedCountOf, liftBoundary, subagentLaneOf } from '../dedup-identity.js'
-import { recordFold, type FoldEntry, type RestoredNote } from './fold-memory.js'
+import { recordFold, expireFoldMemories, type FoldEntry, type RestoredNote } from './fold-memory.js'
 import { randomUUID } from 'node:crypto'
 import { attributeColumn, columnForIndex, columnIndex, ftsColumnValues, FTS_COLUMNS } from './fts-columns.js'
 import { runMigrations, currentSchemaVersion, ensureBaseSchema, type MigrationOptions } from './migrations.js'
@@ -533,26 +533,37 @@ export class Persistence {
   }
 
   /** D802 (fold-memory.ts): a note a wrong fold took out of its lane, landed
-   *  again as its own row, with a fresh id; where its lane already holds
+   *  again as its own row, with a fresh id. Where its lane already holds
    *  the text under a known writer (a subagent's own row, or the slot's
-   *  holder for the session's own agent), the lane is not missing it and
-   *  nothing lands. */
-  private restoreFoldedNote(note: RestoredNote): boolean {
+   *  holder for the session's own agent), the lane is not missing it:
+   *  nothing lands, and that row's id is the one returned. */
+  private restoreFoldedNote(note: RestoredNote): string | null {
     const fp = contentFingerprint(note.content)
     const agent = subagentLaneOf(note.meta)
-    if (agent !== null && this.subagentHolder(note.treeId, agent, fp) !== undefined) return false
+    if (agent !== null) {
+      const held = this.subagentHolder(note.treeId, agent, fp)
+      if (held !== undefined) return held
+    }
     const now = Date.now() / 1000
-    return this.insertNode(note.treeId, {
-      nodeId: randomUUID().replace(/-/g, ''), treeId: note.treeId, parentId: null, depth: 0, isLeaf: true,
+    const nodeId = randomUUID().replace(/-/g, '')
+    const landed = this.insertNode(note.treeId, {
+      nodeId, treeId: note.treeId, parentId: null, depth: 0, isLeaf: true,
       content: note.content, summary: '', createdAt: note.createdAt, updatedAt: now, summaryStale: false,
       readOnly: false, decayExempt: false, utilityScore: 0.5, sourceLabel: note.source, metadata: note.meta,
     })
+    return landed ? nodeId : (this.curatedHolder(note.treeId, fp) ?? null)
   }
 
   /** D802 (fold-memory.ts): remember a fold whose readings an echo may
-   *  still prove wrong, on the survivor. */
-  rememberFold(survivorId: string, entry: FoldEntry): void {
-    recordFold(this.db, survivorId, entry)
+   *  still prove wrong, in the store's working memory, never on the row. */
+  rememberFold(survivorId: string, entry: FoldEntry): boolean {
+    return recordFold(this.db, survivorId, entry)
+  }
+
+  /** D802 (fold-memory.ts): judge, as read, every remembered fold no echo
+   *  can settle any more (past the echo window); the retention sweep's. */
+  expireFoldMemories(): number {
+    return this.db.transaction(() => expireFoldMemories(this.db, ECHO_HEAL_WINDOW_SECS, { restore: (note) => this.restoreFoldedNote(note), now: Date.now() / 1000 }))
   }
 
   /** Replace the start of a row's content, `from` with `to`, keeping the

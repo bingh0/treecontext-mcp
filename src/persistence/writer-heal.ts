@@ -46,7 +46,7 @@ import type { Database } from './database.js'
 import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY } from '../references.js'
 import { placementsOf, type PlacedLane } from './lane-scope.js'
 import { sessionOf, NO_SESSION, dedupClassOf, subagentLaneOf } from '../dedup-identity.js'
-import { settleFoldByItsEcho, settleFoldsOfSurvivor, type RestoredNote } from './fold-memory.js'
+import { settleFoldByItsEcho, settleFoldsOfSurvivor, restoredFrom, type RestoredNote } from './fold-memory.js'
 import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, LANE_TWINS_SQL, isGuessedWriterSrc } from './curated-index.js'
 import { sessionChainWith } from '../checkpoints.js'
 import { agentStampOf, selfOf, selfWriterOf } from './session-registry.js'
@@ -285,7 +285,7 @@ export function healWriterFromEcho(db: Database, opts: {
   /** D802 (fold-memory.ts): lands a note again as its own row when the
    *  fold that took it in is proved wrong by an echo. Without it, the
    *  remembered folds are left as they are. */
-  restore?: (note: RestoredNote) => boolean
+  restore?: (note: RestoredNote) => string | null
 }): WriterHealResult {
   return db.transaction((): WriterHealResult => {
     const row = db.prepare('SELECT tree_id, created_at, dedup_class, metadata_json FROM nodes WHERE node_id = ?').get(opts.nodeId) as
@@ -296,7 +296,22 @@ export function healWriterFromEcho(db: Database, opts: {
     if (opts.deduplicated) {
       // D802: the folded call's own echo names its writer exactly; a fold
       // the survivor remembers is settled by it (fold-memory.ts).
-      if (opts.restore !== undefined) settleFoldByItsEcho(db, opts.nodeId, { sessionId: opts.echoSessionId, at: opts.echoTs, windowSecs: opts.windowSecs, exact: exactStampOf(db, opts) }, { restore: opts.restore, now: Date.now() / 1000 })
+      if (opts.restore !== undefined) {
+        const matched = settleFoldByItsEcho(db, opts.nodeId, { sessionId: opts.echoSessionId, at: opts.echoTs, windowSecs: opts.windowSecs, exact: exactStampOf(db, opts) }, { restore: opts.restore, now: Date.now() / 1000 })
+        // No remembered fold: the fold may already have been landed again
+        // as read (past the window, or settled as read); its row, found by
+        // the survivor's forward pointer, is healed by this echo as a row
+        // of its own call is.
+        if (!matched) {
+          const landed = restoredFrom(db, opts.nodeId)
+            .map((id) => db.prepare('SELECT node_id, created_at, metadata_json FROM nodes WHERE node_id = ?').get(id) as { node_id: string; created_at: number; metadata_json: string | null } | undefined)
+            .filter((r): r is { node_id: string; created_at: number; metadata_json: string | null } => r !== undefined)
+            .filter((r) => { const m = parse(r.metadata_json); return m !== null && isGuessedWriterSrc(m['_writer_src']) || ['self', 'unregistered'].includes(String(m?.['_writer_src'])) })
+            .filter((r) => Math.abs(opts.echoTs - r.created_at) <= opts.windowSecs)
+            .sort((a, b) => Math.abs(opts.echoTs - a.created_at) - Math.abs(opts.echoTs - b.created_at))
+          if (landed[0] !== undefined) return healWriterFromEcho(db, { ...opts, nodeId: landed[0].node_id, deduplicated: false })
+        }
+      }
       return { outcome: 'deduplicated' }
     }
     if (Math.abs(opts.echoTs - row.created_at) > opts.windowSecs) return { outcome: 'outside-window' }
