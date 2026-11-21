@@ -510,6 +510,35 @@ These four hold what the note above listed as missing, a `claude agents`
 view (the third recording). The `attach` view the note also listed is held by
 `terminal-fork-copy-takes-a-turn-then-stopped`, in the last section below.
 
+They are replayed by `features/journal-forks.feature`
+(`tests/journal/steps/journal-forks.steps.ts`), each recorded session's
+hooks under a client stand-in process of its own (`replayPerSession`,
+tests/journal/standins.ts): the original and the branch of a `/branch`
+share one, a copy, a background fork and a `claude agents` screen session
+each have their own. No payload names a process, so which sessions share one
+is the test's assumption (D897), not the recording's.
+
+The copies' transcripts (`transcripts/`) are reduced projections of the
+client's own transcript files of the two copies, the `/fork` copy of
+`terminal-fork-with-workflow-running` (`c28e13bd-…`) and the
+`--fork-session` copy of `terminal-fork-session-flag` (`5fa3e940-…`), one
+file each, named by the copy's session id. For each row of the client's file
+only the keys `type`, `sessionId`, `session_id`, `requestSessionId`, `uuid`,
+`parentUuid` and `timestamp` are kept, where the row has them, in that order;
+every other key is dropped (every `message`, `content`, `cwd`, `attachment`,
+`version`, `gitBranch`, account and organisation field and the rest), and the
+rows whose `type` is `ai-title`, `agent-name` or `session-owner` are dropped
+whole. Nothing else is changed, added or reordered: the ids and timestamps
+are the client's. They are read by the fork link as the client's transcript
+(src/forks.ts `originFromTranscript`): the rows carried from the original
+name its session in `session_id` or `requestSessionId` while their
+`sessionId` is the copy's. What the projection leaves out and the link could
+use: the client's `derived-from` row names the original session too (its
+`sessions` list, `via` `background` for the `/fork` copy and `fork` for the
+`--fork-session` one and for a move to the background); a `/branch`'s
+transcript (not committed) carries a `forkedFrom` key on its carried rows,
+which neither copy's has.
+
 ### Three more 2.1.330 recordings: reviewers across three launches, and workers started by the second of three subagents
 
 Three further interactive recordings of the same day and client (Claude Code
