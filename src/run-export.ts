@@ -167,7 +167,8 @@ export function legFactsOf(leg: LegRegistration): Record<string, unknown> {
     ...(leg.startedBy ? { started_by: { lane: leg.startedBy.lane, src: leg.startedBy.src, call: leg.startedBy.call, workflow_run: leg.startedBy.workflowRun } } : {}),
     worktree: leg.worktree, branch: leg.branch, cwd: leg.cwd, started_at: leg.startedAt, stopped_at: leg.stoppedAt,
     // D499: the workflow launch the leg ran in, by its run.
-    workflow_run: leg.workflowRun, ...(leg.workflowWaiting ? { workflow_subagent_not_yet_known: true } : {}),
+    // Only when there is one, as `started_by`: an ordinary leg's facts are as before.
+    ...(leg.workflowRun !== null ? { workflow_run: leg.workflowRun } : {}), ...(leg.workflowWaiting ? { workflow_subagent_not_yet_known: true } : {}),
   }
 }
 

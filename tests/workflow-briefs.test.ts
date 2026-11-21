@@ -213,7 +213,7 @@ describe('the brief\'s run names the workflow launch each leg ran in (D499)', ()
     const waiting = registrations(w, 'login-rework')
     expect([...waiting.keys()].sort()).toEqual(['a454e648231006844', 'a7a25bb81db446e3e'])
     for (const r of waiting.values()) {
-      expect(r.facts['workflow_run']).toBeNull()
+      expect('workflow_run' in r.facts).toBe(false)
       // Not yet placed: whether it is a workflow's subagent at all is not
       // yet known (an Agent-tool subagent waits the same way, D669).
       expect(r.facts['workflow_subagent_not_yet_known']).toBe(true)
@@ -222,7 +222,7 @@ describe('the brief\'s run names the workflow launch each leg ran in (D499)', ()
     }
     // The key lookup's legs say the same as the run's export (finding 14).
     const lookupLegs = (): Array<Record<string, unknown>> => keyLookupReply(w.store!.lookupKey({ run: 'login-rework', key: 'login-form' })).legs as unknown as Array<Record<string, unknown>>
-    for (const g of lookupLegs()) expect([g['workflow_run'], g['workflow_subagent_not_yet_known']]).toEqual([null, true])
+    for (const g of lookupLegs()) expect([g['workflow_run'], g['workflow_subagent_not_yet_known']]).toEqual([undefined, true])
     replayRecordedSession(w, events, { lines: (l) => l >= 46 && l <= 51 })
     for (const g of lookupLegs()) expect([g['workflow_run'], g['workflow_subagent_not_yet_known']]).toEqual(['wf_1cc50b51-d11', undefined])
     for (const r of registrations(w, 'login-rework').values()) {
@@ -243,6 +243,8 @@ describe('the brief\'s run names the workflow launch each leg ran in (D499)', ()
     expect(legFactsOf(waiting)['workflow_subagent_not_yet_known']).toBe(true)
     const plain = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'builder', kind: 'subagent', run: 'r', started_at: 1 })!
     expect([plain.workflowRun, plain.workflowWaiting]).toEqual([null, false])
+    // An ordinary leg's facts carry no workflow field at all, as no `started_by`.
+    expect(Object.keys(legFactsOf(plain)).filter((k) => k.startsWith('workflow_'))).toEqual([])
     expect(registrationText(plain)).not.toContain('workflow launch')
   })
 })
