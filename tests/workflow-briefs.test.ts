@@ -25,6 +25,7 @@ import { spawnCli } from './helpers/cli-spawn.js'
 import { openRunWorld, briefFor, type RunWorld } from './journal/run-world.js'
 import { BriefRefusedError } from '../src/brief-policy.js'
 import { WORKFLOW_SUBAGENT_START_LINE } from '../src/hooks/subagent-start.js'
+import { legFromFacts, legFactsOf, registrationText } from '../src/run-export.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -184,6 +185,56 @@ describe('a subagent of a named agent type started by a workflow', () => {
     }
     // The stored catch-all brief's run gained no leg.
     expect(registry(w, "SELECT 1 FROM session_registry WHERE run = 'old-run'")).toEqual([])
+  })
+})
+
+describe('the brief\'s run names the workflow launch each leg ran in (D499)', () => {
+  /** The registrations a skeleton of the run lists, by agent id. */
+  const registrations = (w: CaptureWorld, run: string): Map<string, { text: string; facts: Record<string, unknown> }> =>
+    new Map(w.store!.runRows(run, 'skeleton').nodes
+      .filter((n) => n.metadata?.['kind'] === 'leg-registration')
+      .map((n) => {
+        const facts = n.metadata!['_leg_registration'] as Record<string, unknown>
+        return [String(facts['agent_id']), { text: String(n.content), facts }]
+      }))
+
+  it('says a launch whose run is not yet known until the leg\'s stop places it, then names that launch; a leg no workflow started names none', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.writeBrief('review the login form', { run: 'login-rework', key: 'login-form', role: 'reviewer', by: 'harness' })
+    // workflow-reviewers-under-a-brief: its session's start, then its first
+    // launch up to the line before the reviewers' stops (46, 47): each
+    // reviewer waits for its run until its stop's transcript path places it.
+    const file = 'workflow-reviewers-under-a-brief.ndjson'
+    clientRunFilesBeside(w, '2.1.330', file)
+    const events = recordedSession('2.1.330', file)
+    replayRecordedSession(w, events, { lines: (l) => l === 0 || (l >= 12 && l <= 45) })
+    const waiting = registrations(w, 'login-rework')
+    expect([...waiting.keys()].sort()).toEqual(['a454e648231006844', 'a7a25bb81db446e3e'])
+    for (const r of waiting.values()) {
+      expect(r.facts['workflow_run']).toBeNull()
+      expect(r.facts['workflow_run_not_yet_known']).toBe(true)
+      expect(r.text).toContain(', in a workflow launch, its run not yet known, spawned from session')
+    }
+    replayRecordedSession(w, events, { lines: (l) => l >= 46 && l <= 51 })
+    for (const r of registrations(w, 'login-rework').values()) {
+      expect(r.facts['workflow_run']).toBe('wf_1cc50b51-d11')
+      expect(r.facts['workflow_run_not_yet_known']).toBeUndefined()
+      expect(r.text).toContain(', in the workflow launch of the run "wf_1cc50b51-d11", spawned from session')
+    }
+  })
+
+  it('carries the launch through a file\'s claim of the leg, and names none for a leg no workflow started', () => {
+    const leg = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'reviewer', kind: 'subagent', door: 'hooks', run: 'login-rework', key: 'login-form', started_at: 1, workflow_run: 'wf_1' })!
+    expect(leg.workflowRun).toBe('wf_1')
+    expect(legFactsOf(leg)['workflow_run']).toBe('wf_1')
+    expect(registrationText(leg)).toContain('through the hooks door, in the workflow launch of the run "wf_1";')
+    const waiting = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'reviewer', kind: 'subagent', run: 'r', started_at: 1, workflow_run: null, workflow_run_not_yet_known: true })!
+    expect(waiting.workflowWaiting).toBe(true)
+    expect(legFactsOf(waiting)['workflow_run_not_yet_known']).toBe(true)
+    const plain = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'builder', kind: 'subagent', run: 'r', started_at: 1 })!
+    expect([plain.workflowRun, plain.workflowWaiting]).toEqual([null, false])
+    expect(registrationText(plain)).not.toContain('workflow launch')
   })
 })
 

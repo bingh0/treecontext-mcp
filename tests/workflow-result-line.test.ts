@@ -92,6 +92,7 @@ describe('the line beside a workflow result: worked examples', () => {
     const got = line(runOf({ run: 'r7', launches: 2, replayed: { replayed: 60, ran: 4 }, subagents, workers }))
     expect(got).toBe(
       'treecontext: workflow run "r7" (label unknown): 68 subagents, 62 ended with a summary, 2 stopped leaving no summary, 4 ended without a stop event; 2 workers apart from them.'
+      + ' 1 subagent worked under the brief of the run "r2" and the key "login-form".'
       + ' Launched 2 times: 60 subagents were replayed and 4 ran.'
       + ' Worth a look: "agent-a03" (label "reviewer") stopped leaving no summary, 12 tool calls in its lane;'
       + ' "agent-a05" stopped leaving no summary, 3 tool calls in its lane;'
@@ -175,6 +176,7 @@ describe('the line beside a workflow result: worked examples', () => {
       ],
     }))).toBe(
       'treecontext: workflow run "r11" (label unknown): 4 subagents, 4 ended with a summary, 0 stopped leaving no summary, 0 ended without a stop event; 0 workers apart from them.'
+      + ' 1 subagent worked under the brief of the run "r2". 2 subagents worked under the brief of the run "r2" and the key "k".'
       + ' Worth a look: "b1" ended with a summary, 7 tool calls in its lane, under the brief of the run "r2", writing checkpoints 3, 4, 5, 7, 8 and 2 more there;'
       + ' "b2" ended with a summary, its lane empty, under the brief of the run "r2" and the key "k", writing no checkpoint there;'
       + ' "b3" ended with a summary, 1 tool call in its lane, under the brief of the run "r2" and the key "k", writing checkpoint 6 there.' + READ('r11'))
@@ -428,7 +430,17 @@ describe('the line beside a workflow result: properties over generated runs', ()
         : ` Launched ${input.launches} times: ${input.replayed.replayed} subagent${input.replayed.replayed === 1 ? ' was' : 's were'} replayed and ${input.replayed.ran} ran.`
       const down = input.down === null ? '' : ' The journal was down for '
       const nyk = input.notYetKnown > 0 ? ` Lanes with their run not yet known, which may be this run's: ${input.notYetKnown}.` : ''
-      expect(tail.startsWith(status + relaunch + down), tag).toBe(true)
+      // D549: how many worked under each brief, in the order they started.
+      const briefs: Array<{ at: string; text: string; n: number }> = []
+      for (const s of input.subagents) {
+        if (s.brief === null) continue
+        const at = `${s.brief.run}\0${String(s.brief.key)}`
+        const seen = briefs.find((b) => b.at === at)
+        if (seen) seen.n++
+        else briefs.push({ at, text: `the brief of the run ${q(s.brief.run)}${s.brief.key !== null ? ` and the key ${q(s.brief.key)}` : ''}`, n: 1 })
+      }
+      const underBriefs = briefs.map((b) => ` ${b.n} subagent${b.n === 1 ? '' : 's'} worked under ${b.text}.`).join('')
+      expect(tail.startsWith(underBriefs + status + relaunch + down), tag).toBe(true)
       expect(tail.endsWith(nyk), tag).toBe(true)
       if (input.down !== null) expect(tail, tag).toContain(input.down.lost > 0 ? `${input.down.lost} event${input.down.lost === 1 ? ' was' : 's were'} lost, marked as gaps in their lanes, so these counts may be short by what was lost.` : 'nothing was lost.')
     }

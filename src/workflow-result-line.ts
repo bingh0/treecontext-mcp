@@ -215,6 +215,29 @@ function subagentMention(subagent: ResultLineSubagent): string {
   return text
 }
 
+/**
+ * D549 (and D538's clause on them): how many of the run's subagents worked
+ * under a brief, one sentence per brief (its run and key), in the order
+ * the subagents started; '' when none did. It sits among the counts, so it
+ * stays when the line gives way and the named subagents are counted
+ * instead (D538).
+ */
+function underBriefCounts(subagents: readonly ResultLineSubagent[]): string {
+  const briefs = new Map<string, { run: string; key: string | null; n: number }>()
+  for (const s of subagents) {
+    if (s.brief === null) continue
+    const at = JSON.stringify([s.brief.run, s.brief.key])
+    const seen = briefs.get(at)
+    if (seen) seen.n++
+    else briefs.set(at, { run: s.brief.run, key: s.brief.key, n: 1 })
+  }
+  let out = ''
+  for (const b of briefs.values()) {
+    out += ` ${plural(b.n, 'subagent')} worked under the brief of the run ${q(b.run)}${b.key !== null ? ` and the key ${q(b.key)}` : ''}.`
+  }
+  return out
+}
+
 function workerMention(worker: ResultLineWorker): string {
   return `a worker of ${q(worker.startedBy)} is still going`
 }
@@ -326,6 +349,7 @@ export function workflowResultLine(
     prefix += `, ${live} not yet ended`
   }
   prefix += `; ${plural(run.workers.length, 'worker')} apart from them.`
+  prefix += underBriefCounts(run.subagents)
 
   // Choice 6 (D679): a status other than "completed", as the client's words.
   if (run.status !== 'completed') {

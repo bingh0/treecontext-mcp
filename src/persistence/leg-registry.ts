@@ -238,6 +238,12 @@ export interface LegRegistration {
   cwd: string | null
   startedAt: number
   stoppedAt: number | null
+  /** D499: the workflow launch the leg ran in, the workflow's run its lane
+   *  is placed in (D669, D671), or null: a leg no workflow started, or a
+   *  lane whose run is not yet known (`workflowWaiting`). */
+  workflowRun: string | null
+  /** A lane a workflow started whose run is not yet known (D669). */
+  workflowWaiting: boolean
 }
 
 interface RawLeg {
@@ -251,6 +257,7 @@ interface RawLeg {
   proc_start: number | null; proc_start_token: string | null; processes: string | null; send_backs: number | null; ended: string | null
   noticed_at: number | null; noticed_by: string | null; opened_runs: string | null; cap_refused: string | null
   key_settled_from: string | null; client_sessions?: string | null; proc_ns?: string | null
+  workflow_run?: string | null; workflow_wait?: number | null
 }
 
 function json<T>(text: string | null, fallback: T): T {
@@ -307,6 +314,7 @@ function toLeg(r: RawLeg): LegRegistration {
     clientSessions: json<Array<{ id: string; linked_by: string; at: number }>>(r.client_sessions ?? null, [])
       .map((c) => ({ id: c.id, linkedBy: c.linked_by, at: c.at })),
     worktree: r.worktree, branch: r.branch, cwd: r.cwd, startedAt: r.started_at, stoppedAt: r.stopped_at,
+    workflowRun: r.workflow_run ?? null, workflowWaiting: (r.workflow_run ?? null) === null && r.workflow_wait === 1,
   }
 }
 

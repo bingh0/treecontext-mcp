@@ -226,7 +226,7 @@ const legWith = (o: Partial<LegRegistration>): LegRegistration => ({
   keyCandidates: [], briefId: null, checkpointer: 'builder', checkpointedBy: null, startCheckpoints: [], parentSession: 's1', parentSrc: 'hook',
   parentDeclared: null, ticketMintedAt: null, ticketRaw: null, ticketAbsent: [], canWrite: null, host: null, pid: null, procStart: null,
   procStartToken: null, procNs: null, processes: [], sendBacks: 0, ended: null, noticedAt: null, noticedBy: null, openedRuns: [], keySettledFrom: null,
-  capRefused: [], clientSessions: [], worktree: null, branch: null, cwd: null, startedAt: 1, stoppedAt: null, ...o,
+  capRefused: [], clientSessions: [], worktree: null, branch: null, cwd: null, startedAt: 1, stoppedAt: null, workflowRun: null, workflowWaiting: false, ...o,
 })
 
 describe('the send-back decision at a leg stop (D279, D281, D295, D326)', () => {

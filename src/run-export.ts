@@ -39,7 +39,7 @@ import {
   LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, RUN_META_KEY, KEY_META_KEY, HANDOFF_CLAIMS_KEY,
 } from './run-kinds.js'
 import { STORE_WRITER, ENDED_NO_STOP } from './persistence/session-registry.js'
-import { OUTCOME_NO_STOP, OUTCOME_PHANTOM, OUTCOME_INVALID } from './subagent-endings.js'
+import { OUTCOME_NO_STOP, OUTCOME_PHANTOM, OUTCOME_INVALID, RUN_NOT_YET_KNOWN } from './subagent-endings.js'
 import { legWriterOf, WORKER_AGENT_ID, type LegRegistration, type LegKind, type LegDoor, type LegIdentity, type KeySource, type LegEnding } from './persistence/leg-registry.js'
 
 /** The forms of a run's export (D300). */
@@ -162,6 +162,8 @@ export function legFactsOf(leg: LegRegistration): Record<string, unknown> {
     host: leg.host, ended: leg.ended, noticed_at: leg.noticedAt, noticed_by: leg.noticedBy,
     opened_runs: leg.openedRuns, send_backs: leg.sendBacks,
     worktree: leg.worktree, branch: leg.branch, cwd: leg.cwd, started_at: leg.startedAt, stopped_at: leg.stoppedAt,
+    // D499: the workflow launch the leg ran in, by its run.
+    workflow_run: leg.workflowRun, ...(leg.workflowWaiting ? { workflow_run_not_yet_known: true } : {}),
   }
 }
 
@@ -199,6 +201,7 @@ export function legFromFacts(facts: unknown): LegRegistration | null {
     keySettledFrom: null, capRefused: [], clientSessions: [],
     worktree: textOrNull(f['worktree']), branch: textOrNull(f['branch']), cwd: textOrNull(f['cwd']),
     startedAt: numOrNull(f['started_at']) ?? 0, stoppedAt: numOrNull(f['stopped_at']),
+    workflowRun: textOrNull(f['workflow_run']), workflowWaiting: textOrNull(f['workflow_run']) === null && f['workflow_run_not_yet_known'] === true,
   }
 }
 
@@ -245,12 +248,20 @@ export function endedLineOf(leg: Pick<LegRegistration, 'ended' | 'kind' | 'stopp
   return 'it was retired'
 }
 
+/** D499: where a leg a workflow started ran, as its registration row says
+ *  it: the workflow launch by its run, or a launch whose run is not yet
+ *  known (D669); '' for a leg no workflow started. */
+export function workflowLaunchWords(leg: Pick<LegRegistration, 'workflowRun' | 'workflowWaiting'>): string {
+  if (leg.workflowRun !== null && leg.workflowRun !== undefined) return `, in the workflow launch of the run "${leg.workflowRun}"`
+  return leg.workflowWaiting === true ? `, in a workflow launch, its ${RUN_NOT_YET_KNOWN}` : ''
+}
+
 /** The text of a registration row: one line a person and a search read. */
 export function registrationText(leg: LegRegistration): string {
   const key = leg.key !== null ? ` under the key "${leg.key}"` : ' with no key'
   const end = endedLineOf(leg)
   return `treecontext: registration of the ${legNameOf(leg)} of the run "${leg.run ?? ''}"${key}, through the ${leg.door ?? 'unrecorded'} door`
-    + `${leg.parentSession !== null ? `, spawned from session ${leg.parentSession}` : ''}; ${end}.`
+    + `${workflowLaunchWords(leg)}${leg.parentSession !== null ? `, spawned from session ${leg.parentSession}` : ''}; ${end}.`
 }
 
 /** A node of a run's export, the shape every export file carries
