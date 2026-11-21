@@ -21,6 +21,7 @@ import { runHook, type HookRun } from './journal/capture-harness.js'
 import { lockStore, killAndReap } from './journal/run-world.js'
 import { noteSighting, findingPacketLine, readFindings } from '../src/field-check.js'
 import { markRunLate } from '../src/persistence/outage.js'
+import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { openWorkflow, fire, lockWrites, unlock, drain, wiredLines, rowsOf, type WorkflowOutageWorld } from './journal/steps/journal-workflow-outage.steps.js'
 
 const defers: Array<() => unknown> = []
@@ -226,5 +227,70 @@ describe('a held start shows no line told once, and each is kept for a later sta
     await drain(w.dbPath!)
     expect(told(runHook(w, 'session-start', recordedStart(w, wo.events, 'p2-next', 'startup'))).context).toContain(late)
     expect(told(runHook(w, 'session-start', recordedStart(w, wo.events, 'p2-after', 'startup'))).context).not.toContain(late)
+  }, LONG)
+})
+
+/** 2.1.330: a session A that launches a workflow, then two /clears (B at
+ *  line 28, C at line 43), its subagents running across them. */
+const TWO = recordedSession('2.1.330', 'terminal-two-clears-with-subagents-running.ndjson')
+const sid = (l: number): string => String(TWO[l]!['session_id'])
+/** TWO's events through the installed hooks, by line. */
+const fireTwo = (w: WorkflowOutageWorld, lines: (l: number) => boolean): ReturnType<typeof replayRecordedSession> => replayRecordedSession(w, TWO, { lines })
+/** A's events up to line 18 written and drained, then the write lock, and
+ *  A's subagent's call at line 19 meets it (held, A marked by the outage). */
+async function aHeld(w: WorkflowOutageWorld): Promise<void> {
+  await openWorkflow(w, 2)
+  fireTwo(w, (l) => l <= 18)
+  await drain(w.dbPath!)
+  await lockWrites(w)
+  fireTwo(w, (l) => l === 19)
+  expect(held(w).map((e) => [e[0], e[1]])).toEqual([['post-tool-use', sid(19)]])
+}
+const startOut = (r: ReturnType<typeof replayRecordedSession>): HookRun => ({ status: 0, stdout: r[0]!.stdout.join('\n'), stderr: '', ms: 0 })
+
+describe('/clears while the session they continue waits out an outage (2.1.330 terminal-two-clears-with-subagents-running)', () => {
+  it('B cleared from A, then C from B, under the lock: each start and each one\'s prompt wait whole, in order, and the replay links C to B to A', async () => {
+    const w = world()
+    await aHeld(w)
+    const a = sid(0); const b = sid(28); const c = sid(43)
+    fireTwo(w, (l) => l === 27 || l === 28 || l === 29 || l === 42)
+    const cStart = fireTwo(w, (l) => l === 43)
+    fireTwo(w, (l) => l === 44)
+    const order = held(w).map((e) => [e[0], e[1], e[2]])
+    expect(order.filter((e) => e[0] === 'session-start')).toEqual([['session-start', b, 'whole'], ['session-start', c, 'whole']])
+    // B's and C's prompts wait whole behind their starts, part of the outage.
+    expect(order.filter((e) => e[0] === 'user-prompt-submit')).toEqual([['user-prompt-submit', b, 'whole'], ['user-prompt-submit', c, 'whole']])
+    // C's packet, read as the store stands, walks the chain through B's
+    // link still waiting beside the store to A: A's open run is in it.
+    expect(told(startOut(cStart)).context).toMatch(/Workflow run "wf_[^"]+" \(label "wclear2"/)
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    const link = (s: string): unknown => rowsOf(w.dbPath!, 'SELECT value FROM store_config WHERE key = ?', `session_chain:${s}`).map((r) => JSON.parse(String(r['value'])))[0]
+    expect([link(c), link(b)]).toEqual([b, a])
+    expect([selfOf(w, b).length, selfOf(w, c).length]).toEqual([1, 1])
+  }, LONG)
+
+  it('a row B\'s agent writes through the tools while B\'s start still waits is stamped unregistered at insert, and its echo, waiting behind the start, heals it once B is registered', async () => {
+    const w = world()
+    await aHeld(w)
+    const b = sid(28)
+    fireTwo(w, (l) => l === 27 || l === 28)
+    await unlock(w)
+    // The store takes writes again; the drain has not run yet.
+    const client = await mcpOver(w as never, { ccSessionId: b })
+    const input = { content: 'a note B\'s agent wrote while its start waited' }
+    const res = await client.callTool({ name: 'treecontext_insert', arguments: input })
+    const row = (): Record<string, unknown> => JSON.parse(String(rowsOf(w.dbPath!, "SELECT metadata_json AS m FROM nodes WHERE CAST(content AS TEXT) LIKE '%while its start waited%'")[0]!['m'])) as Record<string, unknown>
+    expect([row()['_writer'] ?? null, row()['_writer_src']]).toEqual([null, 'unregistered'])
+    runHook(w, 'post-tool-use', {
+      session_id: b, transcript_path: join(w.proj!, 't.jsonl'), hook_event_name: 'PostToolUse', permission_mode: 'default',
+      tool_name: 'mcp__treecontext__treecontext_insert', tool_input: input, tool_response: (res as { content: unknown }).content,
+    })
+    // The echo waits whole behind B's start, part of the outage.
+    expect(held(w).filter((e) => e[1] === b).map((e) => [e[0], e[2]])).toEqual([['session-start', 'whole'], ['post-tool-use', 'whole']])
+    await drain(w.dbPath!)
+    expect(selfOf(w, b)).toHaveLength(1)
+    expect([row()['_writer'], row()['_writer_src']]).toEqual(['main', 'echo'])
   }, LONG)
 })

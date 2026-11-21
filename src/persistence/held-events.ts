@@ -366,11 +366,13 @@ export function markSessionWaiting(dbPath: string, sessionId: string): void {
 export const OUTAGE_SESSIONS_DIR = 'held-events-outage'
 
 /** Mark a session as met by an outage, once: an outage already marked
- *  keeps its id. Returns the outage's id. */
-export function markSessionOutage(dbPath: string, sessionId: string, refusal: string, atMs: number): string {
+ *  keeps its id. `outageId`: the outage another session's mark names (a
+ *  /clear's start held behind the session it continues). Returns the
+ *  outage's id. */
+export function markSessionOutage(dbPath: string, sessionId: string, refusal: string, atMs: number, outageId?: string): string {
   const held = sessionOutageOf(dbPath, [sessionId])
   if (held !== null) return held.id
-  const id = String(Math.round(atMs))
+  const id = outageId ?? String(Math.round(atMs))
   for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })

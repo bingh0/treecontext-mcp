@@ -5,7 +5,7 @@ import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
-import { hookNowSec, buildClearPacket, localDateOf, markNudged, recordSessionLink, sessionChain, selfLines, CHAPTER_HOWTO } from '../checkpoints.js'
+import { hookNowSec, buildClearPacket, localDateOf, markNudged, recordSessionLink, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
 import { hasRegistry, registerSelf, retireAllSubagents, type GitSelf } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf } from './git-self.js'
@@ -20,7 +20,7 @@ import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, outageWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
-import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting } from '../persistence/held-events.js'
+import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf } from '../session-ends.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
@@ -212,6 +212,33 @@ export function heldContext(refusal: string, read: boolean, source?: string): st
         : 'The journal could not be read either. No chapter summary, bookmark or recent developer turn was read; re-orient from the conversation.')
 }
 
+/** A session's chain (itself, then each session it continues): each hop
+ *  the store's link, else the predecessor a /clear's start still waiting
+ *  beside the store names (its link is written at its replay), else, for
+ *  the session itself, the predecessor this start read. */
+export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId: string, predecessor: string | null): string[] {
+  const pending = new Map<string, string>()
+  try {
+    for (const l of readPendingLines(dbPath)) {
+      const e = heldEventOfLine(l)
+      const p = e.door?.hook === 'session-start' ? e.door.extra?.['predecessor'] : undefined
+      if (typeof p === 'string' && p !== '' && p !== e.sessionId) pending.set(e.sessionId, p)
+    }
+  } catch { /* the store's links alone */ }
+  const link = db.prepare('SELECT value FROM store_config WHERE key = ?')
+  const chain = [sessionId]
+  let cur = sessionId
+  for (let i = 0; i < 64; i++) {
+    let next: unknown = null
+    try { next = JSON.parse((link.get(SESSION_LINK_PREFIX + cur) as { value: string } | undefined)?.value ?? 'null') } catch { next = null }
+    if (typeof next !== 'string') next = pending.get(cur) ?? (cur === sessionId ? predecessor : null)
+    if (typeof next !== 'string' || chain.includes(next)) break
+    chain.push(next)
+    cur = next
+  }
+  return chain
+}
+
 /** A start that waited out an outage (the owner's ruling of 2026-11-21),
  *  replayed by this build's drain at the start's own moment: what the live
  *  start would have written. The session's self registered (as git reported
@@ -382,6 +409,11 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         const self = gitSelfOf(cwd ?? process.cwd())
         const kept = waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra: { predecessor, source, pid: process.ppid, self } })
         held = kept === 'not-kept' ? null : wait.outage
+        // The session carries the outage itself, so its own later events (its
+        // prompts, its tool calls and their echoes, a further /clear of it) wait
+        // whole behind its start as part of the same outage, though the outage
+        // was met first by the session this one continues.
+        if (kept !== 'not-kept') markSessionOutage(dbPath, sessionId, wait.outage, Date.now(), wait.outageId ?? undefined)
         dbg('hook:session-start', 'the store cannot be written: the start waits beside it', { outage: wait.outage, kept })
       }
     } catch (err) {
@@ -582,8 +614,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
               dbg('hook:session-start', 'session link write FAILED — chain read from the beacon alone', { error: messageOf(err) })
             }
           }
-          let chain = sessionChain(db, sessionId)
-          if (predecessor && !chain.includes(predecessor)) chain = [sessionId, ...sessionChain(db, predecessor)]
+          // The chain as the store links it, through the links of /clear starts
+          // still waiting beside the store (an outage holding them), so a clear
+          // made before those starts are replayed re-orients on the whole chain.
+          let chain = chainThroughPending(db, dbPath, sessionId, predecessor)
           if (chain.length === 1) {
             // No predecessor: the beacon was absent or already named this
             // id. Say so; never claim the session has no checkpoint (D216).
