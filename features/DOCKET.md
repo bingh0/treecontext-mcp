@@ -6546,3 +6546,163 @@ D877 2026-11-21 [I]
   serves: N33
   touches: D801 D860 D861 D862
 # the interviewer's, 2026-11-21, on the pattern of `D785` and `D801`; the list is `docs/review/beta5-read-list-4.md`
+
+D878 2026-11-21 [V]
+  resp:  "i'm ok with your recommendations, these things are really in the weeds and tc is complex enough it's hard for me to say one way or another - just that we need to reliably record the full journal regardless of how the subagents were created, with enough data to keep lanes straight, and be able to query within and across lanes when appropriate" [V]
+  ->     boundary
+  serves: N33 N34 N39
+  touches: D877 D860 D861 D862 D668
+# the visionary, 2026-11-21, his words whole, his answer to read list 4 (`docs/review/beta5-read-list-4.md`, `D877`): items 1, 2 and 4 answered A, items 3 and 5 yes, item 6 yes to all three as they then stood, item 3b as the interviewer recommended it (the copy's own notes only for `0.1.0-beta.5`, the richer reading fenced); and the test by which the interviewer settles the remaining choices of the fork unit under his delegation: nothing lost from the journal however a subagent, a worker or a fork was created; lanes kept straight; search within and across lanes; each entry of `D885` to `D899` decided by it says so
+
+D879 2026-11-21 [V] ratifies D864
+  resp:  a `/branch` does not settle, strand, split or dismiss the work it carries, nor read the original as gone or stopped, as `D864` has it [V]
+  touches: D864
+# the visionary's answer of `D878`, his acceptance of the interviewer's recommendations; one answer, one ratifies entry for each, as `D771` to `D784`
+
+D880 2026-11-21 [V] ratifies D866
+  resp:  a copy does not settle, take or stop the original's work, as `D866` has it [V]
+  touches: D866
+# as `D879`
+
+D881 2026-11-21 [V] ratifies D868
+  resp:  a fork with no sign reads as a fork whose origin is not known and is never linked by a guess, as `D868` has it [V]
+  touches: D868
+# as `D879`; read list 4, item 5
+
+D882 2026-11-21 [V] ratifies D872
+  resp:  a session end for a session never seen to start changes nothing, and a `claude agents` screen session is an ordinary short session, as `D872` has it [V]
+  touches: D872
+# as `D879`
+
+D883 2026-11-21 [V] ratifies D874
+  resp:  two copies of one session, a fork of a fork and larger workflows are best effort on the fence, as `D874` has it [V]
+  touches: D874
+# as `D879`; read list 4, item 6b
+
+D884 2026-11-21 [V] ratifies D875
+  resp:  forks on Codex CLI and Antigravity CLI are on the fence, as `D875` has it [V]
+  touches: D875
+# as `D879`; read list 4, item 6c
+
+D885 2026-11-21 [I>V]
+  trig:  a session starts with the source `fork` [I>V]
+  resp:  the sign that links a `/branch`, in `D860`'s reading, is the prompt id its start shares with the end of a session given the reason `resume`: it is recorded, it names one turn, and it replays the same way every time; the same client process is corroboration where it can be told and never the sign alone, and the client's process marker by itself never links one session to another [I>V]
+  sib:   none -- a fork linked to whatever session last wrote the process marker, which may be a `claude agents` screen session or a reused process number, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D860 D668 D216 D251 D863 D878
+# the interviewer's, by the visionary's delegation (`D878`), decided by his test that nothing is lost and lanes stay straight: no payload carries a process number, so the same process is not in the recordings and the replay cannot show it session by session, while the prompt id is in them (`terminal-branch-with-subagents-running` lines 19 and 20, `terminal-branch-after-workflow-finished` 32 and 33); reads the [V] words of `D860` and does not change them; raised by the adversarial review of the fork charter, 2026-11-21
+
+D886 2026-11-21 [I>V] amends D863
+  pre:   a session has open work, workflow runs or subagents not yet ended [I>V]
+  trig:  the developer types `/branch`: the client ends that session with the reason `resume` and starts the fork with the source `fork`, the two sharing one prompt id [I>V]
+  resp:  the fork is recorded as forked from the original as a branch, known by that prompt id (`D885`) and corroborated by the same client process where it can be told; at a `/branch` the original has ended in the same conversation, so everything it had open is followed into the branch at its start, and nothing is settled at it: each subagent carried keeps the one lane it was registered with in the original, holding what it returns under the branch, and its stop settles it; the workflow's result arriving in the branch closes the one run, which reads as launched in the original and carried into the branch by a branch; from then on the run's session is the branch for `D519`, `D528`, `D615` and `D543` alike: a branch's exit stops it with the branch, and a branch killed with the run open is found gone once, as the branch, the run reading stopped with the branch and never with the long-ended original; the original reads as ended with the client's word `resume` and branched to the fork, never as gone and never as stopped with its session, its run left open at that end as `D649` has it; a branch made after the workflow finished carries nothing, and the finished run stays as it was [I>V]
+  sib:   D864
+  serves: N33 N34
+  touches: D863 D885 D860 D649 D519 D528 D615 D543 D489 D637 D216 D878
+# the interviewer's, by the visionary's delegation (`D878`), decided by his test that nothing is lost and lanes stay straight; restates `D863` whole with the branch's sign of `D885`, the run's session named for `D543` as for the others, and the kill, the review's missing scenario 3; on `terminal-branch-with-subagents-running` (`2.1.330`): the end and the start share their prompt id (lines 19 and 20), the start carries a `model` and a title ending `(Branch 2)` (in `terminal-branch-after-workflow-finished`, `(Branch)`), the two subagents' returned calls and stops and the notification arrive under the branch's id with the original launch's task id (25 to 31), the notification's output file lies under the original's session folder, and the stop events' transcript paths sit under the branch's folder with the original run's id (29, 30; under the original's folder at 18); a subagent inside a call at the `/branch` has no row in the original, the client sending a call's row only when it returns; making the branch the run's session changes the subject of `D519`, `D528`, `D615` and `D543`, which the visionary accepted with the recommendations of `D878`
+
+D887 2026-11-21 [I>V] amends D865
+  pre:   a session is open, its workflow perhaps still running, or has just ended [I>V]
+  trig:  the developer types `/fork`, or starts the client with `--continue --fork-session`, and the client starts a copy with the source `fork` in another process, the original getting no end from it [I>V]
+  resp:  the copy is recorded as forked from the original when the copy's transcript names the original's session; the transcript is a hint under `D668`, one signal and not several, used if present and well formed and otherwise silently unused, never required; where it does not yet name the original at the copy's start, the copy is told its origin is not known and the link is recorded at the first later event of the copy whose transcript names it, every event carrying the transcript's path; where it names several sessions, the session of its newest carried row is the origin; a copy linked by its transcript takes nothing: into every fork other than a branch only what the fork's own events name is followed, and a task a copy's list of background tasks names is evidence of its origin only, never followed, and a copy's list never judges the original's launches; the original keeps its runs, its lanes and its result, and nothing of the original's is settled at the copy's start; the end of either session, by an exit, by `claude stop` or by a kill found later, settles only its own runs [I>V]
+  sib:   D866
+  serves: N33 N34 N35
+  touches: D865 D860 D668 D519 D528 D615 D649 D876 D878
+# the interviewer's, by the visionary's delegation (`D878`), decided by his test that lanes stay straight; restates `D865` whole; this narrows `D860`'s "the runs and lanes are then followed into it" for a copy, and the visionary accepted it: the table he was shown in read list 4 said the running work of a `/fork` stays with the original; adds the review's missing scenarios 1 (a copy's own list), 4 (a copy killed) and 8 (the transcript read later), and which session wins when a transcript names several (its point 6b); on `terminal-fork-with-workflow-running` and `terminal-fork-session-flag` (`2.1.330`): the copy's start carries no prompt id and no field naming the original (lines 21 and 11), the original gets no end at a `/fork` and keeps its subagents and its result (31 to 37), the copy ends by `claude stop` with the reason `other` (54); whether a copy's list names the original's running workflow is not recorded, the copy taking no turn, and the rule gives the same reading either way; the copy's transcript is not among the fixtures and a scrubbed piece of it is owed (`D876`)
+
+D888 2026-11-21 [I>V] amends D867
+  trig:  a fork whose start named nothing of another session, or whose start the journal never saw, sends an event that names a subagent or a task belonging to another session [I>V]
+  resp:  the fork is linked then, as `D860` has it, and what that event names is followed into it from that moment: a carried subagent keeps its one lane and its stop settles it, and a result closes its run; a task of a run already ended adds to that run what the event says and reopens nothing (`D862`); where the start never reached the journal, as under an install from before the fork's start was wired, that first event registers the session as a fork with no start recorded and makes it the session the agent's own writes and a later `/clear` belong to from then on; its rows from before that event are kept under it, and what is not recovered is said: the moment of its start, what the start carried, the line it would have been told there, and the agent's own writes made before that event, stamped with the original; a session holding a worker's ticket is never read as a fork, its start seen or not; a copy's list naming a task is evidence of its origin only, as `D887` has it [I>V]
+  sib:   none -- a branch's carried work lost because its start reached no hook, a branch's notes stamped with the original for good, a worker taken for a fork whose start was never seen, or a fork linked to a session its events never named, is what this prevents, not a behaviour
+  serves: N33 N34 N35
+  touches: D867 D860 D862 D886 D887 D519 D295 D878
+# the interviewer's, by the visionary's delegation (`D878`), decided by his test that nothing is lost however a subagent, worker or fork was created; restates `D867` whole; corrects its note, which said a copy under such an install could not be linked because only its start gives its transcript: every event carries `transcript_path` (`terminal-fork-with-workflow-running` 53 and 54, `terminal-fork-session-flag` 13, 15 and 17); in `terminal-branch-with-subagents-running` the first of the branch's events to name the original's work is its turn's stop (line 23), whose list of background tasks names the original launch's task; a worker writes no registration of its own (`D295`) and its list is empty (`workflow-1-subagent-1-worker` line 17), the review's point A4
+
+D889 2026-11-21 [I>V] amends D869
+  trig:  a fork's start reaches the session-start hook [I>V]
+  resp:  the fork's agent has the conversation already, so it is handed no re-orientation packet: no chapter summary, no bookmark, no line of the checkout's own thread and no developer turn, as at a `/restart` (`D789`); one short line says what the journal recorded, forked from the original as a branch, forked from the original as its transcript shows, or a fork whose origin is not known; for a branch, the line of each run that came with it follows, in the words the packet after a `/clear` uses for a run still open; for a copy whose origin is known, the line adds that the original's open runs stay with the original, so its agent waits for no result that will not come to it; the lines told once, a new finding or the upgrade pass's notice, follow their own rules (`D570`, `D793`) [I>V]
+  sib:   none -- a fork re-oriented as though it were a cold start, its agent told its own conversation again, the run that came with it not mentioned, or a copy's agent waiting for a result that stays with the original, is what this prevents, not a behaviour
+  serves: N34 N33
+  touches: D869 D187 D529 D570 D789 D793 D860 D878
+# the interviewer's, by the visionary's delegation (`D878`), read list 4 item 2 answered A; restates `D869` whole with the line for a copy of a known origin (the review's missing scenario 9) and without the start's selfLines; every fork start in the five recordings that hold one carries `context_tokens`
+
+D890 2026-11-21 [I>V] amends D870
+  trig:  the agent of a fork makes an ordinary search, or writes a bookmark or a chapter summary [I>V]
+  resp:  a branch is the same conversation under a new id: the count line of `D748` counts the lanes of the original and the branch together; a copy's count line counts only its own lanes, from its start; a bookmark or a chapter summary written in either session supersedes nothing of the other's unless the agent names it [I>V]
+  sib:   none -- a branch's search saying no lane lacks a summary while the two subagents it carried have none, is what this prevents, not a behaviour
+  serves: N34 N39
+  touches: D870 D748 D798 D886 D887 D878
+# the interviewer's, by the visionary's delegation (`D878`), read list 4 item 3 answered yes; restates `D870` whole, what a `/clear` continues in a branch and in a copy moved to their own entries
+
+D891 2026-11-21 [I>V]
+  trig:  the developer types `/clear` in a branch, or types `/branch` in a session that itself continues a line of `/clear`s [I>V]
+  resp:  a `/clear` in a branch continues through the branch to the original and its line of `/clear`s, the same conversation: their notes, turns and open runs stay in view of the packet, lanes stay single, and nothing is settled at it; a branch of a session that continues a line of `/clear`s carries the open runs of the whole line, as a `/clear` would; this departs from the letter of `D860`, that a fork is not placed in the line a `/clear` continues, and not from its reason, which is about a copy, where both sessions live on [I>V]
+  sib:   none -- a `/clear` in a branch that re-orients from the branch's few turns alone, splits a carried subagent's lane or settles it, or a branch of a cleared session that leaves behind the runs launched before the `/clear`, is what this prevents, not a behaviour
+  serves: N34 N33
+  touches: D860 D886 D489 D216 D637 D878
+# the interviewer's, by the visionary's delegation (`D878`), decided by his test that nothing is lost and lanes stay straight; the review's missing scenarios 2 and 7 and its point A5; the visionary's recording `rec5f` (a `/branch` with two subagents working, then a `/clear` in the branch, the result, a prompt and an exit) is being made; no recording holds a branch of a cleared session, and the plain `/clear` and `/branch` recordings are of different sessions and are not joined
+
+D892 2026-11-21 [I>V]
+  trig:  the developer types `/clear` in a copy [I>V]
+  resp:  the packet re-orients from the copy's own notes only; when the copy's own line holds no chapter summary, the packet does not say that none exists: it says the session is a copy of the original made at that time, names the original's chapter summary as of then by its id, and says how to read it; no target for supersession is offered, and a note written in the copy supersedes nothing of the original's unless the agent names it [I>V]
+  sib:   none -- a copy's packet claiming that no checkpoint exists when the conversation it carries had one, or an agent of the copy retiring the original's live chapter because it was shown it, is what this prevents, not a behaviour
+  serves: N34
+  touches: D216 D187 D887 D890 D878
+# the interviewer's recommendation, accepted by the visionary in `D878` (read list 4 item 3b), with the review's pointer line adopted under his delegation; re-orienting a copy from the original's notes as of the fork is fenced by `D899`; no recording holds a `/clear` in a copy
+
+D893 2026-11-21 [I>V]
+  trig:  an agent writes a note, a bookmark or a chapter summary through the tools in a session that is a fork, or in the original after a fork or a visit to the `claude agents` screen [I>V]
+  resp:  after a `/branch` the agent's own writes are stamped with the branch; in a copy, with the copy; in the original after a `/fork` and after a visit to the `claude agents` screen, still with the original; under an old install the link of `D888` corrects the stamp from the event that links it, and what was stamped before is said, as `D888` has it [I>V]
+  sib:   none -- a branch's chapter summaries filed under the long-ended original, or the original's notes filed under a copy or a screen session, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D886 D887 D888 D872 D169 D878
+# the interviewer's, by the visionary's delegation (`D878`), decided by his test that lanes stay straight; the review's missing scenarios 5 and 6 and its point on the process marker under an old install; no recording holds a tool call in a fork, so the tests make the calls
+
+D894 2026-11-21 [I>V]
+  trig:  after a `/branch`, the developer resumes the original with `/resume` on its id while the branch holds the work it carried [I>V]
+  resp:  the start that resumes the original does not settle, retire or take back the subagents and runs the branch holds; the resumed original is told in one line that they went with the branch [I>V]
+  sib:   none -- a resume of the original that settles the branch's live subagents as ended without a stop event, as a start settles every live lane registered under its session today, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D886 D873 D603 D878
+# the interviewer's, by the visionary's delegation (`D878`), decided by his test that nothing is lost; replaces the promise `D873` fenced, which the build contradicts (a start that is not a `/clear` retires every live lane registered under its session, `src/hooks/session-start.ts`, the review's point A6); no recording holds it
+
+D895 2026-11-21 [I>V] amends D871
+  trig:  the developer installs, or runs the doctor on an installation whose session-start hook is not wired for the source `fork` [I>V]
+  resp:  a new install wires the session start for a fork beside startup, resume, clear and compact; the doctor's Claude Code row names the fork's start as not wired on an install from before it, with what the journal does not capture because of it, a fork's start, its link known at the start, the line it is told, and, after a `/branch`, which session the agent's own writes and a later `/clear` belong to until the first event that links it; and the command that wires it, `treecontext install`; until then `D888` keeps a branch's carried work from being lost [I>V]
+  sib:   none -- an install that leaves every fork's start unseen while the doctor's row stays green is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D871 D519 D607 D888 D893 D878
+# the interviewer's, by the visionary's delegation (`D878`), read list 4 item 4 answered A; restates `D871` whole with the review's fuller list of what is lost
+
+D896 2026-11-21 [I>V] amends D873
+  trig:  a user reports work lost or counted twice while the original and its branch are both live and typed in [I>V]
+  resp:  after `/resume` on the original of a `/branch`, with both sessions then live and typed in, what each later does with the work the branch holds is not promised; the resume itself is guarded by `D894` [I>V]
+  ->     fence-deferred resume-of-branched-original
+  serves: N33
+  touches: D873 D894 D878
+# the interviewer's, by the visionary's delegation (`D878`): read list 4 item 6a was answered yes as then worded, and the wording is narrowed to what stays unpromised
+
+D897 2026-11-21 [I>V] amends D876
+  trig:  a recording shows a copy's transcript not naming its original, a branch's end and start not sharing a prompt id, or a kind of fork's hooks under another process than assumed, or the client documents another link [I>V]
+  resp:  the links of a fork rest on things the client does and has not promised: a copy's transcript naming the session it was copied from; a branch's end and start sharing a prompt id; a `/branch`'s start in the same client process as the original, a `/fork` copy and a background fork each in another, and a `claude agents` screen session in its own; each is held as an assumption, read as one hint among several (`D668`), and none is described as documented [I>V]
+  ->     fence-assumption
+  serves: N35
+  touches: D876 D885 D887 D668 D878
+# the interviewer's, by the visionary's delegation (`D878`); restates `D876` whole with the process assumptions the review named (its section 6); the visionary's recordings `rec5d` to `rec5f` carry each hook's parent process and, at each start, whether the transcript exists and which sessions its rows name
+
+D898 2026-11-21 [I>V] amends D529
+  pre:   a session starts after a `/clear` while one or more workflow runs are still open, one of them idle: paused by the developer or waiting for a usage limit to reset [I>V]
+  trig:  the packet for that session is put together, or an agent reads such a run [I>V]
+  resp:  the packet opens as today with the main lane's own chapter summary and newest bookmark, and after them carries a section on the runs still open: for each run its id, its label when known and "label unknown" when not, how many subagents it has, how many have ended, how many have not yet ended and how many gave no stop, and when the journal last heard from any of its subagents; a subagent that has not ended is said to be "not yet ended" and never "running", since the journal knows that no stop has come and not that work is going on; when the client gives a status word for the run it is passed on, marked as the client's, kept as extra detail that nothing depends on, and the journal never says "paused" or "waiting" on its own; every subagent not yet ended is named as a pointer, by its id and its label when known; the ended ones are counted only; one line says how to read a run and how to read one subagent's lane; the list of subagents not yet ended has no number of its own, and only when the packet would pass its size limit are the remaining ones counted instead of named; the section never squeezes out the chapter summary or the bookmark; a read of the run says the same of it [I>V]
+  sib:   none -- a run that has sat idle for hours described as running, or the journal announcing a pause it only guessed, is what this prevents, not a behaviour
+  serves: N34 N33 N35 N36
+  touches: D529 D489 D522 D519 D528 D505 D162 D167 D862 D878
+# the interviewer's, by the visionary's delegation (`D878`), his ruling 39 (`D862`) already saying the right thing; restates `D529` whole without its example of a run "left when its session was moved to the background" as idle and open: `terminal-exit-move-to-background` (`2.1.330`) shows the exit's end (line 18) stopping the run before the fork starts (19), as `D519` and `D862` have it
+
+D899 2026-11-21 [I>V]
+  trig:  a recording or a user's report shows one of them [I>V]
+  resp:  three cases are left for after `0.1.0-beta.5`, best effort with no scenario: a move to the background whose workflow the client does resume, its new starts arriving under the fork after the run reads stopped with its session; a fork's start held through an outage, linked by the held start's replay as any held start is (`D794`); and a `/clear` in a copy that re-orients from the original's notes as of the fork [I>V]
+  ->     fence-deferred forks-left-for-later
+  serves: N33 N34
+  touches: D862 D794 D892 D878
+# the interviewer's, by the visionary's delegation (`D878`) and his acceptance of item 3b; the client's words at the move to the background, as the owner reported them, said "2 running workflow subagents restart from the beginning" (`tests/fixtures/claude-code-hooks/README.md`), and the recording shows them not resumed

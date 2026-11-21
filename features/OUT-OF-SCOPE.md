@@ -405,12 +405,12 @@ re-decided, and the previous text is in git history.
   does as D326 has it, and D549's scenario of 64 reviewers each sent back
   once stays held. Reopens after the release of `0.1.0-beta.5`. (D810,
   2026-11-21)
-- **Going back to the original after a /branch** — `/resume` on the
-  original's id while the branch still holds the work it carried is not
-  recorded and is best effort: the resumed original reads as the session
-  it was, and the work stays where it was followed. No recording holds
-  it. Reopens when a user reports work lost or counted twice after such a
-  return. (D873, 2026-11-21)
+- **Both the original and its branch live after a /resume** — after
+  `/resume` on the original of a `/branch`, with both sessions then live
+  and typed in, what each later does with the work the branch holds is
+  not promised; the resume itself leaves the branch's work where it went
+  and tells the original so (D894). Reopens when a user reports work lost
+  or counted twice in that state. (D896 amends D873, 2026-11-21)
 - **Forks beyond the recordings** — two copies made of one session, a
   fork of a fork beyond what the fork rulings give, and forks of
   workflows larger than the recorded three subagents are best effort,
@@ -420,6 +420,21 @@ re-decided, and the previous text is in git history.
   Code only; no event of either client known today marks a session as a
   fork of another. Reopens when one is found to start a session as a
   fork and to say so to a hook. (D875, 2026-11-21)
+- **A move to the background that the client does resume** — a client
+  that resumes the carried workflow sends new starts under the fork after
+  the run reads stopped with its session; best effort, no scenario. The
+  recording shows the work not resumed. Reopens when a recording or a
+  user's report shows a resumed one. (D899, 2026-11-21)
+- **A fork's start held through an outage** — linked by the held start's
+  replay as any held start is (D794), with no scenario of its own.
+  Reopens when a recording or a user's report shows a fork's link lost
+  that way. (D899, 2026-11-21)
+- **A /clear in a copy re-oriented from the original's notes** — in
+  beta.5 a copy's /clear re-orients from the copy's own notes, with a
+  pointer to the original's chapter as of the fork (D892); reading the
+  original's notes, turns and supersessions as they stood at the fork is
+  left for a later release. Reopens when a user asks for it or the
+  pointer is shown not to be enough. (D899, 2026-11-21)
 
 ## Named assumptions
 
@@ -532,15 +547,17 @@ re-decided, and the previous text is in git history.
   2026-11-18)
 - **A fork's link to where it came from** — a copy made by `/fork` or
   `--fork-session` is linked to its original only by its transcript
-  naming the original's session, and a branch's second sign is its end
-  and its start sharing a prompt id; both are things Claude Code does
-  and has not promised, each read as one hint among several under the
-  owner's ruling on undocumented signals (D668), neither described as
-  documented. A copy whose transcript does not name it reads as a fork
-  whose origin is not known. Reopens when a recording shows a copy's
-  transcript not naming its original or a branch's end and start not
-  sharing a prompt id, or when the client documents another link. (D876,
-  2026-11-21)
+  naming the original's session, and a branch's sign is its end and its
+  start sharing a prompt id; the process each kind runs in is assumed
+  too: a `/branch`'s start in the same client process as the original, a
+  `/fork` copy and a background fork each in another, a `claude agents`
+  screen session in its own. All are things Claude Code does and has not
+  promised, each read as one hint among several under the owner's ruling
+  on undocumented signals (D668), none described as documented. A copy
+  whose transcript does not name its original reads as a fork whose
+  origin is not known. Reopens when a recording shows any of them
+  otherwise, or when the client documents another link. (D897 amends
+  D876, 2026-11-21)
 
 ## Out of reach by construction
 
