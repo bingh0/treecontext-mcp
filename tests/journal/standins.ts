@@ -203,6 +203,27 @@
  *  |                                        | read whose start was read in another time namespace). A    |
  *  |                                        | route found later is closed and its real sandbox becomes a |
  *  |                                        | test; the stand-in never stands in for one that still runs |
+ *  | `startSessionClient` +                 | Claude Code's process for ONE recorded session (journal-    |
+ *  |   `replayPerSession`                   | forks, the charter's "per-session client"): a node process  |
+ *  |                                        | running a script where the npm install of Claude Code keeps |
+ *  |                                        | its entry script (clientStandInScript, so the product       |
+ *  |                                        | recognises it as it does a real client), alive until the   |
+ *  |                                        | test ends it, that runs as its own children, one at a time, |
+ *  |                                        | the hooks the replay hands it, each with the replay's       |
+ *  |                                        | payload, environment and arguments, unchanged. Every hook   |
+ *  |                                        | of the sessions the replay maps to it has it as its         |
+ *  |                                        | parent; the sessions of a /branch share one, a copy has its |
+ *  |                                        | own. It reads no payload, writes nothing of its own to the  |
+ *  |                                        | store, fires nothing unasked, and decides nothing: which    |
+ *  |                                        | sessions share a process is the test's (the recordings name |
+ *  |                                        | no process, D897). `end()` kills it with SIGKILL, a client  |
+ *  |                                        | killed with nothing more sent; `runTestMadeHook` hands it   |
+ *  |                                        | a hook run the test makes, named so at the call            |
+ *  | `replayPerSession` with `oldInstall`   | an install from before the fork's start was wired: the      |
+ *  |   (`withoutForkStart`)                 | block install writes with its SessionStart entry for the    |
+ *  |                                        | source `fork` taken out, so a fork's start reaches no hook  |
+ *  |                                        | (the charter's "old install"); every other entry, command   |
+ *  |                                        | and payload is this build's and the client's                |
  *
  * ── What a stand-in may do ────────────────────────────────────────────
  *
@@ -319,6 +340,8 @@ import { claudeHooksBlock, hookScriptContent } from '../../src/server/installer.
 import { codexHooksBlock } from '../../src/server/codex-hooks.js'
 import { agyHooksBlock } from '../../src/server/agy-hooks.js'
 import { readCodexHooksTrust, type CodexListedHook } from '../../src/server/codex-client.js'
+// journal-forks' per-session client (below) moves each request into place whole.
+import { renameSync as moveInto } from 'node:fs'
 
 /** The registry and door acts a binding may make only through this
  *  module: each is a door's own act (a registration, a retirement, a
@@ -1572,6 +1595,170 @@ export async function replayEventsAtOnce(
     const mine = runs.filter((r) => r.pick === pick)
     return { line, event: String(events[line]!['hook_event_name']), payload: mine[0]?.payload ?? { ...events[line]! }, hooks: mine.map((r) => r.dispatch), startedAt, endedAt, stdout: mine.map((r) => r.stdout) }
   })
+}
+
+// ── A client process per recorded session (journal-forks) ─────────────
+
+/** The per-session client stand-in's script: it runs, as its own child and
+ *  one at a time, each hook a request file in its directory names (`req-<n>.json`:
+ *  the arguments, the environment and the payload), writes the hook's status
+ *  and output beside it (`res-<n>.json`), and stays alive until it is ended. */
+const SESSION_CLIENT = [
+  "const fs = require('node:fs'); const path = require('node:path'); const cp = require('node:child_process');",
+  'const dir = process.argv[2]; let next = 0;',
+  'setInterval(() => {',
+  "  for (;;) { const req = path.join(dir, 'req-' + next + '.json'); if (!fs.existsSync(req)) return;",
+  "    const r = JSON.parse(fs.readFileSync(req, 'utf8')); fs.rmSync(req);",
+  "    const out = cp.spawnSync(r.args[0], r.args.slice(1), { input: r.payload, env: r.env, cwd: r.cwd, encoding: 'utf8', timeout: 60000 });",
+  "    const res = path.join(dir, 'res-' + next + '.json'); fs.writeFileSync(res + '.tmp', JSON.stringify({ status: out.status, stdout: out.stdout, stderr: out.stderr })); fs.renameSync(res + '.tmp', res); next++ }",
+  '}, 5)',
+].join('\n')
+
+/** One recorded session's client process (the header's table). */
+export interface SessionClient {
+  /** The stand-in's process id: the parent of every hook it runs. */
+  pid: number
+  /** The directory its requests pass through. */
+  dir: string
+  /** The number of the next request. */
+  next: number
+  /** Kill it (SIGKILL), as a client killed sends nothing more; resolves
+   *  once it is gone (reaped: the event loop runs while it waits). */
+  end(): Promise<void>
+  /** Whether its process still runs. */
+  alive(): boolean
+}
+
+/** Start a client stand-in for one or more recorded sessions; the world
+ *  ends it when the scenario ends, if the test has not. */
+export function startSessionClient(w: { defer(fn: () => unknown): void }): SessionClient {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-session-client-'))
+  const child = spawn(process.execPath, [clientStandInScript(SESSION_CLIENT), dir], { cwd: TS_ROOT, stdio: 'ignore', detached: true })
+  child.unref()
+  const pid = child.pid!
+  // A process killed and not yet reaped (a zombie) runs nothing: it is gone.
+  const zombie = (): boolean => { try { return /^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) } catch { return false } }
+  const alive = (): boolean => { try { process.kill(pid, 0) } catch { return false } return !zombie() }
+  let exited = false
+  child.on('exit', () => { exited = true })
+  const c: SessionClient = {
+    pid, dir, next: 0, alive,
+    end: async () => {
+      try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+      const until = Date.now() + 10_000
+      while (!exited && Date.now() < until) await new Promise((r) => setTimeout(r, 10))
+    },
+  }
+  w.defer(async () => { await c.end(); rmSync(dir, { recursive: true, force: true }) })
+  return c
+}
+
+/** Hand a hook to a session's client stand-in to run, and wait for it. */
+function runInSessionClient(c: SessionClient, args: string[], payload: string, env: NodeJS.ProcessEnv): { status: number | null; stdout: string; stderr: string; error?: Error } {
+  if (!c.alive()) throw new Error(`the session's client stand-in ${c.pid} has been ended: a client that is gone runs no hook`)
+  const n = c.next++
+  const req = join(c.dir, `req-${n}.json`)
+  // Written under another name and moved into place, so the stand-in never
+  // reads half a request.
+  writeFileSync(`${req}.tmp`, JSON.stringify({ args: [process.execPath, ...args], env, cwd: TS_ROOT, payload }))
+  moveInto(`${req}.tmp`, req)
+  const res = join(c.dir, `res-${n}.json`)
+  const until = Date.now() + 90_000
+  while (!existsSync(res) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+  if (!existsSync(res)) throw new Error(`the session's client stand-in ${c.pid} ran no hook within 90 s`)
+  const r = JSON.parse(readFileSync(res, 'utf8')) as { status: number | null; stdout: string; stderr: string }
+  rmSync(res, { force: true })
+  return r
+}
+
+/**
+ * A hook run the TEST makes, not the client's (journal-forks' test-made
+ * pieces: a note's call, a /clear no recording holds): `payload` is the
+ * test's own, run under the session's client stand-in as the client would
+ * run that hook. Never handed a recorded event; a step that uses it says
+ * so where it calls it.
+ */
+export function runTestMadeHook(w: CaptureWorld, c: SessionClient, hook: string, payload: Record<string, unknown>, env: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
+  if (RECORDED.has(payload)) throw new Error('runTestMadeHook was handed a recorded event: replay it with replayRecordedSession')
+  const sandboxEnv = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json'), ...env })
+  const r = runInSessionClient(c, nodeTsArgs(CLI_TS, ['hook', hook]), JSON.stringify(payload), sandboxEnv)
+  if (r.status !== 0) throw new Error(`test-made hook ${hook} exited ${r.status}\n${r.stderr}`)
+  return r
+}
+
+/** The block install writes, with its SessionStart entry for the source
+ *  `fork` taken out: the hooks an install from before 0.1.0-beta.5 runs for
+ *  a start (the header's table). */
+export function withoutForkStart(block: ReturnType<typeof claudeHooksBlock>): ReturnType<typeof claudeHooksBlock> {
+  const out = JSON.parse(JSON.stringify(block)) as ReturnType<typeof claudeHooksBlock>
+  out['SessionStart'] = (out['SessionStart'] ?? []).filter((m) => m.matcher !== 'fork')
+  return out
+}
+
+/**
+ * journal-forks' replay: Claude Code firing recorded events as
+ * `replayRecordedSession` does (the same rules: only recorded events, only
+ * the world's `cwd` and transcript paths put in, exactly the commands the
+ * block names for each event, each run as the installed script runs it), each
+ * session's hooks run as children of the client stand-in `clients` maps its
+ * recorded session id to (the header's table), so a hook's parent is that
+ * session's client and no other's. `oldInstall`: the block of an install from
+ * before the fork's start was wired (withoutForkStart). `env` adds to the
+ * sandbox's environment (a hook clock), as replayRecordedSession's does. A
+ * session `clients` does not name is refused, never run under another's.
+ */
+export function replayPerSession(
+  w: CaptureWorld, events: Array<Record<string, unknown>>, clients: Readonly<Record<string, SessionClient>>,
+  opts: {
+    lines?: (line: number, payload: Record<string, unknown>) => boolean; env?: Record<string, string>; oldInstall?: boolean
+    /** The session id put in each payload, as replayRecordedSession's
+     *  `sessionId` puts it (its client is still the one `clients` maps the
+     *  recorded id to). */
+    sessionId?: string
+  } = {},
+): ReplayedEvent[] {
+  for (const e of events) {
+    if (RECORDED.get(e) !== 'claude-code') throw new Error('replayPerSession was handed an event that is not one of Claude Code\'s recorded events (D402)')
+  }
+  const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json'), ...opts.env })
+  const block = opts.oldInstall === true ? withoutForkStart(claudeHooksBlock()) : claudeHooksBlock()
+  const out: ReplayedEvent[] = []
+  events.forEach((recorded, line) => {
+    if (opts.lines && !opts.lines(line, recorded)) return
+    const c = clients[String(recorded['session_id'])]
+    if (c === undefined) throw new Error(`replayPerSession has no client for the session ${String(recorded['session_id'])} (line ${line})`)
+    const payload: Record<string, unknown> = { ...recorded, cwd: w.proj }
+    for (const k of ['transcript_path', 'agent_transcript_path'] as const) {
+      if (typeof recorded[k] === 'string') payload[k] = replayedTranscriptPath(w, recorded, k)
+    }
+    if (opts.sessionId !== undefined) payload['session_id'] = opts.sessionId
+    const hooks: string[] = []
+    const stdout: string[] = []
+    const startedAt = Date.now() / 1000
+    for (const command of commandsIn(block, payload)) {
+      const dispatch = hookDispatchOf(command)
+      if (dispatch === null) continue
+      const r = runInSessionClient(c, nodeTsArgs(CLI_TS, ['hook', dispatch, ...hookArgsOf(command)]), JSON.stringify(payload), env)
+      if (r.status !== 0) throw new Error(`hook ${dispatch} for line ${line} (${String(payload['hook_event_name'])}) exited ${r.status}\n${r.stderr ?? ''}`)
+      hooks.push(dispatch)
+      stdout.push(r.stdout ?? '')
+    }
+    out.push({ line, event: String(payload['hook_event_name']), payload, hooks, startedAt, endedAt: Date.now() / 1000, stdout })
+  })
+  return out
+}
+
+/** The commands a block names for one event, matched as the client matches
+ *  them (installedCommandsFor's rule, over the block given). */
+function commandsIn(block: ReturnType<typeof claudeHooksBlock>, payload: Record<string, unknown>): string[] {
+  const subject = matcherSubject(payload)
+  const out: string[] = []
+  for (const m of block[String(payload['hook_event_name'] ?? '')] ?? []) {
+    const matcher = m.matcher
+    const matches = matcher === undefined || matcher === '' || matcher === '*' || subject === null || new RegExp(`^(?:${matcher})$`).test(subject)
+    if (matches) for (const h of m.hooks) out.push(h.command)
+  }
+  return out
 }
 
 // ── The developer trusting Codex's hooks with /hooks (D406, D407) ──────

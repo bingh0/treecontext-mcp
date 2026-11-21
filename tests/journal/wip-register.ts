@@ -679,10 +679,44 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   // per-session client stand-in is new work of the unit), or says it rests
   // on none and which recording would bind it; rec5d, rec5e and rec5f are
   // being recorded for the ones that wait.
+  // The fork unit (2026-11-21) bound the scenarios its recordings and its
+  // test-made pieces hold (journal-forks.steps.ts names each piece): install
+  // and the doctor (D895); the branch (D885, D886, D864) and what it is told
+  // (D889); the copy, by its transcript (D887, D866), told at its start, its
+  // transcript read later or naming several sessions, killed; no sign
+  // (D868); a move to the background (D862); an old install's late link
+  // (D888); the count line (D890); attribution (D893); a /clear in a copy
+  // (D892); a /resume of the original (D894); strays (D872). Still held,
+  // each with why:
+  //  - a branch's exit while the carried run runs: waits for rec5d (a
+  //    /branch, then /exit in the branch stopping tasks, before the result);
+  //  - a /clear in a branch: waits for rec5f;
+  //  - a /branch of a session that continues a /clear: no recording holds
+  //    a /clear then a /branch, and the feature says the two recordings that
+  //    hold each are not joined;
+  //  - a copy's turn while the original's workflow runs (both rows): waits
+  //    for rec5e (whether a copy's list names the original's workflow is
+  //    not recorded);
+  //  - a copy that ends while the original's workflow runs: rows 1 (claude
+  //    stop, rec5e) and 2 (an exit typed in the copy, no recording) wait;
+  //    row 3 (killed) binds, the copy's client ended by the test;
+  //  - a session holding a worker's ticket: needs the recorded worker
+  //    session replayed under the ticket door's registration and its
+  //    ticket, which the unit did not build; its unseen-start row needs a
+  //    late link of the worker's client session to its lane, which no code
+  //    does (the unit's report proposes it).
   {
     feature: 'journal-forks',
-    reason: 'The fork unit is not built (D860, D861, D862 and the rulings beside them): the link of a fork to the session it came from, what a fork is told at its start, and how a run reads across a fork. Leaves when its scenarios bind, from the fork recordings of 2.1.330 where one holds the case.',
+    reason: 'The fork unit is built (D860, D861, D862 and the rulings beside them); the scenarios named here wait for the recordings being made (rec5d, rec5e, rec5f), for a recording that joins a /clear and a /branch, or for the ticketed worker\'s replay (the comment above). Leaves when they bind.',
     ruledOn: '2026-11-21',
+    scenarios: [
+      "a branch's exit while the workflow it carried still runs stops the run with the branch",
+      'a /clear in a branch continues through the branch to the original, with the carried run in view and its lanes single',
+      'a /branch of a session that continues a /clear carries the open run launched before the /clear',
+      "a copy's turn while the original's workflow runs, its list of background tasks <list>, neither carries nor judges the original's run",
+      "a copy that <ending> while the original's workflow runs stops nothing of the original's",
+      "a session holding a worker's ticket is never read as a fork, its start <start>",
+    ],
   },
 ]
 
