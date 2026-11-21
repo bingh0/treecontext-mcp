@@ -207,7 +207,7 @@ to use and change `--parent probe-parent` in the scripts.
    cd ~/scratch/tc-recordings/rec1a
    ```
 
-   Run `~/scratch/tc-recordings/setup-recording.sh .` here. Start Claude Code with the command above.
+   Run `~/scratch/tc-recordings/setup-recording.sh .` here. Start Claude Code: `claude --model haiku --permission-mode bypassPermissions`
 
 2. Paste this prompt:
 
@@ -371,7 +371,7 @@ writes at the end.
    too. How it was defined is not recorded, so **first try is a probe**: this is
    Claude Code's normal custom-agent file, and the check below tells you if it
    was picked up.) Run `~/scratch/tc-recordings/setup-recording.sh .` here. Start Claude Code
-   with the command above. If the new agent type is not picked up, quit and
+   with `claude --model haiku --permission-mode bypassPermissions`. If the new agent type is not picked up, quit and
    start again once.
 
 2. Paste this prompt to write the brief:
@@ -461,7 +461,7 @@ tool call, and are still in it when you exit.
    cd ~/scratch/tc-recordings/rec3
    ```
 
-   Run `~/scratch/tc-recordings/setup-recording.sh .` here. Start Claude Code with the command above.
+   Run `~/scratch/tc-recordings/setup-recording.sh .` here. Start Claude Code: `claude --model haiku --permission-mode bypassPermissions`
 
 2. Paste:
 
@@ -542,7 +542,7 @@ workflow to end.
    cd ~/scratch/tc-recordings/rec4a
    ```
 
-   Run `~/scratch/tc-recordings/setup-recording.sh .` here. Start Claude Code with the command above.
+   Run `~/scratch/tc-recordings/setup-recording.sh .` here. Start Claude Code: `claude --model haiku --permission-mode bypassPermissions`
 
 2. Paste:
 
