@@ -60,7 +60,7 @@ interface RunReadHead {
   facts: { run: string; label: ClientLabel | null; state: string; launched: string }
   counts: Record<string, number>
   counts_of: string
-  workers: string
+  workers: unknown
   run_not_yet_known?: { lanes: number; reads: string }
   named: Array<{ agent_id: string; label: ClientLabel | null; outcome: string; lane_holds: string; clientWords?: string; saw: Record<string, string> }>
   under_a_brief: Array<{ agent_id: string; brief_run: string; brief_key: string | null }>
@@ -127,7 +127,7 @@ describe('what the read gives of a run (D522, D573)', () => {
     // The lanes beside the read are counted as the read counts them.
     expect(reply.outcomes).toEqual({ 'ended with a summary': 3, 'stopped leaving no summary': 0, 'ended without a stop event': 0, 'not yet ended': 0 })
     expect(rr.counts_of).toBe("the subagents the journal saw start; nothing is said of how many subagents the workflow's script meant to start")
-    expect(rr.workers).toMatch(/^not built/)
+    expect(rr.workers).toEqual({ count: 0, 'not yet ended': 0, of: expect.any(String), tree: [] })
     expect(rr.named).toEqual([])
     const listed = rr.ended_with_a_summary.listed as Array<{ agent_id: string; label: ClientLabel | null; summary_pointer: string; saw: Record<string, string> }>
     expect(listed.map((l) => l.label)).toEqual([said('a1'), said('a2'), said('a3')])

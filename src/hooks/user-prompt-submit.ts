@@ -8,6 +8,7 @@ import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '
 import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification } from '../workflow-runs.js'
 import { checkResult, checkNotifications } from '../field-check.js'
 import { resultLineOf, unseenLaunchLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
+import { tieWorkerStarts } from '../worker-starts.js'
 import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
@@ -296,6 +297,11 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
     } finally {
       await opened.store.close()
     }
+    // D507, D530: the workers the run's lanes started are tied before the
+    // line is read (a worker started detached registered after its call
+    // returned), so the line and the read count them; a failed tie loses
+    // only the tie, said in the debug log.
+    try { tieWorkerStarts(db, at) } catch (err) { dbg('hook:user-prompt', 'workers not tied at the result', { error: err instanceof Error ? err.message : String(err) }) }
     // D513: read after the close, on the hook's own connection, so the
     // lanes the result settled read as settled. A failed read is the line's
     // alone: the close stands, and no gap says it was lost.

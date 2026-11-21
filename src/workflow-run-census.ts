@@ -11,9 +11,10 @@
  * brief where the hooks door registered it as a leg under one (D320), how
  * often the run was launched, and the lanes whose run is not yet known
  * (D669), and the parts of the run moved to an archive to make room
- * (D592). Not read, because not built: workers a workflow's subagents
- * started (D507, D530). The span the journal was down (D564) is the line's
- * own read (hooks/workflow-result.ts).
+ * (D592), and the workers its lanes started (D507, D530, D531, D633:
+ * worker-starts.ts workersOfRun, tied to the call that started each or
+ * placed by its ticket alone). The span the journal was down (D564) is the
+ * line's own read (hooks/workflow-result.ts).
  */
 import {
   lanesOfRun, readRunFile, sessionStopNoticerOf, runFileCandidates, sessionsContinuing, laneIdsOfRun,
@@ -25,6 +26,7 @@ import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_
 import { hasLegColumns } from './persistence/leg-registry.js'
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { downDuring } from './persistence/outage.js'
+import { workersOfRun, type RunWorker } from './worker-starts.js'
 import type { LaneOutcome, ResultLineSubagent } from './workflow-result-line.js'
 
 /** A lane's outcome in the composer's terms. A workflow lane is never a
@@ -199,6 +201,10 @@ export interface RunCensus {
    *  the outages that met it lost (D564, persistence/outage.ts); null when
    *  no outage met it. */
   down: { seconds: number; lost: number } | null
+  /** The workers the run's lanes started, oldest start first, each with
+   *  the lane it sits under and what placed it there (D507, D530, D531,
+   *  D633); absent on a census built by hand, in a test. */
+  workers?: readonly RunWorker[]
 }
 
 /** When the journal last heard from any of a run's subagents: the newest
@@ -301,5 +307,12 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     stoppedWithSession: newest !== undefined && newest.ended_at === null && newest.unlisted_at !== null ? sessionStopNoticerOf(newest.unlisted_by) : null,
     archived: archivedPartsOf(db, run, o.treeId),
     down: downOf(db, run, sessions, newest?.ended_at ?? null),
+    workers: workersOf(db, run, agents),
   }
+}
+
+/** The run's workers, or none where the store cannot say (a store below
+ *  migration 046, a failed read): the census is never lost for them. */
+function workersOf(db: RegistryHandle, run: string, agents: readonly string[]): RunWorker[] {
+  try { return workersOfRun(db, run, agents) } catch { return [] }
 }

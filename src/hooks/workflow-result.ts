@@ -22,14 +22,14 @@
  *  - the span the journal was down while the run ran, and what it lost
  *    (D564): the outage records of the run's sessions (persistence/outage.ts).
  *
- * Not read, said where it is passed: workers a workflow's subagents
- * started (D507, D530) belong to a unit not built yet; the line counts no
- * worker.
+ *  - the workers the run's lanes started (D507, D530): the census's, each
+ *    with the lane it sits under and whether it is still going.
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, workflowRunIdOfDiagnostics, workflowOfOtherSession, type TaskNotification } from '../workflow-runs.js'
 import { runOpenOf } from '../runs.js'
 import { readRunCensus } from '../workflow-run-census.js'
+import { workerStillGoing } from '../worker-starts.js'
 import { prefixWithin } from '../persistence/json-cut.js'
 import { HOOK_CONTEXT_CAP } from '../first-moment.js'
 import { workflowResultLine, unseenLaunchLine, type ResultLineRun } from '../workflow-result-line.js'
@@ -91,9 +91,10 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
     openedBeforeClearAt,
     status: done.status,
     subagents: census.subagents,
-    // Workers a workflow's subagents started (D507, D530): not built; none
-    // is counted.
-    workers: [],
+    // Workers the run's lanes started (D507, D530): the census's, so the
+    // line and the read count the same; one still going reads "not yet
+    // ended" there.
+    workers: (census.workers ?? []).map((w) => ({ startedBy: w.under, stillGoing: workerStillGoing(w) })),
     launches,
     replayed: replayedCount !== null ? { replayed: replayedCount, ran } : null,
     // The span the journal was down during the run (D564): the outages the

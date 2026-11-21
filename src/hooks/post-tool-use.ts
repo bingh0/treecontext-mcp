@@ -21,6 +21,7 @@ import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { hookClientFrom, clientStatesOutcome, isCodexHook } from './hook-client.js'
 import { stagePreToolUse } from './codex-calls.js'
 import { ECHO_LABEL_PREFIX, echoToolOf } from '../persistence/echo-index.js'
+import { startingCallOf, noteStartingCall } from '../worker-starts.js'
 
 /** Separator between the indexed preview and the full tail (C4).
  *  Re-exported from capture-constants, which OWNS it: no longer merely
@@ -623,6 +624,19 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
   const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
   if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
     noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at), 'reply held')
+  }
+
+  // D507, D530: a Bash call whose command runs `treecontext run`, made by a
+  // subagent or by a worker's own client, is a worker's starting call: it
+  // is noted on its starter's registration and the worker it started is
+  // tied to it where the evidence allows (worker-starts.ts). Only such a
+  // call costs a registry write; nothing here can fail the worker's start,
+  // which has already happened.
+  const starting = typeof session_id === 'string' && session_id !== ''
+    ? startingCallOf({ toolName: tool_name, toolInput: tool_input, response: tool_output, callId: toolUseId ?? null, at, durationMs: input['duration_ms'] })
+    : null
+  if (starting !== null) {
+    noteOnRegistry(dbPath, (db) => noteStartingCall(db, { sessionId: session_id as string, agentId: callerAgent ?? null, call: starting }), 'a worker\'s starting call noted')
   }
 
   // D669: the Agent tool's result names the subagent it ran (its return,

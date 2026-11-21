@@ -70,6 +70,7 @@ import { eventNowSec, replaying, whyLate } from './replay-context.js'
 import { outageWaitOf, waitAtDoor } from './door-wait.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
+import { tieWorkerStarts, startedWorkers } from '../worker-starts.js'
 import { stopLosesItsRun, stopKeepsItsRun, raiseStopPath, clearStopPath, FIELD_FINDING_PREFIX } from '../field-check.js'
 import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
 
@@ -252,6 +253,11 @@ function placeAtStopOn(dbPath: string, ref: LegRef, transcript: string, at: numb
     db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
     const run = placeAtStop(db, ref.sessionId, ref.agentId, transcript, at)
     if (run !== null) dbg('hook:subagent-stop', 'placed in its run by its transcript path', { agent: ref.agentId, run })
+    // D507, D530: the workers this lane's calls started are tied at its stop
+    // too (a worker started detached registers after its call returned),
+    // and take the run the stop placed the lane in; only a lane that made
+    // such a call costs more than the one indexed read.
+    if (startedWorkers(db, ref)) dbg('hook:subagent-stop', 'workers tied at the stop', { agent: ref.agentId, tied: tieWorkerStarts(db, at) })
   } catch (err) {
     dbg('hook:subagent-stop', 'placement by the transcript path FAILED — the lane stays as it was', { error: err instanceof Error ? err.message : String(err) })
   } finally {

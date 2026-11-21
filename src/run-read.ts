@@ -22,8 +22,14 @@
  *
  * Counts are of the subagents the journal saw start, and the read says so
  * (D573); nothing is said of how many the workflow's script meant to
- * start. Workers a workflow's subagents started (D507, D530) are not built:
- * the read counts none and says so.
+ * start. The workers the run's lanes started (D507, D530, D531, D633) are
+ * counted apart from the subagents and read as a tree from the top: each
+ * listed under the lane that made the call that started it, or, where the
+ * journal holds no such call, under the lane its ticket declares, marked
+ * declared; each says it is a worker, names that lane, says how it reads
+ * ("not yet ended" until it ends or is found gone) and gives its summary's
+ * pointer; a worker whose ticket declares another parent than the lane
+ * that made the call says so, once (worker-starts.ts).
  *
  * Where the rulings were silent, the builder's picks are marked "choice N"
  * where they are made; the list is in the unit's report.
@@ -33,6 +39,7 @@ import type { RunCensus } from './workflow-run-census.js'
 import { quoteClientText, type ResultLineSubagent } from './workflow-result-line.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
 import { heardAt } from './heard-at.js'
+import { workerOutcomeOf, TIED_BY_DOOR_LINE, type RunWorker } from './worker-starts.js'
 
 /** The subagents that ended with a summary a page of the read holds. */
 export const RUN_READ_PAGE = 50
@@ -71,9 +78,21 @@ export function clientLabel(label: string | null): { text: string; mark: typeof 
 export const COUNT_OF_WORDS =
   "the subagents the journal saw start; nothing is said of how many subagents the workflow's script meant to start"
 
-/** Workers a workflow's subagents started: not built (D507, D530). */
-export const WORKERS_NOT_BUILT =
-  "not built: workers a workflow's subagent starts are not counted or shown here yet"
+/** The words beside the tree of a run's workers (D507, D530). */
+export const WORKERS_OF_WORDS =
+  "the headless workers the run's lanes started through `treecontext run`, apart from its subagents, each under the lane that started it"
+/** Choice 4: at most this many workers are listed in the tree; the rest are
+ *  counted (extremes are best effort, D665). */
+export const WORKERS_LISTED_LIMIT = 200
+/** What placed a worker under a lane, in a reader's words. */
+export const PLACED_BY_DOOR_LINE_WORDS = "the call that started it, held in that lane: the door's own line in the call's output names this worker"
+export const PLACED_BY_COMMAND_WORDS = "the call that started it, held in that lane: its command spells this worker's ticket, and the worker started as it ran"
+export const PLACED_BY_TICKET_WORDS = 'its ticket alone: no lane of the run holds the call that started it, so it sits under the parent its ticket declares'
+/** D531: the line a worker gets when its ticket declares another parent
+ *  than the lane whose call started it. */
+export function parentsDifferLine(declared: string, under: string): string {
+  return `its ticket declares the parent ${quoteClientText(declared)}, marked declared; the call that started it was made in the lane "${under}": the two parents differ`
+}
 
 const plural = (n: number, word: string): string => `${String(n)} ${word}${n === 1 ? '' : 's'}`
 const iso = (t: number): string => new Date(t * 1000).toISOString()
@@ -156,7 +175,54 @@ function downOf(d: { seconds: number; lost: number }): Record<string, unknown> {
   }
 }
 
+/** One worker as the tree gives it, its own workers under it. */
+function workerEntryOf(w: RunWorker, below: ReadonlyMap<string, RunWorker[]>, seen: Set<string>): Record<string, unknown> {
+  seen.add(w.id)
+  const outcome = workerOutcomeOf(w)
+  const children = (below.get(w.id) ?? []).filter((c) => !seen.has(c.id))
+  return {
+    lane: w.id,
+    marked: 'worker',
+    role: w.role,
+    key: w.key,
+    ticket_run: w.ticketRun,
+    started_by: w.under,
+    started_by_marked: w.underKind,
+    placed_by: w.placedBy === 'declared' ? PLACED_BY_TICKET_WORDS : w.placedBy === TIED_BY_DOOR_LINE ? PLACED_BY_DOOR_LINE_WORDS : PLACED_BY_COMMAND_WORDS,
+    ...(w.placedBy === 'declared' ? { placed_by_mark: 'declared' } : {}),
+    parent: { declared: w.declaredParent, mark: 'declared' },
+    ...(w.parentsDiffer && w.declaredParent !== null ? { parents_differ: parentsDifferLine(w.declaredParent, w.under) } : {}),
+    reading: outcome,
+    ...(w.summary !== null && outcome === OUTCOME_WITH_SUMMARY ? { summary_pointer: w.summary.id } : {}),
+    ...(children.length > 0 ? { workers: children.map((c) => workerEntryOf(c, below, seen)) } : {}),
+  }
+}
+
+/** The run's workers as a tree from the top (D507, D530): each lane that
+ *  is not a worker of the run and has workers under it, then each worker
+ *  under its lane, as deep as the chain goes; each worker once. */
+function workersTreeOf(workers: readonly RunWorker[]): Record<string, unknown> {
+  const listed = workers.slice(0, WORKERS_LISTED_LIMIT)
+  const ids = new Set(listed.map((w) => w.id))
+  const below = new Map<string, RunWorker[]>()
+  for (const w of listed) below.set(w.under, [...(below.get(w.under) ?? []), w])
+  const seen = new Set<string>()
+  const tops = [...below.keys()].filter((lane) => !ids.has(lane))
+  const tree = tops.map((lane) => {
+    const kids = below.get(lane)!
+    return { lane, marked: kids[0]!.underKind, workers: kids.filter((c) => !seen.has(c.id)).map((c) => workerEntryOf(c, below, seen)) }
+  })
+  return {
+    count: workers.length,
+    [OUTCOME_LIVE]: workers.filter((w) => workerOutcomeOf(w) === OUTCOME_LIVE).length,
+    of: WORKERS_OF_WORDS,
+    tree,
+    ...(workers.length > listed.length ? { not_listed: workers.length - listed.length } : {}),
+  }
+}
+
 export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
+  const workers = census.workers ?? []
   const pairs = census.subagents.map((s, i) => ({ s, lane: census.lanes[i]!, gaps: census.gaps.get(s.id) ?? 0 }))
   const count = (outcome: string): number => pairs.filter((p) => p.lane.outcome === outcome).length
   const briefed = pairs.filter((p) => p.s.brief !== null)
@@ -172,7 +238,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     // stop event at the read (the owner's ruling of 2026-11-19).
     [OUTCOME_LIVE]: count(OUTCOME_LIVE),
     under_a_brief: briefed.length,
-    workers: 0,
+    workers: workers.length,
   }
 
   const label = census.open?.metadata[WORKFLOW_LABEL_KEY]
@@ -227,7 +293,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     facts,
     counts,
     counts_of: COUNT_OF_WORDS,
-    workers: WORKERS_NOT_BUILT,
+    workers: workersTreeOf(workers),
     ...(census.archived.length > 0 ? { archived: archivedOf(census) } : {}),
     ...(census.down !== null ? { journal_down: downOf(census.down) } : {}),
     ...(census.notYetKnown > 0 ? { run_not_yet_known: { lanes: census.notYetKnown, reads: RUN_NOT_YET_KNOWN, note: "these lanes may be this run's; none is counted in it" } } : {}),

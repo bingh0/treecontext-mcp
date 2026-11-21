@@ -79,7 +79,7 @@ export interface RunReadOf {
   facts: { run: string; label: ClientLabel | null; state: string; launched: string }
   counts: Record<string, number>
   counts_of: string
-  workers: string
+  workers: { count: number; tree: unknown[] }
   named: Array<{ agent_id: string; label: ClientLabel | null; outcome: string; lane_holds: string; saw: Record<string, string> }>
   under_a_brief: Array<{ agent_id: string; label: ClientLabel | null; brief_run: string }>
   ended_with_a_summary: { count: number; listed: unknown }
@@ -238,11 +238,12 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   })
 
   reg.define(/^the agent sees each of the (0) workers under the subagent that started it$/, (w: WorkflowReadingWorld, workers: unknown) => {
-    // The recording holds none (the Given); the read counts none and says
-    // that workers are not built, never listing one it could not know.
+    // The recording holds none (the Given); the read counts none and lists
+    // none under any subagent, never one it could not know.
     const rr = runReadOf(w)
     expect(rr.counts['workers']).toBe(Number(workers))
-    expect(rr.workers).toMatch(/^not built/)
+    expect(rr.workers.count).toBe(Number(workers))
+    expect(rr.workers.tree).toEqual([])
   })
 
   // ── D573, row 1|1: the same recording ─────────────────────────────
