@@ -115,6 +115,7 @@ const HOOKS: Array<{ hook: Hook; label?: string; payload: (w: W) => Record<strin
   { hook: 'user-prompt-submit', payload: () => ({ hook_event_name: 'UserPromptSubmit', prompt: 'carry on' }) },
   { hook: 'pre-compact', payload: () => ({ hook_event_name: 'PreCompact' }) },
   { hook: 'session-start', payload: () => ({ hook_event_name: 'SessionStart', source: 'startup' }) },
+  { hook: 'session-start', label: 'session-start (clear)', payload: () => ({ hook_event_name: 'SessionStart', source: 'clear' }) },
   { hook: 'session-end', payload: () => recordedEvent('SessionEnd') },
   { hook: 'stop-failure', payload: () => recordedEvent('StopFailure') },
 ]
@@ -134,7 +135,7 @@ describe.skipIf(process.platform === 'win32')('the real hooks against a whole-lo
       await lockStore(w as unknown as RunWorld, 'whole')
       const locked = run(w, h.hook, h.payload(w))
       const added = locked.ms - baseline.ms
-      if (process.env['HOOK_BUDGET_LOG']) appendFileSync(process.env['HOOK_BUDGET_LOG'], `${h.hook} (${locked.via}): baseline ${baseline.ms} ms, locked ${locked.ms} ms, added ${added} ms\n`)
+      if (process.env['HOOK_BUDGET_LOG']) appendFileSync(process.env['HOOK_BUDGET_LOG'], `${h.label ?? h.hook} (${locked.via}): baseline ${baseline.ms} ms, locked ${locked.ms} ms, added ${added} ms\n`)
       expect(locked.ms, `${h.hook} took ${locked.ms} ms against a locked store (${locked.via})`).toBeLessThan(RULE_MS)
       expect(added, `the lock added ${added} ms to ${h.hook}; its budgets are ${BUDGET_OF[h.hook]} ms`).toBeLessThanOrEqual(BUDGET_OF[h.hook] + JITTER_MS)
     } finally { await done(w) }

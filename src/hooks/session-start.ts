@@ -1,7 +1,7 @@
 import { basename, dirname } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { isBusyError } from '../persistence/node-sqlite.js'
-import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT } from './shared.js'
+import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
@@ -17,7 +17,8 @@ import { hasLegColumns, legOf, linkClientSession, workerOfSession, recordWorkerP
 import { hostProbe, processReadings } from '../persistence/process-probe.js'
 import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomentFactsOf } from '../first-moment.js'
 import { isCodexHook } from './hook-client.js'
-import { doorWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
+import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf } from '../session-ends.js'
@@ -192,6 +193,62 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
   }
 }
 
+/** What the developer is told at a start held by an outage (the owner's
+ *  ruling of 2026-11-21): the store's own words, and what is written late. */
+export function heldSign(storeName: string, refusal: string, source: string): string {
+  return `treecontext: store "${storeName}" could not be written at this session's start (${refusal}); the start waits beside the store and is written once it takes writes again, `
+    + `so this session is registered${source === 'clear' ? ' and linked to the session it continues' : ''} late, and its events until then wait behind it. Run \`treecontext doctor\` to see what holds the store.`
+}
+
+/** The line in front of a held start's context: what follows was read
+ *  from the store as it stands (`read`), or nothing could be read. */
+export function heldContext(refusal: string, read: boolean, source?: string): string {
+  return `treecontext: the journal could not be written at this session's start (${refusal}); this session's start is written late. `
+    + (read
+      ? 'What follows was read from the journal as it stands; lines that are told once (findings, runs stopped or completed late, the upgrade\'s notices) are kept for a later start.'
+      : source === 'clear'
+        // D175's words for a /clear whose packet could not be read.
+        ? `treecontext could not read this session's journal after the clear either: ${/locked|busy/i.test(refusal) ? 'the store is locked by another process' : 'the store could not be read'}. No chapter summary, bookmark or recent developer turn was read; re-orient from the conversation, and run \`treecontext doctor\` to see what holds the store.`
+        : 'The journal could not be read either. No chapter summary, bookmark or recent developer turn was read; re-orient from the conversation.')
+}
+
+/** A start that waited out an outage (the owner's ruling of 2026-11-21),
+ *  replayed by this build's drain at the start's own moment: what the live
+ *  start would have written. The session's self registered (as git reported
+ *  it at receipt), its runs named, its client's process recorded, a /clear
+ *  linked to the session it continues, the subagents its (re)start retires
+ *  retired, and the upgrade pass's notice kept for it, as a start that
+ *  waited at the door keeps it (sessionStartDoor). Nothing is printed: the
+ *  moment has passed. */
+export function sessionStartWhole(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
+  const sessionId = input['session_id']
+  if (typeof sessionId !== 'string' || sessionId === '') return
+  const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : undefined
+  const db = openHookDb(resolveDbPath(cwd))
+  if (!hasRegistry(db)) return
+  const predecessor = typeof extra?.['predecessor'] === 'string' ? extra['predecessor'] : null
+  const source = typeof extra?.['source'] === 'string' ? extra['source'] : normalizeSource(input['source'])
+  const kept = extra?.['self'] as GitSelf | undefined
+  const self: GitSelf = kept !== undefined && kept !== null && typeof kept === 'object' ? kept : gitSelfOf(cwd ?? process.cwd())
+  registerSelf(db, sessionId, self, at, maxSupportedVersion)
+  try { nameRunRowsOfSession(savepointHandle(db), sessionId, at) } catch (err) {
+    dbg('hook:session-start', 'the runs of this session not yet named could not be read — named at its echo or a later start', { error: messageOf(err) })
+  }
+  const pid = extra?.['pid']
+  if (typeof pid === 'number') {
+    try { recordSessionProcess(db, sessionId, pid, { at, source }) } catch (err) {
+      dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
+    }
+  }
+  if (source === 'clear' && predecessor !== null) recordSessionLink(db, sessionId, predecessor)
+  if (source !== 'compact') {
+    retireLeftLive(db, sessionId, predecessor, source, at)
+    try { keepRunByPassReportFor(db, sessionId, chainWith(db, sessionId, predecessor)) } catch (err) {
+      dbg('hook:session-start', 'the upgrade pass\'s notice could not be kept — told at the next start', { error: messageOf(err) })
+    }
+  }
+}
+
 /** The session and every session it continues, by the store's links and
  *  the predecessor this start named (which the links may not hold yet). */
 export function chainWith(db: DatabaseType, sessionId: string, predecessor: string | null): string[] {
@@ -308,15 +365,52 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       dbg('hook:session-start', 'beacon write FAILED', { error: messageOf(err) })
     }
 
+    // The owner's ruling of 2026-11-21: a session's start, of any source,
+    // that meets a store that cannot be written now (D564: locked past the
+    // budget, read-only, unopenable, full; the upgrade's ladder holding its
+    // lock) waits it out as every other event does: kept whole beside the
+    // store and replayed in order (sessionStartWhole), so the session is
+    // registered and, after a /clear, linked to the one it continues; its
+    // later events wait behind it. A /clear tries the store only for its
+    // packet's budget. Codex's hooks are left as they were (outageWaitOf).
+    const clearDeadline = source === 'clear' ? Date.now() + CLEAR_READ_TIMEOUT_MS : null
+    let held: string | null = null
+    try {
+      const at = hookNowSec()
+      const wait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [], clearDeadline !== null ? { deadlineAt: clearDeadline } : {})
+      if (wait?.outage !== undefined) {
+        const self = gitSelfOf(cwd ?? process.cwd())
+        const kept = waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra: { predecessor, source, pid: process.ppid, self } })
+        held = kept === 'not-kept' ? null : wait.outage
+        dbg('hook:session-start', 'the store cannot be written: the start waits beside it', { outage: wait.outage, kept })
+      }
+    } catch (err) {
+      dbg('hook:session-start', 'the outage check FAILED — the start meets the store as before', { error: messageOf(err) })
+    }
+
     let db: DatabaseType
     try {
-      db = openHookDb(dbPath, source === 'clear' ? { timeoutMs: CLEAR_READ_TIMEOUT_MS } : undefined)
+      // A held start is served what can be read now, on a read-only
+      // connection (WAL readers are not held up by a writer's lock), within
+      // what is left of its budget; it writes nothing.
+      db = held !== null
+        ? openHookDb(dbPath, { readonly: true, deadlineAt: clearDeadline !== null ? Math.max(clearDeadline, Date.now() + HOOK_BUSY_SLICE_MS) : hookDeadlineLeft(HOOK_STARTED_AT) })
+        : openHookDb(dbPath, source === 'clear' ? { timeoutMs: CLEAR_READ_TIMEOUT_MS } : undefined)
+      // A lock that keeps readers out too is met here, not inside the packet.
+      if (held !== null) {
+        try { db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get() } catch (err) { try { db.close() } catch { /* closed */ } throw err }
+      }
     } catch (err) {
       // D171 and D175: the sign says so when the session is not being
       // journaled, and a /clear's packet says what it could not read.
       const locked = isLocked(err)
       const why = locked ? `the store is locked by another process (${messageOf(err)})` : messageOf(err)
       dbg('hook:session-start', 'store open FAILED', { error: messageOf(err), locked })
+      if (held !== null) {
+        emit({ systemMessage: heldSign(storeName, held, source), additionalContext: heldContext(held, false, source) })
+        process.exit(0)
+        return
+      }
       emit({
         systemMessage: locked
           ? `treecontext: store "${storeName}" is locked by another process, so this session's journal could not be read just now — run \`treecontext doctor\`.`
@@ -340,7 +434,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // registry holds it, so the packet and status agree; a session whose
     // registration did not land is one status says could not be placed.
     let placed = false
-    try {
+    // A held start writes nothing now: its replay registers it.
+    if (held === null) try {
       self = gitSelfOf(cwd ?? process.cwd())
       if (hasRegistry(db)) {
         const at = Date.now() / 1000
@@ -404,7 +499,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // readers that retires a gone worker of this host as a phantom, with
     // the moment it noticed and itself as what noticed it. Best-effort: a
     // store without the leg columns has no workers to check.
-    try {
+    if (held === null) try {
       const pass = retirePhantoms(db, { noticedBy: NOTICED_BY_SESSION_START })
       if (pass.retired.length > 0) dbg('hook:session-start', 'retired phantom workers', { retired: pass.retired.length })
     } catch (err) {
@@ -535,7 +630,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             dbg('hook:session-start', 'self lines read FAILED', { error: messageOf(err) })
           }
         }
-        const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0 })
+        const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0, readOnly: held !== null })
         payload = [...own, ...kept, ...(rest ? [rest] : [])].join('\n')
         carriedFound = true
       }
@@ -552,10 +647,11 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       try { if (hasHeldEvents(db)) { const r = takeReplayReport(db, sessionId); if (r !== null) told = doorReplayLine(r) } } catch (err) {
         dbg('hook:session-start', 'the upgrade window\'s report could not be read — told at a later start', { error: messageOf(err) })
       }
-      // While events still wait for this version's door, one line says so.
-      const waits = waitingLine(db, dbPath, sessionId)
-      const lines = [sign, ...(told !== null ? [told] : []), ...(waits !== null ? [waits] : [])]
-      emit({ systemMessage: lines.join('\n'), additionalContext: payload })
+      // While events still wait for this version's door, one line says so;
+      // a held start says why it waits instead.
+      const waits = held !== null ? null : waitingLine(db, dbPath, sessionId)
+      const lines = held !== null ? [heldSign(storeName, held, source)] : [sign, ...(told !== null ? [told] : []), ...(waits !== null ? [waits] : [])]
+      emit({ systemMessage: lines.join('\n'), additionalContext: held !== null ? [heldContext(held, true), payload].join('\n') : payload })
       // The completed-late runs said in the packet just emitted are told.
       for (const run of lateTold) { try { lateRunTold(db, run) } catch { /* said again at the next start */ } }
 

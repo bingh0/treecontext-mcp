@@ -37,7 +37,7 @@ import { promptDoor, stagePrompt } from './user-prompt-submit.js'
 import { stageStopText } from './stop.js'
 import { noteOutage } from '../persistence/outage.js'
 import { noteBackgroundTasks } from './background-tasks.js'
-import { sessionStartDoor } from './session-start.js'
+import { sessionStartDoor, sessionStartWhole } from './session-start.js'
 import { dbg } from '../debug.js'
 
 /** Replay one waiting event through its hook's code, the recorded moment
@@ -58,7 +58,8 @@ async function dispatch(e: HeldEvent, input: Record<string, unknown>, ctx: Repla
       if (door.shape === 'whole') stageStopText(input, ctx.at)
       noteBackgroundTasks(ctx.dbPath, input, ctx.at)
       return
-    case 'session-start': sessionStartDoor(input, door.extra, ctx.at); return
+    // A start an outage held waited whole (the owner's ruling of 2026-11-21).
+    case 'session-start': if (door.shape === 'whole') sessionStartWhole(input, door.extra, ctx.at); else sessionStartDoor(input, door.extra, ctx.at); return
     default: throw new Error(`no replay is known for an event of the ${door.hook} hook`)
   }
 }

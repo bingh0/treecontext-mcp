@@ -123,9 +123,10 @@ export const OUTAGE_RE = /database is locked|database table is locked|SQLITE_BUS
  * (markSessionOutage); every later event of the session waits behind that
  * mark at once, without trying the store, and is part of the same outage,
  * until the drain has written them all and lets the mark go. Never under a
- * replay.
+ * replay. `deadlineAt`: a caller with a shorter budget of its own (a
+ * /clear's packet) tries the store only that long.
  */
-export function outageWaitOf(dbPath: string, sessionId: string, also: readonly string[] = [], opts: { probe?: boolean } = {}): DoorWait | null {
+export function outageWaitOf(dbPath: string, sessionId: string, also: readonly string[] = [], opts: { probe?: boolean; deadlineAt?: number } = {}): DoorWait | null {
   if (replaying() !== null) return null
   // Codex's hooks are left as they were (choice 5): its turn's end stages a
   // no-result entry for every call whose result is not staged, which a
@@ -143,7 +144,7 @@ export function outageWaitOf(dbPath: string, sessionId: string, also: readonly s
       // older build takes the probe's write and its events go as before.
       if (opts.probe === false || sessionOutageOf(dbPath, [sessionId, ...also]) === null) {
         if (opts.probe === false) return door
-        const refused = storeWriteRefusal(dbPath, hookDeadlineLeft(HOOK_STARTED_AT))
+        const refused = storeWriteRefusal(dbPath, opts.deadlineAt ?? hookDeadlineLeft(HOOK_STARTED_AT))
         if (refused === null) return door
         const id = markSessionOutage(dbPath, sessionId, refused, Date.now())
         return { ...door, outage: refused, outageId: id, probed: true }
@@ -157,7 +158,7 @@ export function outageWaitOf(dbPath: string, sessionId: string, also: readonly s
   // `probe: false`: only an outage already met waits; the store is not
   // tried here, so the hook's own reads meet the store as they always did.
   if (opts.probe === false) return null
-  const refused = storeWriteRefusal(dbPath, hookDeadlineLeft(HOOK_STARTED_AT))
+  const refused = storeWriteRefusal(dbPath, opts.deadlineAt ?? hookDeadlineLeft(HOOK_STARTED_AT))
   if (refused === null) return null
   const id = markSessionOutage(dbPath, sessionId, refused, Date.now())
   return { schema: null, namespace: namespaceIfReadable(dbPath, sessionId), outage: refused, outageId: id, probed: true }

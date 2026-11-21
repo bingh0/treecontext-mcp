@@ -779,12 +779,14 @@ export function buildRehydrationPayload(
   /** Whether the caller shows the lane's own lines (session-start.ts
    *  selfLines) above this payload: the "no prior context" fallback would
    *  contradict them, so it is left out. */
-  opts: { selfLinesShown?: boolean } = {},
+  opts: { selfLinesShown?: boolean; readOnly?: boolean } = {},
 ): string {
   const budget = SOURCE_BUDGETS[source]
   const parts: string[] = []
 
-  if (source === 'startup') {
+  // A snapshot is claimed (a write): a start served from a read-only
+  // connection (a held start, session-start.ts) leaves it for a later start.
+  if (source === 'startup' && opts.readOnly !== true) {
     const snapshot = claimSnapshot(db, sessionId)
     if (snapshot) {
       parts.push(`[Prior session snapshot #${snapshot.id} from session ${snapshot.originalSessionId}]`)
