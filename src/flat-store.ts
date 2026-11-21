@@ -97,6 +97,7 @@ import {
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
 import { countLineFilterOf, withMovedHistory } from './fork-history-read.js'
+import { ownerOf, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
@@ -1952,7 +1953,9 @@ export class FlatStore implements MemoryStore {
   }): { summaryId: string | null; remarksId: string | null } | null {
     this.ensureOpen()
     const done = this.db.transaction(() => {
-      const lane = workflowLaneOf(this.db, ref.sessionId, ref.agentId)
+      // D904: a late stop under the original's id reads the lane at its
+      // present owner (fork-owner.ts LaneRef); its summary keeps the stop's session.
+      const lane = workflowLaneOf(this.db, (ref as LaneRef).laneSessionId ?? ref.sessionId, ref.agentId)
       if (lane === null) return null
       const row = this.db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?')
         .get(lane.sessionId, ref.agentId) as { agent_type: string | null } | undefined
@@ -2023,7 +2026,9 @@ export class FlatStore implements MemoryStore {
       if (e.kind === SESSION_END_KIND) { actOnSessionEnd(this.db, e); return true }
       if (e.kind !== STOP_FAILURE_KIND) return true
       if (e.agentId) {
-        settleByFailure(this.db, { sessionId: e.sessionId, agentId: e.agentId, payload: e.payload, receivedAt: e.receivedAt })
+        // D904: a failure of a subagent a fork's link moved settles it at
+        // its present owner; the held event keeps its session.
+        settleByFailure(this.db, { sessionId: ownerOf(this.db, { sessionId: e.sessionId, agentId: e.agentId }), agentId: e.agentId, payload: e.payload, receivedAt: e.receivedAt })
         return true
       }
       // D647: in the lane of the agent whose turn failed: a ticket-door

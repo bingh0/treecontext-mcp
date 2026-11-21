@@ -107,10 +107,12 @@ export class DoorReplayer {
         at: e.receivedAt, dbPath: this.dbPath, handle: this.handle, store: unclosable(store), namespace: e.door.namespace,
         client: e.door.client, waitedAt: e.door.schema, outage: e.door.outage ?? null, gaps: [],
       }
-      // D904, Argon 7: the fork link this event shows, and its owner by its
-      // recorded moment (re-homing), on this connection, in this transaction.
-      forkPreStepAtReplay(raw as never, this.dbPath, input, e.receivedAt)
-      await withReplay(ctx, () => dispatch(e, input, ctx))
+      // D904, Argon 7: the fork link this event shows, on this connection,
+      // in this transaction, inside the replay (a Codex event passed over).
+      await withReplay(ctx, async () => {
+        forkPreStepAtReplay(raw as never, this.dbPath, input, e.receivedAt)
+        await dispatch(e, input, ctx)
+      })
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
       if (e.cut) {
         // Counted for the session's one gap row, written when its window

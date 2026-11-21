@@ -524,6 +524,8 @@ export class Persistence {
    *  PostToolUse echo names the caller, and the row's writer follows it. */
   healWriterFromEcho(opts: {
     nodeId: string; echoSessionId: string; echoTs: number; deduplicated: boolean
+    /** D904: the echoing subagent's row's present owner (fork-owner.ts). */
+    laneSessionId?: string
     agentId: string | null; agentType: string | null; windowSecs?: number
     /** The hook's `tool_use_id` for the echoed call (D837). */
     echoCallId?: string | null

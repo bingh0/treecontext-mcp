@@ -141,12 +141,12 @@ function laneReader(db: Database): LaneOf {
  * the surviving row: only from the survivor's own lane.
  */
 export function echoLanes(db: Database, opts: {
-  nodeMeta: Record<string, unknown> | null; echoSessionId: string; agentId: string | null; agentType: string | null
+  nodeMeta: Record<string, unknown> | null; echoSessionId: string; laneSessionId?: string; agentId: string | null; agentType: string | null
 }): { caller: string; row: string } {
   const laneOf = laneReader(db)
   const isAgent = opts.agentId !== null || opts.agentType !== null
   let caller: string
-  if (isAgent) caller = laneWriterOf({ _writer: agentStampOf(db, opts.echoSessionId, opts.agentType, opts.agentId).writer })
+  if (isAgent) caller = laneWriterOf({ _writer: agentStampOf(db, opts.laneSessionId ?? opts.echoSessionId, opts.agentType, opts.agentId).writer })
   else {
     const worker = (() => { try { return workerOfSession(db, opts.echoSessionId) } catch { return null } })()
     if (worker) caller = laneWriterOf({ _writer: legWriterOf(worker) })
@@ -255,10 +255,10 @@ function unretire(db: Database, treeId: number, id: string, createdAt: number, m
 /** The stamp an echo gives the row of its own call (the heal below, in
  *  short): the caller's own agent, a worker's lane, or the session's own
  *  agent, marked `echo`. */
-function exactStampOf(db: Database, opts: { echoSessionId: string; agentId: string | null; agentType: string | null }): Record<string, unknown> {
+function exactStampOf(db: Database, opts: { echoSessionId: string; laneSessionId?: string; agentId: string | null; agentType: string | null }): Record<string, unknown> {
   const isAgent = opts.agentId !== null || opts.agentType !== null
   if (isAgent) {
-    const a = agentStampOf(db, opts.echoSessionId, opts.agentType, opts.agentId)
+    const a = agentStampOf(db, opts.laneSessionId ?? opts.echoSessionId, opts.agentType, opts.agentId)
     return { _writer: a.writer, _writer_src: 'echo', ...(opts.agentId !== null ? { _writer_agent_id: opts.agentId } : {}), ...(a.run ? { _writer_run: a.run } : {}) }
   }
   const worker = (() => { try { return workerOfSession(db, opts.echoSessionId) } catch { return null } })()
@@ -270,6 +270,10 @@ function exactStampOf(db: Database, opts: { echoSessionId: string; agentId: stri
 export function healWriterFromEcho(db: Database, opts: {
   nodeId: string
   echoSessionId: string
+  /** D904: where a fork's link moved the echoing subagent, the session its
+   *  row is at now: its stamp and its leg are read there; the row-session
+   *  check keeps the echo's own session. */
+  laneSessionId?: string
   echoTs: number
   deduplicated: boolean
   agentId: string | null
@@ -338,7 +342,7 @@ export function healWriterFromEcho(db: Database, opts: {
     // undetermined writers', never read as main's.
     if (!isAgent && !worker && !self && meta['_writer_src'] === 'unregistered') return { outcome: 'confirmed' }
     // D488: a workflow subagent's writer is its own, with its run (D560).
-    const agentStamp = isAgent ? agentStampOf(db, opts.echoSessionId, opts.agentType, opts.agentId) : null
+    const agentStamp = isAgent ? agentStampOf(db, opts.laneSessionId ?? opts.echoSessionId, opts.agentType, opts.agentId) : null
     const writer = agentStamp !== null ? agentStamp.writer : worker ? legWriterOf(worker) : selfWriterOf(self)
     const agentOf = isAgent ? opts.agentId : worker ? WORKER_AGENT_ID : null
     const before = { writer: (meta['_writer'] as string | undefined) ?? null, src: (meta['_writer_src'] as string | undefined) ?? null }
@@ -500,7 +504,7 @@ export function healWriterFromEcho(db: Database, opts: {
     // D331 (read with its sib clause), D320, D326: the leg the echo names
     // is exact, so what the store could only guess at insert is set here.
     const trueLeg = agentOf !== null
-      ? (() => { try { return legOf(db, { sessionId: opts.echoSessionId, agentId: agentOf }) } catch { return null } })()
+      ? (() => { try { return legOf(db, { sessionId: opts.laneSessionId ?? opts.echoSessionId, agentId: agentOf }) } catch { return null } })()
       : null
     const leg = trueLeg && trueLeg.kind !== null ? trueLeg : null
     // A checkpoint whose supersession the store stamped (or could not yet
@@ -573,7 +577,7 @@ export function healWriterFromEcho(db: Database, opts: {
     // refusal on record, else not.
     const mark = next['_over_cap']
     if ((before.src === 'provisional' || before.src === 'concurrent' || before.src === 'ambiguous') && mark !== null && typeof mark === 'object' && !Array.isArray(mark) && typeof next['run'] === 'string' && typeof next['key'] === 'string') {
-      const have = capRefusalsOf(db, { sessionId: opts.echoSessionId, agentId: agentOf ?? '' })
+      const have = capRefusalsOf(db, { sessionId: opts.laneSessionId ?? opts.echoSessionId, agentId: agentOf ?? '' })
       next['_over_cap'] = { ...(mark as Record<string, unknown>), second: have !== null && confirmedCapRefusal(have, next['run'], next['key']) !== null }
     }
     // A replayed echo that changes nothing writes nothing.

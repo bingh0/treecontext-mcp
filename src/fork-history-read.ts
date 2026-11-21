@@ -17,7 +17,7 @@
  *  - where a moved run was launched and which fork took it.
  */
 import { SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'
-import { FORK_LINK_PREFIX, forkLinkOf, movedNow, parseForkLink, walksFork, walkedForksOf } from './persistence/fork-links.js'
+import { FORK_LINK_PREFIX, forkLinkOf, forksOf, movedNow, parseForkLink, walksFork, walkedForksOf } from './persistence/fork-links.js'
 
 /** As the /clear chain's own bound (session-registry.ts). */
 const MAX_CHAIN = 64
@@ -166,10 +166,49 @@ export function countLineFilterOf(db: RegistryHandle, sessionId: string): (l: { 
  *  /clear chain (as the start read it, its pending links included), then,
  *  where its oldest session is a fork that took its origin's work, the
  *  conversation behind it. The open runs are read from the /clear chain
- *  alone: a moved run is the fork's row already. */
-export function clearPacketHistoryOf(db: RegistryHandle, chain: readonly string[]): string[] {
-  const last = chain.at(-1)
-  if (last === undefined) return [...chain]
-  const more = conversationChainOf(db, last).slice(1).filter((s) => !chain.includes(s))
-  return [...chain, ...more]
+ *  alone: a moved run is the fork's row already. Neon 8: where the
+ *  original's line was written to after the fork started (it was resumed),
+ *  its notes and turns are no longer the branch's as they stand: the
+ *  history stops at the branch, and `cut` names the original and the
+ *  fork's start, for the packet's pointer to its chapter as of then. */
+export function clearPacketHistoryOf(db: RegistryHandle, chain: readonly string[]): { chain: string[]; cut: { origin: string; at: number } | null } {
+  const out = [...chain]
+  const cur = out.at(-1)
+  if (cur !== undefined) {
+    const link = forkLinkOf(db, cur)
+    if (!walksFork(link)) return { chain: out, cut: null }
+    const bound = link.startedAt ?? link.at
+    const line = conversationChainOf(db, link.origin).filter((s) => !out.includes(s))
+    if (line.length === 0) return { chain: out, cut: null }
+    let later = false
+    try {
+      later = db.prepare(`SELECT 1 FROM nodes WHERE session_key IN (${line.map(() => '?').join(', ')}) AND created_at > ? LIMIT 1`).get(...line, bound) !== undefined
+    } catch { later = false }
+    if (later) return { chain: out, cut: { origin: link.origin, at: bound } }
+    out.push(...line)
+  }
+  return { chain: out, cut: null }
+}
+
+/** Neon 10: the sessions a run's history is read in, from `sessionId`
+ *  forward: its /clear successor (the first the store returns, as the
+ *  /clear-only read chooses) and the forks whose link moved a launch of
+ *  THIS run, never a sibling branch that took other work or a copy; each
+ *  once, at most 64. With no fork this is the /clear walk. */
+export function runConversationFrom(db: RegistryHandle, run: string, sessionId: string): string[] {
+  const out = [sessionId]
+  let tasks: Set<string>
+  try { tasks = new Set((db.prepare('SELECT task_id FROM workflow_launches WHERE run = ?').all(run) as Array<{ task_id: string }>).map((r) => r.task_id)) } catch { tasks = new Set() }
+  try {
+    const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
+    for (let i = 0; i < out.length && out.length < 64; i++) {
+      const cur = out[i]!
+      const clear = later.get(JSON.stringify(cur)) as { key: string } | undefined
+      const forks = forksOf(db, cur).filter((f) => movedNow(f.link)?.tasks.some((t) => tasks.has(t.task)) === true).map((f) => f.session)
+      for (const n of [...(clear ? [clear.key.slice('session_chain:'.length)] : []), ...forks]) {
+        if (!out.includes(n) && out.length < 64) out.push(n)
+      }
+    }
+  } catch { return out }
+  return out
 }

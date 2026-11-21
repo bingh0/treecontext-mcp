@@ -73,7 +73,7 @@ export function recordForkLinkMoving(db: RegistryHandle, sessionId: string, next
       link = { ...next, moved: had }
     }
     if (takes && (had === null || next.origin !== prior?.origin)) {
-      const moved = moveOpenWork(db, sessionId, next.origin, next.startedAt ?? next.at, next.at)
+      const moved = moveOpenWork(db, sessionId, next.origin, moveBoundOf(db, next), next.at)
       // The newest move is the one the link holds; the earlier one moved
       // back is said in `upgraded` (the link says what happened and when).
       const back = link.moved?.back
@@ -91,6 +91,31 @@ export function recordForkLinkMoving(db: RegistryHandle, sessionId: string, next
   }
 }
 
+/**
+ * The moment the fork took its origin's work, which bounds the move (K3):
+ * the fork's start where the journal saw it; else (an install from before
+ * the fork's start was wired) the original's end given the reason
+ * "resume" (the /branch) before the link, else its last start again before
+ * the link; the link's own recording moment only where neither is known.
+ * Work the original started after it, once resumed, is never moved.
+ */
+export function moveBoundOf(db: RegistryHandle, link: ForkLink): number {
+  if (link.startedAt !== undefined) return link.startedAt
+  if (link.origin === null) return link.at
+  try {
+    const end = db.prepare("SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ? AND json_extract(payload, '$.reason') = 'resume' AND received_at <= ? ORDER BY received_at DESC LIMIT 1")
+      .get(link.origin, link.at) as { received_at: number } | undefined
+    if (end !== undefined) return end.received_at
+  } catch { /* no held events */ }
+  try {
+    if (registryHasColumn(db, 'resumed_at')) {
+      const r = db.prepare("SELECT resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ''").get(link.origin) as { resumed_at: number | null } | undefined
+      if (typeof r?.resumed_at === 'number' && r.resumed_at <= link.at) return r.resumed_at
+    }
+  } catch { /* none */ }
+  return link.at
+}
+
 /** Move to `fork` what `origin`'s conversation had open by `bound` (the
  *  fork's start): the selection the module comment states. */
 export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, bound: number, at: number): MovedSet {
@@ -100,12 +125,17 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
   const runs = new Set<string>()
   if (hasTable(db, 'workflow_launches')) {
     const rows = db.prepare(
-      `SELECT task_id, session_id, run, unlisted_by FROM workflow_launches
+      `SELECT task_id, session_id, run, launched_at, unlisted_at, unlisted_by FROM workflow_launches
         WHERE session_id IN (${inList(line.length)}) AND ended_at IS NULL AND launched_at <= ?`,
-    ).all(...line, bound) as Array<{ task_id: string; session_id: string; run: string; unlisted_by: string | null }>
+    ).all(...line, bound) as Array<{ task_id: string; session_id: string; run: string; launched_at: number; unlisted_at: number | null; unlisted_by: string | null }>
     const set = db.prepare('UPDATE workflow_launches SET session_id = ? WHERE task_id = ? AND session_id = ?')
+    // Neon 6A: a launch a newer launch of its run passed over (the run was
+    // relaunched by the fork's start) is no open work: the run's newest
+    // launch by then decides.
+    const newer = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND launched_at > ? AND launched_at <= ? LIMIT 1')
     for (const r of rows) {
-      if (r.unlisted_by !== null && sessionStopNoticerOf(r.unlisted_by) !== null) continue
+      if (r.unlisted_at !== null && sessionStopNoticerOf(r.unlisted_by) !== null) continue
+      if (newer.get(r.run, r.launched_at, bound) !== undefined) continue
       set.run(fork, r.task_id, r.session_id)
       out.tasks.push({ task: r.task_id, from: r.session_id })
       runs.add(r.run)
@@ -118,14 +148,16 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
   const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
   const notWorker = kind ? " AND COALESCE(kind, '') != 'worker'" : ''
   const runList = [...runs]
-  const ofRuns = lanesCol && runList.length > 0 ? `workflow_run IN (${inList(runList.length)}) AND stopped_at IS NULL` : '0'
+  // Neon 6B: a lane of a moved run started after the fork's start is the
+  // original's (a relaunch of the run after it was resumed).
+  const ofRuns = lanesCol && runList.length > 0 ? `workflow_run IN (${inList(runList.length)}) AND stopped_at IS NULL AND started_at <= ?` : '0'
   const liveTool = `${lanesCol ? 'workflow_run IS NULL AND ' : ''}stopped_at IS NULL${ended ? ' AND ended IS NULL' : ''} AND ${life} <= ?`
   const lanes = db.prepare(
     `SELECT session_id, agent_id FROM session_registry
       WHERE session_id IN (${inList(line.length)}) AND agent_id != ''${notWorker} AND (${ofRuns} OR (${liveTool}))`,
-  ).all(...line, ...(lanesCol ? runList : []), bound) as Array<{ session_id: string; agent_id: string }>
+  ).all(...line, ...(lanesCol && runList.length > 0 ? [...runList, bound] : []), bound) as Array<{ session_id: string; agent_id: string }>
   for (const l of lanes) {
-    const merged = moveRow(db, l.session_id, l.agent_id, fork)
+    const merged = moveRow(db, l.session_id, l.agent_id, fork, at)
     out.lanes.push({ agent: l.agent_id, from: l.session_id, ...(merged ? { merged: true } : {}) })
   }
   return out
@@ -133,7 +165,7 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
 
 /** Move one subagent row from `from` to `to`, merging where `to` already
  *  holds that agent id; true where it merged. */
-export function moveRow(db: RegistryHandle, from: string, agentId: string, to: string): boolean {
+export function moveRow(db: RegistryHandle, from: string, agentId: string, to: string, at: number = Date.now() / 1000): boolean {
   const there = db.prepare('SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ?').get(to, agentId) as Record<string, unknown> | undefined
   if (there === undefined) {
     db.prepare('UPDATE session_registry SET session_id = ? WHERE session_id = ? AND agent_id = ?').run(to, from, agentId)
@@ -142,8 +174,17 @@ export function moveRow(db: RegistryHandle, from: string, agentId: string, to: s
   const here = db.prepare('SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ?').get(from, agentId) as Record<string, unknown> | undefined
   if (here === undefined) return true
   const cols = Object.keys(there).filter((c) => c !== 'session_id' && c !== 'agent_id')
+  // Neon 6C: the fork's row is the subagent's newer life: its end (or its
+  // being live) stands, never the moved row's; its placement is the moved
+  // row's where it had none, and then it waits no more and its rows are
+  // restamped.
+  const life = new Set(['stopped_at', 'ended', 'noticed_at', 'noticed_by', 'reply', 'reply_at'])
+  const gainedRun = there['workflow_run'] == null && here['workflow_run'] != null
   const merged = cols.map((c) => {
     if (c === 'started_at' && typeof here[c] === 'number' && typeof there[c] === 'number') return Math.min(here[c] as number, there[c] as number)
+    if (life.has(c)) return there[c] ?? null
+    if (c === 'workflow_wait' && (there['workflow_run'] ?? here['workflow_run']) != null) return null
+    if (c === 'workflow_restamp' && gainedRun) return at
     return there[c] ?? here[c] ?? null
   })
   db.prepare(`UPDATE session_registry SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE session_id = ? AND agent_id = ?`).run(...merged, to, agentId)
@@ -164,4 +205,21 @@ function moveBack(db: RegistryHandle, fork: string, moved: MovedSet): void {
     const taken = db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(l.from, l.agent)
     if (taken === undefined) db.prepare('UPDATE session_registry SET session_id = ? WHERE session_id = ? AND agent_id = ?').run(l.from, fork, l.agent)
   }
+}
+
+/** D904 re-homing: a start or a launch of the original made before the
+ *  fork started and landing after the move is the fork's: its row is the
+ *  fork's (registered there, or moved there on landing), and the link's
+ *  moved set names it as from the original, so a link found wrong moves it
+ *  back with the rest. */
+export function noteRehomed(db: RegistryHandle, fork: string, from: string, item: { agent?: string; task?: string }): void {
+  const link = forkLinkOf(db, fork)
+  const moved = movedNow(link)
+  if (link === null || moved === null) return
+  if (item.task !== undefined && hasTable(db, 'workflow_launches')) {
+    db.prepare('UPDATE workflow_launches SET session_id = ? WHERE task_id = ? AND session_id = ?').run(fork, item.task, from)
+    if (!moved.tasks.some((t) => t.task === item.task)) moved.tasks.push({ task: item.task, from })
+  }
+  if (item.agent !== undefined && !moved.lanes.some((l) => l.agent === item.agent)) moved.lanes.push({ agent: item.agent, from })
+  recordForkLink(db, fork, { ...link, moved })
 }

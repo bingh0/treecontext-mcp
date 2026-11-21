@@ -23,7 +23,9 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
-import { markForkPending, forgetForkMarkers, markMovedFrom, markForkTell } from './fork-event.js'
+import { markForkPending, forgetForkMarkers, markForkTell } from './fork-event.js'
+import { markMovedFromLink, pruneMovedFrom } from '../fork-owner.js'
+import { inImmediate } from '../session-ends.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
 import { clearPacketHistoryOf } from '../fork-history-read.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
@@ -326,8 +328,10 @@ function linkHeldForkStart(db: DatabaseType, input: Record<string, unknown>, at:
     // F10: its later events look again, as a live start's would.
     if (link.kind === 'unknown') markForkPending(dbPath, String(input['session_id']))
     else markForkTell(dbPath, String(input['session_id']))
-    if (walksFork(link)) markMovedFrom(dbPath, link.origin)
+    markMovedFromLink(dbPath, link)
   } catch (err) {
+    // K5: its next event links it.
+    markForkPending(dbPath, String(input['session_id']))
     dbg('hook:session-start', 'a held fork start could not be linked at its replay', { error: messageOf(err) })
   }
 }
@@ -363,7 +367,7 @@ export function sessionStartDoor(input: Record<string, unknown>, extra: Record<s
  *  holds no chapter summary: the original's as of the fork, by its id, how
  *  to read it, and no target for supersession; null where the chain holds
  *  no copy (buildClearPacket says then what it always said). */
-function copyPointerOf(db: DatabaseType, chain: readonly string[]): string | null {
+export function copyPointerOf(db: DatabaseType, chain: readonly string[]): string | null {
   try {
     for (const s of chain) {
       const l = forkLinkOfStart(db, s)
@@ -588,12 +592,18 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         const linkFork = (): void => {
           if (source !== 'fork') return
           try {
-            fork = linkForkAtStart(db, input as Record<string, unknown>, { at, clientPid: process.ppid, recordable: recordableClientProcess(process.ppid) })
+            // K5: one immediate write, so a writer beside it (the carried
+            // subagents' hooks) waits for it or makes it fail whole.
+            fork = inImmediate(db, () => linkForkAtStart(db, input as Record<string, unknown>, { at, clientPid: process.ppid, recordable: recordableClientProcess(process.ppid) }))
             // D887, D888: its later events look again, while it is not known.
             if (fork.kind === 'unknown') markForkPending(dbPath, sessionId)
-            if (walksFork(fork)) markMovedFrom(dbPath, fork.origin)
+            markMovedFromLink(dbPath, fork)
             dbg('hook:session-start', 'fork linked at its start', { kind: fork.kind, origin: fork.origin })
           } catch (err) {
+            // K5: a link whose write failed is looked for again at the
+            // fork's next event (fork-event.ts), as one not known is.
+            fork = null
+            markForkPending(dbPath, sessionId)
             dbg('hook:session-start', 'the fork\'s link could not be recorded — a later event may link it', { error: messageOf(err) })
           }
         }
@@ -611,6 +621,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           else {
             retireLeftLive(db, sessionId, predecessor, source, at)
             linkFork()
+            // K6: a session started again whose moved work has all ended
+            // drops its moved-from marker (one stat, for every session).
+            if (source !== 'fork') pruneMovedFrom(db, dbPath, sessionId)
             // D528: a start run live notices every other session of this
             // store whose process is gone and settles it, at this moment;
             // one that waits notices nothing (its moment would be a guess
@@ -743,13 +756,17 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             } catch (err) {
               dbg('hook:session-start', 'the open runs could not be read — left out of the packet', { error: messageOf(err) })
             }
-            const pointer = copyPointerOf(db, chain)
             // D891: through a branch, the notes and turns of the original's
-            // conversation (fork-history-read.ts, read only).
-            const packet = buildClearPacket(db, clearPacketHistoryOf(db, chain), now.getTime() / 1000, localDate, kept, runsPlacement, pointer !== null ? { noChapterLine: pointer } : {})
+            // conversation (fork-history-read.ts, read only); Neon 8: up to
+            // the branch where the original went on after it, with a pointer
+            // to its chapter as of then.
+            const history = clearPacketHistoryOf(db, chain)
+            const pointer = copyPointerOf(db, chain) ?? (history.cut !== null ? copyChapterPointerLine(history.cut.origin, history.cut.at, originChapterAsOfFork(db, history.cut.origin, history.cut.at), 'branch') : null)
+            const packet = buildClearPacket(db, history.chain, now.getTime() / 1000, localDate, kept, runsPlacement, pointer !== null ? { noChapterLine: pointer } : {})
             carriedFound = true
             if (packet.nudged) {
-              try { markNudged(db, chain, localDate) } catch (err) {
+              // Neon 8: the root the packet's nudge read is the one marked.
+              try { markNudged(db, history.chain, localDate) } catch (err) {
                 dbg('hook:session-start', 'nudge mark FAILED — the nudge repeats', { error: messageOf(err) })
               }
             }

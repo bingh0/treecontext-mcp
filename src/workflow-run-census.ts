@@ -16,7 +16,7 @@
  * placed by its ticket alone). The span the journal was down (D564) is the
  * line's own read (hooks/workflow-result.ts).
  */
-import { runMovedOf, conversationContinuing, laneMovedFrom } from './fork-history-read.js'
+import { runMovedOf, runConversationFrom, laneMovedFrom } from './fork-history-read.js'
 import { clientWordsOfRun, type ClientWords } from './workflow-client-words.js'
 import {
   lanesOfRun, readRunFile, sessionStopNoticerOf, runFileCandidates, laneIdsOfRun,
@@ -276,11 +276,12 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   // D904: a run's history crosses a fork that took it (fork-history-read.ts):
   // the rows its lanes wrote before the branch stay under the original's
   // id. A session with no fork reads its /clear line as before.
-  const chain = openSession !== null ? conversationContinuing(db, openSession) : [...new Set(launchSessions.flatMap((s) => conversationContinuing(db, s)))]
+  // Neon 10: only the forks that took THIS run, never a sibling branch.
+  const chain = openSession !== null ? runConversationFrom(db, run, openSession) : [...new Set(launchSessions.flatMap((s) => runConversationFrom(db, run, s)))]
   const runFile = open !== null ? runFileOfOpen(db, run, m, openSession) : null
   const lanes = lanesOfRun(db, run, runFile)
   const agents = lanes.map((l) => l.agent_id)
-  const sessions = [...new Set([...chain, ...lanes.flatMap((l) => [...conversationContinuing(db, l.session_id), ...laneMovedFrom(db, l.session_id, l.agent_id)])])]
+  const sessions = [...new Set([...chain, ...lanes.flatMap((l) => [...runConversationFrom(db, run, l.session_id), ...laneMovedFrom(db, l.session_id, l.agent_id)])])]
   const calls = toolCallsByAgent(db, sessions, agents)
   const briefs = briefsByAgent(db, run, agents)
   // A run is open until its newest launch has had its result (a relaunch
@@ -318,7 +319,8 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0 ? true : null,
     launches,
     notYetKnown: waitingLanesOf(db, run),
-    lastHeard: lastHeardOf(db, lanes, chain),
+    // Neon 10: a moved lane's earlier rows too (none without a fork).
+    lastHeard: lastHeardOf(db, lanes, [...chain, ...lanes.flatMap((l) => laneMovedFrom(db, l.session_id, l.agent_id))]),
     unlistedAt: newest !== undefined && newest.ended_at === null ? newest.unlisted_at : null,
     stoppedWithSession: newest !== undefined && newest.ended_at === null && newest.unlisted_at !== null ? sessionStopNoticerOf(newest.unlisted_by) : null,
     launchedIn: moved?.launchedIn ?? null,

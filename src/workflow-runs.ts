@@ -45,6 +45,7 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
+import { movedFromOf } from './fork-owner.js'
 import { registryChainOf, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
@@ -807,7 +808,11 @@ function readOneRunFile(db: RegistryHandle, run: string, maxBytes: number): { re
  *  then names that run), the weakest evidence the store has, which the
  *  client's own record may correct (unit 4's fixes, 2). */
 function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: string; agent_id: string; run: string | null; workflow_wait: number | null; workflow_candidates: string | null }> {
-  const chain = registryChainOf(db, sessionId)
+  // Neon 5B, D904: and the sessions a fork's link moved this line's work
+  // from, where a lane that waited for its run and stopped before the
+  // /branch stays (none where no link moved work: the /clear line alone).
+  const line = registryChainOf(db, sessionId)
+  const chain = [...line, ...movedFromOf(db, line)]
   const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'
   return db.prepare(
     `SELECT session_id, agent_id, workflow_run AS run, workflow_wait, ${cand} FROM session_registry WHERE session_id IN (${inList(chain.length)}) AND agent_id != ''
@@ -976,7 +981,9 @@ export function restampPlacedLanes(db: RegistryHandle, budget: number = RESTAMP_
   for (const m of marks) {
     if (stamped >= budget) break
     const stamp = agentStampOf(db, m.session_id, m.agent_type, m.agent_id)
-    const sessions = sessionsContinuing(db, m.session_id)
+    // Neon 5A, D904: a lane a fork's link moved has its earlier rows under
+    // the session it was moved from (none where no link moved it).
+    const sessions = [...sessionsContinuing(db, m.session_id), ...movedFromOf(db, [m.session_id], m.agent_id)]
     const left = budget - stamped
     let rows: Array<{ node_id: string; metadata_json: string }>
     try {

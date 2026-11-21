@@ -49,6 +49,8 @@ import { hookNowSec } from '../checkpoints.js'
 import { hasLegColumns } from '../persistence/leg-registry.js'
 import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
+import { actingSessionOf } from '../fork-owner.js'
+import { noteRehomed } from '../fork-move.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
 import { outageWaitOf, waitAtDoor } from './door-wait.js'
@@ -167,8 +169,15 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // already holds (in this session, or a workflow lane along the /clear
       // chain) is that one subagent, live again in its one lane, the point
       // marked; never a second registration, never a new leg or lane.
-      const began = startOrResume(db, { sessionId, agentId, agentType: agentType ?? null, where, at })
+      // D904, K4: a subagent whose row a fork's link moved, or a start of
+      // the original made before the fork started (live: the original ended
+      // by "resume" and was not resumed since), registers at the fork: its
+      // lane is the fork's. With no link that took work, `lane` is the
+      // event's session.
+      const lane = actingSessionOf(db, dbPath, { sessionId, agentId, start: true })
+      const began = startOrResume(db, { sessionId: lane, agentId, agentType: agentType ?? null, where, at })
       registered = true
+      if (lane !== sessionId && began.began === 'started') noteRehomed(db, lane, sessionId, { agent: agentId })
       dbg('hook:subagent-start', began.began, { sessionId, agentId, agentType: agentType ?? null })
       if (began.began === 'resumed') {
         // The mark of the point, the store's own row (FlatStore.markResumed),
@@ -197,7 +206,7 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // Agent-tool subagent too); a named type with none open, nothing.
       let told: string | null = null
       if (hasWorkflowLanes(db)) {
-        const open = placeAtStart(db, sessionId, agentId, agentType ?? null, at, !isCodexHook())
+        const open = placeAtStart(db, lane, agentId, agentType ?? null, at, !isCodexHook())
         if (agentType === WORKFLOW_SUBAGENT_TYPE) {
           told = WORKFLOW_SUBAGENT_START_LINE
           dbg('hook:subagent-start', 'a workflow subagent', { open: open.length, run: open.length === 1 ? open[0] : null })
@@ -248,7 +257,7 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       try {
         // The line goes in front of the brief and the two stay at the cap.
         const reserve = told !== null ? briefedLine(told).length + 1 : 0
-        const leg = store.startHooksLeg({ sessionId, agentId, role: agentType, at, where, allNamespaces: opened.namespace === null, reserve })
+        const leg = store.startHooksLeg({ sessionId: lane, agentId, role: agentType, at, where, allNamespaces: opened.namespace === null, reserve })
         if (leg) {
           dbg('hook:subagent-start', 'a leg', {
             run: leg.leg.run, key: leg.leg.key, keySrc: leg.leg.keySrc, firstMoment: leg.firstMomentId,

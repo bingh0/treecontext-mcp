@@ -612,7 +612,7 @@ describe('the mover: what a branch\'s link moves, in one transaction, and what i
   })
 })
 
-describe('owner resolution (D904): an event under the original\'s id after the move acts as the owner, at each entry path', () => {
+describe('owner resolution (D904, round seven): the owner of a lane or launch an event names, never the event\'s session', () => {
   /** S1 launches r1 with lane a2, ends at a /branch into S2 at 121 (the move). */
   const moved = async (): Promise<{ db: DatabaseSync; path: string }> => {
     const f = await fresh()
@@ -622,7 +622,7 @@ describe('owner resolution (D904): an event under the original\'s id after the m
     registerSelf(f.db as never, 'S2', self, 121); branch(f.db, 'S2', 'S1', 121)
     return f
   }
-  it('the rule: a moved subagent, a moved task, a registered row, a session with no fork', async () => {
+  it('the rule answers from moved sets only: a moved subagent and task; a registered row; an ordinary /clear line; an unrelated session\'s task', async () => {
     const { ownerOf } = await import('../src/fork-owner.js')
     const { db } = await moved()
     registerSelf(db as never, 'X', self, 100); registerSubagent(db as never, 'X', 'x1', 'Explore', self, 101)
@@ -630,58 +630,43 @@ describe('owner resolution (D904): an event under the original\'s id after the m
     expect(ownerOf(db as never, { sessionId: 'S1', taskId: 't1' })).toBe('S2')
     expect(ownerOf(db as never, { sessionId: 'X', agentId: 'x1' })).toBe('X')
     expect(ownerOf(db as never, { sessionId: 'S1' })).toBe('S1')
+    // K1: an unrelated session naming S2's task is itself, not S2
+    expect(ownerOf(db as never, { sessionId: 'X', taskId: 't1' })).toBe('X')
     // a second branch moves it on; the event under the first original still finds it.
     registerSelf(db as never, 'S4', self, 200); branch(db, 'S4', 'S2', 200)
     expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'a2' })).toBe('S4')
+    // K1: an ordinary /clear line, no fork: the notification's session is itself
+    const c = await fresh()
+    registerSelf(c.db as never, 'C0', self, 100); launch(c.db, 'u1', 'q1', 'C0', 105)
+    c.db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:C1', ?)").run(JSON.stringify('C0'))
+    registerSelf(c.db as never, 'C1', self, 111)
+    expect(ownerOf(c.db as never, { sessionId: 'C1', taskId: 'u1' })).toBe('C1')
+    expect(ownerOf(c.db as never, { sessionId: 'C1', taskId: 'u1', start: true })).toBe('C1')
   })
-  it('the hook entry: a late SubagentStop under the original\'s id is given the owner; a session never marked opens nothing', async () => {
-    const { ownerAtEntry, markMovedFrom } = await import('../src/hooks/fork-event.js')
-    const { resolveDbPath } = await import('../src/hooks/shared.js')
-    const { mkdirSync } = await import('node:fs')
-    const { dirname } = await import('node:path')
-    const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
-    const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
-    const undo = inHome(home)
-    try {
-      const dbPath = resolveDbPath(proj)
-      mkdirSync(dirname(dbPath), { recursive: true })
-      const st = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 }); await st.close()
-      const db = new DatabaseSync(dbPath)
-      registerSelf(db as never, 'S1', self, 100)
-      launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
-      registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
-      db.close()
-      const unmarked = { session_id: 'S1', cwd: proj, hook_event_name: 'SubagentStop', agent_id: 'a2' }
-      ownerAtEntry(unmarked)
-      expect(unmarked.session_id).toBe('S1')
-      markMovedFrom(dbPath, 'S1')
-      const late = { session_id: 'S1', cwd: proj, hook_event_name: 'SubagentStop', agent_id: 'a2' }
-      ownerAtEntry(late)
-      expect(late.session_id).toBe('S2')
-      const own = { session_id: 'S1', cwd: proj, hook_event_name: 'PostToolUse' }
-      ownerAtEntry(own)
-      expect(own.session_id).toBe('S1')
-    } finally { undo() }
-  })
-  it('the drain: a row staged under the original\'s id is stamped from the owner\'s row (the expression the drain runs)', async () => {
-    const { ownerOf } = await import('../src/fork-owner.js')
-    const { agentStampOf } = await import('../src/workflow-runs.js')
-    const { db } = await moved()
-    expect(agentStampOf(db as never, 'S1', 'workflow-subagent', 'a2').run).toBeNull()
-    expect(agentStampOf(db as never, ownerOf(db as never, { sessionId: 'S1', agentId: 'a2' }), 'workflow-subagent', 'a2').run).toBe('r1')
-  })
-  it('the held replay: a start of the original made before the fork started lands under the fork (re-homed); one made after is the original\'s own', async () => {
+  it('the probe R1, R2 and R2b: the replay pre-step changes no event\'s session', async () => {
     const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
     const { db, path } = await moved()
+    const ev = (o: Record<string, unknown>): Record<string, unknown> => ({ session_id: 'S1', cwd: '/x', ...o })
+    const note = ev({ hook_event_name: 'UserPromptSubmit', prompt: '<task-notification><task-id>t1</task-id><status>completed</status></task-notification>' })
+    const call = ev({ hook_event_name: 'PostToolUse', agent_id: 'a2', tool_name: 'Bash' })
     db.exec('BEGIN IMMEDIATE')
-    const before = { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a9', agent_type: 'workflow-subagent' }
-    forkPreStepAtReplay(db as never, path, before, 115)
-    const after = { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'b9', agent_type: 'workflow-subagent' }
-    forkPreStepAtReplay(db as never, path, after, 160)
-    const stop = { session_id: 'S1', hook_event_name: 'SubagentStop', agent_id: 'a2' }
-    forkPreStepAtReplay(db as never, path, stop, 170)
+    forkPreStepAtReplay(db as never, path, note, 115)
+    forkPreStepAtReplay(db as never, path, call, 115)
     db.exec('COMMIT')
-    expect([before.session_id, after.session_id, stop.session_id]).toEqual(['S2', 'S1', 'S2'])
+    expect([note['session_id'], call['session_id']]).toEqual(['S1', 'S1'])
+  })
+  it('re-homing a start: at a replay by its moment; live by the original\'s state (K4)', async () => {
+    const { ownerOf } = await import('../src/fork-owner.js')
+    const { db } = await moved()
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'a9', start: true, at: 115 })).toBe('S2')
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'b9', start: true, at: 160 })).toBe('S1')
+    // K4: live (no moment): S1 ended by "resume", a link took its work, no resume since
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's4', start: true })).toBe('S2')
+    // the same agent not a start (a late PostToolUse of an unknown agent) is S1's
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's4' })).toBe('S1')
+    // resumed after the link: its own again
+    db.prepare("UPDATE session_registry SET resumed_at = 150, ended = NULL WHERE session_id = 'S1' AND agent_id = ''").run()
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's5', start: true })).toBe('S1')
   })
   it('Argon 7: a fork whose start was never seen is linked at a replayed event, inside the replay\'s own transaction, and takes the work then', async () => {
     const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
@@ -703,6 +688,9 @@ describe('the read-only history edge (D904): no action path reads it, and it wri
     'src/session-ends.ts', 'src/workflow-runs.ts', 'src/persistence/session-registry.ts', 'src/persistence/leg-registry.ts',
     'src/subagent-endings.ts', 'src/worker-starts.ts', 'src/hooks/subagent-stop.ts', 'src/hooks/subagent-start.ts',
     'src/hooks/stop.ts', 'src/hooks/stop-failure.ts', 'src/hooks/post-tool-use.ts', 'src/fork-move.ts', 'src/fork-owner.ts',
+    // Neon's Area F: every other path an event's acts pass through.
+    'src/hooks/user-prompt-submit.ts', 'src/hooks/session-end.ts', 'src/hooks/fork-event.ts', 'src/hooks/door-replay.ts',
+    'src/hooks/background-tasks.ts', 'src/server/ingestion.ts', 'src/persistence/writer-heal.ts', 'src/server/hook-dispatch.ts',
   ]
   it('no action file imports fork-history-read', () => {
     const importing = ACTION_FILES.filter((f) => /from '[^']*fork-history-read(\.js)?'|import\([^)]*fork-history-read/.test(readFileSync(join(process.cwd(), f), 'utf8')))
@@ -713,7 +701,7 @@ describe('the read-only history edge (D904): no action path reads it, and it wri
     expect(src.match(/\b(UPDATE|INSERT|DELETE|REPLACE INTO)\b/g)).toBeNull()
     expect(src.match(/^import .*$/gm)).toEqual([
       "import { SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'",
-      "import { FORK_LINK_PREFIX, forkLinkOf, movedNow, parseForkLink, walksFork, walkedForksOf } from './persistence/fork-links.js'",
+      "import { FORK_LINK_PREFIX, forkLinkOf, forksOf, movedNow, parseForkLink, walksFork, walkedForksOf } from './persistence/fork-links.js'",
     ])
   })
 })
@@ -754,10 +742,10 @@ describe('the readers of the history edge (D904)', () => {
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
     branch(db, 'S2', 'S1', 121)
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S2'))
-    expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual(['S3', 'S2', 'S1', 'S0'])
+    expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual({ chain: ['S3', 'S2', 'S1', 'S0'], cut: null })
     recordForkLinkMoving(db as never, 'C', { origin: 'S1', kind: 'copy', at: 130, start: 'seen', sign: 'test' })
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:C2', ?)").run(JSON.stringify('C'))
-    expect(clearPacketHistoryOf(db as never, ['C2', 'C'])).toEqual(['C2', 'C'])
+    expect(clearPacketHistoryOf(db as never, ['C2', 'C'])).toEqual({ chain: ['C2', 'C'], cut: null })
   })
   it('the census of a moved run reads the rows under the original and the branch, and the result line can say "/branch"', async () => {
     const { db } = await fresh()
@@ -922,5 +910,117 @@ describe('Argon\'s action probes (A1 to A3) as regression rows: after the move e
     registerSelf(c.db as never, 'S2', self, 100); launch(c.db, 't1', 'r1', 'S2', 105); lane(c.db, 'S2', 's2', 'r1', 106)
     noteListedTasks(c.db as never, 'S2', [], 200, 'Stop of S2')
     expect(`${L(db)} | ${A(db)}`).toBe(`${L(c.db)} | ${A(c.db)}`)
+  })
+})
+
+// ── round seven: the reviews of 78f7d94 (K3, Neon 4 to 10) ─────────────
+
+describe('round seven: the mover, the late link and the readers', () => {
+  it('K3: a late link (an old install) never moves what the original started after it was resumed: the move is bounded by its "resume" end', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105); lane(db, 'S1', 's2', 'r1', 106)
+    db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S1', ?, 120)").run(JSON.stringify({ session_id: 'S1', reason: 'resume' }))
+    end(db, 'S1', 'resume', 120)
+    db.prepare("UPDATE session_registry SET resumed_at = 150, ended = NULL WHERE session_id = 'S1' AND agent_id = ''").run()
+    launch(db, 't2', 'w2', 'S1', 160); lane(db, 'S1', 'b1', 'w2', 161); registerSubagent(db as never, 'S1', 'x1', 'general-purpose', self, 162)
+    registerSelf(db as never, 'S2', self, 200)
+    recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'event', followed: true, at: 200, start: 'not seen', sign: 'event' })
+    expect([ownerOfTask(db, 't1'), ownerOfTask(db, 't2'), ...ownerOfLane(db, 's2'), ...ownerOfLane(db, 'b1'), ...ownerOfLane(db, 'x1')]).toEqual(['S2', 'S1', 'S2', 'S1', 'S1'])
+  })
+  it('Neon 4: S0 -/clear-> S1 -/branch-> S2: a row staged under S0 finds its lane at S2; the late link across the /clear line names one origin', async () => {
+    const { ownerOf } = await import('../src/fork-owner.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S0', self, 90); launch(db, 't1', 'r1', 'S0', 95); lane(db, 'S0', 'a2', 'r1', 96)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+    registerSelf(db as never, 'S1', self, 100)
+    end(db, 'S1', 'resume', 120)
+    const link = branch(db, 'S2', 'S1', 121)
+    expect(link.moved!.lanes).toEqual([{ agent: 'a2', from: 'S0' }])
+    expect(ownerOf(db as never, { sessionId: 'S0', agentId: 'a2' })).toBe('S2')
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'a2' })).toBe('S2')
+  })
+  it('Neon 5B: a waiting lane that stopped before the /branch is placed by the branch\'s run file, its row staying with the original', async () => {
+    const { placeFromRunFile } = await import('../src/workflow-runs.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105)
+    registerSubagent(db as never, 'S1', 'w1', 'Explore', self, 106)
+    db.prepare("UPDATE session_registry SET workflow_wait = 1, stopped_at = 110 WHERE agent_id = 'w1'").run()
+    end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
+    expect(ownerOfLane(db, 'w1')).toEqual(['S1'])
+    const read = { files: new Map([['r1', { run: 'r1', started: new Set(['w1']), whole: true }]]) } as never
+    expect(placeFromRunFile(db as never, 'S2', 200, read)).toBe(1)
+    expect(db.prepare("SELECT session_id, workflow_run FROM session_registry WHERE agent_id = 'w1'").get()).toEqual({ session_id: 'S1', workflow_run: 'r1' })
+  })
+  it('Neon 6A: a launch a list dropped, of a run relaunched and finished before the /branch, is not moved and the run is no fork\'s', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); db.prepare("UPDATE workflow_launches SET unlisted_at = 115, unlisted_by = 'Stop' WHERE task_id = 't1'").run()
+    launch(db, 't2', 'r1', 'S1', 116); db.prepare("UPDATE workflow_launches SET ended_at = 118 WHERE task_id = 't2'").run()
+    const link = branch(db, 'S2', 'S1', 121)
+    expect(movedTasks(link)).toEqual([])
+    expect(readRunCensus(db as never, 'r1', { treeId: null }).carriedInto).toBeNull()
+  })
+  it('Neon 6B: an upgrade bounded by the fork\'s start never moves a lane the resumed original started for its relaunch', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 110)
+    launch(db, 't2', 'r1', 'S1', 130); lane(db, 'S1', 'a_new', 'r1', 131)
+    recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: 140, startedAt: 121, start: 'seen', sign: 'upgrade' })
+    expect(ownerOfLane(db, 'a_new')).toEqual(['S1'])
+  })
+  it('Neon 6C: a merged row keeps the fork\'s life, waits no more once placed, and is restamped', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105); lane(db, 'S1', 'a2', 'r1', 106)
+    db.prepare("UPDATE session_registry SET ended = 'no-stop', noticed_at = 115 WHERE agent_id = 'a2'").run()
+    registerSubagent(db as never, 'S2', 'a2', 'workflow-subagent', self, 150)
+    db.prepare("UPDATE session_registry SET workflow_wait = 1 WHERE session_id = 'S2' AND agent_id = 'a2'").run()
+    recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'event', followed: true, at: 160, start: 'not seen', sign: 'test' })
+    expect(db.prepare("SELECT session_id, workflow_run, workflow_wait, ended, workflow_restamp FROM session_registry WHERE agent_id = 'a2'").all())
+      .toEqual([{ session_id: 'S2', workflow_run: 'r1', workflow_wait: null, ended: null, workflow_restamp: 160 }])
+  })
+  it('Neon 7: a fork\'s own provenance row at the head of its transcript stands before carried rows of an earlier ancestor; a later "subprocess" row leaves it', async () => {
+    const { originFromTranscript } = await import('../src/forks.js')
+    const d = mkdtempSync(join(tmpdir(), 'tc-fguard-n7-')); dirs.push(d)
+    const p = join(d, 'S2.jsonl')
+    const row = (origin: string, i: number): string => JSON.stringify({ type: 'user', sessionId: 'S2', session_id: origin, timestamp: new Date(1e12 + i * 1000).toISOString() })
+    const df = (sessions: Array<{ id: string; via: string }>): string => JSON.stringify({ type: 'derived-from', v: 1, sessionId: 'S2', sessions: sessions.map((s) => ({ type: 'claude_code_session', ...s })) })
+    writeFileSync(p, [df([{ id: 'S1', via: 'branch' }]), row('S0', 1), row('S0', 2)].join('\n') + '\n')
+    expect(originFromTranscript(p, 'S2')).toMatchObject({ origin: 'S1', via: 'branch', by: 'derived-from' })
+    writeFileSync(p, [df([{ id: 'S1', via: 'fork' }]), row('S1', 1), df([{ id: 'P', via: 'subprocess' }])].join('\n') + '\n')
+    expect(originFromTranscript(p, 'S2')).toMatchObject({ origin: 'S1', via: 'fork' })
+    // the committed 4b06f3ae projection: its row at line 5, the carried rows after it naming the same session
+    const fx = join(process.cwd(), 'tests/fixtures/claude-code-hooks/2.1.330/transcripts/4b06f3ae-9a50-4c8b-b53f-5ec286c923f2.jsonl')
+    expect(originFromTranscript(fx, '4b06f3ae-9a50-4c8b-b53f-5ec286c923f2')).toMatchObject({ by: 'derived-from', via: 'fork' })
+  })
+  it('Neon 8: a /clear in a branch whose original went on after it reads history only to the branch, with a pointer to the chapter as of then', async () => {
+    const { clearPacketHistoryOf } = await import('../src/fork-history-read.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    branch(db, 'S2', 'S1', 121)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S2'))
+    expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual({ chain: ['S3', 'S2', 'S1'], cut: null })
+    // the resumed original writes after the branch (a row of its own)
+    db.prepare("INSERT INTO nodes (node_id, tree_id, content, metadata_json, session_key, created_at, updated_at) VALUES ('later1', (SELECT MIN(tree_id) FROM trees), 'a chapter the resumed original wrote after the branch', '{}', 'S1', 200, 200)").run()
+    expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual({ chain: ['S3', 'S2'], cut: { origin: 'S1', at: 121 } })
+  })
+  it('Neon 9: an event-linked fork is told where it came from, and a fork upgraded at the "resume" end keeps its prompt id when a list linked it first', async () => {
+    const { forkStartLine } = await import('../src/forks.js')
+    expect(forkStartLine({ origin: 'S1', kind: 'event', followed: true, at: 1, start: 'seen', sign: 'its event Stop named the task t1' })).toContain('forked from session S1')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105)
+    recordForkLink(db as never, 'S2', { origin: 'S1', kind: 'event', at: 121, startedAt: 119, start: 'seen', sign: 'list', promptId: 'P7', awaitsPrompt: true })
+    db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S1', ?, 120)").run(JSON.stringify({ session_id: 'S1', reason: 'resume', prompt_id: 'P7' }))
+    end(db, 'S1', 'resume', 120, 'P7')
+    expect(forkLinkOf(db as never, 'S2')).toMatchObject({ kind: 'branch', origin: 'S1' })
+    expect(ownerOfTask(db, 't1')).toBe('S2')
+  })
+  it('Neon 10: a run\'s census reads the forks that took it, never a sibling branch of its original', async () => {
+    const { runConversationFrom } = await import('../src/fork-history-read.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105)
+    branch(db, 'S2', 'S1', 121)
+    launch(db, 't4', 'r4', 'S1', 160)
+    branch(db, 'S4', 'S1', 200)
+    expect(runConversationFrom(db as never, 'r1', 'S1')).toEqual(['S1', 'S2'])
+    expect(runConversationFrom(db as never, 'r4', 'S1')).toEqual(['S1', 'S4'])
   })
 })

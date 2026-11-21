@@ -826,7 +826,7 @@ export class IngestionLoop {
             const stamp = (() => {
               // D904: a row staged under the original's id before a link
               // moved its subagent is stamped from the row's owner now.
-              try { return agentStampOf(this.ctx.store.database, (row.sessionId ? ownerOf(this.ctx.store.database, { sessionId: row.sessionId, agentId: row.agentId }) : row.sessionId), row.agentType, row.agentId) } catch { return { writer: laneWriterOfAgent(row.agentType, row.agentId), run: null } }
+              try { return agentStampOf(this.ctx.store.database, laneSessionOfRow(this.ctx.store.database, row), row.agentType, row.agentId) } catch { return { writer: laneWriterOfAgent(row.agentType, row.agentId), run: null } }
             })()
             meta._writer = stamp.writer
             if (row.agentId != null) meta._writer_agent_id = row.agentId
@@ -887,7 +887,7 @@ export class IngestionLoop {
           // Non-fatal: a failed read leaves the summary as it always was.
           if (row.kind === SUBAGENT_SUMMARY_KIND && row.agentId != null && row.sessionId) {
             try {
-              Object.assign(meta, this.ctx.store.legReturnStamp({ sessionId: row.sessionId, agentId: row.agentId }))
+              Object.assign(meta, this.ctx.store.legReturnStamp({ sessionId: laneSessionOfRow(this.ctx.store.database, row) ?? row.sessionId, agentId: row.agentId }))
             } catch (err) {
               dbg('ingest', 'leg return stamp failed (summary lands without its run)', { error: err instanceof Error ? err.message : String(err) })
             }
@@ -971,10 +971,10 @@ export class IngestionLoop {
               const refusalId = extractRefusalId(row.content, row.previewLen)
               if (refusalId) {
                 try {
-                  const moved = this.ctx.store.healCapRefusalFromEcho({ echoSessionId: row.sessionId, refusalId, agentId: row.agentId ?? null })
+                  const moved = this.ctx.store.healCapRefusalFromEcho({ echoSessionId: laneSessionOfRow(this.ctx.store.database, row) ?? row.sessionId, refusalId, agentId: row.agentId ?? null })
                   dbg('ingest', 'cap refusal heal', { refusalId, ...moved })
                   const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg
-                  if (moved.settled && row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: row.sessionId, agentId: row.agentId })
+                  if (moved.settled && row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: laneSessionOfRow(this.ctx.store.database, row) ?? row.sessionId, agentId: row.agentId })
                 } catch (capErr) {
                   dbg('ingest', 'cap refusal heal failed (the refusal stays pending)', { error: capErr instanceof Error ? capErr.message : String(capErr) })
                 }
@@ -988,6 +988,7 @@ export class IngestionLoop {
                 try {
                   const healed = this.ctx.store.healWriterFromEcho({
                     nodeId: echo.nodeId, echoSessionId: row.sessionId, echoTs: row.timestamp,
+                    ...((laneSessionOfRow(this.ctx.store.database, row) ?? row.sessionId) !== row.sessionId ? { laneSessionId: laneSessionOfRow(this.ctx.store.database, row)! } : {}),
                     deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,
                     echoCallId: row.toolUseId ?? null,
                   })
@@ -996,7 +997,7 @@ export class IngestionLoop {
                   // had no run of (an ambiguous key across runs) opens that
                   // run as at a registration; a no-op otherwise.
                   const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg
-                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: row.sessionId, agentId: row.agentId })
+                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: laneSessionOfRow(this.ctx.store.database, row) ?? row.sessionId, agentId: row.agentId })
                 } catch (writerErr) {
                   dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {
                     error: writerErr instanceof Error ? writerErr.message : String(writerErr),
@@ -1248,4 +1249,13 @@ export class IngestionLoop {
       )
     }
   }
+}
+
+/** D904: the session a staged subagent row's lane is at now, where a fork's
+ *  link moved it after the row was staged under the original's id; the
+ *  row's own session otherwise (fork-owner.ts ownerOf). The row keeps the
+ *  session it was staged with. */
+function laneSessionOfRow(db: unknown, row: { sessionId: string | null; agentId: string | null }): string | null {
+  if (!row.sessionId || !row.agentId) return row.sessionId
+  try { return ownerOf(db as never, { sessionId: row.sessionId, agentId: row.agentId }) } catch { return row.sessionId }
 }

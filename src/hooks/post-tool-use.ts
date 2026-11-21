@@ -16,6 +16,8 @@ import {
   activeIndexCap,
 } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
+import { actingSessionOf, actingSessionAt } from '../fork-owner.js'
+import { noteRehomed } from '../fork-move.js'
 import { eventNowSec, replaying, replayGap } from './replay-context.js'
 import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { hookClientFrom, clientStatesOutcome, isCodexHook } from './hook-client.js'
@@ -623,7 +625,7 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
   const { agentId: callerAgent } = payloadWriter(input)
   const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
   if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
-    noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: session_id, agentId: callerAgent }, reply, at), 'reply held')
+    noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: callerAgent }), agentId: callerAgent }, reply, at), 'reply held')
   }
 
   // D507, D530: a Bash call whose command runs `treecontext run`, made by a
@@ -636,7 +638,7 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
     ? startingCallOf({ toolName: tool_name, toolInput: tool_input, response: tool_output, callId: toolUseId ?? null, at, durationMs: input['duration_ms'], failed: failed || input['is_interrupt'] === true })
     : null
   if (starting !== null) {
-    noteOnRegistry(dbPath, (db) => noteStartingCall(db, { sessionId: session_id as string, agentId: callerAgent ?? null, call: starting }), 'a worker\'s starting call noted')
+    noteOnRegistry(dbPath, (db) => noteStartingCall(db, { sessionId: callerAgent ? actingSessionOf(db, dbPath, { sessionId: session_id as string, agentId: callerAgent }) : session_id as string, agentId: callerAgent ?? null, call: starting }), 'a worker\'s starting call noted')
   }
 
   // D669: the Agent tool's result names the subagent it ran (its return,
@@ -644,7 +646,7 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
   // workflow's, and a lane that waited for its run is a plain one again.
   const named = failed || isCodexHook() ? null : agentToolNamed(tool_name, tool_output)
   if (named && typeof session_id === 'string' && session_id !== '') {
-    noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, session_id, named, at), 'agent-tool subagent is no workflow\'s')
+    noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, actingSessionOf(db, dbPath, { sessionId: session_id, agentId: named }), named, at), 'agent-tool subagent is no workflow\'s')
   }
 
   // D330: the pointer to a leg's return rides on the Agent tool's result.
@@ -653,10 +655,10 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
   // foreground is over; one still live sent no stop event (a turn limit,
   // a stop the client did not report): settled now, by this event.
   if (spawned && typeof session_id === 'string' && session_id !== '' && !isCodexHook()) {
-    noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: session_id, agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
+    noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: spawned }), agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
   }
   if (spawned && typeof session_id === 'string') {
-    const line = legPointerFor(dbPath, session_id, spawned)
+    const line = legPointerFor(dbPath, actingSessionAt(dbPath, { sessionId: session_id, agentId: spawned }, (p) => openHookDb(p)), spawned)
     if (line && replaying() !== null) {
       // The moment to add a line beside the tool's result has passed.
       replayGap({
@@ -712,6 +714,14 @@ async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: Work
       const sessionTranscript = typeof input['transcript_path'] === 'string' && input['transcript_path'] !== '' ? input['transcript_path'] : null
       const r = opened.store.openWorkflowRun({ sessionId, launch, at, agentId: agentId ?? null, agentType: agentType ?? null, launchCallId: callId, sessionTranscript })
       dbg('hook:post-tool', 'workflow run opened', { run: launch.run, opened: r.opened, joined: r.joined })
+      // D904: a launch of the original made before the fork started and
+      // landing after the move (a held one, replayed) is the fork's: its
+      // launch row goes there and the link's moved set names it; the run's
+      // open row keeps the session the client sent.
+      if (r.launched && launch.taskId !== null) {
+        const owner = actingSessionOf(db, dbPath, { sessionId, taskId: launch.taskId, start: true })
+        if (owner !== sessionId) noteRehomed(db, owner, sessionId, { task: launch.taskId })
+      }
     } finally {
       await opened.store.close()
     }

@@ -49,6 +49,7 @@
 import { noteBackgroundTasks } from './background-tasks.js'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { parseHookInput, resolveDbPath, writeStaging, openHookDb, isDirectInvocation, payloadWriter, storeRefusesWrites, blockOutput, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
+import { actingSessionAt, type LaneRef } from '../fork-owner.js'
 import { extractLastAssistantText, extractHandbackReport } from './stop.js'
 import { hookStoreOn, hookTreeOf } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
@@ -330,6 +331,12 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     const dbPath = resolveDbPath(cwd)
     const at = eventNowSec()
     const ref = sessionId && agentId ? { sessionId, agentId } : null
+    // D904, round seven: the lane this stop settles is read at its present
+    // owner where a fork's link moved it (a late stop under the original's
+    // id); the stop's own rows and its list keep the session the client
+    // sent. With no link that moved this subagent, `lane` is `ref`.
+    const laneSession = ref ? actingSessionAt(dbPath, { sessionId: ref.sessionId, agentId: ref.agentId }, (p) => openHookDb(p, { timeoutMs: STOP_GUARD_TIMEOUT_MS })) : null
+    const lane = ref && laneSession !== null ? { sessionId: laneSession, agentId: ref.agentId } : null
 
     // The guard read, once, on its own budget (STOP_GUARD_TIMEOUT_MS, by
     // the clock from the open, for every read on the connection): the
@@ -344,7 +351,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // placed by the run its stop's transcript path names, where its session
     // launched that run; before the stop is read, so its summary is the
     // run's. Only a path that names a run opens the store for it.
-    if (ref && !codex && workflowRunOfTranscriptPath(transcript) !== null) placeAtStopOn(dbPath, ref, transcript!, at)
+    if (lane && !codex && workflowRunOfTranscriptPath(transcript) !== null) placeAtStopOn(dbPath, lane, transcript!, at)
     // The field check's sign at a stop (field-check.ts stopLosesItsRun): a
     // lane the registry places in an open run stops with a path naming none;
     // read on the guard's connection below, written only where it shows.
@@ -355,10 +362,10 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
       try {
         guard = openHookDb(dbPath, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })
         guard.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()
-        stop = atStopOn(guard, ref, agentType)
-        if (transcript !== null && workflowRunOfTranscriptPath(transcript) === null) lostRun = stopLosesItsRun(guard, { sessionId: ref.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript })
+        stop = atStopOn(guard, lane, agentType)
+        if (transcript !== null && workflowRunOfTranscriptPath(transcript) === null) lostRun = stopLosesItsRun(guard, { sessionId: lane!.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript })
         // The sign working again, only where a finding of it is held.
-        else if (transcript !== null && stopKeepsItsRun(guard, { sessionId: ref.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript }) !== null) {
+        else if (transcript !== null && stopKeepsItsRun(guard, { sessionId: lane!.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript }) !== null) {
           keptRun = guard.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`${FIELD_FINDING_PREFIX}stop-path`) !== undefined
         }
       } catch (err) {
@@ -422,7 +429,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
         return
       }
       try {
-        legStopped = await legStop(db, dbPath, ref, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType })
+        legStopped = await legStop(db, dbPath, lane!, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType })
       } finally {
         db.close()
       }
@@ -435,14 +442,14 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     // write takes the report staged, as below, and the drain stamps it the
     // same way from the registration.
     if (ref && !stop.leg && stop.workflowRun !== null) {
-      if (await workflowLaneStop(dbPath, ref, content, at, { replyCut, ...(remarks !== undefined ? { remarks } : {}) })) return
+      if (await workflowLaneStop(dbPath, { ...ref, ...(lane!.sessionId !== ref.sessionId ? { laneSessionId: lane!.sessionId } : {}) }, content, at, { replyCut, ...(remarks !== undefined ? { remarks } : {}) })) return
     }
 
     // A subagent exactly as today (D305), one whose start was dropped
     // (D334), a leg the hook may not write as the journal, or the client's
     // own internal agent (D263): its report staged, its registration
     // retired (a leg's as finished).
-    const andRetire = ref ? (w: DatabaseType) => retire(w, ref.sessionId, ref.agentId, at) : undefined
+    const andRetire = lane ? (w: DatabaseType) => retire(w, lane.sessionId, lane.agentId, at) : undefined
     let retired = false
     if (content) {
       dbg('hook:subagent-stop', internal ? 'unregistered and untyped — the client\'s own internal agent' : 'a subagent\'s report', { agentId: agentId ?? null })
@@ -477,7 +484,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
 /** A workflow subagent's stop through the hooks door (FlatStore
  *  retireWorkflowLane); false when the door could not write it, so the
  *  report is staged as any subagent's. */
-async function workflowLaneStop(dbPath: string, ref: LegRef, content: string | null, at: number, extra: { replyCut: Record<string, number> | null; remarks?: string[] | null }): Promise<boolean> {
+async function workflowLaneStop(dbPath: string, ref: LaneRef, content: string | null, at: number, extra: { replyCut: Record<string, number> | null; remarks?: string[] | null }): Promise<boolean> {
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath)

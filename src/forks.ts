@@ -104,8 +104,10 @@ export const FORK_VIAS: ReadonlySet<string> = new Set(['branch', 'fork', 'backgr
  *     file), and in it the first `claude_code_session` entry that is not the
  *     fork itself and whose via is `branch`, `fork` or `background` (D906:
  *     `subprocess` and an unknown via name no origin). A row of another
- *     version or shape is silently unused; a row older than a carried row
- *     naming another session is inherited, and passed over (Argon 13);
+ *     version or shape is silently unused; a row with its origin's carried
+ *     rows before it and another session's after it is inherited, and
+ *     passed over (Argon 13, Neon 7); a later row naming no qualifying
+ *     entry leaves the earlier one;
  *  2. else the carried rows: rows whose `sessionId` is the fork's and whose
  *     `session_id` or `requestSessionId` names another session, the newest
  *     of them (by its `timestamp`, then its place).
@@ -146,7 +148,9 @@ export function originFromTranscript(transcriptPath: unknown, sessionId: string)
       const entry = (r['sessions'] as unknown[]).find((e): e is Record<string, unknown> => e !== null && typeof e === 'object' && !Array.isArray(e)
         && (e as Record<string, unknown>)['type'] === 'claude_code_session' && okId((e as Record<string, unknown>)['id'])
         && typeof (e as Record<string, unknown>)['via'] === 'string' && FORK_VIAS.has((e as Record<string, unknown>)['via'] as string))
-      provenance = entry === undefined ? null : { origin: String(entry['id']), via: String(entry['via']), place: i }
+      // Neon 7: a later row with no qualifying entry (a "subprocess" one)
+      // leaves the earlier provenance as it was.
+      if (entry !== undefined) provenance = { origin: String(entry['id']), via: String(entry['via']), place: i }
       continue
     }
     const named = [r['session_id'], r['requestSessionId']].find(okId)
@@ -159,7 +163,12 @@ export function originFromTranscript(transcriptPath: unknown, sessionId: string)
   // Argon 13, D906: a provenance row older than a carried row naming
   // another session is the original's own, inherited (a copy of a branch
   // whose own row is not written yet): the carried rows decide.
-  if (provenance !== null && carriedPlaces.some((c) => c.place > provenance!.place && c.origin !== provenance!.origin)) provenance = null
+  // Neon 7: only a row with the origin's carried rows before it and another
+  // session's after it is inherited; a fork's own row at the head of its
+  // transcript (Claude Code writes it there) stands before any carried row.
+  if (provenance !== null
+    && carriedPlaces.some((c) => c.place < provenance!.place && c.origin === provenance!.origin)
+    && carriedPlaces.some((c) => c.place > provenance!.place && c.origin !== provenance!.origin)) provenance = null
   if (provenance !== null) {
     return {
       origin: provenance.origin, readable: true, by: 'derived-from',
@@ -294,7 +303,7 @@ export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, pro
       out.push(fork)
       continue
     }
-    if (link.kind !== 'copy' && link.kind !== 'unknown') continue
+    if (link.kind !== 'copy' && link.kind !== 'unknown' && link.kind !== 'event') continue
     const { awaitsPrompt: _b, ...rest } = link
     void _b
     recordForkLinkMoving(db, fork, ({
@@ -319,6 +328,10 @@ export function forkStartLine(link: ForkLink, openOfOrigin: readonly string[] = 
     const stays = openOfOrigin.length === 0 ? ''
       : ` The open ${openOfOrigin.length === 1 ? 'run' : 'runs'} ${openOfOrigin.map((r) => `"${r}"`).join(', ')} ${openOfOrigin.length === 1 ? 'stays' : 'stay'} with session ${link.origin}: ${openOfOrigin.length === 1 ? 'its result comes' : 'their results come'} there, not here.`
     return `treecontext: this session was forked from session ${link.origin}, as its transcript shows (a copy, made with /fork or --fork-session); it has the conversation already, so no re-orientation packet follows.${stays}`
+  }
+  // Neon 9: a fork linked by an event of it that named its origin's work.
+  if (link.kind === 'event' && link.origin !== null) {
+    return `treecontext: this session was forked from session ${link.origin}, known by ${link.sign}. It has the conversation already, so no re-orientation packet follows${link.followed === true ? '; the work that session had open came with it' : ''}.`
   }
   return 'treecontext: this session is a fork whose origin the journal does not know: nothing its start carried named the session it came from. It has the conversation already, so no re-orientation packet follows.'
 }
@@ -345,8 +358,15 @@ export function originChapterAsOfFork(db: RegistryHandle, origin: string, at: nu
 
 /** D892: the line a /clear's packet in a copy carries in place of saying no
  *  chapter summary exists, when the copy's own line holds none. */
-export function copyChapterPointerLine(origin: string, linkedAt: number, chapter: { nodeId: string } | null): string {
+export function copyChapterPointerLine(origin: string, linkedAt: number, chapter: { nodeId: string } | null, kind: 'copy' | 'branch' = 'copy'): string {
   const when = new Date(linkedAt * 1000).toISOString()
+  // Neon 8: a branch whose original was written to after it started is
+  // pointed to the original's chapter as of the /branch, as a copy is.
+  if (kind === 'branch') {
+    return chapter !== null
+      ? `This session continues a branch of session ${origin}, made at ${when}; that session went on after it, and its chapter summary as of the /branch is ${chapter.nodeId}: read it with treecontext_export and node_id "${chapter.nodeId}". It is the original's: a chapter summary written here supersedes it only if it names it.`
+      : `This session continues a branch of session ${origin}, made at ${when}; that session went on after it and held no chapter summary then, and this branch has none of its own yet.`
+  }
   return chapter !== null
     ? `This session continues a copy of session ${origin}, made at ${when}; that session's chapter summary as of then is ${chapter.nodeId}: read it with treecontext_export and node_id "${chapter.nodeId}". It is the original's, not this copy's: a chapter summary written here supersedes it only if it names it.`
     : `This session continues a copy of session ${origin}, made at ${when}; that session held no chapter summary then, and this copy has none of its own yet.`

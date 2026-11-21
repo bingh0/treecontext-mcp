@@ -1,91 +1,233 @@
 /**
- * Owner resolution (D904): after a fork's link moved the origin's open work
- * (fork-move.ts), an event that still comes under the ORIGINAL's id (a hook
- * run that began before the /branch, a row staged before it and drained
- * after, an event held through an outage and replayed after) is the
- * owner's: the session whose id is on the row now. One function, applied
- * at the three entry paths: the hook entry (server/hook-dispatch.ts), the
- * staging drain's stamping (server/ingestion.ts) and the held replay
- * (hooks/door-replay.ts).
+ * Owner resolution (D904, round seven): after a fork's link moved the
+ * origin's open work (fork-move.ts), an event that still comes under the
+ * ORIGINAL's id (a hook run that began before the /branch, a row staged
+ * before it and drained after, an event held through an outage and
+ * replayed after) keeps that id: its journal row, its staged row, its held
+ * event, its list, its told-once lines are the original's, as the client
+ * sent them. Only where a registry lane or a launch is looked up or changed
+ * for the agent or task the event names is the PRESENT owner used, and only
+ * when a link's moved set names that agent or task, moved from a session
+ * of the event session's /clear line. Otherwise the owner is the event's
+ * own session, exactly as before forks.
  *
  * The rule, in order:
  *  1. a subagent row registered under (session, agent): that session;
- *  2. a subagent a link moved from this session (or from a session it
- *     was moved to before): the session holding its row now;
- *  3. a task of a launch: the session on the launch row now;
- *  4. RE-HOMING: an event of a session whose open work a link moved,
- *     made before that fork started (a start or a launch of the original
- *     held through an outage, landing after the move), is the fork's: the
- *     subagent or launch it starts is registered under the fork, as it
- *     would have been moved had it landed in time. An event made after
- *     the fork started is the original's own (a /resume of it).
- * Otherwise the session itself. A session with no fork resolves to
- * itself without a read past the link rows (none exist).
+ *  2. an agent or a task a link moved from a session of the event
+ *     session's /clear line: the session holding its row now (followed on
+ *     through a later move);
+ *  3. RE-HOMING, for a start only (a SubagentStart, a Workflow launch's
+ *     PostToolUse): a start of a session whose open work a link moved, made
+ *     before that fork started, is the fork's. At a replay the event's
+ *     recorded moment says so; live (no moment), the session's state does:
+ *     it ended by "resume", a link took its work, and it was not resumed
+ *     since (K4).
+ * Otherwise the session itself.
+ *
+ * The hooks reach it through actingSessionOf, behind the marker beside the
+ * store that a session's work was moved (fork-moved-from-<id>): a session
+ * no link moved work from costs one stat and resolves to itself. The drain
+ * calls ownerOf directly (one keyed read where the row is registered).
  */
-import { forksOf, movedNow } from './persistence/fork-links.js'
-import { hasRegistry, type RegistryHandle } from './persistence/session-registry.js'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { forkLinkOf, forksOf, movedNow, type ForkLink } from './persistence/fork-links.js'
+import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
+import { sessionsDir } from './session-beacon.js'
+import { replaying } from './hooks/replay-context.js'
+import { sessionEndNoticer } from './session-ends.js'
 
 export interface OwnerQuery {
   sessionId: string
   agentId?: string | null
   taskId?: string | null
-  /** The moment the event was made (a held event's recorded moment); a
-   *  live hook's is now. */
+  /** The event starts the agent or the launch it names (a SubagentStart,
+   *  a Workflow launch's PostToolUse): re-homing applies. */
+  start?: boolean
+  /** The moment the event was made (a held event's recorded moment); none
+   *  for a live hook. */
   at?: number
 }
 
 const MAX_HOPS = 64
+
+const safeName = (s: string): string => s.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128)
+
+/** The marker beside the store that a link moved work from this session. */
+export function movedFromPath(dbPath: string, sessionId: string): string {
+  return join(sessionsDir(dbPath), `fork-moved-from-${safeName(sessionId)}`)
+}
+/** Written where a link that took work is recorded, for its origin and
+ *  every session its moved set names as `from`. */
+export function markMovedFrom(dbPath: string, sessionId: string): void {
+  try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(movedFromPath(dbPath, sessionId), '', { mode: 0o600 }) } catch { /* its late events act under its own id */ }
+}
+/** The marker for a link's origin and each session it moved work from. */
+export function markMovedFromLink(dbPath: string, link: ForkLink | null): void {
+  const m = movedNow(link)
+  if (link === null || link.origin === null || m === null) return
+  for (const s of new Set([link.origin, ...m.tasks.map((t) => t.from), ...m.lanes.map((l) => l.from)])) markMovedFrom(dbPath, s)
+}
+/** A session's marker goes once no work moved from it is still open (its
+ *  moved launches all ended, its moved lanes all stopped or settled):
+ *  read at its start. */
+export function pruneMovedFrom(db: RegistryHandle, dbPath: string, sessionId: string): void {
+  const p = movedFromPath(dbPath, sessionId)
+  if (!existsSync(p)) return
+  try {
+    if (!movedWorkOpen(db, sessionId)) rmSync(p, { force: true })
+  } catch { /* kept: costs a read at its agent events */ }
+}
+
+/** Whether work a link moved from `sessionId` is still open where it went. */
+function movedWorkOpen(db: RegistryHandle, sessionId: string): boolean {
+  const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
+  for (const c of candidateOrigins(db, sessionId)) {
+    for (const f of forksOf(db, c)) {
+      const m = movedNow(f.link)
+      if (m === null) continue
+      for (const t of m.tasks.filter((x) => x.from === sessionId)) {
+        const r = db.prepare('SELECT 1 FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL').get(t.task)
+        if (r !== undefined) return true
+      }
+      for (const l of m.lanes.filter((x) => x.from === sessionId)) {
+        const r = db.prepare(`SELECT 1 FROM session_registry WHERE agent_id = ? AND stopped_at IS NULL${ended}`).get(l.agent)
+        if (r !== undefined) return true
+      }
+    }
+  }
+  return false
+}
+
+/** The session whose rows an event's registry or launch act reads (the
+ *  rule above), behind the marker: a hook's entry point. */
+export function actingSessionOf(db: RegistryHandle, dbPath: string, q: OwnerQuery): string {
+  try {
+    if (!existsSync(movedFromPath(dbPath, q.sessionId))) return q.sessionId
+  } catch { return q.sessionId }
+  const at = q.at ?? replaying()?.at
+  return ownerOf(db, { ...q, ...(at !== undefined ? { at } : {}) })
+}
+
+/** The sessions a link that moved work of `s`'s /clear line can have as
+ *  its origin: every session continuing a session of that line. */
+function candidateOrigins(db: RegistryHandle, s: string): string[] {
+  const out = new Set<string>()
+  let later: { get(...a: unknown[]): unknown } | null = null
+  try { later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?") } catch { later = null }
+  for (const x of registryChainOf(db, s)) {
+    out.add(x)
+    let cur = x
+    for (let i = 0; i < MAX_HOPS && later !== null; i++) {
+      const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
+      if (!next) break
+      cur = next.key.slice('session_chain:'.length)
+      if (out.has(cur)) break
+      out.add(cur)
+    }
+  }
+  return [...out]
+}
+
+/** The session a link's moved set took `id` to from a session of `s`'s
+ *  /clear line, followed on; null where no moved set names it so. */
+function movedHolder(db: RegistryHandle, s: string, kind: 'lane' | 'task', id: string): string | null {
+  let holder: string | null = null
+  let from = s
+  for (let hops = 0; hops < MAX_HOPS; hops++) {
+    const line = new Set(registryChainOf(db, from))
+    let next: string | null = null
+    for (const c of candidateOrigins(db, from)) {
+      for (const f of forksOf(db, c)) {
+        const m = movedNow(f.link)
+        if (m === null) continue
+        const named = kind === 'lane' ? m.lanes.some((l) => l.agent === id && line.has(l.from)) : m.tasks.some((t) => t.task === id && line.has(t.from))
+        if (named && f.session !== from) next = f.session
+      }
+    }
+    if (next === null || next === holder) break
+    holder = next
+    from = next
+  }
+  if (holder === null) return null
+  // The row is there now (a move back leaves no moved set naming it).
+  try {
+    const there = kind === 'lane'
+      ? db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(holder, id)
+      : db.prepare('SELECT 1 FROM workflow_launches WHERE task_id = ? AND session_id = ?').get(id, holder)
+    return there !== undefined ? holder : null
+  } catch { return null }
+}
 
 /** The session that owns what the event names (the rule above). */
 export function ownerOf(db: RegistryHandle, q: OwnerQuery): string {
   const s = q.sessionId
   const agent = typeof q.agentId === 'string' && q.agentId !== '' ? q.agentId : null
   const task = typeof q.taskId === 'string' && q.taskId !== '' ? q.taskId : null
-  if (agent === null && task === null) return s
+  if (agent === null && task === null && q.start !== true) return s
   try {
     if (agent !== null && hasRegistry(db)) {
       if (db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, agent) !== undefined) return s
-      const moved = movedOwner(db, s, (m) => m.lanes.some((l) => l.agent === agent))
+      const moved = movedHolder(db, s, 'lane', agent)
       if (moved !== null) return moved
     }
     if (task !== null) {
-      const r = db.prepare('SELECT session_id FROM workflow_launches WHERE task_id = ?').get(task) as { session_id: string | null } | undefined
-      if (r?.session_id) return r.session_id
+      const moved = movedHolder(db, s, 'task', task)
+      if (moved !== null) return moved
     }
-    return rehomed(db, s, q.at) ?? s
+    if (q.start === true) return rehomed(db, s, q.at) ?? s
+    return s
   } catch {
     return s
   }
 }
 
-/** The session a link moved what `pred` names to, from `s`, followed on
- *  (a second branch moves it again); null where none did. */
-function movedOwner(db: RegistryHandle, s: string, pred: (m: NonNullable<ReturnType<typeof movedNow>>, from: string) => boolean): string | null {
-  let cur = s
-  let found: string | null = null
-  for (let hops = 0; hops < MAX_HOPS; hops++) {
-    const next = forksOf(db, cur).find((f) => {
-      const m = movedNow(f.link)
-      return m !== null && pred(m, cur)
-    })
-    if (next === undefined) break
-    found = next.session
-    cur = next.session
-  }
-  return found
+/** RE-HOMING of a start: the fork that took `s`'s work where the start
+ *  belongs to it (rule 3); the newest such. */
+function rehomed(db: RegistryHandle, s: string, at: number | undefined): string | null {
+  const takers = forksOf(db, s).filter((f) => movedNow(f.link) !== null)
+  if (takers.length === 0) return null
+  if (at !== undefined) return takers.filter((f) => at < (f.link.startedAt ?? f.link.at)).at(-1)?.session ?? null
+  // Live: the session ended by "resume" (a /branch) and was not resumed
+  // after the newest link that took its work.
+  if (!registryHasColumn(db, 'ended')) return null
+  const resumed = registryHasColumn(db, 'resumed_at') ? ', resumed_at' : ''
+  const self = db.prepare(`SELECT ended, noticed_by${resumed} FROM session_registry WHERE session_id = ? AND agent_id = ''`).get(s) as { ended: string | null; noticed_by: string | null; resumed_at?: number | null } | undefined
+  if (self === undefined || self.ended !== 'session-end' || self.noticed_by !== sessionEndNoticer('resume')) return null
+  const newest = takers.at(-1)!
+  if (typeof self.resumed_at === 'number' && self.resumed_at >= newest.link.at) return null
+  return newest.session
 }
 
-/** RE-HOMING: the fork that took this session's work, where the event was
- *  made before that fork started; the newest such, followed on. */
-function rehomed(db: RegistryHandle, s: string, at: number | undefined): string | null {
-  if (at === undefined) return null
-  let cur = s
-  let found: string | null = null
-  for (let hops = 0; hops < MAX_HOPS; hops++) {
-    const next = forksOf(db, cur).filter((f) => movedNow(f.link) !== null && at < (f.link.startedAt ?? f.link.at)).at(-1)
-    if (next === undefined) break
-    found = next.session
-    cur = next.session
+/** actingSessionOf on its own short connection, opened only behind the
+ *  marker: a hook with no connection open yet. */
+export function actingSessionAt(dbPath: string, q: OwnerQuery, open: (path: string) => { close(): void } & RegistryHandle): string {
+  try {
+    if (!existsSync(movedFromPath(dbPath, q.sessionId))) return q.sessionId
+    const db = open(dbPath)
+    try { return actingSessionOf(db, dbPath, q) } finally { db.close() }
+  } catch { return q.sessionId }
+}
+
+/** A lane reference whose registry acts read the lane's present owner
+ *  while its journal rows keep the event's session (FlatStore's lane door). */
+export interface LaneRef { sessionId: string; agentId: string; laneSessionId?: string }
+
+/** The sessions links at `sessions` moved work from (every `from` of their
+ *  moved sets; with `agentId`, the sessions that agent's row was moved
+ *  from), each once, not among `sessions`: where a moved lane's earlier
+ *  rows, and a waiting lane left with the original, are (Neon 5). None
+ *  for a session no link moved work to. */
+export function movedFromOf(db: RegistryHandle, sessions: readonly string[], agentId?: string): string[] {
+  const out: string[] = []
+  const seen = new Set(sessions)
+  const queue = [...sessions]
+  for (let i = 0; i < queue.length && i < MAX_HOPS; i++) {
+    let m = null
+    try { m = movedNow(forkLinkOf(db, queue[i]!)) } catch { m = null }
+    if (m === null) continue
+    const from = agentId !== undefined ? m.lanes.filter((l) => l.agent === agentId).map((l) => l.from) : [...m.tasks.map((t) => t.from), ...m.lanes.map((l) => l.from)]
+    for (const f of from) if (!seen.has(f)) { seen.add(f); out.push(f); queue.push(f) }
   }
-  return found
+  return out
 }
