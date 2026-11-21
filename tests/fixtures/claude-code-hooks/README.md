@@ -274,3 +274,174 @@ never), and an output-cap run at
 `CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500` in which the subagent asked for a long
 essay was not cut off (the committed `main-turn-output-cap` ran at 300 and
 caught the main agent's own turn instead).
+
+## 2.1.330 (recorded 2026-11-21, Linux)
+
+Eleven recordings, made for the beta.5 workflow cut with the recording script
+`docs/review/beta5-recording-script.md`. Unlike the 2.1.327 and 2.1.328
+headless sets, every one of these is an interactive session at a terminal: the
+owner started `claude --model haiku --permission-mode bypassPermissions` in a
+fresh probe directory (the dump hook registered on all 33 event names by
+`setup-recording.sh`), pasted the prompts (the first prompt of each main session
+holds a `<pasted_content>` block), and typed the `/clear`, the `/exit` and the
+`say hello` turns. Each `.ndjson` is the dump files in name order, one payload
+per line. The Claude Code version of each session was read from the client's own
+transcripts (the `version` field, one value per line); it was not assumed. Every
+session of every recording here is `2.1.330`, so all eleven sit in this folder.
+The main agent and every subagent ran on `claude-haiku-5-5` (the `model` of
+each main session's `SessionStart`, and `defaultModel` and each agent's `model`
+in the run records); the main sessions ran at effort `medium`. The `treecontext
+--version` on the probe machine reads `0.1.0-beta.4`; as before, no payload
+names it. The owner's own configuration was loaded: the treecontext MCP server
+and hooks ran too, each recording into a throwaway store of its own
+(`rec1a-5a2ff3`, `rec1b-926645`, `rec1c-983302`, `rec1e-02bd8a`, `rec4a-c5936d`,
+`rec4b-bec025`, kept as the server reported them), and `InstructionsLoaded`
+names the user's instruction file (the path only).
+
+Scrubbed as the 2.1.327 and 2.1.328 sets, with the same five substitutions in the
+same order, plus one more:
+
+| Order | What it is | Becomes |
+| --- | --- | --- |
+| 1 | the client's folder name for the scratch path | `-probe-work` |
+| 2 | the scratch directory (a different one for each recording) | `/probe/work` |
+| 3 | the client's configuration directory | `/home/dev/.claude` |
+| 4 | the home directory | `/home/dev` |
+| 5 | the user name, as a whole word | `dev` |
+| 6 | the client's warning that the sign-in is about to end: the whole notice, from `Warning:` to the end of its last sentence | `[sign-in notice removed]` |
+
+The sixth is new with this set. It is text the client wrote into the output of
+a `treecontext run` worker (the worker is a `claude -p` process; its output
+carries the warning on the line after the store line), and it states when the
+owner's sign-in ends. It is replaced as one whole piece, 22 times: lines 19 and
+20 of `workflow-1-subagent-1-worker`; 22, 23, 27, 28 of
+`workflow-2-subagents-1-worker-each`; 19, 20, 32, 33, 38, 39, 46, 47, 56, 57 of
+`workflow-2-subagents-chains-of-2-and-3-workers`; 35, 36, 43, 44 of
+`workflow-worker-before-and-after-clear`; 28, 29 of
+`workflow-worker-clear-bare-sleep-refused`. Each pair is a `PostToolUse` and the
+`PostToolBatch` that repeats it. Nothing else on those lines changed. The user
+name as a whole word occurred only inside the paths of substitutions 1 to 4, so
+substitution 5 changed nothing in this set. The scrub changed no event name, no
+key order and no line count (checked line by line against the raw files), and a
+search for the user name, the home directory, the scratch directories and the
+host name finds none of them.
+
+Read and scanned, every line of every recording and run file (D577): the
+prompts (the owner's pasted scripts and the framed worker prompts), every final
+and intermediate message, every `tool_input` and `tool_response`, the
+`InstructionsLoaded` and `SessionStart` fields, the run records and the
+journals. What was found and the ruling on each:
+
+- the sign-in warning (above): replaced; the only private text found;
+- the store names (`rec1a-5a2ff3` and the five others): kept, as the earlier
+  sets keep every throwaway store name; each store was made for the recording
+  and holds only that recording's own events, at
+  `/home/dev/.treecontext/stores/<name>/treecontext.db`; the
+  `treecontext_status` and `treecontext_query` results in
+  `workflow-worker-before-and-after-clear` (lines 53, 56),
+  `workflow-worker-clear-bare-sleep-refused` (40, 43),
+  `terminal-clear-with-subagents-running` (36, 38) and
+  `terminal-two-clears-with-subagents-running` (36, 38, 51) quote only the
+  probe's own earlier turns and tool calls (read in full);
+- `workflow-detached-worker-alive-at-result` line 22 (a `pgrep -af` listing):
+  a process id, the worker's own command line, the client's shell-snapshot path
+  under `/home/dev/.claude/shell-snapshots/`, `/tmp/claude-814f-cwd` and the node
+  install path `/home/dev/.nvm/versions/node/v24.22.3/bin`; kept, nothing but
+  the probe's own process and an ordinary tool path;
+- `InstructionsLoaded` (the first lines of each main session and the start of
+  each worker): the path `/home/dev/.claude/CLAUDE.md` and `memory_type`
+  `User`; the payload carries none of the file's text; kept;
+- the model's own remarks (that `pause.sh` only runs `sleep`, the
+  re-orientation after each `/clear` that reports no resume pointers): about the
+  probe only; kept;
+- the `treecontext run` worker's own words (`exited with code 0 and is
+  retired`, the worker session names `worker-<hex>`, summary row ids):
+  treecontext's output for a throwaway store; kept;
+- session ids, agent ids, task ids, run ids, tool-call ids, prompt ids, the
+  `/tmp/claude-1000/-probe-work/...` task paths and every process id: the
+  client's or the machine's own; kept as in the earlier sets.
+
+Nothing was left out for private text. The run files are the client's own
+`journal.jsonl` and run record for each workflow run, at
+`run-files/<recording>/<session>/subagents/workflows/<runId>/journal.jsonl` and
+`run-files/<recording>/<session>/workflows/<runId>.json`, scrubbed the same way
+(the sixth substitution found nothing in them); the agents' own transcripts and
+the saved scripts are left out. A run's journal lies under the session that
+launched it and its run record under the session that was current when it
+finished, so after a `/clear` they sit in different session folders (the four
+recordings with a `/clear`). Where no session saw the run finish (the two
+`/exit` recordings) there is a journal and no run record, as in
+`session-killed-with-workflow-running`; the backgrounded one's journal is in
+both of its sessions' folders, byte for byte alike. As in 2.1.327, the event
+list's guard counts only `.ndjson` files, and run files are never replayed.
+
+New facts these recordings hold:
+
+- **The client refuses a bare `sleep`.** A Bash call whose command is only
+  `sleep N` (here 25, 40 and 60) is not run. The client sends no `PreToolUse`,
+  no `PostToolUse` and no `PostToolUseFailure` for it. The only event is the next
+  `PostToolBatch`, whose call's `tool_response` is the string
+  `<tool_use_error>Blocked: standalone sleep 25. To wait for a condition, use
+  Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait
+  for a command you started, use run_in_background: true. Do not chain shorter
+  sleeps to work around this block.</tool_use_error>` (the number is the
+  command's). It is at line 20 of `workflow-detached-worker-alive-at-result`, and
+  at lines 23 and 24 of `workflow-worker-clear-bare-sleep-refused` (one in a
+  `treecontext run` worker, one in a workflow subagent). A subagent told to run
+  one reports the refusal in its final message (lines 30 and 51 there, and the
+  run record's `result` for it). `sh pause.sh N` is not refused (the other
+  recordings).
+- **An untyped `SubagentStop`.** After a main-agent turn the client sends a
+  `SubagentStop` for a helper of its own that is not one of the workflow's
+  agents: `agent_type` is the empty string, `agent_id` is an id that no
+  `SubagentStart` announced, `agent_transcript_path` is
+  `<project>/<session>/subagents/agent-<id>.jsonl` (not under
+  `subagents/workflows/<runId>/`), and it carries `background_tasks` and
+  `session_crons` like the others. `last_assistant_message` is a few words such
+  as `check the workflow result` in some and absent in others. It comes right
+  after the turn's `Stop` (line 12 of `workflow-1-subagent-1-worker`, line 52 of
+  `workflow-reviewers-under-a-brief`) or after the last turn of the session. It
+  is in every recording of this set except `terminal-exit-with-workflow-running`.
+  A reading that takes every `SubagentStop` for a subagent finishing must tell
+  these apart by `agent_type` and by the missing `SubagentStart`. That it is the
+  client's own suggestion helper is the recorder's reading; no payload names it.
+- **`SessionStart` with `source` `fork`.** After the choice to move to the
+  background and exit (`terminal-exit-move-to-background` line 19) a new session
+  id starts with `source` `fork`, carrying `seconds_since_last_response` (30),
+  `context_tokens` (45093), `prompt_cache_likely_expired` (false) and
+  `estimated_cache_write_usd` (0.009), and no `model`. An `InstructionsLoaded`
+  (line 20) and a `UserPromptSubmit` (line 21) follow under the new session id.
+- **The failed notification.** That `UserPromptSubmit`'s prompt is a
+  `<task-notification>` with three children only: `<task-id>` (the original
+  task), `<status>failed</status>` and `<summary>` ("Background workflow ... was
+  checkpointed for the background fork but could not be resumed (a carried
+  workflow runs again only through the Workflow tool). To resume manually:
+  Workflow({scriptPath: ..., resumeFromRunId: ...})"). It has no `tool-use-id`,
+  no `output-file`, no `result`, no `diagnostics` and no `usage`, unlike the
+  `completed` notifications. The fork's `Stop` (line 26) lists no background
+  task.
+
+| Recording | What it shows |
+| --- | --- |
+| `workflow-1-subagent-1-worker.ndjson` | 30 lines, 2 sessions. A workflow of 1 subagent that runs one `treecontext run --run wfw1a --role probe-worker ... -- claude -p --model haiku` in a Bash call. Main session, lines 1 to 12 and 19 to 30: launch 3 to 5, `SubagentStart` 6, `Stop` 10 (workflow `running`), the subagent's `PreToolUse` 11, an untyped `SubagentStop` 12, its `PostToolUse` 19 (the worker's stdout: store line, notice, `ok`, treecontext's retire line) and `PostToolBatch` 20, `SubagentStop` 21, the notification 22, a later turn 23 to 28, an untyped `SubagentStop` 29, `SessionEnd` `prompt_input_exit` 30. The worker is a session of its own, lines 13 to 18, under a different session id, with no `agent_id`, no `agent_type` and no link to the workflow or the subagent: `InstructionsLoaded`, `SessionStart` `startup`, `UserPromptSubmit` (treecontext's framing: "you are a one-off probe-worker worker of the run ..."), the answer `ok`, `Stop`, `SessionEnd` `other`. It starts and ends inside the subagent's Bash call. |
+| `workflow-2-subagents-1-worker-each.ndjson` | 36 lines, 3 sessions. Two subagents each run one worker. Main session: launch 3 to 5, `SubagentStart` 6 and 8, `Stop` 10, the two Bash calls 11 and 14 (`ok1`, `ok2`), their `PostToolUse` 22 and 27, `SubagentStop` 29 and 30, notification 31, an untyped `SubagentStop` 35, `SessionEnd` 36. Two worker sessions, each its own session id, overlapping in time: the first at lines 12 to 15 and 19 to 21 (prompt `ok1`), the second at 16 to 18 and 24 to 26 (prompt `ok2`); each ends `SessionEnd` `other`. Both reported the one store `rec1b-926645`. |
+| `workflow-2-subagents-chains-of-2-and-3-workers.ndjson` | 63 lines, 6 sessions. Two subagents, one running a chain of 2 workers (`a1`, `a2`, subagent `a4f4ad`) and one a chain of 3 (`b1` to `b3`, subagent `af57c3`), each call started after the one before it ended: the chain-of-2's `PreToolUse` at 11 and 21 with `PostToolUse` at 19 and 38; the chain-of-3's `PreToolUse` at 22, 37 and 48 with `PostToolUse` at 32, 46 and 56. Five worker sessions, one per call (`a1` 14 to 18; `a2` 25, 27, 35, 36; `b1` 26, 28, 30, 31; `b2` 41 to 45; `b3` 50 to 55). `SubagentStop` 52 and 58, notification 59 (`agents_done` 2, `tool_uses` 5), untyped `SubagentStop` 12 and 62. |
+| `workflow-detached-worker-alive-at-result.ndjson` | 30 lines, 2 sessions. One subagent starts a worker detached (`nohup treecontext run ... &`, line 12; its `PostToolUse` 13 has empty stdout, 33 ms), returns `started` (`SubagentStop` 18), and the notification arrives (19) while the worker lives: the next turn's `pgrep` (21 to 23) lists the worker's process, `treecontext run --run wfw1d`, still running. The worker is a session of its own (lines 15 to 17 start it; 26 to 28 end it, `SessionEnd` `other`, after the main turn's `Stop` at 25): it stops after the workflow's result. **The worker did not wait.** It was told to run the bare `sleep 60`, which the client's Bash tool refused (`PostToolBatch` line 20, wording above), so its final message (26) says the sleep did not run and it never answers `late`. The recording shows a worker alive when the result arrives, not one that slept the minute. Untyped `SubagentStop` 11 and 29. |
+| `workflow-worker-before-and-after-clear.ndjson` | 65 lines, 4 sessions. A workflow of 2 subagents, `before` (a worker whose prompt runs `sh pause.sh 40`) and `after` (`sh pause.sh 25`, then a worker). The `/clear` was typed with `before`'s worker already running (that worker's session is lines 20 to 23 and 38 to 42; it ends after the clear). `SessionEnd` `clear` at 24, `SessionStart` `clear` at 25 (session id 2db2614f becomes 004cd6c4). `after`'s `PostToolUse` of `sh pause.sh 25` (26, 27) and its next call, the worker (28, `PostToolUse` 35, 36), and the `SubagentStop` of `after` and `before` (37, 45) all carry the new session id. The worker started after the clear is a third session (29 to 34). The notification (46) lands in the new session, which re-orients through treecontext (48 to 64: `ToolSearch`, `treecontext_status`, `treecontext_query`) and ends `prompt_input_exit`. Untyped `SubagentStop` 17. |
+| `workflow-worker-clear-bare-sleep-refused.ndjson` | 52 lines, 3 sessions: **the first try of the one above**, kept as a second recording. `SessionEnd` `clear` at 20, `SessionStart` `clear` at 21. It shows a subagent's Bash call that began before the `/clear` ending under the new session id: `PreToolUse` at line 16 under the old session id, `PostToolUse` and `PostToolBatch` at 28 and 29 under the new one. It also holds the refusal's own text: the bare `sleep 40` in the worker (line 23) and `sleep 25` in the `after` subagent (line 24), each only a `PostToolBatch`. So only one worker ran (its session: 17, 18, 22 to 27). The notification (32) carries `after`'s refusal message as that subagent's result; `after` stops at 30, `before` at 31. Untyped `SubagentStop` 19 and 51. |
+| `workflow-reviewers-under-a-brief.ndjson` | 74 lines, 1 session. The agent type `reviewer` (a custom agent file in the probe directory, model haiku) under a brief. Lines 3 to 12: the brief, written with `treecontext_insert` (`metadata` `kind` `brief`, `brief_for` `reviewer`), and an untyped `SubagentStop` 12. Lines 13 to 52, a workflow of two reviewers and two default subagents: `SubagentStart` 16 (`workflow-subagent`), 17 (`reviewer`), 19 (`workflow-subagent`), 20 (`reviewer`). Each reviewer writes a checkpoint with `treecontext_insert` (`kind` `checkpoint`, `run` `wrev`, `key` `review`) before it stops: lines 39, 40 and 42, 43, whose `PostToolUse` answers carry `checkpoint` numbers 1 and 2, `writer` `main`, `writer_src` `concurrent` and both reviewers as `writer_candidates`. Then the stops: the defaults 34 and 38, the reviewers 47 and 48 (`agent_type` `reviewer` on every event of theirs, `PreToolUse` included). Notification 49, untyped `SubagentStop` 52. The second launch, lines 53 to 70, one reviewer: `SubagentStart` 56, checkpoint 66 and 67 (number 3, one candidate), `SubagentStop` 69, notification 70; untyped `SubagentStop` 65 and 73; `SessionEnd` 74. |
+| `terminal-exit-with-workflow-running.ndjson` | 24 lines, 1 session. `/exit` typed with the workflow running, choice **1. Exit and stop tasks**. (The owner's report of the client's prompt: "Background work is running. The following will stop when you exit:", the workflow and the two shells listed, then `1. Exit and stop tasks`, `2. Move to background and exit`, `3. Stay`.) Launch 8 to 10 (the main agent first read `pause.sh`, 4 to 7), three `SubagentStart` (11, 16, 17), the two `sh pause.sh 90` calls with a `PreToolUse` each (18, 19) and no `PostToolUse`, the fast subagent complete (20 to 23, `SubagentStop` 23), then `SessionEnd` `prompt_input_exit` at 24, the last line: no `SubagentStop` for the two in their pause, no notification, nothing after. An earlier run of the same thing (`dump-try2`, 18 lines) has the same events in the same order from the launch on, minus the `pause.sh` read; it is not committed. |
+| `terminal-exit-move-to-background.ndjson` | 28 lines, 2 sessions. The same, choice **2. Move to background and exit**. (The owner's report: after the choice the terminal printed `backgrounded · <id>`, the `claude agents / attach / logs / stop` hints, and "2 running workflow subagents restart from the beginning; 1 finished subagent is kept.") Lines 1 to 17 as above (the main agent did not read `pause.sh` this time); `SessionEnd` `prompt_input_exit` at 18; then the fork under a new session id: `SessionStart` `fork` 19, `InstructionsLoaded` 20, the `failed` notification 21 (shapes above), the model's reply 22 to 26 (`Stop` lists no background task), an untyped `SubagentStop` 27 (`resume the workflow`), and `SessionEnd` `other` 28 (the owner's report: he ran `claude stop`). No `SubagentStart` for the two slow subagents in the fork. |
+| `terminal-clear-with-subagents-running.ndjson` | 60 lines, 2 sessions. `/clear` typed with two subagents inside `sh pause.sh 90` and one finished: `SubagentStop` of the fast one at 25, `PreToolUse` of the two slow ones at 26 and 27, `SessionEnd` `clear` at 28, `SessionStart` `clear` at 29 (a3a7e1fd becomes 6672efdb). `say hello` (typed) at 30; the new session's `Stop` (43) lists the workflow `running`; the slow ones' `PostToolUse` (45, 48) and `SubagentStop` (47, 50) carry the new session id, and the notification (51) arrives there with the original launch's tool-use id. A second `say hello` 56; untyped `SubagentStop` 44, 55 and 59; `SessionEnd` `prompt_input_exit` 60. |
+| `terminal-two-clears-with-subagents-running.ndjson` | 71 lines, 3 sessions. The same with two `/clear`s (a 110-second pause) and a `say hello` turn between them: `SessionEnd` `clear` 28 and 43, `SessionStart` `clear` 29 (1de03e20 becomes 6500716c) and 44 (becomes a489313c); `say hello` at 30, 45 and 67; the `Stop` after each of the first two (41, 55) still lists the workflow `running`; the slow ones end in the third session (`PostToolUse` 57, 59, `SubagentStop` 61, 62) and the notification (63) lands there. Untyped `SubagentStop` 25, 42, 56, 66 (`Stay silent.`) and 70; `SessionEnd` `prompt_input_exit` 71. |
+
+What differs from the script, by recording: the detached worker's `sleep 60` was
+refused, so it did not wait (above); the first try of the `/clear` recording
+had both `sleep`s refused, which is why it is kept and why the retry used
+`sh pause.sh`; `terminal-exit-with-workflow-running` has a `pause.sh` read by the
+main agent that the script did not ask for; the two `terminal-*clear*`
+recordings have `say hello` turns the owner typed after each `/clear`. What these recordings do not hold: a brief read back by the reviewer
+that writes the checkpoint (the brief and the checkpoints were written, not
+queried); a worker that sleeps through a detached minute; the two slow
+subagents running again in the fork (the notification says they are not
+resumed); a `claude agents` or `attach` view.

@@ -1,0 +1,5 @@
+{"type":"launched"}
+{"type":"started","key":"v2:2d9c5b95096b6c44d9f2777da041c8a0aa4806c5f47f74166fb91d7c49ba533e","agentId":"a4f4ad46539f02ae7","label":"chain2","phase":"Run"}
+{"type":"started","key":"v2:e963fdfa7d6b6935ef90ddca60f244e90daa949977f3d347247628846f0b8023","agentId":"af57c3e3f902d35ec","label":"chain3","phase":"Run"}
+{"type":"result","key":"v2:2d9c5b95096b6c44d9f2777da041c8a0aa4806c5f47f74166fb91d7c49ba533e","agentId":"a4f4ad46539f02ae7","result":"done","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"e6de2ad8-f4e1-4999-890b-a3dfe2ab9a69"}
+{"type":"result","key":"v2:e963fdfa7d6b6935ef90ddca60f244e90daa949977f3d347247628846f0b8023","agentId":"af57c3e3f902d35ec","result":"done","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"e6de2ad8-f4e1-4999-890b-a3dfe2ab9a69"}
