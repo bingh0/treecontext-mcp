@@ -18,7 +18,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  workflowResultLine, unseenLaunchLine, RESULT_LINE_LIMIT,
+  workflowResultLine, unseenLaunchLine, RESULT_LINE_LIMIT, BRIEF_COUNTS_LIMIT,
   type ResultLineRun, type ResultLineSubagent, type ResultLineWorker, type LaneOutcome,
 } from '../src/workflow-result-line.js'
 
@@ -575,5 +575,33 @@ describe('the workers clause beside the count under each brief (units 16 and 18 
     expect(counts).toBeGreaterThan(-1)
     expect(brief).toBeGreaterThan(counts)
     expect(going).toBeGreaterThan(brief)
+  })
+})
+
+describe('the count under each brief is bounded as the line\'s other fixed parts are (D549, the bound of D728 and D750)', () => {
+  const briefed = (n: number, len: number): ResultLineSubagent[] => Array.from({ length: n }, (_, i) =>
+    sub(`agent-b${i}`, 'summary', { brief: { run: `R${i}-`.padEnd(len, 'r'), key: `K${i}-`.padEnd(len, 'k'), checkpoints: [] } }))
+
+  it('40 briefs with names past the quoting cut keep the line under the limit, the briefs past the bound counted in one sentence', () => {
+    const out = line(runOf({ run: 'wf_many', subagents: briefed(40, 150) }))
+    expect(cp(out)).toBeLessThan(RESULT_LINE_LIMIT)
+    const named = out.match(/ \d+ subagents? worked under the brief of the run /g) ?? []
+    expect(named.length).toBeGreaterThan(0)
+    expect(named.length).toBeLessThan(40)
+    expect(out).toContain(` ${40 - named.length} more briefs, with ${40 - named.length} subagents under them, are not named here.`)
+    // The sentences the bound keeps take at most its characters.
+    const at = out.indexOf(' 1 subagent worked under')
+    const end = out.indexOf(' more briefs, with ')
+    expect(cp(out.slice(at, end))).toBeLessThanOrEqual(BRIEF_COUNTS_LIMIT)
+  })
+
+  it('a handful of briefs is named whole, with no counting sentence', () => {
+    const out = line(runOf({ run: 'wf_few', subagents: [...briefed(3, 10), ...briefed(1, 10)] }))
+    expect(out).toContain(' 2 subagents worked under the brief of the run "R0-rrrrrrr" and the key "K0-kkkkkkk".')
+    expect(out).not.toContain('more brief')
+  })
+
+  it('at every number of briefs from 1 to 120 at the longest names, the line stays under the limit', () => {
+    for (let n = 1; n <= 120; n += 7) expect(cp(line(runOf({ run: 'wf', subagents: briefed(n, 150) }))), `${n} briefs`).toBeLessThan(RESULT_LINE_LIMIT)
   })
 })

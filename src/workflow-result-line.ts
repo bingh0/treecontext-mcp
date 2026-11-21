@@ -29,6 +29,9 @@
  *  (16) a workflow's result whose launch the journal never saw gets the
  *       line of unseenLaunchLine, the run as the client's diagnostics name
  *       it and no counts (D497); one of another session's chain gets none.
+ * Unit 16's fix round added:
+ *  (17) the count under each brief takes at most BRIEF_COUNTS_LIMIT
+ *       characters, the bound of D728 and D750; the rest counted.
  */
 export const RESULT_LINE_LIMIT = 3000
 
@@ -215,12 +218,21 @@ function subagentMention(subagent: ResultLineSubagent): string {
   return text
 }
 
+/** The characters the count under each brief takes at most (D549): the
+ *  bound the owner kept for the packet's lines that never give way to
+ *  other content (D728, D750), taken for the same kind of part here
+ *  (builder's choice 17). Past it the remaining briefs are counted in one
+ *  sentence. */
+export const BRIEF_COUNTS_LIMIT = 1500
+
 /**
  * D549 (and D538's clause on them): how many of the run's subagents worked
  * under a brief, one sentence per brief (its run and key), in the order
  * the subagents started; '' when none did. It sits among the counts, so it
  * stays when the line gives way and the named subagents are counted
- * instead (D538).
+ * instead (D538); bounded in characters (BRIEF_COUNTS_LIMIT), the briefs
+ * past the bound counted in one sentence, so the line keeps under its
+ * limit at any number of briefs.
  */
 function underBriefCounts(subagents: readonly ResultLineSubagent[]): string {
   const briefs = new Map<string, { run: string; key: string | null; n: number }>()
@@ -231,9 +243,22 @@ function underBriefCounts(subagents: readonly ResultLineSubagent[]): string {
     if (seen) seen.n++
     else briefs.set(at, { run: s.brief.run, key: s.brief.key, n: 1 })
   }
+  const all = [...briefs.values()]
+  const sentences = all.map((b) => ` ${plural(b.n, 'subagent')} worked under the brief of the run ${q(b.run)}${b.key !== null ? ` and the key ${q(b.key)}` : ''}.`)
   let out = ''
-  for (const b of briefs.values()) {
-    out += ` ${plural(b.n, 'subagent')} worked under the brief of the run ${q(b.run)}${b.key !== null ? ` and the key ${q(b.key)}` : ''}.`
+  let used = 0
+  let kept = 0
+  for (const sentence of sentences) {
+    const length = codePointLength(sentence)
+    if (used + length > BRIEF_COUNTS_LIMIT) break
+    out += sentence
+    used += length
+    kept++
+  }
+  if (kept < all.length) {
+    const rest = all.slice(kept)
+    const under = rest.reduce((n, b) => n + b.n, 0)
+    out += ` ${plural(rest.length, 'more brief')}, with ${plural(under, 'subagent')} under ${rest.length === 1 ? 'it' : 'them'}, ${rest.length === 1 ? 'is' : 'are'} not named here.`
   }
   return out
 }
