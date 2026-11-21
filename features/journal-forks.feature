@@ -146,16 +146,17 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
     And the context the session-start hook emits for the session "S2" carries the line of the run "r1" in the words the packet after a /clear uses, still open, with 3 subagents, 1 ended and 2 not yet ended
 
   # Rests on terminal-fork-session-flag (SessionStart "fork" at line 11, no
-  # prompt id) and a scrubbed piece of the copy's transcript, not committed
-  # yet, that names the first session's id; the start line rests on the
-  # assumption D897 (the transcript holding that row when the start runs);
-  # the chapter summary is test-made. Replay: per-session client.
-  @D869
+  # prompt id; the copy's prompt at line 13) and the committed projection
+  # of the copy's transcript, placed where the field has it: no file at the
+  # start (the coordinator's headless probe of --fork-session, 2.1.330), the
+  # rows there by the copy's first prompt (D905, D907); the chapter summary
+  # is test-made. Replay: per-session client.
+  @D869 @D907
   Scenario: a copy is told in one line where it came from, and is handed no re-orientation packet and no run of the original
     Given a session "S1" with a chapter summary in the journal, ended by an exit
     When the developer starts the client with --continue --fork-session and the session "S2" starts with the source "fork", its transcript naming the session "S1"
     Then the context the session-start hook emits for the session "S2" carries neither the text of the chapter summary the test wrote nor a line of the checkout's own thread, and no developer turn
-    And the context the session-start hook emits for the session "S2" carries one line saying the session was forked from "S1", as its transcript shows
+    And the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1", as its transcript shows
     And the context the session-start hook emits for the session "S2" carries no line about a run
 
   # Rests on terminal-fork-session-flag with a test-made copy of the
@@ -178,20 +179,40 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
     When the session "S2" starts with the source "fork", its transcript's carried rows naming "S0" and, in the newest of them, "S1"
     Then a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1" and not from "S0"
 
+  # Rests on terminal-fork-copy-takes-a-turn-then-stopped (rec5e: the copy's
+  # start at line 18, its one prompt at 20, its Stop at 22 with an empty
+  # list, its end given the reason "other" at 23) and the copy's provenance
+  # row (via "background", the README's words), written before the prompt
+  # in the first row and after it, before the Stop, in the second.
+  # Replay: per-session client, the copy under a stand-in of its own.
+  @D905 @D907
+  Scenario Outline: a copy linked after its start is told where it came from once, at its first prompt after the event that linked it, <told>
+    Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended"
+    When the developer types /fork, the session "S2" starts with its transcript naming no session, and the transcript names "S1" <when>
+    Then the context the session-start hook emits for the session "S2" carries one line saying the session is a fork whose origin the journal does not know
+    And <told_then>
+
+    Examples:
+      | when                                              | told                                         | told_then                                                                                                                          |
+      | by its prompt                                     | and at no later event                        | the context the hook emits at that prompt carries one line saying the session was forked from "S1", and no later event's carries it |
+      | only after its prompt, by its turn's end          | and a copy with no later prompt is told none | no context any hook of the session "S2" emits carries a line saying the session was forked from "S1"                               |
+
   # ---- /fork and --fork-session: a copy, the original living on (D865 as D887, D866)
 
-  # Rests on terminal-fork-with-workflow-running (SessionStart "fork" at
-  # line 21 under a new id, no end for the original, the slow subagents'
-  # calls and stops at 31 to 36 and the notification at 37 under the
-  # original) and a scrubbed piece of the copy's transcript naming the
-  # original's id, not committed yet. Replay: per-session client, the copy
+  # Rests on terminal-fork-copy-takes-a-turn-then-stopped (rec5e: the
+  # copy's start at line 18 under a new id, no end for the original, the
+  # copy's prompt at 20, the slow subagents' stops at 28 and 29 and the
+  # notification at 30 under the original) and the copy's provenance row
+  # (via "background", the README's words; the finished transcript is not
+  # committed), written where the field has it: after the start, before
+  # the first prompt (D905, D907). Replay: per-session client, the copy
   # under a stand-in of its own.
-  @D865 @D869
+  @D865 @D869 @D907
   Scenario: a /fork while a workflow runs records the copy as forked from the original and leaves the run with the original
     Given a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" still working, in the session "S1"
     When the developer types /fork, the client starting the session "S2" with the source "fork" in another process and sending no end for the session "S1", and "s2" and "s3" stop under the session "S1" and the workflow's result arrives there
     Then a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1", known from the transcript of the session "S2"
-    And the context the session-start hook emits for the session "S2" carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"
+    And the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"
     And an agent that reads the run "r1" right after the start of the session "S2" sees "s2" and "s3" each "not yet ended", none settled at that start
     And an agent that reads the run "r1" sees it finished, closed at the moment its result arrived in the session "S1", with 3 lanes, each registered in the session "S1"
     And a reader of the store by plain SQL finds no row of the run "r1" or of its subagents under the session "S2"
@@ -202,7 +223,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # one reading for both. Replay: per-session client.
   @D865
   Scenario Outline: a copy's turn while the original's workflow runs, its list of background tasks <list>, neither carries nor judges the original's run
-    Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" forked from "S1" as a copy
+    Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" recorded as forked from "S1" as a copy from its first event on
     When the developer types a prompt in the session "S2" and its turn ends, its list of background tasks <list>
     Then an agent that reads the run "r1" sees it open in the session "S1", with "s2" and "s3" each "not yet ended", not "stopped before finishing"
     And a reader of the store by plain SQL finds no row of the run "r1" or of its subagents under the session "S2"
@@ -219,7 +240,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # its own, then a later session's start. Replay: per-session client.
   @D866
   Scenario Outline: a copy that <ending> while the original's workflow runs stops nothing of the original's
-    Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" forked from "S1" as a copy
+    Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" recorded as forked from "S1" as a copy from its first event on
     When the session "S2" <ending>
     Then an agent that reads the session "S2" sees it <read>
     And an agent that reads the run "r1" sees it open in the session "S1", with "s2" and "s3" each "not yet ended", none settled

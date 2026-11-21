@@ -90,6 +90,10 @@ interface Fk {
   notes?: Record<string, string>
   /** A registry snapshot, for "nothing settled". */
   snapshot?: string
+  /** The context a copy's first prompt after its link was handed. */
+  promptCtx?: string
+  /** The context each of a session's events was handed, by its line. */
+  told?: Record<number, string>
 }
 
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
@@ -1220,6 +1224,17 @@ function copyGivenHolds(w: ForksWorld): void {
  * the client's via. The prompt's pre-step links the copy by it.
  */
 async function copyTakesATurn(w: ForksWorld): Promise<Fk> {
+  const fk = await copyTurnUpToStart(w)
+  await copyStarts(w, null)
+  expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: null, kind: 'unknown' })
+  await copyFirstPrompt(w)
+  copyGivenHolds(w)
+  return fk
+}
+
+/** rec5e up to the line before the copy's start, the original under a
+ *  client of its own: s1 stopped, s2 and s3 inside their calls. */
+async function copyTurnUpToStart(w: ForksWorld): Promise<Fk> {
   const fk = await openRecording(w, COPY_TURN)
   const start = copyStart(fk)
   fire(w, 0, start - 1, yesterdayLocal(10))
@@ -1227,37 +1242,51 @@ async function copyTakesATurn(w: ForksWorld): Promise<Fk> {
   fk.run = workflowOf(fk.events, start - 1)
   fk.sessions = { S1: String(fk.events[0]!['session_id']), S2: String(fk.events[start]!['session_id']) }
   expect(fk.clients[fk.sessions['S1']!]).not.toBe(fk.clients[fk.sessions['S2']!])
-  await copyStarts(w, null)
-  expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: null, kind: 'unknown' })
-  const prompt = fk.events.findIndex((e, i) => i > start && e['hook_event_name'] === 'UserPromptSubmit' && e['session_id'] === fk.sessions['S2'])
-  await linesFire(w, start + 1, prompt - 1, yesterdayLocal(11) + 1)
-  placeTranscript(w, start, [{ type: 'derived-from', v: 1, sessionId: fk.sessions['S2'], sessions: [{ type: 'claude_code_session', id: fk.sessions['S1'], via: 'background' }] }])
-  fk.at['turn'] = yesterdayLocal(11) + 1 + (prompt - (start + 1))
-  const out = await linesFire(w, prompt, prompt, fk.at['turn'])
-  fk.beside = out.flatMap((r) => r.stdout)
-  fk.at['next'] = prompt + 1
-  copyGivenHolds(w)
   return fk
 }
 
+/** The copy's provenance row (TEST-MADE from the README's words: one row,
+ *  the copy's id, the original's, via "background"). */
+const copyProvenance = (fk: Fk): Array<Record<string, unknown>> => [{ type: 'derived-from', v: 1, sessionId: fk.sessions['S2'], sessions: [{ type: 'claude_code_session', id: fk.sessions['S1'], via: 'background' }] }]
+
+/** After the copy's start: its lines up to its first prompt, the
+ *  provenance row written before the prompt, the prompt fired (its output
+ *  kept in `beside`). */
+async function copyFirstPrompt(w: ForksWorld): Promise<void> {
+  const fk = fkOf(w)
+  const start = copyStart(fk)
+  const prompt = fk.events.findIndex((e, i) => i > start && e['hook_event_name'] === 'UserPromptSubmit' && e['session_id'] === fk.sessions['S2'])
+  await linesFire(w, start + 1, prompt - 1, yesterdayLocal(11) + 1)
+  placeTranscript(w, start, copyProvenance(fk))
+  fk.at['turn'] = yesterdayLocal(11) + 1 + (prompt - (start + 1))
+  const out = await linesFire(w, prompt, prompt, fk.at['turn'])
+  fk.promptCtx = contextOf(out.flatMap((r) => r.stdout))
+  fk.at['next'] = prompt + 1
+}
+
 const copiesDefiner = (reg: Registry<ForksWorld>): void => {
+  // rec5e up to the copy's start (D907: the field's order for a /fork copy).
   reg.define(/^a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" still working, in the session "S1"$/, async (w: ForksWorld) => {
-    const fk = await forkUpToCopy(w)
+    const fk = await copyTurnUpToStart(w)
     expect(Object.keys(fk.run!.names)).toHaveLength(3)
     const lanes = sql<{ agent_id: string; stopped_at: number | null }>(w, 'SELECT agent_id, stopped_at FROM session_registry WHERE workflow_run = ?', fk.run!.run)
     expect(lanes.filter((l) => l.stopped_at !== null).map((l) => l.agent_id)).toEqual([fk.run!.names['s1']])
   })
 
+  // rec5e: the copy's start finds no row of the original (the field's
+  // order), its provenance row is written before its first prompt
+  // (TEST-MADE from the README's words), and the prompt links it; then the
+  // original's subagents stop and its result arrives under S1.
   reg.define(/^the developer types \/fork, the client starting the session "S2" with the source "fork" in another process and sending no end for the session "S1", and "s2" and "s3" stop under the session "S1" and the workflow's result arrives there$/, async (w: ForksWorld) => {
     const fk = fkOf(w)
-    await copyStarts(w)
+    await copyStarts(w, null)
     fk.readBefore = await readRunAt(w, fk.run!.run, fk.at['start']! + 1)
+    await copyFirstPrompt(w)
     const result = fk.events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === fk.run!.task)
     expect(fk.events[result]!['session_id']).toBe(fk.sessions['S1'])
     for (const n of ['s2', 's3']) expect(fk.events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === fk.run!.names[n])!['session_id'], n).toBe(fk.sessions['S1'])
-    // No end for S1 before the result.
     expect(fk.events.slice(0, result).some((e) => e['hook_event_name'] === 'SessionEnd' && e['session_id'] === fk.sessions['S1'])).toBe(false)
-    await linesFire(w, copyStart(fk) + 1, result, yesterdayLocal(11) + 2)
+    await linesFire(w, fk.at['next']!, result, fk.at['turn']! + 1)
   })
 
   reg.define(/^a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1", known from the transcript of the session "S2"$/, (w: ForksWorld) => {
@@ -1265,18 +1294,23 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const link = forkRowOf(w, fk.sessions['S2']!)
     expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy', start: 'seen' })
     // Known from the client's provenance row (D901), its word kept.
-    expect(String(link!['sign'])).toBe(`its transcript's provenance row names the session ${fk.sessions['S1']!} (the client's word: via "background")`)
+    // Known from the client's provenance row (D901), its word kept; read at
+    // the event that linked it (the copy's first prompt, D907).
+    expect(String(link!['sign'])).toBe(`its transcript's provenance row names the session ${fk.sessions['S1']!} (the client's word: via "background"), read at its event UserPromptSubmit`)
     expect(sql(w, "SELECT json_extract(value, '$.via') AS via FROM store_config WHERE key = ?", FORK_LINK_PREFIX + fk.sessions['S2']!)).toEqual([{ via: 'background' }])
     expect(sql(w, 'SELECT key FROM store_config WHERE key IN (?, ?)', `session_chain:${fk.sessions['S2']!}`, `session_chain:${fk.sessions['S1']!}`)).toEqual([])
   })
 
-  reg.define(/^the context the session-start hook emits for the session "S2" carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"$/, (w: ForksWorld) => {
+  reg.define(/^the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"$/, (w: ForksWorld) => {
     const fk = fkOf(w)
-    const lines = (fk.starts['S2'] ?? '').split('\n').filter((l) => l.includes(`forked from session ${fk.sessions['S1']!}`))
-    expect(lines, fk.starts['S2']).toHaveLength(1)
+    const told = fk.promptCtx ?? ''
+    const lines = told.split('\n').filter((l) => l.includes(`forked from session ${fk.sessions['S1']!}`))
+    expect(lines, told).toHaveLength(1)
+    // the start was told the origin is not known, as the field has it
+    expect(fk.starts['S2']).toBe(forkStartLine({ origin: null, kind: 'unknown', sign: '', at: 0, start: 'seen' }))
     expect(lines[0]).toContain('as its transcript shows')
     expect(lines[0]).toContain(`The open run "${fk.run!.run}" stays with session ${fk.sessions['S1']!}`)
-    expect(openRunLine(fk.starts['S2'] ?? '', fk.run!.run), 'the copy is handed no line of the run').toBeUndefined()
+    expect(openRunLine(told, fk.run!.run), 'the copy is handed no line of the run').toBeUndefined()
   })
 
   reg.define(/^an agent that reads the run "r1" right after the start of the session "S2" sees "s2" and "s3" each "not yet ended", none settled at that start$/, (w: ForksWorld) => {
@@ -1318,6 +1352,47 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     expect(sql(w, "SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ''", s2)).toHaveLength(1)
   })
 
+  // ── a copy told once, after the event that linked it (D905, D907) ──
+
+  // rec5e: the copy's start (no row of the original there), its prompt,
+  // its Stop (an empty list), its end; the provenance row (TEST-MADE from
+  // the README's words) written before the prompt, or after it and before
+  // the Stop. Each of the copy's events' context kept.
+  reg.define(/^the developer types \/fork, the session "S2" starts with its transcript naming no session, and the transcript names "S1" (by its prompt|only after its prompt, by its turn's end)$/, async (w: ForksWorld, when: unknown) => {
+    expect(w.fk?.given).toBe('two live in S1')
+    const fk = await copyTurnUpToStart(w)
+    await copyStarts(w, null)
+    const start = copyStart(fk)
+    const own = fk.events.map((e, i) => ({ e, i })).filter((x) => x.i > start && x.e['session_id'] === fk.sessions['S2'])
+    const prompt = own.find((x) => x.e['hook_event_name'] === 'UserPromptSubmit')!.i
+    const stop = own.find((x) => x.e['hook_event_name'] === 'Stop')!.i
+    const writeAt = String(when) === 'by its prompt' ? prompt : stop
+    fk.told = {}
+    for (const { i } of own) {
+      if (i === writeAt) placeTranscript(w, start, copyProvenance(fk))
+      fk.told[i] = contextOf((await linesFire(w, i, i, yesterdayLocal(11) + 1 + (i - start))).flatMap((r) => r.stdout))
+    }
+    fk.at['linked'] = writeAt
+    expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy' })
+    expect(Object.keys(fk.told).map(Number).some((i) => i > writeAt && fk.events[i]!['hook_event_name'] === 'UserPromptSubmit'), 'a prompt after the linking event').toBe(false)
+  })
+
+  reg.define(/^the context the hook emits at that prompt carries one line saying the session was forked from "S1", and no later event's carries it$/, (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const at = fk.at['linked']!
+    const line = forkStartLine(linkOf(w, fk.sessions['S2']!), [fk.run!.run])
+    expect(fk.told![at]!.split('\n')[0]).toBe(line)
+    for (const [i, ctx] of Object.entries(fk.told!)) if (Number(i) !== at) expect(ctx.split('\n'), `event ${i}`).not.toContain(line)
+  })
+
+  reg.define(/^no context any hook of the session "S2" emits carries a line saying the session was forked from "S1"$/, (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const line = forkStartLine(linkOf(w, fk.sessions['S2']!), [fk.run!.run])
+    expect(line).toContain(`forked from session ${fk.sessions['S1']!}`)
+    for (const [i, ctx] of Object.entries(fk.told!)) expect(ctx.split('\n'), `event ${i}`).not.toContain(line)
+    expect(fk.starts['S2']!.split('\n')).not.toContain(line)
+  })
+
   // ── the copy ending (D887, D866) ─────────────────────────────────────
 
   // One wording for two recordings: the When names which (the kill:
@@ -1325,7 +1400,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
   // its committed transcript; claude stop and the copy's turn: rec5e, the
   // copy linked at its first prompt, as the field has it), and replays the
   // Given's lines first, holding them to the Given before its own.
-  reg.define(/^a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" forked from "S1" as a copy$/, (w: ForksWorld) => {
+  reg.define(/^a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" recorded as forked from "S1" as a copy from its first event on$/, (w: ForksWorld) => {
     w.fk = { events: [], sessions: {}, clients: {}, at: {}, starts: {}, given: 'a copy of S1, two not yet ended' }
   })
 
@@ -1444,7 +1519,14 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     const rows = transcriptRowsOf(fk.sessions['S2']!)
     expect(rows.some((r) => r['sessionId'] === fk.sessions['S2'] && r['session_id'] === fk.sessions['S1']), 'the transcript names S1').toBe(true)
-    await copyStarts(w)
+    // D907: at a --fork-session copy's start the transcript does not exist
+    // yet (the coordinator's probe); its rows are there by its first prompt.
+    await copyStarts(w, null)
+    const start = copyStart(fk)
+    const prompt = fk.events.findIndex((e, i) => i > start && e['hook_event_name'] === 'UserPromptSubmit' && e['session_id'] === fk.sessions['S2'])
+    await linesFire(w, start + 1, prompt - 1, yesterdayLocal(11) + 1)
+    placeTranscript(w, start, rows)
+    fk.promptCtx = contextOf((await linesFire(w, prompt, prompt, yesterdayLocal(11) + 1 + (prompt - start - 1))).flatMap((r) => r.stdout))
   })
 
   reg.define(/^the context the session-start hook emits for the session "S2" carries neither the text of the chapter summary the test wrote nor a line of the checkout's own thread, and no developer turn$/, (w: ForksWorld) => {
@@ -1457,19 +1539,20 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     expect(ctx).not.toContain(prompt)
   })
 
-  reg.define(/^the context the session-start hook emits for the session "S2" carries one line saying the session was forked from "S1", as its transcript shows$/, (w: ForksWorld) => {
+  reg.define(/^the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1", as its transcript shows$/, (w: ForksWorld) => {
     const fk = fkOf(w)
-    const lines = (fk.starts['S2'] ?? '').split('\n').filter((l) => l.includes(`forked from session ${fk.sessions['S1']!}`))
-    expect(lines, fk.starts['S2']).toHaveLength(1)
+    const told = fk.promptCtx ?? ''
+    const lines = told.split('\n').filter((l) => l.includes(`forked from session ${fk.sessions['S1']!}`))
+    expect(lines, told).toHaveLength(1)
     expect(lines[0]).toContain('as its transcript shows')
     expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy' })
   })
 
   reg.define(/^the context the session-start hook emits for the session "S2" carries no line about a run$/, (w: ForksWorld) => {
     const fk = fkOf(w)
-    // Exactly the copy's one line, which says nothing of a run when its
-    // original has none open (forks.ts forkStartLine).
-    expect((fk.starts['S2'] ?? '').split('\n')).toEqual([forkStartLine(linkOf(w, fk.sessions['S2']!))])
+    // Exactly the start's one line (origin not known at a copy's start, as
+    // the field has it; forks.ts forkStartLine), which says nothing of a run.
+    expect((fk.starts['S2'] ?? '').split('\n')).toEqual([forkStartLine({ origin: null, kind: 'unknown', sign: '', at: 0, start: 'seen' })])
   })
 
   // ── a copy's transcript read later (D887) ────────────────────────────
@@ -1662,14 +1745,18 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
 
   // ── strays (D872) ────────────────────────────────────────────────────
 
-  reg.define(/^a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended"$/, async (w: ForksWorld) => {
-    const fk = await forkUpToCopy(w)
-    for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
-    fk.snapshot = snapshotOf(w, fk.sessions['S1']!)
+  // One wording for two recordings: the When names which (the claude
+  // agents screen: terminal-fork-with-workflow-running; a copy told once:
+  // rec5e).
+  reg.define(/^a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended"$/, (w: ForksWorld) => {
+    w.fk = { events: [], sessions: {}, clients: {}, at: {}, starts: {}, given: 'two live in S1' }
   })
 
   reg.define(/^the developer opens the claude agents screen, the client starting a session with the agent type "claude" and ending it, and sending a session end with the reason "other" for a session id it never started$/, async (w: ForksWorld) => {
-    const fk = fkOf(w)
+    expect(w.fk?.given).toBe('two live in S1')
+    const fk = await forkUpToCopy(w)
+    for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
+    fk.snapshot = snapshotOf(w, fk.sessions['S1']!)
     const screen = fk.events.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['agent_type'] === 'claude')
     const id = String(fk.events[screen]!['session_id'])
     const stray = fk.events.findIndex((e, i) => i > screen && e['hook_event_name'] === 'SessionEnd' && e['session_id'] !== id)
