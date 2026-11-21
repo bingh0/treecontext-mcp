@@ -568,8 +568,9 @@ tool call, and are still in it when you exit.
      `x`; here you only look.
    - You have about 80 seconds from the launch. It normally takes under 15.
 4. At that moment, quit: type `/exit` and press Enter. Claude Code shows a
-   confirmation prompt, because subagents are still running: confirm the exit.
-   (Seen by the owner on 2026-11-21; the recording then ends with `SessionEnd`,
+   confirmation prompt, because subagents are still running. It offers two
+   choices: exit and quit the subagents, or stay and let them continue. Choose
+   the exit. (Seen by the owner on 2026-11-21; the recording then ends with `SessionEnd`,
    reason `prompt_input_exit`, and no stop for the two slow subagents.) Do not press Ctrl+C: that is a different
    kind of exit.
 5. Join the files (see "Collect and scrub"). The `sleep`s end
