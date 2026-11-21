@@ -271,6 +271,25 @@ describe('/clears while the session they continue waits out an outage (2.1.330 t
     expect([selfOf(w, b).length, selfOf(w, c).length]).toEqual([1, 1])
   }, LONG)
 
+  it('a drain tick on which an earlier waiting event of A fails replays nothing of B, whose /clear start continues A and is not yet linked to it', async () => {
+    const w = world()
+    await aHeld(w)
+    const a = sid(0); const b = sid(28)
+    fireTwo(w, (l) => l === 28)
+    await unlock(w)
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true })
+    defers.push(() => store.close())
+    const loop = new IngestionLoop(store, { batchSize: 50, storePath: w.dbPath!, hookGapGraceMs: 0 })
+    // A's event fails to land this tick (its mark refused, as a crash would).
+    store.store.database.exec(`CREATE TRIGGER no_a BEFORE INSERT ON held_events WHEN NEW.session_id = '${a}' BEGIN SELECT RAISE(ABORT, 'A fails this tick'); END`)
+    await loop.ingestBatch()
+    expect(selfOf(w, b)).toEqual([])
+    store.store.database.exec('DROP TRIGGER no_a')
+    for (let i = 0; i < 4; i++) await loop.ingestBatch()
+    expect(selfOf(w, b)).toHaveLength(1)
+    expect(rowsOf(w.dbPath!, `SELECT session_id AS s FROM held_events WHERE kind = ? AND session_id IN (?, ?) ORDER BY id`, DOOR_EVENT_KIND, a, b).map((r) => r['s'])).toEqual([a, b])
+  }, LONG)
+
   it('a row B\'s agent writes through the tools while B\'s start still waits is stamped unregistered at insert, and its echo, waiting behind the start, heals it once B is registered', async () => {
     const w = world()
     await aHeld(w)

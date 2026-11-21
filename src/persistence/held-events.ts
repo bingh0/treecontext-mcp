@@ -675,6 +675,10 @@ function inFamilyOrder(db: Prepares, claimed: HeldEvent[]): Array<{ e: HeldEvent
     const s = `s:${e.sessionId}`
     find(s)
     if (e.agentId) union(`a:${e.agentId}`, s)
+    // A /clear's start still waiting names the session it continues, whose
+    // link the store holds only once that start is replayed: one family.
+    const pred = e.door?.hook === 'session-start' ? e.door.extra?.['predecessor'] : undefined
+    if (typeof pred === 'string' && pred !== '') union(`s:${pred}`, s)
     if (e.sessionId !== '' && !chained.has(e.sessionId)) {
       chained.add(e.sessionId)
       let cur = e.sessionId
