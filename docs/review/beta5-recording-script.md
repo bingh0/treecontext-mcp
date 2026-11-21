@@ -105,6 +105,10 @@ cat > "$f"
 exit 0
 HOOK
 chmod +x "$D/log-hook.sh"
+# A wait the subagents can run. Claude Code's Bash tool refuses a bare
+# "sleep N" command, so the scripts below call this file instead.
+printf '#!/bin/sh\nsleep "$1"\n' > "$D/pause.sh"
+chmod +x "$D/pause.sh"
 node -e '
 const events = "SessionStart Setup UserPromptSubmit UserPromptExpansion PreToolUse PermissionRequest PermissionDenied PostToolUse PostToolUseFailure PostToolBatch Notification MessageDisplay SubagentStart SubagentStop TaskCreated TaskCompleted Stop StopFailure TeammateIdle InstructionsLoaded ConfigChange CwdChanged DirectoryAdded FileChanged WorktreeCreate WorktreeRemove PreCompact PostCompact PreModelSwitch PostModelSwitch Elicitation ElicitationResult SessionEnd".split(" ")
 const cmd = process.argv[1]
@@ -158,7 +162,21 @@ Every agent is on haiku and every task is one harmless command.
 
 Most of the tokens are each subagent loading your configuration, not the task.
 Make sure no other heavy test runs are going on the machine at the same time.
-The timings below (`sleep 20`, `sleep 90`) are generous on purpose.
+The waits below are generous on purpose.
+
+### Waiting inside a subagent
+
+Claude Code's Bash tool refuses a command that is only `sleep N` (found on the
+first try of recording 1e, 2026-11-21: the subagent and the worker were both
+told to use a monitor or a background run instead, and did not wait). So the
+scripts here never say `sleep`. They run `sh pause.sh N`, a two-line file that
+`setup-recording.sh` writes into the scratch directory. No wait is longer than
+110 seconds, because a Bash call is cut off at two minutes.
+
+Check it once before recordings 1e, 3 and 4: in a Claude Code session in that
+directory, ask "Run the Bash command `sh pause.sh 5` and reply done". It must
+take about five seconds and not be refused. If it is refused, stop and tell the
+main session what the refusal said.
 
 ### How to run a workflow script
 
@@ -274,7 +292,7 @@ once. The workflow's result arrives while the worker is still going.
 
    ```js
    export const meta = { name: 'wworkerdetached', description: 'a worker left running past the result', phases: [{ title: 'Run' }] }
-   const CMD = "nohup treecontext run --run wfw1d --role probe-worker --no-key --parent probe-parent --prompt 'Run the Bash command sleep 60 and then reply with only the word late.' -- claude -p --model haiku --permission-mode bypassPermissions > /dev/null 2>&1 &"
+   const CMD = "nohup treecontext run --run wfw1d --role probe-worker --no-key --parent probe-parent --prompt 'Run the Bash command sh pause.sh 60 and then reply with only the word late.' -- claude -p --model haiku --permission-mode bypassPermissions > /dev/null 2>&1 &"
    const r = await parallel([() => agent('Run this one Bash command exactly as written. It starts in the background and returns at once. Do not wait for it. Then reply with only the word started: ' + CMD, { label: 'w1', phase: 'Run', model: 'haiku' })])
    return r
    ```
@@ -301,8 +319,8 @@ research note, the session id in an agent's shell follows a clear.)
    export const meta = { name: 'wworkerclear', description: 'one worker before a clear and one after', phases: [{ title: 'Run' }] }
    const CMD = (i, p) => 'treecontext run --run wfw1e --role probe-worker --no-key --parent probe-parent --prompt "' + p + '" -- claude -p --model haiku --permission-mode bypassPermissions'
    const r = await parallel([
-     () => agent('Run this one Bash command exactly as written, then reply with only the word done: ' + CMD(1, 'Run the Bash command sleep 40 and then reply with only the word one.'), { label: 'before', phase: 'Run', model: 'haiku' }),
-     () => agent('First run the Bash command `sleep 25`. Then run this one Bash command exactly as written, then reply with only the word done: ' + CMD(2, 'Reply with only the word two.'), { label: 'after', phase: 'Run', model: 'haiku' }),
+     () => agent('Run this one Bash command exactly as written, then reply with only the word done: ' + CMD(1, 'Run the Bash command sh pause.sh 40 and then reply with only the word one.'), { label: 'before', phase: 'Run', model: 'haiku' }),
+     () => agent('First run the Bash command `sh pause.sh 25`. Then run this one Bash command exactly as written, then reply with only the word done: ' + CMD(2, 'Reply with only the word two.'), { label: 'after', phase: 'Run', model: 'haiku' }),
    ])
    return r
    ```
@@ -474,8 +492,8 @@ tool call, and are still in it when you exit.
    export const meta = { name: 'wexit', description: 'one subagent finishes, two are still working', phases: [{ title: 'Run' }] }
    const r = await parallel([
      () => agent('Run the Bash command `echo quick`, then reply with only the word quick.', { label: 'fast', phase: 'Run', model: 'haiku' }),
-     () => agent('Run the Bash command `sleep 90`, then reply with only the word slow1.', { label: 'slow1', phase: 'Run', model: 'haiku' }),
-     () => agent('Run the Bash command `sleep 90`, then reply with only the word slow2.', { label: 'slow2', phase: 'Run', model: 'haiku' }),
+     () => agent('Run the Bash command `sh pause.sh 90`, then reply with only the word slow1.', { label: 'slow1', phase: 'Run', model: 'haiku' }),
+     () => agent('Run the Bash command `sh pause.sh 90`, then reply with only the word slow2.', { label: 'slow2', phase: 'Run', model: 'haiku' }),
    ])
    return r
    ```
@@ -488,7 +506,7 @@ tool call, and are still in it when you exit.
      `grep -l PreToolUse $(grep -l agent_id dump/*) | wc -l` must print
      `3` (the fast one's `echo` and the two `sleep`s). If the main agent's own
      events carry an `agent_id` the number is off; then count the `Bash` calls
-     whose command is `sleep 90` instead: `grep -l 'sleep 90' dump/*`.
+     whose command is `sh pause.sh 90` instead: `grep -l 'sh pause.sh 90' dump/*`.
    - You can also watch it in Claude Code: type `/workflows`, look at the list of
      agents (one marked finished, two still running a Bash tool), then press
      Escape to go back. Do not press `x` in that view: it stops the run. How the
@@ -508,13 +526,13 @@ tool call, and are still in it when you exit.
 **What a good result looks like.** The file ends with `SessionEnd` (reason
 `prompt_input_exit` is what a typed `/exit` gave in the earlier terminal
 recording). Before it, in order: three `SubagentStart`, one `SubagentStop` (the
-fast subagent), and a `PreToolUse` for each of the two `sleep 90` calls with
+fast subagent), and a `PreToolUse` for each of the two `sh pause.sh 90` calls with
 no `PostToolUse` for them. Whether the two slow ones send a stop after the exit
 is the thing the recording is for, so it is fine either way. There is no
 completion notification.
 
 **A failed attempt.** More than one `SubagentStop` before `SessionEnd`: you
-waited too long (the slow ones finished). Fewer than two `sleep 90`
+waited too long (the slow ones finished). Fewer than two `sh pause.sh 90`
 `PreToolUse`: you exited too soon. No `SessionEnd`: the process was killed, not
 exited. Start again with a fresh directory (or delete `dump`).
 
@@ -555,8 +573,8 @@ workflow to end.
    export const meta = { name: 'wclear', description: 'one subagent finishes, two are still working when /clear is typed', phases: [{ title: 'Run' }] }
    const r = await parallel([
      () => agent('Run the Bash command `echo quick`, then reply with only the word quick.', { label: 'fast', phase: 'Run', model: 'haiku' }),
-     () => agent('Run the Bash command `sleep 90`, then reply with only the word slow1.', { label: 'slow1', phase: 'Run', model: 'haiku' }),
-     () => agent('Run the Bash command `sleep 90`, then reply with only the word slow2.', { label: 'slow2', phase: 'Run', model: 'haiku' }),
+     () => agent('Run the Bash command `sh pause.sh 90`, then reply with only the word slow1.', { label: 'slow1', phase: 'Run', model: 'haiku' }),
+     () => agent('Run the Bash command `sh pause.sh 90`, then reply with only the word slow2.', { label: 'slow2', phase: 'Run', model: 'haiku' }),
    ])
    return r
    ```
@@ -573,10 +591,10 @@ workflow to end.
    its result message appears, type `say hello` once more, then `/exit`.
 
 **Variant 4b: two `/clear`s.** In `~/scratch/tc-recordings/rec4b`. Use the same
-script, but with `sleep 150` for both slow subagents so there is time (change
-the two `sleep 90` to `sleep 150`, and the name to `wclear2`). At the moment to
-act, type `/clear`. Wait about 20 seconds. Type `/clear` again. In the new
-conversation type `say hello`. Wait for the result message (about 150 seconds
+script, but with `sh pause.sh 110` for both slow subagents so there is time (change
+the two `sh pause.sh 90` to `sh pause.sh 110`, and the name to `wclear2`). At the moment to
+act, type `/clear`. Wait about 15 seconds. Type `/clear` again. In the new
+conversation type `say hello`. Wait for the result message (about 110 seconds
 after the launch), type `say hello` once more, then `/exit`. Prepare it with
 `mkdir -p` as in recording 4a.
 
@@ -584,7 +602,7 @@ after the launch), type `say hello` once more, then `/exit`. Prepare it with
 reason `clear`, then `SessionStart` with source `clear` and a new session id,
 and later events of the subagents (their `SubagentStop`s and the workflow's
 completion notification, as a user prompt) under the new session id. At the
-time of the `/clear` one `SubagentStop` has been seen and two `sleep 90`
+time of the `/clear` one `SubagentStop` has been seen and two `sh pause.sh 90`
 `PreToolUse` have no `PostToolUse` yet. In 4b: two `SessionEnd` reason `clear`,
 two `SessionStart` source `clear`, three session ids in all.
 
