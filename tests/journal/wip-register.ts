@@ -369,8 +369,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // terminal-exit-with-workflow-running, its working subagents holding no
     // row; the kill row 3|1|2 reads that recording cut before its end
     // event, as D543's kill row does.)
-    //  - D637's Agent-tool subagent live across a /clear; D649 (a session
-    //    end with the reason "resume" or "logout" while a workflow is open);
+    //  - D637's Agent-tool subagent live across a /clear; D649's row of a
+    //    session end with the reason "logout" while a workflow is open (its
+    //    row "resume" binds from terminal-branch-with-subagents-running,
+    //    2.1.330, cut at the end of the session /branch left);
     //    D650 (/compact while a workflow runs); D528's session of another
     //    machine (the read says "cannot
     //    be checked from here", unit-tested only); D648 (a store of 40
@@ -499,33 +501,35 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // plain scenario at depth 2 and the outlived scenario two of one worker
     // each (D808), bound from workflow-worker-starts-a-worker and
     // workflow-detached-worker-alive-at-result, so they left this list.
-    // Held, each waiting for a recording the owner chose to make instead
-    // of rewording (D811; docs/review/beta5-recording-script-2.md):
-    //  - D499's registration, D499's legs of each launch, D500's next number
-    //    and its default subagents, the D500/D499 outline's rows 1|2|3|3,
-    //    1|2|3|1 and 1|2|3|64, and D549's outline (rows of 1 and of 2
-    //    reviewers writing under "login-form"): recording 2b, one reviewer
-    //    beside two default subagents under the run "login-rework" and the
-    //    key "login-form", then a launch of one reviewer and a third of two;
-    //  - D507's tree scenario (3 default subagents, the second starting 1
-    //    worker): recording 1g; D507's count-line outline, rows 3|1 and 3|2:
-    //    recordings 1g and 1h (the second subagent starting 2 workers);
+    // The recordings the owner made for D811 (2b, 1g and 1h, 2.1.330)
+    // bound D499's legs of each launch, the D500/D499 outline's rows of 1
+    // reviewer beside 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64),
+    // D507's tree scenario and its count-line outline (3|1, 1|1, 3|2).
+    // Held, each with why:
+    //  - D499's registration: its When, "the workflow's 3 subagents are
+    //    registered", is left unbound: in 2b the reviewer, a named type
+    //    started while the workflow is open, waits at its start and is
+    //    placed in the run only by its stop (D669, D671), so at registration
+    //    the run lists the 2 default subagents alone; a rewording is put to
+    //    the owner (the Thens hold once the reviewer has stopped);
+    //  - D500's next number, D500's default subagents beside a reviewer and
+    //    D549's outline (rows of 1 and 2 reviewers): each reads a checkpoint
+    //    a recorded reviewer wrote through treecontext_insert; the replay
+    //    fires hooks only, so the call must be made through this build's
+    //    server at its recorded moment, which waits for the insert bridge
+    //    of D802 (tests/journal/standins.ts, `insertReplies`, not merged);
     //  - D549's 64 reviewers each sent back once: an extreme size (D665),
     //    and whether a reviewer of an inferred key is sent back at all is
     //    deferred to after the release (D810, against D326).
     scenarios: [
       "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
-      "the brief's run names the workflow launch each of its legs ran in",
       "a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number",
       "a default subagent beside a briefed reviewer is a default subagent as any other",
-      "a launch of <reviewers> reviewers and <defaults> default subagents under checkpoint number <start>",
       "<count> reviewers in one launch that start from checkpoint number <start> each write a number of their own",
       "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
       "a brief for `general-purpose` reaches its subagents outside a workflow and inside one",
       "an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result",
       "an old brief and the subagent that joins its run are said by name",
-      "a worker a workflow's subagent starts makes the run read as a tree",
-      "the line beside the result counts <workers> workers apart from <subagents> subagents",
     ],
   },
   {

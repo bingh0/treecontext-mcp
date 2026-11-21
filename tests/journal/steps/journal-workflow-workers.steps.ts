@@ -37,6 +37,8 @@ import { type RunWorld, stringSteps, openRunWorld } from '../run-world.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker, type ReplayedEvent, type Outcome, type WorkerSpec } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_WITH_SUMMARY, OUTCOME_PHANTOM } from '../../../src/subagent-endings.js'
+import { runInvocationsOf } from '../../../src/worker-starts.js'
+import { drainStaging } from '../capture-harness.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../../src/ticket.js'
 import { NOTICED_BY_STATUS } from '../../../src/persistence/leg-registry.js'
 import { hostProbe } from '../../../src/persistence/process-probe.js'
@@ -91,15 +93,16 @@ function startingCallsOf(events: Array<Record<string, unknown>>): StartingCallAt
     const command = String((e['tool_input'] as Record<string, unknown>)['command'] ?? '')
     if (!/\btreecontext run\b/.test(command)) return []
     const out = (e['tool_response'] as Record<string, unknown>)['stdout']
-    const m = typeof out === 'string' ? /\(session (worker-[0-9a-f]+)\)/.exec(out) : null
+    const m = typeof out === 'string' ? /\(session (worker-[0-9a-f]+)[,)]/.exec(out) : null
     return [{ line, agent: String(e['agent_id']), session: String(e['session_id']), recordedWorker: m?.[1] ?? null, command }]
   })
 }
 
 /** The recording's worker sessions: a `claude -p` the door framed, by its
- *  first prompt ("treecontext: you are a one-off ... worker of the run"). */
+ *  first prompt ("treecontext: you are a one-off ... worker of the run", or
+ *  for a keyed ticket "treecontext: you are the builder worker of the run"). */
 function workerSessionsOf(events: Array<Record<string, unknown>>): Set<string> {
-  return new Set(events.filter((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt'] ?? '').startsWith('treecontext: you are a'))
+  return new Set(events.filter((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt'] ?? '').startsWith('treecontext: you are '))
     .map((e) => String(e['session_id'])))
 }
 
@@ -365,6 +368,137 @@ export const workflowWorkersDefiner = (reg: Registry<WorkflowWorkersWorld>): voi
     const agent = w.wk!.calls[0]!.agent
     expect(w.wk!.beside).toContain(`; 1 worker apart from them.`)
     expect(w.wk!.beside).toContain(`a worker of "${agent}" is still going`)
+  })
+
+  // ── D507: workers among default subagents, waited for ────────────────
+  // workflow-3-subagents-second-starts-1-worker and ...-2-workers (2.1.330,
+  // recordings 1g and 1h, D811): three default subagents, only the second
+  // runs `treecontext run --run login-rework --role builder --key
+  // login-form --parent "$CLAUDE_CODE_SESSION_ID" ... -- claude -p` and
+  // waits, once or twice one after the other; workflow-1-subagent-1-worker
+  // (2.1.330): one subagent, one worker. Each worker is the test's door
+  // run with the ticket the recorded command spells, the parent the
+  // launching session as the subagent's shell gives it, before the call's
+  // PostToolUse; a keyed worker writes its checkpoint, as each recorded one
+  // did.
+
+  const WAITED: Record<string, string> = {
+    '3|1': 'workflow-3-subagents-second-starts-1-worker.ndjson',
+    '1|1': 'workflow-1-subagent-1-worker.ndjson',
+    '3|2': 'workflow-3-subagents-second-starts-2-workers.ndjson',
+  }
+
+  const waitedWorkflow = async (w: WorkflowWorkersWorld, subagents: number, workers: number): Promise<string> => {
+    const file = WAITED[`${subagents}|${workers}`]
+    expect(file, `no recording of ${subagents} subagents and ${workers} workers`).toBeDefined()
+    await recordWorkflow(w, file!)
+    const { events, calls } = w.wk!
+    const main = String(events[0]!['session_id'])
+    const started = events.filter((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'workflow-subagent').map((e) => String(e['agent_id']))
+    expect(started, 'the default subagents the recording starts').toHaveLength(subagents)
+    expect(calls, 'the starting calls').toHaveLength(workers)
+    const starters = [...new Set(calls.map((c) => c.agent))]
+    expect(starters, 'one subagent starts them all').toHaveLength(1)
+    started.forEach((id, i) => { w.wk!.names[`subagent ${i + 1}`] = id })
+    for (const call of calls) {
+      const inv = runInvocationsOf(call.command)
+      expect(inv).toHaveLength(1)
+      const parent = inv[0]!.parent === '$CLAUDE_CODE_SESSION_ID' ? main : inv[0]!.parent!
+      const ticket: TicketFields = inv[0]!.key !== null
+        ? { run: inv[0]!.run!, role: inv[0]!.role!, key: inv[0]!.key, parent: { id: parent } }
+        : { run: inv[0]!.run!, role: inv[0]!.role!, noKey: true, parent: { id: parent } }
+      replayUntil(w, call.line, bridgeOf(w))
+      expect(call.recordedWorker, 'a waited call: its output names the worker').not.toBeNull()
+      const plan = { first: { notes: 1, label: 'worker note', ...(inv[0]!.key !== null ? { checkpoint: 'built: ok' } : {}), print: 'ok' } }
+      const out = await runWorker(w, spec(ticket, plan), `worker-${w.wk!.workers.length + 1}`)
+      expect(out.exitCode, out.stderr).toBe(0)
+      w.wk!.workers.push(out.sessionId!)
+      replayUntil(w, call.line + 1, bridgeOf(w))
+    }
+    return starters[0]!
+  }
+
+  define(/^a workflow of (3) default subagents whose second subagent starts (1) headless worker through `treecontext run` with a ticket naming the role "(builder)" and the key "(login-form)", waits for it, and ends with a final message$/, async (w, n, k, role, key) => {
+    const starter = await waitedWorkflow(w, Number(n), Number(k))
+    expect(starter, 'the second subagent started is the one that starts the worker').toBe(w.wk!.names['subagent 2'])
+    w.wk!.names['the second subagent'] = starter
+    const inv = runInvocationsOf(w.wk!.calls[0]!.command)[0]!
+    expect([inv.role, inv.key]).toEqual([role, key])
+    const stop = w.wk!.events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === starter)
+    expect(stop?.['last_assistant_message'], 'it ends with a final message').toMatch(/\S/)
+  })
+
+  define(/^the workflow's result arrives and the agent that launched the workflow reads the workflow's run$/, async (w) => {
+    resultArrives(w)
+    // What the server's drain does before any agent reads: the staged
+    // calls land in their lanes.
+    await drainStaging(w)
+    await readTheRun(w)
+  })
+
+  define(/^a reader of the store by plain SQL finds the worker's lane holding its own rows and its summary and no row of the subagent$/, (w) => {
+    const worker = w.wk!.workers[0]!
+    const rows = sql<{ kind: string | null; agent: string | null }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes WHERE session_key = ?", worker)
+    expect(rows.filter((r) => r.kind === 'subagent-summary'), 'its summary').toHaveLength(1)
+    expect(rows.filter((r) => r.kind !== 'subagent-summary').length, 'its own rows').toBeGreaterThan(0)
+    const subagent = named(w, 'the second subagent')
+    expect(rows.filter((r) => r.agent === subagent), 'no row of the subagent').toEqual([])
+  })
+
+  define(/^a reader of the store by plain SQL finds the worker's lane naming the second subagent as the one that started it and the workflow's run$/, (w) => {
+    const r = registration(w, w.wk!.workers[0]!)
+    expect([r.started_by, r.worker_of_run]).toEqual([named(w, 'the second subagent'), w.wk!.run])
+  })
+
+  define(/^a reader of the store by plain SQL finds the second subagent's lane holding the call that started the worker and no row whose writer is the worker$/, (w) => {
+    const subagent = named(w, 'the second subagent')
+    const rows = sql<{ tool_use_id: string | null; session_key: string }>(w, "SELECT json_extract(metadata_json, '$.tool_use_id') AS tool_use_id, session_key FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", subagent)
+    // The call by its id: the recorded PostToolUse that ran `treecontext run`.
+    const call = w.wk!.events[w.wk!.calls[0]!.line]!
+    expect(rows.filter((r) => r.tool_use_id === call['tool_use_id']), 'the starting call').toHaveLength(1)
+    const worker = w.wk!.workers[0]!
+    expect(rows.filter((r) => r.session_key === worker), 'no row of the worker').toEqual([])
+  })
+
+  define(/^the agent sees (4) lanes, (3) marked subagent and (1) marked worker, the worker listed under the second subagent and naming it as its starter, without opening any lane's rows$/, (w, all, subagents, workers) => {
+    const read = w.wk!.read!
+    const lanes = (read['lanes'] ?? []) as Array<{ agent_id: string }>
+    expect(lanes.map((l) => l.agent_id).sort(), 'the subagents\' lanes').toEqual([w.wk!.names['subagent 1'], w.wk!.names['subagent 2'], w.wk!.names['subagent 3']].sort())
+    const counts = (read['run_read'] as { counts: { subagents: number; workers: number } }).counts
+    expect([counts.subagents, counts.workers]).toEqual([Number(subagents), Number(workers)])
+    expect(counts.subagents + counts.workers).toBe(Number(all))
+    const tree = treeOf(w).tree
+    expect(tree.map((t) => [t.lane, t.marked])).toEqual([[named(w, 'the second subagent'), 'subagent']])
+    const entry = tree[0]!.workers
+    expect(entry.map((x) => [x.lane, x.marked, x.started_by, x.started_by_marked])).toEqual([[w.wk!.workers[0], 'worker', named(w, 'the second subagent'), 'subagent']])
+    // The read is the run's skeleton: no captured tool call of any lane in it.
+    const nodes = (read['nodes'] ?? []) as Array<{ content?: string }>
+    expect(nodes.filter((x) => String(x.content ?? '').startsWith('Tool: ')).length, 'a lane\'s rows opened').toBe(0)
+    expect(read['form']).toBe('skeleton')
+  })
+
+  define(/^a reader of the store by plain SQL finds the worker's registration carrying the role "(builder)" and the key "(login-form)" marked declared, unchanged from the ticket$/, (w, role, key) => {
+    const [r] = sql<{ agent_type: string; run: string; run_key: string; key_src: string }>(w, "SELECT agent_type, run, run_key, key_src FROM session_registry WHERE session_id = ? AND agent_id = 'worker'", w.wk!.workers[0]!)
+    expect(r).toEqual({ agent_type: role, run: 'login-rework', run_key: key, key_src: 'declared' })
+  })
+
+  define(/^a workflow of (\d+) default subagents?, one of which starts (\d+) headless workers? through `treecontext run` and waits for them$/, async (w, n, k) => {
+    const starter = await waitedWorkflow(w, Number(n), Number(k))
+    w.wk!.names['the starter'] = starter
+  })
+
+  define(/^the line beside the workflow's result counts (\d+) subagents? and, apart from them, (\d+) workers?$/, (w, n, k) => {
+    const beside = w.wk!.beside!
+    expect(beside, beside).toMatch(new RegExp(`: ${n} subagents?, `))
+    expect(beside).toContain(`; ${k} worker${Number(k) === 1 ? '' : 's'} apart from them.`)
+  })
+
+  define(/^an agent that reads the workflow's run sees the (\d+) workers? listed under the subagent that started them$/, async (w, k) => {
+    await readTheRun(w)
+    const all = listed(w)
+    expect(all.map((x) => x.entry.lane)).toEqual(w.wk!.workers)
+    expect(all).toHaveLength(Number(k))
+    for (const x of all) expect([x.under, x.entry.started_by]).toEqual([named(w, 'the starter'), named(w, 'the starter')])
   })
 
   // ── D530: a chain of workers ─────────────────────────────────────────

@@ -53,7 +53,7 @@ import { openCaptureWorld } from '../capture-harness.js'
 import { mcpOver, parseTool } from '../world.js'
 import { spawnCli } from '../../helpers/cli-spawn.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
-import { agentsOfResult } from '../../../src/field-check.js'
+import { agentsOfResult, noteSighting, type ConfigHandle } from '../../../src/field-check.js'
 import { readEventList, type EventList } from '../event-list.js'
 import { storesDirIn } from '../../helpers/store-fixtures.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
@@ -75,6 +75,8 @@ export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, Wor
   wcDoctor?: CliRun
   /** The field check's world: a project and a store the hooks write, no install. */
   wcCapture?: boolean
+  /** The moments a field-check scenario names, by their clock reading ("10:00"). */
+  wcAt?: Record<string, number>
   /** The client's version the Given names, or null for a client of no stated version. */
   wcVersion?: string | null
   /** The workflows replayed without their subagent events, in order. */
@@ -340,6 +342,40 @@ function resultMomentOf(w: WorkflowContinuityWorld, run: string): string {
 /** The doctor's rows that are the section on workflow runs. */
 const workflowLines = (out: string): string[] => out.split('\n').filter((l) => /^\[(ok|warn|fail|info)\]\s+Workflow runs:/.test(l))
 
+// ── A finding that clears, a tie, the sign that never clears (D570 as
+// D831 has it) ─────────────────────────────────────────────────────────
+
+/** A moment of yesterday, local time, by its clock reading "HH:MM". */
+const yesterdayAt = (hhmm: string): number => {
+  const [h, m] = hhmm.split(':').map(Number)
+  const d = new Date(Date.now() - 86_400_000)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h!, m!, 0).getTime() / 1000
+}
+const isoOf = (at: number): string => new Date(at * 1000).toISOString()
+
+/** A finding the check raised in an earlier session, as the store holds
+ *  it: written through the check's own library call (field-check.ts
+ *  noteSighting), as a scenario's checkpoint in effect is the journal's
+ *  own state written through the library. No recording holds a launch
+ *  whose result lost its run id, or a message of two notifications. */
+function seedFinding(w: WorkflowContinuityWorld, id: 'launch-run-id' | 'two-results', at: number): void {
+  const db = new DatabaseSync(w.dbPath!)
+  try { expect(noteSighting(db as unknown as ConfigHandle, { id, at, version: '2.1.328' })).toBe(true) } finally { db.close() }
+}
+
+/** workflow-3-subagents-2-calls (2.1.328) up to and including its launch,
+ *  the launch's result (which carries its run id) received at `at` on a
+ *  clock that holds that instant, each line before it a second apart
+ *  ending a second before. */
+function launchCarryingItsRunIdAt(w: WorkflowContinuityWorld, at: number): void {
+  const events = recordedSession('2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+  const line = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)
+  expect(workflowLaunchOf(events[line]!['tool_name'], events[line]!['tool_response'])!.run, 'the launch\'s result carries its run id').toMatch(/\S/)
+  const clock = (t: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(t), TC_HOOK_CLOCK_FROZEN: '1' })
+  for (let i = 0; i <= line; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: clock(at - (line - i)) })
+}
+const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
+
 export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>): void => {
   workflowContinuityCloseDefiner(reg)
   workflowContinuityEndsDefiner(reg)
@@ -482,6 +518,69 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   })
 
   // ── The field check (D570, D571, D574) ──────────────────────────────
+
+  reg.define(/^a finding that a launch's result carries no run id, last seen broken at (\d\d:\d\d)$/, async (w: WorkflowContinuityWorld, hhmm: unknown) => {
+    await openFieldWorld(w, '2.1.328')
+    const at = yesterdayAt(String(hhmm))
+    seedFinding(w, 'launch-run-id', at)
+    w.wcAt = { broken: at }
+  })
+
+  reg.define(/^(?:a later launch's result carries its run id at|a launch's result carrying its run id is seen at) (\d\d:\d\d)(?: too)?, and the developer runs the doctor$/, (w: WorkflowContinuityWorld, hhmm: unknown) => {
+    const at = yesterdayAt(String(hhmm))
+    launchCarryingItsRunIdAt(w, at)
+    w.wcAt = { ...w.wcAt, working: at }
+    w.wcDoctor = doctorOver(w)
+  })
+
+  reg.define(/^the developer running the doctor sees that the assumption that (.+) looked broken, last seen broken at (\d\d:\d\d), and was seen working again at (\d\d:\d\d), with no warning for it$/, (w: WorkflowContinuityWorld, assumption: unknown, broken: unknown, working: unknown) => {
+    const section = workflowLines(w.wcDoctor!.stdout)
+    expect(section, `the doctor prints not one section on workflow runs:\n${w.wcDoctor!.stdout}`).toHaveLength(1)
+    expect(section[0]).toContain(`finding, cleared: the assumption that ${String(assumption)} looked broken, first seen ${isoOf(w.wcAt!['broken']!)}, last seen broken at ${isoOf(yesterdayAt(String(broken)))}, on client version 2.1.328; seen working again at ${isoOf(yesterdayAt(String(working)))}`)
+    // No warning: the row is the doctor's ok.
+    expect(section[0]).toMatch(/^\[ok\]/)
+  })
+
+  reg.define(/^the developer running the doctor sees that the assumption that (.+) looks broken$/, (w: WorkflowContinuityWorld, assumption: unknown) => {
+    const section = workflowLines(w.wcDoctor!.stdout)
+    expect(section, `the doctor prints not one section on workflow runs:\n${w.wcDoctor!.stdout}`).toHaveLength(1)
+    expect(section[0]).toMatch(/^\[warn\]/)
+    expect(section[0]).toContain(`finding: the assumption that ${String(assumption)} looks broken, since ${isoOf(w.wcAt!['broken']!)}`)
+    // The working sighting at the same instant was read (the launch's run
+    // is open) and cleared nothing.
+    // step-lint: allow unearned-absence -- the scenario before this one finds 'finding, cleared:' in the same doctor row the same composer writes (workflowRunsRow): the needle fires
+    expect(section[0]).not.toContain('finding, cleared')
+    expect(sqlOn<{ launched_at: number }>(w, 'SELECT launched_at FROM workflow_launches').map((r) => r.launched_at), 'the launch was read at that very instant').toEqual([w.wcAt!['working']])
+  })
+
+  reg.define(/^a finding that a message appeared to hold more than one task notification$/, async (w: WorkflowContinuityWorld) => {
+    await openFieldWorld(w, '2.1.328')
+    const at = yesterdayAt('09:00')
+    seedFinding(w, 'two-results', at)
+    w.wcAt = { broken: at }
+  })
+
+  reg.define(/^later messages each hold one notification, and the developer runs the doctor$/, (w: WorkflowContinuityWorld) => {
+    // Two recorded workflows replayed whole, each result a message holding
+    // one notification.
+    for (const rec of [WORKFLOW_OF[3]!, WORKFLOW_OF[2]!]) {
+      const events = recordedSession(rec.version, rec.file)
+      const results = events.filter((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null)
+      expect(results, `${rec.file}: one message with one notification`).toHaveLength(1)
+      expect(String(results[0]!['prompt']).split('<task-notification>')).toHaveLength(2)
+      replayRecordedSession(w, events)
+    }
+    w.wcDoctor = doctorOver(w)
+  })
+
+  reg.define(/^the developer running the doctor still sees that a message appears to hold more than one task notification, since the moment the journal first saw it$/, (w: WorkflowContinuityWorld) => {
+    const section = workflowLines(w.wcDoctor!.stdout)
+    expect(section, `the doctor prints not one section on workflow runs:\n${w.wcDoctor!.stdout}`).toHaveLength(1)
+    expect(section[0]).toMatch(/^\[warn\]/)
+    expect(section[0]).toContain(`finding: a message appears to hold more than one task notification, since ${isoOf(w.wcAt!['broken']!)}`)
+    // The results were read: their runs are closed.
+    expect(sqlOn<{ n: number }>(w, 'SELECT COUNT(*) AS n FROM workflow_launches WHERE ended_at IS NOT NULL')[0]!.n).toBe(2)
+  })
 
   reg.define(/^a client release, version "([^"]+)", stops doing one of the things the journal rests on$/, async (w: WorkflowContinuityWorld, version: unknown) => {
     await openFieldWorld(w, String(version))

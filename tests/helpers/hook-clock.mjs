@@ -5,6 +5,11 @@
 // returns, the event's receipt, and run on from there at the real pace. The
 // hook's own code is untouched; only the clock it reads is set. Plain
 // JavaScript, so it loads before tsx does.
+//
+// With TC_HOOK_CLOCK_FROZEN=1 the clock reads TC_HOOK_CLOCK_AT exactly from
+// the receipt on and does not run: a binding that names two moments as the
+// same instant (a field-check finding seen broken and working at once) gets
+// that instant, not one a few milliseconds after it.
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 
@@ -20,5 +25,16 @@ if (Number.isFinite(at) && at > 0) {
     return out
   }
   syncBuiltinESMExports()
-  Date.now = () => realNow() + offset
+  const frozen = process.env.TC_HOOK_CLOCK_FROZEN === '1'
+  let received = false
+  if (frozen) {
+    const readNow = fs.readFileSync
+    fs.readFileSync = function readFileSync(path, ...rest) {
+      const out = readNow.call(this, path, ...rest)
+      if (path === 0) received = true
+      return out
+    }
+    syncBuiltinESMExports()
+  }
+  Date.now = () => (frozen && received ? at * 1000 : realNow() + offset)
 }

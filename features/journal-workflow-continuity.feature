@@ -617,6 +617,24 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     When the developer runs the doctor
     Then the developer running the doctor sees the line say the result may be either a workflow that started no subagents or the assumption that the client sends the subagent start and stop events for a workflow looking broken, since the moment the journal first saw it
 
+  @D570
+  Scenario: a finding clears once its signal is seen working again, and the doctor says when it was last seen broken and when it was seen working
+    Given a finding that a launch's result carries no run id, last seen broken at 10:00
+    When a later launch's result carries its run id at 10:05, and the developer runs the doctor
+    Then the developer running the doctor sees that the assumption that the launch's result carries the run's id looked broken, last seen broken at 10:00, and was seen working again at 10:05, with no warning for it
+
+  @D570
+  Scenario: a finding seen broken and working at the same moment does not clear
+    Given a finding that a launch's result carries no run id, last seen broken at 10:00
+    When a launch's result carrying its run id is seen at 10:00 too, and the developer runs the doctor
+    Then the developer running the doctor sees that the assumption that the launch's result carries the run's id looks broken
+
+  @D570
+  Scenario: the sign that a message held more than one task notification never clears
+    Given a finding that a message appeared to hold more than one task notification
+    When later messages each hold one notification, and the developer runs the doctor
+    Then the developer running the doctor still sees that a message appears to hold more than one task notification, since the moment the journal first saw it
+
   @D571
   Scenario: a client release that stops sending subagent events for workflows does not go unseen by the developer
     Given a client release that stops sending the subagent start and stop events for a workflow's subagents

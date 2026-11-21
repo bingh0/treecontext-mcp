@@ -1741,6 +1741,15 @@ re-decided, and the previous text is in git history.
   journal-legs outage scenarios, through a real lock and the shipped
   drain; D551's run of 3; the D556 outline's rows 0|0 and 3|3 keep their
   binding under the new words. (D830 to D834, 2026-11-21)
+- **The field check's three scenarios placed** — read list 2's C1 to C3
+  (`docs/review/beta5-read-list-2.md`), as ruled: in
+  journal-workflow-continuity after the scenarios of D570, tagged D570,
+  in the list's words: a finding clears once its signal is seen working
+  again and the doctor says when it was last seen broken and when it was
+  seen working; a finding seen broken and working at the same moment does
+  not clear; the sign that a message held more than one task notification
+  never clears (adds). Bound scenarios touched: none; the three are new
+  and bound. (D831, D832, 2026-11-21)
 
 ---
 
