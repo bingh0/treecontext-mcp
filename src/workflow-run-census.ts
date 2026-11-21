@@ -16,10 +16,10 @@
  * placed by its ticket alone). The span the journal was down (D564) is the
  * line's own read (hooks/workflow-result.ts).
  */
-import { runMovedOf } from './fork-history-read.js'
+import { runMovedOf, conversationContinuing, laneMovedFrom } from './fork-history-read.js'
 import { clientWordsOfRun, type ClientWords } from './workflow-client-words.js'
 import {
-  lanesOfRun, readRunFile, sessionStopNoticerOf, runFileCandidates, sessionsContinuing, laneIdsOfRun,
+  lanesOfRun, readRunFile, sessionStopNoticerOf, runFileCandidates, laneIdsOfRun,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
@@ -273,11 +273,14 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   const m = (open?.metadata ?? {}) as Record<string, unknown>
   const openSession = str(m['_cc_session_id'])
   const launchSessions = openSession !== null ? [] : (db.prepare(`SELECT session_id FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND session_id IS NOT NULL GROUP BY session_id ORDER BY MIN(launched_at)`).all(run) as Array<{ session_id: string }>).map((r) => r.session_id)
-  const chain = openSession !== null ? sessionsContinuing(db, openSession) : [...new Set(launchSessions.flatMap((s) => sessionsContinuing(db, s)))]
+  // D904: a run's history crosses a fork that took it (fork-history-read.ts):
+  // the rows its lanes wrote before the branch stay under the original's
+  // id. A session with no fork reads its /clear line as before.
+  const chain = openSession !== null ? conversationContinuing(db, openSession) : [...new Set(launchSessions.flatMap((s) => conversationContinuing(db, s)))]
   const runFile = open !== null ? runFileOfOpen(db, run, m, openSession) : null
   const lanes = lanesOfRun(db, run, runFile)
   const agents = lanes.map((l) => l.agent_id)
-  const sessions = [...new Set([...chain, ...lanes.flatMap((l) => sessionsContinuing(db, l.session_id))])]
+  const sessions = [...new Set([...chain, ...lanes.flatMap((l) => [...conversationContinuing(db, l.session_id), ...laneMovedFrom(db, l.session_id, l.agent_id)])])]
   const calls = toolCallsByAgent(db, sessions, agents)
   const briefs = briefsByAgent(db, run, agents)
   // A run is open until its newest launch has had its result (a relaunch

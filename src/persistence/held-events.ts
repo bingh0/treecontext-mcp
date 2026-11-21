@@ -25,6 +25,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { heldEventContent } from './json-cut.js'
 import { dbg } from '../debug.js'
+import { conversationChainWith } from '../fork-history-read.js'
 import { workflowLaneStateOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './session-registry.js'
 import { basename, dirname, join } from 'node:path'
 
@@ -681,14 +682,10 @@ function inFamilyOrder(db: Prepares, claimed: HeldEvent[]): Array<{ e: HeldEvent
     if (typeof pred === 'string' && pred !== '') union(`s:${pred}`, s)
     if (e.sessionId !== '' && !chained.has(e.sessionId)) {
       chained.add(e.sessionId)
-      let cur = e.sessionId
-      for (let i = 0; i < 64; i++) {
-        let prev: unknown = null
-        try { prev = JSON.parse(lookup(`session_chain:${cur}`) ?? 'null') } catch { prev = null }
-        if (typeof prev !== 'string' || prev === cur) break
-        union(`s:${prev}`, s)
-        cur = prev
-      }
+      // Argon 10, D904: the conversation behind the session, a fork that
+      // took its origin's work included (a branch's events keep their order
+      // behind the original's), as the /clear line before forks.
+      for (const prev of conversationChainWith(lookup, e.sessionId).slice(1)) union(`s:${prev}`, s)
     }
   }
   // Each line's place: the latest moment of its family so far, so a line

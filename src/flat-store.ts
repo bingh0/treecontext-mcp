@@ -96,6 +96,7 @@ import {
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH,
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
+import { countLineFilterOf, withMovedHistory } from './fork-history-read.js'
 import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
@@ -968,7 +969,9 @@ export class FlatStore implements MemoryStore {
    *  store-wide reading is kept until anything in the store changes
    *  (laneReadKey) and read again whole after any change, so it is never
    *  other than a fresh read would give. When `sessionId` is given, only
-   *  lanes registered in that session's /clear chain are returned. */
+   *  lanes registered in that session's /clear chain are returned, and,
+   *  through a fork that took its origin's work, the earlier lanes that
+   *  started before it (countLineFilterOf). */
   subagentLanes(sessionId?: string): StoreLane[] {
     this.ensureOpen()
     // A reading taken inside this connection's own open transaction is
@@ -984,13 +987,16 @@ export class FlatStore implements MemoryStore {
       lanes = []
       if (hasSubagentLane(this.db)) {
         this.laneReadCount += 1
-        lanes = subagentLanesOfStore(this.db)
+        // D904: a moved lane's rows before the move sit under the original's id.
+        lanes = withMovedHistory(this.db, subagentLanesOfStore(this.db))
       }
       if (!inTransaction) this.lanesCache = { key, lanes }
     }
     if (sessionId === undefined || lanes.length === 0) return lanes
-    const chain = new Set(registryChainOf(this.db, sessionId))
-    return lanes.filter((l) => chain.has(l.session_id))
+    // The count line's lanes: the /clear line's, and through a fork that
+    // took its origin's work the earlier lanes (fork-history-read.ts).
+    const inLine = countLineFilterOf(this.db, sessionId)
+    return lanes.filter(inLine)
   }
 
   /** Whether the store holds any subagent lane at all (one row read). */

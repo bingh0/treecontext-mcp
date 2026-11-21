@@ -50,7 +50,7 @@ import { type InstallWorld, openInstallWorld, tcCli, type CliRun } from '../inst
 import { TS_ROOT } from '../proc.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, CLIENT_WORDS_MARK } from '../../../src/subagent-endings.js'
-import { STATE_STOPPED_WITH_SESSION } from '../../../src/run-read.js'
+import { STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from '../../../src/run-read.js'
 import { FORK_LINK_PREFIX, forkLinkOf, type ForkLink } from '../../../src/persistence/fork-links.js'
 import { forkStartLine } from '../../../src/forks.js'
 import { selfLines, buildClearPacket } from '../../../src/checkpoints.js'
@@ -127,6 +127,16 @@ const LATER = 'terminal-clear-with-subagents-running.ndjson'
 const FORK = 'terminal-fork-with-workflow-running.ndjson'
 const FORK_FLAG = 'terminal-fork-session-flag.ndjson'
 const MOVED = 'terminal-exit-move-to-background.ndjson'
+/** rec5d: a /branch with two subagents inside a call, then /exit in the
+ *  branch seven seconds later (its two lines: the start, the end). */
+const BRANCH_EXIT = 'terminal-branch-then-exit-with-subagents-running.ndjson'
+/** rec5f: S1 -/branch-> S2 -/clear-> S3; the carried subagents' returned
+ *  calls, their stops and the result under S3. */
+const BRANCH_CLEAR = 'terminal-branch-then-clear-with-subagents-running.ndjson'
+/** rec5e: a /fork with a 240 s workflow running; the copy, attached from a
+ *  second terminal, takes one prompt (its Stop's list empty) and is
+ *  stopped with claude stop (the reason "other") before the result. */
+const COPY_TURN = 'terminal-fork-copy-takes-a-turn-then-stopped.ndjson'
 /** A workflow subagent runs one worker through `treecontext run` (its
  *  session: lines 13 to 18). */
 const WORKER = 'workflow-1-subagent-1-worker.ndjson'
@@ -214,10 +224,13 @@ function resultLine(fk: Fk): number {
  *  original's end (line 19): a workflow of 3, "s1" stopped (18), "s2" and
  *  "s3" each inside a call (their PreToolUse at 16, 17 and nothing more),
  *  the run open; the original and the branch under one client stand-in. */
-async function branchUpToEnd(w: ForksWorld): Promise<Fk> {
-  const pre = recordedSession(V, BRANCH)
+async function branchUpToEnd(w: ForksWorld, file = BRANCH): Promise<Fk> {
+  const pre = recordedSession(V, file)
   const { end, start } = branchLines(pre)
-  const fk = await openRecording(w, BRANCH, [[String(pre[end]!['session_id']), String(pre[start]!['session_id'])]])
+  // Every session of the recording under the one client process (the
+  // recordings' sidecars: the original, its branch and a /clear's session
+  // descend from one client).
+  const fk = await openRecording(w, file, [[...new Set(pre.map((e) => String(e['session_id'])))]])
   fire(w, 0, end - 1, yesterdayLocal(10))
   await drainStaging(w)
   fk.run = workflowOf(fk.events, end - 1)
@@ -254,7 +267,8 @@ async function afterBranchFires(w: ForksWorld, to: number, o: { oldInstall?: boo
   const { start } = branchLines(fk.events)
   const from = Math.max(start + 1, (fk.at['next'] ?? start + 1))
   const at = yesterdayLocal(11) + 2 + (from - (start + 1))
-  const result = fk.run !== undefined ? resultLine(fk) : -1
+  // A recording that ends before the workflow's result (rec5d) has none.
+  const result = fk.run !== undefined ? fk.events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === fk.run!.task) : -1
   for (let i = from; i <= to; i++) {
     const r = fire(w, i, i, at + (i - from), o)
     if (i === result) { fk.beside = r.flatMap((x) => x.stdout); fk.at['result'] = at + (i - from) }
@@ -428,6 +442,26 @@ function threeTwoInCall(w: ForksWorld): void {
   expect(sql(w, 'SELECT session_id FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ session_id: fk.sessions['S1'] }])
 }
 
+/** The deferred Given "carried into S2 by a /branch, s2 and s3 not yet
+ *  ended", on the recording the When picked: up to the original's end, the
+ *  /branch, and, where the branch sends a Stop before anything else, up to
+ *  that Stop (its list naming the workflow running). */
+async function carriedIntoBranch(w: ForksWorld, file: string): Promise<Fk> {
+  expect(w.fk?.given).toBe('carried into S2, two not yet ended')
+  const fk = await branchUpToEnd(w, file)
+  await branchFires(w)
+  const { start } = branchLines(fk.events)
+  const firstStop = fk.events.findIndex((e, i) => i > start && e['hook_event_name'] === 'Stop' && e['session_id'] === fk.sessions['S2'])
+  if (firstStop > 0) {
+    expect(fk.events[firstStop]!['background_tasks']).toEqual([expect.objectContaining({ id: fk.run!.task, status: 'running' })])
+    await afterBranchFires(w, firstStop)
+  }
+  for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
+  expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'branch' })
+  expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ ended_at: null, unlisted_at: null }])
+  return fk
+}
+
 export const forksDefiner = (reg: Registry<ForksWorld>): void => {
   copiesDefiner(reg)
   otherForksDefiner(reg)
@@ -478,7 +512,15 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     for (const n of ['s2', 's3']) {
       const id = fk.run!.names[n]!
-      expect(oneLaneOf(w, id).session_id, `${n} registered in S1`).toBe(fk.sessions['S1'])
+      // D904: "the one registered in the session S1" is one row, registered
+      // there before the /branch and moved by the link: the branch's id is
+      // on it now, its start the moment S1's SubagentStart registered it,
+      // and the link's moved set names it as moved from S1.
+      const lane = oneLaneOf(w, id)
+      expect(lane.session_id, `${n} moved to S2`).toBe(fk.sessions['S2'])
+      expect((linkOf(w, fk.sessions['S2']!).moved?.lanes ?? []).filter((l) => l.agent === id), `${n} moved from S1`).toEqual([{ agent: id, from: fk.sessions['S1'] }])
+      const reg = sql<{ started_at: number }>(w, 'SELECT started_at FROM session_registry WHERE agent_id = ?', id)
+      expect(reg[0]!.started_at, `${n} registered before the branch`).toBeLessThan(fk.at['branch']!)
       const rows = laneRowsOf(w, id)
       expect(rows.map((r) => ({ what: r.what, session: r.session }))).toEqual(recordedLaneOf(fk.events, id))
       expect(rows.map((r) => r.what)).toEqual(['Tool: Bash', 'summary'])
@@ -664,9 +706,11 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const closedAt = Date.parse(String(head.facts['closed_at'])) / 1000
     expect(closedAt - fk.at['result']!).toBeGreaterThanOrEqual(0)
     expect(closedAt - fk.at['result']!).toBeLessThan(2)
-    expect(head.facts['launched_in']).toBe(fk.sessions['S1'])
+    // D904: a run no link moved reads as before forks: neither fact.
+    expect(head.facts['launched_in']).toBeUndefined()
     expect(head.facts['carried_into']).toBeUndefined()
-    expect(head.facts['session']).toBe(fk.sessions['S1'])
+    expect(head.facts['session']).toBeUndefined()
+    expect(sql(w, 'SELECT session_id FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ session_id: fk.sessions['S1'] }])
     const close = sql<{ session: string }>(w, "SELECT json_extract(metadata_json, '$._cc_session_id') AS session FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'")
     expect(close).toEqual([{ session: fk.sessions['S1'] }])
   })
@@ -686,21 +730,18 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
   // terminal-branch-with-subagents-running cut after line 23 (the branch's
   // first Stop, the run still open), as the kill rows of
   // session-killed-with-workflow-running are cut.
-  reg.define(/^a workflow whose run "r1" was carried into the session "S2" by a \/branch from the session "S1", with "s2" and "s3" "not yet ended"$/, async (w: ForksWorld) => {
-    const fk = await branchUpToEnd(w)
-    await branchFires(w)
-    const firstStop = fk.events.findIndex((e) => e['hook_event_name'] === 'Stop' && e['session_id'] === fk.sessions['S2'])
-    expect(fk.events[firstStop]!['background_tasks']).toEqual([expect.objectContaining({ id: fk.run!.task, status: 'running' })])
-    await afterBranchFires(w, firstStop)
-    for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
-    expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'branch' })
-    expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ ended_at: null, unlisted_at: null }])
+  // One wording for two recordings: the When names which (the kill: rec
+  // terminal-branch-with-subagents-running cut after the branch's first
+  // Stop; the exit: rec5d up to the branch's start), and replays the
+  // Given's lines first, holding them to the Given before its own.
+  reg.define(/^a workflow whose run "r1" was carried into the session "S2" by a \/branch from the session "S1", with "s2" and "s3" "not yet ended"$/, (w: ForksWorld) => {
+    w.fk = { events: [], sessions: {}, clients: {}, at: {}, starts: {}, given: 'carried into S2, two not yet ended' }
   })
 
   // The client ended by the test (SIGKILL: no end for S2 is sent), then the
   // startup of a later session under a client of its own.
   reg.define(/^the client's process is killed, sending no end for the session "S2", and the session "S3" starts in that checkout on the same machine$/, async (w: ForksWorld) => {
-    const fk = fkOf(w)
+    const fk = await carriedIntoBranch(w, BRANCH)
     const c = fk.clients[fk.sessions['S2']!]!
     await c.end()
     expect(c.alive()).toBe(false)
@@ -741,6 +782,116 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(launches[0]!.unlisted_at).toBe(fk.at['noticed'])
     // Stopped once, by the gone notice: the whole trace is that one stop.
     expect(launches[0]!.unlisted_by).toBe(unlistedByOfSessionStop(sessionGoneNoticer(fk.sessions['S3']!)))
+  })
+
+  // ── a branch's exit while the carried run runs (D863, rec5d) ────────
+
+  // rec5d: the branch's own two lines, its start and, seven seconds later,
+  // its end given the reason "prompt_input_exit"; nothing after it.
+  reg.define(/^the developer exits the session "S2", the client's session end event giving the reason "prompt_input_exit" and stopping the workflow with the session$/, async (w: ForksWorld) => {
+    const fk = await carriedIntoBranch(w, BRANCH_EXIT)
+    const last = fk.events.length - 1
+    expect([fk.events[last]!['hook_event_name'], fk.events[last]!['reason'], fk.events[last]!['session_id']]).toEqual(['SessionEnd', 'prompt_input_exit', fk.sessions['S2']])
+    expect(last, 'the exit is the branch\'s next line after its start').toBe(branchLines(fk.events).start + 1)
+    // nothing of the run's ending was sent before the exit
+    expect(fk.events.some((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === fk.run!.task)).toBe(false)
+    await afterBranchFires(w, last)
+    fk.at['exit'] = endMomentOf(w, fk.sessions['S2']!, yesterdayLocal(11) + 2)
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it "stopped with its session", the session "S2", and not as finished$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const head = headOf(await readRunAt(w, fk.run!.run, fk.at['exit']! + 600))
+    expect(head.facts['state']).toBe(STATE_STOPPED_WITH_SESSION)
+    expect(head.facts['state']).not.toBe('closed')
+    expect(head.facts['session']).toBe(fk.sessions['S2'])
+    expect(head.facts['carried_into']).toEqual({ session: fk.sessions['S2'], by: 'a branch' })
+    expect(head.facts['launched_in']).toBe(fk.sessions['S1'])
+    expect(head.facts['noticed_by']).toBe(sessionEndNoticer('prompt_input_exit'))
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees "s2" and "s3" each "ended without a stop event", settled at the moment the session "S2" ended$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const read = await readRunAt(w, fk.run!.run, fk.at['exit']! + 600)
+    for (const n of ['s2', 's3']) {
+      expect(headOf(read).named.find((x) => x.agent_id === fk.run!.names[n])?.outcome, n).toBe(OUTCOME_NO_STOP)
+      expect(lanesOf(read).find((l) => l.agent_id === fk.run!.names[n])?.settledAt, n).toBe(fk.at['exit'])
+    }
+  })
+
+  // ── a /clear in a branch (D891, rec5f) ──────────────────────────────
+
+  // rec5f up to the branch's start (the original, the branch and the
+  // /clear's session under one client); the chapter summary is TEST-MADE,
+  // written through the tools by S1's agent before the /branch.
+  reg.define(/^a session "S1" with a chapter summary in the journal, whose workflow's run "r1" has "s2" and "s3" "not yet ended", and the session "S2" branched from it with \/branch$/, async (w: ForksWorld) => {
+    const fk = await branchUpToEnd(w, BRANCH_CLEAR)
+    const tools = await toolsOf(w, fk.clients[fk.sessions['S1']!]!)
+    fk.notes = { chapter: 'Chapter: the branch probe runs the three-subagent workflow; next, clear in the branch and read its result.' }
+    const r = await callAt(tools, yesterdayLocal(10) + branchLines(fk.events).end - 1, 'treecontext_insert', { content: fk.notes['chapter'], metadata: { next_session: true } })
+    expect(r['stored'], JSON.stringify(r)).not.toBe(false)
+    expect(sql(w, 'SELECT session_key FROM nodes WHERE content = ?', fk.notes['chapter']!)).toEqual([{ session_key: fk.sessions['S1'] }])
+    await branchFires(w)
+    for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
+    expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'branch' })
+  })
+
+  reg.define(/^the developer types \/clear in the session "S2", starting the session "S3", and "s2" and "s3" stop under the session "S3" and the workflow's result arrives there$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const { start } = branchLines(fk.events)
+    const clearEnd = start + 1
+    expect([fk.events[clearEnd]!['hook_event_name'], fk.events[clearEnd]!['reason'], fk.events[clearEnd]!['session_id']]).toEqual(['SessionEnd', 'clear', fk.sessions['S2']])
+    const clearStart = clearEnd + 1
+    expect(fk.events[clearStart]).toMatchObject({ hook_event_name: 'SessionStart', source: 'clear' })
+    fk.sessions['S3'] = String(fk.events[clearStart]!['session_id'])
+    await afterBranchFires(w, clearEnd)
+    const at = yesterdayLocal(11) + 2 + (clearStart - (start + 1))
+    fk.starts['S3'] = contextOf(fire(w, clearStart, clearStart, at).flatMap((r) => r.stdout))
+    fk.at['clear'] = at
+    fk.at['next'] = clearStart + 1
+    await drainStaging(w)
+    fk.snapshot = JSON.stringify(sql(w, 'SELECT agent_id, stopped_at, ended, noticed_at FROM session_registry WHERE workflow_run = ? ORDER BY agent_id', fk.run!.run))
+    const result = resultLine(fk)
+    for (const n of ['s2', 's3']) {
+      const stop = fk.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === fk.run!.names[n])
+      expect(fk.events[stop]!['session_id'], `${n} stops under S3`).toBe(fk.sessions['S3'])
+    }
+    expect(fk.events[result]!['session_id']).toBe(fk.sessions['S3'])
+    await afterBranchFires(w, result)
+  })
+
+  reg.define(/^the packet handed to the session "S3"'s agent carries the chapter summary of the session "S1" and names the run "r1" as still going, with 2 "not yet ended"$/, (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const ctx = fk.starts['S3'] ?? ''
+    expect(ctx).toContain(fk.notes!['chapter'])
+    const line = openRunLine(ctx, fk.run!.run)
+    expect(line, `the packet names no run "${fk.run!.run}":\n${ctx}`).toBeDefined()
+    expect(line).toContain(', still open: 3 subagents, 1 ended, 2 not yet ended')
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds each of "s2" and "s3" with exactly one lane, none settled at the \/clear$/, (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const atClear = JSON.parse(fk.snapshot!) as Array<{ agent_id: string; stopped_at: number | null; ended: string | null }>
+    for (const n of ['s2', 's3']) {
+      const id = fk.run!.names[n]!
+      oneLaneOf(w, id)
+      // at the /clear: still live; later: stopped by its own stop under S3
+      expect(atClear.find((r) => r.agent_id === id), n).toMatchObject({ stopped_at: null, ended: null })
+      const [row] = sql<{ stopped_at: number | null; ended: string | null }>(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', id)
+      expect(row!.ended, n).not.toBe('no-stop')
+      expect(row!.stopped_at! - fk.at['clear']!, n).toBeGreaterThan(0)
+    }
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds one run "r1", closed at the moment the result arrived in the session "S3"$/, (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const at = fk.at['result']!
+    const launches = sql<{ ended_at: number | null }>(w, 'SELECT ended_at FROM workflow_launches WHERE run = ?', fk.run!.run)
+    expect(launches).toHaveLength(1)
+    expect(launches[0]!.ended_at! - at).toBeGreaterThanOrEqual(0)
+    expect(launches[0]!.ended_at! - at).toBeLessThan(2)
+    expect(sql(w, "SELECT json_extract(metadata_json, '$._cc_session_id') AS session, created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?", fk.run!.run))
+      .toEqual([{ session: fk.sessions['S3'], created_at: launches[0]!.ended_at }])
   })
 
   // ── what a fork is told at its start (D889) ──────────────────────────
@@ -894,7 +1045,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
         expect(starts.filter((s) => matches(s.matcher, String(e['source']))).map((s) => s.script), f).toContain('session-start')
       }
     }
-    expect(forks).toBe(5)
+    expect(forks).toBe(8)
     // The block the replay runs is the one install wrote.
     expect((claudeHooksBlock()['SessionStart'] ?? []).map((m) => m.matcher)).toContain('fork')
   })
@@ -1048,6 +1199,47 @@ function withoutSession(rows: Array<Record<string, unknown>>, drop: string): Arr
       && !(k === 'forkedFrom' && JSON.stringify(v).includes(JSON.stringify(drop))))))
 }
 
+/** The deferred copy Given held: S2 a copy of S1, s2 and s3 live; the
+ *  original's rows snapshotted for "nothing of the original's settled". */
+function copyGivenHolds(w: ForksWorld): void {
+  const fk = fkOf(w)
+  expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy' })
+  for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
+  fk.snapshot = snapshotOf(w, fk.sessions['S1']!)
+}
+
+/**
+ * rec5e up to the copy's first prompt, as the field has it: the copy's
+ * start (no prompt id) finds its transcript with no row of the original
+ * (the recording's sidecar: 2 lines, title and agent name, not committed;
+ * here no file), so it is a fork whose origin is not known; before its
+ * first prompt the client writes the provenance row naming the original
+ * (the README: `derived-from`, via "background", line 8 of the finished
+ * file). That row is TEST-MADE here from the README's words (the finished
+ * transcript is not committed): one row, the copy's id, the original's id,
+ * the client's via. The prompt's pre-step links the copy by it.
+ */
+async function copyTakesATurn(w: ForksWorld): Promise<Fk> {
+  const fk = await openRecording(w, COPY_TURN)
+  const start = copyStart(fk)
+  fire(w, 0, start - 1, yesterdayLocal(10))
+  await drainStaging(w)
+  fk.run = workflowOf(fk.events, start - 1)
+  fk.sessions = { S1: String(fk.events[0]!['session_id']), S2: String(fk.events[start]!['session_id']) }
+  expect(fk.clients[fk.sessions['S1']!]).not.toBe(fk.clients[fk.sessions['S2']!])
+  await copyStarts(w, null)
+  expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: null, kind: 'unknown' })
+  const prompt = fk.events.findIndex((e, i) => i > start && e['hook_event_name'] === 'UserPromptSubmit' && e['session_id'] === fk.sessions['S2'])
+  await linesFire(w, start + 1, prompt - 1, yesterdayLocal(11) + 1)
+  placeTranscript(w, start, [{ type: 'derived-from', v: 1, sessionId: fk.sessions['S2'], sessions: [{ type: 'claude_code_session', id: fk.sessions['S1'], via: 'background' }] }])
+  fk.at['turn'] = yesterdayLocal(11) + 1 + (prompt - (start + 1))
+  const out = await linesFire(w, prompt, prompt, fk.at['turn'])
+  fk.beside = out.flatMap((r) => r.stdout)
+  fk.at['next'] = prompt + 1
+  copyGivenHolds(w)
+  return fk
+}
+
 const copiesDefiner = (reg: Registry<ForksWorld>): void => {
   reg.define(/^a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" still working, in the session "S1"$/, async (w: ForksWorld) => {
     const fk = await forkUpToCopy(w)
@@ -1106,7 +1298,10 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     expect(closedAt - fk.at['result']!).toBeGreaterThanOrEqual(0)
     expect(closedAt - fk.at['result']!).toBeLessThan(2)
     expect(head.facts['carried_into']).toBeUndefined()
-    expect(head.facts['session']).toBe(fk.sessions['S1'])
+    // D904: a run no link moved reads as before forks (no session fact);
+    // its session is the launch's row.
+    expect(head.facts['session']).toBeUndefined()
+    expect(sql(w, 'SELECT session_id FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ session_id: fk.sessions['S1'] }])
     expect(lanesOf(read)).toHaveLength(3)
     for (const id of Object.values(fk.run!.names)) expect(oneLaneOf(w, id).session_id).toBe(fk.sessions['S1'])
     expect(sql(w, "SELECT json_extract(metadata_json, '$._cc_session_id') AS s FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'")).toEqual([{ s: fk.sessions['S1'] }])
@@ -1125,23 +1320,74 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
 
   // ── the copy ending (D887, D866) ─────────────────────────────────────
 
-  reg.define(/^a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" forked from "S1" as a copy$/, async (w: ForksWorld) => {
-    const fk = await forkUpToCopy(w)
-    await copyStarts(w)
-    expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy' })
-    for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
-    fk.snapshot = snapshotOf(w, fk.sessions['S1']!)
+  // One wording for two recordings: the When names which (the kill:
+  // terminal-fork-with-workflow-running, the copy linked at its start by
+  // its committed transcript; claude stop and the copy's turn: rec5e, the
+  // copy linked at its first prompt, as the field has it), and replays the
+  // Given's lines first, holding them to the Given before its own.
+  reg.define(/^a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" forked from "S1" as a copy$/, (w: ForksWorld) => {
+    w.fk = { events: [], sessions: {}, clients: {}, at: {}, starts: {}, given: 'a copy of S1, two not yet ended' }
   })
 
   // Rests on none: the copy's client stand-in ended by the test (no end is
   // sent), then the startup of a later session under a client of its own.
   reg.define(/^the session "S2" is killed, and the next session started in that checkout finds its process gone$/, async (w: ForksWorld) => {
-    const fk = fkOf(w)
+    expect(w.fk?.given).toBe('a copy of S1, two not yet ended')
+    const fk = await forkUpToCopy(w)
+    await copyStarts(w)
+    copyGivenHolds(w)
     const c = fk.clients[fk.sessions['S2']!]!
     expect(fk.clients[fk.sessions['S1']!]!.alive(), 'the original\'s client still runs').toBe(true)
     await c.end()
     await laterSessionStarts(w, 'S3', yesterdayLocal(12))
     fk.at['noticed'] = sql<{ started_at: number }>(w, "SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''", fk.sessions['S3']!)[0]!.started_at
+  })
+
+  // rec5e: the copy's start (line 17), its prompt (19), its Stop (21, the
+  // list of background tasks empty) and its end given the reason "other"
+  // (22), the original's two slow subagents still inside their calls.
+  reg.define(/^the session "S2" is stopped with claude stop, the client giving the reason "other"$/, async (w: ForksWorld) => {
+    expect(w.fk?.given).toBe('a copy of S1, two not yet ended')
+    const fk = await copyTakesATurn(w)
+    const end = fk.events.findIndex((e) => e['hook_event_name'] === 'SessionEnd' && e['session_id'] === fk.sessions['S2'])
+    expect(fk.events[end]!['reason']).toBe('other')
+    await linesFire(w, fk.at['next']!, end, fk.at['turn']! + 3)
+    fk.at['ended'] = endMomentOf(w, fk.sessions['S2']!, fk.at['turn']! + 3 + (end - fk.at['next']!))
+    fk.at['next'] = end + 1
+  })
+
+  reg.define(/^the developer types a prompt in the session "S2" and its turn ends, its list of background tasks naming no task$/, async (w: ForksWorld) => {
+    expect(w.fk?.given).toBe('a copy of S1, two not yet ended')
+    const fk = await copyTakesATurn(w)
+    const stop = fk.events.findIndex((e, i) => i >= fk.at['next']! && e['hook_event_name'] === 'Stop' && e['session_id'] === fk.sessions['S2'])
+    expect(fk.events[stop]!['background_tasks'], 'the copy\'s list names no task').toEqual([])
+    await linesFire(w, fk.at['next']!, stop, fk.at['turn']! + 1)
+    fk.at['next'] = stop + 1
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it open in the session "S1", with "s2" and "s3" each "not yet ended", not "stopped before finishing"$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const read = await readRunAt(w, fk.run!.run, fk.at['turn']! + 600)
+    const head = headOf(read)
+    expect(head.facts['state']).toBe('open')
+    // D904: no link moved it: the read names no session it went to; the launch is S1's row.
+    expect(head.facts['session']).toBeUndefined()
+    expect(head.facts['carried_into']).toBeUndefined()
+    expect(sql(w, 'SELECT session_id, ended_at, unlisted_at FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ session_id: fk.sessions['S1'], ended_at: null, unlisted_at: null }])
+    for (const n of ['s2', 's3']) {
+      expect(head.named.find((x) => x.agent_id === fk.run!.names[n])?.outcome, n).toBe(OUTCOME_LIVE)
+      expect(lanesOf(read).find((l) => l.agent_id === fk.run!.names[n])?.settledAt, n).toBeNull()
+    }
+    expect(head.facts['state']).not.toBe(STATE_STOPPED_BEFORE_FINISHING)
+  })
+
+  reg.define(/^an agent that reads the session "S2" sees it ended, with the reason "other"$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const read = await readSession(w, fk.sessions['S2']!)
+    expect(read['state']).toBe('ended')
+    expect(read['ended_at']).toBe(new Date(fk.at['ended']! * 1000).toISOString())
+    expect(read['reason']).toEqual({ text: 'other', mark: CLIENT_WORDS_MARK })
+    expect(read['forked_from']).toMatchObject({ session: fk.sessions['S1'], kind: 'a copy' })
   })
 
   reg.define(/^an agent that reads the session "S2" sees it gone, noticed by the start of the next session$/, async (w: ForksWorld) => {
@@ -1157,7 +1403,9 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const read = await readRunAt(w, fk.run!.run, (fk.at['noticed'] ?? fk.at['start']!) + 600)
     const head = headOf(read)
     expect(head.facts['state']).toBe('open')
-    expect(head.facts['session']).toBe(fk.sessions['S1'])
+    // D904: no link moved it: no session fact; the launch is S1's row.
+    expect(head.facts['session']).toBeUndefined()
+    expect(sql(w, 'SELECT session_id FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ session_id: fk.sessions['S1'] }])
     expect(head.facts['carried_into']).toBeUndefined()
     for (const n of ['s2', 's3']) {
       expect(head.named.find((x) => x.agent_id === fk.run!.names[n])?.outcome, n).toBe(OUTCOME_LIVE)
@@ -1553,7 +1801,10 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(head.facts['state']).toBe(STATE_STOPPED_WITH_SESSION)
     expect(head.facts['state']).not.toBe('closed')
     expect(String(head.facts['noticed_by'])).toContain('reason "prompt_input_exit"')
-    expect(head.facts['session']).toBe(fk.sessions['S1'])
+    // D904: a copy takes nothing: the run's launch stays S1's row, and the
+    // read names no session it was moved to.
+    expect(head.facts['session']).toBeUndefined()
+    expect(sql(w, 'SELECT session_id FROM workflow_launches WHERE run = ?', fk.run!.run)).toEqual([{ session_id: fk.sessions['S1'] }])
   })
 
   reg.define(/^an agent that reads the run "r1" sees beside it the client's words, quoted and marked as the client's: the status "failed" and that the workflow could not be resumed$/, async (w: ForksWorld) => {
@@ -1711,7 +1962,9 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     expect((head.facts['carried_into'] as { session: string }).session).toBe(fk.sessions['S2'])
     for (const n of ['s2', 's3']) {
       const id = fk.run!.names[n]!
-      expect(oneLaneOf(w, id).session_id).toBe(fk.sessions['S1'])
+      // D904: one row, registered in S1, moved to S2 by the late link.
+      expect(oneLaneOf(w, id).session_id).toBe(fk.sessions['S2'])
+      expect((linkOf(w, fk.sessions['S2']!).moved?.lanes ?? []).filter((l) => l.agent === id)).toEqual([{ agent: id, from: fk.sessions['S1'] }])
       expect(laneRowsOf(w, id).map((r) => ({ what: r.what, session: r.session }))).toEqual(recordedLaneOf(fk.events, id))
     }
   })
@@ -1751,7 +2004,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
   // in terminal-clear-stop-restart (2.1.327), the original's session id put
   // in, under the client the original and its branch share.
   reg.define(/^the developer resumes the session "S1" with \/resume on its id$/, async (w: ForksWorld) => {
-    const fk = fkOf(w)
+    const fk = await carriedIntoBranch(w, BRANCH)
     const events = recordedSession(RESUMED.version, RESUMED.file)
     const resume = events.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'resume')
     expect(resume).toBeGreaterThan(0)

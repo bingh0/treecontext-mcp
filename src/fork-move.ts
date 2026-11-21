@@ -9,10 +9,14 @@
  *    one already stopped with its session (D519: it stays as its stop left
  *    it), launched by the fork's start;
  *  - every subagent row (`session_registry` (session_id, agent_id)) of a
- *    moved run, in any state, so a list or a relist of the run in the fork
- *    reaches all its lanes; and each live subagent of the Agent tool (no
- *    run) started by the fork's start. The lane's placement is on the row
- *    and moves with it.
+ *    moved run but one that ended by its own stop: a live lane, and one a
+ *    list settled (a relist in the fork revives it, Argon 4), so a list or
+ *    a relist of the run in the fork reaches them; and each live subagent
+ *    of the Agent tool (no run) started by the fork's start. A lane that
+ *    ended by its own stop is finished: it stays with the session its stop
+ *    and summary were written in, where every reader of its outcome looks
+ *    (subagent-endings.ts reads a lane's summary forward from its row's
+ *    session). The lane's placement is on the row and moves with it.
  * Never moved: journal nodes, staging rows, held events, run-open and
  *   run-close rows, run-by rows (history: they stay under the id they were
  *   written with, and readers cross the link, fork-history-read.ts); the
@@ -114,7 +118,7 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
   const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
   const notWorker = kind ? " AND COALESCE(kind, '') != 'worker'" : ''
   const runList = [...runs]
-  const ofRuns = lanesCol && runList.length > 0 ? `workflow_run IN (${inList(runList.length)})` : '0'
+  const ofRuns = lanesCol && runList.length > 0 ? `workflow_run IN (${inList(runList.length)}) AND stopped_at IS NULL` : '0'
   const liveTool = `${lanesCol ? 'workflow_run IS NULL AND ' : ''}stopped_at IS NULL${ended ? ' AND ended IS NULL' : ''} AND ${life} <= ?`
   const lanes = db.prepare(
     `SELECT session_id, agent_id FROM session_registry

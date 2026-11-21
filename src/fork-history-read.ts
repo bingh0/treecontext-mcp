@@ -105,3 +105,71 @@ export function runMovedOf(db: RegistryHandle, run: string): { launchedIn: strin
   }
   return null
 }
+
+/** The sessions a subagent's row was moved from by fork links, newest
+ *  first (its rows written before each move stay under those ids); none
+ *  for a row no link moved. */
+export function laneMovedFrom(db: RegistryHandle, sessionId: string, agentId: string): string[] {
+  const out: string[] = []
+  let cur = sessionId
+  for (let hops = 0; hops < MAX_CHAIN; hops++) {
+    const from = movedNow(forkLinkOf(db, cur))?.lanes.find((l) => l.agent === agentId)?.from
+    if (from === undefined || out.includes(from) || from === sessionId) break
+    out.push(from)
+    cur = from
+  }
+  return out
+}
+
+/** The lanes of the store, each one's `sessions` (where its rows may sit)
+ *  taking in the sessions a fork link moved its row from: what it wrote
+ *  before the move stays under those ids. A lane no link moved is as read. */
+export function withMovedHistory<L extends { session_id: string; agent_id: string; sessions: readonly string[] }>(db: RegistryHandle, lanes: L[]): L[] {
+  return lanes.map((l) => {
+    const from = laneMovedFrom(db, l.session_id, l.agent_id)
+    return from.length === 0 ? l : { ...l, sessions: [...l.sessions, ...from.filter((s) => !l.sessions.includes(s))] }
+  })
+}
+
+/**
+ * The count line's lanes for a session (Argon 6, D904): its own /clear
+ * line's, as before forks, and, through a fork that took its origin's work,
+ * the earlier conversation's lanes that started before that fork started
+ * (a lane the original started after it, once resumed, is the original's).
+ * The moved lanes are the fork's rows already. For a session with no fork
+ * this is its /clear chain exactly.
+ */
+export function countLineFilterOf(db: RegistryHandle, sessionId: string): (l: { session_id: string; started_at: number }) => boolean {
+  const bound = new Map<string, number>()
+  let cfg: { get(...a: unknown[]): unknown } | null = null
+  try { cfg = db.prepare('SELECT value FROM store_config WHERE key = ?') } catch { cfg = null }
+  const lookup = (k: string): string | undefined => (cfg?.get(k) as { value: string } | undefined)?.value
+  const chain = conversationChainWith(lookup, sessionId)
+  let limit = Infinity
+  for (let i = 0; i < chain.length; i++) {
+    bound.set(chain[i]!, limit)
+    const cur = chain[i]!
+    let clear: unknown = null
+    try { clear = JSON.parse(lookup(SESSION_LINK_PREFIX + cur) ?? 'null') } catch { clear = null }
+    if (typeof clear !== 'string' && i + 1 < chain.length) {
+      const l = forkLinkOf(db, cur)
+      if (l !== null) limit = Math.min(limit, l.startedAt ?? l.at)
+    }
+  }
+  return (l) => {
+    const b = bound.get(l.session_id)
+    return b !== undefined && (b === Infinity || l.started_at < b)
+  }
+}
+
+/** D891: the sessions a /clear's packet reads its notes and turns from: the
+ *  /clear chain (as the start read it, its pending links included), then,
+ *  where its oldest session is a fork that took its origin's work, the
+ *  conversation behind it. The open runs are read from the /clear chain
+ *  alone: a moved run is the fork's row already. */
+export function clearPacketHistoryOf(db: RegistryHandle, chain: readonly string[]): string[] {
+  const last = chain.at(-1)
+  if (last === undefined) return [...chain]
+  const more = conversationChainOf(db, last).slice(1).filter((s) => !chain.includes(s))
+  return [...chain, ...more]
+}

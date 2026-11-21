@@ -8,7 +8,7 @@
  * the row: rows that were about a computed scope now hold by construction,
  * and stay as regression rows.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -505,7 +505,7 @@ describe('N-E and F9: a stale worker ticket is looked up once; a session\'s mark
 // ── round six: the re-key at the link (D904) ──────────────────────────
 
 describe('the mover: what a branch\'s link moves, in one transaction, and what it never moves', () => {
-  it('open launches and every lane of a moved run, in any state, and the live Agent-tool subagents; never the ended ones, the stopped-with-session ones or the selves', async () => {
+  it('open launches and every lane of a moved run but one ended by its own stop, and the live Agent-tool subagents; never the ended ones, the stopped-with-session ones or the selves', async () => {
     const { db } = await fresh()
     registerSelf(db as never, 'S0', self, 90)
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
@@ -525,9 +525,10 @@ describe('the mover: what a branch\'s link moves, in one transaction, and what i
     registerSelf(db as never, 'S2', self, 121)
     const link = branch(db, 'S2', 'S1', 121)
     expect(Object.fromEntries(['t0', 't1', 'te', 'ts'].map((k) => [k, ownerOfTask(db, k)]))).toEqual({ t0: 'S2', t1: 'S2', te: 'S1', ts: 'S1' })
-    expect(Object.fromEntries(['z1', 'a2', 'a3', 'g1', 'g2'].map((k) => [k, ownerOfLane(db, k)]))).toEqual({ z1: ['S2'], a2: ['S2'], a3: ['S2'], g1: ['S2'], g2: ['S1'] })
+    // a3 ended by its own stop: finished, it stays where its stop and summary are.
+    expect(Object.fromEntries(['z1', 'a2', 'a3', 'g1', 'g2'].map((k) => [k, ownerOfLane(db, k)]))).toEqual({ z1: ['S2'], a2: ['S2'], a3: ['S1'], g1: ['S2'], g2: ['S1'] })
     expect(link.moved!.tasks).toEqual(expect.arrayContaining([{ task: 't0', from: 'S0' }, { task: 't1', from: 'S1' }]))
-    expect(link.moved!.lanes.map((l) => `${l.agent}<${l.from}`).sort()).toEqual(['a2<S1', 'a3<S1', 'g1<S1', 'z1<S0'])
+    expect(link.moved!.lanes.map((l) => `${l.agent}<${l.from}`).sort()).toEqual(['a2<S1', 'g1<S1', 'z1<S0'])
     // the selves stay, and the run read says where it was launched and that the branch took it.
     expect(db.prepare("SELECT session_id FROM session_registry WHERE agent_id = '' ORDER BY session_id").all()).toEqual([{ session_id: 'S0' }, { session_id: 'S1' }, { session_id: 'S2' }])
     expect(readRunCensus(db as never, 'r0', { treeId: null })).toMatchObject({ launchedIn: 'S0', carriedInto: { session: 'S2', by: 'branch' } })
@@ -694,5 +695,151 @@ describe('owner resolution (D904): an event under the original\'s id after the m
     expect(forkLinkOf(db as never, 'S2')).toMatchObject({ kind: 'event', origin: 'S1', followed: true, start: 'not seen', at: 130 })
     expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2')]).toEqual(['S2', 'S2'])
     expect(ev.session_id).toBe('S2')
+  })
+})
+
+describe('the read-only history edge (D904): no action path reads it, and it writes nothing', () => {
+  const ACTION_FILES = [
+    'src/session-ends.ts', 'src/workflow-runs.ts', 'src/persistence/session-registry.ts', 'src/persistence/leg-registry.ts',
+    'src/subagent-endings.ts', 'src/worker-starts.ts', 'src/hooks/subagent-stop.ts', 'src/hooks/subagent-start.ts',
+    'src/hooks/stop.ts', 'src/hooks/stop-failure.ts', 'src/hooks/post-tool-use.ts', 'src/fork-move.ts', 'src/fork-owner.ts',
+  ]
+  it('no action file imports fork-history-read', () => {
+    const importing = ACTION_FILES.filter((f) => /from '[^']*fork-history-read(\.js)?'|import\([^)]*fork-history-read/.test(readFileSync(join(process.cwd(), f), 'utf8')))
+    expect(importing).toEqual([])
+  })
+  it('the module holds no statement that writes, and imports nothing that does', () => {
+    const src = readFileSync(join(process.cwd(), 'src/fork-history-read.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(src.match(/\b(UPDATE|INSERT|DELETE|REPLACE INTO)\b/g)).toBeNull()
+    expect(src.match(/^import .*$/gm)).toEqual([
+      "import { SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'",
+      "import { FORK_LINK_PREFIX, forkLinkOf, movedNow, parseForkLink, walksFork, walkedForksOf } from './persistence/fork-links.js'",
+    ])
+  })
+})
+
+describe('the readers of the history edge (D904)', () => {
+  it('Argon 6: the branch\'s count line holds the earlier lanes that started before it, the moved ones, and never the resumed original\'s new ones', async () => {
+    const { db, path } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't0', 'r0', 'S1', 101); lane(db, 'S1', 's1', 'r0', 102)
+    db.prepare("UPDATE workflow_launches SET ended_at = 105 WHERE task_id = 't0'").run()
+    db.prepare("UPDATE session_registry SET stopped_at = 104, ended = 'stop' WHERE agent_id = 's1'").run()
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    end(db, 'S1', 'resume', 120)
+    registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
+    db.prepare("UPDATE session_registry SET resumed_at = 150, ended = NULL WHERE session_id='S1' AND agent_id=''").run()
+    lane(db, 'S1', 'b1', 'w2', 161)
+    db.close()
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+    try {
+      expect(store.subagentLanes('S2').map((l) => l.agent_id).sort()).toEqual(['a2', 's1'])
+      expect(store.subagentLanes('S1').map((l) => l.agent_id).sort()).toEqual(['b1', 's1'])
+      // a moved lane's rows before the move are read under the original's id too.
+      expect(store.subagentLanes().find((l) => l.agent_id === 'a2')!.sessions).toEqual(expect.arrayContaining(['S2', 'S1']))
+    } finally { await store.close() }
+  })
+  it('a copy\'s count line holds none of the original\'s lanes', async () => {
+    const { db, path } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    recordForkLinkMoving(db as never, 'C', { origin: 'S1', kind: 'copy', at: 121, start: 'seen', startedAt: 121, sign: 'test' })
+    db.close()
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+    try { expect(store.subagentLanes('C')).toEqual([]) } finally { await store.close() }
+  })
+  it('D891: a /clear in a branch reads its notes and turns through the branch to the original\'s line; in a copy it does not', async () => {
+    const { clearPacketHistoryOf } = await import('../src/fork-history-read.js')
+    const { db } = await fresh()
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+    branch(db, 'S2', 'S1', 121)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S2'))
+    expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual(['S3', 'S2', 'S1', 'S0'])
+    recordForkLinkMoving(db as never, 'C', { origin: 'S1', kind: 'copy', at: 130, start: 'seen', sign: 'test' })
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:C2', ?)").run(JSON.stringify('C'))
+    expect(clearPacketHistoryOf(db as never, ['C2', 'C'])).toEqual(['C2', 'C'])
+  })
+  it('the census of a moved run reads the rows under the original and the branch, and the result line can say "/branch"', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    branch(db, 'S2', 'S1', 121)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S2'))
+    const c = readRunCensus(db as never, 'r1', { treeId: null })
+    expect(c.carriedInto).toEqual({ session: 'S2', by: 'branch' })
+    expect(c.launchedIn).toBe('S1')
+  })
+})
+
+describe('Argon\'s action probes (A1 to A3) as regression rows: after the move every action reads the row as before forks', () => {
+  const L = (db: DatabaseSync): string => (db.prepare('SELECT task_id, session_id, unlisted_at, ended_at FROM workflow_launches ORDER BY task_id').all() as Array<{ task_id: string; session_id: string; unlisted_at: number | null; ended_at: number | null }>)
+    .map((r) => `${r.task_id}@${r.session_id}:${r.ended_at !== null ? 'ended' : r.unlisted_at !== null ? `unlisted${r.unlisted_at}` : 'open'}`).join(' ')
+  const A = (db: DatabaseSync): string => (db.prepare("SELECT session_id, agent_id, ended, stopped_at FROM session_registry WHERE agent_id != '' ORDER BY agent_id").all() as Array<{ session_id: string; agent_id: string; ended: string | null; stopped_at: number | null }>)
+    .map((r) => `${r.agent_id}@${r.session_id}:${r.ended ?? (r.stopped_at !== null ? 'stopped' : 'live')}`).join(' ')
+  const clear = (db: DatabaseSync, to: string, from: string): void => { db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(`session_chain:${to}`, JSON.stringify(from)) }
+  const goneOnly = (p: number): never => ({ host: () => hostname(), exists: (x: number) => (x === p ? false : null), startMoment: () => null, startToken: () => null, pidNamespace: () => null }) as never
+  it('A1a: S1 -/clear-> S2 -/branch-> S3: the resumed S1\'s start and its empty list leave what S3 took', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105); lane(db, 'S1', 's2', 'r1', 106)
+    end(db, 'S1', 'clear', 110); registerSelf(db as never, 'S2', self, 111); clear(db, 'S2', 'S1')
+    end(db, 'S2', 'resume', 120); registerSelf(db as never, 'S3', self, 121); branch(db, 'S3', 'S2', 121)
+    retireLeftLive(db as never, 'S1', null, 'resume', 150)
+    noteListedTasks(db as never, 'S1', [], 200, 'Stop of resumed S1')
+    expect([L(db), A(db)]).toEqual(['t1@S3:open', 's2@S3:live'])
+  })
+  it('A1b: the same, S1 and S2\'s process gone and S3 alive: a later start settles nothing S3 took', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); pid(db, 'S1', 999_991); launch(db, 't1', 'r1', 'S1', 105); lane(db, 'S1', 's2', 'r1', 106)
+    end(db, 'S1', 'clear', 110); registerSelf(db as never, 'S2', self, 111); pid(db, 'S2', 999_991); clear(db, 'S2', 'S1')
+    end(db, 'S2', 'resume', 120); registerSelf(db as never, 'S3', self, 121); pid(db, 'S3', process.pid); branch(db, 'S3', 'S2', 121)
+    registerSelf(db as never, 'S9', self, 400)
+    noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneOnly(999_991) })
+    expect([L(db), A(db)]).toEqual(['t1@S3:open', 's2@S3:live'])
+  })
+  /** The control: the same work launched in S2 itself, then S2 -/clear-> S3. */
+  const control = async (s2pid: number | null, s3pid: number): Promise<DatabaseSync> => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S2', self, 121); if (s2pid !== null) pid(db, 'S2', s2pid)
+    launch(db, 't1', 'r1', 'S2', 105); lane(db, 'S2', 's2', 'r1', 106)
+    end(db, 'S2', 'clear', 130); registerSelf(db as never, 'S3', self, 131); clear(db, 'S3', 'S2'); pid(db, 'S3', s3pid)
+    return db
+  }
+  const branched = async (s2pid: number | null, s3pid: number): Promise<DatabaseSync> => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); pid(db, 'S1', 999_991); launch(db, 't1', 'r1', 'S1', 105); lane(db, 'S1', 's2', 'r1', 106)
+    end(db, 'S1', 'resume', 120); registerSelf(db as never, 'S2', self, 121); if (s2pid !== null) pid(db, 'S2', s2pid); branch(db, 'S2', 'S1', 121)
+    end(db, 'S2', 'clear', 130); registerSelf(db as never, 'S3', self, 131); clear(db, 'S3', 'S2'); pid(db, 'S3', s3pid)
+    return db
+  }
+  it('A2a: S1 -/branch-> S2 -/clear-> S3, S2\'s process gone and S3 alive elsewhere: judged as the same work launched in S2 and cleared', async () => {
+    const run = async (db: DatabaseSync): Promise<string> => {
+      registerSelf(db as never, 'S9', self, 400)
+      noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneOnly(999_991) })
+      return `${L(db)} | ${A(db)}`
+    }
+    expect(await run(await branched(999_991, process.pid))).toBe(await run(await control(999_991, process.pid)))
+  })
+  it('A2b: S2 with no process recorded and S3 killed: judged as the same work launched in S2 and cleared', async () => {
+    const run = async (db: DatabaseSync): Promise<string> => {
+      registerSelf(db as never, 'S9', self, 400)
+      noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneProbe })
+      return `${L(db)} | ${A(db)}`
+    }
+    const b = await run(await branched(null, 999_991))
+    expect(b).toBe(await run(await control(null, 999_991)))
+    // As before forks, a /clear line's earlier session with no process
+    // recorded is never found gone, its successor's gone notice stopping
+    // only its own work: left open (a /clear line's rule, not a fork's).
+    expect(b).toBe('t1@S2:open | s2@S2:live')
+  })
+  it('A3: the branch\'s empty list unlists what it took and settles its lanes, as a session\'s own list does', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105); lane(db, 'S1', 's2', 'r1', 106)
+    end(db, 'S1', 'resume', 120); registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
+    noteListedTasks(db as never, 'S2', [], 200, 'Stop of S2')
+    const c = await fresh()
+    registerSelf(c.db as never, 'S2', self, 100); launch(c.db, 't1', 'r1', 'S2', 105); lane(c.db, 'S2', 's2', 'r1', 106)
+    noteListedTasks(c.db as never, 'S2', [], 200, 'Stop of S2')
+    expect(`${L(db)} | ${A(db)}`).toBe(`${L(c.db)} | ${A(c.db)}`)
   })
 })

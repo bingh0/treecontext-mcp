@@ -23,8 +23,9 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
-import { markForkPending, forgetForkMarkers, markMovedFrom } from './fork-event.js'
+import { markForkPending, forgetForkMarkers, markMovedFrom, markForkTell } from './fork-event.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
+import { clearPacketHistoryOf } from '../fork-history-read.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -289,21 +290,12 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
     }
   }
   if (source === 'clear' && predecessor !== null) recordSessionLink(db, sessionId, predecessor)
-  // A fork's start held through an outage is linked at its replay as it
-  // would have been live (D899: best effort; whether it is the same client
-  // process is not told then).
-  if (source === 'fork') {
-    try {
-      const link = linkForkAtStart(db, input, { at, clientPid: typeof pid === 'number' ? pid : -1, recordable: false })
-      // F10: its later events look again, as a live start's would.
-      if (link.kind === 'unknown') markForkPending(resolveDbPath(cwd), sessionId)
-      if (walksFork(link)) markMovedFrom(resolveDbPath(cwd), link.origin)
-    } catch (err) {
-      dbg('hook:session-start', 'a held fork start could not be linked at its replay', { error: messageOf(err) })
-    }
-  }
   if (source !== 'compact') {
     retireLeftLive(db, sessionId, predecessor, source, at)
+    // A fork's start held through an outage is linked at its replay as it
+    // would have been live (D899: best effort; whether it is the same client
+    // process is not told then), after the start's own retirement, as live.
+    if (source === 'fork') linkHeldForkStart(db, input, at, typeof pid === 'number' ? pid : -1, resolveDbPath(cwd))
     try { keepRunByPassReportFor(db, sessionId, chainWith(db, sessionId, predecessor)) } catch (err) {
       dbg('hook:session-start', 'the upgrade pass\'s notice could not be kept — told at the next start', { error: messageOf(err) })
     }
@@ -323,6 +315,23 @@ export function chainWith(db: DatabaseType, sessionId: string, predecessor: stri
   return chain
 }
 
+/** D904: a fork's start linked AFTER the start's own retirement, which
+ *  settles what was left live under its id (none of a new session's): the
+ *  link moves the original's open work to it, and nothing of a start then
+ *  settles that. A start that waited or was held links at its replay, and
+ *  the fork is told its line once at its next prompt (D905). */
+function linkHeldForkStart(db: DatabaseType, input: Record<string, unknown>, at: number, pid: number, dbPath: string): void {
+  try {
+    const link = linkForkAtStart(db, input, { at, clientPid: pid, recordable: false })
+    // F10: its later events look again, as a live start's would.
+    if (link.kind === 'unknown') markForkPending(dbPath, String(input['session_id']))
+    else markForkTell(dbPath, String(input['session_id']))
+    if (walksFork(link)) markMovedFrom(dbPath, link.origin)
+  } catch (err) {
+    dbg('hook:session-start', 'a held fork start could not be linked at its replay', { error: messageOf(err) })
+  }
+}
+
 /** What a start that waited (door-wait.ts) settles, replayed by this
  *  build's drain at the start's own moment. */
 export function sessionStartDoor(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
@@ -336,6 +345,8 @@ export function sessionStartDoor(input: Record<string, unknown>, extra: Record<s
   // start where the store had no column for it then (session-ends.ts).
   markStartedAgain(db, sessionId, at, source)
   retireLeftLive(db, sessionId, predecessor, source, at)
+  // A fork's start that waited is linked now, after its own retirement.
+  if (source === 'fork') linkHeldForkStart(db, input, at, -1, resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined))
   // D548, the owner's ruling of 2026-11-20: this start's packet went out
   // before the upgrade's pass had run, so the first session after the
   // upgrade is this one; it takes the pass's notice now, told at its next
@@ -356,7 +367,7 @@ function copyPointerOf(db: DatabaseType, chain: readonly string[]): string | nul
   try {
     for (const s of chain) {
       const l = forkLinkOfStart(db, s)
-      if (l !== null && l.kind === 'copy' && l.origin !== null) return copyChapterPointerLine(l.origin, l.at, originChapterAsOfFork(db, l.origin, l.at))
+      if (l !== null && l.kind === 'copy' && l.origin !== null) return copyChapterPointerLine(l.origin, l.startedAt ?? l.at, originChapterAsOfFork(db, l.origin, l.startedAt ?? l.at))
     }
   } catch { /* the packet says what it always said */ }
   return null
@@ -539,7 +550,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // registration did not land is one status says could not be placed.
     let placed = false
     // D860, D885 to D887: a fork's link, as its start shows it (forks.ts).
-    let fork: ForkLink | null = null
+    let fork = null as ForkLink | null
     // A held start writes nothing now: its replay registers it.
     if (held === null) try {
       self = gitSelfOf(cwd ?? process.cwd())
@@ -572,7 +583,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // shares with a /branch's end, else its transcript, else as a fork
         // whose origin is not known: never the beacon alone, the folder or
         // the newest session (D868, D885).
-        if (source === 'fork') {
+        // D904: linked after this start's own retirement (below), so the
+        // work the link moves is never settled by the start that took it.
+        const linkFork = (): void => {
+          if (source !== 'fork') return
           try {
             fork = linkForkAtStart(db, input as Record<string, unknown>, { at, clientPid: process.ppid, recordable: recordableClientProcess(process.ppid) })
             // D887, D888: its later events look again, while it is not known.
@@ -596,6 +610,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           if (wait !== null) waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'door', at, wait, extra: { predecessor, source } })
           else {
             retireLeftLive(db, sessionId, predecessor, source, at)
+            linkFork()
             // D528: a start run live notices every other session of this
             // store whose process is gone and settles it, at this moment;
             // one that waits notices nothing (its moment would be a guess
@@ -729,7 +744,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
               dbg('hook:session-start', 'the open runs could not be read — left out of the packet', { error: messageOf(err) })
             }
             const pointer = copyPointerOf(db, chain)
-            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, kept, runsPlacement, pointer !== null ? { noChapterLine: pointer } : {})
+            // D891: through a branch, the notes and turns of the original's
+            // conversation (fork-history-read.ts, read only).
+            const packet = buildClearPacket(db, clearPacketHistoryOf(db, chain), now.getTime() / 1000, localDate, kept, runsPlacement, pointer !== null ? { noChapterLine: pointer } : {})
             carriedFound = true
             if (packet.nudged) {
               try { markNudged(db, chain, localDate) } catch (err) {

@@ -188,6 +188,7 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/worker-starts.ts', line: 'parent_declared: string | null; started_at: number; stopped_at: number | null', reason: 'the row type of a run\'s workers (unit 18)' },
   { file: 'src/worker-starts.ts', line: 'const cols = \'session_id, agent_type, run, run_key, parent_session, parent_declared, started_at, stopped_at', reason: 'the columns a read of a run\'s workers reads (kind `worker`, agent id `worker`): a SELECT, sets nothing' },
   { file: 'src/worker-starts.ts', line: 'startedAt: w.started_at, stoppedAt: w.stopped_at', reason: 'the worker\'s row read into the run\'s reading' },
+  { file: 'src/fork-move.ts', line: 'const ofRuns = lanesCol && runList.length > 0 ? `workflow_run IN (${inList(runList.length)}) AND stopped_at IS NULL', reason: 'which lanes of a moved run a branch\'s link moves (D904): those not ended by their own stop; a WHERE clause of a SELECT, sets nothing' },
   { file: 'src/fork-move.ts', line: 'const liveTool = `${lanesCol ? \'workflow_run IS NULL AND \' : \'\'}stopped_at IS NULL', reason: 'which live subagents of the Agent tool a branch\'s link moves (D904): a WHERE clause of a SELECT, sets nothing' },
 ]
 
