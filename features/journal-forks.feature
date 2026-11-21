@@ -156,7 +156,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
     Given a session "S1" with a chapter summary in the journal, ended by an exit
     When the developer starts the client with --continue --fork-session and the session "S2" starts with the source "fork", its transcript naming the session "S1"
     Then the context the session-start hook emits for the session "S2" carries neither the text of the chapter summary the test wrote nor a line of the checkout's own thread, and no developer turn
-    And the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1", as its transcript shows
+    And the context the hook emits at the session "S2"'s first prompt at or after the event that linked it carries one line saying the session was forked from "S1", as its transcript shows
     And the context the session-start hook emits for the session "S2" carries no line about a run
 
   # Rests on terminal-fork-session-flag with a test-made copy of the
@@ -186,7 +186,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # in the first row and after it, before the Stop, in the second.
   # Replay: per-session client, the copy under a stand-in of its own.
   @D905 @D907
-  Scenario Outline: a copy linked after its start is told where it came from once, at its first prompt after the event that linked it, <told>
+  Scenario Outline: a copy linked after its start is told where it came from once, at its first prompt at or after the event that linked it, <told>
     Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended"
     When the developer types /fork, the session "S2" starts with its transcript naming no session, and the transcript names "S1" <when>
     Then the context the session-start hook emits for the session "S2" carries one line saying the session is a fork whose origin the journal does not know
@@ -212,7 +212,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
     Given a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" still working, in the session "S1"
     When the developer types /fork, the client starting the session "S2" with the source "fork" in another process and sending no end for the session "S1", and "s2" and "s3" stop under the session "S1" and the workflow's result arrives there
     Then a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1", known from the transcript of the session "S2"
-    And the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"
+    And the context the hook emits at the session "S2"'s first prompt at or after the event that linked it carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"
     And an agent that reads the run "r1" right after the start of the session "S2" sees "s2" and "s3" each "not yet ended", none settled at that start
     And an agent that reads the run "r1" sees it finished, closed at the moment its result arrived in the session "S1", with 3 lanes, each registered in the session "S1"
     And a reader of the store by plain SQL finds no row of the run "r1" or of its subagents under the session "S2"

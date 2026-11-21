@@ -20,6 +20,7 @@ import { dbg } from '../debug.js'
 import { eventNowSec, replayGap, replaying } from './replay-context.js'
 import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { markRunLate } from '../persistence/outage.js'
+import { actingSessionOf } from './fork-acting.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 
@@ -169,7 +170,7 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
     const replay = replaying()
     if (said !== null && said.workflow && replay !== null && replay.outage) {
       try {
-        const run = workflowRunOfTask(replay.handle, r.done.taskId, sessionId)
+        const run = workflowRunOfTask(replay.handle, r.done.taskId, actingSessionOf(replay.handle as never, dbPath, { sessionId, taskId: r.done.taskId }))
         if (run !== null) markRunLate(replay.handle, { run, session: sessionId, resultAt: at, recordedAt: Date.now() / 1000 })
       } catch { /* the run reads closed all the same */ }
     }
@@ -231,7 +232,7 @@ function namesWorkflowWhileWaiting(dbPath: string, sessionId: string, taskId: st
   try {
     db = openHookDb(dbPath, { readonly: true })
     chain = launchSessionsOf(db, sessionId)
-    if (workflowRunOfTask(db, taskId, sessionId) !== null) return true
+    if (workflowRunOfTask(db, taskId, actingSessionOf(db, dbPath, { sessionId, taskId })) !== null) return true
   } catch { /* not readable: the ledger below */ } finally { if (db) { try { db.close() } catch { /* closed */ } } }
   try {
     return readPendingLines(dbPath).some((l) => {
@@ -300,12 +301,18 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
     // background is a copy whose original has ended); it closes, finishes,
     // reopens and relaunches nothing, and no line is put beside it.
     if (await keptClientWordsOfStopped(db, dbPath, sessionId, done, prompt, at)) return null
+    // D904 (N1): a notification under the original's id for a task a fork's
+    // link moved (one held before the /branch and replayed after) closes
+    // the run at its owner; the prompt's row and the line's printing stay
+    // with the event's session. With no link that moved it, `owner` is the
+    // event's session.
+    const owner = actingSessionOf(db, dbPath, { sessionId, taskId: done.taskId })
     // The cheap read first: a task no workflow run names costs no journal
     // open and leaves no gap. D547: a background Agent-tool subagent's
     // notification names its agent id as the task: it is over, and one
     // still live sent no stop event (a turn limit): settled now, by this
     // event, one UPDATE that changes nothing for any other task.
-    if (workflowRunOfTask(db, done.taskId, sessionId) === null) {
+    if (workflowRunOfTask(db, done.taskId, owner) === null) {
       // D497: a workflow's result whose launch the journal never saw (the
       // client's own structure says it is a workflow's) still gets a line,
       // built from what the journal holds; it closes, settles and marks
@@ -319,16 +326,18 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
       // after a resume, before the resumed life showed any event of its
       // own, is taken for the earlier life's late notice (latestLifeActed
       // says what is assumed) and settles nothing.
-      const ref = { sessionId, agentId: done.taskId }
+      // N1: an Agent-tool subagent a fork's link moved is settled at its owner.
+      const lane = actingSessionOf(db, dbPath, { sessionId, agentId: done.taskId })
+      const ref = { sessionId: lane, agentId: done.taskId }
       // D669: the notification names the Agent tool's subagent: no
       // workflow's, a lane that waited for its run is a plain one again.
-      unwaitAgentToolSubagent(db, sessionId, done.taskId, at)
+      unwaitAgentToolSubagent(db, lane, done.taskId, at)
       const settled = latestLifeActed(db, ref) && settleSubagent(db, ref, { at, by: NOTICED_BY_AGENT_NOTIFICATION })
       if (settled) dbg('hook:user-prompt', 'agent-tool subagent settled at its notification', { agent: done.taskId })
       // D535: a briefed leg the Agent tool ran in the background gets its
       // pointer late, beside its return, as a foreground leg gets it beside
       // the Agent tool's result.
-      const pointer = legPointerFor(dbPath, sessionId, done.taskId)
+      const pointer = legPointerFor(dbPath, lane, done.taskId)
       return pointer !== null ? { line: pointer, workflow: false } : null
     }
     workflow = true
@@ -339,7 +348,7 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
       return { line: UNAVAILABLE_RESULT_LINE, workflow }
     }
     try {
-      const r = opened.store.closeWorkflowRun({ sessionId, taskId: done.taskId, status: done.status, at })
+      const r = opened.store.closeWorkflowRun({ sessionId: owner, taskId: done.taskId, status: done.status, at })
       dbg('hook:user-prompt', r ? 'workflow run closed' : 'a task notification no workflow run names', { task: done.taskId, run: r?.run ?? null })
     } finally {
       await opened.store.close()
@@ -350,11 +359,11 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
     // only the tie, said in the debug log.
     // The run's lanes' calls close with it (a call can start no worker of
     // this run after its result).
-    try { tieWorkerStarts(db, at, startersOfRun(db, workflowRunOfTask(db, done.taskId, sessionId))) } catch (err) { dbg('hook:user-prompt', 'workers not tied at the result', { error: err instanceof Error ? err.message : String(err) }) }
+    try { tieWorkerStarts(db, at, startersOfRun(db, workflowRunOfTask(db, done.taskId, owner))) } catch (err) { dbg('hook:user-prompt', 'workers not tied at the result', { error: err instanceof Error ? err.message : String(err) }) }
     // D513: read after the close, on the hook's own connection, so the
     // lanes the result settled read as settled. A failed read is the line's
     // alone: the close stands, and no gap says it was lost.
-    return { line: resultLineAfterClose(db, sessionId, done, diagnostics), workflow }
+    return { line: resultLineAfterClose(db, owner, done, diagnostics), workflow }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
     dbg('hook:user-prompt', 'workflow run close FAILED — recorded as a capture gap', { task: done.taskId, error })
@@ -375,7 +384,7 @@ function fieldCheckAtResult(dbPath: string, sessionId: string, read: ReadNotific
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath)
-    const run = workflowRunOfTask(db, done.taskId, sessionId)
+    const run = workflowRunOfTask(db, done.taskId, actingSessionOf(db, dbPath, { sessionId, taskId: done.taskId }))
     // A message appearing to hold more than one notification, where the
     // first is a workflow's (its launch is known, or its tail usage says so).
     if (run !== null || isWorkflowNotification(read)) checkNotifications(db, { notifications: read.notifications, task: done.taskId, run, transcriptPath: input['transcript_path'], at })

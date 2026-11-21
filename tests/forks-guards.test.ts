@@ -661,12 +661,14 @@ describe('owner resolution (D904, round seven): the owner of a lane or launch an
     expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'a9', start: true, at: 115 })).toBe('S2')
     expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'b9', start: true, at: 160 })).toBe('S1')
     // K4: live (no moment): S1 ended by "resume", a link took its work, no resume since
-    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's4', start: true })).toBe('S2')
+    const { sessionEndNoticer } = await import('../src/session-ends.js')
+    const resumeEndNoticer = sessionEndNoticer('resume')
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's4', start: true, resumeEndNoticer })).toBe('S2')
     // the same agent not a start (a late PostToolUse of an unknown agent) is S1's
     expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's4' })).toBe('S1')
     // resumed after the link: its own again
     db.prepare("UPDATE session_registry SET resumed_at = 150, ended = NULL WHERE session_id = 'S1' AND agent_id = ''").run()
-    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's5', start: true })).toBe('S1')
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 's5', start: true, resumeEndNoticer })).toBe('S1')
   })
   it('Argon 7: a fork whose start was never seen is linked at a replayed event, inside the replay\'s own transaction, and takes the work then', async () => {
     const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
@@ -1022,5 +1024,69 @@ describe('round seven: the mover, the late link and the readers', () => {
     branch(db, 'S4', 'S1', 200)
     expect(runConversationFrom(db as never, 'r1', 'S1')).toEqual(['S1', 'S2'])
     expect(runConversationFrom(db as never, 'r4', 'S1')).toEqual(['S1', 'S4'])
+  })
+})
+
+describe('round eight: rows for the fixes that had none', () => {
+  it('Neon 4B: an old install\'s late link across a /clear line names one origin, the newest session of the named row\'s line, and moves the whole line\'s work', async () => {
+    const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
+    const { db, path } = await fresh()
+    registerSelf(db as never, 'S0', self, 90); launch(db, 't1', 'r1', 'S0', 95)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+    registerSelf(db as never, 'S1', self, 100); lane(db, 'S1', 'a2', 'r1', 101)
+    end(db, 'S1', 'resume', 120)
+    db.exec('BEGIN IMMEDIATE')
+    forkPreStepAtReplay(db as never, path, { session_id: 'S2', hook_event_name: 'Stop', background_tasks: [{ id: 't1', type: 'workflow', status: 'running' }] }, 130)
+    forkPreStepAtReplay(db as never, path, { session_id: 'S2', hook_event_name: 'PostToolUse', agent_id: 'a2', agent_type: 'workflow-subagent', tool_name: 'Bash' }, 131)
+    db.exec('COMMIT')
+    expect(forkLinkOf(db as never, 'S2')).toMatchObject({ origin: 'S1', kind: 'event', followed: true })
+    expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2')]).toEqual(['S2', 'S2'])
+  })
+  it('Neon 5A: a moved lane placed in its run has the rows it wrote under the original restamped', async () => {
+    const { restampPlacedLanes } = await import('../src/workflow-runs.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105)
+    registerSubagent(db as never, 'S1', 'w1', 'workflow-subagent', self, 106)
+    db.prepare("INSERT INTO nodes (node_id, tree_id, content, metadata_json, session_key, created_at, updated_at) VALUES ('pre1', (SELECT MIN(tree_id) FROM trees), 'Tool: Bash', ?, 'S1', 110, 110)").run(JSON.stringify({ _writer: 'workflow-subagent@w1', _writer_agent_id: 'w1', _writer_src: 'hook' }))
+    end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
+    expect(ownerOfLane(db, 'w1')).toEqual(['S2'])
+    db.prepare("UPDATE session_registry SET workflow_run = 'r1', workflow_restamp = 200 WHERE agent_id = 'w1'").run()
+    expect(restampPlacedLanes(db as never)).toBe(1)
+    const meta = JSON.parse((db.prepare("SELECT metadata_json AS m FROM nodes WHERE node_id = 'pre1'").get() as { m: string }).m) as Record<string, unknown>
+    expect(meta['_writer_run']).toBe('r1')
+  })
+})
+
+describe('round eight: a briefed leg\'s late stop', () => {
+  it('retires the leg at its owner and keeps its return row with the stop\'s own session', async () => {
+    const { db, path } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    registerSubagent(db as never, 'S1', 'l1', 'reviewer', self, 105)
+    db.prepare("UPDATE session_registry SET kind = 'subagent', run = 'r1', run_key = 'k1' WHERE agent_id = 'l1'").run()
+    end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
+    expect(ownerOfLane(db, 'l1')).toEqual(['S2'])
+    db.close()
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+    let summaryId: string | null = null
+    try { summaryId = store.retireHooksLeg({ sessionId: 'S1', agentId: 'l1', laneSessionId: 'S2' } as never, { report: 'the late return of l1', at: 200 }).summaryId } finally { await store.close() }
+    const d = new DatabaseSync(path)
+    try {
+      expect(d.prepare('SELECT session_key FROM nodes WHERE node_id = ?').get(summaryId)).toEqual({ session_key: 'S1' })
+      expect(d.prepare("SELECT session_id, stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = 'l1'").get()).toEqual({ session_id: 'S2', stopped: 1 })
+    } finally { d.close() }
+  })
+})
+
+describe('round eight: the resumed original\'s line', () => {
+  it('names a run that went with its branch even when a second branch moved it on', async () => {
+    const { wentWithForkLines } = await import('../src/hooks/session-start.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105)
+    end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
+    end(db, 'S2', 'resume', 140); branch(db, 'S3', 'S2', 141)
+    expect(ownerOfTask(db, 't1')).toBe('S3')
+    const lines = wentWithForkLines(db as never, 'S1')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('"r1"')
   })
 })

@@ -1775,13 +1775,13 @@ re-decided, and the previous text is in git history.
   linked** — journal-forks "a copy is told in one line where it came
   from…" and "a /fork while a workflow runs records the copy…": the Then
   on the line the copy is told reads "the context the hook emits at the
-  session "S2"'s first prompt after the event that linked it carries one
+  session "S2"'s first prompt at or after the event that linked it carries one
   line saying the session was forked from "S1"…" (for the /fork, "…and
   that the open run "r1" stays with the session "S1""); "a copy's turn…"
   and "a copy that <ending>…" have their Given read "the session "S2"
   recorded as forked from "S1" as a copy from its first event on"; one
   outline is added, "a copy linked after its start is told where it came
-  from once, at its first prompt after the event that linked it, <told>"
+  from once, at its first prompt at or after the event that linked it, <told>"
   (direction: rewords to field truth: at a /fork or --fork-session copy's
   start its transcript does not yet name its original). Bound scenarios
   touched: those four, bound in the same change, the /fork one from

@@ -152,6 +152,18 @@ export function takeForkTell(dbPath: string, sessionId: string): boolean {
   return true
 }
 
+/** K6: the marker beside the store that a fork's start carried a prompt
+ *  id no end given the reason "resume" has matched yet: the one cheap
+ *  sign that a "resume" end carrying that id may upgrade a fork, so only
+ *  such an end opens the store for its forks (session-end.ts). */
+export function awaitsPromptPath(dbPath: string, promptId: string): string {
+  return join(sessionsDir(dbPath), `fork-awaits-prompt-${safeName(promptId)}`)
+}
+export function markAwaitsPrompt(dbPath: string, link: ForkLink | null): void {
+  if (link === null || link.awaitsPrompt !== true || typeof link.promptId !== 'string' || link.promptId === '') return
+  try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(awaitsPromptPath(dbPath, link.promptId), '', { mode: 0o600 }) } catch { /* the end reads nothing: no tell, no marker */ }
+}
+
 /** D905: the line a fork linked after its start is told once, where the
  *  marker says it is still to be told: the line forkStartLine composes
  *  from its link now, a copy's naming the original's runs still open. */

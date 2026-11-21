@@ -1301,7 +1301,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     expect(sql(w, 'SELECT key FROM store_config WHERE key IN (?, ?)', `session_chain:${fk.sessions['S2']!}`, `session_chain:${fk.sessions['S1']!}`)).toEqual([])
   })
 
-  reg.define(/^the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"$/, (w: ForksWorld) => {
+  reg.define(/^the context the hook emits at the session "S2"'s first prompt at or after the event that linked it carries one line saying the session was forked from "S1" and that the open run "r1" stays with the session "S1"$/, (w: ForksWorld) => {
     const fk = fkOf(w)
     const told = fk.promptCtx ?? ''
     const lines = told.split('\n').filter((l) => l.includes(`forked from session ${fk.sessions['S1']!}`))
@@ -1539,7 +1539,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     expect(ctx).not.toContain(prompt)
   })
 
-  reg.define(/^the context the hook emits at the session "S2"'s first prompt after the event that linked it carries one line saying the session was forked from "S1", as its transcript shows$/, (w: ForksWorld) => {
+  reg.define(/^the context the hook emits at the session "S2"'s first prompt at or after the event that linked it carries one line saying the session was forked from "S1", as its transcript shows$/, (w: ForksWorld) => {
     const fk = fkOf(w)
     const told = fk.promptCtx ?? ''
     const lines = told.split('\n').filter((l) => l.includes(`forked from session ${fk.sessions['S1']!}`))

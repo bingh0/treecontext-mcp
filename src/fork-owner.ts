@@ -24,18 +24,22 @@
  *     since (K4).
  * Otherwise the session itself.
  *
- * The hooks reach it through actingSessionOf, behind the marker beside the
- * store that a session's work was moved (fork-moved-from-<id>): a session
- * no link moved work from costs one stat and resolves to itself. The drain
- * calls ownerOf directly (one keyed read where the row is registered).
+ * The hooks reach it through hooks/fork-acting.ts actingSessionOf, behind
+ * the marker beside the store that a session's work was moved
+ * (fork-moved-from-<id>): a session no link moved work from costs one stat
+ * and resolves to itself. The drain calls ownerOf behind the same marker.
+ *
+ * A LEAF of the persistence layer (round three of the re-key's reviews):
+ * it imports node, fork-links, session-registry and session-beacon only,
+ * never the server, runs, hooks or session-ends layers, so the drain,
+ * workflow-runs and flat-store can read it without an import cycle
+ * (tests/import-cycles.test.ts).
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { forkLinkOf, forksOf, movedNow, type ForkLink } from './persistence/fork-links.js'
 import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
 import { sessionsDir } from './session-beacon.js'
-import { replaying } from './hooks/replay-context.js'
-import { sessionEndNoticer } from './session-ends.js'
 
 export interface OwnerQuery {
   sessionId: string
@@ -47,6 +51,10 @@ export interface OwnerQuery {
   /** The moment the event was made (a held event's recorded moment); none
    *  for a live hook. */
   at?: number
+  /** For a live start: the words a session's end given the reason "resume"
+   *  is recorded with (session-ends.ts sessionEndNoticer), passed in by the
+   *  hook layer so this module stays a leaf. */
+  resumeEndNoticer?: string
 }
 
 const MAX_HOPS = 64
@@ -97,16 +105,6 @@ function movedWorkOpen(db: RegistryHandle, sessionId: string): boolean {
     }
   }
   return false
-}
-
-/** The session whose rows an event's registry or launch act reads (the
- *  rule above), behind the marker: a hook's entry point. */
-export function actingSessionOf(db: RegistryHandle, dbPath: string, q: OwnerQuery): string {
-  try {
-    if (!existsSync(movedFromPath(dbPath, q.sessionId))) return q.sessionId
-  } catch { return q.sessionId }
-  const at = q.at ?? replaying()?.at
-  return ownerOf(db, { ...q, ...(at !== undefined ? { at } : {}) })
 }
 
 /** The sessions a link that moved work of `s`'s /clear line can have as
@@ -175,7 +173,7 @@ export function ownerOf(db: RegistryHandle, q: OwnerQuery): string {
       const moved = movedHolder(db, s, 'task', task)
       if (moved !== null) return moved
     }
-    if (q.start === true) return rehomed(db, s, q.at) ?? s
+    if (q.start === true) return rehomed(db, s, q.at, q.resumeEndNoticer) ?? s
     return s
   } catch {
     return s
@@ -184,29 +182,19 @@ export function ownerOf(db: RegistryHandle, q: OwnerQuery): string {
 
 /** RE-HOMING of a start: the fork that took `s`'s work where the start
  *  belongs to it (rule 3); the newest such. */
-function rehomed(db: RegistryHandle, s: string, at: number | undefined): string | null {
+function rehomed(db: RegistryHandle, s: string, at: number | undefined, resumeEnd: string | undefined): string | null {
   const takers = forksOf(db, s).filter((f) => movedNow(f.link) !== null)
   if (takers.length === 0) return null
   if (at !== undefined) return takers.filter((f) => at < (f.link.startedAt ?? f.link.at)).at(-1)?.session ?? null
   // Live: the session ended by "resume" (a /branch) and was not resumed
   // after the newest link that took its work.
-  if (!registryHasColumn(db, 'ended')) return null
+  if (!registryHasColumn(db, 'ended') || resumeEnd === undefined) return null
   const resumed = registryHasColumn(db, 'resumed_at') ? ', resumed_at' : ''
   const self = db.prepare(`SELECT ended, noticed_by${resumed} FROM session_registry WHERE session_id = ? AND agent_id = ''`).get(s) as { ended: string | null; noticed_by: string | null; resumed_at?: number | null } | undefined
-  if (self === undefined || self.ended !== 'session-end' || self.noticed_by !== sessionEndNoticer('resume')) return null
+  if (self === undefined || self.ended !== 'session-end' || self.noticed_by !== resumeEnd) return null
   const newest = takers.at(-1)!
   if (typeof self.resumed_at === 'number' && self.resumed_at >= newest.link.at) return null
   return newest.session
-}
-
-/** actingSessionOf on its own short connection, opened only behind the
- *  marker: a hook with no connection open yet. */
-export function actingSessionAt(dbPath: string, q: OwnerQuery, open: (path: string) => { close(): void } & RegistryHandle): string {
-  try {
-    if (!existsSync(movedFromPath(dbPath, q.sessionId))) return q.sessionId
-    const db = open(dbPath)
-    try { return actingSessionOf(db, dbPath, q) } finally { db.close() }
-  } catch { return q.sessionId }
 }
 
 /** A lane reference whose registry acts read the lane's present owner

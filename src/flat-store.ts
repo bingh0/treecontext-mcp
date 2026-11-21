@@ -1776,12 +1776,16 @@ export class FlatStore implements MemoryStore {
     const at = o.at ?? Date.now() / 1000
     return this.db.transaction(() => {
       let summaryId: string | null = null
+      // D904: a late stop under the original's id reads the leg at its
+      // present owner (fork-owner.ts LaneRef); its return row keeps the
+      // stop's session.
+      const lane = { sessionId: (ref as LaneRef).laneSessionId ?? ref.sessionId, agentId: ref.agentId }
       if (o.report !== null) {
         summaryId = this.insertDoorRowSync(o.report,
-          { kind: SUBAGENT_SUMMARY_KIND, ...legReturnStamp(this.db, ref), ...this.hooksDoorStamp(ref, 'hooks') }, at)
+          { kind: SUBAGENT_SUMMARY_KIND, ...legReturnStamp(this.db, lane), ...this.hooksDoorStamp(lane, 'hooks'), _cc_session_id: ref.sessionId }, at)
       }
-      retireLeg(this.db, ref, 'retired', at)
-      releaseReply(this.db, ref)
+      retireLeg(this.db, lane, 'retired', at)
+      releaseReply(this.db, lane)
       return { summaryId }
     }, { mode: 'immediate' })
   }

@@ -16,7 +16,7 @@ import {
   activeIndexCap,
 } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
-import { actingSessionOf, actingSessionAt } from '../fork-owner.js'
+import { actingSessionOf, actingSessionAt } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
 import { eventNowSec, replaying, replayGap } from './replay-context.js'
 import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'

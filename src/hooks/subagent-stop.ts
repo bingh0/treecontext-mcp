@@ -49,7 +49,8 @@
 import { noteBackgroundTasks } from './background-tasks.js'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { parseHookInput, resolveDbPath, writeStaging, openHookDb, isDirectInvocation, payloadWriter, storeRefusesWrites, blockOutput, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
-import { actingSessionAt, type LaneRef } from '../fork-owner.js'
+import { actingSessionAt } from './fork-acting.js'
+import type { LaneRef } from '../fork-owner.js'
 import { extractLastAssistantText, extractHandbackReport } from './stop.js'
 import { hookStoreOn, hookTreeOf } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
@@ -429,7 +430,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
         return
       }
       try {
-        legStopped = await legStop(db, dbPath, lane!, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType })
+        legStopped = await legStop(db, dbPath, { ...ref, ...(lane!.sessionId !== ref.sessionId ? { laneSessionId: lane!.sessionId } : {}) }, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType })
       } finally {
         db.close()
       }
@@ -517,9 +518,13 @@ async function workflowLaneStop(dbPath: string, ref: LaneRef, content: string | 
  * send-back was owed).
  */
 async function legStop(
-  db: DatabaseType, dbPath: string, ref: LegRef, legAtStart: LegRegistration, checkpointSinceStart: boolean,
+  db: DatabaseType, dbPath: string, ref: LaneRef, legAtStart: LegRegistration, checkpointSinceStart: boolean,
   o: { input: Record<string, unknown>; content: string | null; at: number; agentType: string | undefined },
 ): Promise<boolean> {
+  // D904: the leg's registry acts read its row at its present owner (a
+  // late stop under the original's id); its journal rows (the turn kept at
+  // a send-back, the return) keep the stop's own session.
+  const lane: LegRef = { sessionId: ref.laneSessionId ?? ref.sessionId, agentId: ref.agentId }
   let leg = legAtStart
   // What failed, each named once in the one gap row this stop leaves.
   const lost: Array<keyof typeof STOP_LOST> = []
@@ -553,10 +558,10 @@ async function legStop(
     // (and the session's) are read here as the drain would, so a leg refused
     // at the cap is known to be, and its key is its own, before the ask.
     const capMoved = resolveStagedCapRefusals(db, ref.sessionId)
-    if (settleFromStagedEchoes(db, ref) > 0 || capMoved > 0) {
-      leg = legOf(db, ref) ?? leg
+    if (settleFromStagedEchoes(db, lane) > 0 || capMoved > 0) {
+      leg = legOf(db, lane) ?? leg
       // D302: a settle that named the run opens it, as a registration does.
-      store.openRunOfLeg(ref)
+      store.openRunOfLeg(lane)
     }
     const owed = owesSendBack(leg, checkpointSinceStart) && o.input['stop_hook_active'] !== true
     const refusal = owed ? storeRefusesWrites(dbPath) : null
@@ -569,7 +574,7 @@ async function legStop(
       if (!lost.includes('sendBack')) { lost.push('sendBack'); errors.push(refusal) }
     } else if (owed) {
       stage = 'sendBack'
-      const message = await sendBack(store, db, ref, leg, o.at, scope)
+      const message = await sendBack(store, db, lane, leg, o.at, scope)
       if (message !== null) {
         // What the subagent said at this stop is captured as its turn,
         // not as its return: it is not done.

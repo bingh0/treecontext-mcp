@@ -200,6 +200,52 @@ describe('K2 and Neon 3: after a move, an event under the original\'s id keeps i
   }, 120_000)
 })
 
+describe('N1: a notification held under the original before the /branch and replayed after the move', () => {
+  it('a workflow\'s result closes the one run at its owner; the prompt\'s row stays with the original', async () => {
+    const w = await world()
+    branched(w)
+    await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('t1') }, T0 + 15, 'n1-result')
+    expect(stagedSessions(w, '<task-id>t1</task-id>')).toEqual(['S1'])
+    expect(sql(w, "SELECT session_id, ended_at IS NOT NULL AS ended FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2', ended: 1 }])
+    expect(closeRows(w, 'r1')).toEqual(['S2'])
+  }, 120_000)
+  it('an Agent-tool subagent\'s notification settles its moved lane at the owner', async () => {
+    const w = await world()
+    onStore(w, (db) => {
+      registerSelf(db as never, 'S1', self, T0)
+      registerSubagent(db as never, 'S1', 'g1', 'Explore', self, T0 + 5)
+      end(db, 'S1', 'resume', T0 + 20)
+      registerSelf(db as never, 'S2', self, T0 + 21)
+      markMovedFromLink(w.dbPath!, recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' }))
+    })
+    expect(sql(w, "SELECT session_id FROM session_registry WHERE agent_id = 'g1'")).toEqual([{ session_id: 'S2' }])
+    await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('g1') }, T0 + 15, 'n1-agent')
+    expect(sql(w, "SELECT session_id, (ended IS NOT NULL OR stopped_at IS NOT NULL) AS over FROM session_registry WHERE agent_id = 'g1'")).toEqual([{ session_id: 'S2', over: 1 }])
+  }, 120_000)
+})
+
+describe('5a: the echo heal of a note a moved subagent wrote before the branch, through the real drain', () => {
+  const echo = (nodeId: string): string => `Tool: mcp__treecontext__treecontext_insert\nInput:\n${JSON.stringify({ content: 'a2 note' })}\nOutput:\n${JSON.stringify([{ type: 'text', text: JSON.stringify({ node_id: nodeId, path: [nodeId], depth: 0, deduplicated: false }, null, 2) }])}`
+  for (const order of ['staged before the branch, drained after', 'the echo arriving after the branch'] as const) {
+    it(`${order}: the note's writer heals to the subagent, in its one lane, with its run; the note stays the original's`, async () => {
+      const w = await world()
+      onStore(w, (db) => { registerSelf(db as never, 'S1', self, T0); launch(db, 't1', 'r1', 'S1', T0 + 10); lane(db, 'S1', 'a2', 'r1', T0 + 11) })
+      const note = await w.store!.insert('a2 note written before the branch', { createdAt: T0 + 15, metadata: { _cc_session_id: 'S1', _cc_session_src: 'pid', _writer: 'claude-code', _writer_src: 'provisional' } })
+      const stage = (): void => { w.store!.store.insertStaging({ sessionId: 'S1', role: 'assistant', content: echo(note.nodeId), toolName: 'mcp__treecontext__treecontext_insert', timestamp: T0 + 15.1, priority: 3, agentId: 'a2', agentType: 'workflow-subagent' } as never) }
+      const move = (): void => onStore(w, (db) => {
+        end(db, 'S1', 'resume', T0 + 20); registerSelf(db as never, 'S2', self, T0 + 21)
+        markMovedFromLink(w.dbPath!, recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' }))
+      })
+      if (order === 'staged before the branch, drained after') { stage(); move() } else { move(); stage() }
+      await drainStaging(w)
+      const [row] = sql<{ session_key: string; meta: string }>(w, 'SELECT session_key, metadata_json AS meta FROM nodes WHERE node_id = ?', note.nodeId)
+      const meta = JSON.parse(row!.meta) as Record<string, unknown>
+      expect([row!.session_key, meta['_writer_agent_id'], meta['_writer_run'], meta['_writer_src']]).toEqual(['S1', 'a2', 'r1', 'echo'])
+      expect(sql(w, "SELECT session_id FROM session_registry WHERE agent_id = 'a2'")).toEqual([{ session_id: 'S2' }])
+    }, 120_000)
+  }
+})
+
 describe('K5: a fork\'s link whose write fails at its start is linked at its next event', () => {
   it('the start leaves the pending marker; the next event links it, moving the work', async () => {
     const w = await world()

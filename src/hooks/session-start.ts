@@ -23,7 +23,7 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
-import { markForkPending, forgetForkMarkers, markForkTell } from './fork-event.js'
+import { markForkPending, forgetForkMarkers, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { markMovedFromLink, pruneMovedFrom } from '../fork-owner.js'
 import { inImmediate } from '../session-ends.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
@@ -329,6 +329,7 @@ function linkHeldForkStart(db: DatabaseType, input: Record<string, unknown>, at:
     if (link.kind === 'unknown') markForkPending(dbPath, String(input['session_id']))
     else markForkTell(dbPath, String(input['session_id']))
     markMovedFromLink(dbPath, link)
+    markAwaitsPrompt(dbPath, link)
   } catch (err) {
     // K5: its next event links it.
     markForkPending(dbPath, String(input['session_id']))
@@ -386,7 +387,8 @@ export function wentWithForkLines(db: DatabaseType, sessionId: string): string[]
     const moved = movedNow(f.link)
     if (moved === null) continue
     const open = moved.tasks.filter((t) => t.from === sessionId || registryChainOf(db, sessionId).includes(t.from)).flatMap((t) => {
-      const r = db.prepare('SELECT run FROM workflow_launches WHERE task_id = ? AND session_id = ? AND ended_at IS NULL AND unlisted_at IS NULL').get(t.task, f.session) as { run: string } | undefined
+      // Still open wherever it is now (a second branch may have moved it on).
+      const r = db.prepare('SELECT run FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NULL').get(t.task) as { run: string } | undefined
       return r ? [r.run] : []
     })
     const runs = [...new Set(open)]
@@ -598,6 +600,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // D887, D888: its later events look again, while it is not known.
             if (fork.kind === 'unknown') markForkPending(dbPath, sessionId)
             markMovedFromLink(dbPath, fork)
+            markAwaitsPrompt(dbPath, fork)
             dbg('hook:session-start', 'fork linked at its start', { kind: fork.kind, origin: fork.origin })
           } catch (err) {
             // K5: a link whose write failed is looked for again at the
