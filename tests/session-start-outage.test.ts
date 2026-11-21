@@ -19,6 +19,8 @@ import { DOOR_EVENT_KIND, HELD_PENDING_FILE, heldEventOfLine, readPendingLines }
 import { mcpOver, parseTool } from './journal/world.js'
 import { runHook, type HookRun } from './journal/capture-harness.js'
 import { lockStore, killAndReap } from './journal/run-world.js'
+import { noteSighting, findingPacketLine, readFindings } from '../src/field-check.js'
+import { markRunLate } from '../src/persistence/outage.js'
 import { openWorkflow, fire, lockWrites, unlock, drain, wiredLines, rowsOf, type WorkflowOutageWorld } from './journal/steps/journal-workflow-outage.steps.js'
 
 const defers: Array<() => unknown> = []
@@ -175,5 +177,54 @@ describe('a session start held by an outage (the owner\'s ruling of 2026-11-21)'
     for (let i = 0; i < 3; i++) await loop.ingestBatch()
     expect(rowsOf(w.dbPath!, `SELECT COUNT(*) AS n FROM held_events WHERE kind = ? AND session_id = ?`, DOOR_EVENT_KIND, b)).toEqual([{ n: 1 }])
     expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, LONG)
+})
+
+/** The recording's own SessionStart payload for another session id (and,
+ *  where named, another source), with this world's directory. */
+const recordedStart = (w: WorkflowOutageWorld, events: ReadonlyArray<Record<string, unknown>>, sessionId: string, source?: string): Record<string, unknown> => {
+  const start = events.find((e) => e['hook_event_name'] === 'SessionStart')!
+  return { ...start, session_id: sessionId, cwd: w.proj, ...(source !== undefined ? { source } : {}) }
+}
+const findingsOf = (w: WorkflowOutageWorld): ReturnType<typeof readFindings> => {
+  const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try { return readFindings(raw as never) } finally { raw.close() }
+}
+
+describe('a held start shows no line told once, and each is kept for a later start', () => {
+  it('a finding of the field check: not in the held start\'s context, told once at the next start', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    const raw = new DatabaseSync(w.dbPath!)
+    try { noteSighting(raw as never, { id: 'subagent-events', at: Date.now() / 1000 - 50, version: '2.1.330' }) } finally { raw.close() }
+    const line = findingPacketLine(findingsOf(w)[0]!)
+    await lockWrites(w)
+    const heldStart = runHook(w, 'session-start', recordedStart(w, wo.events, 'p1-held', 'startup'))
+    expect(held(w).map((e) => e[1])).toEqual(['p1-held'])
+    expect(told(heldStart).context).not.toContain(line)
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(told(runHook(w, 'session-start', recordedStart(w, wo.events, 'p1-next', 'startup'))).context).toContain(line)
+    expect(told(runHook(w, 'session-start', recordedStart(w, wo.events, 'p1-after', 'startup'))).context).not.toContain(line)
+  }, LONG)
+
+  it('a run completed late: not in the held start\'s context, told once at the next start', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    const a = String(rowsOf(w.dbPath!, "SELECT session_id AS s FROM session_registry WHERE agent_id = '' LIMIT 1")[0]!['s'])
+    const raw = new DatabaseSync(w.dbPath!)
+    try { markRunLate(raw as never, { run: wo.run, session: a, resultAt: Date.now() / 1000 - 100, recordedAt: Date.now() / 1000 - 10 }) } finally { raw.close() }
+    const late = `The record of workflow run "${wo.run}" was completed late`
+    await lockWrites(w)
+    // The session whose run it is, started again: its lane is known, so the line would be read.
+    const heldStart = runHook(w, 'session-start', recordedStart(w, wo.events, a, 'resume'))
+    expect(held(w).map((e) => e[1])).toEqual([a])
+    expect(told(heldStart).context).not.toContain(late)
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(told(runHook(w, 'session-start', recordedStart(w, wo.events, 'p2-next', 'startup'))).context).toContain(late)
+    expect(told(runHook(w, 'session-start', recordedStart(w, wo.events, 'p2-after', 'startup'))).context).not.toContain(late)
   }, LONG)
 })

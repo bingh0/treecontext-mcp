@@ -525,7 +525,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       } catch (err) {
         dbg('hook:session-start', 'briefs could not be read — left out of the packet', { error: messageOf(err) })
       }
-      if (source !== 'compact') {
+      // A held start shows none of the lines told once (it cannot mark them
+      // told on its read-only connection): each is kept for a later start.
+      if (source !== 'compact' && held === null) {
         try {
           found = takeNewFindings(db, Date.now() / 1000).map(findingPacketLine)
         } catch (err) {
@@ -536,7 +538,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // are lines of the same kind, after the field check's, each carried
       // once, read in the chain of the session this packet is for.
       let stopped: string[] = []
-      if (source !== 'compact') {
+      if (source !== 'compact' && held === null) {
         try {
           stopped = takeStoppedRunLines(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), placedLaneOf(db, sessionId))
         } catch (err) {
@@ -547,7 +549,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // each said once, beside the runs stopped unfinished.
       let late: string[] = []
       let lateTold: string[] = []
-      if (source !== 'compact') {
+      if (source !== 'compact' && held === null) {
         try {
           const r = lateRunLines(db, placedLaneOf(db, sessionId))
           late = r.lines
@@ -560,7 +562,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // did, said once, at the first start after it, with the lines that
       // never give way. A store the pass had nothing to do in says nothing.
       let upgraded: string[] = []
-      if (source !== 'compact') {
+      if (source !== 'compact' && held === null) {
         try {
           // A notice kept for this session (or any session of the chain it
           // continues) by a start that waited for the upgrade, not yet told.
