@@ -480,9 +480,11 @@ re-decided, and the previous text is in git history.
   reaches the journal only as what a ticket declares. The first is
   watched in the field (`worker-door-line`). Reopens when the field
   check reports it, when a recording shows any of them changed, or when
-  the client gives a subagent's shell its own agent id. (unit 18 of
-  beta.5, 2026-11-21, under the owner's ruling of 2026-11-19 on
-  undocumented signals: D525, D526, D572)
+  the client gives a subagent's shell its own agent id. A thing the
+  client does and has not promised, held and watched as the six above are
+  (D612 amends D569 amends D504), read as one hint among several under
+  the owner's ruling on undocumented signals (D668), unit 18 of beta.5,
+  2026-11-21.
 - **An agent that misses a search searches again** — an agent asked to
   recall something sends two or three searches at a time, breaking the
   request into terms or concepts; the visionary's observation and, in

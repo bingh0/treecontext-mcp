@@ -880,7 +880,8 @@ starting a worker goes, each with its lane, how it reads ("not yet ended"
 until it ends or is found gone) and its summary's pointer. No field the
 client sends names who started a worker, so the journal ties it to the
 call from the call itself: the door's own line in the call's output, or,
-for a worker started in the background, the ticket the command spells.
+for a worker started in the background, the ticket the command spells, a
+provisional tie that a door line in another call's output replaces.
 Where neither holds, the worker sits under the lane its ticket declares as
 its parent (`--parent`), marked declared, and a worker whose declared
 parent is another lane than the one that started it says so. A worker's
