@@ -514,6 +514,52 @@ describe('owner ruling 16: two live workflow subagents insert the same note whil
   }, 300_000)
 })
 
+describe('D802: the three subagents of workflow-identical-notes, in their recorded order, each keep their note in their own lane', () => {
+  // Each recorded insert is made through this build's server just after
+  // the call's PreToolUse, and the client's echo carries this build's
+  // reply (standins `insertReplies`). The drain runs after each insert's
+  // echo, before the next insert (notes more than a drain tick apart, as
+  // in the recording, where the first subagent's echo and its stop come
+  // before the second subagent's insert): the order in which, before
+  // D802, the first healed row took the slot and the second and third
+  // subagents' notes were folded into it, their lanes holding none.
+  for (const tick of ['between notes', 'only at the end'] as const) {
+    it(`three rows, one in each lane, each healed to its own writer, drain ${tick}`, async () => {
+      const w = world()
+      await openCaptureWorld(w)
+      const s = prepared(w, '2.1.328', 'workflow-identical-notes.ndjson')
+      const inserts = s.events.flatMap((e, i) => (e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' ? [i] : []))
+      expect(inserts).toHaveLength(3)
+      const session = String(s.events[0]!['session_id'] ?? s.events.find((e) => e['session_id'])!['session_id'])
+      const client = await mcpOver(w, { ccSessionId: session })
+      const replies: Record<string, string> = {}
+      let upTo = -1
+      const replay = async (to: number): Promise<void> => {
+        replayRecordedSession(w, s.events, { lines: (l) => l > upTo && l <= to, insertReplies: replies })
+        upTo = to
+      }
+      for (const line of inserts) {
+        await replay(line)
+        const pre = s.events[line]!
+        const res = await client.callTool({ name: 'treecontext_insert', arguments: { content: (pre['tool_input'] as Record<string, unknown>)['content'] } }) as { content: Array<{ text: string }> }
+        replies[String(pre['tool_use_id'])] = res.content[0]!.text
+        const reply = JSON.parse(res.content[0]!.text) as Record<string, unknown>
+        expect([reply['writer_src'], reply['deduplicated'] ?? false]).toEqual(['concurrent', false])
+        await replay(line + 2)
+        if (tick === 'between notes') await drainStaging(w)
+      }
+      await replay(s.events.length - 1)
+      await drainStaging(w)
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      try {
+        const rows = db.prepare(`SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$._writer_src') AS src, dedup_class AS cls
+          FROM nodes WHERE dedup_class != 'auto' AND CAST(content AS TEXT) = 'no issues found' ORDER BY created_at, rowid`).all()
+        expect(rows).toEqual(inserts.map((l) => ({ agent: s.events[l]!['agent_id'], src: 'echo', cls: 'curated_subagent' })))
+      } finally { db.close() }
+    }, 300_000)
+  }
+})
+
 // ── 2. Writers at once, held at a barrier ──────────────────────────────
 
 /** The waves of a recording's events from its first launch: the hooks the

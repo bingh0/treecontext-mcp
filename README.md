@@ -558,7 +558,8 @@ adds `_insert` and nothing that removes. Details in
   its summary; `treecontext_export` with `writer: "tester"` reads its
   trail. When the store can tell it apart it searches its own role's
   trail; it can answer your chapter, never retire it (fixed at the drain
-  if a note's writer was guessed wrong).
+  if a note's writer was guessed wrong). A subagent's note lands in its
+  own lane even when another agent already wrote it word for word.
 - **Something looks off?** Run `treecontext doctor` first.
 - **Capture is verified live on Claude Code, and on Codex CLI from 0.167.0
   with its hooks trusted.** A teammate on Antigravity CLI, Cursor, VS Code

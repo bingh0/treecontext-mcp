@@ -62,13 +62,37 @@ export const WORKER_INDEX_DDL =
  * guess out of the curated index into this class. When the echo names the
  * writer exactly, the row takes the slot if no other row holds it, and
  * `curated_dup` (outside the index, as an update's twin does) if one does
- * (writer-heal.ts settleGuessedClass): the two rows stay two, never merged.
+ * (writer-heal.ts settleNoteClass): the two rows stay two, never merged; a
+ * row the echo names a subagent's takes SUBAGENT_CURATED_CLASS (below), its
+ * own lane's, and never the tree's slot (D802).
  */
 export const GUESSED_CURATED_CLASS = 'curated_guessed'
 
 /** A curated row outside the index because another row holds its text's
- *  slot (store.ts arbiterUpdateValues; writer-heal.ts settleGuessedClass). */
+ *  slot (store.ts arbiterUpdateValues; writer-heal.ts settleNoteClass),
+ *  or, a subagent's, because its own lane already held the text when its
+ *  echo named it (D802). */
 export const CURATED_DUP_CLASS = 'curated_dup'
+
+/**
+ * A subagent's note whose writer is known (the owner's ruling D802,
+ * amending D796): its dedup is its own lane's, never the tree's. A
+ * subagent shares its parent's session, so no column the indexes key by
+ * tells its lane; its lane is its agent id (`_writer_agent_id`), unique to
+ * one subagent across its whole life, a /clear included. Such a row holds
+ * no slot in either unique index (their predicates name `'curated'` and
+ * `'worker_curated'` alone, so neither is rebuilt and no migration is
+ * needed): a note of another lane, the main agent's or another
+ * subagent's, is never folded into it, nor it into theirs. A later note of
+ * the same lane folds into it, found by `Persistence.subagentHolder`
+ * inside the insert's immediate transaction, so the check and the write
+ * are one. Before D802 such a row took `'curated'` once its echo named the
+ * writer and held the tree's slot; a store keeps those rows as they are,
+ * and the insert reads them as the lane's own (a subagent's later note
+ * folds into its own one; the main agent's note, finding the slot held by
+ * a subagent's row, lands beside it as `curated_dup`).
+ */
+export const SUBAGENT_CURATED_CLASS = 'curated_subagent'
 
 /** The writer stamps that are a guess (D240; writer-heal.ts NOT_EXACT_SRC). */
 export const GUESSED_WRITER_SRCS: readonly string[] = ['provisional', 'concurrent', 'ambiguous']
@@ -77,11 +101,16 @@ export function isGuessedWriterSrc(src: unknown): boolean {
   return typeof src === 'string' && GUESSED_WRITER_SRCS.includes(src)
 }
 
-/** A note's classes, the slot holder's and the guessed writer's: an import
- *  of a file with no ids matches its content across both (importJson), so
- *  a file imported twice still lands once. */
-export const CURATED_TEXT_CLASSES_SQL = `('curated', '${GUESSED_CURATED_CLASS}')`
+/** A note's classes, the slot holder's, the guessed writer's and a known
+ *  subagent's: an import of a file with no ids matches its content across
+ *  them (importJson), so a file imported twice still lands once. */
+export const CURATED_TEXT_CLASSES_SQL = `('curated', '${GUESSED_CURATED_CLASS}', '${SUBAGENT_CURATED_CLASS}')`
 
 export function isCuratedNoteClass(cls: string): boolean {
-  return cls === 'curated' || cls === GUESSED_CURATED_CLASS
+  return cls === 'curated' || cls === GUESSED_CURATED_CLASS || cls === SUBAGENT_CURATED_CLASS
 }
+
+/** The classes a lane's own note may fold into, once its writer is known
+ *  (Persistence.subagentHolder): the slot holder a store kept from before
+ *  D802, a known subagent's, and a marked twin. */
+export const LANE_NOTE_CLASSES_SQL = `('curated', '${SUBAGENT_CURATED_CLASS}', '${CURATED_DUP_CLASS}')`

@@ -39,7 +39,7 @@ import { contentFingerprint } from './fingerprint.js'
 import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } from './run-by.js'
 import { dbg } from './debug.js'
 import { CAPTURE_SEQ_FIELD, captureOrder, importOrder, rowTiebreak } from './persistence/capture-seq.js'
-import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, callIdOf, parseMeta, NO_SESSION } from './dedup-identity.js'
+import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, callIdOf, parseMeta, NO_SESSION, subagentLaneOf } from './dedup-identity.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
 import { RECOVERY_SNAPSHOT_SOURCE, recoveryIdentityOf } from './persistence/recovery-snapshot.js'
@@ -57,7 +57,7 @@ import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, R
 import { readFindings, type FieldFinding } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
-import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, CURATED_TEXT_CLASSES_SQL, isCuratedNoteClass } from './persistence/curated-index.js'
+import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, CURATED_TEXT_CLASSES_SQL, isCuratedNoteClass } from './persistence/curated-index.js'
 import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
@@ -626,15 +626,48 @@ export class FlatStore implements MemoryStore {
     if (cls === 'auto') {
       return this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt) !== undefined
     }
-    // Owner ruling 16: a guessed writer's note is a duplicate only of the
-    // row holding the slot, whose writer is known.
-    if (cls === GUESSED_CURATED_CLASS) return this.persistence.curatedHolder(treeId, fp) !== undefined
+    // Owner rulings 16 and D802: a note is a duplicate only of a row of its
+    // own lane whose writer is known (noteFoldOf).
+    if (cls === GUESSED_CURATED_CLASS || cls === SUBAGENT_CURATED_CLASS || cls === 'curated') return this.noteFoldOf(treeId, fp, meta, cls).into !== undefined
     // A recovery row dedups by its claim (D375); a run's rows by identity
     // alone, never by text (D329).
     // D391: a worker's curated row dedups within its own session alone.
     if (cls === WORKER_CURATED_CLASS) return this.persistence.workerHolder(treeId, sessionOf(meta), fp) !== undefined
-    if (cls !== 'curated') return this.recoveryHolder(treeId, meta) !== undefined
-    return this.persistence.curatedHolder(treeId, fp) !== undefined
+    return this.recoveryHolder(treeId, meta) !== undefined
+  }
+
+  /**
+   * Where a note folds, by the owner's ruling D802 (amending D796): only
+   * into a row of the same writer's lane whose writer is known, never
+   * across lanes, so a subagent's note is never left out of its own lane.
+   *  - A known subagent's note (SUBAGENT_CURATED_CLASS) folds into its own
+   *    lane's row of that text (Persistence.subagentHolder), and into no
+   *    other: not the main agent's, not another subagent's, not one of an
+   *    earlier session.
+   *  - A note whose writer is a guess (owner ruling 16) folds only where
+   *    the guess names one lane: a provisional stamp names the one subagent
+   *    live while the session's own agent was silent since its start, and
+   *    the note folds into that subagent's own row. A concurrent or
+   *    ambiguous stamp names none (the writer may be the main agent or any
+   *    live subagent): the note is never folded and lands as its own row,
+   *    settled at its echo (writer-heal.ts settleNoteClass).
+   *  - A note of a session's own agent (`'curated'`) folds into the tree's
+   *    slot holder as before (D164, D391: across that agent's sessions and
+   *    checkouts), unless the holder is a subagent's row kept from before
+   *    D802: then into the own-agent note that landed beside it, or, none
+   *    having landed, it lands beside it itself (Persistence.insertNode).
+   */
+  private noteFoldOf(treeId: number, fp: string, meta: Record<string, unknown> | null, cls: string): { into?: string } {
+    if (cls === SUBAGENT_CURATED_CLASS || cls === GUESSED_CURATED_CLASS) {
+      const lane = cls === GUESSED_CURATED_CLASS && meta?.['_writer_src'] !== 'provisional' ? null : subagentLaneOf(meta)
+      const into = lane !== null ? this.persistence.subagentHolder(treeId, lane, fp) : undefined
+      return into !== undefined ? { into } : {}
+    }
+    const holder = this.persistence.curatedHolder(treeId, fp)
+    if (holder === undefined) return {}
+    if (!this.persistence.subagentHoldsSlot(treeId, fp)) return { into: holder }
+    const twin = this.persistence.mainTwinBesideSlot(treeId, fp)
+    return twin !== undefined ? { into: twin } : {}
   }
 
   /**
@@ -2487,9 +2520,12 @@ export class FlatStore implements MemoryStore {
       }
       // Owner ruling 16: a note whose writer is only a guess holds no slot
       // (its class is outside the curated index), so nothing is folded
-      // into it; it is itself folded only into a row whose writer is known,
-      // the holder of the slot, exactly as any note is.
-      const guessedHolder = dedupClassOf(source, meta) === GUESSED_CURATED_CLASS ? this.persistence.curatedHolder(this.treeId, fp) : undefined
+      // into it. D802: a note folds only into a row of its own lane whose
+      // writer is known (noteFoldOf); a subagent's note never into another
+      // lane's, nor another lane's into it.
+      const cls = dedupClassOf(source, meta)
+      const fold = cls === GUESSED_CURATED_CLASS || cls === SUBAGENT_CURATED_CLASS || cls === 'curated' ? this.noteFoldOf(this.treeId, fp, meta, cls) : {}
+      const guessedHolder = fold.into
       const inserted = guessedHolder === undefined && this.persistence.insertNode(this.treeId, node)
       if (!inserted) {
         // Curated twin: the index refused the row, so the survivor is the

@@ -45,7 +45,7 @@
  * `run` (the door an agent uses), served over the store as a session's
  * server serves it (`mcpOver`).
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, vi } from 'vitest'
@@ -94,6 +94,9 @@ export interface WorkflowsWorld extends CaptureWorld {
 
   /** What the subagent-start hook printed for each recorded subagent, by agent id. */
   startContext?: Record<string, string[]>
+  /** D802: the notes recording's inserts, replayed so far, and this
+   *  build's reply text to each by the client's call id. */
+  notes?: { inserts: number[]; agents: string[]; upTo: number; replies: Record<string, string>; session: string }
   /** D653: the call whose row a reader reads, by the client's id, and the
    *  row as read. */
   timedCall?: string
@@ -248,6 +251,54 @@ const hookClockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--
 /** A moment of yesterday (UTC) by its time of day, in unix seconds. */
 const yesterdayAt = (hms: string): number => Date.parse(`${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}T${hms}Z`) / 1000
 const timeOfDay = (sec: number): string => new Date(sec * 1000).toISOString().slice(11, 19)
+
+/** D802: workflow-identical-notes (2.1.328): three default subagents each
+ *  call treecontext_insert with "no issues found". The recording's replies
+ *  are the probe machine's server's; each insert is made here through this
+ *  build's server at the recorded moment, just after the call's
+ *  PreToolUse, as the session's one server serves every agent of it, and
+ *  the client's echo carries this build's reply (`insertReplies`, the
+ *  standins header's table). Nothing else of the recording changes. */
+async function notesOpen(w: WorkflowsWorld): Promise<void> {
+  w.wf = recordedWorkflow('workflow-identical-notes.ndjson', '2.1.328')
+  const inserts = w.wf.events.flatMap((e, i) => (e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' ? [i] : []))
+  expect(inserts).toHaveLength(3)
+  for (const i of inserts) expect((w.wf.events[i]!['tool_input'] as Record<string, unknown>)['content']).toBe('no issues found')
+  const agents = inserts.map((i) => String(w.wf!.events[i]!['agent_id']))
+  expect(new Set(agents).size).toBe(3)
+  const session = String(w.wf.events.find((e) => e['hook_event_name'] === 'SessionStart')!['session_id'])
+  await openCaptureWorld(w)
+  w.notes = { inserts, agents, upTo: -1, replies: {}, session }
+  await mcpOver(w, { ccSessionId: session, projectDir: w.proj! })
+}
+
+/** The recording replayed through line `to`, in its order. */
+function notesReplay(w: WorkflowsWorld, to: number): void {
+  const n = w.notes!
+  replayRecordedSession(w, w.wf!.events, { lines: (l) => l > n.upTo && l <= to, insertReplies: n.replies })
+  n.upTo = to
+}
+
+/** The `k`th recorded insert: its PreToolUse, the call through this
+ *  build's server, and, with `echo`, its echo (PostToolUse, PostToolBatch)
+ *  carrying this build's reply. */
+async function notesInsert(w: WorkflowsWorld, k: number, opts: { echo: boolean }): Promise<Record<string, unknown>> {
+  const n = w.notes!
+  const line = n.inserts[k]!
+  notesReplay(w, line)
+  const pre = w.wf!.events[line]!
+  const res = await w.client!.callTool({ name: 'treecontext_insert', arguments: { content: (pre['tool_input'] as Record<string, unknown>)['content'] } }) as { content: Array<{ type: string; text: string }> }
+  n.replies[String(pre['tool_use_id'])] = res.content[0]!.text
+  if (opts.echo) notesReplay(w, line + 2)
+  return JSON.parse(res.content[0]!.text) as Record<string, unknown>
+}
+
+/** The notes of "no issues found" by plain SQL, oldest first. */
+const notesHeld = (w: WorkflowsWorld): Array<{ node_id: string; agent: string | null; writer: string | null; src: string | null; cls: string }> => sql(w,
+  `SELECT node_id, json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$._writer') AS writer,
+          json_extract(metadata_json, '$._writer_src') AS src, dedup_class AS cls
+     FROM nodes WHERE dedup_class != 'auto' AND fingerprint = (SELECT fingerprint FROM nodes WHERE node_id = ?) ORDER BY created_at, rowid`,
+  Object.keys(w.notes!.replies).length > 0 ? String(JSON.parse(Object.values(w.notes!.replies)[0]!)['node_id']) : '')
 
 export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // ── D517: the run's opener and closer ─────────────────────────────
@@ -968,5 +1019,72 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     expect(Math.floor(r.created_at)).toBe(yesterdayAt(String(received)))
     expect(r.stored).not.toBeNull()
     expect(timeOfDay(r.stored!)).toBe(String(stored))
+  })
+
+  // ── D512, D802: a subagent's note is never left out of its lane ──
+  // workflow-identical-notes in its recorded order: "a1"'s insert, its
+  // echo and its stop come before "a2"'s insert. The drain runs between
+  // them, so "a1"'s writer is confirmed by its echo before "a2" writes:
+  // the case D796's first edge lost (notes more than a drain tick apart).
+  reg.define(/^the workflow subagent "(?:a1)" whose lane holds the note "no issues found"$/, async (w: WorkflowsWorld) => {
+    await notesOpen(w)
+    const r = await notesInsert(w, 0, { echo: true })
+    // In the recording, a1 stops before a2 writes.
+    const stop = w.wf!.events.findIndex((e, i) => i > w.notes!.upTo && e['hook_event_name'] === 'SubagentStop')
+    expect(stop).toBeLessThan(w.notes!.inserts[1]!)
+    expect(w.wf!.events[stop]!['agent_id']).toBe(w.notes!.agents[0])
+    notesReplay(w, w.notes!.inserts[1]! - 1)
+    await drainStaging(w)
+    // The tools door could not tell the agents of the session apart; the
+    // echo named a1.
+    expect(r['writer_src']).toBe('concurrent')
+    expect(notesHeld(w).map((x) => [x.agent, x.src])).toEqual([[w.notes!.agents[0], 'echo']])
+  })
+
+  reg.define(/^the workflow subagent "(?:a2)" inserts the note "no issues found"$/, async (w: WorkflowsWorld) => {
+    const r = await notesInsert(w, 1, { echo: true })
+    expect(r['deduplicated'] ?? false).toBe(false)
+    await drainStaging(w)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the lane of "(a2)" holding (1) row with "no issues found", written by "a2"$/, (w: WorkflowsWorld, _a2: unknown, n: unknown) => {
+    const a2 = w.notes!.agents[1]!
+    const rows = notesHeld(w).filter((x) => x.agent === a2)
+    expect(rows).toHaveLength(Number(n))
+    expect(rows[0]).toMatchObject({ writer: `${WORKFLOW_SUBAGENT_TYPE}@${a2}`, src: 'echo' })
+  })
+
+  reg.define(/^the reader finds the lane of "(a1)" still holding its own (1) row with "no issues found", written by "a1"$/, (w: WorkflowsWorld, _a1: unknown, n: unknown) => {
+    const a1 = w.notes!.agents[0]!
+    const rows = notesHeld(w).filter((x) => x.agent === a1)
+    expect(rows).toHaveLength(Number(n))
+    expect(rows[0]).toMatchObject({ writer: `${WORKFLOW_SUBAGENT_TYPE}@${a1}`, src: 'echo' })
+    // Two rows in all, one in each lane.
+    expect(notesHeld(w)).toHaveLength(2)
+  })
+
+  // ── D796's third edge, kept by D802: an id-less import lands once ──
+  reg.define(/^a store holding the note "no issues found" written by a workflow subagent, the journal not yet having confirmed who wrote it$/, async (w: WorkflowsWorld) => {
+    await notesOpen(w)
+    const r = await notesInsert(w, 0, { echo: false })
+    await drainStaging(w)
+    expect(r['writer_src']).toBe('concurrent')
+    expect(notesHeld(w).map((x) => [x.src, x.cls])).toEqual([['concurrent', 'curated_guessed']])
+  })
+
+  reg.define(/^a file holding the note "no issues found" with no id$/, (w: WorkflowsWorld) => {
+    mkdirSync(join(w.proj!, 'handoffs'), { recursive: true })
+    writeFileSync(join(w.proj!, 'handoffs', 'notes.json'), JSON.stringify({ version: 1, nodes: [{ content: 'no issues found', createdAt: Date.now() / 1000 }] }))
+  })
+
+  reg.define(/^the file is imported twice$/, async (w: WorkflowsWorld) => {
+    for (let i = 0; i < 2; i++) {
+      const r = parseTool(await w.client!.callTool({ name: 'treecontext_import', arguments: { path: 'handoffs/notes.json' } }))
+      expect(r['imported_count']).toBe(0)
+    }
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds one row holding "no issues found"$/, (w: WorkflowsWorld) => {
+    expect(notesHeld(w)).toHaveLength(1)
   })
 }

@@ -24,7 +24,7 @@ import { resolveCapRefusal, type CapMove } from './cap-refusals.js'
 import { legReturnStamp, type LegRef } from './leg-registry.js'
 import { dbg, warn } from '../debug.js'
 import { readRunByPassReport, runByPassLine, RUN_BY_PASS_VERSION } from './run-by-names.js'
-import { CURATED_INDEX_WHERE, WORKER_CURATED_CLASS, WORKER_INDEX_WHERE } from './curated-index.js'
+import { CURATED_INDEX_WHERE, WORKER_CURATED_CLASS, WORKER_INDEX_WHERE, CURATED_DUP_CLASS, LANE_NOTE_CLASSES_SQL, GUESSED_WRITER_SRCS } from './curated-index.js'
 import { CAPTURE_SEQ_COLUMN, NEXT_CAPTURE_SEQ_SQL } from './capture-seq.js'
 
 // ── Row types ───────────────────────────────────────────────────────
@@ -191,6 +191,9 @@ export class Persistence {
   private sNodeExists: Statement | null = null
   private sCuratedHolder: Statement | null = null
   private sWorkerHolder: Statement | null = null
+  private sSubagentHolder: Statement | null = null
+  private sMainTwin: Statement | null = null
+  private sSlotAgent: Statement | null = null
   private sGetAnchor: Statement | null = null
   private sSlideAnchor: Statement | null = null
   private sUpsertAnchor: Statement | null = null
@@ -324,6 +327,11 @@ export class Persistence {
   insertNode(treeId: number, node: PersistedNode): boolean {
     return this.db.transaction(() => {
       const arb = this.arbiterFor(node)
+      // D802: a note of the session's own agent whose text a subagent's row
+      // holds the tree's slot for (a row kept from before D802) lands beside
+      // it, outside the index, never folded into another lane's row; every
+      // write path (insert, import, merge) meets it here.
+      if (arb.dedupClass === 'curated' && this.subagentHoldsSlot(treeId, arb.fingerprint)) arb.dedupClass = CURATED_DUP_CLASS as typeof arb.dedupClass
       // D391: a worker's curated row's slot is its session's, so its
       // conflict target is the worker index (curated-index.ts).
       const stmt = arb.dedupClass === WORKER_CURATED_CLASS ? this.getWorkerInsertStmt() : this.getInsertStmt()
@@ -728,6 +736,53 @@ export class Persistence {
     const row = this.sCuratedHolder.get(treeId, fingerprint, exceptNodeId ?? null) as
       | { node_id: string }
       | undefined
+    return row?.node_id
+  }
+
+  /** The note a subagent's lane already holds with this text, whose
+   *  writer is known (D802): the oldest row of this tree whose stamp names
+   *  the subagent (`_writer_agent_id`) and is not a guess, of a class a
+   *  note folds into (LANE_NOTE_CLASSES_SQL), never a handoff lane's. No
+   *  index covers it: the tree's rows are read by fingerprint, once per
+   *  note a subagent writes, inside the insert's transaction. */
+  subagentHolder(treeId: number, agentId: string, fingerprint: string, exceptNodeId?: string): string | undefined {
+    this.sSubagentHolder ??= this.db.prepare(
+      `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL}
+         AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:')
+         AND json_extract(metadata_json, '$._writer_agent_id') = ?
+         AND COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN (${GUESSED_WRITER_SRCS.map(() => '?').join(', ')})
+         AND node_id != COALESCE(?, '')
+       ORDER BY created_at, rowid LIMIT 1`,
+    )
+    const row = this.sSubagentHolder.get(treeId, fingerprint, agentId, ...GUESSED_WRITER_SRCS, exceptNodeId ?? null) as { node_id: string } | undefined
+    return row?.node_id
+  }
+
+  /** D802: whether the tree's slot for this text is held by a subagent's
+   *  row, one kept from before D802 (a subagent's known note takes its own
+   *  lane's class since). */
+  subagentHoldsSlot(treeId: number, fingerprint: string): boolean {
+    this.sSlotAgent ??= this.db.prepare(
+      `SELECT json_extract(metadata_json, '$._writer_agent_id') AS a, session_key AS k FROM nodes WHERE tree_id = ? AND fingerprint = ? AND ${CURATED_INDEX_WHERE} LIMIT 1`,
+    )
+    const r = this.sSlotAgent.get(treeId, fingerprint) as { a: unknown; k: string | null } | undefined
+    return r !== undefined && typeof r.a === 'string' && r.a !== '' && r.a !== 'worker' && !(r.k ?? '').startsWith('handoff:')
+  }
+
+  /** D802: where a subagent's row holds the tree's slot for a text (a row
+   *  kept from before D802), the note of a session's own agent with that
+   *  text that landed beside it (`curated_dup`, no subagent's agent id, a
+   *  known writer): the one a later such note folds into, as it would
+   *  into the slot. */
+  mainTwinBesideSlot(treeId: number, fingerprint: string): string | undefined {
+    this.sMainTwin ??= this.db.prepare(
+      `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class = '${CURATED_DUP_CLASS}'
+         AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:')
+         AND COALESCE(json_extract(metadata_json, '$._writer_agent_id'), '') IN ('', 'worker')
+         AND COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN (${GUESSED_WRITER_SRCS.map(() => '?').join(', ')})
+       ORDER BY created_at, rowid LIMIT 1`,
+    )
+    const row = this.sMainTwin.get(treeId, fingerprint, ...GUESSED_WRITER_SRCS) as { node_id: string } | undefined
     return row?.node_id
   }
 

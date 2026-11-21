@@ -80,17 +80,17 @@ describe('a curated dedup hit and the lanes (D391)', () => {
     await s.close()
   })
 
-  it('a subagent sharing the session is another lane than its orchestrator\'s row; an ambiguous writer shares none', async () => {
+  it('a subagent sharing the session is another lane than its orchestrator\'s row: its note lands in its own lane (D802), as does a writer the store could not tell apart', async () => {
     const s = await open()
     registerSelf(s.store.database, 'cc-main', MAIN, 1)
     registerSubagent(s.store.database, 'cc-main', 'a-t', 'tester', MAIN, 2)
     const mine = await s.insert('note: CSRF blocks the submit', { metadata: { _cc_session_id: 'cc-main', _writer: 'main', _writer_src: 'self' } })
     const tester = await s.insert('note: CSRF blocks the submit', { metadata: { _cc_session_id: 'cc-main', _writer: 'tester', _writer_src: 'echo', _writer_agent_id: 'a-t', next_session: true } })
-    expect(tester.survivor).toMatchObject({ lane: 'main', callerLane: 'tester', sameLane: false })
+    expect([tester.deduplicated, tester.nodeId === mine.nodeId, tester.survivor]).toEqual([false, false, undefined])
     expect(metaOf(mine.nodeId)['next_session']).toBeUndefined()
+    expect(metaOf(tester.nodeId)['next_session']).toBe(true)
     const unsure = await s.insert('note: CSRF blocks the submit', { metadata: { _cc_session_id: 'cc-main', _writer_src: 'ambiguous', status: 'active' } })
-    expect(unsure.survivor?.sameLane).toBe(false)
-    expect(unsure.flagsNotArmed).toEqual(['status'])
+    expect([unsure.deduplicated, unsure.nodeId === mine.nodeId]).toEqual([false, false])
     expect(metaOf(mine.nodeId)['status']).toBeUndefined()
     await s.close()
   })
@@ -131,15 +131,16 @@ describe('a ticket-door worker dedups in its own lane (D391, D288)', () => {
     expect(dedupClassOf(null, { ...stamp, session_id: 'handoff:w-1' })).toBe('curated')
     expect(dedupClassOf(null, { ...stamp })).toBe('curated')
     expect(dedupClassOf(null, { ...stamp, _writer_src: 'echo', _cc_session_id: 'w-1' })).toBe('curated')
-    expect(dedupClassOf(null, { ...stamp, _writer_agent_id: 'a-real-agent', _cc_session_id: 's-1' })).toBe('curated')
+    // D802: a subagent's note is its own lane's class, never the worker's.
+    expect(dedupClassOf(null, { ...stamp, _writer_agent_id: 'a-real-agent', _cc_session_id: 's-1' })).toBe('curated_subagent')
     expect(dedupClassOf('auto-capture', { ...stamp, _cc_session_id: 'w-1' })).toBe('auto')
   })
 
-  it('a hooks-door leg keeps the curated class (D392), and an imported worker row stays curated in its handoff lane', async () => {
+  it('a hooks-door leg\'s note is its own lane\'s class (D511, D802), and an imported worker row stays curated in its handoff lane', async () => {
     const s = await open()
     registerSelf(s.store.database, 'cc-main', MAIN, 1)
     const r = await s.insert('a subagent note', { metadata: { _cc_session_id: 'cc-main', _writer: 'tester', _writer_src: 'declared', _writer_agent_id: 'a-real-agent' } })
-    expect(raw<{ c: string }>('SELECT dedup_class AS c FROM nodes WHERE node_id = ?', r.nodeId)[0]!.c).toBe('curated')
+    expect(raw<{ c: string }>('SELECT dedup_class AS c FROM nodes WHERE node_id = ?', r.nodeId)[0]!.c).toBe('curated_subagent')
     // An imported worker row sits in a handoff lane: its stamps are claims, its class the curated one, outside both indexes.
     const imp = await s.importJson(JSON.stringify({ nodes: [{ nodeId: 'imp-1', content: 'a worker note from elsewhere', createdAt: 5, metadata: { _cc_session_id: 'w-remote', _writer: 'builder', _writer_src: 'declared', _writer_agent_id: WORKER_AGENT_ID } }] }), { handoff: { file: 'h.json', importer: 'me' } })
     expect(imp.importedCount).toBe(1)
@@ -177,7 +178,7 @@ describe('the tools door: a worker\'s session is its lane, and the notes say who
     await wTools.close(); await mainTools.close(); await s.close()
   })
 
-  it('the flags note of a caller the store could not tell apart says so, never that the entry is another lane\'s', async () => {
+  it('a caller the store could not tell apart lands its own row, arming nothing on the held entry (D802); a caller told exactly in another lane is told the entry is that lane\'s', async () => {
     const s = await open()
     registerSelf(s.store.database, 'cc-main', MAIN, 1)
     registerSelf(s.store.database, 'cc-wt', WT, 1)
@@ -190,9 +191,7 @@ describe('the tools door: a worker\'s session is its lane, and the notes say who
     registerSubagent(s.store.database, 'cc-main-2', 'a-2', 'reviewer', MAIN, 4)
     const amb = await tools(s, 'cc-main-2')
     const r = await amb.insert(text, { next_session: true })
-    expect([r['deduplicated'], r['node_id'], r['flags_not_armed']]).toEqual([true, held['node_id'], ['next_session']])
-    expect(String(r['flags_note'])).toMatch(/^The store could not tell which writer made this call \(it is stamped ambiguous\), so it cannot tell whether that entry \("main"\) is in your lane, and the resume-pointer tags this insert carried \(next_session\) were not armed on it/)
-    expect(String(r['flags_note'])).not.toContain("another lane's")
+    expect([r['deduplicated'] ?? false, r['node_id'] === held['node_id'], r['flags_not_armed']]).toEqual([false, false, undefined])
     expect(metaOf(held['node_id'] as string)['next_session']).toBeUndefined()
     // A caller told exactly, in another lane, is told the entry is that lane's.
     const wt = await tools(s, 'cc-wt')

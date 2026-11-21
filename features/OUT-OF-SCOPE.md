@@ -1750,6 +1750,18 @@ re-decided, and the previous text is in git history.
   not clear; the sign that a message held more than one task notification
   never clears (adds). Bound scenarios touched: none; the three are new
   and bound. (D831, D832, 2026-11-21)
+- **A subagent's note is never left out of its own lane** —
+  journal-workflows, read-list item B3 answered no and the build fixed
+  (D802 amends D796): the D511 outline's repeat is made once "a1" is
+  confirmed as the first note's writer and its title reads "leave a row
+  in each lane"; each lane holds a row, a search finds a hit for each,
+  and "a1"'s lane holds its first row and its repeat's, marked as a twin
+  of the first, the repeat being written while the store could only
+  guess the writer (rewords; D802 discloses it); D537's repeat is the
+  main agent's, made once its subagents have stopped and its first note
+  is confirmed (rewords). D512's scenario stands as written and binds
+  from workflow-identical-notes in its recorded order, as does the
+  import scenario of D796's third edge. (D802, 2026-11-21)
 
 ---
 

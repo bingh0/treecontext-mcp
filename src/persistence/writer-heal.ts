@@ -45,8 +45,8 @@
 import type { Database } from './database.js'
 import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY } from '../references.js'
 import { placementsOf, type PlacedLane } from './lane-scope.js'
-import { sessionOf, NO_SESSION } from '../dedup-identity.js'
-import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, isGuessedWriterSrc } from './curated-index.js'
+import { sessionOf, NO_SESSION, dedupClassOf, subagentLaneOf } from '../dedup-identity.js'
+import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, LANE_NOTE_CLASSES_SQL, isGuessedWriterSrc } from './curated-index.js'
 import { sessionChainWith } from '../checkpoints.js'
 import { agentStampOf, selfOf, selfWriterOf } from './session-registry.js'
 import { capRefusalsOf, confirmedCapRefusal, legOf, legWriterOf, workerOfSession, settleLegKey, unsettleLegKey, recordOpenedRun, WORKER_AGENT_ID } from './leg-registry.js'
@@ -537,31 +537,51 @@ export function healWriterFromEcho(db: Database, opts: {
     if (JSON.stringify(next) !== JSON.stringify(meta)) {
       db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(next), now, opts.nodeId)
     }
-    if (row.dedup_class === GUESSED_CURATED_CLASS) settleGuessedClass(db, opts.nodeId, row.tree_id)
+    if (row.dedup_class === GUESSED_CURATED_CLASS || row.dedup_class === 'curated') settleNoteClass(db, opts.nodeId, row.tree_id)
     return result
   })
 }
 
 /**
- * Owner ruling 16: a note written under a guessed writer held no curated
- * slot (curated-index.ts GUESSED_CURATED_CLASS), so no later note was
- * folded into it. Once its echo names the writer exactly, the row is a
- * known writer's note: it takes the slot when no other row holds that text
- * in its tree, and later identical notes fold into it; when another row
- * already holds it (a known writer's, or another guessed row healed
- * first), the row takes `curated_dup`, outside the index, as an update's
- * twin does (store.ts arbiterUpdateValues). The two rows stay two, never
- * merged into one: each is its own writer's record, in its own lane, and
- * each echo healed its own row. The class follows the row's metadata the
- * way every update recomputes it, so the column never diverges from its
- * derivation. Idempotent: a row already settled is left as it is.
+ * Owner ruling 16, and D802 (amending D796): a note written under a
+ * guessed writer held no curated slot (curated-index.ts
+ * GUESSED_CURATED_CLASS), so no later note was folded into it. Once its
+ * echo names the writer exactly, the row is a known writer's note, and its
+ * class follows its lane:
+ *  - a subagent's (the echo names its agent id): SUBAGENT_CURATED_CLASS,
+ *    its own lane's, never the tree's slot, whatever another lane holds;
+ *    where its own lane already holds the text under a known writer (the
+ *    subagent wrote it twice while the store could only guess which agent
+ *    was writing), it takes `curated_dup`, the mark of a twin: the two rows
+ *    stay two, both the subagent's, in its lane, never merged, and a later
+ *    note of the lane folds into the older one;
+ *  - the session's own agent's: the tree's slot when no other row holds
+ *    that text, `curated_dup` beside it when one does (a known writer's, or
+ *    another guessed row healed first), as before.
+ * A row that held the slot and whose echo names a subagent (a stamp the
+ * echo corrects) gives the slot up the same way. The class follows the
+ * row's metadata the way every update recomputes it, so the column never
+ * diverges from its derivation. Idempotent: a row already settled is left
+ * as it is.
  */
-export function settleGuessedClass(db: Database, nodeId: string, treeId: number): void {
-  const r = db.prepare('SELECT dedup_class, fingerprint, metadata_json FROM nodes WHERE node_id = ?').get(nodeId) as
-    | { dedup_class: string; fingerprint: string | null; metadata_json: string | null }
+export function settleNoteClass(db: Database, nodeId: string, treeId: number): void {
+  const r = db.prepare('SELECT dedup_class, fingerprint, source_label, metadata_json FROM nodes WHERE node_id = ?').get(nodeId) as
+    | { dedup_class: string; fingerprint: string | null; source_label: string | null; metadata_json: string | null }
     | undefined
-  if (!r || r.dedup_class !== GUESSED_CURATED_CLASS) return
-  if (isGuessedWriterSrc(parse(r.metadata_json)?.['_writer_src'])) return
+  if (!r || (r.dedup_class !== GUESSED_CURATED_CLASS && r.dedup_class !== 'curated')) return
+  const meta = parse(r.metadata_json)
+  const want = dedupClassOf(r.source_label, meta)
+  if (want === SUBAGENT_CURATED_CLASS) {
+    const agent = subagentLaneOf(meta)!
+    const twin = db.prepare(
+      `SELECT 1 AS x FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL} AND node_id != ?
+         AND json_extract(metadata_json, '$._writer_agent_id') = ? AND created_at <= (SELECT created_at FROM nodes WHERE node_id = ?)
+         AND COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN ('provisional', 'concurrent', 'ambiguous') LIMIT 1`,
+    ).get(treeId, r.fingerprint, nodeId, agent, nodeId)
+    db.prepare('UPDATE nodes SET dedup_class = ? WHERE node_id = ?').run(twin !== undefined ? CURATED_DUP_CLASS : SUBAGENT_CURATED_CLASS, nodeId)
+    return
+  }
+  if (r.dedup_class !== GUESSED_CURATED_CLASS || want !== 'curated' || isGuessedWriterSrc(meta?.['_writer_src'])) return
   const holder = db.prepare(
     `SELECT 1 AS x FROM nodes WHERE tree_id = ? AND fingerprint = ? AND ${CURATED_INDEX_WHERE} AND node_id != ? LIMIT 1`,
   ).get(treeId, r.fingerprint, nodeId)

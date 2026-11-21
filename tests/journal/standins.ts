@@ -124,6 +124,17 @@
  *  |                                        | recorded worker session the map names is replaced by the    |
  *  |                                        | test door's, as a whole word; the command, the ids, every   |
  *  |                                        | other field and every other byte stay the client's         |
+ *  | `replayRecordedSession` with           | this build's own reply to a recorded treecontext_insert     |
+ *  |   `insertReplies` (D802)               | call: the recording's reply is the server of the probe      |
+ *  |                                        | machine's (another build, another store, its own node id);  |
+ *  |                                        | the test makes the call through this build's server at the  |
+ *  |                                        | recorded moment, and the client echoes whatever the server  |
+ *  |                                        | answered. In a PostToolUse's `tool_response` and a          |
+ *  |                                        | PostToolBatch's `tool_calls[].tool_response`, and nowhere   |
+ *  |                                        | else, the recorded reply text of a call whose `tool_use_id` |
+ *  |                                        | the map names is replaced by the text this build's server   |
+ *  |                                        | returned for it; the input, the ids, the agent fields and   |
+ *  |                                        | every other field and byte stay the client's               |
  *  | `replayRecordedSession` with a Codex   | Codex CLI firing a recorded set's hook events (D409): the    |
  *  |   set (`recordedSession(..., 'codex')`)| same rules, the events of tests/fixtures/codex-hooks, the   |
  *  |                                        | commands of the block install writes for Codex             |
@@ -1378,6 +1389,9 @@ export function replayRecordedSession(
      *  a starting call's reported output names, to the session the test's
      *  own door minted, replaced in the call's reported output alone. */
     doorWorkerSessions?: Readonly<Record<string, string>>
+    /** D802's bridge (the header's table): this build's reply text to a
+     *  recorded treecontext_insert call, by its `tool_use_id`. */
+    insertReplies?: Readonly<Record<string, string>>
   } = {},
 ): ReplayedEvent[] {
   for (const e of events) {
@@ -1409,6 +1423,7 @@ export function replayRecordedSession(
     }
     if (opts.sessionId !== undefined) payload['session_id'] = opts.sessionId
     if (opts.doorWorkerSessions !== undefined && client === 'claude-code') bridgeDoorWorkers(payload, opts.doorWorkerSessions)
+    if (opts.insertReplies !== undefined && client === 'claude-code') bridgeInsertReplies(payload, opts.insertReplies)
     const hooks: string[] = []
     const stdout: string[] = []
     const startedAt = Date.now() / 1000
@@ -1455,6 +1470,27 @@ function bridgeDoorWorkers(payload: Record<string, unknown>, map: Readonly<Recor
   if (event === 'PostToolBatch' && Array.isArray(payload['tool_calls'])) {
     payload['tool_calls'] = (payload['tool_calls'] as unknown[]).map((c) => (c !== null && typeof c === 'object' && !Array.isArray(c) && 'tool_response' in c
       ? { ...(c as Record<string, unknown>), tool_response: swap((c as Record<string, unknown>)['tool_response']) } : c))
+  }
+}
+
+/** D802's bridge: a recorded treecontext_insert call's reply text, in a
+ *  PostToolUse's `tool_response` and a PostToolBatch's
+ *  `tool_calls[].tool_response`, replaced by this build's own (the header's
+ *  table). The recorded shape, a list of one text part, is kept. */
+function bridgeInsertReplies(payload: Record<string, unknown>, map: Readonly<Record<string, string>>): void {
+  const swap = (response: unknown, id: unknown): unknown => {
+    if (typeof id !== 'string' || !(id in map) || !Array.isArray(response)) return response
+    return response.map((part) => (part !== null && typeof part === 'object' && (part as Record<string, unknown>)['type'] === 'text'
+      ? { ...(part as Record<string, unknown>), text: map[id] } : part))
+  }
+  const event = payload['hook_event_name']
+  if (event === 'PostToolUse' && payload['tool_name'] === 'mcp__treecontext__treecontext_insert') payload['tool_response'] = swap(payload['tool_response'], payload['tool_use_id'])
+  if (event === 'PostToolBatch' && Array.isArray(payload['tool_calls'])) {
+    payload['tool_calls'] = (payload['tool_calls'] as unknown[]).map((c) => {
+      if (c === null || typeof c !== 'object' || Array.isArray(c)) return c
+      const call = c as Record<string, unknown>
+      return call['tool_name'] === 'mcp__treecontext__treecontext_insert' && 'tool_response' in call ? { ...call, tool_response: swap(call['tool_response'], call['tool_use_id']) } : c
+    })
   }
 }
 

@@ -6246,6 +6246,13 @@ D801 2026-11-21 [I]
   touches: D785 D664 D665 D519 D489 D490 D528 D499 D500 D549 D507 D530 D633 D531
 # the interviewer's, 2026-11-21, on the pattern of the visionary's read list (`D785`), for what the builders found when they bound the scenarios of units 5, 16 and 18 to his recordings of 2026-11-21; the list is `docs/review/beta5-read-list-3.md`, twenty items in three groups; awaiting the visionary's ratification
 
+D802 2026-11-21 [I>V] amends D796
+  resp:  a subagent's note is never left out of its own lane: a note is folded only into a row of the same writer's lane whose writer is known, never across lanes, so a subagent's note is never folded into the main agent's row, another subagent's, or one of an earlier session, nor the main agent's into a subagent's; a subagent's lane is that one subagent's, whichever workflow or Agent tool call started it; a note whose writer is only a guess, provisional, concurrent or ambiguous, is never a row anything is folded into, and is itself folded only where the guess names one lane, the one subagent live while the session's own agent was silent since its start, into that subagent's own row; a note whose guessed writer could be any of several agents lands as its own row and is placed in its writer's lane once the call's echo names the writer; where that lane already held the text, the two rows stay two, both its writer's, the later marked as a twin of the earlier, and a later note of the lane folds into the earlier; the main agent's notes fold across its own sessions and checkouts as before (`D164`, `D391`); an import of a file whose notes carry no id still folds into a row whose writer is a guess, so that a file imported twice lands once [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D796 D753 D511 D512 D537 D392 D509 D560 D169 D391 D164
+# the visionary, 2026-11-21, read-list item B3 answered no, "fix the build for B3" (`D830`), in the sense the orchestrator relayed: a subagent's note is never left out of its own lane; the words are the interviewer's; restates `D796` whole with its first edge reversed: `D796` had a note folded into any row of the tree whose writer was known, so once the first subagent's echo named it, an identical note of a second subagent folded into that row and the second lane held none, against `D511` and `D512`; in the many-reviewers case each subagent's note arrives more than a drain tick after the one before (the drain runs every five seconds; in the recording `workflow-identical-notes` the first subagent's echo and its stop come before the second subagent's insert), so all but the first few lanes lost their note, and a search for it found one hit where `D511` promised one for each; `D511`, `D512` and `D537` stand, with one limit disclosed: a subagent's repeat of its own note, written while the store can only guess among several agents (in a workflow, every insert after the main agent's turn ended), stays two rows in its lane, the later marked a twin (`curated_dup`), never folded after the fact; built in `src/flat-store.ts` (`noteFoldOf`), `src/persistence/writer-heal.ts` (`settleNoteClass`), `src/persistence/curated-index.ts` (`curated_subagent`), no migration
+
 D803 2026-11-21 [V]
   resp:  "apply as recommended" [V]
   ->     boundary
@@ -6317,7 +6324,7 @@ D830 2026-11-21 [V]
   resp:  "fix the build for B3, apply the rest as recommended" [V]
   ->     boundary
   serves: N33
-  touches: D792 D795 D796 D797 D798 D800 D751 D713 D571 D738 D739 D748 D556 D554 D573 D589 D511 D512 D537
+  touches: D792 D795 D796 D797 D798 D800 D802 D751 D713 D571 D738 D739 D748 D556 D554 D573 D589 D511 D512 D537
 # the visionary, 2026-11-21, his words as the orchestrator relayed them, on the read list of `D792`, `D795` to `D798` and `D800` (`docs/review/beta5-read-list-2.md`), read with its adversarial review: item B3 is answered no, the build to be fixed (`D802`); every other item is answered as the review recommended it: A3, B5, C1 to C3, D1, D2, E1, E3 and E4 yes as proposed, A1, A2, B1, C4 and E2 yes with the review's amended wording, B2 and B4 reworded to the fixed build; where an answer leaves a ruling's text behind, the ruling is restated by `D831` to `D834`; D2's two loose lines of `D590` and `D646` ("349 lanes") are reworded with it, as the review found them
 
 D831 2026-11-21 [I>V] amends D713

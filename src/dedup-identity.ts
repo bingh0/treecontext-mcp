@@ -20,7 +20,7 @@
  */
 import { isIdentityRow, RUN_DEDUP_CLASS } from './run-kinds.js'
 import { recoveryIdentityOf } from './persistence/recovery-snapshot.js'
-import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, isGuessedWriterSrc } from './persistence/curated-index.js'
+import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, isGuessedWriterSrc } from './persistence/curated-index.js'
 import { WORKER_AGENT_ID } from './persistence/leg-registry.js'
 
 /** Sentinel session key for rows with no resolvable session identity.
@@ -82,7 +82,7 @@ export function isAutoCaptureSource(source: string | null | undefined): boolean 
 export function dedupClassOf(
   sourceLabel: string | null | undefined,
   meta: Record<string, unknown> | null,
-): 'auto' | 'curated' | typeof RUN_DEDUP_CLASS | typeof WORKER_CURATED_CLASS | typeof GUESSED_CURATED_CLASS {
+): 'auto' | 'curated' | typeof RUN_DEDUP_CLASS | typeof WORKER_CURATED_CLASS | typeof GUESSED_CURATED_CLASS | typeof SUBAGENT_CURATED_CLASS {
   if (isAutoCaptureSource(effectiveSource(sourceLabel, meta))) return 'auto'
   // D329: a run's rows (a checkpoint, a brief, a run's open and close) are
   // identified by their place in the run, never by their text: two legs
@@ -98,7 +98,25 @@ export function dedupClassOf(
   if (isWorkerLaneStamp(meta)) return WORKER_CURATED_CLASS
   // Owner ruling 16: a note whose writer is only a guess holds no slot, so
   // nothing is ever folded into it (curated-index.ts).
-  return isGuessedWriterSrc(meta?.['_writer_src']) ? GUESSED_CURATED_CLASS : 'curated'
+  if (isGuessedWriterSrc(meta?.['_writer_src'])) return GUESSED_CURATED_CLASS
+  // D802: a known subagent's note dedups in its own lane alone.
+  return subagentLaneOf(meta) !== null ? SUBAGENT_CURATED_CLASS : 'curated'
+}
+
+/**
+ * The subagent lane a note's stamp names (D802): its `_writer_agent_id`,
+ * the one subagent's own across its life, or null for a row of the
+ * session's own agent, a ticket-door worker's (its lane is its session,
+ * D391) or a handoff lane's (an import keeps its sender's stamps aside,
+ * D360). Read from the stamp alone, whether exact or a guess: a
+ * provisional stamp names the one subagent live while the session's own
+ * agent was silent (session-registry.ts resolveWriter).
+ */
+export function subagentLaneOf(meta: Record<string, unknown> | null): string | null {
+  const agent = meta?.['_writer_agent_id']
+  if (typeof agent !== 'string' || agent === '' || agent === WORKER_AGENT_ID) return null
+  if (sessionOf(meta).startsWith('handoff:')) return null
+  return agent
 }
 
 /** Owner ruling 14: the client's own id for a captured tool call. A call

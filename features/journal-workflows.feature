@@ -98,26 +98,26 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     When the workflow's result arrives
     Then a reader of the store by plain SQL finds 64 lanes, each holding 1 row for that call
 
-  @D511
-  Scenario Outline: <subagents> workflow subagents writing "no issues found" leave one row in each lane
+  @D511 @D802
+  Scenario Outline: <subagents> workflow subagents writing "no issues found" leave a row in each lane
     Given a workflow of <subagents> subagents, each of which writes a note to the journal with the identical text "no issues found"
     When each of them inserts its note
-    And the subagent "a1" inserts the note "no issues found" a second time
-    Then a reader of the store by plain SQL finds <subagents> rows holding "no issues found", one in each subagent's lane, each with its own writer and time
-    And a search of the whole store for "no issues found" returns <subagents> hits, each naming its subagent
+    And the subagent "a1" inserts the note "no issues found" a second time, once the journal has confirmed that "a1" wrote the first
+    Then a reader of the store by plain SQL finds a row holding "no issues found" in each of the <subagents> subagents' lanes, each with its own writer and time
+    And a search of the whole store for "no issues found" returns a hit for each subagent, each naming its subagent
     And the insert reply each subagent receives for its first insert says a row was stored in its own lane
-    And a reader of the store by plain SQL finds one row holding "no issues found" in the lane of "a1"
+    And a reader of the store by plain SQL finds in the lane of "a1" its first row and the row of its second insert, marked as a twin of the first
 
     Examples:
       | subagents |
       | 1         |
       | 2         |
 
-  @D537
+  @D537 @D802
   Scenario Outline: <subagents> Agent-tool subagents and the main agent writing "no issues found" leave <rows> rows, one in each lane
     Given a session with no workflow whose main agent starts <subagents> subagents with the Agent tool
     When each subagent and the main agent inserts a note with the identical text "no issues found"
-    And the main agent inserts the note "no issues found" a second time
+    And the main agent inserts the note "no issues found" a second time, once its subagents have stopped and the journal has confirmed that the main agent wrote the first
     Then a reader of the store by plain SQL finds <rows> rows holding "no issues found", one in each subagent's lane and one in the main agent's lane, each with its own writer and time
     And the reader finds one row holding "no issues found" in the main agent's lane and one in each subagent's lane
 
@@ -126,7 +126,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | 1         | 2    |
       | 2         | 3    |
 
-  @D512
+  @D512 @D802
   Scenario: a subagent's note whose text another lane holds is never left out of its lane
     Given the workflow subagent "a1" whose lane holds the note "no issues found"
     When the workflow subagent "a2" inserts the note "no issues found"

@@ -409,7 +409,7 @@ describe('a background subagent beside its orchestrator (F1, D240)', () => {
     } finally { await done(w) }
   }, 120_000)
 
-  it('a subagent\'s deduplicated echo of the orchestrator\'s row never moves it (F-B)', async () => {
+  it('a subagent\'s identical note lands in its own lane, and its echo never moves the orchestrator\'s row (F-B, D802)', async () => {
     const w = mkWorld()
     try {
       await openWorld(w); sessionStart(w); await client(w)
@@ -418,11 +418,14 @@ describe('a background subagent beside its orchestrator (F1, D240)', () => {
       const t = { id: 'agent-dd', type: 'tester' }
       subagentStart(w, t.id, t.type)
       const again = await insert(w, t, 'decision: the cache is per request', { next_session: true })
-      expect(again).toMatchObject({ node_id: x, deduplicated: true })
+      // D802: never folded into another lane's row.
+      expect(again['deduplicated'] ?? false).toBe(false)
+      expect(again['node_id']).not.toBe(x)
       subagentStop(w, t.id, t.type, 'done')
       await drainStaging(w)
       expect(meta(w, x)).toMatchObject({ _writer: 'main', _writer_src: 'echo' })
       expect(meta(w, x)['_writer_agent_id']).toBeUndefined()
+      expect(meta(w, again['node_id'] as string)).toMatchObject({ _writer: 'tester', _writer_agent_id: t.id })
     } finally { await done(w) }
   }, 120_000)
 })

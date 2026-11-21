@@ -711,6 +711,9 @@ describe('one lane rule for every reader (D379)', () => {
     const x = (await insert(m.c, 'plan: the layout, once', { next_session: true }))['node_id'] as string
     const y = (await insert(m.c, 'plan: another layout', { next_session: true }))['node_id'] as string
     withRaw((db) => registerSubagent(db, 'm', 'a1', 'tester', MAIN, Date.now() / 1000 + 1))
+    // D802: a held stamp folds only into its own lane's row, so the
+    // survivor is the subagent's: its echo named it the writer of `x`.
+    s.store.healWriterFromEcho({ nodeId: x, echoSessionId: 'm', echoTs: Date.now() / 1000, deduplicated: false, agentId: 'a1', agentType: 'tester' })
     const r = await insert(m.c, 'plan: the layout, once', { next_session: true }, [x, y])
     expect(r).toMatchObject({ deduplicated: true })
     expect(r['supersede_misses']).toEqual([{ nodeId: x, reason: 'self' }, { nodeId: y, reason: 'not_exact' }])

@@ -8,10 +8,13 @@
  *    (provisional, concurrent, ambiguous): two identical notes written
  *    while the store cannot tell the writer are two rows, each reported as
  *    not deduplicated, each healed by its own echo. When the echo names
- *    the writer exactly, the first healed row takes the text's slot and
- *    the second is kept beside it outside the slot (`curated_dup`), never
- *    merged; a later identical note folds into the slot's holder, whose
- *    writer is known.
+ *    the writer exactly, each row takes its own lane's class: the
+ *    session's own agent's the text's slot (or `curated_dup` beside a
+ *    holder), a subagent's its own lane's (`curated_subagent`), never
+ *    merged.
+ *  - D802 (the owner's, amending D796's first edge): a note folds only
+ *    into a row of the same writer's lane whose writer is known, never
+ *    across lanes: a subagent's note is never left out of its own lane.
  *  - migration 45 moves a store's notes whose writer is still a guess out
  *    of the slot, and keeps the slot of those whose echo already came.
  */
@@ -181,7 +184,7 @@ describe('ruling 16: a note is never folded into a row whose writer is only a gu
   const classes = (path: string, content: string): Array<{ node_id: string; cls: string; src: string }> =>
     read(path, "SELECT node_id, dedup_class AS cls, json_extract(metadata_json, '$._writer_src') AS src FROM nodes WHERE CAST(content AS TEXT) = ? ORDER BY created_at, insert_generation", content)
 
-  it('two identical notes under a guessed writer are two rows, neither reported deduplicated; each echo heals its own row; the first healed takes the slot, the second stays beside it; a later note folds into the known one', async () => {
+  it('two identical notes under a guessed writer are two rows, neither reported deduplicated; each echo heals its own row into its own lane; a later note of the subagent folds into its own known one', async () => {
     const path = tmpPath()
     const { s, c, close } = await session(path)
     try {
@@ -196,15 +199,18 @@ describe('ruling 16: a note is never folded into a row whose writer is only a gu
       const now = Date.now() / 1000
       s.store.healWriterFromEcho({ nodeId: String(first['node_id']), echoSessionId: 's1', echoTs: now, deduplicated: false, agentId: 'a1', agentType: 'builder' })
       s.store.healWriterFromEcho({ nodeId: String(second['node_id']), echoSessionId: 's1', echoTs: now, deduplicated: false, agentId: null, agentType: null })
+      // D802: the subagent's row is its own lane's, the main agent's takes
+      // the tree's slot, free of any subagent's row.
       expect(classes(path, 'no issues found').map((r) => [r.node_id, r.cls, r.src])).toEqual([
-        [first['node_id'], 'curated', 'echo'],
-        [second['node_id'], 'curated_dup', 'echo'],
+        [first['node_id'], 'curated_subagent', 'echo'],
+        [second['node_id'], 'curated', 'echo'],
       ])
       // A replayed echo changes nothing.
       s.store.healWriterFromEcho({ nodeId: String(second['node_id']), echoSessionId: 's1', echoTs: now, deduplicated: false, agentId: null, agentType: null })
-      expect(classes(path, 'no issues found').map((r) => r.cls)).toEqual(['curated', 'curated_dup'])
+      expect(classes(path, 'no issues found').map((r) => r.cls)).toEqual(['curated_subagent', 'curated'])
 
-      // The holder's writer is known now: an identical note folds into it.
+      // The provisional stamp names a1, whose own row's writer is known
+      // now: an identical note folds into it.
       const third = await put(c, 'no issues found')
       expect([third['deduplicated'], third['node_id']]).toEqual([true, first['node_id']])
       expect(classes(path, 'no issues found')).toHaveLength(2)
@@ -218,9 +224,11 @@ describe('ruling 16: a note is never folded into a row whose writer is only a gu
       const a = await s.insert('the plan', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'registry' } })
       const b = await s.insert('the plan', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'registry' } })
       expect([b.deduplicated, b.nodeId]).toEqual([true, a.nodeId])
-      // A guessed writer's identical note folds into that known holder too.
+      // D802: a concurrent stamp names no lane (the writer may be any agent
+      // of the session), so its identical note is never folded: its own row.
       const g = await s.insert('the plan', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'concurrent' } })
-      expect([g.deduplicated, g.nodeId]).toEqual([true, a.nodeId])
+      expect(g.deduplicated).toBe(false)
+      expect(g.nodeId).not.toBe(a.nodeId)
       // Two guessed notes of new text: two rows.
       const x = await s.insert('fresh text', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'concurrent' } })
       const y = await s.insert('fresh text', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'ambiguous' } })
@@ -241,7 +249,7 @@ describe('ruling 16: a note is never folded into a row whose writer is only a gu
     expect(read(path, "SELECT dedup_class AS cls FROM nodes WHERE CAST(content AS TEXT) = 'imported guess'")).toEqual([{ cls: 'curated_guessed' }])
   })
 
-  it('a merge skips a guessed writer\'s note whose text a known writer\'s row holds, and copies one no known row holds', async () => {
+  it('a merge copies a guessed writer\'s note whether or not a known writer\'s row holds its text (D802: a guess names no lane to fold into)', async () => {
     const path = tmpPath()
     const side = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
     try {
@@ -252,7 +260,7 @@ describe('ruling 16: a note is never folded into a row whose writer is only a gu
     try {
       await project.insert('held by a known writer', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'registry' } })
       const m = project.mergeFromNamespace('side', { label: 'm' })
-      expect([m.importedCount, m.skippedDuplicate]).toEqual([1, 1])
+      expect([m.importedCount, m.skippedDuplicate]).toEqual([2, 0])
     } finally { await project.close() }
   })
 
@@ -277,5 +285,182 @@ describe('ruling 16: a note is never folded into a row whose writer is only a gu
       const b = await s.insert('ship it', { metadata: { _cc_session_id: 's1', _writer: 'main', _writer_src: 'registry' } })
       expect([b.deduplicated, b.nodeId]).toEqual([true, healed])
     } finally { await s.close() }
+  })
+})
+
+describe('D802: a note folds only into a row of its own lane whose writer is known, never across lanes', () => {
+  // The stamps as the tools door writes them (session-registry.ts
+  // resolveWriter, stampMetadata): a subagent's lane is its agent id.
+  const stamp = (src: string, agent?: string, session = 's1'): Record<string, unknown> => ({
+    _cc_session_id: session, _writer: agent !== undefined ? `workflow-subagent@${agent}` : 'main', _writer_src: src,
+    ...(agent !== undefined ? { _writer_agent_id: agent } : {}),
+  })
+  const rows = (path: string, text: string): Array<{ node_id: string; cls: string; agent: string | null; next: number | null }> =>
+    read(path, `SELECT node_id, dedup_class AS cls, json_extract(metadata_json, '$._writer_agent_id') AS agent,
+      json_extract(metadata_json, '$.next_session') AS next FROM nodes WHERE CAST(content AS TEXT) = ? ORDER BY created_at, insert_generation`, text)
+  async function store(path: string): Promise<FlatStore> {
+    const s = await open(path)
+    const db = new DatabaseSync(path)
+    try { registerSelf(db, 's1', MAIN, 100) } finally { db.close() }
+    return s
+  }
+  const heal = (s: FlatStore, nodeId: string, agentId: string | null): void => {
+    s.store.healWriterFromEcho({ nodeId, echoSessionId: 's1', echoTs: Date.now() / 1000, deduplicated: false, agentId, agentType: agentId === null ? null : 'workflow-subagent' })
+  }
+
+  it('(a) a guessed note whose text another lane holds under a known writer is its own row, and its echo settles it in its own lane', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a1 = await s.insert('no issues found', { metadata: stamp('echo', 'a1') })
+      for (const src of ['concurrent', 'ambiguous'] as const) {
+        const g = await s.insert(`no issues found`, { metadata: stamp(src) })
+        expect([g.deduplicated, g.nodeId === a1.nodeId]).toEqual([false, false])
+        heal(s, g.nodeId, src === 'concurrent' ? 'a2' : 'a3')
+      }
+      expect(rows(path, 'no issues found').map((r) => [r.agent, r.cls])).toEqual([
+        ['a1', 'curated_subagent'], ['a2', 'curated_subagent'], ['a3', 'curated_subagent'],
+      ])
+    } finally { await s.close() }
+  })
+
+  it('(a) a provisional note naming one subagent folds into no other lane\'s row, the main agent\'s or another subagent\'s', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      await s.insert('no issues found', { metadata: stamp('echo', 'a1') })
+      await s.insert('no issues found', { metadata: stamp('self') })
+      const p = await s.insert('no issues found', { metadata: stamp('provisional', 'a2') })
+      expect(p.deduplicated).toBe(false)
+      expect(rows(path, 'no issues found').map((r) => r.agent)).toEqual(['a1', null, 'a2'])
+    } finally { await s.close() }
+  })
+
+  it('(b) a note of a known lane folds into that lane\'s own row; a provisional stamp naming the lane folds the same way', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const first = await s.insert('no issues found', { metadata: stamp('echo', 'a1') })
+      const known = await s.insert('no issues found', { metadata: stamp('echo', 'a1') })
+      const guessed = await s.insert('no issues found', { metadata: stamp('provisional', 'a1') })
+      expect([known.deduplicated, known.nodeId, guessed.deduplicated, guessed.nodeId]).toEqual([true, first.nodeId, true, first.nodeId])
+      expect(rows(path, 'no issues found')).toHaveLength(1)
+    } finally { await s.close() }
+  })
+
+  it('(b, f) a repeat written while the writer could only be guessed among several lands as its own row; its echo marks it a twin in its own lane, and a later note of the lane folds into the older', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const first = await s.insert('no issues found', { metadata: stamp('echo', 'a1') })
+      const repeat = await s.insert('no issues found', { metadata: stamp('ambiguous') })
+      expect(repeat.deduplicated).toBe(false)
+      heal(s, repeat.nodeId, 'a1')
+      expect(rows(path, 'no issues found').map((r) => [r.node_id, r.agent, r.cls])).toEqual([
+        [first.nodeId, 'a1', 'curated_subagent'], [repeat.nodeId, 'a1', 'curated_dup'],
+      ])
+      const later = await s.insert('no issues found', { metadata: stamp('provisional', 'a1') })
+      expect([later.deduplicated, later.nodeId]).toEqual([true, first.nodeId])
+    } finally { await s.close() }
+  })
+
+  it('(c) the main agent\'s note and a subagent\'s are two rows whichever came first (D537)', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const sub = await s.insert('looks good', { metadata: stamp('echo', 'a1') })
+      const main = await s.insert('looks good', { metadata: stamp('self') })
+      expect(main.deduplicated).toBe(false)
+      const main2 = await s.insert('ship it', { metadata: stamp('self') })
+      const sub2 = await s.insert('ship it', { metadata: stamp('provisional', 'a1') })
+      expect(sub2.deduplicated).toBe(false)
+      expect(rows(path, 'looks good').map((r) => [r.node_id, r.cls])).toEqual([[sub.nodeId, 'curated_subagent'], [main.nodeId, 'curated']])
+      expect(rows(path, 'ship it').map((r) => [r.node_id, r.cls])).toEqual([[main2.nodeId, 'curated'], [sub2.nodeId, 'curated_guessed']])
+      // The main agent's repeat still folds into its own (the slot's holder).
+      const again = await s.insert('looks good', { metadata: stamp('self') })
+      expect([again.deduplicated, again.nodeId]).toEqual([true, main.nodeId])
+    } finally { await s.close() }
+  })
+
+  it('(d) a subagent\'s note is never folded into an earlier session\'s row; the main agent\'s still folds across its sessions (D164, D391)', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const old = await s.insert('no issues found', { metadata: stamp('self', undefined, 's0') })
+      const sub = await s.insert('no issues found', { metadata: stamp('echo', 'a1') })
+      const main = await s.insert('no issues found', { metadata: stamp('self') })
+      expect([sub.deduplicated, main.deduplicated, main.nodeId]).toEqual([false, true, old.nodeId])
+    } finally { await s.close() }
+  })
+
+  it('(e) a fold into the lane\'s own row arms its resume-pointer tags as before; a note of another lane lands with its own, arming nothing of the first', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const first = await s.insert('next: wire the form', { metadata: stamp('echo', 'a1') })
+      const again = await s.insert('next: wire the form', { metadata: { ...stamp('echo', 'a1'), next_session: true } })
+      expect([again.deduplicated, again.nodeId]).toEqual([true, first.nodeId])
+      const other = await s.insert('next: wire the form', { metadata: { ...stamp('echo', 'a2'), next_session: true } })
+      expect(other.deduplicated).toBe(false)
+      expect(rows(path, 'next: wire the form').map((r) => [r.agent, r.next])).toEqual([['a1', 1], ['a2', 1]])
+    } finally { await s.close() }
+  })
+
+  it('(f) a guessed row healed into a lane that holds the text elsewhere in the tree only takes its own lane\'s class', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      await s.insert('no issues found', { metadata: stamp('self') })
+      const g = await s.insert('no issues found', { metadata: stamp('concurrent') })
+      heal(s, g.nodeId, 'a1')
+      expect(rows(path, 'no issues found').map((r) => [r.agent, r.cls])).toEqual([[null, 'curated'], ['a1', 'curated_subagent']])
+      // And a row of the slot whose echo names a subagent gives the slot up.
+      const h = await s.insert('fresh words', { metadata: stamp('self') })
+      heal(s, h.nodeId, 'a2')
+      expect(rows(path, 'fresh words').map((r) => [r.agent, r.cls])).toEqual([['a2', 'curated_subagent']])
+    } finally { await s.close() }
+  })
+
+  it('a subagent\'s row that held the slot before D802 keeps it: the main agent\'s note lands beside it and later ones fold there; the subagent\'s own later note folds into its own', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const legacy = await s.insert('no issues found', { metadata: stamp('echo', 'a1') })
+      const db = new DatabaseSync(path)
+      try { db.prepare("UPDATE nodes SET dedup_class = 'curated' WHERE node_id = ?").run(legacy.nodeId) } finally { db.close() }
+      const main = await s.insert('no issues found', { metadata: stamp('self') })
+      expect(main.deduplicated).toBe(false)
+      const main2 = await s.insert('no issues found', { metadata: stamp('self') })
+      expect([main2.deduplicated, main2.nodeId]).toEqual([true, main.nodeId])
+      const sub = await s.insert('no issues found', { metadata: stamp('provisional', 'a1') })
+      expect([sub.deduplicated, sub.nodeId]).toEqual([true, legacy.nodeId])
+      expect(rows(path, 'no issues found').map((r) => [r.agent, r.cls])).toEqual([['a1', 'curated'], [null, 'curated_dup']])
+    } finally { await s.close() }
+  })
+
+  it('64 subagents writing "no issues found", each echo drained before the next note (notes more than a drain tick apart), leave 64 rows, one in each lane, and a search finds 64', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    const db = new DatabaseSync(path)
+    const agents = Array.from({ length: 64 }, (_, i) => `a${String(i + 1).padStart(2, '0')}`)
+    try { for (const a of agents) registerSubagent(db, 's1', a, 'workflow-subagent', MAIN, 200) } finally { db.close() }
+    const server = createServer(s, { ccSessionId: 's1' })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const c = new Client({ name: 'd802', version: '0' })
+    await server.connect(st)
+    await c.connect(ct)
+    try {
+      for (const a of agents) {
+        const r = parseToolResult(await c.callTool({ name: 'treecontext_insert', arguments: { content: 'no issues found' } }))
+        // The tools door cannot tell 64 live subagents apart.
+        expect([r['writer_src'], r['deduplicated'] ?? false]).toEqual(['ambiguous', false])
+        heal(s, String(r['node_id']), a)
+      }
+      const held = rows(path, 'no issues found')
+      expect(held.map((r) => r.agent)).toEqual(agents)
+      expect(new Set(held.map((r) => r.cls))).toEqual(new Set(['curated_subagent']))
+      const hits = await s.query('no issues found', { topK: 100 })
+      expect(new Set(hits.map((h) => (h.metadata as Record<string, unknown>)['_writer_agent_id']))).toEqual(new Set(agents))
+    } finally { await c.close(); await server.close(); await s.close() }
   })
 })
