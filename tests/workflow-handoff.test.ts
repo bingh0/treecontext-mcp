@@ -266,3 +266,17 @@ describe('a subagent\'s prompt travels only in a whole export (D591)', () => {
     expect(run).not.toContain(prompt)
   }, 180_000)
 })
+
+describe('summaries left out are counted where no run is named (D758)', () => {
+  it('a store whose workflow subagents were all never matched to a run still says how many summaries it left out', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    await replay(w, '2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    await drainStaging(w)
+    const db = new DatabaseSync(w.dbPath!)
+    try { db.prepare('UPDATE session_registry SET workflow_run = NULL, workflow_wait = 1').run() } finally { db.close() }
+    const h = parse(buildHandoff(w.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text)
+    expect(summaryRows(h)).toEqual([])
+    expect(h.workflow_summaries_left_out).toEqual({ count: 3, says: THREE_LEFT_OUT })
+  }, 120_000)
+})

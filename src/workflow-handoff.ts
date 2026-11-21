@@ -15,7 +15,9 @@
  * (`workflow_run`) or reports the type a default workflow subagent reports
  * (D612): leaving one of those out of a handoff costs a reader a pointer,
  * and putting one in could commit what a script's subagent quoted. A
- * subagent the journal never matched to a run (for example, one that only
+ * default-type subagent never matched to a run is left out and counted all
+ * the same, even where no run is named at all. A subagent of another type
+ * that the journal never matched to a run (for example, one that only
  * waited via `workflow_wait`, D669) keeps its summary in a default handoff.
  * It worked under a brief when its registration names a brief's run
  * (`run`, D320), as the census counts it.

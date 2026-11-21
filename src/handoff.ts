@@ -398,7 +398,10 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   // D567: a default handoff gives each workflow run a line and says how
   // many workflow subagents' summaries it left out.
   const workflow = opts.run === undefined && form !== 'skeleton' && typeof store.workflowHandoff === 'function' ? store.workflowHandoff() : null
-  const workflowRuns = workflow !== null && form === 'summaries' && workflow.runs.length > 0 ? workflow.runs.map(runLineOf) : null
+  // A subagent of the default workflow type left out is counted whether or
+  // not any run is named (one never matched to a run names none): the summaries
+  // are not left out unsaid.
+  const workflowRuns = workflow !== null && form === 'summaries' && (workflow.runs.length > 0 || workflow.leftOut > 0) ? workflow.runs.map(runLineOf) : null
   const leftOutLine = workflowRuns !== null ? leftOutSentence(workflow!.leftOut) : null
   // D591: the whole journal, behind its warning, is where a workflow
   // subagent's prompt travels (choice 2: in the head, under the run and
