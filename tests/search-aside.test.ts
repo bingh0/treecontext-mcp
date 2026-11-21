@@ -408,6 +408,9 @@ function composeCopies(path: string, k: number): void {
     const sel = cols.map((c) => {
       if (c === 'node_id') return `node_id || '${sfx}'`
       if (c === 'session_key' || c === 'fingerprint') return `CASE WHEN ${c} IS NULL THEN NULL ELSE ${c} || '${sfx}' END`
+      // A copy takes a fresh capture number above every row's, as a real
+      // insert does, keeping the copied rows' order among themselves.
+      if (c === 'insert_generation') return 'insert_generation + (SELECT COALESCE(MAX(insert_generation), 0) FROM nodes)'
       if (c === 'metadata_json') return `replace(replace(replace(metadata_json, '"_writer_agent_id":"', '"_writer_agent_id":"x${String(i)}'), '"_writer_run":"', '"_writer_run":"x${String(i)}'), '"session_id":"', '"session_id":"x${String(i)}')`
       return c
     }).join(', ')
@@ -569,10 +572,11 @@ function freshLanes(path: string): StoreLane[] {
 }
 
 /** Another connection's copy of a row under a new id, written as the store
- *  writes one: the row, then its search entry by the production indexer. */
+ *  writes one: the row with the next capture number, then its search entry
+ *  by the production indexer. */
 function copyRow(db: DatabaseSync, nodeId: string, sfx: string): string {
   const cols = (db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>).map((c) => c.name)
-  db.prepare(`INSERT INTO nodes (${cols.join(', ')}) SELECT ${cols.map((c) => (c === 'node_id' ? `node_id || '${sfx}'` : c === 'fingerprint' ? `CASE WHEN fingerprint IS NULL THEN NULL ELSE fingerprint || '${sfx}' END` : c)).join(', ')} FROM nodes WHERE node_id = ?`).run(nodeId)
+  db.prepare(`INSERT INTO nodes (${cols.join(', ')}) SELECT ${cols.map((c) => (c === 'node_id' ? `node_id || '${sfx}'` : c === 'fingerprint' ? `CASE WHEN fingerprint IS NULL THEN NULL ELSE fingerprint || '${sfx}' END` : c === 'insert_generation' ? '(SELECT COALESCE(MAX(insert_generation), 0) + 1 FROM nodes)' : c)).join(', ')} FROM nodes WHERE node_id = ?`).run(nodeId)
   const c = db.prepare('SELECT rowid AS rid, content, metadata_json, index_col, index_len, preview_len FROM nodes WHERE node_id = ?').get(`${nodeId}${sfx}`) as { rid: number; content: Uint8Array | null; metadata_json: string | null; index_col: number | null; index_len: number | null; preview_len: number | null }
   db.prepare(`INSERT INTO nodes_fts(rowid, ${FTS_COLUMNS.join(', ')}) VALUES (?, ?, ?, ?, ?)`)
     .run(c.rid, ...ftsColumnValues(columnForIndex(c.index_col), indexTextFor(decodeContent(c.content as never), applyLiftedBoundaries(JSON.parse(c.metadata_json ?? '{}') as Record<string, unknown>, c.index_len, c.preview_len))))
