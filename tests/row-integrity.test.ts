@@ -30,7 +30,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
+import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import {
   recordedSession, replayRecordedSession, replayRecordedAtOnce, replayEventsAtOnce, canHoldHooksAtBarrier, clientRunFilesBeside, installedCommandsFor, RECORDED_HOOK_EVENTS, type ReplayedEvent,
@@ -558,6 +558,42 @@ describe('D802: the three subagents of workflow-identical-notes, in their record
       } finally { db.close() }
     }, 300_000)
   }
+})
+
+describe('D802 at a larger count, through the real hooks and the shipped drain', () => {
+  // 16 workflow subagents of one session, started by the real SubagentStart
+  // hook; each inserts "no issues found" through this build's server (the
+  // tools door cannot tell 16 live subagents apart), its call's echo is the
+  // real PostToolUse hook's capture of the reply the server gave, and the
+  // drain runs after each echo, before the next insert: notes more than a
+  // drain tick apart. The payloads are written here in the shape of
+  // workflow-identical-notes (2.1.328); no recording holds 16.
+  it('16 rows, one in each subagent\'s lane, each healed to its own writer', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const transcript = join(w.proj!, 'transcript.jsonl')
+    runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', transcript_path: transcript })
+    const agents = Array.from({ length: 16 }, (_, i) => `a${String(i).padStart(2, '0')}d802beef`)
+    for (const a of agents) runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', transcript_path: transcript, agent_id: a, agent_type: WORKFLOW_SUBAGENT_TYPE })
+    await drainStaging(w)
+    const client = await mcpOver(w, { ccSessionId: w.sessionId! })
+    for (const [i, a] of agents.entries()) {
+      const res = await client.callTool({ name: 'treecontext_insert', arguments: { content: 'no issues found' } }) as { content: Array<{ type: string; text: string }> }
+      const reply = JSON.parse(res.content[0]!.text) as Record<string, unknown>
+      expect([reply['writer_src'], reply['deduplicated'] ?? false]).toEqual(['ambiguous', false])
+      runHook(w, 'post-tool-use', {
+        hook_event_name: 'PostToolUse', transcript_path: transcript, agent_id: a, agent_type: WORKFLOW_SUBAGENT_TYPE, permission_mode: 'default',
+        tool_name: 'mcp__treecontext__treecontext_insert', tool_input: { content: 'no issues found' }, tool_response: res.content, tool_use_id: `toolu_d802_${String(i)}`,
+      })
+      await drainStaging(w)
+    }
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const rows = db.prepare(`SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$._writer_src') AS src, dedup_class AS cls
+        FROM nodes WHERE dedup_class != 'auto' AND CAST(content AS TEXT) = 'no issues found' ORDER BY created_at, rowid`).all()
+      expect(rows).toEqual(agents.map((a) => ({ agent: a, src: 'echo', cls: 'curated_subagent' })))
+    } finally { db.close() }
+  }, 300_000)
 })
 
 // ── 2. Writers at once, held at a barrier ──────────────────────────────

@@ -1072,19 +1072,27 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     expect(notesHeld(w).map((x) => [x.src, x.cls])).toEqual([['concurrent', 'curated_guessed']])
   })
 
+  // The file also holds a note no row of the store holds, the control: a
+  // build whose import never lands anything fails on it.
+  const CONTROL = 'the import landed this'
   reg.define(/^a file holding the note "no issues found" with no id$/, (w: WorkflowsWorld) => {
     mkdirSync(join(w.proj!, 'handoffs'), { recursive: true })
-    writeFileSync(join(w.proj!, 'handoffs', 'notes.json'), JSON.stringify({ version: 1, nodes: [{ content: 'no issues found', createdAt: Date.now() / 1000 }] }))
+    const at = Date.now() / 1000
+    writeFileSync(join(w.proj!, 'handoffs', 'notes.json'), JSON.stringify({ version: 1, nodes: [{ content: 'no issues found', createdAt: at }, { content: CONTROL, createdAt: at }] }))
   })
 
   reg.define(/^the file is imported twice$/, async (w: WorkflowsWorld) => {
+    const counts: unknown[] = []
     for (let i = 0; i < 2; i++) {
       const r = parseTool(await w.client!.callTool({ name: 'treecontext_import', arguments: { path: 'handoffs/notes.json' } }))
-      expect(r['imported_count']).toBe(0)
+      counts.push(r['imported_count'])
     }
+    // The first import lands the control alone, the second nothing.
+    expect(counts).toEqual([1, 0])
   })
 
   reg.define(/^a reader of the store by plain SQL finds one row holding "no issues found"$/, (w: WorkflowsWorld) => {
     expect(notesHeld(w)).toHaveLength(1)
+    expect(sql(w, 'SELECT 1 FROM nodes WHERE CAST(content AS TEXT) = ?', CONTROL)).toHaveLength(1)
   })
 }

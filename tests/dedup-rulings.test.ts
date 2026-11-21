@@ -31,6 +31,8 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { climbTo44, write44 } from './helpers/store-at-44.js'
+import { existsSync } from 'node:fs'
+import { SUBAGENT_HOLDER_SQL, MAIN_TWIN_SQL, LANE_TWINS_SQL } from '../src/persistence/curated-index.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 const dirs: string[] = []
@@ -359,6 +361,7 @@ describe('D802: a note folds only into a row of its own lane whose writer is kno
       expect(rows(path, 'no issues found').map((r) => [r.node_id, r.agent, r.cls])).toEqual([
         [first.nodeId, 'a1', 'curated_subagent'], [repeat.nodeId, 'a1', 'curated_dup'],
       ])
+      expect(read<{ t: string | null }>(path, "SELECT json_extract(metadata_json, '$._twin_of') AS t FROM nodes WHERE node_id = ?", repeat.nodeId)).toEqual([{ t: first.nodeId }])
       const later = await s.insert('no issues found', { metadata: stamp('provisional', 'a1') })
       expect([later.deduplicated, later.nodeId]).toEqual([true, first.nodeId])
     } finally { await s.close() }
@@ -438,7 +441,7 @@ describe('D802: a note folds only into a row of its own lane whose writer is kno
     } finally { await s.close() }
   })
 
-  it('64 subagents writing "no issues found", each echo drained before the next note (notes more than a drain tick apart), leave 64 rows, one in each lane, and a search finds 64', async () => {
+  it('64 subagents writing "no issues found" through the tools door, each one\'s echo heal (the drain\'s heal, called directly) made before the next note, leave 64 rows, one in each lane, and a search finds 64', async () => {
     const path = tmpPath()
     const s = await store(path)
     const db = new DatabaseSync(path)
@@ -464,3 +467,163 @@ describe('D802: a note folds only into a row of its own lane whose writer is kno
     } finally { await c.close(); await server.close(); await s.close() }
   })
 })
+
+describe('D802, its review: twins name their first, folds an echo proves wrong are landed again, and the lookups seek an index', () => {
+  const stamp = (src: string, agent?: string, session = 's1'): Record<string, unknown> => ({
+    _cc_session_id: session, _writer: agent !== undefined ? `workflow-subagent@${agent}` : 'main', _writer_src: src,
+    ...(agent !== undefined ? { _writer_agent_id: agent } : {}),
+  })
+  const rows = (path: string, text: string): Array<{ node_id: string; cls: string; agent: string | null; src: string | null; twin: string | null; restored: string | null; next: number | null; created_at: number }> =>
+    read(path, `SELECT node_id, dedup_class AS cls, json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$._writer_src') AS src,
+      json_extract(metadata_json, '$._twin_of') AS twin, json_extract(metadata_json, '$._restored_after_fold.from') AS restored,
+      json_extract(metadata_json, '$.next_session') AS next, created_at FROM nodes WHERE CAST(content AS TEXT) = ? ORDER BY created_at, insert_generation`, text)
+  async function store(path: string): Promise<FlatStore> {
+    const s = await open(path)
+    const db = new DatabaseSync(path)
+    try { registerSelf(db, 's1', MAIN, 100) } finally { db.close() }
+    return s
+  }
+  const heal = (s: FlatStore, nodeId: string, agentId: string | null, deduplicated = false): void => {
+    s.store.healWriterFromEcho({ nodeId, echoSessionId: 's1', echoTs: Date.now() / 1000, deduplicated, agentId, agentType: agentId === null ? null : 'workflow-subagent' })
+  }
+
+  it('F1: four repeats of a subagent under a concurrent stamp are four rows of its lane, the three later marked twins naming the first, visible in a hit and an export; a provisional note of the lane folds into the first', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const ids: string[] = []
+      const now = Date.now() / 1000
+      for (let i = 0; i < 4; i++) {
+        const r = await s.insert('no issues found', { metadata: stamp('concurrent'), createdAt: now + i })
+        expect(r.deduplicated).toBe(false)
+        heal(s, r.nodeId, 'a1')
+        ids.push(r.nodeId)
+      }
+      expect(rows(path, 'no issues found').map((r) => [r.node_id, r.cls, r.twin])).toEqual([
+        [ids[0], 'curated_subagent', null], [ids[1], 'curated_dup', ids[0]], [ids[2], 'curated_dup', ids[0]], [ids[3], 'curated_dup', ids[0]],
+      ])
+      // Search is unchanged: four hits, each twin naming its first.
+      const hits = await s.query('no issues found', { topK: 10 })
+      expect(hits).toHaveLength(4)
+      expect(hits.filter((h) => (h.metadata as Record<string, unknown>)['_twin_of'] === ids[0])).toHaveLength(3)
+      const exported = JSON.parse(s.exportJson()) as { nodes: Array<{ nodeId: string; metadata: Record<string, unknown> }> }
+      expect(exported.nodes.find((n) => n.nodeId === ids[3])!.metadata['_twin_of']).toBe(ids[0])
+      const later = await s.insert('no issues found', { metadata: stamp('provisional', 'a1') })
+      expect([later.deduplicated, later.nodeId]).toEqual([true, ids[0]])
+    } finally { await s.close() }
+  })
+
+  for (const order of ['older first', 'newer first'] as const) {
+    it(`F4: two guessed rows of one lane healed ${order}: the newer is the twin of the older`, async () => {
+      const path = tmpPath()
+      const s = await store(path)
+      try {
+        const now = Date.now() / 1000
+        const older = await s.insert('looks right', { metadata: stamp('ambiguous'), createdAt: now })
+        const newer = await s.insert('looks right', { metadata: stamp('ambiguous'), createdAt: now + 1 })
+        for (const id of order === 'older first' ? [older.nodeId, newer.nodeId] : [newer.nodeId, older.nodeId]) heal(s, id, 'a1')
+        expect(rows(path, 'looks right').map((r) => [r.node_id, r.cls, r.twin])).toEqual([
+          [older.nodeId, 'curated_subagent', null], [newer.nodeId, 'curated_dup', older.nodeId],
+        ])
+      } finally { await s.close() }
+    })
+  }
+
+  it('F2 (P1): a note folded into a self-stamped row whose echo then names a subagent is landed again in its own lane, naming the row it was folded into; what the fold armed is taken off that row', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const r = await s.insert('the plan holds', { metadata: stamp('self') })
+      const m = await s.insert('the plan holds', { metadata: { ...stamp('self'), next_session: true } })
+      expect([m.deduplicated, m.nodeId]).toEqual([true, r.nodeId])
+      heal(s, r.nodeId, 'a1')
+      const held = rows(path, 'the plan holds')
+      expect(held).toHaveLength(2)
+      expect(held.map((x) => [x.agent, x.cls, x.restored, x.next])).toEqual(expect.arrayContaining([[null, 'curated', r.nodeId, 1], ['a1', 'curated_subagent', null, null]]))
+      // The folded call's own echo, after: nothing more lands.
+      heal(s, m.nodeId, null, true)
+      expect(rows(path, 'the plan holds')).toHaveLength(2)
+      expect(read<{ f: string | null }>(path, "SELECT json_extract(metadata_json, '$._folds_unconfirmed') AS f FROM nodes WHERE node_id = ?", r.nodeId)).toEqual([{ f: null }])
+    } finally { await s.close() }
+  })
+
+  it('F2 (P1, the folded call\'s echo first): the exact writer is kept on the fold, and the survivor\'s echo lands the note with it', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const r = await s.insert('the plan holds', { metadata: stamp('self') })
+      const m = await s.insert('the plan holds', { metadata: stamp('self') })
+      heal(s, m.nodeId, null, true)
+      expect(rows(path, 'the plan holds')).toHaveLength(1)
+      heal(s, r.nodeId, 'a1')
+      const restored = rows(path, 'the plan holds').find((x) => x.restored === r.nodeId)!
+      expect([restored.agent, restored.src, restored.cls]).toEqual([null, 'echo', 'curated'])
+    } finally { await s.close() }
+  })
+
+  it('F2 control: a survivor whose echo confirms its lane lands nothing again and forgets its folds', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const r = await s.insert('the plan holds', { metadata: stamp('self') })
+      await s.insert('the plan holds', { metadata: stamp('self') })
+      heal(s, r.nodeId, null)
+      expect(rows(path, 'the plan holds').map((x) => x.node_id)).toEqual([r.nodeId])
+      expect(read<{ f: string | null }>(path, "SELECT json_extract(metadata_json, '$._folds_unconfirmed') AS f FROM nodes WHERE node_id = ?", r.nodeId)).toEqual([{ f: null }])
+    } finally { await s.close() }
+  })
+
+  it('F2 (P6): a provisional note that folded into the named subagent\'s row and whose own echo names the main agent is landed again in the main agent\'s lane', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a1 = await s.insert('ship it', { metadata: stamp('echo', 'a1') })
+      const p = await s.insert('ship it', { metadata: stamp('provisional', 'a1') })
+      expect([p.deduplicated, p.nodeId]).toEqual([true, a1.nodeId])
+      heal(s, p.nodeId, null, true)
+      const held = rows(path, 'ship it')
+      expect(held.map((x) => [x.agent, x.src, x.restored])).toEqual(expect.arrayContaining([['a1', 'echo', null], [null, 'echo', a1.nodeId]]))
+      expect(held).toHaveLength(2)
+      // An echo that names the subagent itself lands nothing.
+      const q = await s.insert('ship it', { metadata: stamp('provisional', 'a1') })
+      heal(s, q.nodeId, 'a1', true)
+      expect(rows(path, 'ship it')).toHaveLength(2)
+    } finally { await s.close() }
+  })
+
+  it('F3: each of the three lookups seeks idx_nodes_note_fp', () => {
+    const path = tmpPath()
+    const s = open(path)
+    return s.then(async (st) => {
+      await st.close()
+      const db = new DatabaseSync(path, { readOnly: true })
+      try {
+        const plan = (sql: string, ...p: Array<string | number | null>): string => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...p) as Array<{ detail: string }>).map((r) => r.detail).join(' | ')
+        expect(plan(SUBAGENT_HOLDER_SQL, 1, 'fp', 'a1', null)).toContain('idx_nodes_note_fp')
+        expect(plan(MAIN_TWIN_SQL, 1, 'fp')).toContain('idx_nodes_note_fp')
+        expect(plan(LANE_TWINS_SQL, 1, 'fp', 'a1')).toContain('idx_nodes_note_fp')
+      } finally { db.close() }
+    })
+  })
+})
+
+describe('migration 47: the note classes\' index (D802, F3 of its review)', () => {
+  it('a store at 46 climbs to 47 behind its backup, the index made and no row changed; rolled back to 46 without it, the next open makes it again', async () => {
+    const path = tmpPath()
+    climbTo44(path, 46)
+    const before = read<{ n: number }>(path, 'SELECT COUNT(*) AS n FROM nodes')
+    expect(read(path, "SELECT 1 FROM sqlite_master WHERE name = 'idx_nodes_note_fp'")).toEqual([])
+    let s = await open(path)
+    await s.close()
+    expect(read<{ user_version: number }>(path, 'PRAGMA user_version')[0]).toEqual({ user_version: 47 })
+    expect(existsSync(`${path}.pre-migration-v46.bak`)).toBe(true)
+    expect(read(path, "SELECT 1 FROM sqlite_master WHERE name = 'idx_nodes_note_fp'")).toHaveLength(1)
+    expect(read<{ n: number }>(path, 'SELECT COUNT(*) AS n FROM nodes')).toEqual(before)
+    const raw = new DatabaseSync(path)
+    try { raw.exec('DROP INDEX idx_nodes_note_fp; PRAGMA user_version = 46') } finally { raw.close() }
+    s = await open(path)
+    await s.close()
+    expect(read(path, "SELECT 1 FROM sqlite_master WHERE name = 'idx_nodes_note_fp'")).toHaveLength(1)
+  })
+})
+

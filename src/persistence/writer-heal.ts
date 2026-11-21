@@ -46,7 +46,8 @@ import type { Database } from './database.js'
 import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY } from '../references.js'
 import { placementsOf, type PlacedLane } from './lane-scope.js'
 import { sessionOf, NO_SESSION, dedupClassOf, subagentLaneOf } from '../dedup-identity.js'
-import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, LANE_NOTE_CLASSES_SQL, isGuessedWriterSrc } from './curated-index.js'
+import { settleFoldByItsEcho, settleFoldsOfSurvivor, type RestoredNote } from './fold-memory.js'
+import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, LANE_TWINS_SQL, isGuessedWriterSrc } from './curated-index.js'
 import { sessionChainWith } from '../checkpoints.js'
 import { agentStampOf, selfOf, selfWriterOf } from './session-registry.js'
 import { capRefusalsOf, confirmedCapRefusal, legOf, legWriterOf, workerOfSession, settleLegKey, unsettleLegKey, recordOpenedRun, WORKER_AGENT_ID } from './leg-registry.js'
@@ -251,6 +252,21 @@ function unretire(db: Database, treeId: number, id: string, createdAt: number, m
   if (prior['status'] === 'active' && meta['status'] === 'superseded') meta['status'] = 'active'
 }
 
+/** The stamp an echo gives the row of its own call (the heal below, in
+ *  short): the caller's own agent, a worker's lane, or the session's own
+ *  agent, marked `echo`. */
+function exactStampOf(db: Database, opts: { echoSessionId: string; agentId: string | null; agentType: string | null }): Record<string, unknown> {
+  const isAgent = opts.agentId !== null || opts.agentType !== null
+  if (isAgent) {
+    const a = agentStampOf(db, opts.echoSessionId, opts.agentType, opts.agentId)
+    return { _writer: a.writer, _writer_src: 'echo', ...(opts.agentId !== null ? { _writer_agent_id: opts.agentId } : {}), ...(a.run ? { _writer_run: a.run } : {}) }
+  }
+  const worker = (() => { try { return workerOfSession(db, opts.echoSessionId) } catch { return null } })()
+  if (worker) return { _writer: legWriterOf(worker), _writer_src: 'echo', _writer_agent_id: WORKER_AGENT_ID }
+  const self = (() => { try { return selfOf(db, opts.echoSessionId) } catch { return null } })()
+  return { _writer: selfWriterOf(self), _writer_src: 'echo' }
+}
+
 export function healWriterFromEcho(db: Database, opts: {
   nodeId: string
   echoSessionId: string
@@ -266,6 +282,10 @@ export function healWriterFromEcho(db: Database, opts: {
    *  caller that heals many rows from one read of them all (the upgrade's
    *  pass, run-by-names.ts); by default one query per heal. */
   retiredBy?: (treeId: number, nodeId: string) => Array<{ node_id: string; created_at: number; metadata_json: string | null }>
+  /** D802 (fold-memory.ts): lands a note again as its own row when the
+   *  fold that took it in is proved wrong by an echo. Without it, the
+   *  remembered folds are left as they are. */
+  restore?: (note: RestoredNote) => boolean
 }): WriterHealResult {
   return db.transaction((): WriterHealResult => {
     const row = db.prepare('SELECT tree_id, created_at, dedup_class, metadata_json FROM nodes WHERE node_id = ?').get(opts.nodeId) as
@@ -273,7 +293,12 @@ export function healWriterFromEcho(db: Database, opts: {
       | undefined
     if (!row) return { outcome: 'not-found' }
     if (row.dedup_class === 'auto') return { outcome: 'not-curated' }
-    if (opts.deduplicated) return { outcome: 'deduplicated' }
+    if (opts.deduplicated) {
+      // D802: the folded call's own echo names its writer exactly; a fold
+      // the survivor remembers is settled by it (fold-memory.ts).
+      if (opts.restore !== undefined) settleFoldByItsEcho(db, opts.nodeId, { sessionId: opts.echoSessionId, at: opts.echoTs, windowSecs: opts.windowSecs, exact: exactStampOf(db, opts) }, { restore: opts.restore, now: Date.now() / 1000 })
+      return { outcome: 'deduplicated' }
+    }
     if (Math.abs(opts.echoTs - row.created_at) > opts.windowSecs) return { outcome: 'outside-window' }
     const meta = parse(row.metadata_json)
     if (!meta) return { outcome: 'unreadable' }
@@ -538,6 +563,9 @@ export function healWriterFromEcho(db: Database, opts: {
       db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(next), now, opts.nodeId)
     }
     if (row.dedup_class === GUESSED_CURATED_CLASS || row.dedup_class === 'curated') settleNoteClass(db, opts.nodeId, row.tree_id)
+    // D802: the row's lane is settled now; the folds it took in while it
+    // was not are judged against it (fold-memory.ts).
+    if (opts.restore !== undefined) settleFoldsOfSurvivor(db, opts.nodeId, { restore: opts.restore, now })
     return result
   })
 }
@@ -551,10 +579,11 @@ export function healWriterFromEcho(db: Database, opts: {
  *  - a subagent's (the echo names its agent id): SUBAGENT_CURATED_CLASS,
  *    its own lane's, never the tree's slot, whatever another lane holds;
  *    where its own lane already holds the text under a known writer (the
- *    subagent wrote it twice while the store could only guess which agent
- *    was writing), it takes `curated_dup`, the mark of a twin: the two rows
- *    stay two, both the subagent's, in its lane, never merged, and a later
- *    note of the lane folds into the older one;
+ *    subagent wrote it again while the store could only guess which agent
+ *    was writing), the later of the two by (created_at, rowid) takes
+ *    `curated_dup`, the mark of a twin, and names the first (`_twin_of`):
+ *    the rows stay, all the subagent's, in its lane, never merged
+ *    (markLaneTwins); each repeat written under such a stamp is one more;
  *  - the session's own agent's: the tree's slot when no other row holds
  *    that text, `curated_dup` beside it when one does (a known writer's, or
  *    another guessed row healed first), as before.
@@ -564,6 +593,35 @@ export function healWriterFromEcho(db: Database, opts: {
  * diverges from its derivation. Idempotent: a row already settled is left
  * as it is.
  */
+/** The key a twin names the row it is a twin of by (D802). */
+export const TWIN_OF_KEY = '_twin_of'
+
+/**
+ * D802, F4 of its review: the known rows of one subagent's lane holding one
+ * text, oldest first by (created_at, rowid): the first is the lane's row of
+ * it (`curated_subagent`, or `curated` for a row that held the slot before
+ * D802), every later one a twin (`curated_dup`) naming the first
+ * (`_twin_of`), whichever of them an echo settled first. Rows already as
+ * they should be are not written.
+ */
+export function markLaneTwins(db: Database, treeId: number, fingerprint: string | null, agent: string): void {
+  const rows = db.prepare(LANE_TWINS_SQL).all(treeId, fingerprint, agent) as Array<{ node_id: string; cls: string; metadata_json: string | null }>
+  if (rows.length === 0) return
+  const upd = db.prepare('UPDATE nodes SET dedup_class = ?, metadata_json = ? WHERE node_id = ?')
+  const first = rows[0]!
+  if (first.cls === CURATED_DUP_CLASS) {
+    const m = parse(first.metadata_json) ?? {}
+    delete m[TWIN_OF_KEY]
+    upd.run(SUBAGENT_CURATED_CLASS, JSON.stringify(m), first.node_id)
+  }
+  for (const t of rows.slice(1)) {
+    const m = parse(t.metadata_json) ?? {}
+    if (t.cls === CURATED_DUP_CLASS && m[TWIN_OF_KEY] === first.node_id) continue
+    m[TWIN_OF_KEY] = first.node_id
+    upd.run(CURATED_DUP_CLASS, JSON.stringify(m), t.node_id)
+  }
+}
+
 export function settleNoteClass(db: Database, nodeId: string, treeId: number): void {
   const r = db.prepare('SELECT dedup_class, fingerprint, source_label, metadata_json FROM nodes WHERE node_id = ?').get(nodeId) as
     | { dedup_class: string; fingerprint: string | null; source_label: string | null; metadata_json: string | null }
@@ -572,13 +630,8 @@ export function settleNoteClass(db: Database, nodeId: string, treeId: number): v
   const meta = parse(r.metadata_json)
   const want = dedupClassOf(r.source_label, meta)
   if (want === SUBAGENT_CURATED_CLASS) {
-    const agent = subagentLaneOf(meta)!
-    const twin = db.prepare(
-      `SELECT 1 AS x FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL} AND node_id != ?
-         AND json_extract(metadata_json, '$._writer_agent_id') = ? AND created_at <= (SELECT created_at FROM nodes WHERE node_id = ?)
-         AND COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN ('provisional', 'concurrent', 'ambiguous') LIMIT 1`,
-    ).get(treeId, r.fingerprint, nodeId, agent, nodeId)
-    db.prepare('UPDATE nodes SET dedup_class = ? WHERE node_id = ?').run(twin !== undefined ? CURATED_DUP_CLASS : SUBAGENT_CURATED_CLASS, nodeId)
+    db.prepare('UPDATE nodes SET dedup_class = ? WHERE node_id = ?').run(SUBAGENT_CURATED_CLASS, nodeId)
+    markLaneTwins(db, treeId, r.fingerprint, subagentLaneOf(meta)!)
     return
   }
   if (r.dedup_class !== GUESSED_CURATED_CLASS || want !== 'curated' || isGuessedWriterSrc(meta?.['_writer_src'])) return

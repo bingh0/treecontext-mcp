@@ -106,7 +106,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     Then a reader of the store by plain SQL finds a row holding "no issues found" in each of the <subagents> subagents' lanes, each with its own writer and time
     And a search of the whole store for "no issues found" returns a hit for each subagent, each naming its subagent
     And the insert reply each subagent receives for its first insert says a row was stored in its own lane
-    And a reader of the store by plain SQL finds in the lane of "a1" its first row and the row of its second insert, marked as a twin of the first
+    And a reader of the store by plain SQL finds in the lane of "a1" its first row and, written while the journal could not tell which agent was writing, the row of its second insert, marked as a twin of the first and naming it
 
     Examples:
       | subagents |

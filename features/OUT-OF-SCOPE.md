@@ -1756,12 +1756,13 @@ re-decided, and the previous text is in git history.
   confirmed as the first note's writer and its title reads "leave a row
   in each lane"; each lane holds a row, a search finds a hit for each,
   and "a1"'s lane holds its first row and its repeat's, marked as a twin
-  of the first, the repeat being written while the store could only
-  guess the writer (rewords; D802 discloses it); D537's repeat is the
+  of the first and naming it, the repeat being written while the store
+  could only guess the writer (rewords; D802, D835); D537's repeat is the
   main agent's, made once its subagents have stopped and its first note
   is confirmed (rewords). D512's scenario stands as written and binds
   from workflow-identical-notes in its recorded order, as does the
-  import scenario of D796's third edge. (D802, 2026-11-21)
+  import scenario of D796's third edge, its file holding a control note
+  that must land once. (D802, D835, D836, 2026-11-21)
 
 ---
 

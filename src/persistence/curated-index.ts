@@ -114,3 +114,38 @@ export function isCuratedNoteClass(cls: string): boolean {
  *  (Persistence.subagentHolder): the slot holder a store kept from before
  *  D802, a known subagent's, and a marked twin. */
 export const LANE_NOTE_CLASSES_SQL = `('curated', '${SUBAGENT_CURATED_CLASS}', '${CURATED_DUP_CLASS}')`
+
+/** Migration 047: the note classes' rows by (tree, fingerprint). Not
+ *  unique. A query uses it only when its WHERE spells this predicate,
+ *  `dedup_class IN ${'$'}{LANE_NOTE_CLASSES_SQL}`, word for word (SQLite
+ *  matches a partial index's predicate by its terms), beside `tree_id = ?`
+ *  and `fingerprint = ?`; every lookup of D802 does (tests/dedup-rulings
+ *  .test.ts reads their plans). */
+export const NOTE_FP_INDEX_DDL =
+  `CREATE INDEX IF NOT EXISTS idx_nodes_note_fp ON nodes(tree_id, fingerprint) WHERE dedup_class IN ${LANE_NOTE_CLASSES_SQL};`
+
+const NOT_GUESSED_SQL = "COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN ('provisional', 'concurrent', 'ambiguous')"
+const NOT_HANDOFF_SQL = "(session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:')"
+
+/** D802's three lookups, each spelling idx_nodes_note_fp's predicate (047)
+ *  so the planner seeks it. Persistence.subagentHolder: a subagent's own
+ *  known row of a text, oldest first (tree, fingerprint, agent id, a node
+ *  id to leave out or null). */
+export const SUBAGENT_HOLDER_SQL =
+  `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL} AND ${NOT_HANDOFF_SQL}
+     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${NOT_GUESSED_SQL} AND node_id != COALESCE(?, '')
+   ORDER BY created_at, rowid LIMIT 1`
+
+/** Persistence.mainTwinBesideSlot: the session's own agent's note beside a
+ *  subagent's slot row (tree, fingerprint). */
+export const MAIN_TWIN_SQL =
+  `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL} AND dedup_class = '${CURATED_DUP_CLASS}'
+     AND ${NOT_HANDOFF_SQL} AND COALESCE(json_extract(metadata_json, '$._writer_agent_id'), '') = '' AND ${NOT_GUESSED_SQL}
+   ORDER BY created_at, rowid LIMIT 1`
+
+/** writer-heal.ts markLaneTwins: a subagent lane's known rows of a text,
+ *  oldest first (tree, fingerprint, agent id). */
+export const LANE_TWINS_SQL =
+  `SELECT node_id, dedup_class AS cls, metadata_json FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL}
+     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${NOT_GUESSED_SQL}
+   ORDER BY created_at, rowid`

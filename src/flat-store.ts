@@ -40,6 +40,8 @@ import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } 
 import { dbg } from './debug.js'
 import { CAPTURE_SEQ_FIELD, captureOrder, importOrder, rowTiebreak } from './persistence/capture-seq.js'
 import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, callIdOf, parseMeta, NO_SESSION, subagentLaneOf } from './dedup-identity.js'
+import { foldIsUnsettled } from './persistence/fold-memory.js'
+import { ECHO_HEAL_WINDOW_SECS } from './persistence/capture-constants.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
 import { RECOVERY_SNAPSHOT_SOURCE, recoveryIdentityOf } from './persistence/recovery-snapshot.js'
@@ -2556,7 +2558,24 @@ export class FlatStore implements MemoryStore {
         // lane (D379), and the caller's; the pointer tags are armed only
         // when the two are one lane, never on another lane's row.
         const held = this.survivorOf(survivor, writerLaneOf())
+        // D802 (fold-memory.ts): a fold an echo may still prove wrong is
+        // remembered on the survivor with what it armed there.
+        const srow = isCuratedNoteClass(cls) ? this.db.prepare('SELECT metadata_json, created_at FROM nodes WHERE node_id = ?').get(survivor) as { metadata_json: string | null; created_at: number } | undefined : undefined
+        const survivorMeta = parseMeta(srow?.metadata_json ?? null)
+        // A survivor older than the echo window will never be healed (its
+        // echo would be outside it): only its incoming guess can be.
+        const survivorHealable = srow !== undefined && Math.abs(createdAt - srow.created_at) <= ECHO_HEAL_WINDOW_SECS
+        // Only a fold into the caller's own lane as read: another lane's row
+        // is never modified (D169, D391), so a fold across checkouts is not
+        // remembered on it.
+        const remember = held.sameLane && srow !== undefined && meta !== null && foldIsUnsettled(survivorHealable ? survivorMeta : null, meta)
+        const armed: { next_session?: true; status_was?: string | null } = {}
+        if (remember) {
+          if (meta!['next_session'] === true && survivorMeta?.['next_session'] !== true) armed.next_session = true
+          if (meta!['status'] === 'active' && survivorMeta?.['status'] !== 'active') armed.status_was = typeof survivorMeta?.['status'] === 'string' ? survivorMeta['status'] as string : null
+        }
         if (held.sameLane) this.mergePointerFlags(survivor, meta)
+        if (remember) this.persistence.rememberFold(survivor, { at: createdAt, source: source ?? null, meta: meta!, ...(Object.keys(armed).length > 0 ? { armed } : {}) })
         const flags = held.sameLane ? {} : this.unarmedFlags(meta)
         const sup = heldStamp ? {} : this.applySupersedes(withPriorBookmarks(survivor), survivor)
         return {

@@ -14,7 +14,9 @@ import type { Database, Statement } from './database.js'
 import { encodeContent, decodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
-import { sessionOf, dedupClassOf, reliedCountOf, liftBoundary } from '../dedup-identity.js'
+import { sessionOf, dedupClassOf, reliedCountOf, liftBoundary, subagentLaneOf } from '../dedup-identity.js'
+import { recordFold, type FoldEntry, type RestoredNote } from './fold-memory.js'
+import { randomUUID } from 'node:crypto'
 import { attributeColumn, columnForIndex, columnIndex, ftsColumnValues, FTS_COLUMNS } from './fts-columns.js'
 import { runMigrations, currentSchemaVersion, ensureBaseSchema, type MigrationOptions } from './migrations.js'
 import { ECHO_HEAL_WINDOW_SECS } from './capture-constants.js'
@@ -24,7 +26,7 @@ import { resolveCapRefusal, type CapMove } from './cap-refusals.js'
 import { legReturnStamp, type LegRef } from './leg-registry.js'
 import { dbg, warn } from '../debug.js'
 import { readRunByPassReport, runByPassLine, RUN_BY_PASS_VERSION } from './run-by-names.js'
-import { CURATED_INDEX_WHERE, WORKER_CURATED_CLASS, WORKER_INDEX_WHERE, CURATED_DUP_CLASS, LANE_NOTE_CLASSES_SQL, GUESSED_WRITER_SRCS } from './curated-index.js'
+import { CURATED_INDEX_WHERE, WORKER_CURATED_CLASS, WORKER_INDEX_WHERE, CURATED_DUP_CLASS, SUBAGENT_HOLDER_SQL, MAIN_TWIN_SQL } from './curated-index.js'
 import { CAPTURE_SEQ_COLUMN, NEXT_CAPTURE_SEQ_SQL } from './capture-seq.js'
 
 // ── Row types ───────────────────────────────────────────────────────
@@ -526,7 +528,31 @@ export class Persistence {
     return healWriter(this.db, {
       ...opts, windowSecs: opts.windowSecs ?? ECHO_HEAL_WINDOW_SECS,
       rewriteContent: (nodeId, from, to) => this.rewriteContentPrefixInTxn(nodeId, from, to),
+      restore: (note) => this.restoreFoldedNote(note),
     })
+  }
+
+  /** D802 (fold-memory.ts): a note a wrong fold took out of its lane, landed
+   *  again as its own row, with a fresh id; where its lane already holds
+   *  the text under a known writer (a subagent's own row, or the slot's
+   *  holder for the session's own agent), the lane is not missing it and
+   *  nothing lands. */
+  private restoreFoldedNote(note: RestoredNote): boolean {
+    const fp = contentFingerprint(note.content)
+    const agent = subagentLaneOf(note.meta)
+    if (agent !== null && this.subagentHolder(note.treeId, agent, fp) !== undefined) return false
+    const now = Date.now() / 1000
+    return this.insertNode(note.treeId, {
+      nodeId: randomUUID().replace(/-/g, ''), treeId: note.treeId, parentId: null, depth: 0, isLeaf: true,
+      content: note.content, summary: '', createdAt: note.createdAt, updatedAt: now, summaryStale: false,
+      readOnly: false, decayExempt: false, utilityScore: 0.5, sourceLabel: note.source, metadata: note.meta,
+    })
+  }
+
+  /** D802 (fold-memory.ts): remember a fold whose readings an echo may
+   *  still prove wrong, on the survivor. */
+  rememberFold(survivorId: string, entry: FoldEntry): void {
+    recordFold(this.db, survivorId, entry)
   }
 
   /** Replace the start of a row's content, `from` with `to`, keeping the
@@ -746,15 +772,8 @@ export class Persistence {
    *  index covers it: the tree's rows are read by fingerprint, once per
    *  note a subagent writes, inside the insert's transaction. */
   subagentHolder(treeId: number, agentId: string, fingerprint: string, exceptNodeId?: string): string | undefined {
-    this.sSubagentHolder ??= this.db.prepare(
-      `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL}
-         AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:')
-         AND json_extract(metadata_json, '$._writer_agent_id') = ?
-         AND COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN (${GUESSED_WRITER_SRCS.map(() => '?').join(', ')})
-         AND node_id != COALESCE(?, '')
-       ORDER BY created_at, rowid LIMIT 1`,
-    )
-    const row = this.sSubagentHolder.get(treeId, fingerprint, agentId, ...GUESSED_WRITER_SRCS, exceptNodeId ?? null) as { node_id: string } | undefined
+    this.sSubagentHolder ??= this.db.prepare(SUBAGENT_HOLDER_SQL)
+    const row = this.sSubagentHolder.get(treeId, fingerprint, agentId, exceptNodeId ?? null) as { node_id: string } | undefined
     return row?.node_id
   }
 
@@ -775,14 +794,8 @@ export class Persistence {
    *  known writer): the one a later such note folds into, as it would
    *  into the slot. */
   mainTwinBesideSlot(treeId: number, fingerprint: string): string | undefined {
-    this.sMainTwin ??= this.db.prepare(
-      `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class = '${CURATED_DUP_CLASS}'
-         AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:')
-         AND COALESCE(json_extract(metadata_json, '$._writer_agent_id'), '') IN ('', 'worker')
-         AND COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN (${GUESSED_WRITER_SRCS.map(() => '?').join(', ')})
-       ORDER BY created_at, rowid LIMIT 1`,
-    )
-    const row = this.sMainTwin.get(treeId, fingerprint, ...GUESSED_WRITER_SRCS) as { node_id: string } | undefined
+    this.sMainTwin ??= this.db.prepare(MAIN_TWIN_SQL)
+    const row = this.sMainTwin.get(treeId, fingerprint) as { node_id: string } | undefined
     return row?.node_id
   }
 

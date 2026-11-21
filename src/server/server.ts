@@ -826,16 +826,13 @@ export function createServer(
               + `so no new entry was written: nothing landed in your lane ("${held.callerLane}").`
           if (result.flagsNotArmed && result.flagsNotArmed.length > 0) {
             response.flags_not_armed = result.flagsNotArmed
-            // D240: a caller the store could not tell apart owns no lane,
-            // so the entry is not said to be another lane's: it may be the
-            // caller's own, which the store cannot tell.
+            // D802: a caller the store could not tell apart (ambiguous)
+            // never reaches a dedup hit (its note folds into nothing,
+            // flat-store.ts noteFoldOf), so a hit that left tags unarmed
+            // is always a known caller's, in another lane than the entry's.
             const tags = `the resume-pointer tags this insert carried (${result.flagsNotArmed.join(', ')}) were not armed on it`
-            response.flags_note = stamp.src === 'ambiguous'
-              ? `The store could not tell which writer made this call (it is stamped ambiguous), so it cannot tell whether that entry `
-                + `("${held.lane}") is in your lane, and ${tags}: nothing that may lie outside your lane is modified. `
-                + 'Reword the entry to record it as a new one.'
-              : `That entry is another lane's ("${held.lane}"), so ${tags}: nothing outside your lane is modified. `
-                + 'Reword the entry to record it in your own lane.'
+            response.flags_note = `That entry is another lane's ("${held.lane}"), so ${tags}: nothing outside your lane is modified. `
+              + 'Reword the entry to record it in your own lane.'
           }
         } else if (stamp.src !== 'unregistered') {
           // D190: the writer the store stamped, said back — and when it
