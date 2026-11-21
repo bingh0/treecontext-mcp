@@ -524,6 +524,8 @@ export class Persistence {
   healWriterFromEcho(opts: {
     nodeId: string; echoSessionId: string; echoTs: number; deduplicated: boolean
     agentId: string | null; agentType: string | null; windowSecs?: number
+    /** The hook's `tool_use_id` for the echoed call (D837). */
+    echoCallId?: string | null
   }): WriterHealResult {
     return healWriter(this.db, {
       ...opts, windowSecs: opts.windowSecs ?? ECHO_HEAL_WINDOW_SECS,

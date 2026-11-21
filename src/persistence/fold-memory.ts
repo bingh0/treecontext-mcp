@@ -74,6 +74,9 @@ export interface Tags { next_session?: true; status_active?: true }
 
 export interface FoldEntry {
   at: number
+  /** The client's id for the folded call, where the request carried one
+   *  (D837: Claude Code's `_meta` `claudecode/toolUseId`). */
+  call_id?: string
   source: string | null
   meta: Record<string, unknown>
   /** The pointer tags the folded note asked for. */
@@ -85,7 +88,12 @@ export interface FoldEntry {
   known?: { agent: string | null; meta: Record<string, unknown> }
 }
 
-interface Memory { entries: FoldEntry[]; lane_asked?: Tags; given_up?: number }
+/** A fold past the cap, not remembered: its moment and call id are kept
+ *  (at most FOLDS_KEPT of them), so its echo is never taken for a
+ *  remembered fold's. */
+interface GivenUp { at: number; call_id?: string }
+
+interface Memory { entries: FoldEntry[]; lane_asked?: Tags; given_up?: number; given_up_folds?: GivenUp[] }
 
 const correctable = (src: unknown): boolean => typeof src === 'string' && UNSETTLED_SRC.has(src)
 
@@ -125,6 +133,7 @@ export function recordFold(db: Database, survivorId: string, entry: FoldEntry): 
   const m = readMemory(db, survivorId) ?? { entries: [] }
   if (m.entries.length >= FOLDS_KEPT) {
     m.given_up = (m.given_up ?? 0) + 1
+    m.given_up_folds = [...(m.given_up_folds ?? []), { at: entry.at, ...(entry.call_id !== undefined ? { call_id: entry.call_id } : {}) }].slice(-FOLDS_KEPT)
     writeMemory(db, survivorId, m)
     return false
   }
@@ -221,19 +230,10 @@ function settleAll(db: Database, survivorId: string, s: Survivor, m: Memory, ctx
  * the same session nearest the echo's moment within `windowSecs`. Returns
  * whether a remembered fold was matched.
  */
-export function settleFoldByItsEcho(db: Database, survivorId: string, echo: { sessionId: string; at: number; windowSecs: number; exact: Record<string, unknown> }, ctx: FoldContext): boolean {
+export function settleFoldByItsEcho(db: Database, survivorId: string, echo: { sessionId: string; at: number; windowSecs: number; exact: Record<string, unknown>; callId?: string | null }, ctx: FoldContext): boolean {
   const m = readMemory(db, survivorId)
   if (!m) return false
-  let best = -1
-  for (let i = 0; i < m.entries.length; i++) {
-    const e = m.entries[i]!
-    if (e.known !== undefined) continue
-    const sess = sessionOf(e.meta)
-    if (sess !== NO_SESSION && sess !== echo.sessionId) continue
-    const d = Math.abs(echo.at - e.at)
-    if (d > echo.windowSecs) continue
-    if (best === -1 || d < Math.abs(echo.at - m.entries[best]!.at)) best = i
-  }
+  const best = matchEntry(m, echo)
   if (best === -1) return false
   const e = m.entries[best]!
   const meta: Record<string, unknown> = { ...e.meta, ...echo.exact }
@@ -245,6 +245,40 @@ export function settleFoldByItsEcho(db: Database, survivorId: string, echo: { se
   if (s && settled(s.meta)) settleAll(db, survivorId, s, m, ctx, entrySettled)
   else writeMemory(db, survivorId, m)
   return true
+}
+
+/**
+ * Which remembered fold an echo is of (D837). By the client's call id
+ * first: an echo carrying one is matched to the entry carrying the same,
+ * and never to an entry carrying another (nor, then, to anything: a fold
+ * past the cap carries its id among those given up). Only where the echo
+ * or an entry has no id, by session and the nearest moment within the
+ * window; and not even then where a fold given up past the cap is nearer
+ * the echo's moment than every remembered one (the echo is that fold's).
+ * Returns the entry's index, or -1.
+ */
+function matchEntry(m: Memory, echo: { sessionId: string; at: number; windowSecs: number; callId?: string | null }): number {
+  const id = typeof echo.callId === 'string' && echo.callId !== '' ? echo.callId : null
+  if (id !== null) {
+    const exact = m.entries.findIndex((e) => e.known === undefined && e.call_id === id)
+    if (exact !== -1) return exact
+    if ((m.given_up_folds ?? []).some((g) => g.call_id === id)) return -1
+  }
+  let best = -1
+  for (let i = 0; i < m.entries.length; i++) {
+    const e = m.entries[i]!
+    if (e.known !== undefined) continue
+    if (id !== null && e.call_id !== undefined) continue
+    const sess = sessionOf(e.meta)
+    if (sess !== NO_SESSION && sess !== echo.sessionId) continue
+    const d = Math.abs(echo.at - e.at)
+    if (d > echo.windowSecs) continue
+    if (best === -1 || d < Math.abs(echo.at - m.entries[best]!.at)) best = i
+  }
+  if (best === -1) return -1
+  const nearest = Math.abs(echo.at - m.entries[best]!.at)
+  const givenUpNearer = (m.given_up_folds ?? []).some((g) => (id === null || g.call_id === undefined) && Math.abs(echo.at - g.at) < nearest)
+  return givenUpNearer ? -1 : best
 }
 
 /** The survivor's own echo settled its lane: every remembered fold whose

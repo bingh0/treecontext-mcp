@@ -286,6 +286,9 @@ export function healWriterFromEcho(db: Database, opts: {
    *  fold that took it in is proved wrong by an echo. Without it, the
    *  remembered folds are left as they are. */
   restore?: (note: RestoredNote) => string | null
+  /** The client's id for the echoed call (the hook's `tool_use_id`), which
+   *  a remembered fold carries where the request had it (D837). */
+  echoCallId?: string | null
 }): WriterHealResult {
   return db.transaction((): WriterHealResult => {
     const row = db.prepare('SELECT tree_id, created_at, dedup_class, metadata_json FROM nodes WHERE node_id = ?').get(opts.nodeId) as
@@ -297,7 +300,7 @@ export function healWriterFromEcho(db: Database, opts: {
       // D802: the folded call's own echo names its writer exactly; a fold
       // the survivor remembers is settled by it (fold-memory.ts).
       if (opts.restore !== undefined) {
-        const matched = settleFoldByItsEcho(db, opts.nodeId, { sessionId: opts.echoSessionId, at: opts.echoTs, windowSecs: opts.windowSecs, exact: exactStampOf(db, opts) }, { restore: opts.restore, now: Date.now() / 1000 })
+        const matched = settleFoldByItsEcho(db, opts.nodeId, { sessionId: opts.echoSessionId, at: opts.echoTs, windowSecs: opts.windowSecs, exact: exactStampOf(db, opts), callId: opts.echoCallId ?? null }, { restore: opts.restore, now: Date.now() / 1000 })
         // No remembered fold: the fold may already have been landed again
         // as read (past the window, or settled as read); its row, found by
         // the survivor's forward pointer, is healed by this echo as a row

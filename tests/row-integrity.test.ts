@@ -28,7 +28,14 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { spawn } from 'node:child_process'
+import { FlatStore } from '../src/flat-store.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { TS_ROOT, tsxArgv, killAndWait } from './journal/proc.js'
+import { sandboxedSpawnEnv } from './helpers/cli-spawn.js'
+import { storesDirIn } from './helpers/home.js'
 import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { mcpOver, parseTool } from './journal/world.js'
@@ -594,6 +601,33 @@ describe('D802 at a larger count, through the real hooks and the shipped drain',
       expect(rows).toEqual(agents.map((a) => ({ agent: a, src: 'echo', cls: 'curated_subagent' })))
     } finally { db.close() }
   }, 300_000)
+})
+
+describe('D802: a server opening a quiet store judges the folds no echo can settle any more', () => {
+  // A store whose servers never reach the retention sweep's trigger (50
+  // inserts) would keep a never-echoed fold waiting; the real `serve`
+  // judges them at its open.
+  it('a fold remembered past the echo window is judged and forgotten when `treecontext serve` opens the store', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-fold-open-')))
+    defers.push(() => rmSync(home, { recursive: true, force: true }))
+    const dir = join(storesDirIn(home), 'fold-open')
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, 'treecontext.db')
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+    const t = Date.now() / 1000 - 300
+    const stamp = { _cc_session_id: 's1', _writer: 'main', _writer_src: 'self' }
+    const r = await s.insert('quiet text', { metadata: stamp, createdAt: t })
+    await s.insert('quiet text', { metadata: stamp, createdAt: t + 1 })
+    await s.close()
+    const keys = (): unknown[] => { const db = new DatabaseSync(path, { readOnly: true }); try { return db.prepare("SELECT key FROM store_config WHERE key LIKE 'fold_memory:%'").all() } finally { db.close() } }
+    expect(keys()).toEqual([{ key: `fold_memory:${r.nodeId}` }])
+    const child = spawn(process.execPath, tsxArgv(join(TS_ROOT, 'src', 'server', 'cli.ts'), 'serve', '--transport', 'stdio', '--capture', '--lexical', '--store', 'fold-open'),
+      { env: sandboxedSpawnEnv(home), cwd: TS_ROOT, stdio: ['pipe', 'pipe', 'pipe'] })
+    defers.push(killAndWait(child))
+    const deadline = Date.now() + 60_000
+    while (keys().length > 0 && Date.now() < deadline) await new Promise((res) => setTimeout(res, 250))
+    expect(keys()).toEqual([])
+  }, 120_000)
 })
 
 // ── 2. Writers at once, held at a barrier ──────────────────────────────

@@ -45,6 +45,19 @@ import { DRAIN_CALL_KEYS, STORE_ONLY_SOURCES } from '../persistence/capture-mark
 /** The marks the drain writes on a captured call from staging, never a
  *  caller's to claim (D400, D401, D404). */
 const CAPTURE_MARK_KEYS = ['outcome', 'captured_from', 'tool_use_id', 'exit_type', 'stated_by'] as const
+
+/** The `_meta` key Claude Code puts its own id for a tools/call under
+ *  (seen live on 2.1.330, D837). */
+export const CLIENT_CALL_ID_META = 'claudecode/toolUseId'
+
+/** D837: the client's call id a tools/call request carries in `_meta`, or
+ *  null where it carries none or one not shaped as a call id. The server
+ *  SDK hands a tool handler the request as `ctx.mcpReq`. */
+export function callIdOfRequest(ctx: unknown): string | null {
+  const meta = (ctx as { mcpReq?: { _meta?: Record<string, unknown> } } | null | undefined)?.mcpReq?._meta
+  const id = meta?.[CLIENT_CALL_ID_META]
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null
+}
 import { ageText, pointerKindWords, OTHER_LANES_NAMED } from '../references.js'
 import { NOTICED_BY_STATUS, WORKER_AGENT_ID } from '../persistence/leg-registry.js'
 import {
@@ -546,8 +559,12 @@ export function createServer(
       ),
       }),
     },
-    async ({ content, decay_exempt, metadata, supersedes, media_ref }) => {
+    async ({ content, decay_exempt, metadata, supersedes, media_ref }, ctx?: unknown) => {
       const t0 = Date.now()
+      // D837: the client's call id, where it sends one (Claude Code puts it
+      // in the request's `_meta` as `claudecode/toolUseId`, the id its hooks
+      // carry as `tool_use_id`); a hint, unused when absent or malformed.
+      const callId = callIdOfRequest(ctx)
       // D359: the content bound is every row's but a checkpoint under a run's
       // key, which the checkpoint cap governs (a long state is refused once
       // with the shape asked for, not turned away at the door).
@@ -560,6 +577,7 @@ export function createServer(
       try {
         await ensureReady()
         const opts: InsertOptions = {}
+        if (callId !== null) opts.callId = callId
         if (decay_exempt) opts.decayExempt = decay_exempt
         // Normalize the `metadata.supersedes` alias: agents write it
         // spontaneously, so honor it (string or string[]), merge with the
@@ -2398,6 +2416,14 @@ export async function startServer(opts: StartServerOptions): Promise<void> {
     // Staging drains straight into the store as `auto-capture` nodes,
     // governed by D6 retention (Step 6A). One store; nothing to promote.
     if (isIngestible(c)) {
+      // D802 (fold-memory.ts): a server opening the store judges, as read,
+      // every remembered fold no echo can settle any more, so a quiet store
+      // whose servers never reach the retention sweep's trigger does not
+      // keep one waiting. Once per open, its own transaction; best effort.
+      try {
+        const judged = c.store.expireFoldMemories()
+        dbg('capture', 'fold memories past the echo window judged at open', { judged })
+      } catch (err) { dbg('capture', 'fold memory expiry at open failed', { error: err instanceof Error ? err.message : String(err) }) }
       // C1: the drain serves every namespace of the store. Each staged
       // row drains into the tree its stamp names, through a cached
       // per-namespace handle (create-if-absent); the serving handle seeds

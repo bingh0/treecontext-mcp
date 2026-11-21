@@ -961,6 +961,7 @@ export class IngestionLoop {
                   const healed = this.ctx.store.healWriterFromEcho({
                     nodeId: echo.nodeId, echoSessionId: row.sessionId, echoTs: row.timestamp,
                     deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,
+                    echoCallId: row.toolUseId ?? null,
                   })
                   dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })
                   // D302: a leg whose key the echo settled under a run it

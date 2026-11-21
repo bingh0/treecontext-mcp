@@ -799,6 +799,88 @@ describe('D802, its second review: the fold memory settles every reading, keeps 
   })
 })
 
+describe('D837: a folded call\'s echo is matched to its fold by the client\'s call id where both carry one', () => {
+  const stamp = (src: string, agent?: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    _cc_session_id: 's1', _writer: agent !== undefined ? `workflow-subagent@${agent}` : 'main', _writer_src: src,
+    ...(agent !== undefined ? { _writer_agent_id: agent } : {}), ...extra,
+  })
+  const rows = (path: string, text: string): Array<[string | null, string | null, string | null]> =>
+    (read(path, `SELECT json_extract(metadata_json, '$._writer_agent_id') AS a, json_extract(metadata_json, '$._writer_src') AS src, json_extract(metadata_json, '$.tag') AS tag
+      FROM nodes WHERE CAST(content AS TEXT) = ? ORDER BY created_at, rowid`, text) as Array<{ a: string | null; src: string | null; tag: string | null }>).map((r) => [r.a, r.src, r.tag])
+  async function store(path: string): Promise<FlatStore> {
+    const s = await open(path)
+    const db = new DatabaseSync(path)
+    try { registerSelf(db, 's1', MAIN, 100) } finally { db.close() }
+    return s
+  }
+  const echo = (s: FlatStore, nodeId: string, agentId: string | null, at: number, echoCallId: string | null): void => {
+    s.store.healWriterFromEcho({ nodeId, echoSessionId: 's1', echoTs: at, deduplicated: true, agentId, agentType: agentId === null ? null : 'workflow-subagent', echoCallId })
+  }
+  const memory = (s: FlatStore, id: string): { entries: Array<{ call_id?: string; known?: unknown }>; given_up?: number } | null => foldMemoryOf(s.store.database as never, id) as never
+
+  for (const ids of [true, false] as const) {
+    it(`B: two folds close together whose echoes come in swapped order, ${ids ? 'matched by their call ids, keep their own moments and tags' : 'with no call ids, fall back to the nearest moment and may exchange them (D802\'s gate note)'}`, async () => {
+      const path = tmpPath()
+      const s = await store(path)
+      try {
+        const t = Date.now() / 1000
+        const r = await s.insert('B text', { metadata: stamp('self'), createdAt: t })
+        const f1 = await s.insert('B text', { metadata: stamp('self', undefined, { tag: 'first' }), createdAt: t + 1, ...(ids ? { callId: 'toolu_first' } : {}) }) // really a2
+        const f2 = await s.insert('B text', { metadata: stamp('self', undefined, { tag: 'second' }), createdAt: t + 1.5, ...(ids ? { callId: 'toolu_second' } : {}) }) // really main
+        echo(s, f1.nodeId, 'a2', t + 1.6, ids ? 'toolu_first' : null)
+        echo(s, f2.nodeId, null, t + 1.7, ids ? 'toolu_second' : null)
+        s.store.healWriterFromEcho({ nodeId: r.nodeId, echoSessionId: 's1', echoTs: t + 2, deduplicated: false, agentId: null, agentType: null })
+        expect(rows(path, 'B text')).toEqual([[null, 'echo', null], ['a2', 'echo', ids ? 'first' : 'second']])
+      } finally { await s.close() }
+    })
+  }
+
+  for (const ids of [true, false] as const) {
+    it(`X4: the echo of a fold past the cap is never taken for a remembered fold's (${ids ? 'by its call id' : 'by its moment, no call ids'})`, async () => {
+      const path = tmpPath()
+      const s = await store(path)
+      try {
+        const t = Date.now() / 1000
+        const r = await s.insert('X4 text', { metadata: stamp('self'), createdAt: t })
+        for (let k = 0; k <= FOLDS_KEPT; k++) {
+          await s.insert('X4 text', { metadata: stamp('self', undefined, { tag: `k${String(k)}` }), createdAt: t + 0.1 * (k + 1), ...(ids ? { callId: `toolu_k${String(k)}` } : {}) })
+        }
+        expect(memory(s, r.nodeId)!.given_up).toBe(1)
+        // The given-up fold's echo (really a2's): with ids, drained at the
+        // moment of the last remembered fold, which only its id tells
+        // apart; without, at its own moment.
+        echo(s, r.nodeId, 'a2', t + 0.1 * (ids ? FOLDS_KEPT : FOLDS_KEPT + 1), ids ? `toolu_k${String(FOLDS_KEPT)}` : null)
+        expect(memory(s, r.nodeId)!.entries.filter((e) => e.known !== undefined)).toEqual([])
+        // The last remembered fold's own echo still finds it.
+        echo(s, r.nodeId, 'a3', t + 0.1 * FOLDS_KEPT, ids ? `toolu_k${String(FOLDS_KEPT - 1)}` : null)
+        s.store.healWriterFromEcho({ nodeId: r.nodeId, echoSessionId: 's1', echoTs: t + 4, deduplicated: false, agentId: null, agentType: null })
+        expect(rows(path, 'X4 text')).toEqual([[null, 'echo', null], ['a3', 'echo', `k${String(FOLDS_KEPT - 1)}`]])
+      } finally { await s.close() }
+    })
+  }
+
+  it('the insert tool reads the call id Claude Code sends in the request\'s _meta, and the fold remembered carries it; a request with none or a malformed one leaves it unset', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    const db = new DatabaseSync(path)
+    try { registerSelf(db, 's1', MAIN, 100); registerSubagent(db, 's1', 'a1', 'workflow-subagent', MAIN, 200) } finally { db.close() }
+    const server = createServer(s, { ccSessionId: 's1' })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const c = new Client({ name: 'd837', version: '0' })
+    await server.connect(st)
+    await c.connect(ct)
+    try {
+      const put = async (meta?: Record<string, unknown>): Promise<Record<string, unknown>> =>
+        parseToolResult(await c.callTool({ name: 'treecontext_insert', arguments: { content: 'call id text' }, ...(meta ? { _meta: meta } : {}) }))
+      const first = await put({ 'claudecode/toolUseId': 'toolu_first0' })
+      s.store.healWriterFromEcho({ nodeId: String(first['node_id']), echoSessionId: 's1', echoTs: Date.now() / 1000, deduplicated: false, agentId: 'a1', agentType: 'workflow-subagent' })
+      const folds = [await put({ 'claudecode/toolUseId': 'toolu_abc123' }), await put(), await put({ 'claudecode/toolUseId': 'not an id!' })]
+      for (const f of folds) expect([f['deduplicated'], f['node_id']]).toEqual([true, first['node_id']])
+      expect(memory(s, String(first['node_id']))!.entries.map((e) => e.call_id ?? null)).toEqual(['toolu_abc123', null, null])
+    } finally { await c.close(); await server.close(); await s.close() }
+  })
+})
+
 describe('migration 47: the note classes\' index (D802, F3 of its review)', () => {
   it('a store at 46 climbs to 47 behind its backup, the index made and no row changed; rolled back to 46 without it, the next open makes it again', async () => {
     const path = tmpPath()

@@ -493,6 +493,19 @@ re-decided, and the previous text is in git history.
   (D612 amends D569 amends D504), read as one hint among several under
   the owner's ruling on undocumented signals (D668), unit 18 of beta.5,
   2026-11-21.
+- **The client's id for an MCP call, in the request** — every MCP
+  `tools/call` Claude Code sends carries its own id for the call in the
+  request's `_meta` under `claudecode/toolUseId`, the same id its hooks
+  give that call as `tool_use_id`; undocumented. Seen equal in a live
+  capture on `2.1.330` for a main agent's call and an Agent-tool
+  subagent's. The journal reads it at the insert tool only to match a
+  folded call's echo to the fold it remembered (D802), as a hint: used
+  where present and shaped as a call id, and otherwise the match falls
+  back to session and the nearest moment, which Codex CLI, Antigravity
+  CLI and older clients always use. Reopens when a release stops sending
+  it or sends an id its hooks do not give the call. A thing the client
+  does and has not promised, held under the owner's ruling on
+  undocumented signals (D668). (D837, 2026-11-21)
 - **An agent that misses a search searches again** — an agent asked to
   recall something sends two or three searches at a time, breaking the
   request into terms or concepts; the visionary's observation and, in

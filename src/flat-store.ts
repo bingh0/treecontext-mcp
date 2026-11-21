@@ -2576,7 +2576,7 @@ export class FlatStore implements MemoryStore {
         }
         if (held.sameLane) this.mergePointerFlags(survivor, meta)
         const asked = tagsAsked(meta)
-        if (remember) this.persistence.rememberFold(survivor, { at: createdAt, source: source ?? null, meta: meta!, ...(Object.keys(asked).length > 0 ? { asked } : {}), ...(Object.keys(armed).length > 0 ? { armed } : {}) })
+        if (remember) this.persistence.rememberFold(survivor, { at: createdAt, source: source ?? null, meta: meta!, ...(opts?.callId !== undefined ? { call_id: opts.callId } : {}), ...(Object.keys(asked).length > 0 ? { asked } : {}), ...(Object.keys(armed).length > 0 ? { armed } : {}) })
         const flags = held.sameLane ? {} : this.unarmedFlags(meta)
         const sup = heldStamp ? {} : this.applySupersedes(withPriorBookmarks(survivor), survivor)
         return {

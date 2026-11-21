@@ -473,6 +473,14 @@ export interface InsertOptions {
    */
   supersedes?: string[]
   /**
+   * The client's own id for the call that made this insert, where the
+   * client hands one in the request (Claude Code: `_meta`'s
+   * `claudecode/toolUseId`, the same id its hooks carry as `tool_use_id`).
+   * A tolerant hint (D668, D837): used only to match a folded call's echo
+   * to the fold remembered for it (fold-memory.ts); never stored on a row.
+   */
+  callId?: string
+  /**
    * The leg writing this row, named by its registration (D284, D331): the
    * library door's way to write as a leg. The store stamps the row with
    * the leg's writer, lane and trace from the registry (D293), never from
