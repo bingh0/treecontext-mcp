@@ -6238,3 +6238,10 @@ D800 2026-11-21 [I>V]
   serves: N33 N39
   touches: D573 D737 D545 D738 D551 D739 D589 D791 D664 D665
 # the visionary, 2026-11-21, by structured questions, item 36: the option he chose, the interviewer's recommendation, in the interviewer's wording; checked on 2026-11-21 against the recordings committed then (`tests/fixtures/claude-code-hooks/README.md`): none holds a run whose journal saw fewer starts than the client launched (the relaunches replay with no start event, but the run's starts across its launches are not fewer than its script's), so `D573` keeps `1` and `1`; `D589` is already at `8` (`D791`); the sizes proposed for `D545` and `D551` are in `docs/review/beta5-read-list-2.md`; recordings still being taken as fixtures were not read
+
+D801 2026-11-21 [I]
+  resp:  the scenarios that the visionary's recordings made on the day contradict go first into a third read list, each present sentence beside the proposed one, or a choice between a rewording and a new recording, for him to answer; none of them changes until he does [I]
+  ->     boundary
+  serves: N33
+  touches: D785 D664 D665 D519 D489 D490 D528 D499 D500 D549 D507 D530 D633 D531
+# the interviewer's, 2026-11-21, on the pattern of the visionary's read list (`D785`), for what the builders found when they bound the scenarios of units 5, 16 and 18 to his recordings of 2026-11-21; the list is `docs/review/beta5-read-list-3.md`, twenty items in three groups; awaiting the visionary's ratification
