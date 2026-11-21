@@ -1,8 +1,12 @@
 /**
- * The fork unit's guards (round three: the review's findings F1 to F10),
- * each on a migrated store, the product's functions called directly: every
- * row here is one a build without the guard fails (the review's probes,
- * kept as tests).
+ * The fork unit's guards (round three: the review's findings F1 to F10;
+ * round four: N-A to N-E; round six: the re-key at the link, D904, and
+ * Argon's findings), each on a migrated store, the product's functions
+ * called directly: every row here is one a build without the guard fails
+ * (the review's probes, kept as tests). Since the re-key a branch's link
+ * MOVES the original's open work (src/fork-move.ts), and every action reads
+ * the row: rows that were about a computed scope now hold by construction,
+ * and stay as regression rows.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
@@ -13,11 +17,13 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
 import { recordForkLink, forkLinkOf, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
+import { recordForkLinkMoving } from '../src/fork-move.js'
+import { conversationContinuing } from '../src/fork-history-read.js'
 import { actOnSessionEnd, noticeGoneSessions, settleGoneSession } from '../src/session-ends.js'
 import { noteListedTasks, joinableWorkflowRunsOf } from '../src/workflow-runs.js'
+import { unlistedByOfSessionStop } from '../src/subagent-endings.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
 import { linkForkAtStart } from '../src/forks.js'
-import { withCarried } from '../src/fork-scope.js'
 import { readRunCensus } from '../src/workflow-run-census.js'
 import { keptClientWordsOfStopped } from '../src/hooks/user-prompt-submit.js'
 import { doorWaitOf } from '../src/hooks/door-wait.js'
@@ -58,9 +64,12 @@ const lane = (db: DatabaseSync, session: string, agent: string, run: string, at:
 }
 const end = (db: DatabaseSync, session: string, reason: string, at: number, promptId?: string): void =>
   actOnSessionEnd(db as never, { sessionId: session, payload: JSON.stringify({ session_id: session, reason, hook_event_name: 'SessionEnd', ...(promptId ? { prompt_id: promptId } : {}) }), receivedAt: at })
-/** A branch linked as the session-start hook links one: what is open then carried. */
-const branch = (db: DatabaseSync, fork: string, origin: string, at: number): void =>
-  recordForkLink(db as never, fork, withCarried(db as never, { origin, kind: 'branch', at, start: 'seen', sign: 'test' } as ForkLink))
+/** A branch linked as the session-start hook links one: what is open then moved (D904). */
+const branch = (db: DatabaseSync, fork: string, origin: string, at: number): ForkLink =>
+  recordForkLinkMoving(db as never, fork, { origin, kind: 'branch', at, start: 'seen', startedAt: at, sign: 'test' } as ForkLink)
+const ownerOfTask = (db: DatabaseSync, task: string): string => (db.prepare('SELECT session_id FROM workflow_launches WHERE task_id = ?').get(task) as { session_id: string }).session_id
+const ownerOfLane = (db: DatabaseSync, agent: string): string[] => (db.prepare("SELECT session_id FROM session_registry WHERE agent_id = ? ORDER BY session_id").all(agent) as Array<{ session_id: string }>).map((r) => r.session_id)
+const movedTasks = (l: ForkLink | null): string[] => (l?.moved?.tasks ?? []).map((x) => x.task)
 const launches = (db: DatabaseSync): Record<string, { unlisted_at: number | null; ended_at: number | null }> =>
   Object.fromEntries((db.prepare('SELECT task_id, unlisted_at, ended_at FROM workflow_launches').all() as Array<{ task_id: string; unlisted_at: number | null; ended_at: number | null }>).map((r) => [r.task_id, { unlisted_at: r.unlisted_at, ended_at: r.ended_at }]))
 const laneEnded = (db: DatabaseSync, agent: string): string | null => (db.prepare('SELECT ended FROM session_registry WHERE agent_id = ?').get(agent) as { ended: string | null }).ended
@@ -179,7 +188,9 @@ describe('F4: one successor rule', () => {
     db.prepare("UPDATE workflow_launches SET ended_at = 130 WHERE task_id = 't1'").run()
     launch(db, 't3', 'r3', 'S1', 140)
     branch(db, 'aa-S4', 'S1', 200)
-    expect(sessionsContinuing(db as never, 'S1')).toEqual(['S1', 'zz-S2', 'aa-S4'])
+    expect(conversationContinuing(db as never, 'S1')).toEqual(['S1', 'zz-S2', 'aa-S4'])
+    // The /clear-only read every action keeps is unchanged by forks.
+    expect(sessionsContinuing(db as never, 'S1')).toEqual(['S1'])
     expect(walkedForksOf(db as never, 'S1')).toEqual(['zz-S2', 'aa-S4'])
     expect(readRunCensus(db as never, 'r1', { treeId: null }).carriedInto?.session).toBe('zz-S2')
     expect(readRunCensus(db as never, 'r3', { treeId: null }).carriedInto?.session).toBe('aa-S4')
@@ -190,7 +201,7 @@ describe('F4: one successor rule', () => {
     launch(db, 't1', 'r1', 'S1', 110)
     branch(db, 'S2', 'S1', 121)
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S1'))
-    expect(sessionsContinuing(db as never, 'S1')).toEqual(['S1', 'S3', 'S2'])
+    expect(conversationContinuing(db as never, 'S1')).toEqual(['S1', 'S3', 'S2'])
     expect(readRunCensus(db as never, 'r1', { treeId: null }).carriedInto?.session).toBe('S2')
   })
 })
@@ -243,17 +254,21 @@ describe('F7: a /branch whose two hooks race', () => {
     heldEnd(db, 'S1', 'p-1', 120)
     const link = linkForkAtStart(db as never, { session_id: 'S2', prompt_id: 'p-1' }, { at: 121, clientPid: -1, recordable: false })
     expect(link).toMatchObject({ kind: 'branch', origin: 'S1' })
-    expect(link.carried?.tasks).toEqual(['t1'])
+    expect(movedTasks(link)).toEqual(['t1'])
+    expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2')]).toEqual(['S2', 'S2'])
   })
   it('the start first: an origin not known, upgraded to a branch when the end with the same prompt id lands, carrying what is open then', async () => {
     const db = await setup()
     const first = linkForkAtStart(db as never, { session_id: 'S2', prompt_id: 'p-2' }, { at: 119, clientPid: -1, recordable: false })
     expect(first.kind).toBe('unknown')
+    expect(ownerOfTask(db, 't1')).toBe('S1')
     heldEnd(db, 'S1', 'p-2', 120)
     const link = forkLinkOf(db as never, 'S2')!
     expect(link).toMatchObject({ kind: 'branch', origin: 'S1' })
     expect(link.upgraded).toMatch(/from origin not known/)
-    expect(link.carried?.tasks).toEqual(['t1'])
+    // Until the upgrade the fork owned nothing; the upgrade moved what was open then.
+    expect(movedTasks(link)).toEqual(['t1'])
+    expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2')]).toEqual(['S2', 'S2'])
   })
   it('the provenance row saying via "branch" makes a branch by itself, the late end corroborating it', async () => {
     const db = await setup()
@@ -345,7 +360,7 @@ describe('N-A: a launch a stale list dropped at the /branch is carried, and the 
     db.prepare("UPDATE workflow_launches SET unlisted_at = 115, unlisted_by = 'SubagentStop at 115' WHERE task_id = 't1'").run()
     end(db, 'S1', 'resume', 120)
     registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
-    expect(forkLinkOf(db as never, 'S2')!.carried?.tasks).toEqual(['t1'])
+    expect(movedTasks(forkLinkOf(db as never, 'S2'))).toEqual(['t1'])
     noteListedTasks(db as never, 'S2', ['t1'], 200, 'Stop of S2 at 200')
     expect(launches(db)['t1']!.unlisted_at).toBeNull()
     end(db, 'S2', 'prompt_input_exit', 300)
@@ -444,23 +459,22 @@ describe('N-D: the count line in a branch shows what the branch carried and its 
     const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
     try {
       expect(store.subagentLanes('S2').map((l) => l.agent_id).sort()).toEqual(['a2'])
-      expect(store.subagentLanes('S1').map((l) => l.agent_id).sort()).toEqual(['a2', 'b1'])
+      // a2 is the branch's row now: the resumed original's own lanes alone.
+      expect(store.subagentLanes('S1').map((l) => l.agent_id).sort()).toEqual(['b1'])
     } finally { await store.close() }
   })
 })
 
-describe('F9: a start judges only forks that still carry open work', () => {
-  it('a fork whose carried work has ended leaves the list', async () => {
-    const { openForkIds } = await import('../src/persistence/fork-links.js')
+describe('F9: a start judges no list of forks (the re-key: the owner is the row)', () => {
+  it('no open-forks key is written, and a fork whose moved work ended is judged as any session is', async () => {
     const { db } = await fresh()
     registerSelf(db as never, 'S1', self, 100)
     launch(db, 't1', 'r1', 'S1', 110)
     branch(db, 'S2', 'S1', 121)
-    expect(openForkIds(db as never)).toEqual(['S2'])
+    expect(db.prepare("SELECT key FROM store_config WHERE key = 'session_forks_open'").get()).toBeUndefined()
     db.prepare("UPDATE workflow_launches SET ended_at = 130 WHERE task_id = 't1'").run()
     registerSelf(db as never, 'S9', self, 400)
-    noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneProbe })
-    expect(openForkIds(db as never)).toEqual([])
+    expect(noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneProbe }).gone).toEqual([])
   })
 })
 
@@ -488,3 +502,111 @@ describe('N-E and F9: a stale worker ticket is looked up once; a session\'s mark
   })
 })
 
+// ── round six: the re-key at the link (D904) ──────────────────────────
+
+describe('the mover: what a branch\'s link moves, in one transaction, and what it never moves', () => {
+  it('open launches and every lane of a moved run, in any state, and the live Agent-tool subagents; never the ended ones, the stopped-with-session ones or the selves', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S0', self, 90)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+    registerSelf(db as never, 'S1', self, 100)
+    // r0 launched in S0 before the /clear, still open: the original's conversation.
+    launch(db, 't0', 'r0', 'S0', 95); lane(db, 'S0', 'z1', 'r0', 96)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111); lane(db, 'S1', 'a3', 'r1', 112)
+    db.prepare("UPDATE session_registry SET stopped_at = 113, ended = 'stop' WHERE agent_id = 'a3'").run()
+    // a launch that ended, and one stopped with its session.
+    launch(db, 'te', 're', 'S1', 105); db.prepare("UPDATE workflow_launches SET ended_at = 106 WHERE task_id = 'te'").run()
+    launch(db, 'ts', 'rs', 'S1', 107); db.prepare("UPDATE workflow_launches SET unlisted_at = 108, unlisted_by = ? WHERE task_id = 'ts'").run(unlistedByOfSessionStop('test at 108'))
+    // Agent-tool subagents: one live, one ended.
+    registerSubagent(db as never, 'S1', 'g1', 'Explore', self, 114)
+    registerSubagent(db as never, 'S1', 'g2', 'Explore', self, 115)
+    db.prepare("UPDATE session_registry SET stopped_at = 116 WHERE agent_id = 'g2'").run()
+    end(db, 'S1', 'resume', 120)
+    registerSelf(db as never, 'S2', self, 121)
+    const link = branch(db, 'S2', 'S1', 121)
+    expect(Object.fromEntries(['t0', 't1', 'te', 'ts'].map((k) => [k, ownerOfTask(db, k)]))).toEqual({ t0: 'S2', t1: 'S2', te: 'S1', ts: 'S1' })
+    expect(Object.fromEntries(['z1', 'a2', 'a3', 'g1', 'g2'].map((k) => [k, ownerOfLane(db, k)]))).toEqual({ z1: ['S2'], a2: ['S2'], a3: ['S2'], g1: ['S2'], g2: ['S1'] })
+    expect(link.moved!.tasks).toEqual(expect.arrayContaining([{ task: 't0', from: 'S0' }, { task: 't1', from: 'S1' }]))
+    expect(link.moved!.lanes.map((l) => `${l.agent}<${l.from}`).sort()).toEqual(['a2<S1', 'a3<S1', 'g1<S1', 'z1<S0'])
+    // the selves stay, and the run read says where it was launched and that the branch took it.
+    expect(db.prepare("SELECT session_id FROM session_registry WHERE agent_id = '' ORDER BY session_id").all()).toEqual([{ session_id: 'S0' }, { session_id: 'S1' }, { session_id: 'S2' }])
+    expect(readRunCensus(db as never, 'r0', { treeId: null })).toMatchObject({ launchedIn: 'S0', carriedInto: { session: 'S2', by: 'branch' } })
+    expect(readRunCensus(db as never, 're', { treeId: null })).toMatchObject({ launchedIn: null, carriedInto: null })
+  })
+  it('Argon 5: a run stopped with its session and relaunched to its end before the branch moves nothing and reads as no fork\'s', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110)
+    db.prepare("UPDATE workflow_launches SET unlisted_at = 111, unlisted_by = ? WHERE task_id = 't1'").run(unlistedByOfSessionStop('test at 111'))
+    launch(db, 't2', 'r1', 'S1', 112); db.prepare("UPDATE workflow_launches SET ended_at = 113 WHERE task_id = 't2'").run()
+    const link = branch(db, 'S2', 'S1', 121)
+    expect(movedTasks(link)).toEqual([])
+    expect(readRunCensus(db as never, 'r1', { treeId: null }).carriedInto).toBeNull()
+  })
+  it('Argon 4: a lane a real list settled before the branch moves with its run, so the branch\'s relist revives it and the original\'s /resume never retires it', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    noteListedTasks(db as never, 'S1', [], 115, 'Stop of S1 at 115')
+    expect(launches(db)['t1']!.unlisted_at).toBe(115)
+    end(db, 'S1', 'resume', 120)
+    registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
+    expect(ownerOfLane(db, 'a2')).toEqual(['S2'])
+    noteListedTasks(db as never, 'S2', ['t1'], 200, 'Stop of S2 at 200')
+    expect(laneEnded(db, 'a2')).toBeNull()
+    retireLeftLive(db as never, 'S1', null, 'resume', 300)
+    expect(laneEnded(db, 'a2')).toBeNull()
+  })
+  it('a resumed original\'s launch after the fork\'s start is its own: a late link (an upgrade) never moves it', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110)
+    launch(db, 't2', 'r2', 'S1', 130)
+    recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: 140, start: 'seen', startedAt: 121, sign: 'test' })
+    expect([ownerOfTask(db, 't1'), ownerOfTask(db, 't2')]).toEqual(['S2', 'S1'])
+  })
+  it('a copy, an unknown fork and an event link that followed nothing take nothing', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    recordForkLinkMoving(db as never, 'C', { origin: 'S1', kind: 'copy', at: 121, start: 'seen', sign: 'test' })
+    recordForkLinkMoving(db as never, 'U', { origin: null, kind: 'unknown', at: 121, start: 'seen', sign: 'test' })
+    recordForkLinkMoving(db as never, 'E', { origin: 'S1', kind: 'event', at: 121, start: 'not seen', sign: 'test' })
+    expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2')]).toEqual(['S1', 'S1'])
+    expect([forkLinkOf(db as never, 'C')!.moved, forkLinkOf(db as never, 'E')!.moved]).toEqual([undefined, undefined])
+    // the event link that then follows the origin's work takes it.
+    recordForkLinkMoving(db as never, 'E', { origin: 'S1', kind: 'event', at: 130, start: 'not seen', followed: true, sign: 'test' })
+    expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2')]).toEqual(['E', 'E'])
+  })
+  it('a link found wrong moves back exactly its recorded set, and says what happened and when', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    branch(db, 'S2', 'S1', 121)
+    // S1's work started after the move is S1's and is never "moved back" to it twice.
+    launch(db, 't3', 'r3', 'S2', 130)
+    const back = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'copy', at: 150, start: 'seen', startedAt: 121, sign: 'its transcript says a copy' })
+    expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2'), ownerOfTask(db, 't3')]).toEqual(['S1', 'S1', 'S2'])
+    expect(back.moved!.back).toEqual({ at: 150, why: 'the link was found to be a copy (its transcript says a copy)' })
+    expect(readRunCensus(db as never, 'r1', { treeId: null }).carriedInto).toBeNull()
+  })
+  it('a row the fork already holds under the same agent id is merged: one row, the earlier start kept', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    // an old install: a2's event registered it under the fork before the late link.
+    registerSubagent(db as never, 'S2', 'a2', 'workflow-subagent', self, 150)
+    const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'event', followed: true, at: 160, start: 'not seen', sign: 'test' })
+    const rows = db.prepare("SELECT session_id, started_at, workflow_run FROM session_registry WHERE agent_id = 'a2'").all()
+    expect(rows).toEqual([{ session_id: 'S2', started_at: 111, workflow_run: 'r1' }])
+    expect(link.moved!.lanes).toEqual([{ agent: 'a2', from: 'S1', merged: true }])
+  })
+  it('a move that fails leaves nothing moved and no link', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    db.exec("CREATE TRIGGER no_move BEFORE UPDATE OF session_id ON session_registry WHEN NEW.agent_id = 'a2' BEGIN SELECT RAISE(ABORT, 'refused'); END")
+    expect(() => branch(db, 'S2', 'S1', 121)).toThrow(/refused/)
+    expect([ownerOfTask(db, 't1'), forkLinkOf(db as never, 'S2')]).toEqual(['S1', null])
+  })
+})

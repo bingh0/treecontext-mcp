@@ -33,7 +33,8 @@ import { isCodexHook } from './hook-client.js'
 import { ticketTextIn, trustedWorkerLane } from '../ticket.js'
 import { hasLegColumns, linkClientSession, WORKER_AGENT_ID } from '../persistence/leg-registry.js'
 import { readSessionBeacon, writeSessionBeacon, sessionsDir } from '../session-beacon.js'
-import { forkLinkOf, recordForkLink, type ForkLink } from '../persistence/fork-links.js'
+import { forkLinkOf, type ForkLink } from '../persistence/fork-links.js'
+import { recordForkLinkMoving } from '../fork-move.js'
 import { originFromTranscript, isWorkerSession, transcriptSign } from '../forks.js'
 import { hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
 import { sessionsContinuing } from '../subagent-endings.js'
@@ -265,7 +266,7 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
         sign: transcriptSign(read, event),
         ...(branch ? { upgraded: `at ${new Date(at * 1000).toISOString()}, from a fork whose origin was not known, when its transcript's provenance row named it a branch at its event ${event}` } : {}),
       })
-      inImmediate(db, () => recordForkLink(db, sessionId, next))
+      inImmediate(db, () => recordForkLinkMoving(db, sessionId, next))
       rmSync(forkPendingPath(dbPath, sessionId), { force: true })
       return
     }
@@ -277,7 +278,7 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
     // Linked already by a list (evidence only): this event names work to
     // follow; the edge carries what the origin has open now.
     if (work.follow && link.origin === origin) {
-      inImmediate(db, () => recordForkLink(db, sessionId, ({ ...link, followed: true })))
+      inImmediate(db, () => recordForkLinkMoving(db, sessionId, ({ ...link, followed: true })))
       rmSync(forkPendingPath(dbPath, sessionId), { force: true })
     }
     return
@@ -299,7 +300,7 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // seen land together, or neither does; the marker and the process marker
   // change only after they have.
   inImmediate(db, () => {
-    recordForkLink(db, sessionId, next)
+    recordForkLinkMoving(db, sessionId, next)
     if (!startSeen && hasRegistry(db)) registerSelf(db, sessionId, gitSelfOf(o.cwd ?? process.cwd()), at, maxSupportedVersion)
   })
   // Linked by a list alone (evidence of the origin only): its later events

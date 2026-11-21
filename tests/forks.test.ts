@@ -10,7 +10,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { originFromTranscript } from '../src/forks.js'
 import { transcriptRetryDue, FORK_RETRY_EAGER, FORK_RETRY_EVERY_MS, FORK_RETRY_MAX } from '../src/hooks/fork-event.js'
-import { conversationChainWith, sessionChainWith } from '../src/persistence/session-registry.js'
+import { sessionChainWith, registryChainOf } from '../src/persistence/session-registry.js'
+import { conversationChainWith, conversationContinuing } from '../src/fork-history-read.js'
 import { FORK_LINK_PREFIX, parseForkLink, recordForkLink, walksFork, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
 
@@ -74,7 +75,7 @@ describe('a copy\'s transcript (D887)', () => {
   })
 })
 
-describe('the chain walks a branch, never a copy (D886, D887, D891)', () => {
+describe('the history read crosses a branch, never a copy; every action\'s chain is the /clear line alone (D886, D887, D891, D904)', () => {
   const link = (l: Partial<ForkLink> & Pick<ForkLink, 'origin' | 'kind'>): string => JSON.stringify({ sign: 's', at: 1, start: 'seen', ...l })
   const store = (rows: Record<string, string>): (k: string) => string | undefined => (k) => rows[k]
 
@@ -86,6 +87,11 @@ describe('the chain walks a branch, never a copy (D886, D887, D891)', () => {
     })
     expect(conversationChainWith(lookup, 'S3')).toEqual(['S3', 'S2', 'S1', 'S0'])
     expect(sessionChainWith(lookup, 'S3')).toEqual(['S3', 'S2'])
+    const db = new DatabaseSync(':memory:')
+    db.exec('CREATE TABLE store_config (key TEXT PRIMARY KEY, value TEXT)')
+    for (const k of ['session_chain:S1', `${FORK_LINK_PREFIX}S2`, 'session_chain:S3']) db.prepare('INSERT INTO store_config VALUES (?, ?)').run(k, lookup(k)!)
+    expect(registryChainOf(db as never, 'S3')).toEqual(['S3', 'S2'])
+    db.close()
   })
 
   it('a copy, an unknown fork and a fork linked by a list alone are not walked; one that followed work is', () => {
@@ -108,7 +114,8 @@ describe('the chain walks a branch, never a copy (D886, D887, D891)', () => {
     db.prepare('INSERT INTO store_config VALUES (?, ?)').run('session_chain:S1', JSON.stringify('S0'))
     recordForkLink(db as never, 'S2', JSON.parse(link({ origin: 'S1', kind: 'branch' })) as ForkLink)
     recordForkLink(db as never, 'S9', JSON.parse(link({ origin: 'S1', kind: 'copy' })) as ForkLink)
-    expect(sessionsContinuing(db as never, 'S0')).toEqual(['S0', 'S1', 'S2'])
+    expect(conversationContinuing(db as never, 'S0')).toEqual(['S0', 'S1', 'S2'])
+    expect(sessionsContinuing(db as never, 'S0')).toEqual(['S0', 'S1'])
     expect(walkedForksOf(db as never, 'S1')).toEqual(['S2'])
     db.close()
   })

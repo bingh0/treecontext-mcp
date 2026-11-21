@@ -21,7 +21,8 @@
  */
 import { dirname } from 'node:path'
 import { readClientFile } from './subagent-endings.js'
-import { FORK_LINK_PREFIX, forkLinkOf, forksOfPrompt, deleteForkPrompt, recordForkLink, type ForkLink } from './persistence/fork-links.js'
+import { FORK_LINK_PREFIX, forkLinkOf, forksOfPrompt, deleteForkPrompt, type ForkLink } from './persistence/fork-links.js'
+import { recordForkLinkMoving } from './fork-move.js'
 import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
 
 export { FORK_LINK_PREFIX, forkLinkOf, type ForkLink }
@@ -232,8 +233,8 @@ export function linkForkAtStart(db: RegistryHandle, input: Record<string, unknow
       }
       : { origin: null, kind: 'unknown', at: o.at, start: 'seen', startedAt: o.at, ...keepPrompt, ...(promptId !== '' ? { awaitsPrompt: true } : {}), sign: !read.readable ? 'its transcript could not be read, and its start named no turn of another session' : 'its transcript names no other session, and its start named no turn of another session' }
   }
-  recordForkLink(db, sessionId, link)
-  return link
+  // D904: a branch's link moves what the original's conversation has open.
+  return recordForkLinkMoving(db, sessionId, link)
 }
 
 /** N-C: how far from a fork's start (seconds) the original's end given the
@@ -264,7 +265,7 @@ export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, pro
       if (link.origin !== endingSession) continue
       const { awaitsPrompt: _a, ...rest } = link
       void _a
-      recordForkLink(db, fork, { ...rest, sign: `${link.sign}; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume", which landed after it` })
+      recordForkLinkMoving(db, fork, { ...rest, sign: `${link.sign}; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume", which landed after it` })
       out.push(fork)
       continue
     }
@@ -272,7 +273,7 @@ export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, pro
     if (link.origin !== null && link.origin !== endingSession) continue
     const { awaitsPrompt: _b, ...rest } = link
     void _b
-    recordForkLink(db, fork, ({
+    recordForkLinkMoving(db, fork, ({
       ...rest, origin: endingSession, kind: 'branch',
       sign: `the prompt id ${promptId} its start shares with the end of session ${endingSession} given the reason "resume"`,
       upgraded: `at ${new Date(at * 1000).toISOString()}, from ${FORK_KIND_WORDS[link.kind]}, when that end landed after the fork's start`,
