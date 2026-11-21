@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { originFromTranscript } from '../src/forks.js'
+import { transcriptRetryDue, FORK_RETRY_EAGER, FORK_RETRY_EVERY_MS, FORK_RETRY_MAX } from '../src/hooks/fork-event.js'
 import { conversationChainWith, sessionChainWith } from '../src/persistence/session-registry.js'
 import { FORK_LINK_PREFIX, parseForkLink, walksFork, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
@@ -32,7 +33,7 @@ describe('a copy\'s transcript (D887)', () => {
       { type: 'assistant', sessionId: copy, session_id: 'S1', requestSessionId: 'S1', timestamp: '2026-11-21T11:00:00.000Z' },
       { type: 'assistant', sessionId: copy, session_id: copy, timestamp: '2026-11-21T12:00:00.000Z' },
     ])
-    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S1', readable: true })
+    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S1', readable: true, by: 'carried rows' })
   })
 
   it('reads a row by requestSessionId alone, and passes over lines that are not JSON and rows of another session', () => {
@@ -42,7 +43,28 @@ describe('a copy\'s transcript (D887)', () => {
       JSON.stringify({ type: 'assistant', sessionId: copy, requestSessionId: 'S1', timestamp: '2026-11-21T11:00:00.000Z' }),
       '{"truncated":',
     ].join('\n'))
-    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S1', readable: true })
+    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S1', readable: true, by: 'carried rows' })
+  })
+
+  it('reads the client\'s provenance row first, the newest row\'s first entry that is not the fork, its via kept; a disagreement with the carried rows is kept beside it', () => {
+    const p = write([
+      { type: 'derived-from', v: 1, sessionId: copy, sessions: [{ type: 'claude_code_session', id: 'S0', via: 'fork' }] },
+      { type: 'user', sessionId: copy, session_id: 'S9', timestamp: '2026-11-21T10:00:00.000Z' },
+      { type: 'derived-from', v: 1, sessionId: copy, sessions: [{ type: 'other', id: 'X' }, { type: 'claude_code_session', id: copy }, { type: 'claude_code_session', id: 'S1', via: 'branch' }, { type: 'claude_code_session', id: 'S2', via: 'fork' }] },
+    ])
+    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S1', readable: true, by: 'derived-from', via: 'branch', carriedNamed: 'S9' })
+  })
+
+  it('passes over a provenance row of another version, shape or session, and falls back to the carried rows', () => {
+    const p = write([
+      { type: 'derived-from', v: 2, sessionId: copy, sessions: [{ type: 'claude_code_session', id: 'S7' }] },
+      { type: 'derived-from', v: 1, sessionId: copy, sessions: 'S7' },
+      { type: 'derived-from', v: 1, sessionId: 'someone-else', sessions: [{ type: 'claude_code_session', id: 'S7' }] },
+      { type: 'derived-from', v: 1, sessionId: copy, sessions: [{ type: 'claude_code_session', id: 'S8', via: 'Not A Word!' }] },
+      { type: 'user', sessionId: copy, session_id: 'S1', timestamp: '2026-11-21T10:00:00.000Z' },
+    ])
+    // the last row is well formed: its via is not a word and is dropped
+    expect(originFromTranscript(p, copy)).toEqual({ origin: 'S8', readable: true, by: 'derived-from', carriedNamed: 'S1' })
   })
 
   it('names none where no row is carried, and says when the file cannot be read', () => {
@@ -89,5 +111,15 @@ describe('the chain walks a branch, never a copy (D886, D887, D891)', () => {
     expect(sessionsContinuing(db as never, 'S0')).toEqual(['S0', 'S1', 'S2'])
     expect(walkedForksOf(db as never, 'S1')).toEqual(['S2'])
     db.close()
+  })
+})
+
+describe('the transcript retry is bounded (round two, the pre-step\'s cost)', () => {
+  it('reads again at the first events, then at most once a minute, and never past the bound', () => {
+    const m = (reads: number, last: number): Parameters<typeof transcriptRetryDue>[0] => ({ kind: 'unknown', reads, first: 0, last })
+    for (let n = 0; n < FORK_RETRY_EAGER; n++) expect(transcriptRetryDue(m(n, 1_000), 1_000)).toBe(true)
+    expect(transcriptRetryDue(m(FORK_RETRY_EAGER, 1_000), 1_000 + FORK_RETRY_EVERY_MS - 1)).toBe(false)
+    expect(transcriptRetryDue(m(FORK_RETRY_EAGER, 1_000), 1_000 + FORK_RETRY_EVERY_MS)).toBe(true)
+    expect(transcriptRetryDue(m(FORK_RETRY_MAX, 0), 1e12)).toBe(false)
   })
 })

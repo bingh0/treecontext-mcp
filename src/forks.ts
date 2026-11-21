@@ -61,22 +61,50 @@ export function branchOriginByPrompt(db: RegistryHandle, sessionId: string, prom
   return null
 }
 
+/** What a fork's transcript shows of where it came from (D887 as the
+ *  round-two ruling reads it). */
+export interface TranscriptOrigin {
+  /** The session it names as the one the fork came from, or null. */
+  origin: string | null
+  /** Whether the file could be read at all. */
+  readable: boolean
+  /** Which hint named it: the client's provenance row, or the carried rows. */
+  by?: 'derived-from' | 'carried rows'
+  /** The provenance row's own word for how the fork was made (`via`:
+   *  "background", "fork", "branch"), quoted as the client's; nothing
+   *  depends on it alone. */
+  via?: string
+  /** Where both hints exist and name different sessions: what the carried
+   *  rows named (the provenance row wins). */
+  carriedNamed?: string
+}
+
+/** The provenance row's version this build reads. */
+export const DERIVED_FROM_VERSION = 1
+
 /**
- * The session a copy's transcript names as the one it was copied from (D887):
- * among the transcript's rows whose `sessionId` is the copy's own, those
- * carried from another session (their `session_id` or `requestSessionId`
- * names another), the newest of them (by its `timestamp`, then its place).
- * Read as the journal reads every file of the client's (readClientFile:
- * confined to its own directory, no link followed, a regular file, a bounded
- * head), each line parsed on its own and a line that is not JSON passed
- * over. `readable` false where the file cannot be read; `origin` null where
- * it names none.
+ * The session a fork's transcript names as the one it came from, read as
+ * the journal reads every file of the client's (readClientFile: confined to
+ * its own directory, no link followed, a regular file, a bounded head),
+ * each line parsed on its own and a line that is not JSON passed over:
+ *  1. first, the client's provenance row: a row `{"type":"derived-from",
+ *     "v":1,"sessionId":<the fork>,"sessions":[{"type":"claude_code_session",
+ *     "id":…,"via":…}]}`; of several such rows the newest (the last in the
+ *     file), and in it the first `claude_code_session` entry that is not the
+ *     fork itself. A row of another version or shape is silently unused;
+ *  2. else the carried rows: rows whose `sessionId` is the fork's and whose
+ *     `session_id` or `requestSessionId` names another session, the newest
+ *     of them (by its `timestamp`, then its place).
+ * Where both name a session and they differ, the provenance row wins and
+ * the carried rows' session is kept beside it.
  */
-export function originFromTranscript(transcriptPath: unknown, sessionId: string): { origin: string | null; readable: boolean } {
+export function originFromTranscript(transcriptPath: unknown, sessionId: string): TranscriptOrigin {
   if (typeof transcriptPath !== 'string' || transcriptPath === '') return { origin: null, readable: false }
   const text = readClientFile(transcriptPath, FORK_TRANSCRIPT_MAX_BYTES, dirname(transcriptPath), 'head')
   if (text === null) return { origin: null, readable: false }
   let best: { origin: string; at: number; place: number } | null = null
+  let provenance: { origin: string; via: string | null } | null = null
+  const okId = (v: unknown): v is string => typeof v === 'string' && v !== '' && v !== sessionId && v.length <= 128
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!.trim()
@@ -86,13 +114,39 @@ export function originFromTranscript(transcriptPath: unknown, sessionId: string)
     if (row === null || typeof row !== 'object' || Array.isArray(row)) continue
     const r = row as Record<string, unknown>
     if (r['sessionId'] !== sessionId) continue
-    const named = [r['session_id'], r['requestSessionId']].find((v): v is string => typeof v === 'string' && v !== '' && v !== sessionId && v.length <= 128)
+    if (r['type'] === 'derived-from') {
+      if (r['v'] !== DERIVED_FROM_VERSION || !Array.isArray(r['sessions'])) continue
+      const entry = (r['sessions'] as unknown[]).find((e): e is Record<string, unknown> => e !== null && typeof e === 'object' && !Array.isArray(e)
+        && (e as Record<string, unknown>)['type'] === 'claude_code_session' && okId((e as Record<string, unknown>)['id']))
+      if (entry === undefined) continue
+      const via = typeof entry['via'] === 'string' && /^[a-z_-]{1,32}$/.test(entry['via']) ? entry['via'] : null
+      provenance = { origin: String(entry['id']), via }
+      continue
+    }
+    const named = [r['session_id'], r['requestSessionId']].find(okId)
     if (named === undefined) continue
     const ts = typeof r['timestamp'] === 'string' ? Date.parse(r['timestamp']) : NaN
     const at = Number.isFinite(ts) ? ts : -Infinity
     if (best === null || at > best.at || (at === best.at && i > best.place)) best = { origin: named, at, place: i }
   }
-  return { origin: best?.origin ?? null, readable: true }
+  if (provenance !== null) {
+    return {
+      origin: provenance.origin, readable: true, by: 'derived-from',
+      ...(provenance.via !== null ? { via: provenance.via } : {}),
+      ...(best !== null && best.origin !== provenance.origin ? { carriedNamed: best.origin } : {}),
+    }
+  }
+  return best !== null ? { origin: best.origin, readable: true, by: 'carried rows' } : { origin: null, readable: true }
+}
+
+/** The sign a transcript's hint is recorded with, in the journal's words. */
+export function transcriptSign(t: TranscriptOrigin, at?: string): string {
+  const where = at !== undefined ? `, read at its event ${at}` : ''
+  const by = t.by === 'derived-from'
+    ? `its transcript's provenance row names the session ${t.origin}${t.via !== undefined ? ` (the client's word: via "${t.via}")` : ''}`
+    : `its transcript names the session ${t.origin} in the rows it carried`
+  const differ = t.carriedNamed !== undefined ? `; the rows it carried name ${t.carriedNamed} instead, and the provenance row is taken` : ''
+  return `${by}${where}${differ}`
 }
 
 /** Whether a session is a worker's (its registration, or a worker linked to
@@ -127,20 +181,33 @@ export function linkForkAtStart(db: RegistryHandle, input: Record<string, unknow
   if (existing !== null && existing.kind !== 'unknown') return existing
   const promptId = typeof input['prompt_id'] === 'string' ? input['prompt_id'] : ''
   const branch = branchOriginByPrompt(db, sessionId, promptId)
+  // The transcript is read at every fork's start: its provenance row (or
+  // its carried rows) is a copy's sign, and the client's word `via` is kept
+  // on any link as corroboration.
+  const read = originFromTranscript(input['transcript_path'], sessionId)
+  const via = read.via !== undefined ? { via: read.via } : {}
   let link: ForkLink
   if (branch !== null && !isWorkerSession(db, branch.session)) {
     const pid = recordedPidOf(db, branch.session)
     const process: ForkLink['process'] = pid !== null && o.recordable ? (pid === o.clientPid ? 'same' : 'other') : 'not told'
     link = {
-      origin: branch.session, kind: 'branch', at: o.at, start: 'seen', startedAt: o.at, process,
+      origin: branch.session, kind: 'branch', at: o.at, start: 'seen', startedAt: o.at, process, ...via,
+      ...(read.origin !== null && read.origin !== branch.session ? { disagrees: `its transcript names ${read.origin}` } : {}),
       sign: `the prompt id ${promptId} its start shares with the end of session ${branch.session} given the reason "resume"`
         + (process === 'same' ? ', in the same client process' : process === 'other' ? '; its client process is not the one that session\'s start recorded' : '; whether it is the same client process cannot be told'),
     }
   } else {
-    const read = originFromTranscript(input['transcript_path'], sessionId)
     const origin = read.origin
+    // A transcript whose provenance says "branch" with no end given the
+    // reason "resume" sharing its start's prompt id is read as a copy:
+    // nothing is carried without that sign (D885), and the client's word is kept.
+    const noResume = read.via === 'branch' ? '; the client calls it a branch, but no end given the reason "resume" shares its start\'s prompt id, so it carries nothing' : ''
     link = origin !== null && !isWorkerSession(db, origin)
-      ? { origin, kind: 'copy', at: o.at, start: 'seen', startedAt: o.at, sign: `its transcript names the session ${origin} in the rows it carried` }
+      ? {
+        origin, kind: 'copy', at: o.at, start: 'seen', startedAt: o.at, ...via,
+        ...(read.carriedNamed !== undefined ? { disagrees: `its carried rows name ${read.carriedNamed}` } : {}),
+        sign: transcriptSign(read) + noResume,
+      }
       : { origin: null, kind: 'unknown', at: o.at, start: 'seen', startedAt: o.at, sign: !read.readable ? 'its transcript could not be read, and its start named no turn of another session' : 'its transcript names no other session, and its start named no turn of another session' }
   }
   recordForkLink(db, sessionId, link)

@@ -518,26 +518,30 @@ share one, a copy, a background fork and a `claude agents` screen session
 each have their own. No payload names a process, so which sessions share one
 is the test's assumption (D897), not the recording's.
 
-The copies' transcripts (`transcripts/`) are reduced projections of the
-client's own transcript files of the two copies, the `/fork` copy of
-`terminal-fork-with-workflow-running` (`c28e13bd-…`) and the
-`--fork-session` copy of `terminal-fork-session-flag` (`5fa3e940-…`), one
-file each, named by the copy's session id. For each row of the client's file
-only the keys `type`, `sessionId`, `session_id`, `requestSessionId`, `uuid`,
-`parentUuid` and `timestamp` are kept, where the row has them, in that order;
-every other key is dropped (every `message`, `content`, `cwd`, `attachment`,
-`version`, `gitBranch`, account and organisation field and the rest), and the
-rows whose `type` is `ai-title`, `agent-name` or `session-owner` are dropped
-whole. Nothing else is changed, added or reordered: the ids and timestamps
-are the client's. They are read by the fork link as the client's transcript
-(src/forks.ts `originFromTranscript`): the rows carried from the original
-name its session in `session_id` or `requestSessionId` while their
-`sessionId` is the copy's. What the projection leaves out and the link could
-use: the client's `derived-from` row names the original session too (its
-`sessions` list, `via` `background` for the `/fork` copy and `fork` for the
-`--fork-session` one and for a move to the background); a `/branch`'s
-transcript (not committed) carries a `forkedFrom` key on its carried rows,
-which neither copy's has.
+The forks' transcripts (`transcripts/`) are reduced projections of the
+client's own transcript files of four forks, one file each, named by the
+fork's session id: the `/fork` copy of `terminal-fork-with-workflow-running`
+(`c28e13bd-…`), the `--fork-session` copy of `terminal-fork-session-flag`
+(`5fa3e940-…`), the branch of `terminal-branch-with-subagents-running`
+(`f6baaacd-…`) and the fork of `terminal-exit-move-to-background`
+(`4b06f3ae-…`). For each row of the client's file only the keys `type`,
+`sessionId`, `session_id`, `requestSessionId`, `uuid`, `parentUuid` and
+`timestamp` are kept, where the row has them, in that order, and of a
+`forkedFrom` object (the branch's carried rows only) its `sessionId` alone;
+the client's provenance rows (`type` `derived-from`) keep exactly `type`,
+`v`, `sessionId` and, of each entry of `sessions`, `type`, `id` and `via`;
+every other key is dropped (every `message`, `content`, `cwd`,
+`attachment`, `version`, `gitBranch`, account and organisation field and
+the rest), and the rows whose `type` is `ai-title`, `agent-name` or
+`session-owner` are dropped whole. Nothing else is changed, added or
+reordered: the ids and timestamps are the client's. They are read by the
+fork link as the client's transcript (src/forks.ts `originFromTranscript`):
+the provenance row first (its `via` is `background` for the `/fork` copy,
+`fork` for the `--fork-session` copy and the background fork, `branch` for
+the branch, whose transcript holds a second row naming the original with
+`branch` and `fork`), then the rows carried from the original, which name
+its session in `session_id` or `requestSessionId` while their `sessionId`
+is the fork's (D839).
 
 ### Three more 2.1.330 recordings: reviewers across three launches, and workers started by the second of three subagents
 

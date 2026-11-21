@@ -2,7 +2,7 @@
 {"type":"permission-mode","sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3"}
 {"type":"atis-latch","sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3"}
 {"type":"tools-used","sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3"}
-{"type":"derived-from","sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3"}
+{"type":"derived-from","v":1,"sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3","sessions":[{"type":"claude_code_session","id":"70dc2789-b2f9-4d3c-854b-bf072d285eee","via":"background"}]}
 {"type":"queue-operation","sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3","timestamp":"2026-11-21T15:09:26.745Z"}
 {"type":"queue-operation","sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3","timestamp":"2026-11-21T15:09:27.021Z"}
 {"type":"attachment","sessionId":"c28e13bd-10b1-4300-893a-dcfbde55c0b3","uuid":"13c9c276-f856-4b5e-af85-f62b933f5f05","parentUuid":null,"timestamp":"2026-11-21T15:09:10.094Z"}

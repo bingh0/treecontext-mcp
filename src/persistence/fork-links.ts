@@ -55,6 +55,11 @@ export interface ForkLink {
   process?: 'same' | 'other' | 'not told'
   /** The moment the fork's start was recorded (its registration), where seen. */
   startedAt?: number
+  /** The client's own word for how the fork was made, from its transcript's
+   *  provenance row (`via`): kept as corroboration, deciding nothing alone. */
+  via?: string
+  /** Where two hints named different sessions: what the one not taken named. */
+  disagrees?: string
 }
 
 const KINDS: ReadonlySet<string> = new Set<ForkKind>(['branch', 'copy', 'event', 'unknown'])
@@ -77,6 +82,8 @@ export function parseForkLink(value: string | undefined | null): ForkLink | null
     ...(o['followed'] === true ? { followed: true } : {}),
     ...(o['process'] === 'same' || o['process'] === 'other' || o['process'] === 'not told' ? { process: o['process'] } : {}),
     ...(typeof o['startedAt'] === 'number' ? { startedAt: o['startedAt'] } : {}),
+    ...(typeof o['via'] === 'string' ? { via: o['via'] } : {}),
+    ...(typeof o['disagrees'] === 'string' ? { disagrees: o['disagrees'] } : {}),
   }
 }
 

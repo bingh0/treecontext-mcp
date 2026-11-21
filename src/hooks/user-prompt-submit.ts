@@ -239,14 +239,16 @@ function namesWorkflowWhileWaiting(dbPath: string, sessionId: string, taskId: st
   } catch { return false }
 }
 
-/** D862: where the task's launch (in the notifying session's chain) has no
- *  result and stopped with its session, the client's status and summary
+/** D862: where the task's launch (in any session) has no result and
+ *  stopped with its session, the client's status and summary
  *  are kept as its words (workflow-client-words.ts) and true is returned:
  *  the caller closes nothing. */
 function keptClientWordsOfStopped(db: DatabaseType, sessionId: string, done: TaskNotification, prompt: unknown, at: number): boolean {
-  const chain = launchSessionsOf(db, sessionId)
-  const r = db.prepare(`SELECT unlisted_by FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NOT NULL AND session_id IN (${chain.map(() => '?').join(', ')}) LIMIT 1`)
-    .get(done.taskId, ...chain) as { unlisted_by: string | null } | undefined
+  let r: { unlisted_by: string | null } | undefined
+  try {
+    r = db.prepare('SELECT unlisted_by FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NOT NULL ORDER BY launched_at DESC LIMIT 1')
+      .get(done.taskId) as { unlisted_by: string | null } | undefined
+  } catch { return false }
   if (r === undefined || sessionStopNoticerOf(r.unlisted_by) === null) return false
   keepClientWords(db, done.taskId, { status: done.status, summary: summaryOfNotification(prompt), session: sessionId, at })
   return true
@@ -268,6 +270,13 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
   let workflow = false
   try {
     db = openHookDb(dbPath)
+    // D862 as the round-two ruling reads it: a notification naming a task
+    // whose launch already stopped with its session (an exit, a kill found
+    // later) adds the client's words to that run, whichever session it
+    // arrives in and whatever kind of fork that session is (a move to the
+    // background is a copy whose original has ended); it closes, finishes,
+    // reopens and relaunches nothing, and no line is put beside it.
+    if (keptClientWordsOfStopped(db, sessionId, done, prompt, at)) return null
     // The cheap read first: a task no workflow run names costs no journal
     // open and leaves no gap. D547: a background Agent-tool subagent's
     // notification names its agent id as the task: it is over, and one
@@ -300,12 +309,6 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
       return pointer !== null ? { line: pointer, workflow: false } : null
     }
     workflow = true
-    // D862: a notification for a launch that stopped with its session (an
-    // exit, a kill found later), as the fork of a move to the background
-    // receives it: the run keeps "stopped with its session" and the client's
-    // words are kept beside it, quoted; nothing is closed, finished or
-    // reopened, and no line is put beside it.
-    if (keptClientWordsOfStopped(db, sessionId, done, prompt, at)) return null
     const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
     if (!opened) return { line: UNAVAILABLE_RESULT_LINE, workflow }
     if ('refused' in opened) {

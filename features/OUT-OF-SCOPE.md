@@ -546,9 +546,12 @@ re-decided, and the previous text is in git history.
   miss, or a client's agent is found not to rephrase. (D555,
   2026-11-18)
 - **A fork's link to where it came from** — a copy made by `/fork` or
-  `--fork-session` is linked to its original only by its transcript
-  naming the original's session, and a branch's sign is its end and its
-  start sharing a prompt id; the process each kind runs in is assumed
+  `--fork-session`, and a fork made by a move to the background, is
+  linked to its original by its transcript: first the provenance row the
+  client writes into it (`derived-from`, version 1, naming the original
+  and the client's word `via`), then the rows it carried naming the
+  original's session; a branch's sign is its end and its start sharing a
+  prompt id, `via` deciding no kind; the process each kind runs in is assumed
   too: a `/branch`'s start in the same client process as the original, a
   `/fork` copy and a background fork each in another, a `claude agents`
   screen session in its own. All are things Claude Code does and has not
@@ -557,7 +560,7 @@ re-decided, and the previous text is in git history.
   whose transcript does not name its original reads as a fork whose
   origin is not known. Reopens when a recording shows any of them
   otherwise, or when the client documents another link. (D897 amends
-  D876, 2026-11-21)
+  D876, D839 amends D897, 2026-11-21)
 
 ## Out of reach by construction
 
@@ -1745,6 +1748,15 @@ re-decided, and the previous text is in git history.
   D588, their step patterns changed with the words; the rest were held
   in the suite's register and stay there, retitled where a title
   changed. (D788, D789, D790, D791, 2026-11-21)
+- **A move to the background is a copy** — journal-forks "after "Move to
+  background and exit" the run stays stopped with its session and
+  carries the client's words from the fork's failed notification": its
+  link Then reads "recorded as forked from "S1" as a copy, known from its
+  transcript, the workflow's notification then adding the client's words
+  to the run "r1" that had stopped with "S1"" (direction: rewords, to
+  what the client's own transcript shows). Bound scenarios touched: that
+  one, bound in the same change with the fork's transcript replayed.
+  (D838 amends D862, 2026-11-21)
 - **The read list of 2026-11-21, answered as its review recommended** —
   the twenty items of `docs/review/beta5-read-list-3.md` (D801, D803,
   D804). journal-workflow-continuity: the D489 outline's lane holds each

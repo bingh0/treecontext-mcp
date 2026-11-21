@@ -351,21 +351,18 @@ export function sessionStartDoor(input: Record<string, unknown>, extra: Record<s
   }
 }
 
-/** D892: a /clear in a copy whose own line holds no chapter summary is
- *  not told that none exists: the packet points at the original's as of
- *  the fork, by its id, and offers it as no target for supersession. */
-function copyPointerIn(db: DatabaseType, chain: readonly string[], text: string): string {
-  let copy: ForkLink | null = null
+/** D892: the line a /clear's packet in a copy says where its own line
+ *  holds no chapter summary: the original's as of the fork, by its id, how
+ *  to read it, and no target for supersession; null where the chain holds
+ *  no copy (buildClearPacket says then what it always said). */
+function copyPointerOf(db: DatabaseType, chain: readonly string[]): string | null {
   try {
-    for (const s of chain) { const l = forkLinkOfStart(db, s); if (l !== null && l.kind === 'copy' && l.origin !== null) { copy = l; break } }
-  } catch { return text }
-  if (copy === null || copy.origin === null) return text
-  const lines = text.split('\n')
-  const at = lines.findIndex((l) => l.startsWith('No chapter summary or bookmark exists for this session') || l === 'No chapter summary exists for this session.')
-  if (at === -1) return text
-  const rest = /;\s*(re-oriented .*)$/.exec(lines[at]!)?.[1]
-  lines[at] = copyChapterPointerLine(copy.origin, copy.at, originChapterAsOfFork(db, copy.origin, copy.at)) + (rest !== undefined ? ` This packet is ${rest}` : '')
-  return lines.join('\n')
+    for (const s of chain) {
+      const l = forkLinkOfStart(db, s)
+      if (l !== null && l.kind === 'copy' && l.origin !== null) return copyChapterPointerLine(l.origin, l.at, originChapterAsOfFork(db, l.origin, l.at))
+    }
+  } catch { /* the packet says what it always said */ }
+  return null
 }
 
 /** The chain a fork's start reads its runs in: the store's links, the
@@ -739,14 +736,15 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             } catch (err) {
               dbg('hook:session-start', 'the open runs could not be read — left out of the packet', { error: messageOf(err) })
             }
-            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, kept, runsPlacement)
+            const pointer = copyPointerOf(db, chain)
+            const packet = buildClearPacket(db, chain, now.getTime() / 1000, localDate, kept, runsPlacement, pointer !== null ? { noChapterLine: pointer } : {})
             carriedFound = true
             if (packet.nudged) {
               try { markNudged(db, chain, localDate) } catch (err) {
                 dbg('hook:session-start', 'nudge mark FAILED — the nudge repeats', { error: messageOf(err) })
               }
             }
-            payload = copyPointerIn(db, chain, packet.text)
+            payload = packet.text
           }
         } catch (err) {
           const why = isLocked(err) ? `the store is locked by another process (${messageOf(err)})` : messageOf(err)

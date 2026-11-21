@@ -284,11 +284,23 @@ export function resolveDbPath(cwd?: string): string {
   const replay = replaying()
   if (replay !== null) return replay.dbPath
   const effectiveCwd = cwd || process.cwd()
+  // One hook process resolves its store once per directory: the
+  // dispatcher's fork pre-step (fork-event.ts) and the hook it runs next
+  // ask for the same one, and the resolution reads the bindings and walks
+  // the directory (about 10 ms measured).
+  // Keyed by what the resolution reads beside the directory, so an
+  // in-process caller that changes the home or the bindings file is not
+  // handed an earlier answer.
+  const key = [effectiveCwd, process.env['HOME'] ?? '', process.env['USERPROFILE'] ?? '', process.env['TREECONTEXT_BINDINGS_FILE'] ?? '', process.env['TREECONTEXT_STORE'] ?? '', process.env['TREECONTEXT_HOME'] ?? ''].join('\u0000')
+  const hit = resolvedDbPaths.get(key)
+  if (hit !== undefined) return hit
   const { storeName, source } = resolveStoreName(effectiveCwd)
   const path = resolveStorePath(storeName)
   dbg('hook', 'resolveDbPath', { cwd: effectiveCwd, storeName, source, path })
+  resolvedDbPaths.set(key, path)
   return path
 }
+const resolvedDbPaths = new Map<string, string>()
 
 /** Stage one event. `andThen` runs on the same write connection after the
  *  staged row lands — the Stop hook records its bookmark ask there rather

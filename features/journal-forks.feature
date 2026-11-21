@@ -253,19 +253,21 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # Rests on terminal-exit-move-to-background (SessionEnd "prompt_input_exit"
   # at line 18, SessionStart "fork" at 19 with no prompt id, the "failed"
   # notification naming the original launch's task at 21, a list of
-  # background tasks naming none at 26, SessionEnd "other" at 28). Replay:
-  # per-session client, the fork under a stand-in of its own.
-  @D862
+  # background tasks naming none at 26, SessionEnd "other" at 28) and the
+  # committed projection of the fork's own transcript (D838, D839).
+  # Replay: per-session client, the fork under a stand-in of its own.
+  @D862 @D838
   Scenario: after "Move to background and exit" the run stays stopped with its session and carries the client's words from the fork's failed notification
     Given a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" each inside a tool call that has not returned, in the session "S1"
     When the developer exits choosing "Move to background and exit", the client ending the session "S1" with the reason "prompt_input_exit" and starting the session "S2" with the source "fork", and the first prompt of the session "S2" is the workflow's notification with the status "failed"
     Then an agent that reads the run "r1" sees it "stopped with its session" and not as finished
     And an agent that reads the run "r1" sees beside it the client's words, quoted and marked as the client's: the status "failed" and that the workflow could not be resumed
     And an agent that reads the run "r1" sees "s1" "ended with a summary" and "s2" and "s3" each "ended without a stop event"
-    And a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1", known from the workflow's notification, the first of its events to reach the journal after its start, which named the task of the run "r1"
+    And a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1" as a copy, known from its transcript, the workflow's notification then adding the client's words to the run "r1" that had stopped with "S1"
 
-  # Rests on terminal-exit-move-to-background. Replay: per-session client.
-  @D862
+  # Rests on terminal-exit-move-to-background and the fork's transcript.
+  # Replay: per-session client.
+  @D862 @D838
   Scenario: the fork's failed notification does not reopen, finish or relaunch the stopped run
     Given a workflow whose run "r1" reads "stopped with its session" after the session "S1" was moved to the background, and the session "S2" forked from it
     When the workflow's notification with the status "failed" arrives in the session "S2", the client's next list of what runs in the background in the session "S2" names no task, and the session "S2" ends with the reason "other"

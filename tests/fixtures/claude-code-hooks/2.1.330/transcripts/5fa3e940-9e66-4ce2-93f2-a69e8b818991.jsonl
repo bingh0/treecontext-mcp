@@ -2,7 +2,7 @@
 {"type":"permission-mode","sessionId":"5fa3e940-9e66-4ce2-93f2-a69e8b818991"}
 {"type":"atis-latch","sessionId":"5fa3e940-9e66-4ce2-93f2-a69e8b818991"}
 {"type":"tools-used","sessionId":"5fa3e940-9e66-4ce2-93f2-a69e8b818991"}
-{"type":"derived-from","sessionId":"5fa3e940-9e66-4ce2-93f2-a69e8b818991"}
+{"type":"derived-from","v":1,"sessionId":"5fa3e940-9e66-4ce2-93f2-a69e8b818991","sessions":[{"type":"claude_code_session","id":"6b7ba05c-cb93-436f-a71c-21f86de88e7b","via":"fork"}]}
 {"type":"file-history-snapshot"}
 {"type":"file-history-snapshot"}
 {"type":"attachment","sessionId":"5fa3e940-9e66-4ce2-93f2-a69e8b818991","uuid":"67843481-cc47-4f62-a841-53d99f705362","parentUuid":null,"timestamp":"2026-11-21T15:14:54.219Z"}

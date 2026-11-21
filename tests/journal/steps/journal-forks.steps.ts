@@ -43,7 +43,9 @@ import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging, hookJson, type CaptureWorld } from '../capture-harness.js'
-import { recordedSession, replayPerSession, startSessionClient, type SessionClient, type ReplayedEvent } from '../standins.js'
+import { recordedSession, replayPerSession, startSessionClient, registerThroughLibrary, type SessionClient, type ReplayedEvent } from '../standins.js'
+import { liveProcess } from '../run-world.js'
+import { mintTicket } from '../../../src/ticket.js'
 import { type InstallWorld, openInstallWorld, tcCli, type CliRun } from '../install-harness.js'
 import { TS_ROOT } from '../proc.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
@@ -119,6 +121,9 @@ const LATER = 'terminal-clear-with-subagents-running.ndjson'
 const FORK = 'terminal-fork-with-workflow-running.ndjson'
 const FORK_FLAG = 'terminal-fork-session-flag.ndjson'
 const MOVED = 'terminal-exit-move-to-background.ndjson'
+/** A workflow subagent runs one worker through `treecontext run` (its
+ *  session: lines 13 to 18). */
+const WORKER = 'workflow-1-subagent-1-worker.ndjson'
 /** The recorded /clear whose end and start a test-made /clear replays, the
  *  session ids of the test's put in (no recording holds a /clear in a fork). */
 const CLEARED = 'terminal-clear-with-subagents-running.ndjson'
@@ -222,6 +227,12 @@ async function branchFires(w: ForksWorld, o: { oldInstall?: boolean } = {}): Pro
   const fk = fkOf(w)
   const { end, start } = branchLines(fk.events)
   const at = yesterdayLocal(11)
+  // The branch's own transcript, as the client wrote it, where the replay
+  // points the start's transcript path: committed for the branch of
+  // terminal-branch-with-subagents-running only; the other branch's start
+  // finds no file (the link is the prompt id's either way).
+  const branchTranscript = join(TS_ROOT, 'tests', 'fixtures', 'claude-code-hooks', V, 'transcripts', `${String(fk.events[start]!['session_id'])}.jsonl`)
+  if (existsSync(branchTranscript)) placeTranscript(w, start, transcriptRowsOf(String(fk.events[start]!['session_id'])))
   fire(w, end, end, at, o)
   fk.starts['S2'] = contextOf(fire(w, start, start, at + 1, o).flatMap((r) => r.stdout))
   await drainStaging(w)
@@ -384,6 +395,7 @@ function threeTwoInCall(w: ForksWorld): void {
 export const forksDefiner = (reg: Registry<ForksWorld>): void => {
   copiesDefiner(reg)
   otherForksDefiner(reg)
+  workerDefiner(reg)
   // ── a /branch (D885, D886, D864) ────────────────────────────────────
 
   // One wording for two recordings (a /branch's and a move to the
@@ -984,7 +996,11 @@ async function flagUpToCopy(w: ForksWorld): Promise<Fk> {
 /** The copy's transcript as the test edits it (not a recording): the
  *  committed projection with each id naming `drop` taken out of its rows. */
 function withoutSession(rows: Array<Record<string, unknown>>, drop: string): Array<Record<string, unknown>> {
-  return rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k, v]) => !((k === 'session_id' || k === 'requestSessionId') && v === drop))))
+  return rows
+    // the client's provenance row naming it goes whole
+    .filter((r) => !(r['type'] === 'derived-from' && JSON.stringify(r['sessions'] ?? []).includes(JSON.stringify(drop))))
+    .map((r) => Object.fromEntries(Object.entries(r).filter(([k, v]) => !((k === 'session_id' || k === 'requestSessionId') && v === drop)
+      && !(k === 'forkedFrom' && JSON.stringify(v).includes(JSON.stringify(drop))))))
 }
 
 const copiesDefiner = (reg: Registry<ForksWorld>): void => {
@@ -1011,7 +1027,9 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     const link = forkRowOf(w, fk.sessions['S2']!)
     expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy', start: 'seen' })
-    expect(String(link!['sign'])).toBe(`its transcript names the session ${fk.sessions['S1']!} in the rows it carried`)
+    // Known from the client's provenance row (D839), its word kept.
+    expect(String(link!['sign'])).toBe(`its transcript's provenance row names the session ${fk.sessions['S1']!} (the client's word: via "background")`)
+    expect(sql(w, "SELECT json_extract(value, '$.via') AS via FROM store_config WHERE key = ?", FORK_LINK_PREFIX + fk.sessions['S2']!)).toEqual([{ via: 'background' }])
     expect(sql(w, 'SELECT key FROM store_config WHERE key IN (?, ?)', `session_chain:${fk.sessions['S2']!}`, `session_chain:${fk.sessions['S1']!}`)).toEqual([])
   })
 
@@ -1227,7 +1245,12 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const start = copyStart(fk)
     const s2 = 'f0f0f0f0-0000-4000-8000-00000000f0f2'
     fk.sessions['S2'] = s2
-    const rows = transcriptRowsOf(fk.sessions['S1']!).map((r): Record<string, unknown> => ({ ...r, sessionId: s2 }))
+    // As the client writes a fork of a fork: its provenance row names the
+    // session it was made from, S1 (test-made: S1's own row, which names S0,
+    // made to name S1, as a fork of S1 would).
+    const rows = transcriptRowsOf(fk.sessions['S1']!).map((r): Record<string, unknown> => (r['type'] === 'derived-from'
+      ? { ...r, sessionId: s2, sessions: [{ type: 'claude_code_session', id: fk.sessions['S1']!, via: 'fork' }] }
+      : { ...r, sessionId: s2 }))
     const carried = rows.filter((r) => typeof r['session_id'] === 'string' || typeof r['requestSessionId'] === 'string')
     expect(carried.some((r) => r['session_id'] === fk.sessions['S0'])).toBe(true)
     const newest = [...carried].sort((a, b) => Date.parse(String(a['timestamp'])) - Date.parse(String(b['timestamp']))).at(-1)!
@@ -1448,8 +1471,8 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
   // terminal-exit-move-to-background: S1's end "prompt_input_exit" at line
   // 18, the fork's start at 19 (no prompt id), its InstructionsLoaded at 20
   // (no hook), the "failed" notification at 21; the fork under a client of
-  // its own. The replay writes no transcript for the fork (the client's
-  // own names S1, README: not committed), so the start shows nothing.
+  // its own, its own transcript (the committed projection) where its start
+  // points, as the field has it (D838).
   reg.define(/^the developer exits choosing "Move to background and exit", the client ending the session "S1" with the reason "prompt_input_exit" and starting the session "S2" with the source "fork", and the first prompt of the session "S2" is the workflow's notification with the status "failed"$/, async (w: ForksWorld) => {
     expect(w.fk?.given).toBe('three, one finished, two inside a call')
     const fk = await openRecording(w, MOVED)
@@ -1465,6 +1488,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     const at = yesterdayLocal(11)
     fire(w, end, end, at)
     fk.at['exit'] = endMomentOf(w, fk.sessions['S1']!, at)
+    placeTranscript(w, end + 1, transcriptRowsOf(fk.sessions['S2']!))
     fk.starts['S2'] = contextOf(fire(w, end + 1, end + 1, at + 1).flatMap((r) => r.stdout))
     const fired = fire(w, end + 2, prompt, at + 2)
     // the first of the fork's events to reach the journal after its start
@@ -1505,13 +1529,19 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     }
   })
 
-  reg.define(/^a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1", known from the workflow's notification, the first of its events to reach the journal after its start, which named the task of the run "r1"$/, (w: ForksWorld) => {
+  reg.define(/^a reader of the store by plain SQL finds the session "S2" recorded as forked from "S1" as a copy, known from its transcript, the workflow's notification then adding the client's words to the run "r1" that had stopped with "S1"$/, (w: ForksWorld) => {
     const fk = fkOf(w)
     const link = forkRowOf(w, fk.sessions['S2']!)
-    expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'event', start: 'seen', followed: 1 })
-    expect(String(link!['sign'])).toBe(`its event UserPromptSubmit named the task ${fk.run!.task} (a workflow's notification) of session ${fk.sessions['S1']!}`)
-    expect(Number(link!['at']) - fk.at['notification']!).toBeGreaterThanOrEqual(0)
-    expect(Number(link!['at']) - fk.at['notification']!).toBeLessThan(2)
+    expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy', start: 'seen' })
+    expect(String(link!['sign'])).toBe(`its transcript's provenance row names the session ${fk.sessions['S1']!} (the client's word: via "fork")`)
+    // linked at its start, before the notification
+    expect(Number(link!['at'])).toBeLessThan(fk.at['notification']!)
+    // the copy follows nothing: its edge is not walked
+    expect(link!['followed']).toBeNull()
+    // and the notification added the client's words to the stopped run, said in S2
+    const [words] = sql<{ value: string }>(w, 'SELECT value FROM store_config WHERE key = ?', `workflow_client_words:${fk.run!.task}`)
+    expect(JSON.parse(words!.value)).toMatchObject({ status: 'failed', session: fk.sessions['S2'] })
+    expect(sql(w, 'SELECT unlisted_by FROM workflow_launches WHERE run = ?', fk.run!.run)[0]).toMatchObject({ unlisted_by: expect.stringContaining('prompt_input_exit') })
   })
 
   // ── the failed notification reopens nothing (D862) ──────────────────
@@ -1524,12 +1554,13 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     fk.sessions = { S1: String(fk.events[0]!['session_id']), S2: String(fk.events[end + 1]!['session_id']) }
     fire(w, end, end, yesterdayLocal(11))
     fk.at['exit'] = endMomentOf(w, fk.sessions['S1']!, yesterdayLocal(11))
+    placeTranscript(w, end + 1, transcriptRowsOf(fk.sessions['S2']!))
     fk.starts['S2'] = contextOf(fire(w, end + 1, end + 1, yesterdayLocal(11) + 1).flatMap((r) => r.stdout))
     fk.at['next'] = end + 2
     await drainStaging(w)
     const head = headOf(await readRunAt(w, fk.run.run, yesterdayLocal(11) + 60))
     expect(head.facts['state']).toBe(STATE_STOPPED_WITH_SESSION)
-    expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ kind: 'unknown', origin: null })
+    expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ kind: 'copy', origin: fk.sessions['S1'] })
     fk.snapshot = JSON.stringify(sql(w, 'SELECT * FROM workflow_launches'))
   })
 
@@ -1754,5 +1785,55 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(row!.next).toBe(1)
     expect(row!.status).not.toBe('superseded')
     expect(row!.superseded).toBeNull()
+  })
+}
+
+// ── a session holding a worker's ticket (D888) ──────────────────────────
+
+/** workflow-1-subagent-1-worker (2.1.330): the main session to the
+ *  subagent's starting call (lines 1 to 12); the worker the call ran,
+ *  registered by the ticket door's library call (the stand-in for
+ *  `treecontext run`'s registration, registerThroughLibrary), its ticket
+ *  minted for that registration; the recorded worker session (lines 13 to
+ *  18) replayed with that ticket and lane in its environment, as the door
+ *  hands them to the child, under a client of its own. */
+const workerDefiner = (reg: Registry<ForksWorld>): void => {
+  reg.define(/^a workflow subagent that runs one worker through treecontext run$/, async (w: ForksWorld) => {
+    const fk = await openRecording(w, WORKER)
+    const main = String(fk.events[0]!['session_id'])
+    const worker = String(fk.events.find((e) => e['session_id'] !== main)!['session_id'])
+    const first = fk.events.findIndex((e) => e['session_id'] === worker)
+    fire(w, 0, first - 1, yesterdayLocal(10))
+    await drainStaging(w)
+    fk.sessions = { S1: main, worker }
+    const fields = { run: 'wfw1a', noKey: true, role: 'probe-worker', parent: { id: main }, mintedAt: yesterdayLocal(10) + first }
+    const leg = await registerThroughLibrary(w as never, 'worker', {
+      door: 'library', ticket: { parent: fields.parent, run: fields.run, key: null, role: fields.role, mintedAt: fields.mintedAt }, process: liveProcess(),
+    })
+    fk.notes = { lane: leg.sessionId, ticket: mintTicket(fields) }
+    expect(String(fk.events[first + 2]!['prompt'] ?? fk.events.find((e) => e['session_id'] === worker && e['hook_event_name'] === 'UserPromptSubmit')!['prompt'])).toContain('worker of the run "wfw1a"')
+  })
+
+  reg.define(/^the worker's session runs and ends, its start (seen by the journal|never reaching the journal)$/, async (w: ForksWorld, start: unknown) => {
+    const fk = fkOf(w)
+    const worker = fk.sessions['worker']!
+    const lines = fk.events.flatMap((e, i) => (e['session_id'] === worker ? [i] : []))
+    expect(fk.events[lines.at(-1)!]!['hook_event_name']).toBe('SessionEnd')
+    const startLine = lines.find((i) => fk.events[i]!['hook_event_name'] === 'SessionStart')!
+    const env = { ...clockAt(yesterdayLocal(11)), TREECONTEXT_TICKET: fk.notes!['ticket']!, TREECONTEXT_WORKER_SESSION: fk.notes!['lane']! }
+    const fired = replayPerSession(w, fk.events, fk.clients, { lines: (l) => lines.includes(l) && (start === 'seen by the journal' || l !== startLine), env })
+    expect(fired.some((r) => r.line === startLine), 'the start reached the journal as the row says').toBe(start === 'seen by the journal')
+    await drainStaging(w)
+  })
+
+  reg.define(/^an agent that reads the worker's session sees it as the worker of its run and not as a fork$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const read = await readSession(w, fk.sessions['worker']!)
+    expect(read['state']).toBe('worker')
+    expect(read['worker']).toMatchObject({ lane: fk.notes!['lane'], run: 'wfw1a', role: 'probe-worker' })
+    expect(read['forked_from']).toBeUndefined()
+    expect(forkRowOf(w, fk.sessions['worker']!)).toBeNull()
+    // no self registration of its own, never a fork's
+    expect(sql(w, "SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ''", fk.sessions['worker']!)).toEqual([])
   })
 }

@@ -480,7 +480,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
     `SELECT started_at${hasEnd ? ', ended, noticed_at, noticed_by' : ''}${hasPid ? ', host, pid, proc_start, proc_start_token' : ''}${ns ? ', proc_ns' : ''}
        FROM session_registry WHERE session_id = ? AND agent_id = ''`,
   ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null } | undefined
-  if (!row) return null
+  if (!row) return workerClientReadOf(db, sessionId)
   const base = { session_id: sessionId, started_at: isoOf(row.started_at), ...forkFactsOf(db, sessionId) }
   if (row.ended === SESSION_ENDED_BY_EVENT && row.noticed_at != null) {
     const reason = heldEndReasonOf(db, sessionId)
@@ -512,6 +512,26 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
     unknown: `this machine cannot say whether process ${row.pid} exists`,
   }
   return { ...base, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+}
+
+/** A client session that is a worker's (D295, D888): no self of its own,
+ *  linked to the worker lane its ticket door registered. It is read as the
+ *  worker of its run, never as a fork; null where no worker names it. */
+function workerClientReadOf(db: RegistryHandle, sessionId: string): Record<string, unknown> | null {
+  if (!registryHasColumn(db, 'client_sessions')) return null
+  try {
+    const r = db.prepare(`SELECT session_id, run, agent_type AS role, client_sessions FROM session_registry WHERE kind = 'worker' AND client_sessions IS NOT NULL AND instr(client_sessions, ?) > 0 LIMIT 1`)
+      .get(JSON.stringify(sessionId)) as { session_id: string; run: string | null; role: string | null; client_sessions: string } | undefined
+    if (!r) return null
+    const links = JSON.parse(r.client_sessions) as Array<{ id: string; linked_by?: string; at?: number }>
+    const link = links.find((l) => l.id === sessionId)
+    if (!link) return null
+    return {
+      session_id: sessionId, state: 'worker',
+      worker: { lane: r.session_id, run: r.run, role: r.role, linked_by: link.linked_by ?? null, ...(typeof link.at === 'number' ? { linked_at: isoOf(link.at) } : {}) },
+      says: `the client session of the ${r.role ?? 'unnamed'} worker${r.run !== null ? ` of the run "${r.run}"` : ''}, in the worker lane ${r.session_id}: no self of this checkout and never a fork`,
+    }
+  } catch { return null }
 }
 
 /** What a session read says of forks (D860, D867, D868, D872): where the

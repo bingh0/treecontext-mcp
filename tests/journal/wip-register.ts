@@ -700,11 +700,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   //  - a copy that ends while the original's workflow runs: rows 1 (claude
   //    stop, rec5e) and 2 (an exit typed in the copy, no recording) wait;
   //    row 3 (killed) binds, the copy's client ended by the test;
-  //  - a session holding a worker's ticket: needs the recorded worker
-  //    session replayed under the ticket door's registration and its
-  //    ticket, which the unit did not build; its unseen-start row needs a
-  //    late link of the worker's client session to its lane, which no code
-  //    does (the unit's report proposes it).
   {
     feature: 'journal-forks',
     reason: 'The fork unit is built (D860, D861, D862 and the rulings beside them); the scenarios named here wait for the recordings being made (rec5d, rec5e, rec5f), for a recording that joins a /clear and a /branch, or for the ticketed worker\'s replay (the comment above). Leaves when they bind.',
@@ -715,7 +710,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       'a /branch of a session that continues a /clear carries the open run launched before the /clear',
       "a copy's turn while the original's workflow runs, its list of background tasks <list>, neither carries nor judges the original's run",
       "a copy that <ending> while the original's workflow runs stops nothing of the original's",
-      "a session holding a worker's ticket is never read as a fork, its start <start>",
     ],
   },
 ]

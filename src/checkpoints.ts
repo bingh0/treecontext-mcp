@@ -625,6 +625,9 @@ export interface ClearPacket {
  */
 export function buildClearPacket(
   db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = [], runs?: PacketRunsPlacement,
+  /** D892: where the chain holds no chapter summary, the line said in place
+   *  of "no chapter summary exists" (a copy's pointer to its original's). */
+  opts: { noChapterLine?: string } = {},
 ): ClearPacket {
   // The chain's root names "this session" for the once-a-day nudge: every
   // clear mints a new id, and a mark keyed on the newest would never be
@@ -646,7 +649,7 @@ export function buildClearPacket(
     lines.push(`Bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId})${between}: ${checkpointBody(bookmark)}`)
     lines.push(referencedByLine(db, bookmark, nowSec))
   }
-  if (!chapter && bookmark) lines.push('No chapter summary exists for this session.')
+  if (!chapter && bookmark) lines.push(opts.noChapterLine ?? 'No chapter summary exists for this session.')
   // D643: after the chapter and the bookmark, each one line and none of
   // them giving way to the budget: the lines of the field check and the
   // like, which the caller hands in. They are spliced in below, after the
@@ -665,7 +668,9 @@ export function buildClearPacket(
 
   if (!anchor) {
     const entries = countSessionEntries(db, chain, -1e15)
-    lines.push(`No chapter summary or bookmark exists for this session; re-oriented from its ${plural(entries, 'recent entry', 'recent entries')}.`)
+    lines.push(opts.noChapterLine !== undefined
+      ? `${opts.noChapterLine} This packet is re-oriented from this session's ${plural(entries, 'recent entry', 'recent entries')}.`
+      : `No chapter summary or bookmark exists for this session; re-oriented from its ${plural(entries, 'recent entry', 'recent entries')}.`)
     if (turns.length === 0) lines.push('No developer turn is in the journal for this session yet.')
     else lines.push(`Your newest ${turns.length} of ${plural(turnsTotal, 'turn')}, oldest first (${omitted} older turns omitted):`)
   } else if (turns.length === 0) {
