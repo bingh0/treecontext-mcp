@@ -1,7 +1,19 @@
 /**
  * journal-workflow-briefs: the scenarios of the beta.5 briefs cut bound in
- * unit 17 (D502, D503, D532, D534, D505). The rest of the feature is held
- * open in tests/journal/wip-register.ts, each with why.
+ * unit 17 (D502, D503, D532, D534, D505) and unit 16 (D499, D500: a named
+ * type `reviewer` in a workflow under a brief). The rest of the feature is
+ * held open in tests/journal/wip-register.ts, each with why.
+ *
+ * Unit 16's workflows are workflow-reviewers-under-a-brief (2.1.330: a
+ * brief, a launch of 2 reviewers and 2 default subagents, a launch of 1
+ * reviewer) and, for 2 reviewers alone, workflow-named-agent-type
+ * (2.1.328). A step that names a launch's size binds only the sizes a
+ * recording holds (LAUNCH_SIZES); the outline's other rows stay unbound.
+ * The recorded main agent's own brief (under the run "wrev") is left out of
+ * the replay: the scenario's brief is the harness's, through the library,
+ * as is the checkpoint in effect. The recorded reviewers' checkpoint
+ * inserts are replayed as recorded, their beta.4 replies included: no Then
+ * here reads them (they name the run "wrev" and the key "review").
  *
  * Every Given that is a workflow is a session recorded from Claude Code
  * (tests/fixtures/claude-code-hooks), replayed event by event through the
@@ -42,6 +54,16 @@ export interface WorkflowBriefsWorld extends RunWorld {
   readerText?: string
   /** Rows exactly as SQLite held them before the store was run, by id. */
   heldRows?: Record<string, string>
+  /** The launch of the recorded session a scenario names, and the launches
+   *  replayed so far, in order. */
+  launch?: RecordedLaunch
+  launches?: RecordedLaunch[]
+  /** The brief's run and key the scenario wrote. */
+  brief?: { run: string; key: string }
+  /** The subagents a scenario picked from a launch, by agent id. */
+  picked?: { reviewer: string; default?: string }
+  /** The replies of an agent's reads, by what was read. */
+  replies?: Record<string, Record<string, unknown>>
 }
 
 const DAY = 86_400
@@ -101,6 +123,92 @@ function replay(w: WorkflowBriefsWorld, last = Infinity): ReplayedEvent[] {
   try { clientRunFilesBeside(w, version, file) } catch { /* a recording with no run files */ }
   w.fired = [...(w.fired ?? []), ...replayRecordedSession(w, events, { lines: (l) => l <= last })]
   return w.fired
+}
+
+/** One workflow launch of a recorded session: the run its launch names,
+ *  the recorded lines from the prompt that launched it to the line before
+ *  the next launch's prompt, and the subagents it started, by type. */
+interface RecordedLaunch { run: string; from: number; to: number; reviewers: string[]; defaults: string[] }
+
+/** The launches of a recorded session, in order, and the lines before its
+ *  first prompt (the session's start). */
+function launchesOf(events: Array<Record<string, unknown>>): { head: number; launches: RecordedLaunch[] } {
+  const prompts = events.flatMap((e, i) => (e['hook_event_name'] === 'UserPromptSubmit' ? [i] : []))
+  const at = events.flatMap((e, i) => {
+    const launch = e['hook_event_name'] === 'PostToolUse' ? workflowLaunchOf(e['tool_name'], e['tool_response']) : null
+    return launch !== null ? [{ line: i, run: launch.run }] : []
+  })
+  const froms = at.map((l) => prompts.filter((p) => p < l.line).at(-1)!)
+  const launches = at.map((l, i) => {
+    const to = i + 1 < at.length ? froms[i + 1]! - 1 : events.length - 1
+    const starts = events.slice(froms[i]!, to + 1).filter((e) => e['hook_event_name'] === 'SubagentStart')
+    const of = (type: string): string[] => starts.filter((e) => e['agent_type'] === type).map((e) => String(e['agent_id']))
+    return { run: l.run, from: froms[i]!, to, reviewers: of('reviewer'), defaults: of('workflow-subagent') }
+  })
+  return { head: prompts[0]!, launches }
+}
+
+/** The recording of reviewers under a brief (2.1.330): one session, a brief
+ *  written by the main agent, then two launches, the first of 2 reviewers
+ *  and 2 default subagents, the second of 1 reviewer (README, 2.1.330). */
+const REVIEWERS = { version: '2.1.330', file: 'workflow-reviewers-under-a-brief.ndjson' } as const
+
+/** The recorded launches whose script started reviewers beside default
+ *  subagents, by those two numbers: the only sizes a step may name. */
+const LAUNCH_SIZES: ReadonlyArray<{ reviewers: number; defaults: number; version: string; file: string; launch: number }> = [
+  { reviewers: 2, defaults: 0, version: '2.1.328', file: 'workflow-named-agent-type.ndjson', launch: 0 },
+  { reviewers: 2, defaults: 2, ...REVIEWERS, launch: 0 },
+]
+
+/** The recorded session `file`, its launch number `n` picked as the
+ *  scenario's launch (`w.launch`); none replayed yet. */
+function pickLaunch(w: WorkflowBriefsWorld, version: string, file: string, n: number): RecordedLaunch {
+  const events = recordedSession(version, file)
+  const { launches } = launchesOf(events)
+  w.recorded = { file, version, events }
+  w.launch = launches[n]!
+  return w.launch
+}
+
+/** The session's start, then the launch picked, replayed; the recorded
+ *  lines between them (in 2.1.330 the main agent's own brief, under the
+ *  run "wrev") are left out: the scenario's brief is the harness's. */
+function replayLaunch(w: WorkflowBriefsWorld, launch: RecordedLaunch): void {
+  const { head } = launchesOf(w.recorded!.events)
+  const { version, file, events } = w.recorded!
+  if (w.fired === undefined) {
+    clientRunFilesBeside(w, version, file)
+    w.fired = replayRecordedSession(w, events, { lines: (l) => l < head })
+  }
+  w.fired = [...w.fired, ...replayRecordedSession(w, events, { lines: (l) => l >= launch.from && l <= launch.to })]
+}
+
+/** A read through the tools, parsed. */
+async function read(w: WorkflowBriefsWorld, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  await sessionClient(w)
+  return parseTool(await w.client!.callTool({ name, arguments: args }))
+}
+const nodesOf = (reply: Record<string, unknown>): Array<Record<string, unknown>> =>
+  (reply['nodes'] ?? []) as Array<Record<string, unknown>>
+const metaOf = (n: Record<string, unknown>): Record<string, unknown> => (n['metadata'] ?? {}) as Record<string, unknown>
+
+/** The leg registrations a read of a brief's run lists, by agent id. */
+function registrationsOf(reply: Record<string, unknown>): Map<string, { text: string; facts: Record<string, unknown> }> {
+  const out = new Map<string, { text: string; facts: Record<string, unknown> }>()
+  for (const n of nodesOf(reply)) {
+    if (metaOf(n)['kind'] !== 'leg-registration') continue
+    const facts = metaOf(n)['_leg_registration'] as Record<string, unknown>
+    out.set(String(facts['agent_id']), { text: String(n['content']), facts })
+  }
+  return out
+}
+
+/** Whether a leg's registration, as a read of its brief's run gives it,
+ *  names the workflow launch `run` as where it ran (D499). */
+function namesLaunch(reg: { text: string; facts: Record<string, unknown> } | undefined, run: string): void {
+  expect(reg, 'the read lists the leg').toBeDefined()
+  expect(reg!.facts['workflow_run']).toBe(run)
+  expect(reg!.text).toContain(`in the workflow launch of the run "${run}"`)
 }
 
 /** What the SubagentStart hook printed for each subagent the replay started,
@@ -308,6 +416,7 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
   define(/^a brief for the agent type "([^"]+)" naming the run "([^"]+)" and the key "([^"]+)"$/, async (w, role, run, key) => {
     await openRunWorld(w)
     await briefFor(w, role!, run!, key!)
+    w.brief = { run: run!, key: key! }
   })
 
   define(/^the run "([^"]+)" closed$/, async (w, run) => {
@@ -385,5 +494,164 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     expect(lines, `no line says closing the run "${run}" ends the brief:\n${w.readerText}`).not.toHaveLength(0)
     if (role !== undefined) expect(lines.some((l) => l.includes(`Closing the run "${run}" ends the brief for ${role}`))).toBe(true)
     else expect(lines.some((l) => /role "reviewer"/.test(l))).toBe(true)
+  })
+
+  // ── D499: the brief's run names the launch each leg ran in ────────
+  // From workflow-reviewers-under-a-brief (2.1.330): its first launch
+  // started 2 reviewers (and 2 default subagents), its second 1 reviewer.
+  // "A reviewer leg ... that ran in a first workflow launch" holds of each
+  // of the first launch's two, and the Then is checked for both.
+
+  define(/^a reviewer leg of that brief that ran in a first workflow launch$/, (w) => {
+    const launch = pickLaunch(w, REVIEWERS.version, REVIEWERS.file, 0)
+    replayLaunch(w, launch)
+    w.launches = [launch]
+    const legs = sql<{ agent_id: string }>(w, "SELECT agent_id FROM session_registry WHERE agent_type = 'reviewer' AND run = ?", w.brief!.run)
+    expect(legs.length, 'a reviewer leg of the brief ran in the first launch').toBeGreaterThan(0)
+    expect(legs.map((l) => l.agent_id).sort()).toEqual([...launch.reviewers].sort())
+  })
+
+  define(/^a second workflow launch starts a subagent of the type "([^"]+)"$/, (w, type) => {
+    const launch = launchesOf(w.recorded!.events).launches[1]!
+    expect(launch.run, 'a launch of its own run').not.toBe(w.launches![0]!.run)
+    expect(type).toBe('reviewer')
+    expect(launch.reviewers).toHaveLength(1)
+    expect(launch.defaults).toHaveLength(0)
+    replayLaunch(w, launch)
+    w.launches!.push(launch)
+  })
+
+  define(/^an agent that reads the run "([^"]+)" sees the first leg beside the first launch's run and the second leg beside the second launch's run$/, async (w, run) => {
+    const regs = registrationsOf(await read(w, 'treecontext_export', { run: run! }))
+    const [first, second] = w.launches!
+    expect([...regs.keys()].sort()).toEqual([...first!.reviewers, ...second!.reviewers].sort())
+    for (const id of first!.reviewers) namesLaunch(regs.get(id), first!.run)
+    for (const id of second!.reviewers) namesLaunch(regs.get(id), second!.run)
+  })
+
+  // ── D500: a reviewer and a default subagent, by every route ───────
+
+  define(/^a reviewer subagent of a workflow that worked under the brief naming the run "([^"]+)" and the key "([^"]+)"$/, async (w, run, key) => {
+    await openRunWorld(w)
+    await briefFor(w, 'reviewer', run!, key!)
+    w.brief = { run: run!, key: key! }
+    const launch = pickLaunch(w, REVIEWERS.version, REVIEWERS.file, 0)
+    replayLaunch(w, launch)
+    const reviewer = launch.reviewers[0]!
+    const row = sql<{ run: string | null; run_key: string | null; workflow_run: string | null }>(w, 'SELECT run, run_key, workflow_run FROM session_registry WHERE agent_id = ?', reviewer)
+    expect(row).toEqual([{ run: run!, run_key: key!, workflow_run: launch.run }])
+    w.picked = { reviewer }
+  })
+
+  define(/^a default subagent of the same workflow launch$/, (w) => {
+    const d = w.launch!.defaults[0]!
+    expect(sql(w, "SELECT 1 FROM session_registry WHERE agent_id = ? AND agent_type = 'workflow-subagent' AND workflow_run = ? AND run IS NULL", d, w.launch!.run)).toHaveLength(1)
+    w.picked!.default = d
+  })
+
+  define(/^an agent reads the role "([^"]+)", then the workflow's run, then the run "([^"]+)" under the key "([^"]+)", then asks for the default subagent by its id$/, async (w, role, run, key) => {
+    w.replies = {
+      role: await read(w, 'treecontext_export', { writer: role! }),
+      workflow: await read(w, 'treecontext_export', { run: w.launch!.run }),
+      briefKey: await read(w, 'treecontext_query', { key_lookup: { run: run!, key: key! } }),
+      byId: await read(w, 'treecontext_export', { writer: w.picked!.default! }),
+    }
+  })
+
+  define(/^each of the agent's three replies, to the read of the role, of the workflow's run and of the brief's run and key, carries the reviewer's lane id$/, (w) => {
+    const id = w.picked!.reviewer
+    const r = w.replies!
+    expect(nodesOf(r['role']!).map((n) => metaOf(n)['_writer_agent_id']), 'the read of the role').toContain(id)
+    expect(((r['workflow']!['lanes'] ?? []) as Array<Record<string, unknown>>).map((l) => l['agent_id']), "the read of the workflow's run").toContain(id)
+    expect(((r['briefKey']!['legs'] ?? []) as Array<Record<string, unknown>>).map((l) => l['agent_id']), "the read of the brief's run and key").toContain(id)
+  })
+
+  define(/^the agent's reply to the read of the workflow's run and its reply to the read by id each carry the default subagent's lane id$/, (w) => {
+    const id = w.picked!.default!
+    const r = w.replies!
+    expect(((r['workflow']!['lanes'] ?? []) as Array<Record<string, unknown>>).map((l) => l['agent_id']), "the read of the workflow's run").toContain(id)
+    const own = nodesOf(r['byId']!)
+    expect(own.length, 'the read by id').toBeGreaterThan(0)
+    for (const n of own) expect(metaOf(n)['_writer_agent_id']).toBe(id)
+  })
+
+  // ── D500/D499 outline: a launch of reviewers and default subagents ─
+  // Only the sizes a recording holds bind (LAUNCH_SIZES): 2 reviewers and
+  // 0 default subagents (2.1.328), 2 and 2 (2.1.330's first launch). The
+  // checkpoint in effect is the journal's own state, written through the
+  // library before the replay.
+
+  define(/^a brief for the agent type "([^"]+)" naming the run "([^"]+)", the key "([^"]+)" and the reviewer as its checkpointer$/, async (w, role, run, key) => {
+    await openRunWorld(w)
+    await briefFor(w, role!, run!, key!, { checkpointer: role! })
+    w.brief = { run: run!, key: key! }
+  })
+
+  define(/^checkpoint number (\d+) in effect under the key "([^"]+)"$/, async (w, n, key) => {
+    // Earlier reviewer legs' checkpoints, the last of them number n.
+    await seedCheckpoints(w, w.brief!.run, key!, Number(n), 'reviewer')
+  })
+
+  const sizes = LAUNCH_SIZES.map((s) => `${s.reviewers} subagents of the type "reviewer" and ${s.defaults}`).join('|')
+  define(new RegExp(`^a workflow's script that starts (${sizes}) subagents of the type "workflow-subagent"$`), (w, size) => {
+    const [reviewers, defaults] = /^(\d+) .* and (\d+)$/.exec(size!)!.slice(1).map(Number)
+    const s = LAUNCH_SIZES.find((x) => x.reviewers === reviewers && x.defaults === defaults)!
+    const launch = pickLaunch(w, s.version, s.file, s.launch)
+    expect(launch.reviewers).toHaveLength(reviewers!)
+    expect(launch.defaults).toHaveLength(defaults!)
+  })
+
+  define(/^the workflow runs and its result arrives$/, (w) => {
+    replayLaunch(w, w.launch!)
+    const result = w.fired!.find((f) => f.line >= w.launch!.from && f.line <= w.launch!.to && f.event === 'UserPromptSubmit' && taskNotificationOf(f.payload['prompt'])?.status === 'completed')
+    expect(result, "the launch's result arrived").toBeDefined()
+  })
+
+  define(/^an agent that reads the workflow's run sees (\d+) subagents listed, with "([^"]+)" and "([^"]+)" beside each of the (\d+) reviewers$/, async (w, total, run, key, n) => {
+    const reply = await read(w, 'treecontext_export', { run: w.launch!.run })
+    const lanes = (reply['lanes'] ?? []) as Array<Record<string, unknown>>
+    expect(lanes.map((l) => l['agent_id']).sort()).toEqual([...w.launch!.reviewers, ...w.launch!.defaults].sort())
+    expect(lanes).toHaveLength(Number(total))
+    const runRead = reply['run_read'] as Record<string, unknown>
+    const briefed = (runRead['under_a_brief'] ?? []) as Array<Record<string, unknown>>
+    expect(briefed.map((b) => b['agent_id']).sort()).toEqual([...w.launch!.reviewers].sort())
+    expect(briefed).toHaveLength(Number(n))
+    for (const b of briefed) expect([b['brief_run'], b['brief_key']]).toEqual([run, key])
+  })
+
+  define(/^the context the subagent-start hook emits for each reviewer carries checkpoint number (\d+)$/, (w, n) => {
+    const reviewerStarts = new Set(w.recorded!.events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' && w.launch!.reviewers.includes(String(e['agent_id'])) ? [i] : [])))
+    const contexts = [...startContexts(w)].filter(([line]) => reviewerStarts.has(line))
+    expect(contexts).toHaveLength(w.launch!.reviewers.length)
+    const cp = sql<{ node_id: string; content: string }>(w, `SELECT node_id, content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'checkpoint' AND json_extract(metadata_json, '$._checkpoint_number') = ?`, Number(n))
+    expect(cp).toHaveLength(1)
+    for (const [line, context] of contexts) {
+      expect(context, `the reviewer started at line ${line}`).toContain(`Checkpoint number ${n} is in effect under "${w.brief!.key}"`)
+      expect(context).toContain(cp[0]!.node_id)
+      expect(context).toContain(String(cp[0]!.content))
+    }
+  })
+
+  define(/^a reader of the store by plain SQL finds (\d+) lanes of the type "workflow-subagent", none handed a brief$/, (w, n) => {
+    const lanes = sql<{ agent_id: string; run: string | null; brief_id: string | null; kind: string | null }>(w, "SELECT agent_id, run, brief_id, kind FROM session_registry WHERE agent_type = 'workflow-subagent' AND workflow_run = ?", w.launch!.run)
+    expect(lanes).toHaveLength(Number(n))
+    for (const l of lanes) expect({ run: l.run, brief_id: l.brief_id, kind: l.kind }, `the lane ${l.agent_id}`).toEqual({ run: null, brief_id: null, kind: null })
+    // What each was told at its start: the one line of D593, no brief.
+    const defaultStarts = new Set(w.recorded!.events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' && w.launch!.defaults.includes(String(e['agent_id'])) ? [i] : [])))
+    for (const [line, context] of startContexts(w)) if (defaultStarts.has(line)) expect(context).toBe(WORKFLOW_SUBAGENT_START_LINE)
+  })
+
+  define(/^an agent that reads the run "([^"]+)" sees this workflow launch named beside each of its (\d+) reviewer legs$/, async (w, run, n) => {
+    const regs = registrationsOf(await read(w, 'treecontext_export', { run: run! }))
+    expect([...regs.keys()].sort()).toEqual([...w.launch!.reviewers].sort())
+    expect(regs.size).toBe(Number(n))
+    for (const id of w.launch!.reviewers) namesLaunch(regs.get(id), w.launch!.run)
+  })
+
+  define(/^an agent that reads the role "([^"]+)" sees (\d+) lanes from this launch, each with its own id$/, async (w, role, n) => {
+    const nodes = nodesOf(await read(w, 'treecontext_export', { writer: role! }))
+    const ids = new Set(nodes.map((x) => String(metaOf(x)['_writer_agent_id'])).filter((id) => w.launch!.reviewers.includes(id)))
+    expect(ids.size).toBe(Number(n))
+    expect([...ids].sort()).toEqual([...w.launch!.reviewers].sort())
   })
 }

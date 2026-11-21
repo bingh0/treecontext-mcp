@@ -469,22 +469,29 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // The charter pass of D693 for units 16 and 18 (2026-11-20) reworded
     // one row: the D500/D499 outline's row of 1 reviewer and 0 default
     // subagents reads 2 and 0, the size of workflow-named-agent-type
-    // (2.1.328), the only recording whose workflow starts a named type; the
-    // brief and the checkpoint in effect are the journal's own state,
-    // written through the library. Waiting on a new recording: a workflow
-    // that starts a reviewer beside default subagents (D499, D500 and the
-    // outline's other rows), two launches each starting a reviewer (D499),
-    // reviewers that write a checkpoint through treecontext before they end
-    // (D500, D549), and every worker scenario (D507, D508, D530, D531,
-    // D633): no recording holds a workflow subagent starting a headless
-    // worker with `treecontext run`. D549's 64 reviewers stay as 6d3d92a
-    // left them.
+    // (2.1.328); the brief and the checkpoint in effect are the journal's
+    // own state, written through the library.
+    // Unit 16 (2026-11-21) bound, from workflow-reviewers-under-a-brief
+    // (2.1.330: a brief, a launch of 2 reviewers and 2 default subagents,
+    // then a launch of 1 reviewer), D499's brief's run naming each leg's
+    // launch, D500's routes to a reviewer's and a default subagent's lane,
+    // and the outline's rows of 2|0 and 2|2. Left open, each with why:
+    // D499's registration, D500's default subagents and the outline's rows
+    // of 1 reviewer and 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64)
+    // name a launch of 1 reviewer beside 2 default subagents, which no
+    // recording holds (the recorded launch has 2 reviewers); D500's next
+    // number and D549's outline have the reviewer write its checkpoint
+    // under the key "login-form", and the recorded reviewers wrote theirs
+    // under the run "wrev" and the key "review", so no replay of them
+    // reaches "login-form"; D549's 64 reviewers are an extreme size (D665)
+    // and no recording holds a reviewer that stops before it writes its
+    // checkpoint. Still waiting on a recording: every worker scenario
+    // (D507, D508, D530, D531, D633), and a workflow starting a
+    // `general-purpose` subagent.
     scenarios: [
       "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
-      "the brief's run names the workflow launch each of its legs ran in",
       "a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number",
       "a default subagent beside a briefed reviewer is a default subagent as any other",
-      "the lanes of a workflow's reviewer and of a default subagent are reached by every route they belong to",
       "a launch of <reviewers> reviewers and <defaults> default subagents under checkpoint number <start>",
       "<count> reviewers in one launch that start from checkpoint number <start> each write a number of their own",
       "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
