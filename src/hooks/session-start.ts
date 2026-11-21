@@ -195,15 +195,19 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
 
 /** What the developer is told at a start held by an outage (the owner's
  *  ruling of 2026-11-21): the store's own words, and what is written late. */
-export function heldSign(storeName: string, refusal: string, source: string): string {
+export function heldSign(storeName: string, refusal: string, source: string, lost = false): string {
+  if (lost) {
+    return `treecontext: store "${storeName}" could not be written at this session's start (${refusal}), and the start could not be kept beside the store either (the events already waiting there are at their ceiling): `
+      + `this session is not registered${source === 'clear' ? ' or linked to the session it continues' : ''} until it starts again, and a capture-gap row says what was lost. Run \`treecontext doctor\` to see what holds the store.`
+  }
   return `treecontext: store "${storeName}" could not be written at this session's start (${refusal}); the start waits beside the store and is written once it takes writes again, `
     + `so this session is registered${source === 'clear' ? ' and linked to the session it continues' : ''} late, and its events until then wait behind it. Run \`treecontext doctor\` to see what holds the store.`
 }
 
 /** The line in front of a held start's context: what follows was read
  *  from the store as it stands (`read`), or nothing could be read. */
-export function heldContext(refusal: string, read: boolean, source?: string): string {
-  return `treecontext: the journal could not be written at this session's start (${refusal}); this session's start is written late. `
+export function heldContext(refusal: string, read: boolean, source?: string, lost = false): string {
+  return `treecontext: the journal could not be written at this session's start (${refusal}); ${lost ? 'this session\'s start could not be kept to be written later, so this session is not registered until it starts again' : 'this session\'s start is written late'}. `
     + (read
       ? 'What follows was read from the journal as it stands; lines that are told once (findings, runs stopped or completed late, the upgrade\'s notices) are kept for a later start.'
       : source === 'clear'
@@ -402,13 +406,17 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // packet's budget. Codex's hooks are left as they were (outageWaitOf).
     const clearDeadline = source === 'clear' ? Date.now() + CLEAR_READ_TIMEOUT_MS : null
     let held: string | null = null
+    // The start met an outage and could not even be kept beside the store
+    // (its waiting ledger at its ceiling): still read-only, said so.
+    let heldLost = false
     try {
       const at = hookNowSec()
       const wait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [], clearDeadline !== null ? { deadlineAt: clearDeadline } : {})
       if (wait?.outage !== undefined) {
         const self = gitSelfOf(cwd ?? process.cwd())
         const kept = waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra: { predecessor, source, pid: process.ppid, self } })
-        held = kept === 'not-kept' ? null : wait.outage
+        held = wait.outage
+        heldLost = kept === 'not-kept'
         // The session carries the outage itself, so its own later events (its
         // prompts, its tool calls and their echoes, a further /clear of it) wait
         // whole behind its start as part of the same outage, though the outage
@@ -439,7 +447,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       const why = locked ? `the store is locked by another process (${messageOf(err)})` : messageOf(err)
       dbg('hook:session-start', 'store open FAILED', { error: messageOf(err), locked })
       if (held !== null) {
-        emit({ systemMessage: heldSign(storeName, held, source), additionalContext: heldContext(held, false, source) })
+        emit({ systemMessage: heldSign(storeName, held, source, heldLost), additionalContext: heldContext(held, false, source, heldLost) })
         process.exit(0)
         return
       }
@@ -686,8 +694,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // While events still wait for this version's door, one line says so;
       // a held start says why it waits instead.
       const waits = held !== null ? null : waitingLine(db, dbPath, sessionId)
-      const lines = held !== null ? [heldSign(storeName, held, source)] : [sign, ...(told !== null ? [told] : []), ...(waits !== null ? [waits] : [])]
-      emit({ systemMessage: lines.join('\n'), additionalContext: held !== null ? [heldContext(held, true), payload].join('\n') : payload })
+      const lines = held !== null ? [heldSign(storeName, held, source, heldLost)] : [sign, ...(told !== null ? [told] : []), ...(waits !== null ? [waits] : [])]
+      emit({ systemMessage: lines.join('\n'), additionalContext: held !== null ? [heldContext(held, true, source, heldLost), payload].join('\n') : payload })
       // The completed-late runs said in the packet just emitted are told.
       for (const run of lateTold) { try { lateRunTold(db, run) } catch { /* said again at the next start */ } }
 

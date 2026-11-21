@@ -9,13 +9,14 @@
  * process (tests/helpers/store-write-locker.cjs), as in workflow-outage.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
-import { DOOR_EVENT_KIND, HELD_PENDING_FILE, heldEventOfLine, readPendingLines } from '../src/persistence/held-events.js'
+import { DOOR_EVENT_KIND, HELD_PENDING_FILE, PENDING_HARD_BYTES, heldEventOfLine, readPendingLines } from '../src/persistence/held-events.js'
+import { HOOK_DB_TIMEOUT_MS } from '../src/hooks/shared.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { runHook, type HookRun } from './journal/capture-harness.js'
 import { lockStore, killAndReap } from './journal/run-world.js'
@@ -191,6 +192,26 @@ const findingsOf = (w: WorkflowOutageWorld): ReturnType<typeof readFindings> => 
   const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
   try { return readFindings(raw as never) } finally { raw.close() }
 }
+
+describe('a start that meets an outage and cannot be kept beside the store', () => {
+  it('waiting ledger at its ceiling: the hook still writes nothing, answers within one wait, and says the start is not kept', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    // The ledger beside the store at its hard ceiling (one line of filler).
+    writeFileSync(join(dirname(w.dbPath!), HELD_PENDING_FILE), `${'x'.repeat(PENDING_HARD_BYTES)}\n`)
+    await lockWrites(w)
+    const start = runHook(w, 'session-start', recordedStart(w, wo.events, 'not-kept-session', 'startup'))
+    const t = told(start)
+    expect(t.system).toContain('the start could not be kept beside the store either')
+    expect(t.system).toContain('a capture-gap row says what was lost')
+    expect(t.context).toMatch(/this session's start could not be kept to be written later/)
+    // One wait on the store (the probe's), not a second one for the writes.
+    expect(start.ms, `the hook took ${start.ms} ms`).toBeLessThan(HOOK_DB_TIMEOUT_MS + 3500)
+    await unlock(w)
+    expect(selfOf(w, 'not-kept-session')).toEqual([])
+  }, LONG)
+})
 
 describe('a held start shows no line told once, and each is kept for a later start', () => {
   it('a finding of the field check: not in the held start\'s context, told once at the next start', async () => {
