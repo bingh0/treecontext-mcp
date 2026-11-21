@@ -220,6 +220,10 @@ const HEAD_ENDS = ['<summary>', '<note>', '<result>', '<diagnostics>', '<failure
 
 const occurrences = (s: string, tag: string): number => s.split(tag).length - 1
 
+/** Where the first of two notifications ends: the client's usage closing,
+ *  the notification's own closing tag, and another notification opening. */
+const FIRST_BOUNDARY = new RegExp(`${USAGE_CLOSE}\\s*${NOTE_CLOSE}\\s*${NOTE_OPEN}`)
+
 /**
  * A prompt's task notification, read only from the two regions the client
  * alone writes (recorded, 2.1.327 and 2.1.328, all 32 notifications: a
@@ -265,7 +269,18 @@ export function readTaskNotificationOf(prompt: unknown): ReadNotification | null
   const notifications = occurrences(prompt, NOTE_OPEN)
   const trimmed = prompt.trimEnd()
   if (!trimmed.endsWith(NOTE_CLOSE) || trimmed.length - NOTE_CLOSE.length < headEnd) return { done, usage: null, workflow: false, diagnostics: null, notifications }
-  const inner = trimmed.slice(0, trimmed.length - NOTE_CLOSE.length).trimEnd()
+  let inner = trimmed.slice(0, trimmed.length - NOTE_CLOSE.length).trimEnd()
+  // A prompt that appears to hold more than one notification: the first's
+  // own usage is the one before the first place the client's structure shows
+  // a notification closing and another opening (its usage, its closing tag,
+  // the next opening tag). A close inside model text (a result quoting the
+  // tags) has no usage before it, so it ends nothing and the prompt's tail
+  // stays the one read, as before. Where no such boundary is found the tail
+  // is the only usage there is to read.
+  if (notifications > 1) {
+    const boundary = FIRST_BOUNDARY.exec(prompt.slice(headEnd))
+    if (boundary !== null) inner = prompt.slice(0, headEnd + boundary.index + USAGE_CLOSE.length)
+  }
   let usageText: string | null = null
   if (inner.endsWith(USAGE_CLOSE)) {
     const open = inner.lastIndexOf(USAGE_OPEN)
