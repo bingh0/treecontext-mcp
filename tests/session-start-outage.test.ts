@@ -9,7 +9,11 @@
  * process (tests/helpers/store-write-locker.cjs), as in workflow-outage.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { spawn } from 'node:child_process'
+import { sandboxedSpawnEnv } from './helpers/cli-spawn.js'
+import { TS_ROOT, tsxArgv } from './journal/proc.js'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
@@ -192,6 +196,77 @@ const findingsOf = (w: WorkflowOutageWorld): ReturnType<typeof readFindings> => 
   const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
   try { return readFindings(raw as never) } finally { raw.close() }
 }
+
+/**
+ * The session-start hook run as Claude Code runs it, its parent a process
+ * whose executable is named `claude` (a copy of node: the client the hook
+ * recognises by its executable, session-ends.ts clientOf), which stays alive
+ * after the hook returns, as the client does. Returns the client's pid, the
+ * hook's output, and a kill for the client.
+ */
+async function startUnderAClient(w: WorkflowOutageWorld, payload: Record<string, unknown>): Promise<{ pid: number; out: HookRun; kill: () => Promise<void> }> {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-client-'))
+  defers.push(() => rmSync(dir, { recursive: true, force: true }))
+  const exe = join(dir, 'claude')
+  copyFileSync(process.execPath, exe)
+  chmodSync(exe, 0o755)
+  const input = join(dir, 'input.json'); const out = join(dir, 'out.json'); const script = join(dir, 'client.cjs')
+  writeFileSync(input, JSON.stringify({ ...payload, cwd: w.proj }))
+  writeFileSync(script, `const { spawnSync } = require('node:child_process'); const fs = require('node:fs')
+const [node, args, input, out, env, cwd] = process.argv.slice(2)
+const r = spawnSync(node, JSON.parse(args), { input: fs.readFileSync(input), env: JSON.parse(env), cwd, encoding: 'utf8', timeout: 30000 })
+fs.writeFileSync(out, JSON.stringify({ status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' }))
+setInterval(() => {}, 1000)
+`)
+  const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') })
+  const client = spawn(exe, [script, process.execPath, JSON.stringify(tsxArgv(join(TS_ROOT, 'src', 'hooks', 'session-start.ts'))), input, out, JSON.stringify(env), TS_ROOT], { stdio: 'ignore' })
+  const kill = async (): Promise<void> => {
+    if (client.exitCode !== null || client.signalCode !== null) return
+    const gone = new Promise<void>((resolve) => client.once('exit', () => resolve()))
+    client.kill('SIGKILL'); await gone
+  }
+  defers.push(kill)
+  const deadline = Date.now() + 60_000
+  while (!existsSync(out)) { if (Date.now() > deadline) throw new Error('the hook never returned'); await new Promise((r) => setTimeout(r, 50)) }
+  const r = JSON.parse(readFileSync(out, 'utf8')) as { status: number; stdout: string; stderr: string }
+  return { pid: client.pid!, out: { status: r.status, stdout: r.stdout, stderr: r.stderr, ms: 0 }, kill }
+}
+const pidOf = (w: WorkflowOutageWorld, session: string): unknown => rowsOf(w.dbPath!, "SELECT pid FROM session_registry WHERE session_id = ? AND agent_id = ''", session)[0]?.['pid']
+
+describe.skipIf(process.platform !== 'linux')('the client\'s process of a held start, recorded at its replay', () => {
+  it('the client still running at the replay, the same process: its pid is recorded', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    await lockWrites(w)
+    const c = await startUnderAClient(w, recordedStart(w, wo.events, 'under-a-client', 'startup'))
+    expect(held(w).map((e) => e[1])).toEqual(['under-a-client'])
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(pidOf(w, 'under-a-client')).toBe(c.pid)
+  }, LONG)
+
+  it('the pid at the replay belongs to another process than the one the start met (its start told apart): no process is recorded', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    await lockWrites(w)
+    await startUnderAClient(w, recordedStart(w, wo.events, 'pid-used-again', 'startup'))
+    // The held line as a start met by an earlier process of that pid would
+    // have written it: another start of the process (composed in the ledger).
+    const path = join(dirname(w.dbPath!), HELD_PENDING_FILE)
+    const lines = readFileSync(path, 'utf8').split('\n').filter((l) => l !== '').map((l) => {
+      const e = JSON.parse(l) as { door?: { extra?: { proc?: { start: number | null; token: string | null } } } }
+      if (e.door?.extra?.proc) e.door.extra.proc = { start: (e.door.extra.proc.start ?? 0) - 3600, token: 'another-boot:1' }
+      return JSON.stringify(e)
+    })
+    writeFileSync(path, lines.map((l) => `${l}\n`).join(''))
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(selfOf(w, 'pid-used-again')).toHaveLength(1)
+    expect(pidOf(w, 'pid-used-again')).toBeNull()
+  }, LONG)
+})
 
 describe('a start that meets an outage and cannot be kept beside the store', () => {
   it('waiting ledger at its ceiling: the hook still writes nothing, answers within one wait, and says the start is not kept', async () => {

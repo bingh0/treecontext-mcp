@@ -14,7 +14,7 @@ import { briefsForPacket, liveBriefLinesWithin, type PacketBriefs } from '../bri
 import { recordHookGap } from './gap-ledger.js'
 import { ticketTextIn, readTicket, trustedWorkerLane } from '../ticket.js'
 import { hasLegColumns, legOf, linkClientSession, workerOfSession, recordWorkerProcess, WORKER_AGENT_ID, LINKED_BY_SESSION_START, type LegRegistration } from '../persistence/leg-registry.js'
-import { hostProbe, processReadings } from '../persistence/process-probe.js'
+import { hostProbe, processReadings, sameProcessStart } from '../persistence/process-probe.js'
 import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomentFactsOf } from '../first-moment.js'
 import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, outageWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
@@ -243,6 +243,12 @@ export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId:
   return chain
 }
 
+/** What identifies a process's start, read at a held start so its replay
+ *  can tell the same process from a pid used again; null where unread. */
+function processStartOf(pid: number): { start: number | null; token: string | null } | null {
+  try { const r = processReadings(hostProbe, pid); return { start: r.start, token: r.token } } catch { return null }
+}
+
 /** A start that waited out an outage (the owner's ruling of 2026-11-21),
  *  replayed by this build's drain at the start's own moment: what the live
  *  start would have written. The session's self registered (as git reported
@@ -267,7 +273,15 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
   }
   const pid = extra?.['pid']
   if (typeof pid === 'number') {
-    try { recordSessionProcess(db, sessionId, pid, { at, source }) } catch (err) {
+    // The process is the one the start met only where its start, read then
+    // (extra.proc), is the one the pid has now: a client that exited and a
+    // pid used again before the replay is recorded as no process, never as
+    // the wrong one, and so is one whose start cannot be told.
+    const then = extra?.['proc'] as { start?: number | null; token?: string | null } | null | undefined
+    const now = processReadings(hostProbe, pid)
+    const same = then !== undefined && then !== null && typeof then === 'object'
+      && sameProcessStart({ start: then.start ?? null, token: then.token ?? null }, { start: now.start, token: now.token }) === true
+    try { recordSessionProcess(db, sessionId, pid, { at, source, ...(same ? {} : { recordable: () => false }) }) } catch (err) {
       dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
     }
   }
@@ -414,7 +428,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       const wait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [], clearDeadline !== null ? { deadlineAt: clearDeadline } : {})
       if (wait?.outage !== undefined) {
         const self = gitSelfOf(cwd ?? process.cwd())
-        const kept = waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra: { predecessor, source, pid: process.ppid, self } })
+        const kept = waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra: { predecessor, source, pid: process.ppid, proc: processStartOf(process.ppid), self } })
         held = wait.outage
         heldLost = kept === 'not-kept'
         // The session carries the outage itself, so its own later events (its
