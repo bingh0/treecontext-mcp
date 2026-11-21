@@ -405,6 +405,21 @@ re-decided, and the previous text is in git history.
   does as D326 has it, and D549's scenario of 64 reviewers each sent back
   once stays held. Reopens after the release of `0.1.0-beta.5`. (D810,
   2026-11-21)
+- **Going back to the original after a /branch** — `/resume` on the
+  original's id while the branch still holds the work it carried is not
+  recorded and is best effort: the resumed original reads as the session
+  it was, and the work stays where it was followed. No recording holds
+  it. Reopens when a user reports work lost or counted twice after such a
+  return. (D873, 2026-11-21)
+- **Forks beyond the recordings** — two copies made of one session, a
+  fork of a fork beyond what the fork rulings give, and forks of
+  workflows larger than the recorded three subagents are best effort,
+  read by the same rules with no scenario of their own. Reopens when a
+  recording or a user's report shows one of them. (D874, 2026-11-21)
+- **Forks on Codex CLI and Antigravity CLI** — forks are read for Claude
+  Code only; no event of either client known today marks a session as a
+  fork of another. Reopens when one is found to start a session as a
+  fork and to say so to a hook. (D875, 2026-11-21)
 
 ## Named assumptions
 
@@ -515,6 +530,17 @@ re-decided, and the previous text is in git history.
   if agents are seen to send one search for a request and stop at a
   miss, or a client's agent is found not to rephrase. (D555,
   2026-11-18)
+- **A fork's link to where it came from** — a copy made by `/fork` or
+  `--fork-session` is linked to its original only by its transcript
+  naming the original's session, and a branch's second sign is its end
+  and its start sharing a prompt id; both are things Claude Code does
+  and has not promised, each read as one hint among several under the
+  owner's ruling on undocumented signals (D668), neither described as
+  documented. A copy whose transcript does not name it reads as a fork
+  whose origin is not known. Reopens when a recording shows a copy's
+  transcript not naming its original or a branch's end and start not
+  sharing a prompt id, or when the client documents another link. (D876,
+  2026-11-21)
 
 ## Out of reach by construction
 

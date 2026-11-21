@@ -667,6 +667,18 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "no subagent's row reads as another's after a /clear",
     ],
   },
+  // The fork charter (2026-11-21, rulings D860-D872, the owner's rulings 37
+  // to 39 of that day; fence D873-D876): a session the client starts with
+  // the source "fork" (/branch, /fork, --fork-session, a move to the
+  // background), linked by evidence. Scoped before its build, by design;
+  // its read list (docs/review/beta5-read-list-4.md) waits for the owner.
+  // Each scenario names in a comment the 2.1.330 recording it rests on, or
+  // says it rests on none and which recording would bind it.
+  {
+    feature: 'journal-forks',
+    reason: 'The fork unit is not built (D860, D861, D862 and the rulings beside them): the link of a fork to the session it came from, what a fork is told at its start, and how a run reads across a fork. Leaves when its scenarios bind, from the fork recordings of 2.1.330 where one holds the case.',
+    ruledOn: '2026-11-21',
+  },
 ]
 
 /** The runner's wip entries for every ruling: the feature's stem while

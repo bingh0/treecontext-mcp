@@ -6407,3 +6407,142 @@ D838 2026-11-21 [V] ratifies D835
   resp:  "yes" [V]
   touches: D835 D511 D802
 # the visionary, 2026-11-21, asked what `D835` is and told in plain words (a subagent's repeat of its own note leaves one row where the journal knows the writer at that instant, and otherwise is kept as another row of its lane, marked a twin of the first and naming it; nothing is lost and nothing lands in another lane; deleting the repeat later would break what points at the id the agent was given); his answer in one word; one answer, one ratifies entry, as `D804`
+
+D860 2026-11-21 [V]
+  trig:  a session starts with the client's source `fork`: after `/branch`, after `/fork`, with `--fork-session`, or after a session is moved to the background [V]
+  resp:  a fork is a branch linked by evidence: a new session that records that it was forked from the session it came from once something shows it, the same client process, as at a `/branch`, or its first event naming a subagent or a task that belongs to another session; the runs and lanes are then followed into it; it is not placed in the line of sessions a `/clear` continues, because after a `/fork` both sessions live on [V]
+  sib:   none -- a fork read as an unrelated session that drops the work it carried, or as a `/clear` of a session that is still alive, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D216 D489 D519 D637 D649 D668
+# the visionary, 2026-11-21, ruling 37 of the day, given after his four fork recordings of `2.1.330` (`tests/fixtures/claude-code-hooks/README.md`, the subsection on `/branch`, `/fork` and `--fork-session`); entered in his sense, the wording the interviewer's record of it; what the evidence is in each kind, and what is followed, are `D863` to `D868`
+
+D861 2026-11-21 [V]
+  resp:  all four kinds of fork are in `0.1.0-beta.5`; one unit builds the link, what a fork is told at its start, and how a run reads across a fork [V]
+  ->     boundary
+  serves: N33 N34
+  touches: D860
+# the visionary, 2026-11-21, ruling 38 of the day; entered in his sense, the wording the interviewer's record of it; the unit's contract is `features/journal-forks.feature`, held whole in `tests/journal/wip-register.ts` until it is built
+
+D862 2026-11-21 [V]
+  pre:   a workflow with one subagent finished and two still working, in a session the developer exits choosing "Move to background and exit" [V]
+  trig:  the fork the client starts for it receives the workflow's notification with the status `failed` [V]
+  resp:  the run keeps "stopped with its session", as `D519` has it at the exit, and adds the client's words, quoted: the status failed, and that it could not be resumed in the background; the two subagents still working read "ended without a stop event"; nothing is called finished [V]
+  sib:   none -- a run the client says it could not resume read as finished, carried on or relaunched because a fork began, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D519 D529 D726 D860
+# the visionary, 2026-11-21, ruling 39 of the day, on `terminal-exit-move-to-background` (`2.1.330`): the exit's end with the reason `prompt_input_exit` comes first (line 18), then the fork's start (19) and the notification with three children only, the task id of the original launch, the status and a summary (21); the fork's list of background tasks names none (26); entered in his sense, the wording the interviewer's record of it; the link to the fork is the notification's task id, as `D860` has it; `D529`'s pre names a run "left when its session was moved to the background" as idle and still open, which the recording does not show: the exit stops it first
+
+D863 2026-11-21 [I]
+  pre:   a workflow's run is open in a session, with subagents not yet ended [I]
+  trig:  the developer types `/branch`: the client ends that session with the reason `resume` and starts the fork with the source `fork` in the same client process [I]
+  resp:  the fork is recorded as forked from the original as a branch, known by the same client process; where the process cannot be told, the end and the start sharing one prompt id is a hint that links them (`D668`); the original's open runs are followed into the branch at its start and nothing is settled at it: each subagent carried keeps the one lane it was registered with in the original, holding what it returns under the branch, and its stop settles it; the workflow's result arriving in the branch closes the one run, which reads as launched in the original and carried into the branch by a branch; from then on the run's session is the branch, for an exit, a kill, the client's list and a `/clear` alike; the original reads as ended with the client's word `resume` and branched to the fork, never as gone and never as stopped with its session, its run left open at that end as `D649` has it; a branch made after the workflow finished carries nothing, and the finished run stays as it was [I]
+  sib:   D864
+  serves: N33 N34
+  touches: D860 D649 D519 D528 D615 D489 D637 D668 D216
+# the interviewer's, 2026-11-21, for the visionary's ratification (read list 4, `docs/review/beta5-read-list-4.md`); on `terminal-branch-with-subagents-running` and `terminal-branch-after-workflow-finished` (`2.1.330`): the end and the start share their prompt id (lines 19 and 20), the branch's start carries a `model` and a title ending `(Branch)`, the two subagents' returned calls and stops and the notification arrive under the branch's id with the original launch's task id (25 to 31), and their stop events' transcript paths sit under the branch's folder with the original run's id; a subagent inside a call at the `/branch` has no row in the original, the client sending a call's row only when it returns; `D649`'s reason `resume` leaving the run open is what a branch needs, and the run's session for `D519`, `D528` and `D615` after a branch is the branch, a reading of `D649` and not an amendment
+
+D864 2026-11-21 [I] !
+  trig:  the developer types `/branch` while a workflow's subagents are still working [I]
+  resp:  the subagents carried are settled at the branch's start or left not yet ended under the original for good, a subagent gets a second lane in the branch, the workflow's result in the branch is dismissed as another session's so the run never closes, or the original reads as gone or its run as stopped with its session [I]
+  serves: N33 N34
+  touches: D863
+# today's behaviour, from the build as it stands on 2026-11-21: a fork's source is read as unknown (`src/hooks/shared.ts`), the only link between sessions is the `/clear` line, and the lookup of a task and a lane is by the line of the session that sends the event, so after a `/branch` the carried stops miss their lanes and the result is dismissed; putting the fork into the `/clear` line instead would settle the carried subagents at the branch's start, since a start settles the live subagents of the session it continues unless it is a `/clear` (`src/hooks/session-start.ts`)
+
+D865 2026-11-21 [I]
+  pre:   a session is open, its workflow perhaps still running, or has just ended [I]
+  trig:  the developer types `/fork`, or starts the client with `--continue --fork-session`, and the client starts a copy with the source `fork` in another process, the original getting no end from it [I]
+  resp:  the copy is recorded as forked from the original when the copy's transcript, at the path its start gives, names the original's session; the transcript is a hint under `D668`, used if present and well formed and otherwise silently unused, never required; the copy follows only what its own events name of the original's work, and the recordings show it naming none: the original keeps its runs, its lanes and its result, and nothing of the original's is settled at the copy's start; the end of either session, by an exit, by `claude stop` or by a kill, settles only its own runs [I]
+  sib:   D866
+  serves: N33 N34 N35
+  touches: D860 D668 D519 D528 D649
+# the interviewer's, 2026-11-21, for the visionary's ratification (read list 4); on `terminal-fork-with-workflow-running` and `terminal-fork-session-flag` (`2.1.330`): the copy's start carries no prompt id and no field naming the original (lines 21 and 11), the original gets no end at a `/fork` and keeps its subagents and its result (31 to 37), the copy is a background process ended by `claude stop` with the reason `other` (54); the only link is the copy's transcript, which names the original's session id: that file is not among the fixtures, and a scrubbed piece of it is owed before these scenarios bind; ruling 37 (`D860`) names the same client process and a first event as the evidence, and the transcript is a third, the interviewer's, under `D668`; without it a copy reads as a fork whose origin is not known (`D868`)
+
+D866 2026-11-21 [I] !
+  trig:  a copy is made of a session whose workflow is still running [I]
+  resp:  the original's subagents are settled at the copy's start, its run or its lanes are moved to the copy, or the copy's exit or stop reads as stopping the original's run [I]
+  serves: N33
+  touches: D865
+
+D867 2026-11-21 [I]
+  trig:  a fork whose start named nothing of another session, or whose start the journal never saw, sends an event that names a subagent or a task belonging to another session [I]
+  resp:  the fork is linked then, as `D860` has it, and what that event names is followed into it from that moment: a carried subagent keeps its one lane and its stop settles it, and a result closes its run; a task of a run already ended adds to that run what the event says and reopens nothing (`D862`); where the start never reached the journal, as under an install from before the fork's start was wired, that first event registers the session as a fork with no start recorded: its rows from before that event are kept under it, and what is not recovered is said, the moment of its start, what the start carried and the line it would have been told there [I]
+  sib:   none -- a branch's carried work lost because its start reached no hook, or a fork linked to a session its events never named, is what this prevents, not a behaviour
+  serves: N33 N34 N35
+  touches: D860 D862 D863 D519
+# the interviewer's, 2026-11-21, for the visionary's ratification (read list 4); the first event is ruling 37's (`D860`); in `terminal-branch-with-subagents-running` the first of the branch's events to name the original's work is its turn's stop (line 23), whose list of background tasks names the original launch's task, before the subagents' returned calls (25); a copy under such an install is not linked, its start being the only event that gives its transcript before any turn
+
+D868 2026-11-21 [I]
+  trig:  a session starts with the source `fork` and nothing shows where it came from: no same client process, no transcript naming a session, no event naming another session's work [I]
+  resp:  it is an ordinary new session that reads as a fork whose origin is not known; it is never linked by its folder, by the time it started or by being the newest session in the checkout; if evidence arrives later it is linked then, as `D867` has it [I]
+  sib:   none -- a fork pinned on the last session of the checkout by a guess, which could be a `claude agents` screen session, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D860 D867
+
+D869 2026-11-21 [I]
+  trig:  a fork's start reaches the session-start hook [I]
+  resp:  the fork's agent has the conversation already, so it is handed no re-orientation packet: no chapter summary, no bookmark and no recent developer turns, as at a `/restart` (`D789`); one short line says what the journal recorded, forked from the original as a branch, forked from the original as its transcript shows, or a fork whose origin is not known; for a branch, the line of each run that came with it follows, in the words the packet after a `/clear` uses for a run still open; the lines told once, a new finding or the upgrade pass's notice, follow their own rules (`D570`, `D793`) [I]
+  sib:   none -- a fork re-oriented as though it were a cold start, its agent told its own conversation again and the run that came with it not mentioned, is what this prevents, not a behaviour
+  serves: N34 N33
+  touches: D187 D529 D570 D789 D793 D860
+# the interviewer's, 2026-11-21, for the visionary's ratification (read list 4); every fork start in the four recordings carries `context_tokens` (the conversation came with it)
+
+D870 2026-11-21 [I]
+  trig:  the agent of a fork makes an ordinary search, or writes a bookmark or a chapter summary [I]
+  resp:  a branch is the same conversation under a new id: the count line of `D748` counts the lanes of the original and the branch together, and the session's chain for the bookmark ask and for the packet after a later `/clear` includes the original; a copy's count line counts only its own lanes, from its start; a bookmark or a chapter summary written in either session supersedes nothing of the other's by being written there; what a `/clear` in a copy re-orients from is put to the visionary [I]
+  sib:   none -- a branch's search saying no lane lacks a summary while the two subagents it carried have none, is what this prevents, not a behaviour
+  serves: N34 N39
+  touches: D748 D798 D216 D863 D865
+# the interviewer's, 2026-11-21, for the visionary's ratification (read list 4); the count line's words are `D798`'s
+
+D871 2026-11-21 [I]
+  trig:  the developer installs, or runs the doctor on an installation whose session-start hook is not wired for the source `fork` [I]
+  resp:  a new install wires the session start for a fork beside startup, resume, clear and compact; the doctor's Claude Code row names the fork's start as not wired on an install from before it, with what the journal does not capture because of it, a fork's start, its link known at the start and the line it is told, and the command that wires it, `treecontext install`; until then `D867` keeps a branch's carried work from being lost [I]
+  sib:   none -- an install that leaves every fork's start unseen while the doctor's row stays green is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D519 D607 D867
+# the interviewer's, 2026-11-21, for the visionary's ratification (read list 4); the install writes the session start for four sources and the doctor's row checks two of them (`src/server/installer.ts`, the session-start block and `claudeSessionStartUnwired`); an existing install changes only when the developer runs install again
+
+D872 2026-11-21 [I]
+  trig:  the client sends a session end for a session id the journal never saw start, or a session of the `claude agents` screen starts and ends [I]
+  resp:  the end is taken as received and changes nothing: it registers no session, changes no run and is no capture gap; a session of the `claude agents` screen, carrying the agent type `claude`, is an ordinary short session, never read as a fork and never as the origin of one [I]
+  sib:   none -- a stray end that settles another session's run or is counted as a hole in the journal, or a screen's session taken for the origin of a fork, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D540 D868
+# the interviewer's, 2026-11-21, for the visionary's ratification (read list 4); on `terminal-fork-with-workflow-running` (`2.1.330`), lines 27 to 30 and 48 to 51: each visit to the `claude agents` screen starts a session with the agent type `claude` and the source `startup` and ends it with the reason `other`, and sends an end with the reason `other` for a session id that had no start; whose those ids are no payload says
+
+D873 2026-11-21 [I]
+  trig:  a user reports work lost or counted twice after going back to the original with `/resume` while a branch holds its running work [I]
+  resp:  going back to the original after a `/branch`, with `/resume` on its id, while the branch still holds the work it carried, is not recorded and is best effort: the resumed original reads as the session it was, and the work stays where it was followed [I]
+  ->     fence-deferred resume-of-branched-original
+  serves: N33
+  touches: D863 D603
+# the interviewer's, 2026-11-21; no recording holds it
+
+D874 2026-11-21 [I]
+  trig:  a recording or a user's report shows one of them [I]
+  resp:  two copies made of one session, a fork of a fork beyond what `D860` to `D868` give, and forks of workflows larger than the recorded three subagents are best effort, read by the same rules with no scenario of their own [I]
+  ->     fence-deferred forks-beyond-the-recordings
+  serves: N33
+  touches: D860 D665
+# the interviewer's, 2026-11-21; the sizes follow `D665`
+
+D875 2026-11-21 [I]
+  trig:  Codex CLI or Antigravity CLI is found to start a session as a fork of another and to say so to a hook [I]
+  resp:  forks are read for Claude Code only; no event of Codex CLI or Antigravity CLI known today marks a session as a fork of another [I]
+  ->     fence-deferred forks-on-other-clients
+  serves: N35
+  touches: D860
+
+D876 2026-11-21 [I]
+  trig:  a recording shows a copy's transcript not naming its original, or a branch's end and start not sharing a prompt id, or the client documents another link [I]
+  resp:  the link of a copy rests on a thing the client does and has not promised, its transcript naming the session it was copied from, and the branch's second sign does too, its end and its start sharing a prompt id; each is held as an assumption, read as one hint among several (`D668`), and none is described as documented [I]
+  ->     fence-assumption
+  serves: N35
+  touches: D865 D863 D668
+
+D877 2026-11-21 [I]
+  resp:  the fork charter goes to the visionary first as a fourth read list, the real choices numbered, each with the interviewer's recommendation and what the other option would mean in use, and the scenarios that only spell out his rulings listed apart; nothing of it is built until he answers [I]
+  ->     boundary
+  serves: N33
+  touches: D801 D860 D861 D862
+# the interviewer's, 2026-11-21, on the pattern of `D785` and `D801`; the list is `docs/review/beta5-read-list-4.md`
