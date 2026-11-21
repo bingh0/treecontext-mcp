@@ -418,7 +418,7 @@ describe('the registry around legs and workers', () => {
       registerSelf(db, 's1', MAIN, 1)
       registerSubagent(db, 's1', 'a1', 'tester', MAIN, 2)
       // Back to the shape 030 left: no leg columns, no run indexes.
-      db.exec('DROP INDEX idx_session_registry_run; DROP INDEX idx_nodes_checkpoint_number; DROP INDEX idx_nodes_run')
+      db.exec('DROP INDEX idx_session_registry_run; DROP INDEX idx_nodes_checkpoint_number; DROP INDEX idx_nodes_run; DROP INDEX IF EXISTS idx_session_registry_untied_workers')
       for (const c of ['kind', 'door', 'identity', 'run', 'run_key', 'key_src', 'key_candidates', 'brief_id', 'checkpointer', 'checkpointed_by',
         'start_checkpoints', 'parent_session', 'parent_src', 'parent_declared', 'ticket_minted_at', 'ticket_raw', 'ticket_absent', 'can_write',
         'host', 'pid', 'proc_start', 'proc_start_token', 'processes', 'send_backs', 'ended', 'noticed_at', 'noticed_by', 'opened_runs', 'cap_refused', 'key_settled_from', 'client_sessions']) {
