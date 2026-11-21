@@ -598,7 +598,7 @@ describe('the upgrade\'s window, told (rulings of 2026-11-20)', () => {
     expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual(['run_by_pass_report:s-locked'])
   }, 60_000)
 
-  it('a compact start replayed takes no notice (a door event composed as the drain replays one: the hook itself never holds a compact start)', async () => {
+  it('a compact start composed at the door, replayed, takes no notice (the hook holds a compact start only whole, by an outage: next test)', async () => {
     const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
     openCaptureSandbox(w)
     mkdirSync(dirname(w.dbPath!), { recursive: true })
@@ -615,6 +615,26 @@ describe('the upgrade\'s window, told (rulings of 2026-11-20)', () => {
         receivedAt: at, ledgerId: 'compact-1', door: { hook: 'session-start', shape: 'door', namespace: null, client: 'claude', schema: 37, extra: { source: 'compact', predecessor: null } },
       })).toBe(true)
     } finally { await replayer.close(); raw.close() }
+    expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual(['run_by_pass_report'])
+  }, 180_000)
+
+  it('a compact start the hook held whole by an outage takes no notice at its replay (sessionStartWhole): the notice stays for the next session to start', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    const locker = await lockStore(w as never, 'writes')
+    // A session's compaction: the recording's SessionStart with the source a compaction sends.
+    const compacting = 'a-session-compacting'
+    runHook(w, 'session-start', { ...STOPPED[lineOf('SessionStart')]!, session_id: compacting, cwd: w.proj, source: 'compact' })
+    expect(readPendingLines(w.dbPath!).map((l) => JSON.parse(l) as { door?: { hook?: string; shape?: string; extra?: { source?: string } } })
+      .filter((e) => e.door?.extra?.source === 'compact').map((e) => [e.door?.hook, e.door?.shape])).toEqual([['session-start', 'whole']])
+    await killAndReap(locker)
+    await drainStaging(w)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    // A compaction is no new session: the notice is left for the next start.
     expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual(['run_by_pass_report'])
   }, 180_000)
 })

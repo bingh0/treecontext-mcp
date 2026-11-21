@@ -4,8 +4,11 @@
  * replayed in order, so the session is registered and, after a /clear,
  * linked to the session it continues; its later events wait behind it.
  * The client's events are the recordings' (2.1.328) fired through the real
- * hooks; the session starts beside them are the hook's own payload shape
- * (session id, cwd, source), the store's write lock held by another
+ * hooks; the session starts are the recordings' own SessionStart payloads
+ * (2.1.330 terminal-two-clears-with-subagents-running, or another session
+ * id and source on the recording's start where no recording has that
+ * shape: a compaction), except the first block's, which are the hook's
+ * payload shape written by hand; the store's write lock held by another
  * process (tests/helpers/store-write-locker.cjs), as in workflow-outage.
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -365,6 +368,57 @@ describe('/clears while the session they continue waits out an outage (2.1.330 t
     const link = (s: string): unknown => rowsOf(w.dbPath!, 'SELECT value FROM store_config WHERE key = ?', `session_chain:${s}`).map((r) => JSON.parse(String(r['value'])))[0]
     expect([link(c), link(b)]).toEqual([b, a])
     expect([selfOf(w, b).length, selfOf(w, c).length]).toEqual([1, 1])
+  }, LONG)
+
+  it('a /clear made after the lock clears, while A\'s event still waits for the drain: B\'s start waits behind it, writes nothing of its own on the way, and is replayed after it', async () => {
+    const w = world()
+    await aHeld(w)
+    const a = sid(0); const b = sid(28)
+    await unlock(w)
+    // The store takes writes again; the drain has not run.
+    fireTwo(w, (l) => l === 27)
+    const bStart = fireTwo(w, (l) => l === 28)
+    expect(held(w).filter((e) => e[0] === 'session-start')).toEqual([['session-start', b, 'whole', a]])
+    expect(told(startOut(bStart)).system).toContain('could not be written at this session\'s start')
+    // Nothing of B written ahead of A's event: no registration, no link.
+    expect(selfOf(w, b)).toEqual([])
+    expect(rowsOf(w.dbPath!, 'SELECT 1 FROM store_config WHERE key = ?', `session_chain:${b}`)).toEqual([])
+    await drain(w.dbPath!)
+    expect(selfOf(w, b)).toHaveLength(1)
+    expect(rowsOf(w.dbPath!, `SELECT session_id AS s FROM held_events WHERE kind = ? AND session_id IN (?, ?) AND json_extract(payload, '$.replayed_by') IN ('post-tool-use', 'session-start') ORDER BY id`, DOOR_EVENT_KIND, a, b).map((r) => r['s'])).toEqual([a, b])
+  }, LONG)
+
+  it('a compact start held by the outage retires none of the session\'s live subagents at its replay (a compaction is the same life going on)', async () => {
+    const w = world()
+    await openWorkflow(w, 2)
+    fireTwo(w, (l) => l <= 18)
+    await drain(w.dbPath!)
+    const a = sid(0)
+    const live = (): number => Number(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM session_registry WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL", a)[0]!['n'])
+    const before = live()
+    expect(before).toBeGreaterThan(0)
+    await lockWrites(w)
+    runHook(w, 'session-start', recordedStart(w, TWO, a, 'compact'))
+    expect(held(w).map((e) => [e[0], e[1]])).toEqual([['session-start', a]])
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(live()).toBe(before)
+  }, LONG)
+
+  it('B\'s /clear under a lock that keeps readers out too: it waits, and is told in D175\'s words what could not be read', async () => {
+    const w = world()
+    await openWorkflow(w, 2)
+    fireTwo(w, (l) => l <= 26)
+    await drain(w.dbPath!)
+    await w.store!.close()
+    delete w.store
+    const locker = await lockStore(w as never, 'whole')
+    const bStart = fireTwo(w, (l) => l === 28)
+    await killAndReap(locker)
+    expect(held(w).map((e) => [e[0], e[1]])).toEqual([['session-start', sid(28)]])
+    const t = told(startOut(bStart))
+    expect(t.context).toContain('could not read this session\'s journal after the clear either: the store is locked by another process. No chapter summary, bookmark or recent developer turn was read')
   }, LONG)
 
   it('a drain tick on which an earlier waiting event of A fails replays nothing of B, whose /clear start continues A and is not yet linked to it', async () => {
