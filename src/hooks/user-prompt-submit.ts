@@ -177,6 +177,10 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   }
 }
 
+/** How long taking the pass's notice may wait on a store write-locked now
+ *  (passNoticeOf), out of the hook's write budget. */
+export const PASS_NOTICE_TAKE_MS = 1000
+
 /** The line of the upgrade pass's notice kept for this session, taken so
  *  it is told once; null when none is kept (the common case: one read of
  *  one key, on a read-only connection that waits one busy slice at most). */
@@ -190,7 +194,10 @@ export function passNoticeOf(dbPath: string, sessionId: string, startedAt: numbe
     // session start's own take), so the live session's key is the one.
     if (db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(runByPassReportKeyOf(sessionId)) === undefined) return null
     db.close()
-    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(startedAt) })
+    // A bounded share of the hook's budget: a store write-locked now keeps
+    // the notice for a later prompt, and the notification's close after
+    // this keeps the rest of the budget.
+    db = openHookDb(dbPath, { deadlineAt: Math.min(hookDeadlineLeft(startedAt), Date.now() + PASS_NOTICE_TAKE_MS) })
     const r = takeRunByPassReportOf(db, [sessionId])
     return r !== null ? runByPassLine(r) : null
   } catch (err) {

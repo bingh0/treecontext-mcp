@@ -34,6 +34,7 @@ import { decodeContent } from '../src/persistence/content-codec.js'
 import { neverIdentifiedRunsRow, runByPassLine } from '../src/persistence/run-by-names.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
+import { passNoticeOf, PASS_NOTICE_TAKE_MS } from '../src/hooks/user-prompt-submit.js'
 import { DOOR_EVENT_KIND } from '../src/persistence/held-events.js'
 import { TS_ROOT } from './journal/proc.js'
 import { FlatStore } from '../src/flat-store.js'
@@ -578,6 +579,24 @@ describe('the upgrade\'s window, told (rulings of 2026-11-20)', () => {
     expect(clear.stdout).toContain(runByPassLine({ named: 5, unsettled: 2 }).slice(0, 60))
     expect(configKeys(w, 'run_by_pass_report%')).toEqual([])
   }, 180_000)
+
+  it('taking a kept notice from a store write-locked now waits a bounded share of a just-started hook\'s budget, and the notice stays for a later prompt', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    open1(w.home!, w.dbPath!)
+    const raw = new DatabaseSync(w.dbPath!)
+    try { raw.prepare("UPDATE store_config SET key = 'run_by_pass_report:s-locked' WHERE key = 'run_by_pass_report'").run() } finally { raw.close() }
+    const locker = await lockStore(w as never, 'writes')
+    const t0 = Date.now()
+    // A hook that started just now has its whole 7 s write budget left.
+    expect(passNoticeOf(w.dbPath!, 's-locked', Date.now())).toBeNull()
+    const ms = Date.now() - t0
+    expect(ms, `the take waited ${ms} ms`).toBeLessThan(PASS_NOTICE_TAKE_MS + 1500)
+    await killAndReap(locker)
+    expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual(['run_by_pass_report:s-locked'])
+  }, 60_000)
 
   it('a compact start replayed takes no notice (a door event composed as the drain replays one: the hook itself never holds a compact start)', async () => {
     const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }

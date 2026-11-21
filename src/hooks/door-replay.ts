@@ -130,7 +130,12 @@ export class DoorReplayer {
       // upgrade's ladder holding its lock) waited during the upgrade too,
       // and the upgrade's one line counts it, whichever path held it (the
       // owner's ruling of 2026-11-20); an outage of a store already at this
-      // build's schema is no upgrade's.
+      // build's schema is no upgrade's. Known and accepted: an event met
+      // after the ladder set the new schema but while the open still holds
+      // the write lock (its VACUUM, migrations.ts) reads the store at this
+      // build's schema, so it is counted as an outage's, beside the run's
+      // result, and not in the upgrade's line. The store keeps no moment of
+      // its migration to tell the two apart by.
       if (e.door.outage) noteOutage(raw, e.sessionId, e.door.outageId, { from: e.receivedAt, to: e.receivedAt, held: 1 })
       if (!e.door.outage || e.door.schema !== null) addToReplayReport(raw, { replayed: 1, gaps: ctx.gaps.length })
       // Its gap records, each once by an id made from the ledger id, before
