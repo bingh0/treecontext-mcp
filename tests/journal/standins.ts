@@ -113,6 +113,17 @@
  *  |                                        | field, an input, a response, an error or an id, or run a    |
  *  |                                        | hook the block does not name. The session reminder script   |
  *  |                                        | only prints and writes nothing, so it is not run            |
+ *  | `replayRecordedSession` with           | the ticket door's own worker id in a recorded starting      |
+ *  |   `doorWorkerSessions` (unit 18)       | call's output: a workflow subagent's Bash call that ran     |
+ *  |                                        | `treecontext run` reports the door's line naming the        |
+ *  |                                        | worker's session (`worker-<hex>`), minted by the recording's|
+ *  |                                        | door; the test runs the real door, which mints another. In  |
+ *  |                                        | the recorded `tool_response` of a PostToolUse,              |
+ *  |                                        | PostToolUseFailure's `error` and each `tool_calls[]`        |
+ *  |                                        | `tool_response` of a PostToolBatch, and nowhere else, each  |
+ *  |                                        | recorded worker session the map names is replaced by the    |
+ *  |                                        | test door's, as a whole word; the command, the ids, every   |
+ *  |                                        | other field and every other byte stay the client's         |
  *  | `replayRecordedSession` with a Codex   | Codex CLI firing a recorded set's hook events (D409): the    |
  *  |   set (`recordedSession(..., 'codex')`)| same rules, the events of tests/fixtures/codex-hooks, the   |
  *  |                                        | commands of the block install writes for Codex             |
@@ -1363,6 +1374,10 @@ export function replayRecordedSession(
      *  command would (`timeout 60`): the hook's parent is that process,
      *  which ends with the hook. */
     wrapper?: string[]
+    /** Unit 18's bridge (the header's table): the recorded worker session
+     *  a starting call's reported output names, to the session the test's
+     *  own door minted, replaced in the call's reported output alone. */
+    doorWorkerSessions?: Readonly<Record<string, string>>
   } = {},
 ): ReplayedEvent[] {
   for (const e of events) {
@@ -1393,6 +1408,7 @@ export function replayRecordedSession(
       if (typeof recorded[k] === 'string') payload[k] = replayedTranscriptPath(w, recorded, k)
     }
     if (opts.sessionId !== undefined) payload['session_id'] = opts.sessionId
+    if (opts.doorWorkerSessions !== undefined && client === 'claude-code') bridgeDoorWorkers(payload, opts.doorWorkerSessions)
     const hooks: string[] = []
     const stdout: string[] = []
     const startedAt = Date.now() / 1000
@@ -1416,6 +1432,30 @@ export function replayRecordedSession(
     out.push({ line, event: client === 'agy' ? agyEventOf(recorded)! : String(payload['hook_event_name']), payload, hooks, startedAt, endedAt: Date.now() / 1000, stdout })
   })
   return out
+}
+
+/** Unit 18's bridge: each recorded worker session named in a call's
+ *  reported output, as a whole word, to the test door's own (the header's
+ *  table). Only `tool_response` (PostToolUse), `error`
+ *  (PostToolUseFailure) and `tool_calls[].tool_response` (PostToolBatch). */
+function bridgeDoorWorkers(payload: Record<string, unknown>, map: Readonly<Record<string, string>>): void {
+  const swap = (v: unknown): unknown => {
+    if (typeof v === 'string') {
+      let out = v
+      for (const [from, to] of Object.entries(map)) out = out.replace(new RegExp(`\\b${from}\\b`, 'g'), to)
+      return out
+    }
+    if (Array.isArray(v)) return v.map(swap)
+    if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, swap(x)]))
+    return v
+  }
+  const event = payload['hook_event_name']
+  if (event === 'PostToolUse' && 'tool_response' in payload) payload['tool_response'] = swap(payload['tool_response'])
+  if (event === 'PostToolUseFailure' && typeof payload['error'] === 'string') payload['error'] = swap(payload['error'])
+  if (event === 'PostToolBatch' && Array.isArray(payload['tool_calls'])) {
+    payload['tool_calls'] = (payload['tool_calls'] as unknown[]).map((c) => (c !== null && typeof c === 'object' && !Array.isArray(c) && 'tool_response' in c
+      ? { ...(c as Record<string, unknown>), tool_response: swap((c as Record<string, unknown>)['tool_response']) } : c))
+  }
 }
 
 /** Whether a child's main thread is blocked in its read of stdin (Linux:

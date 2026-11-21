@@ -485,9 +485,20 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // under the run "wrev" and the key "review", so no replay of them
     // reaches "login-form"; D549's 64 reviewers are an extreme size (D665)
     // and no recording holds a reviewer that stops before it writes its
-    // checkpoint. Still waiting on a recording: every worker scenario
-    // (D507, D508, D530, D531, D633), and a workflow starting a
+    // checkpoint. Still waiting on a recording: a workflow starting a
     // `general-purpose` subagent.
+    // Unit 18 (2026-11-21) bound five of the workers' scenarios from the
+    // 2.1.330 recordings of workflow subagents starting `treecontext run`
+    // workers (D508's /clear, D530's detached worker, D531's outline and
+    // its ticket-alone scenario, D633's once). Left open, each because no
+    // recording holds its size and D664 has a size built from a recording,
+    // never a recorded payload repeated: D507's tree scenario and its
+    // outline's rows of 3 default subagents (the recordings hold 1 or 2
+    // subagents, every one of which starts a worker); D530's chain outline
+    // at depth 3 (the recording of a worker starting a worker is depth 2);
+    // D530/D633's two workers still going under one subagent after the
+    // result (the detached recording has one). The build behind them is
+    // tried on the recorded sizes in tests/worker-starts.test.ts.
     scenarios: [
       "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
       "a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number",
@@ -500,13 +511,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "an old brief and the subagent that joins its run are said by name",
       "a worker a workflow's subagent starts makes the run read as a tree",
       "the line beside the result counts <workers> workers apart from <subagents> subagents",
-      "a workflow's workers are not hung under a session instead of the subagent that started them",
       "a chain of <depth> workers under one workflow subagent reads as a tree <depth> levels deep",
-      "the workflow's run closes at its result while a worker is still going",
       "a worker that outlived its workflow's result stops reading not yet ended when it finishes or is noticed gone",
-      "a worker whose ticket declares <declared> as its parent sits under the subagent whose lane made the call",
-      "a worker whose starting call the journal did not capture is placed by its ticket alone",
-      "a worker whose ticket declares the subagent that started it is shown under that subagent once",
     ],
   },
   {

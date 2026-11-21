@@ -154,7 +154,7 @@ re-run it, Claude Code keeps summarising idle sessions.
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
 
-- The store's schema moves from 37 to 45 (migrations 038 to 045, all
+- The store's schema moves from 37 to 46 (migrations 038 to 046, all
   additive) the first time a beta.5 server opens it, after the automatic
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
   beside it (the number is the schema the store was at). beta.4 then
@@ -165,6 +165,9 @@ re-run it, Claude Code keeps summarising idle sessions.
   before keep the order they already had), takes notes whose writer is
   still a guess out of deduplication, and records the schema each new
   session started under.
+- Migration 046 adds, on the registry, the lane whose call started a
+  worker and the workflow run it belongs to; a worker registered before
+  it is placed by its ticket alone.
 - Migration 044 also changes rows already in the store. Runs
   an earlier build recorded with "unnamed" as the opener or closer are
   named where the journal's own records show who (the call's own echo and
@@ -804,7 +807,9 @@ shortened by trimming (`…`), nothing else is changed.
    ```
 
    Every subagent ended with a summary, so the agent takes the run as whole.
-   (Workers read 0 because workers a subagent starts are not built yet.)
+   (Workers read 0: none of its subagents started a headless worker. A
+   subagent that runs `treecontext run` has its worker counted here,
+   "apart from them", and shown under it in the run's read.)
 
 2. It wants the run's facts: `treecontext_export` with
    `{ "run": "wf_9eb585da-fa1" }` returns, beside the run's rows, a
@@ -866,10 +871,24 @@ shortened by trimming (`…`), nothing else is changed.
    The agent can say what each subagent was doing before the `/clear`
    by reading its lane (`treecontext_export` with `writer` set to its id).
 
+**Workers a subagent starts.** A workflow subagent that runs a headless
+worker with `treecontext run` has that worker in the run: the line beside
+the result counts it apart from the subagents ("1 worker apart from
+them") and names it while it is still going, and the run's read lists it
+under the subagent whose Bash call started it, as deep as a worker
+starting a worker goes, each with its lane, how it reads ("not yet ended"
+until it ends or is found gone) and its summary's pointer. No field the
+client sends names who started a worker, so the journal ties it to the
+call from the call itself: the door's own line in the call's output, or,
+for a worker started in the background, the ticket the command spells.
+Where neither holds, the worker sits under the lane its ticket declares as
+its parent (`--parent`), marked declared, and a worker whose declared
+parent is another lane than the one that started it says so. A worker's
+registration keeps the parent its ticket declared, unchanged.
+
 **Limits.** What is not built or not yet seen against a real client
-(workers a workflow's subagents start; an exit with a workflow open;
-the extremes of size) is listed in the changelog under "Not in this build
-yet". Where the journal cannot say, it says "not built", "not yet known"
+(an exit with a workflow open; the extremes of size) is listed in the
+changelog under "Not in this build yet". Where the journal cannot say, it says "not built", "not yet known"
 or "never identified" and does not guess.
 
 ### Headless workers

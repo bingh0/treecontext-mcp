@@ -463,6 +463,26 @@ re-decided, and the previous text is in git history.
   where no other field told two runs' subagents apart. Each is watched
   in the field. Reopens when the field check reports that either no
   longer places a workflow's subagent. (D670, 2026-11-19)
+- **What ties a worker to the workflow subagent that started it** — no
+  field Claude Code sends names a worker's starter: a `claude -p`
+  worker's own session carries no agent id, parent or ticket, and no
+  variable of a workflow subagent's shell names the subagent
+  (`CLAUDE_CODE_SESSION_ID` there is the launching session's id, seen on
+  `2.1.330`). The journal ties a worker to the Bash call that ran
+  `treecontext run` by three things the client does and has not
+  documented, none depended on alone: the client puts a command's error
+  stream into the output it reports for the call, where the door's own
+  line names the worker's session; the call's `tool_input.command` is the
+  command as run, its ticket flags readable; `duration_ms` is how long the
+  call ran. Where neither the door's line nor exactly one worker the
+  command spells ties it, the worker is placed by its declared parent
+  alone, marked declared, never guessed (D531). `CLAUDE_CODE_SESSION_ID`
+  reaches the journal only as what a ticket declares. The first is
+  watched in the field (`worker-door-line`). Reopens when the field
+  check reports it, when a recording shows any of them changed, or when
+  the client gives a subagent's shell its own agent id. (unit 18 of
+  beta.5, 2026-11-21, under the owner's ruling of 2026-11-19 on
+  undocumented signals: D525, D526, D572)
 - **An agent that misses a search searches again** — an agent asked to
   recall something sends two or three searches at a time, breaking the
   request into terms or concepts; the visionary's observation and, in
