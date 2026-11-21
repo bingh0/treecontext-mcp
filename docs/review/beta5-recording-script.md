@@ -568,9 +568,14 @@ tool call, and are still in it when you exit.
      `x`; here you only look.
    - You have about 80 seconds from the launch. It normally takes under 15.
 4. At that moment, quit: type `/exit` and press Enter. Claude Code shows a
-   confirmation prompt, because subagents are still running. It offers two
-   choices: exit and quit the subagents, or stay and let them continue. Choose
-   the exit. (Seen by the owner on 2026-11-21; the recording then ends with `SessionEnd`,
+   confirmation prompt, because subagents are still running. It reads "Background
+   work is running. The following will stop when you exit:", lists the
+   workflow and the two shells, and offers three choices: "1. Exit and stop
+   tasks", "2. Move to background and exit", "3. Stay" (Claude Code 2.1.330).
+   Choose 1 for this recording. Choice 2 is a different ending (the session
+   leaves the terminal and its work goes on): record it as its own variant,
+   in its own directory (`rec3b`), the same way, and wait three minutes after
+   the exit before joining, since events may keep arriving. (Seen by the owner on 2026-11-21; the recording then ends with `SessionEnd`,
    reason `prompt_input_exit`, and no stop for the two slow subagents.) Do not press Ctrl+C: that is a different
    kind of exit.
 5. Join the files (see "Collect and scrub"). The `sleep`s end
