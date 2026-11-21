@@ -180,14 +180,17 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
 /** The line of the upgrade pass's notice kept for this session, taken so
  *  it is told once; null when none is kept (the common case: one read of
  *  one key, on a read-only connection that waits one busy slice at most). */
-function passNoticeOf(dbPath: string, sessionId: string): string | null {
+export function passNoticeOf(dbPath: string, sessionId: string, startedAt: number = HOOK_STARTED_AT): string | null {
   if (!existsSync(dbPath)) return null
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath, { readonly: true, timeoutMs: HOOK_BUSY_SLICE_MS })
+    // Kept for this session: a start that continues another session takes
+    // over the notice its chain was kept (keepRunByPassReportFor, and the
+    // session start's own take), so the live session's key is the one.
     if (db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(runByPassReportKeyOf(sessionId)) === undefined) return null
     db.close()
-    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(startedAt) })
     const r = takeRunByPassReportOf(db, [sessionId])
     return r !== null ? runByPassLine(r) : null
   } catch (err) {

@@ -422,14 +422,31 @@ type ConfigDb = { prepare(sql: string): { get(...a: never[]): unknown; run(...a:
  * emitted its packet before the pass had run, so when that start is
  * replayed after the migration it takes the pass's report and keeps it
  * for its own session, to be told at that session's next prompt, or at its
- * next start if that comes first (takeRunByPassReportOf). True when there
- * was a report to keep.
+ * next start if that comes first (takeRunByPassReportOf). A start that
+ * continues other sessions (a /clear: `continues`, its chain) takes over a
+ * notice kept for one of them and not yet told, so the notice follows the
+ * chain to its live session. True when there was a report to keep.
  */
-export function keepRunByPassReportFor(db: ConfigDb, sessionId: string): boolean {
-  const r = takeRunByPassReport(db)
+export function keepRunByPassReportFor(db: ConfigDb, sessionId: string, continues: readonly string[] = []): boolean {
+  const r = takeRunByPassReportOf(db, continues.filter((s) => s !== sessionId)) ?? takeRunByPassReport(db)
   if (r === null) return false
   db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([runByPassReportKeyOf(sessionId), JSON.stringify(r)] as never[]))
   return true
+}
+
+/** A session's end hands a notice kept for it and never told back to the
+ *  next session start, of any session (session-ends.ts actOnSessionEnd):
+ *  told late to another session rather than kept for ever. A report the
+ *  next start would already take is left as it is. */
+export function releaseRunByPassReportOf(db: ConfigDb, sessionId: string): boolean {
+  try {
+    const key = runByPassReportKeyOf(sessionId)
+    const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined
+    if (!row) return false
+    db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[]))
+    db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(...([RUN_BY_PASS_REPORT_KEY, row.value] as never[]))
+    return true
+  } catch { return false }
 }
 
 /** The pass's report kept for one of these sessions, taken (read and

@@ -73,7 +73,7 @@ import { hostProbe, processReadings, sameProcessStart, type ProcessProbe } from 
 import { hasRegistry, registryChainOf, registryHasColumn, retireAllSubagents, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-endings.js'
 import { forgetDefaultAgents } from './field-check-marks.js'
-import { neverIdentifiedRunRowsOfSession } from './persistence/run-by-names.js'
+import { neverIdentifiedRunRowsOfSession, releaseRunByPassReportOf } from './persistence/run-by-names.js'
 import { WHY_SESSION_ENDED } from './run-by.js'
 
 /** `ended` on a session's own registration: its end event arrived. */
@@ -160,6 +160,13 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
   try { payload = JSON.parse(e.payload) as Record<string, unknown> } catch { /* a cut payload: no reason read */ }
   const reason = sessionEndReasonOf(payload)
   const noticer = sessionEndNoticer(reason)
+  // An end older than the session's latest start ends nothing (below).
+  const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
+  const startedAfter = db.prepare(`SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = '' AND ${life} > ?`).get(e.sessionId, e.receivedAt)
+  // D548: the upgrade pass's notice kept for this session and never told
+  // goes to the next session start, of any session, so it is never kept
+  // for ever.
+  if (startedAfter === undefined) releaseRunByPassReportOf(db as never, e.sessionId)
   // D540: a session the journal never identified ends: a run its agent
   // opened or closed, not yet known, reads "never identified", with why.
   // Named all the same if its echo or the session's registration turns up
@@ -173,8 +180,6 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
   // and the session runs again. The latest start is `resumed_at` where the
   // session was started again under its id (recordSessionProcess), else
   // its first start.
-  const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
-  const startedAfter = db.prepare(`SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = '' AND ${life} > ?`).get(e.sessionId, e.receivedAt)
   if (startedAfter !== undefined) return
   db.prepare(
     `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?

@@ -33,6 +33,8 @@ import { writerOf } from '../src/references.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { neverIdentifiedRunsRow, runByPassLine } from '../src/persistence/run-by-names.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
+import { DoorReplayer } from '../src/hooks/door-replay.js'
+import { DOOR_EVENT_KIND } from '../src/persistence/held-events.js'
 import { TS_ROOT } from './journal/proc.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
@@ -505,4 +507,95 @@ describe('the upgrade\'s window, told (rulings of 2026-11-20)', () => {
     // Another session starting later is told nothing of the pass.
     expect(runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' }).stdout).not.toMatch(PASS_LINE)
   }, 120_000)
+
+  /** The fixture store at 37; session A's recorded start, then session B's
+   *  /clear of it, both held for the upgrade; then this build opens the
+   *  store and drains. B is the world's session. */
+  async function clearInTheWindow(w: CaptureWorld): Promise<void> {
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    const [start] = replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('SessionStart') })
+    const a = String(start!.payload['session_id'])
+    w.sessionId = `${a}-clear`
+    runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'clear' })
+    const held = readPendingLines(w.dbPath!).map((l) => JSON.parse(l) as Record<string, unknown>)
+    expect(held.length, 'both starts waited for the upgrade').toBeGreaterThanOrEqual(2)
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(a).not.toBe(w.sessionId)
+  }
+  const configKeys = (w: CaptureWorld, like: string): Array<{ key: string; value: string }> => {
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try { return raw.prepare('SELECT key, value FROM store_config WHERE key LIKE ? ORDER BY key').all(like) as never } finally { raw.close() }
+  }
+
+  it('a /clear inside the upgrade\'s window: the notice follows the chain to the live session, told once at its prompt, and no notice is left kept', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    await clearInTheWindow(w)
+    const first = runHook(w, 'user-prompt-submit', { hook_event_name: 'UserPromptSubmit', prompt: 'carry on' })
+    expect(contextOf([first.stdout]).split('\n').filter((l) => PASS_LINE.test(l))).toEqual([runByPassLine({ named: 5, unsettled: 2 })])
+    expect(contextOf([runHook(w, 'user-prompt-submit', { hook_event_name: 'UserPromptSubmit', prompt: 'and again' }).stdout])).not.toMatch(PASS_LINE)
+    expect(configKeys(w, 'run_by_pass_report%')).toEqual([])
+    expect(runHook(w, 'session-start', { session_id: 'a-fresh-session', hook_event_name: 'SessionStart', source: 'startup' }).stdout).not.toMatch(PASS_LINE)
+  }, 180_000)
+
+  it('a notice kept for a session that ends untold goes to the next session to start', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    const [start] = replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('SessionStart') })
+    const a = String(start!.payload['session_id'])
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual([`run_by_pass_report:${a}`])
+    // A's end, as the client sent it, before A was ever prompted again.
+    replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('SessionEnd') })
+    await drainStaging(w)
+    const next = runHook(w, 'session-start', { session_id: 'the-next-session', hook_event_name: 'SessionStart', source: 'startup' })
+    expect(next.stdout).toContain(runByPassLine({ named: 5, unsettled: 2 }).slice(0, 60))
+    expect(configKeys(w, 'run_by_pass_report%')).toEqual([])
+  }, 180_000)
+
+  it('a /clear after the window: the new session\'s start is told the notice kept for the session it continues', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    const [start] = replayRecordedSession(w, STOPPED, { lines: (l) => l === lineOf('SessionStart') })
+    const a = String(start!.payload['session_id'])
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual([`run_by_pass_report:${a}`])
+    // A /clear of A, live now the store is at this build's schema.
+    w.sessionId = `${a}-clear`
+    const clear = runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'clear' })
+    expect(clear.stdout).toContain(runByPassLine({ named: 5, unsettled: 2 }).slice(0, 60))
+    expect(configKeys(w, 'run_by_pass_report%')).toEqual([])
+  }, 180_000)
+
+  it('a compact start replayed takes no notice (a door event composed as the drain replays one: the hook itself never holds a compact start)', async () => {
+    const w: CaptureWorld = { defer: (f) => { worldDefers.push(f) } }
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(join(FIXTURES, 'runs-7-named-5', 'treecontext.db'), w.dbPath!)
+    open1(w.home!, w.dbPath!)
+    await adoptCaptureStore(w)
+    expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual(['run_by_pass_report'])
+    const raw = new DatabaseSync(w.dbPath!)
+    const replayer = new DoorReplayer(raw, w.dbPath!)
+    try {
+      const at = Date.now() / 1000
+      expect(await replayer.replay({
+        kind: DOOR_EVENT_KIND, sessionId: 'compacting', payload: JSON.stringify({ session_id: 'compacting', hook_event_name: 'SessionStart', source: 'compact', cwd: w.proj }),
+        receivedAt: at, ledgerId: 'compact-1', door: { hook: 'session-start', shape: 'door', namespace: null, client: 'claude', schema: 37, extra: { source: 'compact', predecessor: null } },
+      })).toBe(true)
+    } finally { await replayer.close(); raw.close() }
+    expect(configKeys(w, 'run_by_pass_report%').map((r) => r.key)).toEqual(['run_by_pass_report'])
+  }, 180_000)
 })

@@ -192,6 +192,19 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
   }
 }
 
+/** The session and every session it continues, by the store's links and
+ *  the predecessor this start named (which the links may not hold yet). */
+export function chainWith(db: DatabaseType, sessionId: string, predecessor: string | null): string[] {
+  let chain = [sessionId]
+  try { chain = sessionChain(db, sessionId) } catch { /* the session alone */ }
+  if (predecessor !== null && !chain.includes(predecessor)) {
+    let more = [predecessor]
+    try { more = sessionChain(db, predecessor) } catch { /* the predecessor alone */ }
+    chain = [...chain, ...more.filter((s) => !chain.includes(s))]
+  }
+  return chain
+}
+
 /** What a start that waited (door-wait.ts) settles, replayed by this
  *  build's drain at the start's own moment. */
 export function sessionStartDoor(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
@@ -209,8 +222,9 @@ export function sessionStartDoor(input: Record<string, unknown>, extra: Record<s
   // before the upgrade's pass had run, so the first session after the
   // upgrade is this one; it takes the pass's notice now, told at its next
   // prompt (user-prompt-submit.ts) or its next start, whichever is first.
+  // A /clear's start takes over a notice its chain was kept and not yet told.
   if (source !== 'compact') {
-    try { if (keepRunByPassReportFor(db, sessionId)) dbg('hook:session-start', 'the upgrade pass\'s notice kept for the session whose start waited', { session: sessionId }) } catch (err) {
+    try { if (keepRunByPassReportFor(db, sessionId, chainWith(db, sessionId, predecessor))) dbg('hook:session-start', 'the upgrade pass\'s notice kept for the session whose start waited', { session: sessionId }) } catch (err) {
       dbg('hook:session-start', 'the upgrade pass\'s notice could not be kept — told at the next start', { error: messageOf(err) })
     }
   }
@@ -453,9 +467,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       let upgraded: string[] = []
       if (source !== 'compact') {
         try {
-          // A notice kept for this session (or the one it continues) by its
-          // start that waited for the upgrade, not yet told at a prompt.
-          const r = takeRunByPassReportOf(db, predecessor !== null ? [sessionId, predecessor] : [sessionId]) ?? takeRunByPassReport(db)
+          // A notice kept for this session (or any session of the chain it
+          // continues) by a start that waited for the upgrade, not yet told.
+          const r = takeRunByPassReportOf(db, chainWith(db, sessionId, predecessor)) ?? takeRunByPassReport(db)
           if (r !== null) upgraded = [runByPassLine(r)]
         } catch (err) {
           dbg('hook:session-start', 'the upgrade pass\'s report could not be read — told at a later start', { error: messageOf(err) })
