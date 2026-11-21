@@ -216,9 +216,17 @@
  *  |                                        | own. It reads no payload, writes nothing of its own to the  |
  *  |                                        | store, fires nothing unasked, and decides nothing: which    |
  *  |                                        | sessions share a process is the test's (the recordings name |
- *  |                                        | no process, D897). `end()` kills it with SIGKILL, a client  |
- *  |                                        | killed with nothing more sent; `runTestMadeHook` hands it   |
- *  |                                        | a hook run the test makes, named so at the call            |
+ *  |                                        | no process, D897). Each hook is run as the installed       |
+ *  |                                        | script's last act runs it (`node <cli> hook <event>` and   |
+ *  |                                        | the arguments the command hands the script, read from the  |
+ *  |                                        | script install writes: hookDispatchOf, hookArgsOf), not    |
+ *  |                                        | the script itself, as replayRecordedSession runs it.       |
+ *  |                                        | `end()` kills it with SIGKILL, a client killed with        |
+ *  |                                        | nothing more sent, and waits for its exit; `alive()` reads |
+ *  |                                        | a zombie as gone on Linux (/proc/<pid>/stat) and falls     |
+ *  |                                        | back to kill(0) elsewhere, where a zombie reads alive.     |
+ *  |                                        | `runTestMadeHook` hands it a hook run the test makes,      |
+ *  |                                        | named so at the call                                       |
  *  | `replayPerSession` with `oldInstall`   | an install from before the fork's start was wired: the      |
  *  |   (`withoutForkStart`)                 | block install writes with its SessionStart entry for the    |
  *  |                                        | source `fork` taken out, so a fork's start reaches no hook  |
@@ -1699,7 +1707,8 @@ export function withoutForkStart(block: ReturnType<typeof claudeHooksBlock>): Re
  * journal-forks' replay: Claude Code firing recorded events as
  * `replayRecordedSession` does (the same rules: only recorded events, only
  * the world's `cwd` and transcript paths put in, exactly the commands the
- * block names for each event, each run as the installed script runs it), each
+ * block names for each event, each run as the installed script's last act
+ * runs it, `node <cli> hook <event>` with the command's arguments), each
  * session's hooks run as children of the client stand-in `clients` maps its
  * recorded session id to (the header's table), so a hook's parent is that
  * session's client and no other's. `oldInstall`: the block of an install from

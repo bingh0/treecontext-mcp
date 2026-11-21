@@ -303,20 +303,26 @@ function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
  *  branch, oldest first (the links checkpoints.ts records, and the walked
  *  fork edges of fork-links.ts), at most 64. */
 export function sessionsContinuing(db: RegistryHandle, sessionId: string): string[] {
-  const out = [sessionId]
+  // The successor rule (fork-links.ts, F4): a session's /clear successor,
+  // then its walked forks in the order they were linked; every one of them,
+  // breadth first, at most 64 (two branches of one original both continue
+  // it, each holding what was open at its fork).
   try {
     const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
-    for (let cur = sessionId, hops = 0; hops < 64; hops++) {
-      const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
-      // A branch of the session (or a fork linked by an event that followed
-      // its work) continues it as a /clear does (fork-links.ts, D886).
-      const fork = next ? null : walkedForksOf(db, cur)[0] ?? null
-      if (!next && fork === null) break
-      cur = next ? next.key.slice('session_chain:'.length) : fork!
-      if (out.includes(cur)) break
-      out.push(cur)
-    }
-  } catch { /* no links */ }
+    return continuationsWalk(sessionId, (cur) => {
+      const clear = later.get(JSON.stringify(cur)) as { key: string } | undefined
+      return [...(clear ? [clear.key.slice('session_chain:'.length)] : []), ...walkedForksOf(db, cur)]
+    })
+  } catch { return [sessionId] }
+}
+
+/** A session and every session continuing it by `next`, breadth first,
+ *  each once, at most 64. */
+function continuationsWalk(sessionId: string, next: (s: string) => string[]): string[] {
+  const out = [sessionId]
+  for (let i = 0; i < out.length && out.length < 64; i++) {
+    for (const n of next(out[i]!)) { if (!out.includes(n) && out.length < 64) out.push(n) }
+  }
   return out
 }
 
@@ -347,25 +353,21 @@ const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_j
 /** Every /clear link of the store read once, as sessionsContinuing walks
  *  them one by one: a lane's sessions for a store-wide read. */
 function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
-  const next = new Map<string, string>()
+  // Every /clear link and walked fork edge read once; the walk is
+  // sessionsContinuing's, by the same successor rule.
+  const next = new Map<string, string[]>()
+  const add = (from: string, to: string): void => { next.set(from, [...(next.get(from) ?? []), to]) }
   try {
     for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
-      next.set(r.value, r.key.slice('session_chain:'.length))
+      try { const from = JSON.parse(r.value) as unknown; if (typeof from === 'string') add(from, r.key.slice('session_chain:'.length)) } catch { /* not a link */ }
     }
   } catch { /* no links */ }
-  // A walked fork edge continues its origin where no /clear does (sessionsContinuing).
-  for (const [forked, origin] of walkedForkEdges(db)) if (!next.has(JSON.stringify(origin))) next.set(JSON.stringify(origin), forked)
+  for (const [forked, origin] of walkedForkEdges(db)) add(origin, forked)
   const memo = new Map<string, string[]>()
   return (sessionId) => {
     const hit = memo.get(sessionId)
     if (hit) return hit
-    const out = [sessionId]
-    for (let cur = sessionId, hops = 0; hops < 64; hops++) {
-      const n = next.get(JSON.stringify(cur))
-      if (n === undefined || out.includes(n)) break
-      out.push(n)
-      cur = n
-    }
+    const out = continuationsWalk(sessionId, (s) => next.get(s) ?? [])
     memo.set(sessionId, out)
     return out
   }

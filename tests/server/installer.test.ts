@@ -959,6 +959,9 @@ describe('upsertClaudeSettingsHooks', () => {
     expect(claudeForkStartUnwired(earlier)).toBe(true)
     // A settings file that wires no session-start at all is the hooks row's, not this one's.
     expect(claudeForkStartUnwired({ hooks: {} })).toBe(false)
+    // F11: the copy written for another client (Cursor, VS Code) has no
+    // fork entry: neither client sends one.
+    expect((expectedHookCopy()['SessionStart'] ?? []).map(m => m.matcher)).not.toContain('fork')
     // A hand-merged matcher naming fork among others counts.
     const merged = structuredClone(earlier) as { hooks: { SessionStart: Array<{ matcher?: string }> } }
     merged.hooks.SessionStart[0]!.matcher = 'startup|fork'
@@ -1715,7 +1718,7 @@ describe('the hook copy writer (upsertCodexHooks)', () => {
     // The owned entries are exactly the block's, the legacy one replaced.
     const owned = hooks.SessionStart!.flatMap(m => m.hooks ?? [])
       .filter(h => h.command.includes('tc-session-start'))
-    expect(owned).toHaveLength(claudeHooksBlock()['SessionStart']!.length)
+    expect(owned).toHaveLength(expectedHookCopy()['SessionStart']!.length)
     expect(JSON.stringify(hooks)).not.toContain('treecontext hook session-start')
   })
 })

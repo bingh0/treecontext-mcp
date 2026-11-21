@@ -60,6 +60,16 @@ export interface ForkLink {
   via?: string
   /** Where two hints named different sessions: what the one not taken named. */
   disagrees?: string
+  /** What the walked edge carried: the launches (task ids) and the lanes
+   *  (`<session>\u0000<agent>`) of the origin's conversation still open
+   *  when the fork was linked or followed (round three, F1). A walked edge
+   *  reaches these and nothing the origin starts later. */
+  carried?: { tasks: string[]; lanes: string[] }
+  /** The prompt id the fork's start carried, kept where the start could not
+   *  yet be matched to an end given the reason "resume" (F7). */
+  promptId?: string
+  /** Where the link was upgraded (to a branch), when and by what (F7). */
+  upgraded?: string
 }
 
 const KINDS: ReadonlySet<string> = new Set<ForkKind>(['branch', 'copy', 'event', 'unknown'])
@@ -84,7 +94,17 @@ export function parseForkLink(value: string | undefined | null): ForkLink | null
     ...(typeof o['startedAt'] === 'number' ? { startedAt: o['startedAt'] } : {}),
     ...(typeof o['via'] === 'string' ? { via: o['via'] } : {}),
     ...(typeof o['disagrees'] === 'string' ? { disagrees: o['disagrees'] } : {}),
+    ...(carriedOf(o['carried']) !== null ? { carried: carriedOf(o['carried'])! } : {}),
+    ...(typeof o['promptId'] === 'string' ? { promptId: o['promptId'] } : {}),
+    ...(typeof o['upgraded'] === 'string' ? { upgraded: o['upgraded'] } : {}),
   }
+}
+
+function carriedOf(v: unknown): { tasks: string[]; lanes: string[] } | null {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === 'string') : [])
+  return { tasks: strs(o['tasks']), lanes: strs(o['lanes']) }
 }
 
 /** Whether a fork's edge is walked as the same conversation going on: a
@@ -113,21 +133,63 @@ export function forkLinkOf(db: Handle, sessionId: string): ForkLink | null {
   } catch { return null }
 }
 
-/** Record (or replace) a session's fork link. A session is never its own origin. */
+/** The key that lists, per origin, the sessions forked from it (F9: a
+ *  keyed read, no scan of the store's configuration). */
+export const FORKS_OF_PREFIX = 'session_forks_of:'
+/** The key that names the fork whose start carried a prompt id (F7). */
+export const FORK_PROMPT_PREFIX = 'fork_prompt:'
+
+/** Record (or replace) a session's fork link, and its origin's list of
+ *  forks, together (a savepoint, so a caller's transaction holds both). A
+ *  session is never its own origin. */
 export function recordForkLink(db: Handle, sessionId: string, link: ForkLink): void {
   if (link.origin === sessionId) return
-  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORK_LINK_PREFIX + sessionId, JSON.stringify(link))
+  const prior = forkLinkOf(db, sessionId)
+  const exec = (sql: string): void => { db.prepare(sql).run() }
+  exec('SAVEPOINT fork_link')
+  try {
+    db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORK_LINK_PREFIX + sessionId, JSON.stringify(link))
+    if (prior?.origin && prior.origin !== link.origin) setForksOf(db, prior.origin, forkIdsOf(db, prior.origin).filter((s) => s !== sessionId))
+    if (link.origin !== null && !forkIdsOf(db, link.origin).includes(sessionId)) setForksOf(db, link.origin, [...forkIdsOf(db, link.origin), sessionId])
+    if (link.promptId !== undefined && link.promptId !== '') db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORK_PROMPT_PREFIX + link.promptId, JSON.stringify(sessionId))
+    exec('RELEASE fork_link')
+  } catch (err) {
+    try { exec('ROLLBACK TO fork_link'); exec('RELEASE fork_link') } catch { /* rolled back */ }
+    throw err
+  }
 }
 
-/** Every fork link whose origin is `origin`, oldest first. */
-export function forksOf(db: Handle, origin: string): Array<{ session: string; link: ForkLink }> {
+/** The fork whose start carried `promptId`, or null (F7). */
+export function forkOfPrompt(db: Handle, promptId: string): string | null {
   try {
-    const rows = db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_fork:%' AND instr(value, ?) > 0").all(JSON.stringify(origin)) as Array<{ key: string; value: string }>
-    return rows.flatMap((r) => {
-      const link = parseForkLink(r.value)
-      return link !== null && link.origin === origin ? [{ session: r.key.slice(FORK_LINK_PREFIX.length), link }] : []
-    }).sort((a, b) => a.link.at - b.link.at || a.session.localeCompare(b.session))
+    const r = db.prepare('SELECT value FROM store_config WHERE key = ?').get(FORK_PROMPT_PREFIX + promptId) as { value: string } | undefined
+    const v = r ? JSON.parse(r.value) as unknown : null
+    return typeof v === 'string' ? v : null
+  } catch { return null }
+}
+
+function forkIdsOf(db: Handle, origin: string): string[] {
+  try {
+    const r = db.prepare('SELECT value FROM store_config WHERE key = ?').get(FORKS_OF_PREFIX + origin) as { value: string } | undefined
+    const v = r ? JSON.parse(r.value) as unknown : []
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   } catch { return [] }
+}
+
+function setForksOf(db: Handle, origin: string, ids: string[]): void {
+  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORKS_OF_PREFIX + origin, JSON.stringify(ids))
+}
+
+/** The successor rule (F4), one for every reader: the forks of `origin`
+ *  ordered by the moment each was linked, then by session id. */
+const byLinked = (a: { session: string; link: ForkLink }, b: { session: string; link: ForkLink }): number => a.link.at - b.link.at || a.session.localeCompare(b.session)
+
+/** Every fork link whose origin is `origin`, oldest first (a keyed read). */
+export function forksOf(db: Handle, origin: string): Array<{ session: string; link: ForkLink }> {
+  return forkIdsOf(db, origin).flatMap((session) => {
+    const link = forkLinkOf(db, session)
+    return link !== null && link.origin === origin ? [{ session, link }] : []
+  }).sort(byLinked)
 }
 
 /** The sessions whose walked edge leads to `origin` (the branches of it,
@@ -136,14 +198,15 @@ export function walkedForksOf(db: Handle, origin: string): string[] {
   return forksOf(db, origin).filter((f) => walksFork(f.link)).map((f) => f.session)
 }
 
-/** Every walked fork edge of the store, read once: forked session to origin. */
+/** Every walked fork edge of the store, read once by a key range (F9):
+ *  forked session to origin, in the successor rule's order. */
 export function walkedForkEdges(db: Handle): Map<string, string> {
-  const out = new Map<string, string>()
+  const all: Array<{ session: string; link: ForkLink }> = []
   try {
-    for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_fork:%'").all() as Array<{ key: string; value: string }>) {
+    for (const r of db.prepare("SELECT key, value FROM store_config WHERE key >= 'session_fork:' AND key < 'session_fork;'").all() as Array<{ key: string; value: string }>) {
       const l = parseForkLink(r.value)
-      if (walksFork(l)) out.set(r.key.slice(FORK_LINK_PREFIX.length), l.origin)
+      if (walksFork(l)) all.push({ session: r.key.slice(FORK_LINK_PREFIX.length), link: l })
     }
   } catch { /* none */ }
-  return out
+  return new Map(all.sort(byLinked).map((f) => [f.session, f.link.origin!]))
 }

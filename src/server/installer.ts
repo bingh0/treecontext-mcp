@@ -2239,7 +2239,9 @@ function applyClaudeHookBlock(
   // D871 as D895: a fork's start (/branch, /fork, --fork-session, a move to
   // the background, Claude Code 2.1.330) records where it came from and
   // tells its agent so (forks.ts).
-  ensureHookEntries(sessionStart, 'fork', [reminderCmd, sessionStartCmd])
+  // Claude Code's own block only (F11): the copy written for another client
+  // (Cursor, VS Code: `client` null) has no `fork` source to match.
+  if (client !== null) ensureHookEntries(sessionStart, 'fork', [reminderCmd, sessionStartCmd])
   hooks.SessionStart = sessionStart
 
   // PreCompact hook: checkpoint working memory before compaction
@@ -5273,7 +5275,12 @@ export function claudeHooksBlockState(platform: Platform): 'installed' | 'stale'
   if (!path || !existsSync(path)) return 'absent'
   const view = ownedHookView(readJsonSafe(path)['hooks'])
   if (Object.keys(view).length === 0) return 'absent'
-  return hookViewDifferences(view, ownedHookView(claudeHooksBlock())).length === 0 ? 'installed' : 'stale'
+  if (hookViewDifferences(view, ownedHookView(claudeHooksBlock())).length === 0) return 'installed'
+  // F11: the fork's start alone missing is the fork row's (D895), never a
+  // stale block for the clients that read it and send no `fork` start.
+  const block = claudeHooksBlock()
+  block['SessionStart'] = (block['SessionStart'] ?? []).filter((m) => m.matcher !== 'fork')
+  return hookViewDifferences(view, ownedHookView(block)).length === 0 ? 'installed' : 'stale'
 }
 
 /** Where a copying client's hooks can live, each with the hooks map found there. */

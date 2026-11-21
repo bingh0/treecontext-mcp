@@ -317,8 +317,16 @@ const WORKFLOW_SUBAGENT_TYPE_NAME = 'workflow-subagent'
  *  workflow run, and any subagent of the type a default workflow subagent
  *  reports, a lane or not (one that started while no run was joinable is
  *  still the workflow's). Only the Agent tool's are settled. */
-export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number } = {}): number {
+export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number; except?: ReadonlySet<string> } = {}): number {
   if (!hasRegistry(db)) return 0
+  // `except`: the agent ids a walked fork carried away (fork-scope.ts):
+  // the fork's, never settled by this session.
+  if (opts.except !== undefined && opts.except.size > 0) {
+    let n = 0
+    const live = db.prepare(`SELECT agent_id FROM session_registry WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''}`).all(sessionId) as Array<{ agent_id: string }>
+    for (const r of live) if (!opts.except.has(r.agent_id)) n += retireNamedSubagent(db, sessionId, r.agent_id, at, noticedBy, opts)
+    return n
+  }
   // `startedBy`: only a subagent whose latest life began by then (a
   // session's end settles nothing started after it, session-ends.ts).
   const life = opts.startedBy === undefined ? ''
@@ -341,6 +349,30 @@ export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: nu
   const r = db.prepare(
     `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}${life}`,
   ).run(at, sessionId) as { changes?: number }
+  return r.changes ?? 0
+}
+
+/** One live subagent retired as retireAllSubagents retires each (the same
+ *  rule, one agent id); a lane a walked fork carried in is settled so by the
+ *  fork's end (fork-scope.ts). */
+export function retireNamedSubagent(db: RegistryHandle, sessionId: string, agentId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number } = {}): number {
+  if (!hasRegistry(db)) return 0
+  const life = opts.startedBy === undefined ? ''
+    : ` AND ${registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ${Number(opts.startedBy)}`
+  const keep = opts.keepWorkflowLanes
+    ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}${hasWorkflowPlacement(db) ? ' AND COALESCE(workflow_wait, 0) != 1' : ''}`
+    : ''
+  if (registryHasColumn(db, 'ended')) {
+    const release = registryHasColumn(db, 'reply') ? ', reply = NULL, reply_at = NULL' : ''
+    const r = db.prepare(
+      `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?${release}
+        WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}${life}`,
+    ).run(at, noticedBy, sessionId, agentId) as { changes?: number }
+    return r.changes ?? 0
+  }
+  const r = db.prepare(
+    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}${life}`,
+  ).run(at, sessionId, agentId) as { changes?: number }
   return r.changes ?? 0
 }
 

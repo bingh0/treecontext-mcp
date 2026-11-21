@@ -44,7 +44,7 @@ import { hookClientFrom, isCodexHook } from './hook-client.js'
 import { replaying } from './replay-context.js'
 import { pragmaValue } from '../persistence/node-sqlite.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
-import { sessionChainWith } from '../persistence/session-registry.js'
+import { conversationChainWith } from '../persistence/session-registry.js'
 import {
   DOOR_EVENT_KIND, PENDING_HARD_BYTES, WAITING_SESSIONS_DIR, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes, sessionsWaiting,
   doorEventName, readPendingLines, heldEventOfLine, tellOnce, markSessionOutage, sessionOutageOf, type HeldEvent,
@@ -198,7 +198,10 @@ export function doorWaitOf(dbPath: string, sessionId: string, also: readonly str
       const lookup = (key: string): string | undefined => {
         try { return (db.prepare('SELECT value FROM store_config WHERE key = ?').get(key) as { value: string } | undefined)?.value } catch { return undefined }
       }
-      const chain = [...sessionChainWith(lookup, sessionId), ...also.flatMap((s) => sessionChainWith(lookup, s))]
+      // F8: the conversation, a walked fork edge included: a branch's event
+      // waits behind its original's waiting events (a launch, a subagent's
+      // start), so its notification or stop never lands before them.
+      const chain = [...conversationChainWith(lookup, sessionId), ...also.flatMap((s) => conversationChainWith(lookup, s))]
       return sessionsWaiting(dbPath, chain) ? { schema: null, namespace: hookNamespaceOf(db, dbPath, sessionId) } : null
     } finally { db.close() }
   } catch (err) {

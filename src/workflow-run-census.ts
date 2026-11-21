@@ -334,17 +334,17 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
  *  fork edge while the run was still open (its newest launch neither ended
  *  nor stopped before the fork was linked); null for none. */
 function carriedIntoOf(db: RegistryHandle, run: string, launchedIn: string): { session: string; by: 'branch' | 'event' } | null {
-  const path = sessionsContinuing(db, launchedIn)
-  const newest = db.prepare(`SELECT ended_at, unlisted_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null } | undefined
-  let out: { session: string; by: 'branch' | 'event' } | null = null
-  for (let i = 1; i < path.length; i++) {
-    const link = forkLinkOf(db, path[i]!)
-    if (link === null || link.origin !== path[i - 1] || !walksFork(link)) continue
-    const endedBefore = (t: number | null | undefined): boolean => t != null && t <= link.at
-    if (newest !== undefined && (endedBefore(newest.ended_at) || endedBefore(newest.unlisted_at))) continue
-    out = { session: path[i]!, by: link.kind === 'branch' ? 'branch' : 'event' }
+  // The fork that carried one of the run's launches (it was open when the
+  // fork was linked or followed: the link's `carried`), the newest such
+  // along the sessions that continue the launching session.
+  const tasks = new Set((db.prepare(`SELECT task_id FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).all(run) as Array<{ task_id: string }>).map((r) => r.task_id))
+  let out: { session: string; by: 'branch' | 'event'; at: number } | null = null
+  for (const s of sessionsContinuing(db, launchedIn)) {
+    const link = forkLinkOf(db, s)
+    if (link === null || !walksFork(link) || !link.carried?.tasks.some((t) => tasks.has(t))) continue
+    if (out === null || link.at >= out.at) out = { session: s, by: link.kind === 'branch' ? 'branch' : 'event', at: link.at }
   }
-  return out
+  return out === null ? null : { session: out.session, by: out.by }
 }
 
 /** The run's workers, or none where the store cannot say (a store below

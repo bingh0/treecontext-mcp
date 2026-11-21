@@ -45,6 +45,7 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
+import { workScopeOf } from './fork-scope.js'
 import { registryChainOf, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
@@ -342,12 +343,26 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
  */
 export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string): string[] {
   if (!hasLaunches(db)) return []
-  const chain = registryChainOf(db, sessionId)
+  // The launches of its /clear line and what its walked fork edges carried
+  // in, never what a fork carried away (fork-scope.ts, F1).
+  const tasks = launchTasksInScope(db, sessionId)
+  if (tasks.length === 0) return []
   const rows = db.prepare(
-    `SELECT run, MIN(launched_at) AS at FROM workflow_launches WHERE session_id IN (${inList(chain.length)})
+    `SELECT run, MIN(launched_at) AS at FROM workflow_launches WHERE task_id IN (${inList(tasks.length)})
         AND ended_at IS NULL AND unlisted_at IS NULL GROUP BY run ORDER BY at, run`,
-  ).all(...chain) as Array<{ run: string }>
+  ).all(...tasks) as Array<{ run: string }>
   return rows.map((r) => r.run)
+}
+
+/** The task ids of the launches a session's sweeps reach (fork-scope.ts):
+ *  its /clear line's own less what a walked fork carried away, and what its
+ *  walked edges carried in. */
+export function launchTasksInScope(db: RegistryHandle, sessionId: string): string[] {
+  const scope = workScopeOf(db, sessionId, { clearLine: true })
+  const own = db.prepare(`SELECT task_id FROM workflow_launches WHERE session_id IN (${inList(scope.own.length)})`).all(...scope.own) as Array<{ task_id: string }>
+  const out = new Set(own.map((r) => r.task_id).filter((t) => !scope.carriedAway.tasks.has(t)))
+  for (const t of scope.carriedIn.tasks) out.add(t)
+  return [...out]
 }
 
 /** The sessions whose launches a notification arriving in `sessionId` may
@@ -415,28 +430,34 @@ export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[
  */
 export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: readonly string[], at: number, by: string): number {
   if (!hasLaunches(db)) return 0
-  const chain = registryChainOf(db, sessionId)
+  // The launches this session's list judges: its /clear line's own, less
+  // what a walked fork carried away, and what its walked edges carried in
+  // (fork-scope.ts, F1): a branch's list never judges what its original
+  // launched after the /branch, nor a resumed original's the branch's.
+  const tasks = launchTasksInScope(db, sessionId)
+  if (tasks.length === 0) return 0
+  const inTasks = `task_id IN (${inList(tasks.length)})`
   if (listed.length > 0) {
     // A run whose lanes an earlier list settled (below) gets them back: the
     // client still runs it (no settlement is final, D608's rule).
     const relisted = db.prepare(
-      `SELECT run, unlisted_at, unlisted_by FROM workflow_launches WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL
+      `SELECT run, unlisted_at, unlisted_by FROM workflow_launches WHERE ${inTasks} AND unlisted_at IS NOT NULL
           AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
-    ).all(...chain, at, ...listed) as Array<{ run: string; unlisted_at: number; unlisted_by: string }>
+    ).all(...tasks, at, ...listed) as Array<{ run: string; unlisted_at: number; unlisted_by: string }>
     db.prepare(
       `UPDATE workflow_launches SET unlisted_by = unlisted_by || ' at ' || unlisted_at || ', named again by ' || ? || ' at ' || ?, unlisted_at = NULL
-        WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
-    ).run(by, at, ...chain, at, ...listed)
+        WHERE ${inTasks} AND unlisted_at IS NOT NULL AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
+    ).run(by, at, ...tasks, at, ...listed)
     for (const l of relisted) unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: laneNoticerOfUnlisted(l.unlisted_by) })
   }
   const dropped = db.prepare(
-    `SELECT task_id, run, session_id FROM workflow_launches WHERE session_id IN (${inList(chain.length)})
+    `SELECT task_id, run, session_id FROM workflow_launches WHERE ${inTasks}
         AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
-  ).all(...chain, at, ...listed) as Array<{ task_id: string; run: string; session_id: string }>
+  ).all(...tasks, at, ...listed) as Array<{ task_id: string; run: string; session_id: string }>
   const r = db.prepare(
-    `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ? WHERE session_id IN (${inList(chain.length)})
+    `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ? WHERE ${inTasks}
         AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
-  ).run(at, by, ...chain, at, ...listed) as { changes?: number }
+  ).run(at, by, ...tasks, at, ...listed) as { changes?: number }
   // D610's settling, the part of it this unit needs (D536: none left
   // running): a run none of whose launches is live any more stopped
   // before finishing, and its lanes still live sent no stop event; they

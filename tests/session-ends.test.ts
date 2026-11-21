@@ -510,3 +510,34 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     }
   }, 180_000)
 })
+
+// The fork unit's review, finding F3 (its probe P4): with no fork anywhere,
+// a session of a /clear line found gone stops its own work only, as before
+// the fork unit; the session it continues, resumed and running a workflow
+// of its own, is judged for itself.
+describe('a /clear line\'s later session found gone (F3)', () => {
+  it('leaves the earlier session\'s new run and lane alone', async () => {
+    const { FlatStore } = await import('../src/flat-store.js')
+    const { openNodeSqlite } = await import('../src/persistence/node-sqlite.js')
+    const { registerSelf, registerSubagent } = await import('../src/persistence/session-registry.js')
+    const { hostname } = await import('node:os')
+    const dir = mkdtempSync(join(tmpdir(), 'tc-f3-'))
+    try {
+      const p = join(dir, 'db.sqlite')
+      const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(p)), ownsDatabase: true, retentionInterval: 1_000_000 }); await s.close()
+      const db = new DatabaseSync(p)
+      const self = { worktree: null, branch: 'main', cwd: '/x', toplevel: '/x', commonDir: '/x/.git' }
+      registerSelf(db as never, 'S0', self, 100)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+      registerSelf(db as never, 'S1', self, 120)
+      db.prepare("UPDATE session_registry SET pid = 999999, host = ? WHERE session_id = 'S1' AND agent_id = ''").run(hostname())
+      db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t2', 'w2', 'S0', 160)").run()
+      registerSubagent(db as never, 'S0', 'b1', 'workflow-subagent', self, 161)
+      db.prepare("UPDATE session_registry SET workflow_run = 'w2' WHERE agent_id = 'b1'").run()
+      settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999999, token: null }, { noticingSession: 'S9', at: 300 })
+      expect(db.prepare('SELECT unlisted_at FROM workflow_launches').all()).toEqual([{ unlisted_at: null }])
+      expect(db.prepare("SELECT ended FROM session_registry WHERE agent_id = 'b1'").all()).toEqual([{ ended: null }])
+      db.close()
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})

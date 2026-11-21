@@ -21,7 +21,8 @@
  */
 import { dirname } from 'node:path'
 import { readClientFile } from './subagent-endings.js'
-import { FORK_LINK_PREFIX, forkLinkOf, forksOf, recordForkLink, walksFork, type ForkLink } from './persistence/fork-links.js'
+import { FORK_LINK_PREFIX, forkLinkOf, forkOfPrompt, recordForkLink, type ForkLink } from './persistence/fork-links.js'
+import { withCarried } from './fork-scope.js'
 import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
 
 export { FORK_LINK_PREFIX, forkLinkOf, type ForkLink }
@@ -182,37 +183,80 @@ export function linkForkAtStart(db: RegistryHandle, input: Record<string, unknow
   const promptId = typeof input['prompt_id'] === 'string' ? input['prompt_id'] : ''
   const branch = branchOriginByPrompt(db, sessionId, promptId)
   // The transcript is read at every fork's start: its provenance row (or
-  // its carried rows) is a copy's sign, and the client's word `via` is kept
-  // on any link as corroboration.
+  // its carried rows) names the origin, and the client's word `via` is kept.
   const read = originFromTranscript(input['transcript_path'], sessionId)
   const via = read.via !== undefined ? { via: read.via } : {}
+  const keepPrompt = promptId !== '' ? { promptId } : {}
+  const processOf = (origin: string): 'same' | 'other' | 'not told' => {
+    const pid = recordedPidOf(db, origin)
+    return pid !== null && o.recordable ? (pid === o.clientPid ? 'same' : 'other') : 'not told'
+  }
+  const processWords = (p: 'same' | 'other' | 'not told'): string => (p === 'same' ? ', in the same client process' : p === 'other' ? '; its client process is not the one that session\'s start recorded' : '; whether it is the same client process cannot be told')
   let link: ForkLink
-  if (branch !== null && !isWorkerSession(db, branch.session)) {
-    const pid = recordedPidOf(db, branch.session)
-    const process: ForkLink['process'] = pid !== null && o.recordable ? (pid === o.clientPid ? 'same' : 'other') : 'not told'
+  if (read.via === 'branch' && read.origin !== null && !isWorkerSession(db, read.origin)) {
+    // F7: the client's provenance row calling it a branch makes it one by
+    // itself (its start may run before the original's end has landed); the
+    // shared prompt id is corroboration, recorded when it is seen.
+    const p = processOf(read.origin)
+    const prompt = branch !== null && branch.session === read.origin ? `; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume"` : ''
     link = {
-      origin: branch.session, kind: 'branch', at: o.at, start: 'seen', startedAt: o.at, process, ...via,
+      origin: read.origin, kind: 'branch', at: o.at, start: 'seen', startedAt: o.at, process: p, ...via, ...keepPrompt,
+      ...(branch !== null && branch.session !== read.origin ? { disagrees: `the end sharing its prompt id is session ${branch.session}'s` } : {}),
+      ...(read.carriedNamed !== undefined ? { disagrees: `its carried rows name ${read.carriedNamed}` } : {}),
+      sign: `${transcriptSign(read)}${prompt}${processWords(p)}`,
+    }
+  } else if (branch !== null && !isWorkerSession(db, branch.session)) {
+    const p = processOf(branch.session)
+    link = {
+      origin: branch.session, kind: 'branch', at: o.at, start: 'seen', startedAt: o.at, process: p, ...via, ...keepPrompt,
       ...(read.origin !== null && read.origin !== branch.session ? { disagrees: `its transcript names ${read.origin}` } : {}),
-      sign: `the prompt id ${promptId} its start shares with the end of session ${branch.session} given the reason "resume"`
-        + (process === 'same' ? ', in the same client process' : process === 'other' ? '; its client process is not the one that session\'s start recorded' : '; whether it is the same client process cannot be told'),
+      sign: `the prompt id ${promptId} its start shares with the end of session ${branch.session} given the reason "resume"${processWords(p)}`,
     }
   } else {
     const origin = read.origin
-    // A transcript whose provenance says "branch" with no end given the
-    // reason "resume" sharing its start's prompt id is read as a copy:
-    // nothing is carried without that sign (D885), and the client's word is kept.
-    const noResume = read.via === 'branch' ? '; the client calls it a branch, but no end given the reason "resume" shares its start\'s prompt id, so it carries nothing' : ''
     link = origin !== null && !isWorkerSession(db, origin)
       ? {
-        origin, kind: 'copy', at: o.at, start: 'seen', startedAt: o.at, ...via,
+        origin, kind: 'copy', at: o.at, start: 'seen', startedAt: o.at, ...via, ...keepPrompt,
         ...(read.carriedNamed !== undefined ? { disagrees: `its carried rows name ${read.carriedNamed}` } : {}),
-        sign: transcriptSign(read) + noResume,
+        sign: transcriptSign(read),
       }
-      : { origin: null, kind: 'unknown', at: o.at, start: 'seen', startedAt: o.at, sign: !read.readable ? 'its transcript could not be read, and its start named no turn of another session' : 'its transcript names no other session, and its start named no turn of another session' }
+      : { origin: null, kind: 'unknown', at: o.at, start: 'seen', startedAt: o.at, ...keepPrompt, sign: !read.readable ? 'its transcript could not be read, and its start named no turn of another session' : 'its transcript names no other session, and its start named no turn of another session' }
   }
+  link = withCarried(db, link)
   recordForkLink(db, sessionId, link)
   return link
 }
+
+/**
+ * F7: the original's end given the reason "resume" lands after its branch's
+ * start (the two hooks raced): the fork whose start carried the same prompt
+ * id is a branch of the ending session. A link made as a copy or with its
+ * origin not known is upgraded, carrying what the original then has open,
+ * and says when; a branch the provenance row made has the corroboration
+ * added. Returns the fork upgraded or corroborated, or null.
+ */
+export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, promptId: string, at: number): string | null {
+  if (promptId === '') return null
+  const fork = forkOfPrompt(db as never, promptId)
+  if (fork === null || fork === endingSession) return null
+  const link = forkLinkOf(db, fork)
+  if (link === null || link.promptId !== promptId) return null
+  if (link.kind === 'branch') {
+    if (link.origin !== endingSession || link.sign.includes(`prompt id ${promptId}`)) return null
+    recordForkLink(db, fork, { ...link, sign: `${link.sign}; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume", which landed after it` })
+    return fork
+  }
+  if (link.kind !== 'copy' && link.kind !== 'unknown' && !(link.kind === 'event' && link.followed !== true)) return null
+  if (link.origin !== null && link.origin !== endingSession) return null
+  const upgraded = withCarried(db, {
+    ...link, origin: endingSession, kind: 'branch',
+    sign: `the prompt id ${promptId} its start shares with the end of session ${endingSession} given the reason "resume"`,
+    upgraded: `at ${new Date(at * 1000).toISOString()}, from ${FORK_KIND_WORDS[link.kind]}, when that end landed after the fork's start`,
+  })
+  recordForkLink(db, fork, upgraded)
+  return fork
+}
+
 
 /** The one line a fork is told at its start (D889). */
 export function forkStartLine(link: ForkLink, openOfOrigin: readonly string[] = []): string {
@@ -228,23 +272,8 @@ export function forkStartLine(link: ForkLink, openOfOrigin: readonly string[] = 
   return 'treecontext: this session is a fork whose origin the journal does not know: nothing its start carried named the session it came from. It has the conversation already, so no re-orientation packet follows.'
 }
 
-/** The branches of a session: the sessions forked from it as a branch. */
-export function branchesOf(db: RegistryHandle, origin: string): string[] {
-  return forksOf(db as never, origin).filter((f) => f.link.kind === 'branch').map((f) => f.session)
-}
 
-/** The session a session's work went with (D886, D894): the newest walked
- *  fork of it, or of a later session of its /clear line; null for none. */
-export function carriedInto(db: RegistryHandle, sessionId: string): { session: string; link: ForkLink } | null {
-  const forks = forksOf(db as never, sessionId).filter((f) => walksFork(f.link))
-  const f = forks[forks.length - 1]
-  return f !== undefined ? { session: f.session, link: f.link } : null
-}
 
-/** Whether `sessionId`'s chain reaches `origin` through a fork edge. */
-export function reachesThroughFork(db: RegistryHandle, sessionId: string, origin: string): boolean {
-  return registryChainOf(db, sessionId).includes(origin)
-}
 
 /** D892: the chapter summary of a copy's original as of the fork: the
  *  newest chapter summary of the original's chain written at or before the

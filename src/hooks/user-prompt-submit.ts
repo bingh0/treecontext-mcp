@@ -6,7 +6,9 @@ import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
 import { keepClientWords, summaryOfNotification } from '../workflow-client-words.js'
-import { sessionStopNoticerOf } from '../subagent-endings.js'
+import { sessionStopNoticerOf, sessionsContinuing } from '../subagent-endings.js'
+import { forkLinkOf } from '../persistence/fork-links.js'
+import { registryChainOf } from '../persistence/session-registry.js'
 import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification } from '../workflow-runs.js'
 import { checkResult, checkNotifications } from '../field-check.js'
 import { resultLineOf, unseenLaunchLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
@@ -243,14 +245,31 @@ function namesWorkflowWhileWaiting(dbPath: string, sessionId: string, taskId: st
  *  stopped with its session, the client's status and summary
  *  are kept as its words (workflow-client-words.ts) and true is returned:
  *  the caller closes nothing. */
-function keptClientWordsOfStopped(db: DatabaseType, sessionId: string, done: TaskNotification, prompt: unknown, at: number): boolean {
-  let r: { unlisted_by: string | null } | undefined
+export async function keptClientWordsOfStopped(db: DatabaseType, dbPath: string, sessionId: string, done: TaskNotification, prompt: unknown, at: number): Promise<boolean> {
+  // F6: only a notification with the status "failed" arriving in a fork (of
+  // any kind, linked by any sign) of the launch's session or of a session
+  // of its conversation; every other notification goes on as before (a
+  // "completed" result after an exit closes the run late, D588).
+  if (done.status !== 'failed') return false
+  const link = forkLinkOf(db, sessionId)
+  if (link === null || link.origin === null) return false
+  let r: { unlisted_by: string | null; session_id: string | null } | undefined
   try {
-    r = db.prepare('SELECT unlisted_by FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NOT NULL ORDER BY launched_at DESC LIMIT 1')
-      .get(done.taskId) as { unlisted_by: string | null } | undefined
+    r = db.prepare('SELECT unlisted_by, session_id FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NOT NULL ORDER BY launched_at DESC LIMIT 1')
+      .get(done.taskId) as { unlisted_by: string | null; session_id: string | null } | undefined
   } catch { return false }
-  if (r === undefined || sessionStopNoticerOf(r.unlisted_by) === null) return false
-  keepClientWords(db, done.taskId, { status: done.status, summary: summaryOfNotification(prompt), session: sessionId, at })
+  if (r === undefined || r.session_id === null || sessionStopNoticerOf(r.unlisted_by) === null) return false
+  const conversation = new Set([...registryChainOf(db, r.session_id), ...sessionsContinuing(db, r.session_id)])
+  if (!conversation.has(link.origin)) return false
+  // Written through the hooks door as its neighbours are: a store the door
+  // may not write leaves the words to the gap ledger (D314).
+  const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
+  if (!opened) return true
+  if ('refused' in opened) {
+    recordHookGap(dbPath, { hook: 'user-prompt-submit', sessionId, at, error: opened.refused, lost: 'The client\'s words about a workflow run that had stopped with its session were not kept.' })
+    return true
+  }
+  try { keepClientWords(db, done.taskId, { status: done.status, summary: summaryOfNotification(prompt), session: sessionId, at }) } finally { await opened.store.close() }
   return true
 }
 
@@ -276,7 +295,7 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
     // arrives in and whatever kind of fork that session is (a move to the
     // background is a copy whose original has ended); it closes, finishes,
     // reopens and relaunches nothing, and no line is put beside it.
-    if (keptClientWordsOfStopped(db, sessionId, done, prompt, at)) return null
+    if (await keptClientWordsOfStopped(db, dbPath, sessionId, done, prompt, at)) return null
     // The cheap read first: a task no workflow run names costs no journal
     // open and leaves no gap. D547: a background Agent-tool subagent's
     // notification names its agent id as the task: it is over, and one

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { originFromTranscript } from '../src/forks.js'
 import { transcriptRetryDue, FORK_RETRY_EAGER, FORK_RETRY_EVERY_MS, FORK_RETRY_MAX } from '../src/hooks/fork-event.js'
 import { conversationChainWith, sessionChainWith } from '../src/persistence/session-registry.js'
-import { FORK_LINK_PREFIX, parseForkLink, walksFork, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
+import { FORK_LINK_PREFIX, parseForkLink, recordForkLink, walksFork, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
 
 const dirs: string[] = []
@@ -106,8 +106,8 @@ describe('the chain walks a branch, never a copy (D886, D887, D891)', () => {
     const db = new DatabaseSync(':memory:')
     db.exec('CREATE TABLE store_config (key TEXT PRIMARY KEY, value TEXT)')
     db.prepare('INSERT INTO store_config VALUES (?, ?)').run('session_chain:S1', JSON.stringify('S0'))
-    db.prepare('INSERT INTO store_config VALUES (?, ?)').run(`${FORK_LINK_PREFIX}S2`, link({ origin: 'S1', kind: 'branch' }))
-    db.prepare('INSERT INTO store_config VALUES (?, ?)').run(`${FORK_LINK_PREFIX}S9`, link({ origin: 'S1', kind: 'copy' }))
+    recordForkLink(db as never, 'S2', JSON.parse(link({ origin: 'S1', kind: 'branch' })) as ForkLink)
+    recordForkLink(db as never, 'S9', JSON.parse(link({ origin: 'S1', kind: 'copy' })) as ForkLink)
     expect(sessionsContinuing(db as never, 'S0')).toEqual(['S0', 'S1', 'S2'])
     expect(walkedForksOf(db as never, 'S1')).toEqual(['S2'])
     db.close()

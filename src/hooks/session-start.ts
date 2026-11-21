@@ -22,9 +22,10 @@ import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
-import { linkForkAtStart, forkStartLine, carriedInto, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
+import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending } from './fork-event.js'
-import { walksFork, walkedForkOrigin } from '../persistence/fork-links.js'
+import { walksFork, walkedForkOrigin, forksOf as forksOfStart } from '../persistence/fork-links.js'
+import { workScopeOf } from '../fork-scope.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -194,8 +195,12 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
     // D886, D894: what a session had open when a /branch carried it on is
     // the branch's: no start of that session (a /resume of the original)
     // settles, retires or takes it back.
-    if (carriedInto(db, id) !== null) { dbg('hook:session-start', 'subagents left live went with a fork: none retired', { session: id }); continue }
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
+    // F1: only the lanes a walked fork carried away are left alone; the
+    // session's own, started after the fork (a resumed original's), are
+    // retired as any session's are.
+    const away = workScopeOf(db, id, { clearLine: false }).carriedAway.lanes
+    const except = new Set([...away].filter((k) => k.startsWith(`${id}\u0000`)).map((k) => k.slice(id.length + 1)))
+    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', ...(except.size > 0 ? { except } : {}) })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }
@@ -301,7 +306,11 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
   // would have been live (D899: best effort; whether it is the same client
   // process is not told then).
   if (source === 'fork') {
-    try { linkForkAtStart(db, input, { at, clientPid: typeof pid === 'number' ? pid : -1, recordable: false }) } catch (err) {
+    try {
+      const link = linkForkAtStart(db, input, { at, clientPid: typeof pid === 'number' ? pid : -1, recordable: false })
+      // F10: its later events look again, as a live start's would.
+      if (link.kind === 'unknown') markForkPending(resolveDbPath(cwd), sessionId)
+    } catch (err) {
       dbg('hook:session-start', 'a held fork start could not be linked at its replay', { error: messageOf(err) })
     }
   }
@@ -375,22 +384,21 @@ function registryChainOfStart(db: DatabaseType, sessionId: string): string[] {
  *  work it had open (a /resume of the original after a /branch): each run
  *  still open that went with it, by id, and the session it went with. */
 export function wentWithForkLines(db: DatabaseType, dbPath: string, sessionId: string): string[] {
-  const into = carriedInto(db, sessionId)
-  if (into === null) return []
-  const open = openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), registryChainOf(db, into.session))
-    .filter((r) => !forkLaunchedAfter(db, r.run, into.link.at))
-  if (open.length === 0) return []
-  const runs = open.map((r) => `"${r.run}"`).join(', ')
-  return [`treecontext: the open ${open.length === 1 ? 'run' : 'runs'} ${runs} of this session went with the branch ${into.session} at the /branch: ${open.length === 1 ? 'its' : 'their'} subagents and result are followed there, and this start settles none of them.`]
+  void dbPath
+  const out: string[] = []
+  for (const f of forksOfStart(db, sessionId)) {
+    if (f.link.kind !== 'branch' || !f.link.carried) continue
+    const open = f.link.carried.tasks.flatMap((t) => {
+      const r = db.prepare('SELECT run FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NULL').get(t) as { run: string } | undefined
+      return r ? [r.run] : []
+    })
+    const runs = [...new Set(open)]
+    if (runs.length === 0) continue
+    out.push(`treecontext: the open ${runs.length === 1 ? 'run' : 'runs'} ${runs.map((r) => `"${r}"`).join(', ')} of this session went with the branch ${f.session} at the /branch: ${runs.length === 1 ? 'its' : 'their'} subagents and result are followed there, and this start settles none of them.`)
+  }
+  return out
 }
 
-/** Whether a run's first launch came after a fork's link (a run of the fork's own). */
-function forkLaunchedAfter(db: DatabaseType, run: string, at: number): boolean {
-  try {
-    const r = db.prepare('SELECT MIN(launched_at) AS at FROM workflow_launches WHERE run = ?').get(run) as { at: number | null } | undefined
-    return r?.at != null && r.at > at
-  } catch { return false }
-}
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {

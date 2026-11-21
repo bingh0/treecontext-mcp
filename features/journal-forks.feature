@@ -101,7 +101,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # branch's first Stop, the run still open), as the kill rows of
   # session-killed-with-workflow-running are cut. Replay: per-session
   # client, client ended by the test, then a later session's start.
-  @D863
+  @D863 @D840
   Scenario: a branch killed with the carried run open is found gone once, as the branch, and the run reads stopped with the branch
     Given a workflow whose run "r1" was carried into the session "S2" by a /branch from the session "S1", with "s2" and "s3" "not yet ended"
     When the client's process is killed, sending no end for the session "S2", and the session "S3" starts in that checkout on the same machine
@@ -335,7 +335,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # Rests on no recording. What would bind it: a /branch while two subagents
   # work, then /resume on the original's id before the result. Replay:
   # per-session client.
-  @D894
+  @D894 @D840
   Scenario: a /resume of the original after a /branch leaves the branch's work where it went, and the original is told so
     Given a workflow whose run "r1" was carried into the session "S2" by a /branch from the session "S1", with "s2" and "s3" "not yet ended"
     When the developer resumes the session "S1" with /resume on its id

@@ -313,8 +313,8 @@ function oneLaneOf(w: CaptureWorld, agent: string): { session_id: string; starte
 
 /** A session's fork link as the store holds it, read by plain SQL. */
 function forkRowOf(w: CaptureWorld, session: string): Record<string, unknown> | null {
-  const [r] = sql<{ origin: string | null; kind: string; sign: string; at: number; start: string; followed: number | null; process: string | null }>(w,
-    "SELECT json_extract(value, '$.origin') AS origin, json_extract(value, '$.kind') AS kind, json_extract(value, '$.sign') AS sign, json_extract(value, '$.at') AS at, json_extract(value, '$.start') AS start, json_extract(value, '$.followed') AS followed, json_extract(value, '$.process') AS process FROM store_config WHERE key = ?",
+  const [r] = sql<{ origin: string | null; kind: string; sign: string; at: number; start: string; followed: number | null; process: string | null; promptId: string | null }>(w,
+    "SELECT json_extract(value, '$.origin') AS origin, json_extract(value, '$.kind') AS kind, json_extract(value, '$.sign') AS sign, json_extract(value, '$.at') AS at, json_extract(value, '$.start') AS start, json_extract(value, '$.followed') AS followed, json_extract(value, '$.process') AS process, json_extract(value, '$.promptId') AS promptId FROM store_config WHERE key = ?",
     FORK_LINK_PREFIX + session)
   return r ?? null
 }
@@ -424,7 +424,12 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(link, 'no fork link recorded for S2').not.toBeNull()
     const { start } = branchLines(fk.events)
     expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'branch', start: 'seen' })
-    expect(String(link!['sign'])).toContain(`the prompt id ${String(fk.events[start]!['prompt_id'])} its start shares with the end of session ${fk.sessions['S1']!} given the reason "resume"`)
+    // The prompt id its start shares with S1's "resume" end is on the link:
+    // the sign itself, or, where the client's provenance row (the branch's
+    // own transcript, committed) named the branch first, its corroboration (F7).
+    const p = String(fk.events[start]!['prompt_id'])
+    expect(String(link!['sign'])).toMatch(new RegExp(`the prompt id ${p} its start shares with (the end of session ${fk.sessions['S1']!}|that session's end) given the reason "resume"`))
+    expect(link!['promptId'] ?? p).toBe(p)
     // The original and the branch ran under one client stand-in, whose
     // process both starts recorded: it can be told, and it is the same.
     expect(link!['process']).toBe('same')

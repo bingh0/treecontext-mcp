@@ -1,0 +1,324 @@
+/**
+ * The fork unit's guards (round three: the review's findings F1 to F10),
+ * each on a migrated store, the product's functions called directly: every
+ * row here is one a build without the guard fails (the review's probes,
+ * kept as tests).
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it } from 'vitest'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { FlatStore } from '../src/flat-store.js'
+import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
+import { recordForkLink, forkLinkOf, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
+import { actOnSessionEnd, noticeGoneSessions, settleGoneSession } from '../src/session-ends.js'
+import { noteListedTasks, joinableWorkflowRunsOf } from '../src/workflow-runs.js'
+import { sessionsContinuing } from '../src/subagent-endings.js'
+import { linkForkAtStart } from '../src/forks.js'
+import { withCarried } from '../src/fork-scope.js'
+import { readRunCensus } from '../src/workflow-run-census.js'
+import { keptClientWordsOfStopped } from '../src/hooks/user-prompt-submit.js'
+import { doorWaitOf } from '../src/hooks/door-wait.js'
+import { markSessionWaiting } from '../src/persistence/held-events.js'
+import { retireLeftLive } from '../src/hooks/session-start.js'
+
+const self = { worktree: null, branch: 'main', cwd: '/x', toplevel: '/x', commonDir: '/x/.git' }
+const dirs: string[] = []
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+async function fresh(): Promise<{ db: DatabaseSync; path: string }> {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-fguard-'))
+  dirs.push(dir)
+  const path = join(dir, 'treecontext.db')
+  const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+  await s.close()
+  return { db: new DatabaseSync(path), path }
+}
+const launch = (db: DatabaseSync, task: string, run: string, session: string, at: number): void => {
+  db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(task, run, session, at)
+}
+const lane = (db: DatabaseSync, session: string, agent: string, run: string, at: number): void => {
+  registerSubagent(db as never, session, agent, 'workflow-subagent', self, at)
+  db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, session, agent)
+}
+const end = (db: DatabaseSync, session: string, reason: string, at: number, promptId?: string): void =>
+  actOnSessionEnd(db as never, { sessionId: session, payload: JSON.stringify({ session_id: session, reason, hook_event_name: 'SessionEnd', ...(promptId ? { prompt_id: promptId } : {}) }), receivedAt: at })
+/** A branch linked as the session-start hook links one: what is open then carried. */
+const branch = (db: DatabaseSync, fork: string, origin: string, at: number): void =>
+  recordForkLink(db as never, fork, withCarried(db as never, { origin, kind: 'branch', at, start: 'seen', sign: 'test' } as ForkLink))
+const launches = (db: DatabaseSync): Record<string, { unlisted_at: number | null; ended_at: number | null }> =>
+  Object.fromEntries((db.prepare('SELECT task_id, unlisted_at, ended_at FROM workflow_launches').all() as Array<{ task_id: string; unlisted_at: number | null; ended_at: number | null }>).map((r) => [r.task_id, { unlisted_at: r.unlisted_at, ended_at: r.ended_at }]))
+const laneEnded = (db: DatabaseSync, agent: string): string | null => (db.prepare('SELECT ended FROM session_registry WHERE agent_id = ?').get(agent) as { ended: string | null }).ended
+const pid = (db: DatabaseSync, session: string, p: number): void => { db.prepare("UPDATE session_registry SET pid = ?, host = ? WHERE session_id = ? AND agent_id = ''").run(p, hostname(), session) }
+const goneProbe = { host: () => hostname(), exists: () => false, startMoment: () => null, startToken: () => null, pidNamespace: () => null } as never
+
+/** S1 launches r1 (lanes a2, a3), ends at a /branch into S2, and is resumed
+ *  elsewhere at 150, launching w2 (lane b1). */
+async function branchedThenResumed(): Promise<DatabaseSync> {
+  const { db } = await fresh()
+  registerSelf(db as never, 'S1', self, 100)
+  launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111); lane(db, 'S1', 'a3', 'r1', 112)
+  end(db, 'S1', 'resume', 120)
+  registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
+  db.prepare("UPDATE session_registry SET resumed_at = 150, ended = NULL WHERE session_id='S1' AND agent_id=''").run()
+  launch(db, 't2', 'w2', 'S1', 160); lane(db, 'S1', 'b1', 'w2', 161)
+  return db
+}
+
+describe('F1: a branch and its resumed original never stop, settle or unlist each other\'s work', () => {
+  it('(a) the resumed original\'s exit leaves the run its branch carried', async () => {
+    const db = await branchedThenResumed()
+    end(db, 'S1', 'prompt_input_exit', 300)
+    expect(launches(db)['t1']!.unlisted_at).toBeNull()
+    expect(launches(db)['t2']!.unlisted_at).toBe(300)
+    expect([laneEnded(db, 'a2'), laneEnded(db, 'a3')]).toEqual([null, null])
+    expect(laneEnded(db, 'b1')).toBe('no-stop')
+  })
+  it('(b) the branch\'s exit stops what it carried and nothing the original started after', async () => {
+    const db = await branchedThenResumed()
+    end(db, 'S2', 'prompt_input_exit', 300)
+    expect(launches(db)['t1']!.unlisted_at).toBe(300)
+    expect(launches(db)['t2']!.unlisted_at).toBeNull()
+    expect(laneEnded(db, 'b1')).toBeNull()
+    expect(laneEnded(db, 'a2')).toBe('no-stop')
+  })
+  it('(c) the branch\'s list judges what it carried, never the original\'s new task, whose subagents still have a run to join', async () => {
+    const db = await branchedThenResumed()
+    noteListedTasks(db as never, 'S2', ['t1'], 200, 'Stop of S2 at 200')
+    expect(launches(db)['t2']!.unlisted_at).toBeNull()
+    expect(joinableWorkflowRunsOf(db as never, 'S1')).toEqual(['w2'])
+    expect(joinableWorkflowRunsOf(db as never, 'S2')).toEqual(['r1'])
+    noteListedTasks(db as never, 'S2', [], 210, 'Stop of S2 at 210')
+    expect(launches(db)['t1']!.unlisted_at).toBe(210)
+    expect(launches(db)['t2']!.unlisted_at).toBeNull()
+  })
+  it('(d) the resumed original is judged gone by its own process, its notice reaching only its own work', async () => {
+    const db = await branchedThenResumed()
+    pid(db, 'S1', 999_991)
+    registerSelf(db as never, 'S9', self, 400)
+    const pass = noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneProbe })
+    expect(pass.gone).toContain('S1')
+    expect(launches(db)['t2']!.unlisted_at).toBe(400)
+    expect(launches(db)['t1']!.unlisted_at).toBeNull()
+  })
+  it('a start of the resumed original retires its own lanes and leaves the branch\'s', async () => {
+    const db = await branchedThenResumed()
+    retireLeftLive(db as never, 'S1', null, 'resume', 500)
+    expect(laneEnded(db, 'b1')).toBe('no-stop')
+    expect([laneEnded(db, 'a2'), laneEnded(db, 'a3')]).toEqual([null, null])
+  })
+})
+
+describe('F2: work a fork carried is judged with the fork, even when the fork ended by its client\'s word', () => {
+  const setup = async (linked: boolean): Promise<DatabaseSync> => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); pid(db, 'S1', 999_992)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    end(db, 'S1', 'resume', 120)
+    if (linked) {
+      registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121); pid(db, 'S2', 999_993)
+      end(db, 'S2', 'other', 200)
+    }
+    registerSelf(db as never, 'S9', self, 400)
+    return db
+  }
+  it('a branch ended by `claude stop` whose process is gone: the carried run stops, once, with the branch', async () => {
+    const db = await setup(true)
+    const pass = noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneProbe })
+    expect(pass.gone).toContain('S2')
+    expect(launches(db)['t1']!.unlisted_at).toBe(400)
+    expect(laneEnded(db, 'a2')).toBe('no-stop')
+    // once: a later start finds nothing left
+    registerSelf(db as never, 'S10', self, 500)
+    expect(noticeGoneSessions(db as never, { session: 'S10', at: 500, probe: goneProbe }).gone).toEqual([])
+    expect(launches(db)['t1']!.unlisted_at).toBe(400)
+    // the branch's own registration keeps its client's word
+    expect((db.prepare("SELECT ended FROM session_registry WHERE session_id = 'S2' AND agent_id = ''").get() as { ended: string }).ended).toBe('session-end')
+  })
+  it('the control, no fork: the original is judged as before', async () => {
+    const db = await setup(false)
+    const pass = noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneProbe })
+    expect(pass.gone).toEqual(['S1'])
+  })
+})
+
+describe('F3: a session of a /clear line found gone stops its own work only, as before forks', () => {
+  it('S0 -/clear-> S1, S0 resumed running w2; S1 found gone leaves w2', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S0', self, 100)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+    registerSelf(db as never, 'S1', self, 120); pid(db, 'S1', 999_994)
+    launch(db, 't2', 'w2', 'S0', 160); lane(db, 'S0', 'b1', 'w2', 161)
+    settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999_994, token: null }, { noticingSession: 'S9', at: 300 })
+    expect(launches(db)['t2']!.unlisted_at).toBeNull()
+    expect(laneEnded(db, 'b1')).toBeNull()
+  })
+})
+
+describe('F4: one successor rule', () => {
+  it('two branches of one original: every reader sees both, in the order they were linked; the run read names the fork that carried it', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    branch(db, 'zz-S2', 'S1', 121)
+    db.prepare("UPDATE workflow_launches SET ended_at = 130 WHERE task_id = 't1'").run()
+    launch(db, 't3', 'r3', 'S1', 140)
+    branch(db, 'aa-S4', 'S1', 200)
+    expect(sessionsContinuing(db as never, 'S1')).toEqual(['S1', 'zz-S2', 'aa-S4'])
+    expect(walkedForksOf(db as never, 'S1')).toEqual(['zz-S2', 'aa-S4'])
+    expect(readRunCensus(db as never, 'r1', { treeId: null }).carriedInto?.session).toBe('zz-S2')
+    expect(readRunCensus(db as never, 'r3', { treeId: null }).carriedInto?.session).toBe('aa-S4')
+  })
+  it('an original resumed and then cleared: the /clear successor and the branch both continue it, and the census keeps the branch', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110)
+    branch(db, 'S2', 'S1', 121)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S1'))
+    expect(sessionsContinuing(db as never, 'S1')).toEqual(['S1', 'S3', 'S2'])
+    expect(readRunCensus(db as never, 'r1', { treeId: null }).carriedInto?.session).toBe('S2')
+  })
+})
+
+describe('F6: the client\'s words are kept only for a failed notification in a fork of the stopped run\'s session', () => {
+  const stopped = async (): Promise<{ db: DatabaseSync; path: string }> => {
+    const f = await fresh()
+    registerSelf(f.db as never, 'S1', self, 100)
+    launch(f.db, 't1', 'r1', 'S1', 110)
+    end(f.db, 'S1', 'prompt_input_exit', 120)
+    return f
+  }
+  const words = (db: DatabaseSync): unknown => db.prepare("SELECT value FROM store_config WHERE key = 'workflow_client_words:t1'").get()
+  it('a "failed" notification in a copy of it keeps the words and closes nothing', async () => {
+    const { db, path } = await stopped()
+    registerSelf(db as never, 'S2', self, 130)
+    recordForkLink(db as never, 'S2', { origin: 'S1', kind: 'copy', at: 130, start: 'seen', sign: 'test' })
+    expect(await keptClientWordsOfStopped(db as never, path, 'S2', { taskId: 't1', toolUseId: null, status: 'failed' }, '<summary>could not be resumed</summary>', 140)).toBe(true)
+    expect(words(db)).toBeDefined()
+  })
+  it('a "completed" result after the exit goes on as before (it closes the run late)', async () => {
+    const { db, path } = await stopped()
+    expect(await keptClientWordsOfStopped(db as never, path, 'S1', { taskId: 't1', toolUseId: null, status: 'completed' }, '', 140)).toBe(false)
+    registerSelf(db as never, 'S2', self, 130)
+    recordForkLink(db as never, 'S2', { origin: 'S1', kind: 'copy', at: 130, start: 'seen', sign: 'test' })
+    expect(await keptClientWordsOfStopped(db as never, path, 'S2', { taskId: 't1', toolUseId: null, status: 'completed' }, '', 140)).toBe(false)
+    expect(words(db)).toBeUndefined()
+  })
+  it('a "failed" one in an unrelated session changes nothing', async () => {
+    const { db, path } = await stopped()
+    registerSelf(db as never, 'S7', self, 130)
+    expect(await keptClientWordsOfStopped(db as never, path, 'S7', { taskId: 't1', toolUseId: null, status: 'failed' }, '', 140)).toBe(false)
+    expect(words(db)).toBeUndefined()
+  })
+})
+
+describe('F7: a /branch whose two hooks race', () => {
+  const heldEnd = (db: DatabaseSync, session: string, promptId: string, at: number): void => {
+    db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', ?, ?, ?)").run(session, JSON.stringify({ session_id: session, reason: 'resume', prompt_id: promptId, hook_event_name: 'SessionEnd' }), at)
+    end(db, session, 'resume', at, promptId)
+  }
+  const setup = async (): Promise<DatabaseSync> => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    return db
+  }
+  it('the end first: the start links a branch by the shared prompt id, carrying the open run', async () => {
+    const db = await setup()
+    heldEnd(db, 'S1', 'p-1', 120)
+    const link = linkForkAtStart(db as never, { session_id: 'S2', prompt_id: 'p-1' }, { at: 121, clientPid: -1, recordable: false })
+    expect(link).toMatchObject({ kind: 'branch', origin: 'S1' })
+    expect(link.carried?.tasks).toEqual(['t1'])
+  })
+  it('the start first: an origin not known, upgraded to a branch when the end with the same prompt id lands, carrying what is open then', async () => {
+    const db = await setup()
+    const first = linkForkAtStart(db as never, { session_id: 'S2', prompt_id: 'p-2' }, { at: 119, clientPid: -1, recordable: false })
+    expect(first.kind).toBe('unknown')
+    heldEnd(db, 'S1', 'p-2', 120)
+    const link = forkLinkOf(db as never, 'S2')!
+    expect(link).toMatchObject({ kind: 'branch', origin: 'S1' })
+    expect(link.upgraded).toMatch(/from origin not known/)
+    expect(link.carried?.tasks).toEqual(['t1'])
+  })
+  it('the provenance row saying via "branch" makes a branch by itself, the late end corroborating it', async () => {
+    const db = await setup()
+    const dir = mkdtempSync(join(tmpdir(), 'tc-fguard-t-')); dirs.push(dir)
+    const t = join(dir, 'S2.jsonl')
+    writeFileSync(t, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: 'S2', sessions: [{ type: 'claude_code_session', id: 'S1', via: 'branch' }] })}\n`)
+    const link = linkForkAtStart(db as never, { session_id: 'S2', prompt_id: 'p-3', transcript_path: t }, { at: 119, clientPid: -1, recordable: false })
+    expect(link).toMatchObject({ kind: 'branch', origin: 'S1', via: 'branch' })
+    heldEnd(db, 'S1', 'p-3', 120)
+    expect(forkLinkOf(db as never, 'S2')!.sign).toMatch(/corroborated by the prompt id p-3/)
+  })
+})
+
+describe('F8: a branch\'s event waits behind its original\'s waiting events', () => {
+  it('the wait check reads the conversation, the fork edge included', async () => {
+    const { db, path } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    branch(db, 'S2', 'S1', 121)
+    db.close()
+    expect(doorWaitOf(path, 'S2')).toBeNull()
+    markSessionWaiting(path, 'S1')
+    expect(doorWaitOf(path, 'S2')).not.toBeNull()
+  })
+})
+
+describe('F10: a fork start held through an outage and replayed with its origin not known looks again', () => {
+  it('its replay writes the marker its later events read', async () => {
+    const { sessionStartWhole } = await import('../src/hooks/session-start.js')
+    const { forkPendingPath } = await import('../src/hooks/fork-event.js')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
+    const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
+    const saved = { HOME: process.env['HOME'], USERPROFILE: process.env['USERPROFILE'], B: process.env['TREECONTEXT_BINDINGS_FILE'] }
+    process.env['HOME'] = home; process.env['USERPROFILE'] = home; process.env['TREECONTEXT_BINDINGS_FILE'] = join(home, '.treecontext', 'bindings.json')
+    try {
+      const dbPath = resolveDbPath(proj)
+      const { mkdirSync } = await import('node:fs')
+      const { dirname } = await import('node:path')
+      mkdirSync(dirname(dbPath), { recursive: true })
+      const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 }); await s.close()
+      sessionStartWhole({ session_id: 'F10', cwd: proj, source: 'fork', hook_event_name: 'SessionStart' }, { source: 'fork', self }, 100)
+      const db = new DatabaseSync(dbPath)
+      try { expect(forkLinkOf(db as never, 'F10')?.kind).toBe('unknown') } finally { db.close() }
+      const { existsSync } = await import('node:fs')
+      expect(existsSync(forkPendingPath(dbPath, 'F10'))).toBe(true)
+    } finally {
+      for (const [k, v] of [['HOME', saved.HOME], ['USERPROFILE', saved.USERPROFILE], ['TREECONTEXT_BINDINGS_FILE', saved.B]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    }
+  })
+})
+
+describe('F5: a late link and its registration land together or not at all', () => {
+  it('a registration that fails leaves no link, and the next event links and registers', async () => {
+    const { linkForkAtEvent } = await import('../src/hooks/fork-event.js')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const { mkdirSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
+    const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
+    const saved = { HOME: process.env['HOME'], USERPROFILE: process.env['USERPROFILE'], B: process.env['TREECONTEXT_BINDINGS_FILE'] }
+    process.env['HOME'] = home; process.env['USERPROFILE'] = home; process.env['TREECONTEXT_BINDINGS_FILE'] = join(home, '.treecontext', 'bindings.json')
+    try {
+      const dbPath = resolveDbPath(proj)
+      mkdirSync(dirname(dbPath), { recursive: true })
+      const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 }); await s.close()
+      const db = new DatabaseSync(dbPath)
+      registerSelf(db as never, 'S1', self, 100)
+      launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+      db.exec("CREATE TRIGGER no_s2 BEFORE INSERT ON session_registry WHEN NEW.session_id = 'S2' AND NEW.agent_id = '' BEGIN SELECT RAISE(ABORT, 'refused'); END")
+      const event = { session_id: 'S2', cwd: proj, hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'a2', agent_type: 'workflow-subagent' }
+      linkForkAtEvent(event)
+      expect(forkLinkOf(db as never, 'S2')).toBeNull()
+      db.exec('DROP TRIGGER no_s2')
+      linkForkAtEvent(event)
+      expect(forkLinkOf(db as never, 'S2')).toMatchObject({ kind: 'event', origin: 'S1', followed: true, start: 'not seen' })
+      expect(db.prepare("SELECT 1 AS one FROM session_registry WHERE session_id = 'S2' AND agent_id = ''").all()).toEqual([{ one: 1 }])
+      db.close()
+    } finally {
+      for (const [k, v] of [['HOME', saved.HOME], ['USERPROFILE', saved.USERPROFILE], ['TREECONTEXT_BINDINGS_FILE', saved.B]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    }
+  })
+})
