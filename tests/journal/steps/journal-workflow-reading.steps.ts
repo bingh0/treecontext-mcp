@@ -756,9 +756,9 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   })
 
   const COUNT_LINES: Record<string, string> = {
-    'that no lane lacks a summary, and nothing on how to list any': 'No subagent lane lacks a summary.',
+    'that no lane lacks a summary, and nothing on how to list any': "No subagent lane of this session's chain lacks a summary.",
     '3 lanes have no summary, 3 of them not yet ended, and how to list them':
-      '3 subagent lanes have no summary, 3 of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.',
+      '3 subagent lanes of this session\'s chain have no summary, 3 of them not yet ended; list them (the list reaches the whole store, not only this chain) with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.',
   }
   reg.define(/^the main agent's search reply ends with one line saying (that no lane lacks a summary, and nothing on how to list any|3 lanes have no summary, 3 of them not yet ended, and how to list them)$/, (w: WorkflowReadingWorld, saying: unknown) => {
     const keys = Object.keys(w.searchReply!)

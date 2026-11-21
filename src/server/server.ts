@@ -451,7 +451,7 @@ export function createServer(
     try {
       // A store with no subagent lane reads nothing more for the line.
       lanes = store.hasSubagentLanes()
-      line = countLine(lanes ? (sessionId !== null ? store.subagentLanes(sessionId) : store.subagentLanes()) : [])
+      line = countLine(lanes ? (sessionId !== null ? store.subagentLanes(sessionId) : store.subagentLanes()) : [], sessionId !== null ? 'chain' : 'store')
     } catch (err) {
       line = `The lanes that have no summary could not be counted: ${err instanceof Error ? err.message : String(err)}`
     }

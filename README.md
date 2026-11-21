@@ -845,7 +845,7 @@ shortened by trimming (`…`), nothing else is changed.
      "search_one_lane": "treecontext_query with scope \"all\" and metadata_filter {\"_writer_agent_id\": \"<the lane's id>\"}",
      "read_one_lane": "treecontext_export with writer set to the lane's id"
    },
-   "lanes_with_no_summary": "No subagent lane lacks a summary."
+   "lanes_with_no_summary": "No subagent lane of this session's chain lacks a summary."
    ```
 
    To read what subagent `a3` did, the agent follows `search_one_lane` or

@@ -78,13 +78,18 @@ const plural = (n: number, one: string, many: string): string => `${String(n)} $
 
 /** The line that ends every ordinary search reply of a session's own agent:
  *  how many subagent lanes have no summary, how many of those are not yet
- *  ended, and how to list them; at zero, that no lane lacks one. */
-export function countLine(lanes: readonly Pick<StoreLane, 'outcome'>[]): string {
+ *  ended, and how to list them; at zero, that no lane lacks one. D748: for a
+ *  caller whose session is known the lanes are those of its /clear chain
+ *  (`'chain'`) and the line says so, and that the list reaches the whole
+ *  store; a caller with no session id is counted store-wide (`'store'`). */
+export function countLine(lanes: readonly Pick<StoreLane, 'outcome'>[], scope: 'chain' | 'store' = 'store'): string {
   const without = lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY)
-  if (without.length === 0) return 'No subagent lane lacks a summary.'
+  const of = scope === 'chain' ? " of this session's chain" : ''
+  if (without.length === 0) return `No subagent lane${of} lacks a summary.`
   const live = without.filter((l) => l.outcome === OUTCOME_LIVE).length
-  return `${plural(without.length, 'subagent lane has', 'subagent lanes have')} no summary, ${String(live)} of them not yet ended; `
-    + `list them with treecontext_query and ${LANE_LIST_PARAM}, narrowed by time, agent type, label, run or outcome.`
+  const reach = scope === 'chain' ? ' (the list reaches the whole store, not only this chain)' : ''
+  return `${plural(without.length, 'subagent lane', 'subagent lanes')}${of} ${without.length === 1 ? 'has' : 'have'} no summary, ${String(live)} of them not yet ended; `
+    + `list them${reach} with treecontext_query and ${LANE_LIST_PARAM}, narrowed by time, agent type, label, run or outcome.`
 }
 
 // ── The breadcrumbs (D553) ─────────────────────────────────────────

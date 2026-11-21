@@ -72,6 +72,9 @@ describe('the count line (D556, D631, D662)', () => {
 
   it('at zero says no lane lacks one, and nothing on how to list them', () => {
     expect(countLine([])).toBe('No subagent lane lacks a summary.')
+    // D748: for a caller whose session is known, the line says it counts that session's chain
+    expect(countLine([], 'chain')).toBe("No subagent lane of this session's chain lacks a summary.")
+    expect(countLine([lane(OUTCOME_LIVE)], 'chain')).toBe("1 subagent lane of this session's chain has no summary, 1 of them not yet ended; list them (the list reaches the whole store, not only this chain) with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.")
     expect(countLine([lane(OUTCOME_WITH_SUMMARY)])).toBe('No subagent lane lacks a summary.')
   })
 })
@@ -232,7 +235,7 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
     for (const l of named) expect(l.label?.text ?? null).toBe(((s) => (s ? `"${s}"` : null))(census.subagents.find((s) => s.id === l.agent_id)!.label))
     // The count line: B not yet ended, every other lane with a summary.
     expect(Object.keys(r).at(-1)).toBe('lanes_with_no_summary')
-    expect(r['lanes_with_no_summary']).toMatch(/^1 subagent lane has no summary, 1 of them not yet ended;/)
+    expect(r['lanes_with_no_summary']).toMatch(/^1 subagent lane of this session's chain has no summary, 1 of them not yet ended;/)
   }, 240_000)
 
   it('a lane whose run is not yet known searches its own lane and the plan, and is told so', async () => {
@@ -270,7 +273,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(r['nothing_matched']).toBeUndefined()
     // The endings run: the turn-limited and the bad-model subagents ended
     // without a stop event; every other lane left a summary.
-    expect(r['lanes_with_no_summary']).toMatch(/^2 subagent lanes have no summary, 0 of them not yet ended;/)
+    expect(r['lanes_with_no_summary']).toMatch(/^2 subagent lanes of this session's chain have no summary, 0 of them not yet ended;/)
     // A reply with hits says nothing of "nothing matched".
     const found = await search(w, session, { query: 'zebra' })
     expect(hits(found).length).toBeGreaterThan(0)
@@ -304,7 +307,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     const crumbs = r['trails'] as Crumbs
     expect(crumbs.runs.map((x) => x.run).sort()).toEqual([a, b].sort())
     expect(crumbs.runs.reduce((n, x) => n + x.lanes_holding_a_match, 0)).toBe(5)
-    expect(r['lanes_with_no_summary']).toBe('No subagent lane lacks a summary.')
+    expect(r['lanes_with_no_summary']).toBe("No subagent lane of this session's chain lacks a summary.")
   }, 240_000)
 
   it('after a /clear, the session that began after it gets the breadcrumbs into the run opened before it (terminal-clear-stop-restart, 2.1.327, step A)', async () => {
@@ -354,7 +357,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(ownLive.length).toBe(0)
     // Caller with a session id: counts its own session's chain only.
     const r = await search(w, caller, { query: 'anything' })
-    expect(r['lanes_with_no_summary']).toBe(`${String(ownWithout.length)} subagent lanes have no summary, ${String(ownLive.length)} of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.`)
+    expect(r['lanes_with_no_summary']).toBe(`${String(ownWithout.length)} subagent lanes of this session's chain have no summary, ${String(ownLive.length)} of them not yet ended; list them (the list reaches the whole store, not only this chain) with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.`)
     // List request still reaches the whole store.
     const listed = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { list_lanes_with_no_summary: {} } }))['list_lanes_with_no_summary'] as { count: number }
     expect(listed.count).toBe(without.length)
@@ -375,7 +378,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     await replay(w, '2.1.328', 'session-killed-with-workflow-running.ndjson', (l) => l < 14)
     const afterClear = String(events[clearStart]!['session_id'])
     const r = await search(w, afterClear, { query: 'anything' })
-    expect(r['lanes_with_no_summary']).toBe('3 subagent lanes have no summary, 3 of them not yet ended; list them with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.')
+    expect(r['lanes_with_no_summary']).toBe('3 subagent lanes of this session\'s chain have no summary, 3 of them not yet ended; list them (the list reaches the whole store, not only this chain) with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.')
   }, 240_000)
 
   it('a run relaunched is searched by name with each launch\'s call (workflow-relaunch-2-replayed-1-ran, 2.1.328)', async () => {
@@ -400,7 +403,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
  */
 function composeCopies(path: string, k: number): void {
   const db = new DatabaseSync(path)
-  const cols = (db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>).map((c) => c.name)
+  const cols = (db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>).map((c) => c.name).filter((c) => c !== 'insert_generation')
   const rcols = (db.prepare('PRAGMA table_info(session_registry)').all() as Array<{ name: string }>).map((c) => c.name)
   db.exec('BEGIN')
   for (let i = 1; i <= k; i++) {
