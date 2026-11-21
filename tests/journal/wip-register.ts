@@ -295,12 +295,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //  - the command-line outline: no command of the CLI closes a run, so
     //    there is no surface to ask (the refusal sits in the store's insert,
     //    which any command would take).
-    //  - "a workflow's run left open is settled when its session <ending>":
-    //    the settling at a session's end and at the next start's notice is
-    //    not built yet, and the exit row has no recording. NOTE for the
-    //    release: the refusal's sentence (D641) says a workflow's run ends
-    //    "... or when its session ends"; that promise is this outline, so a
-    //    release must not ship the refusal without the settling.
+    //  - "a workflow's run left open is settled when its session <ending>"
+    //    (bound, both rows, since unit 11): NOTE for the release: the
+    //    refusal's sentence (D641) says a workflow's run ends "... or when
+    //    its session ends"; that promise is this outline, which holds.
     // The charter pass of D693 for units 5 to 9 (2026-11-20) reworded one
     // literal: the D528 kill outline's row 1|0|1 reads 3|0|3, the size of
     // session-killed-with-workflow-running (2.1.328: 3 subagents working,
@@ -318,10 +316,12 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // of terminal-clear-stop-restart); D540's endings rows for a result, a
     // kill and an unlisting; D543's left-open run noticed gone and D528's
     // two killed rows (session-killed-with-workflow-running); D706
-    // (workflow-3-subagents-2-calls). Waiting on a new recording: an exit
-    // while a workflow works (D519 outline, D520, D540 and D543 exit rows),
-    // a /clear after the subagents' first calls (D489, D490), two /clears
-    // (D489), an Agent-tool subagent live across a /clear (D637), a
+    // (workflow-3-subagents-2-calls). Unit 11 (2026-11-21) bound D520 and
+    // the exit rows of D540 and D543 over terminal-exit-with-workflow-running
+    // (2.1.330), and left the D519 exit outline, D489 (both) and D490 held
+    // because a sentence of each says more than the 2.1.330 recordings of
+    // an exit, a /clear and two /clears show (the notes below).
+    // Waiting on a new recording: an Agent-tool subagent live across a /clear (D637), a
     // workflow stopped after a /clear (D610), a stop from the client's view
     // (D610), a stop then a turn's end then a relaunch (D540), SessionEnd
     // "resume" and "logout" (D649), /compact during a workflow (D650), two
@@ -353,13 +353,25 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // start). Unit 5's fixes bound D528's session still running in another
     // terminal (the same recording, S1's client a stand-in that stays
     // alive). Still held, each with what would unblock it:
-    //  - the D528 outline's row 3|1|2 and the D543 outline's exit row, the
-    //    D519 exit outline, D520: a recording of a session killed, or exited,
-    //    while a workflow of 3 has 1 subagent finished and 2 working (none
-    //    holds an exit with a workflow open);
-    //  - D489's outline, D489's two /clears and D490: the owner's question
-    //    (step A's subagents wrote no row before the /clear), and a
-    //    recording of two /clears;
+    //  - the D528 outline's row 3|1|2: a recording of a session killed while
+    //    a workflow of 3 has 1 subagent finished and 2 working (the exit of
+    //    terminal-exit-with-workflow-running holds that shape, but no kill);
+    //  - the D519 exit outline: its Given says the working subagents made 4
+    //    tool calls each and its last Then that their lanes hold 4; in
+    //    terminal-exit-with-workflow-running each is inside one call that
+    //    has not returned, and the client sends no PostToolUse for it, so
+    //    the lane holds no call (the client's PreToolUse is not a captured
+    //    row); its row of 1 subagent has no recording either;
+    //  - D489's outline and D490: a Then says the working subagents hold
+    //    "rows from before and after the /clear", but in
+    //    terminal-clear-with-subagents-running they wrote no row before it
+    //    (a PreToolUse is no captured row); the outline's row 3|0|3 and
+    //    D490's "all still working" have no recording (one of the 3 had
+    //    finished before the /clear);
+    //  - D489's two /clears: the recording
+    //    (terminal-two-clears-with-subagents-running) has one subagent
+    //    finished before the first /clear, and the two working ones write
+    //    nothing in the middle session;
     //  - D637's Agent-tool subagent live across a /clear; D649 (a session
     //    end with the reason "resume" or "logout" while a workflow is open);
     //    D650 (/compact while a workflow runs); D528's session of another
@@ -389,7 +401,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    run row from another store to this store's unidentified row (the
     //    run's name alone is not evidence of who wrote this row); needs a
     //    ruling on what an import may correct, and a recorded store pair;
-    //  - the endings outline's exit row: as D519's exit (no recording);
     //  - the relaunch of a run reading "stopped before finishing": no
     //    recording holds a stop, a list that drops it, then a relaunch
     //    (workflow-stopped-and-relaunched relaunches before any list drops
@@ -406,7 +417,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
       "a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session",
       "an exit stops a workflow of <total> subagents with its session, settling each subagent at the session's end",
-      "an exit does not leave the session unmarked, its subagents live for good, or the next session uninformed",
       "a killed session's workflow of <total> subagents is settled when the next session's start notices it gone",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "sessions from before beta.5 with no end recorded are left as they are at the first beta.5 session start",
@@ -424,10 +434,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a /restart is not read as an unrelated conversation",
       "<run> is still closed by hand through the tools",
       "<asker> asking <door> to close a workflow's run is refused with the same reply",
-      "a workflow's run left open is settled when its session <ending>",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",
-      "a workflow's run closed with no agent named reads <ending> after <event>",
       "a workflow's run that has ended is open again when it is relaunched",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
       "a lane whose reply the records do not tie to its subagent is left without a summary",

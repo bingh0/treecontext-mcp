@@ -55,7 +55,7 @@ import { workflowLaunchOf } from '../../../src/workflow-runs.js'
 import { NOT_YET_KNOWN, NEVER_IDENTIFIED, WHY_SESSION_ENDED, WHY_BEFORE_BETA5, BY_NEVER_IDENTIFIED, BY_RECORDS } from '../../../src/run-by.js'
 import { RUN_BY_PASS_REPORT_KEY } from '../../../src/persistence/run-by-names.js'
 import { STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from '../../../src/run-read.js'
-import { killedSession, nextSessionStarts, type WorkflowEndsWorld } from './journal-workflow-continuity-ends.steps.js'
+import { killedSession, nextSessionStarts, exitedSession, exitFires, type WorkflowEndsWorld } from './journal-workflow-continuity-ends.steps.js'
 
 interface Wording { state: string; reads: string; by?: string; why?: string }
 interface RunBy { opened_by: Wording | null; closed_by: Wording | null }
@@ -487,8 +487,8 @@ export const workflowContinuityRunByDefiner = (reg: Registry<RunByWorld>): void 
   // Each row's event is a different recorded session, so the Given names
   // the state and each When replays its recording up to that state (the
   // main agent's launch and "s2" started, not yet ended, checked from the
-  // file), then the event. The exit row has no recording: no step matches
-  // it, and the outline waits in the register for it.
+  // file), then the event. The exit row replays
+  // terminal-exit-with-workflow-running.
 
   reg.define(/^a workflow's run "r1" launched by the main agent of the session "S1", with the subagent "s2" not yet ended$/, (w: RunByWorld) => {
     rbOf(w)
@@ -538,6 +538,15 @@ export const workflowContinuityRunByDefiner = (reg: Registry<RunByWorld>): void 
     rbOf(w).runs['r1'] = w.weRun!.run
     s2Live(w, w.weRun!.run)
     await nextSessionStarts(w)
+  })
+
+  // terminal-exit-with-workflow-running: the client's session end event with
+  // the reason "prompt_input_exit", the run's second subagent inside a call.
+  reg.define(/^the developer exits Claude Code, stopping it with the session$/, async (w: RunByWorld) => {
+    await exitedSession(w)
+    rbOf(w).runs['r1'] = w.weRun!.run
+    s2Live(w, w.weRun!.run)
+    await exitFires(w)
   })
 
   reg.define(/^an agent that reads the run "r1" sees it (finished|"stopped with its session"|"stopped before finishing"), with no agent named as its closer$/, async (w: RunByWorld, ending: unknown) => {
