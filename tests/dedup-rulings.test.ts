@@ -104,6 +104,37 @@ describe('ruling 14: a captured call with its own id is never folded into anothe
     } finally { await project.close() }
   })
 
+  it('the same id is the same call only in its session, inside the window, with its text: another session, 301 s later, or other text is a row of its own', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const text = 'Bash: date\nOutput: today'
+      const a = await s.insert(text, call('toolu_same', T))
+      const otherSession = await s.insert(text, { createdAt: T + 1, metadata: { ...call('toolu_same', T + 1).metadata, session_id: 's2' } })
+      expect([otherSession.deduplicated, otherSession.nodeId === a.nodeId]).toEqual([false, false])
+      const late = await s.insert(text, call('toolu_same', T + 301))
+      expect([late.deduplicated, late.nodeId === a.nodeId]).toEqual([false, false])
+      const otherText = await s.insert('Bash: date\nOutput: tomorrow', call('toolu_same', T + 302))
+      expect([otherText.deduplicated, otherText.nodeId === a.nodeId || otherText.nodeId === late.nodeId]).toEqual([false, false])
+    } finally { await s.close() }
+    expect(read<{ n: number }>(path, "SELECT COUNT(*) AS n FROM nodes WHERE dedup_class = 'auto'")[0]!.n).toBe(4)
+  })
+
+  it('a re-delivered call found by its id leaves the lane\'s window where it was: a row with no id past that window is a row of its own', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const text = 'Bash: uptime\nOutput: up'
+      await s.insert(text, call('toolu_x1', T))
+      const y = await s.insert(text, call('toolu_y1', T + 1))
+      const again = await s.insert(text, call('toolu_x1', T + 250))
+      expect(again.deduplicated).toBe(true)
+      // The lane's anchor is Y's, last seen at T + 1: T + 302 is past it.
+      const bare = await s.insert(text, call(null, T + 302))
+      expect([bare.deduplicated, bare.nodeId === y.nodeId]).toEqual([false, false])
+    } finally { await s.close() }
+  })
+
   it('a captured row with no id still folds into its lane\'s identical row inside the window (D2)', async () => {
     const path = tmpPath()
     const s = await open(path)
