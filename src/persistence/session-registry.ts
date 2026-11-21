@@ -233,9 +233,15 @@ export const STARTED_SCHEMA_FROM = 45
 export function registerSelf(db: RegistryHandle, sessionId: string, self: GitSelf, at: number, startedSchema: number = STARTED_SCHEMA_FROM): string | null {
   const worktree = worktreeLaneName(db, self)
   const marked = registryHasColumn(db, 'started_schema')
+  // The optional column sits before stopped_at, so stopped_at keeps its own
+  // literal NULL in the statement (the guard in
+  // tests/hooks/session-start-chain.test.ts reads the shape: a self's stop
+  // is never written here).
+  const schemaCol = marked ? ', started_schema' : ''
+  const schemaVal = marked ? ', ?' : ''
   db.prepare(
-    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at, stopped_at${marked ? ', started_schema' : ''})
-     VALUES (?, '', NULL, ?, ?, ?, ?, ?, ?, NULL${marked ? ', ?' : ''})
+    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at${schemaCol}, stopped_at)
+     VALUES (?, '', NULL, ?, ?, ?, ?, ?, ?${schemaVal}, NULL)
      ON CONFLICT (session_id, agent_id) DO UPDATE SET worktree = excluded.worktree, branch = excluded.branch,
        cwd = excluded.cwd, toplevel = excluded.toplevel, common_dir = excluded.common_dir, stopped_at = NULL`,
   ).run(sessionId, worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at, ...(marked ? [startedSchema] : []))
