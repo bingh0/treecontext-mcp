@@ -397,6 +397,14 @@ re-decided, and the previous text is in git history.
   the strict lint does not exit clean, and the handoff says so with the
   count. Reopens when the scope of `0.1.0-beta.5` is signed. (D658,
   2026-11-18)
+- **A workflow reviewer of an inferred key sent back for its checkpoint**
+  — whether a workflow reviewer whose key is only inferred from its
+  brief, and that stops having written nothing under any key, is sent
+  back once for its checkpoint, as D549 says of its reviewers, or stops
+  unasked, as D326 has a leg of an inferred key. Until then the build
+  does as D326 has it, and D549's scenario of 64 reviewers each sent back
+  once stays held. Reopens after the release of `0.1.0-beta.5`. (D810,
+  2026-11-21)
 
 ## Named assumptions
 
@@ -1681,6 +1689,33 @@ re-decided, and the previous text is in git history.
   D588, their step patterns changed with the words; the rest were held
   in the suite's register and stay there, retitled where a title
   changed. (D788, D789, D790, D791, 2026-11-21)
+- **The read list of 2026-11-21, answered as its review recommended** —
+  the twenty items of `docs/review/beta5-read-list-3.md` (D801, D803,
+  D804). journal-workflow-continuity: the D489 outline's lane holds each
+  working subagent's start from before the /clear and its calls and its
+  stop from after it, and the packet names the run "still open"
+  (rewords, the review's wording; D805); its two rows stay, 3|0|3 bound
+  from step A of terminal-clear-stop-restart (2.1.327) and 3|1|2 from
+  terminal-clear-with-subagents-running (2.1.330) (D807); the two
+  /clears scenario has "s1" finished before the first, "s2" and "s3"
+  writing nothing in "S2" and finishing in "S3", each lane registered in
+  "S1" holding its rows from the sessions it wrote in (rewords, the
+  review's wording for the lanes; D805); D490 is unchanged (D807); the
+  D519 exit outline loses its row 1|0|1 and is a plain scenario at
+  3|1|2, its working subagents each inside a call that has not returned
+  and holding no tool call row (narrows; D806); the D528 kill outline is
+  unchanged, its row 3|1|2 bound from the exit recording cut before its
+  end event (D807). journal-workflow-briefs: the D530 chain outline is a
+  plain scenario at depth 2 (narrows; D808); the scenario of two workers
+  that outlived the result is two scenarios of one worker each, one
+  finishing and one noticed gone (rewords; D808); D531's registration
+  finds the declared parent "unchanged, as the ticket declared it"
+  (rewords; D809). Unchanged and held: D499, D500, D549's outline and
+  D507's two scenarios, waiting for the recordings 2b, 1g and 1h (D811);
+  D549's 64 reviewers sent back once, its question deferred (D810).
+  Bound scenarios touched: D531's outline, its step pattern changed with
+  the words; the rest were held in the suite's register, and the ones
+  this change binds leave it. (D803 to D811, 2026-11-21)
 
 ---
 

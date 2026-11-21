@@ -1,5 +1,14 @@
 # beta.5 read list 3: what your recordings of 2026-11-21 show
 
+Answered by the owner on 2026-11-21, "apply as recommended": each item as
+its adversarial review recommended, applied as D803 to D811. A5's and A6's
+claim that only 3 | 1 | 2 is recorded was wrong (D807): step A of the
+2.1.327 recording terminal-clear-stop-restart holds all three working, so
+the row 3 | 0 | 3 and D490's approved wording stay. A11's row stays, read
+from the exit recording cut before its end event. B1, B2, C1 and C2 wait
+for the recordings 2b, 1g and 1h; B3 needs no change; B4 is held and its
+question deferred (D810).
+
 For the owner, 2026-11-21 (D801). The builders bound scenarios to the
 recordings you made on 2026-11-21. Where a scenario says something the
 recordings do not show, it is listed here. Nothing below has been changed

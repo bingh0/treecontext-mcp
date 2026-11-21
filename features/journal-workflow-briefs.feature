@@ -246,16 +246,11 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
     And the same reader finds 2 worker lanes naming the one workflow's run
 
   @D530
-  Scenario Outline: a chain of <depth> workers under one workflow subagent reads as a tree <depth> levels deep
-    Given a workflow subagent "agent-a2" that starts a headless worker, each worker in turn starting the next, <depth> workers in all
+  Scenario: a chain of 2 workers under one workflow subagent reads as a tree 2 levels deep
+    Given a workflow subagent "agent-a2" that starts a headless worker, that worker starting the next, 2 workers in all
     When the workflow's result arrives and an agent reads the workflow's run from the top
-    Then the agent's reply carries all <depth> workers, each with its own lane and summary, each saying it is a worker and naming the lane that started it
-    And the agent sees the first worker under "agent-a2" and worker number <depth> under worker number <parent>
-
-    Examples:
-      | depth | parent |
-      | 2     | 1      |
-      | 3     | 2      |
+    Then the agent's reply carries all 2 workers, each with its own lane and summary, each saying it is a worker and naming the lane that started it
+    And the agent sees the first worker under "agent-a2" and worker number 2 under worker number 1
 
   @D530
   Scenario: the workflow's run closes at its result while a worker is still going
@@ -266,13 +261,17 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
     And the line beside the workflow's result says a worker is still going
 
   @D530 @D633
-  Scenario: a worker that outlived its workflow's result stops reading not yet ended when it finishes or is noticed gone
-    Given a closed workflow run whose two workers under "agent-a2" read "not yet ended", both on this host
-    When the first worker finishes with its last output "lint clean", and the second worker's process exits without a summary and the status call next reads the registry on this host
-    Then an agent that reads the workflow's run sees the first worker under "agent-a2" with its summary "lint clean" and no longer reading "not yet ended"
-    And the agent sees the second worker under "agent-a2" no longer reading "not yet ended"
-    And a reader of the store by plain SQL finds the second worker's registration reading retired as a phantom, with the moment it was noticed and the status call as what noticed it
-    And the same reader finds no summary row and no exit time for the second worker
+  Scenario: a worker that outlived its workflow's result stops reading not yet ended when it finishes
+    Given a closed workflow run whose worker under "agent-a2" reads "not yet ended", on this host
+    When the worker finishes with its last output "lint clean"
+    Then an agent that reads the workflow's run sees the worker under "agent-a2" with its summary "lint clean", no longer reading "not yet ended"
+
+  @D530 @D633
+  Scenario: a worker that outlived its workflow's result stops reading not yet ended when it is noticed gone
+    Given a closed workflow run whose worker under "agent-a2" reads "not yet ended", on this host
+    When the worker's process exits without a summary and the status call next reads the registry on this host
+    Then an agent that reads the workflow's run sees the worker under "agent-a2" no longer reading "not yet ended"
+    And a reader of the worker's registration by plain SQL finds it retired as a phantom, with the moment it was noticed, the status call as what noticed it, and no summary row and no exit time
 
   @D531
   Scenario Outline: a worker whose ticket declares <declared> as its parent sits under the subagent whose lane made the call
@@ -281,7 +280,7 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
     When an agent reads the workflow's run
     Then the agent sees the worker under "agent-a2"
     And the agent sees <declared> beside the worker as its parent marked declared, and a line saying the two parents differ
-    And a reader of the worker's registration by plain SQL finds <declared> as its parent, unchanged and marked declared
+    And a reader of the worker's registration by plain SQL finds <declared> as its parent, unchanged, as the ticket declared it
 
     Examples:
       | declared                 |

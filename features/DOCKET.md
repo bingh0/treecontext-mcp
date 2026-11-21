@@ -6245,3 +6245,70 @@ D801 2026-11-21 [I]
   serves: N33
   touches: D785 D664 D665 D519 D489 D490 D528 D499 D500 D549 D507 D530 D633 D531
 # the interviewer's, 2026-11-21, on the pattern of the visionary's read list (`D785`), for what the builders found when they bound the scenarios of units 5, 16 and 18 to his recordings of 2026-11-21; the list is `docs/review/beta5-read-list-3.md`, twenty items in three groups; awaiting the visionary's ratification
+
+D803 2026-11-21 [V]
+  resp:  "apply as recommended" [V]
+  ->     boundary
+  serves: N33
+  touches: D801 D489 D490 D519 D528 D499 D500 D549 D507 D530 D633 D531 D326 D665
+# the visionary, 2026-11-21, his words whole, relayed by the main session, on the third read list (`D801`, `docs/review/beta5-read-list-3.md`): each of its twenty items is answered as the adversarial review of that list recommended it; the answers and the rulings they change are `D805` to `D812`; where a sentence the review proposed is written into a scenario it is the review's wording, named on the fence
+
+D804 2026-11-21 [V] ratifies D801
+  resp:  the third read list, its items answered before any scenario of it changed, as `D801` has it [V]
+  touches: D801
+# the visionary, 2026-11-21, ratified by his answer to the list itself (`D803`); one answer, one ratifies entry, as `D799`
+
+D805 2026-11-21 [I>V] amends D489
+  pre:   a workflow of {3} subagents is running, {1} finished and {2} still working [I>V]
+  trig:  the developer types `/clear`, and the subagents still working keep working and finish under the new session [I>V]
+  resp:  each of them still has one lane, registered at its start before the `/clear` and holding its calls and its stop from after it, in order, never split across two sessions, and none is marked as ended at the `/clear`; a call still open at the `/clear` is captured when it returns, so a subagent inside its first call has no row before the `/clear`; across two `/clear`s each lane holds its rows from the sessions it wrote in, and a session in which a subagent wrote nothing holds none of its rows; the workflow is still one run, open across the `/clear` and closed when its result arrives in the new session; the packet the new session gets at its start names the run still open with how many of its subagents have ended and how many are running, so the agent reorients to the workflow's specifics; asked to reorient, the new session can say what the main agent and each subagent was doing before the `/clear` [I>V]
+  why:   {3}, {1} and {2} carry the example run of `D487` to the moment of the `/clear` with a subagent on each side of it; the spread is asked at coverage forcing; the rows `3|0|3` and `3|1|2` are the recordings `terminal-clear-stop-restart` (Claude Code `2.1.327`, step A) and `terminal-clear-with-subagents-running` (`2.1.330`) [I>V]
+  sib:   D490
+  spread: a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent
+  serves: N34 N33
+  touches: D489 D803 D481 D487 D2 D167 D395 D490
+# restates `D489` whole with read list 3's items A4, A7, A8, A9 and A10, approved by `D803`: a working subagent's lane holds its start from before the `/clear` and its calls and its stop from after it (Claude Code's installed hooks capture a call at its PostToolUse, never at its PreToolUse, `src/server/installer.ts`); in the recording of two `/clear`s one subagent finished before the first, and the two still working wrote nothing in the middle session and finished in the third; the packet's word is "still open" (`src/packet-runs.ts`), "still going" claiming the journal knows work is happening; the outline keeps both rows (`D807`)
+
+D806 2026-11-21 [I>V]
+  resp:  `D519`'s exit outline becomes a plain scenario at its recorded row, `3` subagents, `1` finished and `2` still working, each of the two inside a tool call that has not returned, their lanes holding no tool call row and no summary row; the row of `1` subagent, which no recording holds, is removed; `D519` stands as it is, its lane "holding what it had done so far" being, for a call that never returned, no row [I>V]
+  ->     boundary
+  serves: N33
+  touches: D803 D519 D520 D664
+# read list `3`'s items A1, A2 and A3, approved by `D803`; the recording is `terminal-exit-with-workflow-running` (Claude Code `2.1.330`): the two slow subagents each sent a PreToolUse for `sh pause.sh 90` and no PostToolUse before the `SessionEnd`, and Claude Code's installed hooks capture a call at its PostToolUse, never at its PreToolUse (`src/server/installer.ts`); a one-row outline is refused by the strict feature lint, so the plain scenario's title and steps carry the row's values; it overlaps `D520`'s scenario, which reads the same recording
+
+D807 2026-11-21 [I>V]
+  resp:  the row `3|0|3` of `D489`'s outline and the scenario of `D490`, all three subagents still working with no row written before the `/clear`, are bound from step A of the recording `terminal-clear-stop-restart` (Claude Code `2.1.327`), and the row `3|1|2` from `terminal-clear-with-subagents-running` (`2.1.330`); `D490` keeps the wording approved by `D788`; the row `3|1|2` of `D528`'s kill outline is bound from `terminal-exit-with-workflow-running` (`2.1.330`) cut before its end event, its client a stand-in that is gone after its start, as the kill row of `D543` already is; no new recording is made for them [I>V]
+  ->     boundary
+  serves: N33
+  touches: D803 D489 D805 D490 D788 D528 D543 D664
+# read list 3's items A5, A6 and A11, approved by `D803`; the list's claim under A5 that "only 3 | 1 | 2 is recorded", and under A6 that the recordings show a shape other than "all still working", was wrong: it was taken from the builders' notes in the suite's register, which read only the 2.1.330 recordings; step A of `terminal-clear-stop-restart` (lines 17 to 52: three subagents started, each inside a `sleep` whose PreToolUse alone was sent before the `SessionEnd` `clear` at line 27, all their calls and stops under the new session id, the result at line 52 in the new session) is the recording read list 1's items 6 and 7 were written against, already binding `D637` and `D519`'s `/clear` scenario; a session killed at that moment sends no event after it (`session-killed-with-workflow-running`, 2.1.328), so the exit recording cut before its end is that kill's event stream, as `D543`'s row reads it
+
+D808 2026-11-21 [I>V]
+  resp:  the chain outline of `D530` becomes a plain scenario at the recorded depth of `2` workers, a worker that starts a worker, and the scenario of a worker that outlived its workflow's result is two, each with the one worker the recording holds, one finishing with its last output and one whose process exits without a summary and is retired as a phantom by the status call; `D530`'s rule for any depth stands, tested at the recorded depth [I>V]
+  ->     boundary
+  serves: N33
+  touches: D803 D530 D633 D297 D664 D665
+# read list 3's items C3 and C4, approved by `D803`; the recording of a worker starting a worker is `workflow-worker-starts-a-worker` (2.1.330); `workflow-2-subagents-chains-of-2-and-3-workers` holds two series of workers each started by its subagent, one after the other, not workers nested three deep; the detached worker is `workflow-detached-worker-alive-at-result` (2.1.330), the worker itself the test's stand-in through the real door, as unit 18 binds it
+
+D809 2026-11-21 [I>V] amends D531
+  pre:   a workflow subagent `agent-a2` starts a headless worker whose ticket declares the parent as the session, or as some other name entirely [I>V]
+  trig:  an agent reads the workflow's run [I>V]
+  resp:  the worker sits under `agent-a2`, because the call that started it was made in that subagent's lane, which the journal itself captured; the worker's registration still carries the parent its ticket declared, unchanged, as the ticket declared it, and a parent session a hook registered is linked by its id, as `D294` has it; where the two differ the read shows both, the declared one marked as declared, and says that they differ, and the journal changes neither; a worker whose starting call the journal did not capture is placed by its ticket alone, marked as declared [I>V]
+  sib:   none -- a worker's declared parent overwritten by what the journal inferred, or a worker hung under a parent on a ticket's word when the journal's own capture shows another, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D531 D803 D507 D530 D294 D295 D283 D86 D508
+# restates `D531` whole with read list 3's item C5, approved by `D803` (option A, enough as built): the registration keeps the ticket's declaration whole (`parent_declared`), and for a session a hook registered its link reads as the hook's (`parent_src`), which `D294` requires; marking that link declared would need a build change against `D294`
+
+D810 2026-11-21 [I>V]
+  resp:  whether a workflow reviewer whose key is only inferred from its brief, and that stops having written nothing under any key, is sent back once for its checkpoint, as `D549` says of its reviewers, or stops unasked, as `D326` has a leg of an inferred key, is left open until after the release of `0.1.0-beta.5`; until then the build does as `D326` has it, and `D549`'s scenario of `64` reviewers each sent back once stays held, an extreme size (`D665`) with no recording of a reviewer that stops before it writes its checkpoint [I>V]
+  ->     fence-deferred inferred-key-send-back
+  serves: N33 N27
+  touches: D803 D549 D326 D665 D279
+# read list 3's item B4, approved by `D803` (option B, the scenario left as it is and held); the question raised by the list's adversarial review: the subagent-stop hook sends back only a leg whose key is its own or declared (`src/hooks/subagent-stop.ts`, `owesSendBack`), and a workflow reviewer under a brief registers its key as inferred, so the recording the list offered (2c, a reviewer told to write nothing before its first stop) would show one stop; the main session parked the question for after the release
+
+D811 2026-11-21 [I>V]
+  resp:  the scenarios of `D499`, `D500`, `D549`'s outline and `D507`'s tree and count line keep their words and stay held until the visionary's recordings are made: `2b`, one reviewer beside two default subagents under the run "login-rework" and the key "login-form", then a launch of one reviewer and a third of two; `1g`, three default subagents of which the second starts one worker; `1h`, the same with two workers; `D499`'s scenario of each leg's launch needs no change once `2b` is made [I>V]
+  ->     boundary
+  serves: N33
+  touches: D803 D499 D500 D549 D507 D664 D665
+# read list 3's items B1, B2, B3, C1 and C2, approved by `D803` (option A for each, B3 moot with it); the scripts are `docs/review/beta5-recording-script-2.md`, 2b with its third launch of two reviewers for `D549`'s row of two; not made on 2026-11-21; how a replay writes a recorded reviewer's checkpoint into the test's store, through the tools with its recorded input, is the builder's to settle when 2b is bound

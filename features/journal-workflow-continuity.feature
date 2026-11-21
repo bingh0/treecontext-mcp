@@ -22,9 +22,9 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   Scenario Outline: a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent
     Given a workflow whose run "r1" has <total> subagents, <finished> finished and <working> still working, launched by the main agent of the session "S1"
     When the developer types /clear, the packet for the new session "S2" is put together, and the <working> subagents still working finish under the session "S2" and the workflow's result arrives there
-    Then a reader of the store by plain SQL finds each of the <working> subagents with exactly one lane, holding its rows from before and after the /clear, in the order their events happened
+    Then a reader of the store by plain SQL finds each of the <working> subagents with exactly one lane, registered at its start before the /clear and holding its calls and its stop from after it, in the order their events happened
     And an agent in the session "S2" that reads the run "r1" sees none of the <working> subagents ended at the /clear
-    And the packet handed to the session "S2"'s agent names the run "r1" as still going, with <total> subagents, <finished> ended and <working> "not yet ended"
+    And the packet handed to the session "S2"'s agent names the run "r1" as still open, with <total> subagents, <finished> ended and <working> "not yet ended"
     And a reader of the store by plain SQL finds one run "r1", opened in the session "S1" and closed at the moment the result arrived in the session "S2"
     And a reader of the store by plain SQL finds no second run for that workflow
     And an agent in the session "S2" that reads the run "r1" and its lanes sees the main agent's rows of the session "S1" from before the /clear, each in its own lane
@@ -36,9 +36,9 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   @D489
   Scenario: a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session
-    Given a workflow whose run "r1" has 3 subagents "s1", "s2" and "s3" still working in the session "S1"
-    When the developer types /clear twice, starting the session "S2" and then "S3", the 3 subagents write rows in each session, and the workflow's result arrives in the session "S3"
-    Then a reader of the store by plain SQL finds each of "s1", "s2" and "s3" with exactly one lane, holding its rows from the sessions "S1", "S2" and "S3", in the order their events happened
+    Given a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" still working in the session "S1"
+    When the developer types /clear twice, starting the session "S2" and then "S3", the 2 subagents still working write nothing in the session "S2" and finish in the session "S3", and the workflow's result arrives in the session "S3"
+    Then a reader of the store by plain SQL finds each of "s1", "s2" and "s3" with exactly one lane, registered in the session "S1", "s1" holding its rows from the session "S1" and "s2" and "s3" each holding its rows from the session "S3", in the order their events happened
     And the line the journal puts beside the workflow's result is emitted in the session "S3"
 
   @D637
@@ -64,21 +64,16 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   # ---- an exit (D519, D520)
 
   @D519
-  Scenario Outline: an exit stops a workflow of <total> subagents with its session, settling each subagent at the session's end
-    Given a workflow whose run "r1" has <total> subagents, <finished> finished with a final message and <working> still working after 4 tool calls each, in the session "S1"
+  Scenario: an exit stops a workflow of 3 subagents with its session, settling each subagent at the session's end
+    Given a workflow whose run "r1" has 3 subagents, 1 finished with a final message and 2 still working, each inside a tool call that has not returned, in the session "S1"
     When the developer exits Claude Code, the client's session end event giving the reason "prompt_input_exit" and stopping the workflow with the session, and the next session starts in that checkout
     Then an agent that reads the session "S1" sees it ended at the moment of the exit, with the reason "prompt_input_exit"
     And an agent that reads the run "r1" sees it "stopped with its session" and not as finished
     And a reader of the store by plain SQL finds no line beside a result written for the run "r1"
-    And an agent that reads the run "r1" sees <finished> subagents "ended with a summary"
-    And an agent that reads the run "r1" sees <working> subagents "ended without a stop event", each settled at the moment the session ended
-    And a reader of the store by plain SQL finds the lane of each of the <working> subagents holding its 4 tool calls and no summary row
-    And the packet handed to the new session's agent says the run "r1" was stopped unfinished, with <finished> "ended with a summary" and <working> "ended without a stop event", and how to read it
-
-    Examples:
-      | total | finished | working |
-      | 1     | 0        | 1       |
-      | 3     | 1        | 2       |
+    And an agent that reads the run "r1" sees 1 subagent "ended with a summary"
+    And an agent that reads the run "r1" sees 2 subagents "ended without a stop event", each settled at the moment the session ended
+    And a reader of the store by plain SQL finds the lane of each of the 2 subagents holding no tool call row, its one call never having returned, and no summary row
+    And the packet handed to the new session's agent says the run "r1" was stopped unfinished, with 1 "ended with a summary" and 2 "ended without a stop event", and how to read it
 
   @D519
   Scenario: a session ended by a /clear stops no workflow
