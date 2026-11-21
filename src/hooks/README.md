@@ -147,8 +147,15 @@ never a dependency of the other two hooks on that signal.
 
 - `pre-compact.ts` — writes a recovery-query snapshot on context pressure
   (no stdout)
-- `session-start.ts` — runs on all four `SessionStart` matchers
-  (`startup`, `resume`, `clear`, `compact`). On a clear it reads the
+- `session-start.ts` — runs on all five `SessionStart` matchers
+  (`startup`, `resume`, `clear`, `compact`, `fork`). A `fork` start (a
+  /branch, /fork, --fork-session or a move to the background, D860) records
+  where it came from (`session_fork:<id>`, its own kind of edge: a branch by
+  the prompt id its start shares with the original's end given the reason
+  `resume`, a copy by its transcript, else origin not known; `src/forks.ts`)
+  and is told one line instead of a packet; a fork not known at its start is
+  linked at a later event (`fork-event.ts`, run by the dispatcher before the
+  event's hook). On a clear it reads the
   predecessor session id from the pid beacon before rewriting it and
   records the link (`session_chain:<id>`). It registers the session's
   self (worktree, branch, directory, via `git-self.ts`) in

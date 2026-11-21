@@ -89,6 +89,7 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
     run,
     label: str(m[WORKFLOW_LABEL_KEY]),
     openedBeforeClearAt,
+    ...(openedBeforeClearAt !== null && census.carriedInto?.by === 'branch' && census.chain.indexOf(census.carriedInto.session) <= census.chain.indexOf(sessionId) ? { carriedByBranch: true } : {}),
     status: done.status,
     subagents: census.subagents,
     // Workers the run's lanes started (D507, D530): the census's, so the

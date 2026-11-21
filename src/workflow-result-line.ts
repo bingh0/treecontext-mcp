@@ -56,6 +56,9 @@ export interface ResultLineRun {
   run: string
   label: string | null
   openedBeforeClearAt: number | null
+  /** D886: the run came into this session's line through a /branch (the
+   *  fork it was carried into), not only /clears. */
+  carriedByBranch?: boolean
   status: string | null
   subagents: readonly ResultLineSubagent[]
   workers: readonly ResultLineWorker[]
@@ -342,7 +345,7 @@ export function workflowResultLine(
   })`
 
   if (run.openedBeforeClearAt !== null) {
-    prefix += `, opened at ${iso(run.openedBeforeClearAt)} before this session's /clear`
+    prefix += `, opened at ${iso(run.openedBeforeClearAt)} before this session's ${run.carriedByBranch === true ? '/branch' : '/clear'}`
   }
 
   let summary = 0

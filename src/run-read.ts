@@ -296,6 +296,23 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     ...(census.open !== null ? { opened_at: iso(census.open.createdAt) } : {}),
     ...(census.closedAt !== null && census.closed === true ? { closed_at: iso(census.closedAt) } : {}),
     launched: census.launches === 0 ? LAUNCH_NOT_SEEN : census.launches === 1 ? 'once' : `${census.launches} times`,
+    // D886, D888: the session the run was launched in, the fork it was
+    // carried into and by what, and the run's session now (for an exit, a
+    // kill and the client's list alike, the session it was carried into).
+    ...((census.launchedIn ?? null) !== null ? { launched_in: census.launchedIn } : {}),
+    ...((census.carriedInto ?? null) !== null ? { carried_into: { session: census.carriedInto!.session, by: census.carriedInto!.by === 'branch' ? 'a branch' : 'an event of the fork that named its work' } } : {}),
+    ...((census.carriedInto ?? null) !== null || (census.launchedIn ?? null) !== null ? { session: census.carriedInto?.session ?? census.launchedIn } : {}),
+    // D862: what the client said of the run after it stopped with its
+    // session, quoted and marked as its words; nothing depends on it.
+    ...((census.clientWords ?? null) !== null ? {
+      client_words: {
+        ...(census.clientWords!.status !== null ? { status: { text: census.clientWords!.status, mark: CLIENT_WORDS_MARK } } : {}),
+        ...(census.clientWords!.summary !== null ? { summary: { text: census.clientWords!.summary, mark: CLIENT_WORDS_MARK } } : {}),
+        said_in: census.clientWords!.session,
+        at: iso(census.clientWords!.at),
+        reads: 'the client\'s words about this run after it stopped with its session; the run stays as the journal recorded it',
+      },
+    } : {}),
   }
 
   // The entries the read always names: every subagent that did not end with

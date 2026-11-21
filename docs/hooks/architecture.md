@@ -95,7 +95,9 @@ See [claude-code.md](claude-code.md) for the reference implementation.
 
 **What you get on top of Layers 1+2:**
 - Silent pre-compaction snapshot (cross-session breadcrumb)
-- Source-branched rehydration (startup/clear/compact/resume get different payloads)
+- Source-branched rehydration (startup/clear/compact/resume get different
+  payloads; a fork, Claude Code's `fork` source, gets one line saying where
+  it came from instead of a packet)
 - After a `/clear`, the re-orientation packet: the chapter summary, the
   bookmark, the newest developer turns and any handoff, within 3000
   characters, following the session's chain of ids across clears

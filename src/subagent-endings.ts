@@ -43,6 +43,7 @@ import {
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
+import { walkedForksOf, walkedForkEdges } from './persistence/fork-links.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
 
@@ -298,16 +299,20 @@ function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
   return r.workflow_run ? sessionsContinuing(db, r.session_id) : [r.session_id]
 }
 
-/** A session and the sessions that continue it across a /clear, oldest
- *  first (the links checkpoints.ts records), at most 64. */
+/** A session and the sessions that continue it across a /clear or a
+ *  branch, oldest first (the links checkpoints.ts records, and the walked
+ *  fork edges of fork-links.ts), at most 64. */
 export function sessionsContinuing(db: RegistryHandle, sessionId: string): string[] {
   const out = [sessionId]
   try {
     const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
     for (let cur = sessionId, hops = 0; hops < 64; hops++) {
       const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
-      if (!next) break
-      cur = next.key.slice('session_chain:'.length)
+      // A branch of the session (or a fork linked by an event that followed
+      // its work) continues it as a /clear does (fork-links.ts, D886).
+      const fork = next ? null : walkedForksOf(db, cur)[0] ?? null
+      if (!next && fork === null) break
+      cur = next ? next.key.slice('session_chain:'.length) : fork!
       if (out.includes(cur)) break
       out.push(cur)
     }
@@ -348,6 +353,8 @@ function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
       next.set(r.value, r.key.slice('session_chain:'.length))
     }
   } catch { /* no links */ }
+  // A walked fork edge continues its origin where no /clear does (sessionsContinuing).
+  for (const [forked, origin] of walkedForkEdges(db)) if (!next.has(JSON.stringify(origin))) next.set(JSON.stringify(origin), forked)
   const memo = new Map<string, string[]>()
   return (sessionId) => {
     const hit = memo.get(sessionId)

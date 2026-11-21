@@ -673,13 +673,16 @@ export function parseHookInput(): any {
 
 // ── Layer 3 primitives (compaction lifecycle) ──────────────────────
 
-export type SessionSource = 'startup' | 'clear' | 'compact' | 'resume' | 'unknown'
+/** The start's source as the client gives it; `fork` (D860, 2.1.330): a
+ *  /branch, a /fork, --fork-session or a move to the background. */
+export type SessionSource = 'startup' | 'clear' | 'compact' | 'resume' | 'fork' | 'unknown'
 
 export const SOURCE_BUDGETS: Record<SessionSource, number> = {
   startup: 5000,
   clear: 3000,
   compact: 2000,
   resume: 500,
+  fork: 3000,
   unknown: 3000,
 }
 
@@ -882,7 +885,7 @@ export function enforceCharCap(text: string, cap?: number): string {
 export function normalizeSource(raw: unknown): SessionSource {
   if (typeof raw !== 'string') return 'unknown'
   const s = raw.toLowerCase()
-  if (s === 'startup' || s === 'clear' || s === 'compact' || s === 'resume') return s
+  if (s === 'startup' || s === 'clear' || s === 'compact' || s === 'resume' || s === 'fork') return s
   return 'unknown'
 }
 

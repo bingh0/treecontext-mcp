@@ -7,6 +7,25 @@
  */
 import { dbg } from '../debug.js'
 
+/**
+ * The event's payload, read once here and handed to its hook, after a fork
+ * whose origin the journal does not know yet, or whose start it never saw,
+ * is linked where this event shows it (hooks/fork-event.ts, D887, D888).
+ */
+async function forkLinkedInput(): Promise<Record<string, unknown>> {
+  const { parseHookInput } = await import('../hooks/shared.js')
+  const input = parseHookInput() as Record<string, unknown>
+  if (input !== null && typeof input === 'object') {
+    try {
+      const { linkForkAtEvent } = await import('../hooks/fork-event.js')
+      linkForkAtEvent(input)
+    } catch (err) {
+      dbg('hook', 'the fork check failed — the event goes to its hook', { error: String(err) })
+    }
+  }
+  return input
+}
+
 export async function dispatchHook(event: string): Promise<void> {
   // Each hook's main() calls process.exit(0) internally, which is the
   // expected behavior — this is a short-lived CLI command, not a library call.
@@ -23,18 +42,21 @@ export async function dispatchHook(event: string): Promise<void> {
         break
       }
       case 'post-tool-use': {
+        const input = await forkLinkedInput()
         const mod = await import('../hooks/post-tool-use.js')
-        await mod.main()
+        await mod.main(input)
         break
       }
       case 'user-prompt-submit': {
+        const input = await forkLinkedInput()
         const mod = await import('../hooks/user-prompt-submit.js')
-        await mod.main()
+        await mod.main(input)
         break
       }
       case 'stop': {
+        const input = await forkLinkedInput()
         const mod = await import('../hooks/stop.js')
-        await mod.main()
+        await mod.main(input)
         break
       }
       case 'subagent-start': {
@@ -51,8 +73,9 @@ export async function dispatchHook(event: string): Promise<void> {
         break
       }
       case 'subagent-stop': {
+        const input = await forkLinkedInput()
         const mod = await import('../hooks/subagent-stop.js')
-        await mod.main()
+        await mod.main(input)
         break
       }
       case 'session-end': {

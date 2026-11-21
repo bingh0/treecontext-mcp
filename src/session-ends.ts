@@ -75,6 +75,7 @@ import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-ending
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { neverIdentifiedRunRowsOfSession, releaseRunByPassReportOf } from './persistence/run-by-names.js'
 import { WHY_SESSION_ENDED } from './run-by.js'
+import { forkLinkOf, forksOf, walkedForksOf, type ForkLink } from './persistence/fork-links.js'
 
 /** `ended` on a session's own registration: its end event arrived. */
 export const SESSION_ENDED_BY_EVENT = 'session-end'
@@ -333,7 +334,7 @@ export interface GonePass {
   undecided: Array<{ session: string; why: Undecided }>
 }
 
-interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null }
+interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null; ended?: string | null }
 
 /** The verdict on one session's recorded process, from this host. */
 export function judgeSessionProcess(row: { host: string | null; pid: number; start: number | null; token: string | null; ns: string | null }, probe: ProcessProbe): 'gone' | 'live' | Undecided {
@@ -361,7 +362,7 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
   const ns = registryHasColumn(db, 'proc_ns')
   const open = hasLaunches(db) ? ' OR EXISTS (SELECT 1 FROM workflow_launches l WHERE l.session_id = s.session_id AND l.ended_at IS NULL AND l.unlisted_at IS NULL)' : ''
   const rows = db.prepare(
-    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''} FROM session_registry s
+    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token, s.ended${ns ? ', s.proc_ns' : ''} FROM session_registry s
       WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.session_id != ? AND COALESCE(s.kind, '') != 'worker' AND COALESCE(s.ended, '') != ?
         AND (s.ended IS NULL${open}
           OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != '' AND a.stopped_at IS NULL AND a.ended IS NULL AND COALESCE(a.kind, '') != 'worker'))
@@ -373,6 +374,10 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
   const continued = new Set([...registryChainOf(db, self), ...(o.continues ?? []).flatMap((c) => registryChainOf(db, c))])
   for (const r of rows) {
     if (continued.has(r.session_id)) continue
+    // D886: a session that ended by its client's word and whose work a
+    // branch carried on (a /branch) is never judged by its process: what it
+    // left open is the branch's, judged with the branch.
+    if (r.ended === SESSION_ENDED_BY_EVENT && walkedForksOf(db, r.session_id).length > 0) continue
     const v = judgeSessionProcess({ host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null }, probe)
     if (v === 'live') continue
     if (v !== 'gone') { out.undecided.push({ session: r.session_id, why: v }); continue }
@@ -396,7 +401,11 @@ export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: 
   db.prepare(
     "UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ? WHERE session_id = ? AND agent_id = '' AND ended IS NULL",
   ).run(SESSION_GONE, o.at, noticer, judged.session)
-  return stopWithSession(db, [judged.session], o.at, noticer)
+  // D886: a branch found gone stops what it carried with it, the runs
+  // launched in the original it continues (its chain through the branch);
+  // a /clear's earlier sessions are the same conversation and had their own
+  // say already.
+  return stopWithSession(db, registryChainOf(db, judged.session), o.at, noticer)
 }
 
 /** A transaction on a hook's handle (one BEGIN IMMEDIATE, rolled back on a
@@ -472,7 +481,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
        FROM session_registry WHERE session_id = ? AND agent_id = ''`,
   ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null } | undefined
   if (!row) return null
-  const base = { session_id: sessionId, started_at: isoOf(row.started_at) }
+  const base = { session_id: sessionId, started_at: isoOf(row.started_at), ...forkFactsOf(db, sessionId) }
   if (row.ended === SESSION_ENDED_BY_EVENT && row.noticed_at != null) {
     const reason = heldEndReasonOf(db, sessionId)
     return {
@@ -503,6 +512,43 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
     unknown: `this machine cannot say whether process ${row.pid} exists`,
   }
   return { ...base, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+}
+
+/** What a session read says of forks (D860, D867, D868, D872): where the
+ *  session was forked from, by what sign and of what kind, or that it is a
+ *  fork whose origin is not known; and the forks recorded as coming from
+ *  it. A session of neither carries neither key. */
+export function forkFactsOf(db: RegistryHandle, sessionId: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const link = forkLinkOf(db, sessionId)
+  if (link !== null) out['forked_from'] = forkedFromRead(link)
+  const forks = forksOf(db, sessionId)
+  if (forks.length > 0) {
+    out['forks'] = forks.map((f) => ({ session: f.session, kind: FORK_KIND_READ[f.link.kind], sign: f.link.sign, at: isoOf(f.link.at) }))
+    const branch = forks.filter((f) => f.link.kind === 'branch')
+    if (branch.length > 0) out['branched_to'] = branch[branch.length - 1]!.session
+  }
+  return out
+}
+
+const FORK_KIND_READ: Readonly<Record<ForkLink['kind'], string>> = {
+  branch: 'a branch', copy: 'a copy', event: 'linked by an event', unknown: 'origin not known',
+}
+
+/** A fork's own link as a reader reads it. */
+function forkedFromRead(l: ForkLink): Record<string, unknown> {
+  if (l.origin === null) {
+    return { session: null, kind: FORK_KIND_READ.unknown, says: `a fork whose origin is not known: ${l.sign}; it is never linked by its folder, the time it started or being the newest session` }
+  }
+  return {
+    session: l.origin, kind: FORK_KIND_READ[l.kind], sign: l.sign, linked_at: isoOf(l.at),
+    ...(l.start === 'not seen'
+      ? {
+        start: 'not seen by the journal',
+        not_known: `the journal never saw this session's start (an install from before the fork's start was wired), so the moment of its start, what its start carried, the line it would have been told there, and which session its agent's own writes before ${isoOf(l.at)} belong to are not known: they were stamped with the session its client last started`,
+      }
+      : {}),
+  }
 }
 
 // ── What the journal cannot watch (the doctor's row) ────────────────

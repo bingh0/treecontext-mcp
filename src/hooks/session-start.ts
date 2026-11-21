@@ -6,7 +6,7 @@ import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
 import { hookNowSec, buildClearPacket, localDateOf, markNudged, recordSessionLink, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
-import { hasRegistry, registerSelf, retireAllSubagents, type GitSelf } from '../persistence/session-registry.js'
+import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, type GitSelf } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf } from './git-self.js'
 import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
@@ -21,7 +21,10 @@ import { doorWaitOf, outageWaitOf, waitAtDoor, waitingLine } from './door-wait.j
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
+import { linkForkAtStart, forkStartLine, carriedInto, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
+import { markForkPending } from './fork-event.js'
+import { walksFork, walkedForkOrigin } from '../persistence/fork-links.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -188,6 +191,10 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
  *  subagents not yet ended; they work on into the new session. */
 export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
   for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
+    // D886, D894: what a session had open when a /branch carried it on is
+    // the branch's: no start of that session (a /resume of the original)
+    // settles, retires or takes it back.
+    if (carriedInto(db, id) !== null) { dbg('hook:session-start', 'subagents left live went with a fork: none retired', { session: id }); continue }
     const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
@@ -219,7 +226,8 @@ export function heldContext(refusal: string, read: boolean, source?: string, los
 /** A session's chain (itself, then each session it continues): each hop
  *  the store's link, else the predecessor a /clear's start still waiting
  *  beside the store names (its link is written at its replay), else, for
- *  the session itself, the predecessor this start read. */
+ *  the session itself, the predecessor this start read, else a walked fork
+ *  edge (a branch: D891). */
 export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId: string, predecessor: string | null): string[] {
   const pending = new Map<string, string>()
   try {
@@ -236,6 +244,9 @@ export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId:
     let next: unknown = null
     try { next = JSON.parse((link.get(SESSION_LINK_PREFIX + cur) as { value: string } | undefined)?.value ?? 'null') } catch { next = null }
     if (typeof next !== 'string') next = pending.get(cur) ?? (cur === sessionId ? predecessor : null)
+    // D891: a /clear in a branch continues through the branch to the
+    // original and its own /clear line (fork-links.ts).
+    if (typeof next !== 'string') next = walkedForkOrigin((k) => (link.get(k) as { value: string } | undefined)?.value, cur)
     if (typeof next !== 'string' || chain.includes(next)) break
     chain.push(next)
     cur = next
@@ -286,6 +297,14 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
     }
   }
   if (source === 'clear' && predecessor !== null) recordSessionLink(db, sessionId, predecessor)
+  // A fork's start held through an outage is linked at its replay as it
+  // would have been live (D899: best effort; whether it is the same client
+  // process is not told then).
+  if (source === 'fork') {
+    try { linkForkAtStart(db, input, { at, clientPid: typeof pid === 'number' ? pid : -1, recordable: false }) } catch (err) {
+      dbg('hook:session-start', 'a held fork start could not be linked at its replay', { error: messageOf(err) })
+    }
+  }
   if (source !== 'compact') {
     retireLeftLive(db, sessionId, predecessor, source, at)
     try { keepRunByPassReportFor(db, sessionId, chainWith(db, sessionId, predecessor)) } catch (err) {
@@ -330,6 +349,50 @@ export function sessionStartDoor(input: Record<string, unknown>, extra: Record<s
       dbg('hook:session-start', 'the upgrade pass\'s notice could not be kept — told at the next start', { error: messageOf(err) })
     }
   }
+}
+
+/** D892: a /clear in a copy whose own line holds no chapter summary is
+ *  not told that none exists: the packet points at the original's as of
+ *  the fork, by its id, and offers it as no target for supersession. */
+function copyPointerIn(db: DatabaseType, chain: readonly string[], text: string): string {
+  let copy: ForkLink | null = null
+  try {
+    for (const s of chain) { const l = forkLinkOfStart(db, s); if (l !== null && l.kind === 'copy' && l.origin !== null) { copy = l; break } }
+  } catch { return text }
+  if (copy === null || copy.origin === null) return text
+  const lines = text.split('\n')
+  const at = lines.findIndex((l) => l.startsWith('No chapter summary or bookmark exists for this session') || l === 'No chapter summary exists for this session.')
+  if (at === -1) return text
+  const rest = /;\s*(re-oriented .*)$/.exec(lines[at]!)?.[1]
+  lines[at] = copyChapterPointerLine(copy.origin, copy.at, originChapterAsOfFork(db, copy.origin, copy.at)) + (rest !== undefined ? ` This packet is ${rest}` : '')
+  return lines.join('\n')
+}
+
+/** The chain a fork's start reads its runs in: the store's links, the
+ *  fork's own edge among them. */
+function registryChainOfStart(db: DatabaseType, sessionId: string): string[] {
+  return registryChainOf(db, sessionId)
+}
+
+/** D894: the line a session is told at a start when a fork carried on the
+ *  work it had open (a /resume of the original after a /branch): each run
+ *  still open that went with it, by id, and the session it went with. */
+export function wentWithForkLines(db: DatabaseType, dbPath: string, sessionId: string): string[] {
+  const into = carriedInto(db, sessionId)
+  if (into === null) return []
+  const open = openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), registryChainOf(db, into.session))
+    .filter((r) => !forkLaunchedAfter(db, r.run, into.link.at))
+  if (open.length === 0) return []
+  const runs = open.map((r) => `"${r.run}"`).join(', ')
+  return [`treecontext: the open ${open.length === 1 ? 'run' : 'runs'} ${runs} of this session went with the branch ${into.session} at the /branch: ${open.length === 1 ? 'its' : 'their'} subagents and result are followed there, and this start settles none of them.`]
+}
+
+/** Whether a run's first launch came after a fork's link (a run of the fork's own). */
+function forkLaunchedAfter(db: DatabaseType, run: string, at: number): boolean {
+  try {
+    const r = db.prepare('SELECT MIN(launched_at) AS at FROM workflow_launches WHERE run = ?').get(run) as { at: number | null } | undefined
+    return r?.at != null && r.at > at
+  } catch { return false }
 }
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
@@ -488,6 +551,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // registry holds it, so the packet and status agree; a session whose
     // registration did not land is one status says could not be placed.
     let placed = false
+    // D860, D885 to D887: a fork's link, as its start shows it (forks.ts).
+    let fork: ForkLink | null = null
     // A held start writes nothing now: its replay registers it.
     if (held === null) try {
       self = gitSelfOf(cwd ?? process.cwd())
@@ -515,6 +580,20 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           }
         } catch (err) {
           dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
+        }
+        // A fork's start records where it came from, by the prompt id it
+        // shares with a /branch's end, else its transcript, else as a fork
+        // whose origin is not known: never the beacon alone, the folder or
+        // the newest session (D868, D885).
+        if (source === 'fork') {
+          try {
+            fork = linkForkAtStart(db, input as Record<string, unknown>, { at, clientPid: process.ppid, recordable: recordableClientProcess(process.ppid) })
+            // D887, D888: its later events look again, while it is not known.
+            if (fork.kind === 'unknown') markForkPending(dbPath, sessionId)
+            dbg('hook:session-start', 'fork linked at its start', { kind: fork.kind, origin: fork.origin })
+          } catch (err) {
+            dbg('hook:session-start', 'the fork\'s link could not be recorded — a later event may link it', { error: messageOf(err) })
+          }
         }
         // F3: no subagent survives its session's (re)start. A startup,
         // resume or clear retires every subagent still registered live
@@ -667,12 +746,37 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
                 dbg('hook:session-start', 'nudge mark FAILED — the nudge repeats', { error: messageOf(err) })
               }
             }
-            payload = packet.text
+            payload = copyPointerIn(db, chain, packet.text)
           }
         } catch (err) {
           const why = isLocked(err) ? `the store is locked by another process (${messageOf(err)})` : messageOf(err)
           payload = `treecontext could not read this session's journal after the clear: ${why}. No chapter summary, bookmark or recent developer turn was read; re-orient from the conversation, and run \`treecontext doctor\`.`
         }
+      } else if (source === 'fork') {
+        // D889: a fork's agent has the conversation already: no chapter, no
+        // bookmark, no line of the checkout's thread and no developer turn.
+        // One line says where it came from; a branch's runs still open
+        // follow in the words of the /clear packet; a copy is told the
+        // original's open runs stay there. The lines told once keep their
+        // own rules (kept).
+        const now = Date.now() / 1000
+        const link = fork
+        let runLines: string[] = []
+        let stays: string[] = []
+        try {
+          const tree = hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId))
+          if (link !== null && walksFork(link)) {
+            const open = openRunsOf(db, tree, registryChainOfStart(db, sessionId))
+            runLines = composeRunsSection(open, packetRoom(SOURCE_BUDGETS.fork), now)
+          } else if (link !== null && link.kind === 'copy' && link.origin !== null) {
+            stays = openRunsOf(db, tree, registryChainOfStart(db, link.origin)).map((r) => r.run)
+          }
+        } catch (err) {
+          dbg('hook:session-start', 'the runs a fork carried could not be read — left out of its line', { error: messageOf(err) })
+        }
+        const line = link !== null ? forkStartLine(link, stays) : forkStartLine({ origin: null, kind: 'unknown', sign: '', at: now, start: 'seen' })
+        payload = [line, ...runLines, ...kept].join('\n')
+        carriedFound = true
       } else {
         // D167, D373: a fresh start in a linked worktree or in the main
         // checkout re-orients on its own lane's thread (or the brief
@@ -689,7 +793,15 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           }
         }
         const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0, readOnly: held !== null })
-        payload = [...own, ...kept, ...(rest ? [rest] : [])].join('\n')
+        // D894: a session started again after a /branch carried its work on
+        // is told, in one line, that the runs it had open went with the branch.
+        let went: string[] = []
+        if (source !== 'compact') {
+          try { went = wentWithForkLines(db, dbPath, sessionId) } catch (err) {
+            dbg('hook:session-start', 'what went with a branch could not be read — not said', { error: messageOf(err) })
+          }
+        }
+        payload = [...went, ...own, ...kept, ...(rest ? [rest] : [])].join('\n')
         carriedFound = true
       }
       // A packet that held no chapter summary or bookmark to follow (an

@@ -16,6 +16,8 @@
  * placed by its ticket alone). The span the journal was down (D564) is the
  * line's own read (hooks/workflow-result.ts).
  */
+import { forkLinkOf, walksFork } from './persistence/fork-links.js'
+import { clientWordsOfRun, type ClientWords } from './workflow-client-words.js'
 import {
   lanesOfRun, readRunFile, sessionStopNoticerOf, runFileCandidates, sessionsContinuing, laneIdsOfRun,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
@@ -194,6 +196,16 @@ export interface RunCensus {
    *  list (D519, D528, session-ends.ts): what noticed it; else null or
    *  absent (a census built by hand, in a test). */
   stoppedWithSession?: string | null
+  /** The session the run's first launch was made in (else the session its
+   *  open row names), or null (D886). */
+  launchedIn?: string | null
+  /** The fork the run was carried into while it was open, and by what: a
+   *  branch (D886) or a fork linked by an event that named its work (D888);
+   *  null where no fork carried it. */
+  carriedInto?: { session: string; by: 'branch' | 'event' } | null
+  /** The client's words about the run after it stopped with its session
+   *  (D862: a fork's failed notification), or null. */
+  clientWords?: ClientWords | null
   /** The parts of the run moved to an archive to make room (D592). */
   archived: readonly ArchivedPart[]
   /** How long the journal was down while the run ran, from its first
@@ -277,6 +289,9 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   const newest = db.prepare(`SELECT ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null } | undefined
   const launches = launched.n
   const closes = runClosesOf(db as unknown as RunsHandle, o.treeId, run)
+  const first = db.prepare(`SELECT session_id FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND session_id IS NOT NULL ORDER BY launched_at, rowid LIMIT 1`).get(run) as { session_id: string } | undefined
+  const launchedIn = first?.session_id ?? openSession
+  const carried = launchedIn !== null ? carriedIntoOf(db, run, launchedIn) : null
   return {
     run,
     open: open !== null ? { metadata: m, createdAt: open.createdAt } : null,
@@ -305,10 +320,31 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     lastHeard: lastHeardOf(db, lanes, chain),
     unlistedAt: newest !== undefined && newest.ended_at === null ? newest.unlisted_at : null,
     stoppedWithSession: newest !== undefined && newest.ended_at === null && newest.unlisted_at !== null ? sessionStopNoticerOf(newest.unlisted_by) : null,
+    launchedIn,
+    carriedInto: carried,
+    clientWords: clientWordsOfRun(db, run),
     archived: archivedPartsOf(db, run, o.treeId),
     down: downOf(db, run, sessions, newest?.ended_at ?? null),
     workers: workersOf(db, run, agents, o.treeId),
   }
+}
+
+/** The fork a run was carried into (D886, D888): along the sessions that
+ *  continue its launching session, the newest one reached through a walked
+ *  fork edge while the run was still open (its newest launch neither ended
+ *  nor stopped before the fork was linked); null for none. */
+function carriedIntoOf(db: RegistryHandle, run: string, launchedIn: string): { session: string; by: 'branch' | 'event' } | null {
+  const path = sessionsContinuing(db, launchedIn)
+  const newest = db.prepare(`SELECT ended_at, unlisted_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null } | undefined
+  let out: { session: string; by: 'branch' | 'event' } | null = null
+  for (let i = 1; i < path.length; i++) {
+    const link = forkLinkOf(db, path[i]!)
+    if (link === null || link.origin !== path[i - 1] || !walksFork(link)) continue
+    const endedBefore = (t: number | null | undefined): boolean => t != null && t <= link.at
+    if (newest !== undefined && (endedBefore(newest.ended_at) || endedBefore(newest.unlisted_at))) continue
+    out = { session: path[i]!, by: link.kind === 'branch' ? 'branch' : 'event' }
+  }
+  return out
 }
 
 /** The run's workers, or none where the store cannot say (a store below

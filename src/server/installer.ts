@@ -2085,6 +2085,25 @@ export function claudeHookCommandsNamingNoClient(settings: Record<string, unknow
   return out
 }
 
+/** Whether these settings wire treecontext's session-start for a fork's
+ *  start (D895): false on an install from before 0.1.0-beta.5. */
+export function claudeForkStartUnwired(settings: Record<string, unknown>): boolean {
+  const hooks = (settings['hooks'] ?? {}) as Record<string, ClaudeHookMatcher[] | undefined>
+  const matchers = Array.isArray(hooks['SessionStart']) ? hooks['SessionStart'] : []
+  // Only an install that wires session-start at all is judged here (one
+  // that wires none is the hooks' own row's).
+  const ours = (e: ClaudeHookMatcher): boolean => Array.isArray(e.hooks) && e.hooks.some((h) => typeof h.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}session-start`))
+  if (!matchers.some(ours)) return false
+  const matchesFork = (m: string | undefined): boolean => {
+    if (m === undefined || m === '' || m === '*') return true
+    try { return new RegExp(`^(?:${m})$`).test('fork') } catch { return m === 'fork' }
+  }
+  return !matchers.some((e) => ours(e) && matchesFork(e.matcher))
+}
+
+/** What the journal does not capture while a fork's start is not wired (D895). */
+export const FORK_START_UNWIRED_LOST = "a fork's start, its link known at the start, the line it is told, and, after a /branch, which session the agent's own writes and a later /clear belong to until the first event that links it"
+
 /** The SessionStart matchers among clear and resume whose hooks do not
  *  run treecontext's session-start (the pre-beta.1 wiring). */
 export function claudeSessionStartUnwired(settings: Record<string, unknown>): string[] {
@@ -2213,10 +2232,14 @@ function applyClaudeHookBlock(
   const sessionStart = hooks.SessionStart ?? []
   ensureHookEntries(sessionStart, 'startup', [reminderCmd, sessionStartCmd])
   // Every start carries the capture sign (D171), and a /clear carries the
-  // re-orientation packet (D187) — so session-start runs on all four.
+  // re-orientation packet (D187) — so session-start runs on every source.
   ensureHookEntries(sessionStart, 'resume', [reminderCmd, sessionStartCmd])
   ensureHookEntries(sessionStart, 'clear', [reminderCmd, sessionStartCmd])
   ensureHookEntries(sessionStart, 'compact', [reminderCmd, sessionStartCmd])
+  // D871 as D895: a fork's start (/branch, /fork, --fork-session, a move to
+  // the background, Claude Code 2.1.330) records where it came from and
+  // tells its agent so (forks.ts).
+  ensureHookEntries(sessionStart, 'fork', [reminderCmd, sessionStartCmd])
   hooks.SessionStart = sessionStart
 
   // PreCompact hook: checkpoint working memory before compaction
@@ -7161,6 +7184,16 @@ export async function doctor(): Promise<DiagnosticResult[]> {
               fix: 'treecontext install',
             })
           }
+        }
+        if (settingsPath && existsSync(settingsPath) && claudeForkStartUnwired(readJsonSafe(settingsPath))) {
+          // D871 as D895: an install from before 0.1.0-beta.5 never hears a
+          // fork's start; a branch's carried work is still followed from the
+          // first event that links it (D888).
+          results.push({
+            check: `${agent.name}: fork start`, status: 'warn',
+            detail: `the session start for a fork is not wired, so the journal does not capture ${FORK_START_UNWIRED_LOST}`,
+            fix: 'treecontext install',
+          })
         }
         if (settingsPath && existsSync(settingsPath)) {
           // D402: an installation wired by a build from before a capture

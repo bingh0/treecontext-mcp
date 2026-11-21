@@ -177,7 +177,12 @@ its role. See ARCHITECTURE.md §8.
   (`src/hooks/pre-compact.ts`). No stdout — compaction proceeds and
   `SessionStart` handles recovery.
 - **`session-start`** — fires on every start: `startup`, `resume`,
-  `clear` and `compact`. On a `clear` it first reads the predecessor
+  `clear`, `compact` and `fork` (Claude Code 2.1.330: a `/branch`, a
+  `/fork`, `--fork-session` or a move to the background). A fork's start
+  records the session it came from where something shows it (a branch by
+  the prompt id its start shares with the original's end given the reason
+  `resume`, a copy by its transcript) and its agent is told one line, not a
+  re-orientation packet; a branch carries the original's open work with it. On a `clear` it first reads the predecessor
   session id from the pid beacon (a /clear mints a new session id), then
   rewrites the beacon. It registers the session's self (worktree,
   branch, directory, as git reports them) in `session_registry`, and on

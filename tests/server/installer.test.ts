@@ -30,7 +30,7 @@ import {
   hookScriptIssue,
   installClaudeSkill, removeClaudeSkill, skillFileContent,
   claudeHookScriptPaths,
-  AGENT_HOOK_WRAPPER_STEMS, agentHookWrapperPath, removeAgentHookWrappers, removeClaudeHookScripts, meetsNodeFloor, SESSION_END_HOOK_TIMEOUT_S } from '../../src/server/installer.js'
+  AGENT_HOOK_WRAPPER_STEMS, agentHookWrapperPath, removeAgentHookWrappers, removeClaudeHookScripts, meetsNodeFloor, SESSION_END_HOOK_TIMEOUT_S, claudeForkStartUnwired } from '../../src/server/installer.js'
 import { codexHooksBlock } from '../../src/server/codex-hooks.js'
 import { HOOK_DB_TIMEOUT_MS } from '../../src/hooks/shared.js'
 import { installAgentHookWrappers, upsertVscodeHooks, upsertCursorHooks, upsertCodexHooks } from '../helpers/earlier-build-writers.js'
@@ -943,6 +943,28 @@ describe('upsertClaudeSettingsHooks', () => {
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'tc-inst-')) })
   afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
+  // D871 as D895: a fork's start is wired beside the other four, and an
+  // install from before it is told apart by the doctor's row.
+  it('wires session-start for a fork, and claudeForkStartUnwired tells an earlier install apart', () => {
+    const p = join(dir, 'settings.json')
+    writeFileSync(p, '{}')
+    upsertClaudeSettingsHooks(p, false)
+    const data = readJson(p)
+    const starts = (data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>).SessionStart!
+    expect(starts.map(m => m.matcher)).toEqual(['startup', 'resume', 'clear', 'compact', 'fork'])
+    expect(starts.find(m => m.matcher === 'fork')!.hooks.some(h => h.command.includes('tc-session-start'))).toBe(true)
+    expect(claudeForkStartUnwired(data)).toBe(false)
+    const earlier = structuredClone(data) as { hooks: { SessionStart: Array<{ matcher?: string }> } }
+    earlier.hooks.SessionStart = earlier.hooks.SessionStart.filter(m => m.matcher !== 'fork')
+    expect(claudeForkStartUnwired(earlier)).toBe(true)
+    // A settings file that wires no session-start at all is the hooks row's, not this one's.
+    expect(claudeForkStartUnwired({ hooks: {} })).toBe(false)
+    // A hand-merged matcher naming fork among others counts.
+    const merged = structuredClone(earlier) as { hooks: { SessionStart: Array<{ matcher?: string }> } }
+    merged.hooks.SessionStart[0]!.matcher = 'startup|fork'
+    expect(claudeForkStartUnwired(merged)).toBe(false)
+  })
+
   it('creates hook entries in empty settings', () => {
     const p = join(dir, 'settings.json')
     writeFileSync(p, '{}')
@@ -1158,7 +1180,7 @@ describe('upsertClaudeSettingsHooks', () => {
         const hooks = JSON.parse(once).hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
         const starts = hooks.SessionStart!
         expect(starts.map(m => m.matcher)).not.toContain('startup|clear')
-        for (const matcher of ['startup', 'resume', 'clear', 'compact']) {
+        for (const matcher of ['startup', 'resume', 'clear', 'compact', 'fork']) {
           const runs = starts.filter(m => m.matcher === matcher)
             .flatMap(m => m.hooks.map(h => h.command))
             .filter(c => c.includes('tc-session-start'))

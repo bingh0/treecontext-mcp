@@ -26,6 +26,7 @@
  * registry has not reached yet (no table) reads as unregistered.
  */
 import { createHash } from 'node:crypto'
+import { walkedForkOrigin } from './fork-links.js'
 
 /** The table, created by migration 027. Hooks never create it (JF-8): on
  *  a store the ladder has not reached, registration is skipped and the
@@ -414,12 +415,37 @@ export function sessionChainWith(lookup: (key: string) => string | undefined, se
   return chain
 }
 
-/** A session's /clear chain read from the store, newest first; the
- *  session alone where the store keeps no links. */
+/**
+ * The conversation ending at `sessionId`, newest first: each hop the /clear
+ * link (`session_chain:`), else a walked fork edge (fork-links.ts: a
+ * branch, D886 and D891, or a fork linked by an event once it followed
+ * work of its origin, D888), never a copy's or an unknown fork's. Bounded
+ * and cycle-safe. The /clear chain alone is sessionChainWith, which the
+ * bookmark's supersession and the echo heal keep reading (D890: a note
+ * written in a branch supersedes nothing of the original's by being
+ * written there).
+ */
+export function conversationChainWith(lookup: (key: string) => string | undefined, sessionId: string): string[] {
+  const chain = [sessionId]
+  for (let cur = sessionId; chain.length < MAX_CHAIN;) {
+    let prev: unknown
+    try { prev = JSON.parse(lookup(SESSION_LINK_PREFIX + cur) ?? 'null') } catch { prev = null }
+    if (typeof prev !== 'string') prev = walkedForkOrigin(lookup, cur)
+    if (typeof prev !== 'string' || chain.includes(prev)) break
+    chain.push(prev)
+    cur = prev
+  }
+  return chain
+}
+
+/** A session's chain read from the store, newest first: its /clear line
+ *  and, through a branch (or a fork linked by an event that followed work
+ *  of its origin), the original's (conversationChainWith); the session
+ *  alone where the store keeps no links. */
 export function registryChainOf(db: RegistryHandle, sessionId: string): string[] {
   try {
     const cfg = db.prepare('SELECT value FROM store_config WHERE key = ?')
-    return sessionChainWith((k) => (cfg.get(k) as { value: string } | undefined)?.value, sessionId)
+    return conversationChainWith((k) => (cfg.get(k) as { value: string } | undefined)?.value, sessionId)
   } catch {
     return [sessionId]
   }

@@ -5,6 +5,8 @@ import { runByPassReportKeyOf, takeRunByPassReportOf, runByPassLine } from '../p
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
+import { keepClientWords, summaryOfNotification } from '../workflow-client-words.js'
+import { sessionStopNoticerOf } from '../subagent-endings.js'
 import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification } from '../workflow-runs.js'
 import { checkResult, checkNotifications } from '../field-check.js'
 import { resultLineOf, unseenLaunchLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
@@ -107,7 +109,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // unavailable; the doctor says what waits.
         if (namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId)) lines.push(UNAVAILABLE_RESULT_LINE)
       } else {
-        const said = await closeWorkflowRunAt(dbPath, session_id, r, at)
+        const said = await closeWorkflowRunAt(dbPath, session_id, r, at, userMessage)
         fieldCheckAtResult(dbPath, session_id, r, input, at)
         if (said !== null) lines.push(said.line)
       }
@@ -153,7 +155,7 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   const r = readTaskNotificationOf(message)
   if (r !== null) {
     const dbPath = resolveDbPath(input['cwd'] as string | undefined)
-    const said = await closeWorkflowRunAt(dbPath, sessionId, r, at)
+    const said = await closeWorkflowRunAt(dbPath, sessionId, r, at, message)
     fieldCheckAtResult(dbPath, sessionId, r, input, at)
     // D588: a workflow's result that waited out an outage closed its run
     // just now, at the result's moment: the run's record was completed
@@ -237,6 +239,19 @@ function namesWorkflowWhileWaiting(dbPath: string, sessionId: string, taskId: st
   } catch { return false }
 }
 
+/** D862: where the task's launch (in the notifying session's chain) has no
+ *  result and stopped with its session, the client's status and summary
+ *  are kept as its words (workflow-client-words.ts) and true is returned:
+ *  the caller closes nothing. */
+function keptClientWordsOfStopped(db: DatabaseType, sessionId: string, done: TaskNotification, prompt: unknown, at: number): boolean {
+  const chain = launchSessionsOf(db, sessionId)
+  const r = db.prepare(`SELECT unlisted_by FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL AND unlisted_at IS NOT NULL AND session_id IN (${chain.map(() => '?').join(', ')}) LIMIT 1`)
+    .get(done.taskId, ...chain) as { unlisted_by: string | null } | undefined
+  if (r === undefined || sessionStopNoticerOf(r.unlisted_by) === null) return false
+  keepClientWords(db, done.taskId, { status: done.status, summary: summaryOfNotification(prompt), session: sessionId, at })
+  return true
+}
+
 /** What a result whose close could not be written lost (D314). */
 export const DROPPED_RESULT_LOST =
   'The workflow\'s run was not closed at its result, so it reads as open.'
@@ -245,7 +260,7 @@ export const DROPPED_RESULT_LOST =
  *  door on the hook's own budget; a task no workflow run names (a
  *  background Agent-tool subagent, a shell) closes nothing. A store the door
  *  may not write leaves the result to the gap ledger (D314). */
-async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadNotification, at: number): Promise<{ line: string; workflow: boolean } | null> {
+async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadNotification, at: number, prompt?: unknown): Promise<{ line: string; workflow: boolean } | null> {
   const { done, diagnostics } = read
   let db: DatabaseType | null = null
   // Whether the task is a workflow's: from here on a failure leaves the
@@ -285,6 +300,12 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
       return pointer !== null ? { line: pointer, workflow: false } : null
     }
     workflow = true
+    // D862: a notification for a launch that stopped with its session (an
+    // exit, a kill found later), as the fork of a move to the background
+    // receives it: the run keeps "stopped with its session" and the client's
+    // words are kept beside it, quoted; nothing is closed, finished or
+    // reopened, and no line is put beside it.
+    if (keptClientWordsOfStopped(db, sessionId, done, prompt, at)) return null
     const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
     if (!opened) return { line: UNAVAILABLE_RESULT_LINE, workflow }
     if ('refused' in opened) {
