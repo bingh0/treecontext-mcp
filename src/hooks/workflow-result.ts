@@ -30,6 +30,7 @@ import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, workflowRunIdOfDiagnostics, workflowOfOtherSession, type TaskNotification } from '../workflow-runs.js'
 import { runOpenOf } from '../runs.js'
 import { readRunCensus } from '../workflow-run-census.js'
+import { prefixWithin } from '../persistence/json-cut.js'
 import { HOOK_CONTEXT_CAP } from '../first-moment.js'
 import { workflowResultLine, unseenLaunchLine, type ResultLineRun } from '../workflow-result-line.js'
 
@@ -146,5 +147,5 @@ export const UNAVAILABLE_RESULT_LINE = workflowResultLine({ journal: 'unavailabl
  */
 export function fitResultLines(lines: readonly string[]): string {
   const whole = lines.join('\n')
-  return whole.length <= HOOK_CONTEXT_CAP ? whole : `${whole.slice(0, HOOK_CONTEXT_CAP - 1)}…`
+  return whole.length <= HOOK_CONTEXT_CAP ? whole : `${prefixWithin(whole, HOOK_CONTEXT_CAP - 1)}…`
 }

@@ -831,4 +831,14 @@ describe('the hook\'s whole added context under the client\'s cap', () => {
     expect(promptContextOf(null, ['a line'])).toBe('a line')
     expect(promptContextOf(null, [])).toBe('')
   })
+
+  it('unit: the cut never splits a surrogate pair, so no unpaired surrogate is left before the ellipsis', () => {
+    // The cut falls just after the high half of an emoji.
+    const line = `${'x'.repeat(HOOK_CONTEXT_CAP - 2)}${'\u{1F600}'.repeat(50)}`
+    expect(line.charCodeAt(HOOK_CONTEXT_CAP - 2)).toBeGreaterThanOrEqual(0xd800)
+    const cut = fitResultLines([line])
+    expect(cut.length).toBeLessThanOrEqual(HOOK_CONTEXT_CAP)
+    expect(cut).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/)
+    expect(cut).toBe(`${'x'.repeat(HOOK_CONTEXT_CAP - 2)}…`)
+  })
 })
