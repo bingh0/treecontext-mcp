@@ -22,6 +22,8 @@
  * lookup built over these reads, the harness's and the agent's one reply,
  * is key-lookup.ts.
  */
+import { charactersOf } from './characters.js'
+export { charactersOf }
 import { decodeContent } from './persistence/content-codec.js'
 import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
 import { writerOf } from './references.js'
@@ -166,26 +168,6 @@ export function runOpenLine(run: string, by: string | null, parentRun?: string |
  *  known, and why. */
 export function runCloseLine(run: string, by: string | null, reason: string): string {
   return `run ${run} closed${by !== null ? ` by ${by}` : ''}: ${reason}`
-}
-
-/**
- * A text's size in characters, the unit D299 and D344 count in: Unicode
- * code points, so ten emoji are ten characters, never the twenty UTF-16
- * units a JavaScript string's length reports. One counter for every size
- * a run reports or caps: the lookup's sizes here, and the checkpoint cap
- * (CHECKPOINT_CAP_CHARS) counts with this same function.
- */
-export function charactersOf(text: string): number {
-  let n = 0
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i)
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
-      const d = text.charCodeAt(i + 1)
-      if (d >= 0xdc00 && d <= 0xdfff) i++
-    }
-    n++
-  }
-  return n
 }
 
 /** The trace every row a door writes carries (D293), store-only: the
