@@ -373,7 +373,7 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   // pointer. A file, and the whole form, carry every row.
   const census = opts.run !== undefined && typeof store.runCensus === 'function' ? store.runCensus(opts.run) : null
   const runReadPage = opts.lanesPage !== undefined ? { page: opts.lanesPage } : {}
-  const runRead = census !== null && census.lanes.length > 0 ? runReadOf(census, runReadPage) : null
+  const runRead = census !== null && (census.lanes.length > 0 || (census.workers ?? []).length > 0) ? runReadOf(census, runReadPage) : null
   let summariesByPointer = false
   if (runRead !== null && inline && form === 'skeleton') {
     const laneAgents = new Set(census!.lanes.map((l) => l.agent_id))

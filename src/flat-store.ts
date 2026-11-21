@@ -95,6 +95,7 @@ import {
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
 import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
+import { workerLegsOfWorkflowRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
@@ -2136,7 +2137,7 @@ export class FlatStore implements MemoryStore {
   runCensus(run: string): RunCensus | null {
     this.ensureOpen()
     const census = readRunCensus(this.db, run, { treeId: this.treeId })
-    return census.lanes.length === 0 && census.open === null ? null : census
+    return census.lanes.length === 0 && census.open === null && (census.workers ?? []).length === 0 ? null : census
   }
 
   /** The newest summary row in a leg's lane, the return the pointer names
@@ -3846,7 +3847,17 @@ export class FlatStore implements MemoryStore {
     const laneHasRows = this.db.prepare(
       `SELECT 1 AS x FROM nodes WHERE tree_id = ? AND session_key = ? AND (? = 1 OR json_extract(metadata_json, '$._writer_agent_id') = ?) LIMIT 1`,
     )
-    const legs = legsOfRun(this.db, run).filter((leg) =>
+    // Unit 18's review: a workflow run's workers (tied to a call of one of
+    // its lanes, migration 046) cross with it, each as its registration and
+    // its summary row, so the importing store reads the same tree.
+    const runWorkers = workerLegsOfWorkflowRun(this.db, run)
+    if (runWorkers.length > 0) {
+      const summaries = this.db.prepare(
+        `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key = ? AND json_extract(metadata_json, '$.kind') = ?`,
+      )
+      for (const w of runWorkers) for (const r of summaries.all(this.treeId, w.sessionId, SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string }>) if (!ids.includes(r.node_id)) ids.push(r.node_id)
+    }
+    const legs = [...legsOfRun(this.db, run), ...runWorkers].filter((leg) =>
       laneHasRows.get(this.treeId, leg.sessionId, leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? 1 : 0, leg.agentId) !== undefined)
     // A count asks for no content: the ids and the registrations the file
     // would add are all it needs (the gate's `entries`, an empty run).

@@ -86,7 +86,8 @@ describe('a starting call, read from the recorded command and output (2.1.330)',
   it('reads several runs in one command, flags with =, and no other tool', () => {
     expect(runInvocationsOf("cd x && treecontext run --run=a --role r --key k -- claude -p; /usr/bin/treecontext run --run 'b c' --role \"q\" --no-key -- x").map((i) => [i.run, i.role, i.key, i.noKey]))
       .toEqual([['a', 'r', 'k', false], ['b c', 'q', null, true]])
-    expect(runInvocationsOf('echo treecontext run --run a')).toEqual([{ run: 'a', role: null, key: null, noKey: false, parent: null, expanded: [] }])
+    // A mention is no invocation: another command's argument.
+    expect(runInvocationsOf('echo treecontext run --run a')).toEqual([])
     expect(startingCallOf({ toolName: 'Read', toolInput: { command: 'treecontext run --run a' }, response: '', callId: 'x', at: 1, durationMs: 1 })).toBeNull()
     expect(doorLineWorkersOf('ok\ntreecontext: the a worker of the run "r" (session worker-0123456789abcdef, key "k") exited\nnot treecontext: (session worker-ffffffffffffffff)')).toEqual(['worker-0123456789abcdef'])
   })
@@ -118,18 +119,18 @@ const tieOf = (r: Reg, id: string): { started_by: string | null; started_by_src:
   r.db.prepare("SELECT started_by, started_by_src, started_by_call, worker_of_run FROM session_registry WHERE session_id = ? AND agent_id = 'worker'").get(id) as never
 
 describe('the tie of a worker to the call that started it', () => {
-  it('by the door line: the worker it names, whatever the command spells, and the run of the subagent', async () => {
+  it('by the door line: the worker it names, of the run and role the command spells, started while the call ran; and the run of the subagent', async () => {
     const r = await registry()
     subagent(r, 's1', 'a1', 'wf_1')
-    worker(r, 'worker-aaaaaaaaaaaaaaaa', { run: 'other', role: 'builder', parent: 's1' }, T + 1)
-    expect(noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: call('toolu_1', T + 5, { run: 'wfw', role: 'probe' }, ['worker-aaaaaaaaaaaaaaaa']) })).toBe(true)
+    worker(r, 'worker-aaaaaaaaaaaaaaaa', { run: 'wfw', role: 'probe', parent: 's1' }, T + 1)
+    expect(noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: call('toolu_1', T + 5, { run: 'wfw', role: 'probe' }, ['worker-aaaaaaaaaaaaaaaa'], T) })).toBe(true)
     expect(tieOf(r, 'worker-aaaaaaaaaaaaaaaa')).toEqual({ started_by: 'a1', started_by_src: TIED_BY_DOOR_LINE, started_by_call: 'toolu_1', worker_of_run: 'wf_1' })
   })
 
   it('by the command, for a call whose output named nobody: the one worker its window and ticket allow, registered after the call returned', async () => {
     const r = await registry()
     subagent(r, 's1', 'a1', 'wf_1')
-    noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: call('toolu_1', T, { run: 'wfw1d', role: 'probe-worker', noKey: true, parent: 'p' }) })
+    noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: { ...call('toolu_1', T, { run: 'wfw1d', role: 'probe-worker', noKey: true, parent: 'p' }), background: true } })
     worker(r, 'worker-bbbbbbbbbbbbbbbb', { run: 'wfw1d', role: 'probe-worker', parent: 'p' }, T + 2)
     // Another worker of another ticket, and one too late, are not it.
     worker(r, 'worker-cccccccccccccccc', { run: 'wfw1d', role: 'other', parent: 'p' }, T + 2)
@@ -193,7 +194,7 @@ describe('the tie of a worker to the call that started it', () => {
     noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: { ...call('toolu_f', T + 13, { run: 'v', role: 'r' }, [], T + 9), detaches: false } })
     expect(readFindings(r.db as never).map((f) => [f.id, f.at, f.task, f.clearedAt])).toEqual([['worker-door-line', T + 13, 'toolu_f', null]])
     worker(r, 'worker-5656565656565656', { run: 'u', role: 'r', parent: 'x' }, T + 20)
-    noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: call('toolu_l', T + 25, { run: 'u', role: 'r' }, ['worker-5656565656565656']) })
+    noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: call('toolu_l', T + 25, { run: 'u', role: 'r' }, ['worker-5656565656565656'], T + 19) })
     expect(readFindings(r.db as never)[0]!.clearedAt).toBe(T + 25)
   })
 
@@ -371,7 +372,7 @@ describe('recorded workflows with workers, through the hooks (2.1.330)', () => {
     const released = new Promise<void>((r) => { release = r })
     let ready!: () => void
     const waiting = new Promise<void>((r) => { ready = r })
-    const outerTicket: TicketFields = { run: 'wfw1f', role: 'outer-worker', noKey: true, parent: { id: main } }
+    const outerTicket: TicketFields = { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: main } }
     const outer: Promise<Outcome> = runWorker(w, { spawner: 'wrapper', ticket: outerTicket, prompt: 'outer', plan: { first: { notes: 1, waitFor: gate, print: 'outer' } } }, 'outer', async () => {
       const t = Date.now() + 60_000
       while (!existsSync(`${gate}.ready`) && Date.now() < t) await new Promise((r) => setTimeout(r, 25))
@@ -380,7 +381,7 @@ describe('recorded workflows with workers, through the hooks (2.1.330)', () => {
     defers.push(() => { writeFileSync(gate, ''); release(); return outer.catch(() => undefined) })
     await waiting
     const db = new DatabaseSync(w.dbPath!, { readOnly: true })
-    const outerReg = db.prepare("SELECT session_id FROM session_registry WHERE kind = 'worker' AND agent_type = 'outer-worker'").get() as { session_id: string }
+    const outerReg = db.prepare("SELECT session_id FROM session_registry WHERE kind = 'worker' AND run = 'wfw1f'").get() as { session_id: string }
     db.close()
     // What the door hands its worker's client: the ticket its flags minted
     // (the same fields) and the lane it registered.
@@ -390,7 +391,7 @@ describe('recorded workflows with workers, through the hooks (2.1.330)', () => {
     until(innerCall.line, undefined, (s) => s !== outerClient)
     // The inner worker, its ticket declaring the outer worker's own client
     // session, as the outer worker's shell would.
-    const inner = await runWorker(w, { spawner: 'wrapper', ticket: { run: 'wfw1f', role: 'inner-worker', noKey: true, parent: { id: outerClient } }, prompt: 'inner', plan: { first: { notes: 1, print: 'inner' } } }, 'inner')
+    const inner = await runWorker(w, { spawner: 'wrapper', ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: outerClient } }, prompt: 'inner', plan: { first: { notes: 1, print: 'inner' } } }, 'inner')
     expect(inner.exitCode, inner.stderr).toBe(0)
     bridge[doorLine(innerCall.e)!] = inner.sessionId!
     const mark = next

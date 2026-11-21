@@ -86,7 +86,7 @@ export const WORKERS_OF_WORDS =
 export const WORKERS_LISTED_LIMIT = 200
 /** What placed a worker under a lane, in a reader's words. */
 export const PLACED_BY_DOOR_LINE_WORDS = "the call that started it, held in that lane: the door's own line in the call's output names this worker"
-export const PLACED_BY_COMMAND_WORDS = "the call that started it, held in that lane: its command spells this worker's ticket, and the worker started as it ran"
+export const PLACED_BY_COMMAND_WORDS = "provisional: a call held in that lane spells this worker's ticket in its command and the worker started in that call's window, but the call's output named no worker; a door's line naming this worker in another call's output places it there instead"
 export const PLACED_BY_TICKET_WORDS = 'its ticket alone: no lane of the run holds the call that started it, so it sits under the parent its ticket declares'
 /** D531: the line a worker gets when its ticket declares another parent
  *  than the lane whose call started it. */
@@ -175,11 +175,37 @@ function downOf(d: { seconds: number; lost: number }): Record<string, unknown> {
   }
 }
 
-/** One worker as the tree gives it, its own workers under it. */
-function workerEntryOf(w: RunWorker, below: ReadonlyMap<string, RunWorker[]>, seen: Set<string>): Record<string, unknown> {
+/** Choice 4b: a chain is listed this many levels deep; a worker deeper is
+ *  counted and said, never listed elsewhere. */
+export const WORKERS_DEPTH_LIMIT = 32
+
+interface TreeBudget { left: number; tooMany: number; tooDeep: number }
+
+/** How many workers sit below one, each once (counted, not listed). */
+function descendants(w: RunWorker, below: ReadonlyMap<string, RunWorker[]>, seen: Set<string>): number {
+  let n = 0
+  const stack = [w]
   seen.add(w.id)
+  while (stack.length > 0) {
+    for (const c of below.get(stack.pop()!.id) ?? []) if (!seen.has(c.id)) { seen.add(c.id); n++; stack.push(c) }
+  }
+  return n
+}
+
+/** One worker as the tree gives it, its own workers under it, within the
+ *  budget; what the budget leaves out is counted, never re-rooted. */
+function workerEntryOf(w: RunWorker, below: ReadonlyMap<string, RunWorker[]>, seen: Set<string>, depth: number, budget: TreeBudget): Record<string, unknown> {
+  seen.add(w.id)
+  budget.left--
   const outcome = workerOutcomeOf(w)
   const children = (below.get(w.id) ?? []).filter((c) => !seen.has(c.id))
+  const listed: Array<Record<string, unknown>> = []
+  for (const c of children) {
+    if (seen.has(c.id)) continue
+    if (depth + 1 > WORKERS_DEPTH_LIMIT) { budget.tooDeep += 1 + descendants(c, below, seen); continue }
+    if (budget.left <= 0) { budget.tooMany += 1 + descendants(c, below, seen); continue }
+    listed.push(workerEntryOf(c, below, seen, depth + 1, budget))
+  }
   return {
     lane: w.id,
     marked: 'worker',
@@ -189,35 +215,51 @@ function workerEntryOf(w: RunWorker, below: ReadonlyMap<string, RunWorker[]>, se
     started_by: w.under,
     started_by_marked: w.underKind,
     placed_by: w.placedBy === 'declared' ? PLACED_BY_TICKET_WORDS : w.placedBy === TIED_BY_DOOR_LINE ? PLACED_BY_DOOR_LINE_WORDS : PLACED_BY_COMMAND_WORDS,
-    ...(w.placedBy === 'declared' ? { placed_by_mark: 'declared' } : {}),
+    ...(w.placedBy === 'declared' ? { placed_by_mark: 'declared' } : w.placedBy === TIED_BY_DOOR_LINE ? {} : { placed_by_mark: 'provisional' }),
     parent: { declared: w.declaredParent, mark: 'declared' },
     ...(w.parentsDiffer && w.declaredParent !== null ? { parents_differ: parentsDifferLine(w.declaredParent, w.under) } : {}),
     reading: outcome,
     ...(w.summary !== null && outcome === OUTCOME_WITH_SUMMARY ? { summary_pointer: w.summary.id } : {}),
-    ...(children.length > 0 ? { workers: children.map((c) => workerEntryOf(c, below, seen)) } : {}),
+    ...(listed.length > 0 ? { workers: listed } : {}),
   }
 }
 
 /** The run's workers as a tree from the top (D507, D530): each lane that
  *  is not a worker of the run and has workers under it, then each worker
- *  under its lane, as deep as the chain goes; each worker once. */
+ *  under its lane, as deep as WORKERS_DEPTH_LIMIT and up to
+ *  WORKERS_LISTED_LIMIT in all; each worker once, under its own lane or
+ *  not at all, and what is left out is counted with why. */
 function workersTreeOf(workers: readonly RunWorker[]): Record<string, unknown> {
-  const listed = workers.slice(0, WORKERS_LISTED_LIMIT)
-  const ids = new Set(listed.map((w) => w.id))
+  const ids = new Set(workers.map((w) => w.id))
   const below = new Map<string, RunWorker[]>()
-  for (const w of listed) below.set(w.under, [...(below.get(w.under) ?? []), w])
+  for (const w of workers) below.set(w.under, [...(below.get(w.under) ?? []), w])
   const seen = new Set<string>()
+  const budget: TreeBudget = { left: WORKERS_LISTED_LIMIT, tooMany: 0, tooDeep: 0 }
   const tops = [...below.keys()].filter((lane) => !ids.has(lane))
   const tree = tops.map((lane) => {
-    const kids = below.get(lane)!
-    return { lane, marked: kids[0]!.underKind, workers: kids.filter((c) => !seen.has(c.id)).map((c) => workerEntryOf(c, below, seen)) }
-  })
+    const listed: Array<Record<string, unknown>> = []
+    for (const c of below.get(lane)!) {
+      if (seen.has(c.id)) continue
+      if (budget.left <= 0) { budget.tooMany += 1 + descendants(c, below, seen); continue }
+      listed.push(workerEntryOf(c, below, seen, 1, budget))
+    }
+    return { lane, marked: below.get(lane)![0]!.underKind, workers: listed }
+  }).filter((t) => t.workers.length > 0)
+  // A worker no chain from the top reaches (declared parents that lead
+  // round to each other) is counted, not listed.
+  const unreached = workers.filter((w) => !seen.has(w.id)).length
+  const left = budget.tooMany + budget.tooDeep + unreached
+  const says = [
+    budget.tooMany > 0 ? `${plural(budget.tooMany, 'worker')} past the ${String(WORKERS_LISTED_LIMIT)} a read lists` : null,
+    budget.tooDeep > 0 ? `${plural(budget.tooDeep, 'worker')} deeper than ${String(WORKERS_DEPTH_LIMIT)} levels of workers starting workers` : null,
+    unreached > 0 ? `${plural(unreached, 'worker')} whose declared parents lead round to each other and to no lane of the run` : null,
+  ].filter((x): x is string => x !== null)
   return {
     count: workers.length,
     [OUTCOME_LIVE]: workers.filter((w) => workerOutcomeOf(w) === OUTCOME_LIVE).length,
     of: WORKERS_OF_WORDS,
     tree,
-    ...(workers.length > listed.length ? { not_listed: workers.length - listed.length } : {}),
+    ...(left > 0 ? { not_listed: left, not_listed_says: `${says.join('; ')}: counted here and not listed` } : {}),
   }
 }
 

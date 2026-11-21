@@ -633,7 +633,7 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
   // call costs a registry write; nothing here can fail the worker's start,
   // which has already happened.
   const starting = typeof session_id === 'string' && session_id !== ''
-    ? startingCallOf({ toolName: tool_name, toolInput: tool_input, response: tool_output, callId: toolUseId ?? null, at, durationMs: input['duration_ms'] })
+    ? startingCallOf({ toolName: tool_name, toolInput: tool_input, response: tool_output, callId: toolUseId ?? null, at, durationMs: input['duration_ms'], failed: failed || input['is_interrupt'] === true })
     : null
   if (starting !== null) {
     noteOnRegistry(dbPath, (db) => noteStartingCall(db, { sessionId: session_id as string, agentId: callerAgent ?? null, call: starting }), 'a worker\'s starting call noted')

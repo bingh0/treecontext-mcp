@@ -51,9 +51,10 @@
  */
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { hasRegistry, registryChainOf, registryHasColumn } from './persistence/session-registry.js'
-import { workerLaneOf, WORKER_AGENT_ID } from './persistence/leg-registry.js'
-import { SUBAGENT_SUMMARY_KIND } from './run-kinds.js'
-import { subagentOutcomeOf, OUTCOME_LIVE, type SubagentOutcome } from './subagent-endings.js'
+import { workerLaneOf, legOf, WORKER_AGENT_ID, type LegRegistration } from './persistence/leg-registry.js'
+import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, HANDOFF_CLAIMS_KEY } from './run-kinds.js'
+import { legFromFacts } from './run-export.js'
+import { subagentOutcomeOf, sessionsContinuing, laneIdsOfRun, OUTCOME_LIVE, type SubagentOutcome } from './subagent-endings.js'
 import { noteSighting, noteWorking } from './field-check.js'
 
 /** How every line of the ticket door opens (ticket-door.ts
@@ -82,6 +83,8 @@ export const WORKER_START_COLUMNS: Array<[name: string, decl: string]> = [WORKER
 export const WORKER_START_INDEX_DDL = [
   'CREATE INDEX IF NOT EXISTS idx_session_registry_worker_of_run ON session_registry (worker_of_run) WHERE worker_of_run IS NOT NULL;',
   'CREATE INDEX IF NOT EXISTS idx_session_registry_worker_calls ON session_registry (started_at) WHERE worker_calls IS NOT NULL;',
+  // The untied workers a pass reads, by the moment the door registered them.
+  "CREATE INDEX IF NOT EXISTS idx_session_registry_untied_workers ON session_registry (started_at) WHERE kind = 'worker' AND started_by IS NULL;",
 ].join('\n')
 
 /** Whether the registry carries migration 046's columns. A store below it
@@ -90,9 +93,12 @@ export function hasWorkerStartColumns(db: RegistryHandle): boolean {
   return hasRegistry(db) && registryHasColumn(db, 'worker_of_run') && registryHasColumn(db, 'worker_calls')
 }
 
-/** What tied a worker to the call that started it. */
+/** What tied a worker to the call that started it. A tie by the door's
+ *  line is the call's own word naming the worker; a tie by the command is
+ *  a guess the journal can take back: provisional, and replaced by the
+ *  first door's line that names the worker in another call's output. */
 export const TIED_BY_DOOR_LINE = 'door line'
-export const TIED_BY_COMMAND = 'command'
+export const TIED_BY_COMMAND = 'command, provisional'
 export type TiedBy = typeof TIED_BY_DOOR_LINE | typeof TIED_BY_COMMAND
 
 // ── Reading a call ───────────────────────────────────────────────────
@@ -122,27 +128,45 @@ export interface StartingCall {
   /** The worker sessions the door's lines in its output name (h1), in order. */
   workers: string[]
   /** Whether the command runs anything in the background or sends output
-   *  elsewhere (`&`, a redirection): its output then owes no door line. */
+   *  elsewhere (`&`, a redirection, `nohup`, the client's
+   *  `run_in_background`): its output then owes no door line. */
   detaches?: boolean
+  /** Whether the call starts its worker and returns before it ends: a
+   *  background `&`, or the client's `run_in_background`. */
+  background?: boolean
+  /** The call failed (PostToolUseFailure, an interrupt), or the door spoke
+   *  in its output and named no worker (a refusal, a start that failed). */
+  failed?: boolean
+  /** The workers tied to this call so far (its pass keeps it open until
+   *  every invocation is accounted for or its window has passed). */
+  tied?: string[]
 }
 
-interface Token { text: string; expands: boolean; op: boolean }
+interface Token { text: string; expands: boolean; op: boolean; sub: boolean }
 
 /** A command split as a POSIX shell splits words, enough to read flags:
- *  quotes, backslashes, and the operators that end a command. A `$` outside
- *  single quotes marks the word as one the shell expands. */
-function tokens(command: string): Token[] {
+ *  quotes, backslashes, comments, here-documents, command substitutions and
+ *  the operators that end a command or redirect one. A `$` outside single
+ *  quotes marks the word as one the shell expands; a word inside `$( )` or
+ *  backquotes is marked `sub` (what runs there cannot be told from here).
+ *  Null where the command cannot be read whole (an unclosed quote, an
+ *  unclosed here-document): then it starts nothing this reader can tell. */
+function tokens(command: string): Token[] | null {
   const out: Token[] = []
   let cur = ''
   let expands = false
   let has = false
-  const push = (): void => { if (has) out.push({ text: cur, expands, op: false }); cur = ''; expands = false; has = false }
+  let depth = 0
+  let backquote = false
+  const heredocs: Array<{ delim: string; strip: boolean }> = []
+  const push = (): void => { if (has) out.push({ text: cur, expands, op: false, sub: depth > 0 || backquote }); cur = ''; expands = false; has = false }
+  const op = (text: string): void => { push(); out.push({ text, expands: false, op: true, sub: depth > 0 || backquote }) }
   for (let i = 0; i < command.length; i++) {
     const c = command[i]!
     if (c === "'") {
       const end = command.indexOf("'", i + 1)
-      const stop = end === -1 ? command.length : end
-      cur += command.slice(i + 1, stop); has = true; i = stop
+      if (end === -1) return null
+      cur += command.slice(i + 1, end); has = true; i = end
     } else if (c === '"') {
       i++
       while (i < command.length && command[i] !== '"') {
@@ -150,50 +174,119 @@ function tokens(command: string): Token[] {
         if (command[i] === '$' || command[i] === '`') expands = true
         cur += command[i]; i++
       }
+      if (i >= command.length) return null
       has = true
     } else if (c === '\\' && i + 1 < command.length) {
       if (command[i + 1] !== '\n') { cur += command[i + 1]; has = true }
       i++
+    } else if (c === '#' && !has) {
+      // A comment: to the end of the line.
+      const nl = command.indexOf('\n', i)
+      i = (nl === -1 ? command.length : nl) - 1
+    } else if (c === '$' && command[i + 1] === '(') {
+      push(); depth++; i++
+    } else if (c === ')' && depth > 0) {
+      push(); depth--
+    } else if (c === '`') {
+      push(); backquote = !backquote
     } else if (c === ' ' || c === '\t') {
       push()
-    } else if (c === '\n' || c === ';' || c === '|' || c === '&' || c === '>' || c === '<' || c === '(' || c === ')') {
+    } else if (c === '\n') {
+      op('\n')
+      // The bodies of the here-documents this line opened.
+      for (const h of heredocs.splice(0)) {
+        let found = false
+        while (i + 1 < command.length) {
+          const nl = command.indexOf('\n', i + 1)
+          const line = command.slice(i + 1, nl === -1 ? command.length : nl)
+          i = nl === -1 ? command.length : nl
+          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) { found = true; break }
+        }
+        if (!found) return null
+      }
+    } else if (c === '<' && command[i + 1] === '<' && command[i + 2] !== '<') {
       push()
-      const two = command.slice(i, i + 2)
-      if (two === '&&' || two === '||' || two === '>>' || two === '2>' || two === '&>') { out.push({ text: two, expands: false, op: true }); i++ } else out.push({ text: c, expands: false, op: true })
+      let j = i + 2
+      const strip = command[j] === '-'
+      if (strip) j++
+      while (command[j] === ' ' || command[j] === '\t') j++
+      const m = /^(?:'([^']*)'|"([^"]*)"|([^\s;&|<>()]+))/.exec(command.slice(j))
+      if (!m) return null
+      heredocs.push({ delim: (m[1] ?? m[2] ?? m[3]!).replace(/\\/g, ''), strip })
+      out.push({ text: '<<', expands: false, op: true, sub: depth > 0 || backquote })
+      i = j + m[0].length - 1
+    } else if (c === '>' || c === '<') {
+      // A redirection; a file descriptor just before it belongs to it.
+      if (/^\d+$/.test(cur)) { cur = ''; has = false }
+      let text = c
+      if (command[i + 1] === '>' && c === '>') { text = '>>'; i++ }
+      if (command[i + 1] === '&') { text += '&'; i++; while (/\d/.test(command[i + 1] ?? '')) i++ }
+      op(text)
+    } else if (c === '&') {
+      if (command[i + 1] === '&') { op('&&'); i++ } else if (command[i + 1] === '>') { op('&>'); i++ } else op('&')
+    } else if (c === '|') {
+      if (command[i + 1] === '|') { op('||'); i++ } else op('|')
+    } else if (c === ';' || c === '(' || c === ')') {
+      op(c)
     } else {
-      if (c === '$' || c === '`') expands = true
+      if (c === '$') expands = true
       cur += c; has = true
     }
   }
   push()
+  if (heredocs.length > 0 || depth > 0 || backquote) return null
   return out
 }
 
+/** Operators after which a word is a command's name. */
+const COMMAND_STARTS = new Set([';', '&&', '||', '|', '&', '\n', '(', ')'])
+/** Words a command may be run through, so the word after them is still
+ *  the command's name. */
+const PREFIXES = new Set(['nohup', 'exec', 'time', 'command', 'env', 'setsid'])
+const isAssignment = (t: Token): boolean => !t.op && /^[A-Za-z_][A-Za-z0-9_]*=/.test(t.text)
 const isTreecontext = (t: Token): boolean => !t.op && (t.text === 'treecontext' || t.text.endsWith('/treecontext'))
 
-/** Every `treecontext run` a command holds, by its ticket flags (h2). */
+/** Whether the word at `i` is in a command's name position: the first
+ *  word, or the first after an operator that starts a command, past any
+ *  prefix (`nohup`, `env`, an assignment). A word in a substitution is never. */
+function atCommandName(ts: Token[], i: number): boolean {
+  if (ts[i]!.sub) return false
+  let j = i - 1
+  while (j >= 0 && !ts[j]!.op && (PREFIXES.has(ts[j]!.text) || isAssignment(ts[j]!))) j--
+  return j < 0 || (ts[j]!.op && COMMAND_STARTS.has(ts[j]!.text))
+}
+
+/** Every `treecontext run` a command runs, by its ticket flags (h2). Only
+ *  an invocation: the command's name in its own position, never a word
+ *  inside a comment, a here-document's body, a quoted string, another
+ *  command's argument (`echo treecontext run ...`) or a substitution, and
+ *  never one asking for `--help`. A command that cannot be read whole runs
+ *  none this reader can tell. */
 export function runInvocationsOf(command: string): RunInvocation[] {
   const ts = tokens(command)
+  if (ts === null) return []
   const out: RunInvocation[] = []
   for (let i = 0; i + 1 < ts.length; i++) {
-    if (!isTreecontext(ts[i]!) || ts[i + 1]!.op || ts[i + 1]!.text !== 'run') continue
+    if (!isTreecontext(ts[i]!) || ts[i + 1]!.op || ts[i + 1]!.text !== 'run' || !atCommandName(ts, i)) continue
     const inv: RunInvocation = { run: null, role: null, key: null, noKey: false, parent: null, expanded: [] }
+    let help = false
     let j = i + 2
     for (; j < ts.length; j++) {
       const t = ts[j]!
       if (t.op || t.text === '--') break
+      if (t.text === '--help' || t.text === '-h') { help = true; continue }
       const eq = t.text.indexOf('=')
       const flag = t.text.startsWith('--') && eq > 0 ? t.text.slice(0, eq) : t.text
       if (flag === '--no-key') { inv.noKey = true; continue }
       if (flag !== '--run' && flag !== '--role' && flag !== '--key' && flag !== '--parent') continue
-      const v: Token | undefined = eq > 0 && t.text.startsWith('--') ? { text: t.text.slice(eq + 1), expands: t.expands, op: false } : ts[j + 1]
+      const v: Token | undefined = eq > 0 && t.text.startsWith('--') ? { text: t.text.slice(eq + 1), expands: t.expands, op: false, sub: t.sub } : ts[j + 1]
       if (!(eq > 0 && t.text.startsWith('--'))) j++
       if (v === undefined || v.op) break
       const name = flag.slice(2) as 'run' | 'role' | 'key' | 'parent'
       if (v.expands) { inv.expanded.push(name); continue }
       inv[name] = v.text
     }
-    out.push(inv)
+    if (!help) out.push(inv)
     i = j
   }
   return out
@@ -211,6 +304,11 @@ export function doorLineWorkersOf(output: string): string[] {
   return out
 }
 
+/** Whether the door spoke in a call's output (a line of its own, h1). */
+function doorSpokeIn(output: string): boolean {
+  return output.split('\n').some((l) => l.startsWith(DOOR_LINE_PREFIX) && /\bworker\b|\bticket\b|\bstore\b/.test(l))
+}
+
 /** The text of a call's reported output: Claude Code's `{stdout, stderr}`,
  *  or a string. */
 export function callOutputText(response: unknown): string {
@@ -220,9 +318,9 @@ export function callOutputText(response: unknown): string {
   return [r['stdout'], r['stderr']].filter((x): x is string => typeof x === 'string').join('\n')
 }
 
-/** A starting call from a Bash call's PostToolUse, or null when its command
- *  holds no `treecontext run`. */
-export function startingCallOf(o: { toolName: unknown; toolInput: unknown; response: unknown; callId: string | null; at: number; durationMs: unknown }): StartingCall | null {
+/** A starting call from a Bash call's PostToolUse (or PostToolUseFailure:
+ *  `failed`), or null when its command runs no `treecontext run`. */
+export function startingCallOf(o: { toolName: unknown; toolInput: unknown; response: unknown; callId: string | null; at: number; durationMs: unknown; failed?: boolean }): StartingCall | null {
   if (o.toolName !== 'Bash' || o.callId === null) return null
   const input = o.toolInput !== null && typeof o.toolInput === 'object' ? o.toolInput as Record<string, unknown> : null
   const command = typeof input?.['command'] === 'string' ? input['command'] : null
@@ -230,8 +328,13 @@ export function startingCallOf(o: { toolName: unknown; toolInput: unknown; respo
   const invocations = runInvocationsOf(command)
   if (invocations.length === 0) return null
   const ms = typeof o.durationMs === 'number' && Number.isFinite(o.durationMs) && o.durationMs >= 0 ? o.durationMs : null
-  const detaches = tokens(command).some((t) => t.op && (t.text === '&' || t.text === '>' || t.text === '>>' || t.text === '&>' || t.text === '<'))
-  return { call: o.callId, at: o.at, began: ms !== null ? o.at - ms / 1000 : null, invocations, workers: doorLineWorkersOf(callOutputText(o.response)), detaches }
+  const ts = tokens(command) ?? []
+  const background = input?.['run_in_background'] === true || ts.some((t) => t.op && t.text === '&')
+  const hides = ts.some((t) => t.op && (t.text.startsWith('>') || t.text === '&>')) || ts.some((t) => !t.op && t.text === 'nohup')
+  const output = callOutputText(o.response)
+  const workers = doorLineWorkersOf(output)
+  const failed = o.failed === true || (workers.length === 0 && doorSpokeIn(output))
+  return { call: o.callId, at: o.at, began: ms !== null ? o.at - ms / 1000 : null, invocations, workers, detaches: background || hides, background, failed }
 }
 
 // ── Noting a call, and tying ─────────────────────────────────────────
@@ -253,7 +356,7 @@ export function starterOf(db: RegistryHandle, sessionId: string, agentId: string
   return lane !== null && lane.sessionId !== sessionId ? { sessionId: lane.sessionId, agentId: WORKER_AGENT_ID } : null
 }
 
-/** The most calls kept on one starter's registration (the newest). */
+/** The most calls kept open on one starter's registration (the newest). */
 export const WORKER_CALLS_KEPT = 256
 
 function callsIn(text: string | null): StartingCall[] {
@@ -279,7 +382,15 @@ export function noteStartingCall(db: RegistryHandle, o: { sessionId: string; age
   return true
 }
 
-/** Whether a lane noted a starting call (its registration along the
+/** The lanes of a workflow run that may hold open starting calls: its
+ *  subagents and its workers; the calls close at the run's result. */
+export function startersOfRun(db: RegistryHandle, run: string | null): StarterRef[] {
+  if (run === null || !hasWorkerStartColumns(db) || !registryHasColumn(db, 'workflow_run')) return []
+  return (db.prepare(`SELECT session_id, agent_id FROM session_registry WHERE worker_calls IS NOT NULL AND (workflow_run = ? OR (kind = 'worker' AND worker_of_run = ?))`).all(run, run) as Array<{ session_id: string; agent_id: string }>)
+    .map((r) => ({ sessionId: r.session_id, agentId: r.agent_id }))
+}
+
+/** Whether a lane holds an open starting call (its registration along the
  *  /clear chain), one indexed read: the stop's hook ties only then. */
 export function startedWorkers(db: RegistryHandle, ref: StarterRef): boolean {
   if (!hasWorkerStartColumns(db)) return false
@@ -288,94 +399,199 @@ export function startedWorkers(db: RegistryHandle, ref: StarterRef): boolean {
   return db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ? AND worker_calls IS NOT NULL').get(s.sessionId, s.agentId) !== undefined
 }
 
-/** Choice 2: a worker the door registered from 2 s before its call began
- *  (two clocks) to 120 s after the call's PostToolUse (a detached start)
- *  may be the call's; the command must also spell its ticket. */
+/** Choice 2, as the review of unit 18 set it: a worker may be a call's by
+ *  its command only where it registered while the call ran (from 2 s
+ *  before it began, two clocks, to its PostToolUse) or, for a call that
+ *  starts its worker in the background, up to 120 s after it returned. */
 export const TIE_SLACK_BEFORE_SEC = 2
 export const TIE_WINDOW_AFTER_SEC = 120
+/** A door line's worker must have registered no earlier than this before
+ *  its call began (the client's `duration_ms` and the door's clock are two
+ *  clocks, and a hook may run late), and no later than TIE_SLACK_BEFORE_SEC
+ *  after the call returned (the door prints the line at the worker's
+ *  exit). A door line read back from another worker's log, of a worker
+ *  that started long before, ties nothing. */
+export const TIE_DOOR_LINE_SLACK_SEC = 60
+/** A call with no `duration_ms` is taken to have begun at most this long
+ *  before it returned. */
+export const TIE_UNTIMED_CALL_SEC = 3600
+/** A call whose door line names a worker this store does not yet hold
+ *  untied stays open this long (an event replayed late), then closes. */
+export const TIE_NAMED_HORIZON_SEC = 86_400
 
 interface Starter { session_id: string; agent_id: string; kind: string | null; workflow_run?: string | null; worker_of_run: string | null; worker_calls: string | null }
-interface Unbound { session_id: string; agent_type: string | null; run: string | null; run_key: string | null; parent_declared: string | null; started_at: number }
+interface Unbound { session_id: string; agent_type: string | null; run: string | null; run_key: string | null; parent_declared: string | null; started_at: number; started_by?: string | null; started_by_src?: string | null }
 
 const declaredIdOf = (json: string | null): string | null => {
   if (json === null) return null
   try { const v = JSON.parse(json) as { id?: unknown }; return typeof v.id === 'string' ? v.id : null } catch { return null }
 }
 
-/** Whether a worker's ticket is the one an invocation spells, and it was
- *  registered in the call's window. */
-function matches(inv: RunInvocation, call: StartingCall, w: Unbound): boolean {
-  // The run and the role must be spelled: an invocation that leaves either
-  // to the shell ties nothing by its command.
+const beganOf = (c: StartingCall): number => c.began ?? c.at - TIE_UNTIMED_CALL_SEC
+
+/** The span a worker of a call by its command may have registered in. */
+function commandWindow(c: StartingCall): [number, number] {
+  return [beganOf(c) - TIE_SLACK_BEFORE_SEC, c.background === true ? c.at + TIE_WINDOW_AFTER_SEC : c.at]
+}
+
+/** Whether a worker's ticket is the one an invocation spells: the run and
+ *  the role always, the key or `--no-key` and a spelled parent where given. */
+function ticketMatches(inv: RunInvocation, w: Unbound): boolean {
   if (inv.run === null || inv.role === null) return false
   if (inv.run !== w.run || inv.role !== w.agent_type) return false
   if (inv.noKey && w.run_key !== null) return false
   if (inv.key !== null && inv.key !== w.run_key) return false
   if (inv.parent !== null && inv.parent !== declaredIdOf(w.parent_declared)) return false
-  const from = (call.began ?? call.at) - TIE_SLACK_BEFORE_SEC
-  return w.started_at >= from && w.started_at <= call.at + TIE_WINDOW_AFTER_SEC
+  return true
 }
+
+const SELECT_WORKER = 'SELECT session_id, agent_type, run, run_key, parent_declared, started_at, started_by, started_by_src FROM session_registry'
 
 /**
  * Tie the workers whose starting call the journal noted to the lane that
  * made it, and give each the workflow run its starter belongs to. One pass,
- * idempotent: a tie once written stands. Returns how many were tied.
+ * idempotent; the rules (unit 18's review, "a wrong tie is worse than none"):
+ *  - the door's line: a worker it names is the call's when its ticket has
+ *    the run and the role one invocation of the command spells and it
+ *    registered while the call ran; it replaces a tie by command;
+ *  - the command: only for a call that did not fail and whose output named
+ *    no worker; only a worker untied, of the ticket an invocation spells,
+ *    registered in the call's window (commandWindow); only where that pair
+ *    is each other's one match among every open call; and only where the
+ *    worker's declared parent, if it names a lane or session this store
+ *    knows, is the caller's own. Provisional.
+ * A call closes (leaves its starter's registration) once each of its
+ * invocations is accounted for, its window has passed, or its starter's
+ * stop or the run's result came; one whose door line names a worker this
+ * store does not hold untied stays open for TIE_NAMED_HORIZON_SEC. So a
+ * pass reads only the calls still open and the workers their windows hold.
+ * `close` names starters whose calls close after this pass (a stop, a
+ * result). Returns how many were tied.
  */
-export function tieWorkerStarts(db: RegistryHandle, _at: number): number {
+export function tieWorkerStarts(db: RegistryHandle, at: number, close: readonly StarterRef[] = []): number {
   if (!hasWorkerStartColumns(db)) return 0
+  // One savepoint for the pass's writes: one commit, not one per starter
+  // (inside a caller's transaction it nests).
+  db.prepare('SAVEPOINT tie_worker_starts').run()
+  try {
+    const n = tiePass(db, at, close)
+    db.prepare('RELEASE tie_worker_starts').run()
+    return n
+  } catch (err) {
+    try { db.prepare('ROLLBACK TO tie_worker_starts').run(); db.prepare('RELEASE tie_worker_starts').run() } catch { /* the pass's own failure stands */ }
+    throw err
+  }
+}
+
+function tiePass(db: RegistryHandle, at: number, close: readonly StarterRef[]): number {
   const workflowCol = registryHasColumn(db, 'workflow_run')
   const starters = db.prepare(`SELECT session_id, agent_id, kind, ${workflowCol ? 'workflow_run, ' : ''}worker_of_run, worker_calls FROM session_registry WHERE worker_calls IS NOT NULL`).all() as unknown as Starter[]
   let tied = 0
-  if (starters.length > 0) {
-    const calls = starters.flatMap((s) => callsIn(s.worker_calls).map((c) => ({ starter: s, c })))
-    const used = new Set((db.prepare('SELECT started_by_call FROM session_registry WHERE started_by_call IS NOT NULL').all() as Array<{ started_by_call: string }>).map((r) => r.started_by_call))
-    const open = calls.filter((x) => !used.has(x.c.call))
-    if (open.length > 0) {
-      const from = Math.min(...open.map((x) => (x.c.began ?? x.c.at))) - TIE_SLACK_BEFORE_SEC
-      const unbound = db.prepare(
-        `SELECT session_id, agent_type, run, run_key, parent_declared, started_at FROM session_registry
-          WHERE kind = 'worker' AND agent_id = ? AND started_by IS NULL AND started_at >= ?`,
-      ).all(WORKER_AGENT_ID, from) as unknown as Unbound[]
-      const free = new Map(unbound.map((w) => [w.session_id, w]))
-      // A worker the door's line names is the call's whenever it registered
-      // (the call's clock is the client's, the registration the door's).
-      const named = [...new Set(open.flatMap((x) => x.c.workers))].filter((id) => !free.has(id))
-      if (named.length > 0) {
-        const one = db.prepare(`SELECT session_id, agent_type, run, run_key, parent_declared, started_at FROM session_registry
-          WHERE session_id = ? AND kind = 'worker' AND agent_id = ? AND started_by IS NULL`)
-        for (const id of named) { const w = one.get(id, WORKER_AGENT_ID) as Unbound | undefined; if (w) free.set(id, w) }
-      }
-      const tie = db.prepare(
-        "UPDATE session_registry SET started_by = ?, started_by_src = ?, started_by_call = ? WHERE session_id = ? AND agent_id = ? AND kind = 'worker' AND started_by IS NULL",
-      )
-      const laneOf = (s: Starter): string => (s.agent_id === WORKER_AGENT_ID ? s.session_id : s.agent_id)
-      const write = (s: Starter, c: StartingCall, worker: string, by: TiedBy): void => {
-        const r = tie.run(laneOf(s), by, c.call, worker, WORKER_AGENT_ID) as { changes?: number | bigint }
-        if (Number(r.changes ?? 0) > 0) {
-          tied++
-          watchDoorLine(db, s, c, worker, by)
-        }
-        free.delete(worker)
-      }
-      // The door's own line names the worker's session: the call that
-      // printed it started that worker (h1).
-      for (const { starter, c } of open) for (const w of c.workers) if (free.has(w) && w !== starter.session_id) write(starter, c, w, TIED_BY_DOOR_LINE)
-      // Choice 3: a call whose output named its workers by the door's line
-      // is read by those names alone; only a call whose output named none
-      // (a worker started detached, its output sent elsewhere) is read by
-      // its command, and only a pair that is each other's one match is tied.
-      const byCommand = open.filter((x) => x.c.workers.length === 0)
-      const pairs = byCommand.flatMap((x) => x.c.invocations.map((inv, i) => ({ x, i, cands: [...free.values()].filter((w) => w.session_id !== x.starter.session_id && matches(inv, x.c, w)) })))
-      for (const p of pairs) {
-        if (p.cands.length !== 1) continue
-        const w = p.cands[0]!
-        if (pairs.filter((q) => q.cands.includes(w)).length !== 1) continue
-        if (free.has(w.session_id)) write(p.x.starter, p.x.c, w.session_id, TIED_BY_COMMAND)
-      }
+  if (starters.length === 0) { propagateRuns(db); return 0 }
+  const callsOf = new Map(starters.map((s) => [s, callsIn(s.worker_calls)]))
+  // Only a call whose window is still open can tie: one past it (or a
+  // door line's past its horizon) is closed below without being matched,
+  // so a pass reads what its open calls' windows hold and no more.
+  const live = (c: StartingCall): boolean => (c.workers.length > 0 ? at <= c.at + TIE_NAMED_HORIZON_SEC : at <= c.at + TIE_WINDOW_AFTER_SEC)
+  const open = starters.flatMap((s) => callsOf.get(s)!.filter(live).map((c) => ({ starter: s, c })))
+  const laneOf = (s: Starter): string => (s.agent_id === WORKER_AGENT_ID ? s.session_id : s.agent_id)
+  const tie = db.prepare(
+    "UPDATE session_registry SET started_by = ?, started_by_src = ?, started_by_call = ?, worker_of_run = NULL WHERE session_id = ? AND agent_id = ? AND kind = 'worker' AND (started_by IS NULL OR (started_by_src = ? AND ? = ?))",
+  )
+  const write = (s: Starter, c: StartingCall, worker: string, by: TiedBy): boolean => {
+    const r = tie.run(laneOf(s), by, c.call, worker, WORKER_AGENT_ID, TIED_BY_COMMAND, by, TIED_BY_DOOR_LINE) as { changes?: number | bigint }
+    if (Number(r.changes ?? 0) === 0) return false
+    tied++
+    c.tied = [...(c.tied ?? []), worker]
+    watchDoorLine(db, s, c, worker, by)
+    return true
+  }
+  // The door's own line names the worker's session (h1). Checked against
+  // the command: an invocation of it spells the worker's run and role, and
+  // the worker registered while the call ran, so a door line the command
+  // only printed (another worker's log read back) ties nothing. A tie by
+  // command gives way to it.
+  const one = db.prepare(`${SELECT_WORKER} WHERE session_id = ? AND kind = 'worker' AND agent_id = ?`)
+  for (const { starter, c } of open) {
+    for (const id of c.workers) {
+      if (id === starter.session_id || (c.tied ?? []).includes(id)) continue
+      const w = one.get(id, WORKER_AGENT_ID) as Unbound | undefined
+      if (!w || (w.started_by !== null && w.started_by !== undefined && w.started_by_src !== TIED_BY_COMMAND)) continue
+      if (!c.invocations.some((inv) => inv.run !== null && inv.role !== null && inv.run === w.run && inv.role === w.agent_type)) continue
+      if (w.started_at < beganOf(c) - TIE_DOOR_LINE_SLACK_SEC || w.started_at > c.at + TIE_SLACK_BEFORE_SEC) continue
+      write(starter, c, id, TIED_BY_DOOR_LINE)
     }
+  }
+  // Choice 3: a call whose output named its workers by the door's line is
+  // read by those names alone; only one that named none, and did not fail,
+  // is read by its command.
+  const byCommand = open.filter((x) => x.c.workers.length === 0 && x.c.failed !== true && (x.c.tied ?? []).length < x.c.invocations.length)
+  if (byCommand.length > 0) {
+    const lo = Math.min(...byCommand.map((x) => commandWindow(x.c)[0]))
+    const hi = Math.max(...byCommand.map((x) => commandWindow(x.c)[1]))
+    const free = db.prepare(`${SELECT_WORKER} WHERE kind = 'worker' AND agent_id = ? AND started_by IS NULL AND started_at >= ? AND started_at <= ?`)
+      .all(WORKER_AGENT_ID, lo, hi) as unknown as Unbound[]
+    const pairs = byCommand.flatMap((x) => x.c.invocations.map((inv) => ({
+      x,
+      cands: free.filter((w) => {
+        const [from, to] = commandWindow(x.c)
+        return w.session_id !== x.starter.session_id && w.started_at >= from && w.started_at <= to && ticketMatches(inv, w)
+      }),
+    })))
+    const parentOk = parentCheck(db)
+    const done = new Set<string>()
+    for (const p of pairs) {
+      if (p.cands.length !== 1) continue
+      const w = p.cands[0]!
+      if (done.has(w.session_id) || pairs.filter((q) => q.cands.includes(w)).length !== 1) continue
+      if (!parentOk(p.x.starter, declaredIdOf(w.parent_declared))) continue
+      if (write(p.x.starter, p.x.c, w.session_id, TIED_BY_COMMAND)) done.add(w.session_id)
+    }
+  }
+  // Close what can tie nothing more.
+  const closing = new Set(close.map((r) => `${r.sessionId}\0${r.agentId}`))
+  const save = db.prepare('UPDATE session_registry SET worker_calls = ? WHERE session_id = ? AND agent_id = ?')
+  const known = db.prepare(`SELECT started_by_call FROM session_registry WHERE session_id = ? AND kind = 'worker' AND agent_id = ?`)
+  for (const s of starters) {
+    const calls = callsOf.get(s)!
+    const closedNow = closing.has(`${s.session_id}\0${s.agent_id}`)
+    const keep = calls.filter((c) => {
+      if (closedNow) return false
+      const named = c.workers.filter((id) => (known.get(id, WORKER_AGENT_ID) as { started_by_call: string | null } | undefined)?.started_by_call !== c.call)
+      if (named.length > 0) return at <= c.at + TIE_NAMED_HORIZON_SEC
+      if (c.workers.length > 0) return false
+      if (c.failed === true || (c.tied ?? []).length >= c.invocations.length) return false
+      // A foreground call's worker registered before the call returned, so
+      // its own pass saw it: it closes then. A background call stays open
+      // for its window.
+      return c.background === true && at <= commandWindow(c)[1]
+    })
+    if (keep.length !== calls.length || keep.some((c) => c.tied !== undefined)) save.run(keep.length > 0 ? JSON.stringify(keep) : null, s.session_id, s.agent_id)
   }
   propagateRuns(db)
   return tied
+}
+
+/** Whether a worker's declared parent leaves the caller possible: true
+ *  where it names no lane or session this store knows, or names the
+ *  caller (its agent id, a session of its /clear chain, or for a worker
+ *  its lane or a client session linked to it). Since a starter the journal
+ *  never notes exists (the main agent, a terminal), a declared parent that
+ *  points elsewhere vetoes a tie by command. */
+function parentCheck(db: RegistryHandle): (s: Starter, declared: string | null) => boolean {
+  const byAgent = db.prepare("SELECT 1 FROM session_registry WHERE agent_id = ? AND agent_id != '' LIMIT 1")
+  const bySession = db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? LIMIT 1')
+  const byClient = db.prepare("SELECT session_id FROM session_registry WHERE kind = 'worker' AND client_sessions IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(client_sessions) WHERE json_extract(value, '$.id') = ?) LIMIT 1")
+  return (s, declared) => {
+    if (declared === null || declared === '') return true
+    const lane = s.agent_id === WORKER_AGENT_ID ? s.session_id : s.agent_id
+    if (declared === lane) return true
+    const client = byClient.get(declared) as { session_id: string } | undefined
+    const knownLane = byAgent.get(declared) !== undefined || bySession.get(declared) !== undefined || client !== undefined
+    if (!knownLane) return true
+    if (s.agent_id === WORKER_AGENT_ID) return client?.session_id === s.session_id
+    return registryChainOf(db, s.session_id).includes(declared) || sessionsContinuing(db, s.session_id).includes(declared)
+  }
 }
 
 /** The field check of hint h1 (field-check.ts `worker-door-line`): a tie
@@ -397,8 +613,9 @@ function watchDoorLine(db: RegistryHandle, s: Starter, c: StartingCall, worker: 
 
 /** Give each tied worker the workflow run its starter belongs to: a
  *  subagent's lane's run (along its /clear chain), or the run of the worker
- *  that started it, as deep as the chain goes. A starter placed in its run
- *  only later (D669) gives its workers that run at the next pass. */
+ *  that started it, as deep as the chain goes (no bound: each round gives
+ *  at least one more worker its run, or the pass ends). A starter placed in
+ *  its run only later (D669) gives its workers that run at the next pass. */
 function propagateRuns(db: RegistryHandle): void {
   const pending = db.prepare("SELECT session_id, started_by FROM session_registry WHERE kind = 'worker' AND started_by IS NOT NULL AND worker_of_run IS NULL").all() as Array<{ session_id: string; started_by: string }>
   if (pending.length === 0) return
@@ -407,7 +624,7 @@ function propagateRuns(db: RegistryHandle): void {
   const ofWorker = db.prepare('SELECT worker_of_run AS run FROM session_registry WHERE session_id = ? AND agent_id = ? AND worker_of_run IS NOT NULL')
   const set = db.prepare("UPDATE session_registry SET worker_of_run = ? WHERE session_id = ? AND agent_id = ? AND worker_of_run IS NULL")
   let left = pending
-  for (let depth = 0; depth < 32 && left.length > 0; depth++) {
+  while (left.length > 0) {
     const next: typeof left = []
     for (const p of left) {
       const run = (ofWorker.get(p.started_by, WORKER_AGENT_ID) as { run: string } | undefined)?.run
@@ -501,7 +718,7 @@ export function workersOfRun(db: RegistryHandle, run: string, subagents: readonl
   const declaredOnly = new Map<string, RawWorker>()
   const q = db.prepare(`SELECT ${cols} FROM session_registry WHERE kind = 'worker' AND agent_id = ? AND started_by IS NULL AND parent_session = ?`)
   let frontier = [...lanesNamed.keys()]
-  for (let depth = 0; depth < 32 && frontier.length > 0; depth++) {
+  while (frontier.length > 0) {
     const next: string[] = []
     for (const id of frontier) {
       for (const w of q.all(WORKER_AGENT_ID, id) as unknown as RawWorker[]) {
@@ -533,6 +750,63 @@ export function workersOfRun(db: RegistryHandle, run: string, subagents: readonl
     out.push({ ...common(w), under: named.lane, underKind: named.kind, placedBy: 'declared', call: null, parentsDiffer: false })
   }
   return out.sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
+}
+
+/** The registrations of a workflow run's workers, oldest first, as they
+ *  cross with the run's export: each with the lane the read places it
+ *  under (`startedBy`; for a worker placed by its ticket alone, src
+ *  `declared`, the exporting store's reading, a claim on import). */
+export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegRegistration[] {
+  if (!hasWorkerStartColumns(db)) return []
+  return workersOfRun(db, run, laneIdsOfRun(db, run)).flatMap((w) => {
+    const l = legOf(db, { sessionId: w.id, agentId: WORKER_AGENT_ID })
+    if (!l) return []
+    return [w.placedBy === 'declared' ? { ...l, startedBy: { lane: w.under, src: 'declared', call: null, workflowRun: run } } : l]
+  })
+}
+
+/**
+ * The workers of a run an import brought (unit 18's review, point 4): read
+ * from the imported registration rows the way a run's imported legs are
+ * read (a claim on import, D165, D310: never written into this store's
+ * registry), each whose claimed starter names this run. Its summary is the
+ * imported summary row in the lane the import filed it in. A worker this
+ * store's own registry holds is read from there, never twice.
+ */
+export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): RunWorker[] {
+  let rows: Array<{ metadata_json: string }>
+  try {
+    rows = db.prepare(
+      `SELECT metadata_json FROM nodes WHERE ${treeId === null ? '' : 'tree_id = ? AND '}json_extract(metadata_json, '$.kind') = ?
+         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.kind') = 'worker'
+         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?`,
+    ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ metadata_json: string }>
+  } catch { return [] }
+  const legs = rows.flatMap((r) => {
+    try {
+      const m = JSON.parse(r.metadata_json) as Record<string, unknown>
+      const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
+      const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
+      return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ leg, lane }] : []
+    } catch { return [] }
+  })
+  const ids = new Set(legs.map((l) => l.leg.sessionId))
+  const seen = new Set<string>()
+  const out: RunWorker[] = []
+  for (const { leg, lane } of legs) {
+    if (seen.has(leg.sessionId)) continue
+    seen.add(leg.sessionId)
+    const under = leg.startedBy!.lane
+    const declared = leg.parentDeclared?.id ?? leg.parentSession
+    out.push({
+      id: leg.sessionId, role: leg.role, key: leg.key, ticketRun: leg.run, under, underKind: ids.has(under) || held.has(under) ? 'worker' : 'subagent',
+      placedBy: leg.startedBy!.src === 'declared' ? 'declared' : (leg.startedBy!.src as TiedBy | null) ?? TIED_BY_COMMAND, call: leg.startedBy!.call, declaredParent: declared,
+      parentsDiffer: leg.startedBy!.src !== 'declared' && declared !== null && declared !== under,
+      startedAt: leg.startedAt, stoppedAt: leg.stoppedAt, ended: leg.ended, noticedAt: leg.noticedAt, noticedBy: leg.noticedBy,
+      summary: lane !== null ? summaryOf(db, lane) : null,
+    })
+  }
+  return out
 }
 
 /** How a worker of a run reads (subagent-endings.ts's words, D297, D530):

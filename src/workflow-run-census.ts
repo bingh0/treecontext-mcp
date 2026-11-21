@@ -26,7 +26,7 @@ import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_
 import { hasLegColumns } from './persistence/leg-registry.js'
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { downDuring } from './persistence/outage.js'
-import { workersOfRun, type RunWorker } from './worker-starts.js'
+import { workersOfRun, importedWorkersOfRun, type RunWorker } from './worker-starts.js'
 import type { LaneOutcome, ResultLineSubagent } from './workflow-result-line.js'
 
 /** A lane's outcome in the composer's terms. A workflow lane is never a
@@ -307,12 +307,17 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     stoppedWithSession: newest !== undefined && newest.ended_at === null && newest.unlisted_at !== null ? sessionStopNoticerOf(newest.unlisted_by) : null,
     archived: archivedPartsOf(db, run, o.treeId),
     down: downOf(db, run, sessions, newest?.ended_at ?? null),
-    workers: workersOf(db, run, agents),
+    workers: workersOf(db, run, agents, o.treeId),
   }
 }
 
 /** The run's workers, or none where the store cannot say (a store below
  *  migration 046, a failed read): the census is never lost for them. */
-function workersOf(db: RegistryHandle, run: string, agents: readonly string[]): RunWorker[] {
-  try { return workersOfRun(db, run, agents) } catch { return [] }
+function workersOf(db: RegistryHandle, run: string, agents: readonly string[], treeId: number | null): RunWorker[] {
+  let own: RunWorker[] = []
+  try { own = workersOfRun(db, run, agents) } catch { own = [] }
+  // A run an import brought: its workers from the imported registration rows.
+  let imported: RunWorker[] = []
+  try { imported = importedWorkersOfRun(db, run, treeId, new Set(own.map((w) => w.id))) } catch { imported = [] }
+  return [...own, ...imported].sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
 }
