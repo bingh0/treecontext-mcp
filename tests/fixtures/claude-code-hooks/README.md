@@ -464,7 +464,10 @@ recordings have `say hello` turns the owner typed after each `/clear`. What thes
 that writes the checkpoint (the brief and the checkpoints were written, not
 queried); a worker that sleeps through a detached minute; the two slow
 subagents running again in the fork (the notification says they are not
-resumed); a `claude agents` or `attach` view.
+resumed). (Two things this list once named as missing are held since: a
+`claude agents` view, by `terminal-fork-with-workflow-running`, and a session
+attached from a second terminal, by `terminal-fork-copy-takes-a-turn-then-stopped`;
+both are described below.)
 
 ### Four more 2.1.330 recordings: `/branch`, `/fork` and `--fork-session`
 
@@ -504,7 +507,8 @@ collected).
 | `terminal-fork-session-flag.ndjson` | 17 lines, 2 sessions. A finished session (one `echo one` turn, 1 to 8, exit `prompt_input_exit` at 10), then `claude --continue --fork-session`: `SessionStart` `fork` at 11 under a new id (5fa3e940; `seconds_since_last_response` 17, `context_tokens` 43377, no `model`), an `InstructionsLoaded` (12), a `say hello` turn (13 to 15) and `SessionEnd` `prompt_input_exit` (17). Untyped `SubagentStop` at 9 and 16. |
 
 These four hold what the note above listed as missing, a `claude agents`
-view (the third recording); they still hold no `attach` view.
+view (the third recording). The `attach` view the note also listed is held by
+`terminal-fork-copy-takes-a-turn-then-stopped`, in the last section below.
 
 ### Three more 2.1.330 recordings: reviewers across three launches, and workers started by the second of three subagents
 
@@ -560,3 +564,75 @@ sign-in notice. Kept, with the reason:
 | `workflow-reviewers-one-then-one-then-two.ndjson` | 97 lines, 1 session. A brief is written first (lines 7 and 8: `treecontext_insert`, `kind` `brief`, `run` `login-rework`, `key` `login-form`, `brief_for` `reviewer`, `checkpointer` `reviewer`; the response has no `checkpoint` block, `writer` `main`, `writer_src` `self`). Then three `Workflow` launches, each answered by a notification: **1.** `wreviewone` (13, 14; notification 38): three subagents, one `reviewer` (`SubagentStart` 16) and two `workflow-subagent` (15, 18). **2.** `wreviewtwo` (44 to 48; notification 61): one `reviewer` (47). **3.** `wreviewthree` (65 to 70; notification 92): two `reviewer` (68, 69). Each reviewer calls `ToolSearch` then `treecontext_insert` (`kind` `checkpoint`, `run` `login-rework`, `key` `login-form`) and then `echo r<n>` before it stops: four checkpoints in all, answered with numbers 1 (reviewer 1, line 32; `writer_candidates` the reviewer and the default subagent still running), 2 (reviewer 2, 56; one candidate), 3 (reviewer 4, 81; two candidates) and 4 (reviewer 3, 87; one candidate). Every answer says `writer` `main`, `writer_src` `concurrent` and `supersedes` empty with `supersedes_src` `pending`: the later checkpoints under the key do not name the earlier ones. The agent type is on every event of a reviewer, `PreToolUse` included. Three untyped `SubagentStop` (53, 76, 96); the `Stop` after each launch (26, 50, 72) lists that launch's workflow as `running`; `SessionEnd` `prompt_input_exit` at 97. The first two launches repeat the situation of `workflow-reviewers-under-a-brief` (an earlier recording, another session); the third launch is new. |
 | `workflow-3-subagents-second-starts-1-worker.ndjson` | 52 lines, 2 sessions (main `cd4383ef`, 40 lines; one worker, `e276901e`, 12 lines). A workflow of 3 `workflow-subagent` (`SubagentStart` 10, 13, 14), of which only the second (label `a2`, `aea551e7`) runs a worker, with the Bash call `treecontext run --run login-rework --role builder --key login-form --parent "$CLAUDE_CODE_SESSION_ID" --prompt-file worker-task.md -- claude -p ...` (`PreToolUse` 28, `PostToolUse` 41, `PostToolBatch` 42); the other two run `echo a1` and `echo a3`. The main agent read `worker-task.md` with `Read` before launching (4 to 7), which the script did not ask for. The worker is a session of its own (lines 29 to 40: `InstructionsLoaded`, `SessionStart` `startup`, `UserPromptSubmit` with treecontext's framing and the spawner's prompt, `ToolSearch`, one `treecontext_insert`, `Stop`, `SessionEnd` `other`), with no `agent_id`, no `agent_type` and no link to the workflow or to the subagent. Its checkpoint is number 1 under `login-form` on `login-rework`, `writer` `builder`, `writer_src` `declared`, `supersedes` empty from the store. It starts and ends inside the subagent's Bash call. After the notification (44) the main agent read the run's journal with `cat` (45, 46). Untyped `SubagentStop` 26 and 51; `SessionEnd` `prompt_input_exit` 52. |
 | `workflow-3-subagents-second-starts-2-workers.ndjson` | 67 lines, 3 sessions (main `c919f245`, 43 lines; workers `b49bf539` and `e2d427ab`, 12 lines each). The same, but the second subagent (`a2`, `ade44cef`) is told to make the `treecontext run` call twice, each as its own call and the second only after the first finished. It first read `worker-task.md` (28 to 30), then `PreToolUse` 31 and `PostToolUse` 44 for the first call, `PreToolUse` 46 and `PostToolUse` 59 for the second: the first worker session (lines 32 to 43) ends before the second call begins, and the second (47 to 58) is a separate session. The main agent first ran `cat worker-task.md && ... command -v treecontext ...` itself (4 to 7). Each worker inserts one checkpoint: number 1 (39) and number 2 (54), the second with `supersedes` naming the first (`supersedes_src` `store`); the second worker's framed prompt (49) quotes checkpoint number 1's text and its time. The run record counts 3 tool calls for `a2`. Untyped `SubagentStop` 26 and 66; `SessionEnd` `prompt_input_exit` 67. |
+
+### Three more 2.1.330 recordings: `/branch` then an exit or a `/clear`, and a `/fork` copy that takes a turn
+
+Three further interactive recordings of the same day and client (Claude Code
+2.1.330, `claude --model haiku --permission-mode bypassPermissions` in a fresh
+probe directory, the owner's configuration and the treecontext MCP server and
+hooks loaded). The workflow is the one of the `/branch` recordings above
+(`wfork`: `fast` runs `echo quick`; `slow1` and `slow2` each run
+`sh pause.sh <seconds>`, 90 here and 240 in the `/fork` one), and the model
+read `pause.sh` before or during it in two of the three. Each recording is the
+dump files in name order, one payload per line, no event dropped or reordered.
+This set was recorded with a newer dump hook that writes, beside each event, a
+second small file about the hook's own process (its parent processes and, at a
+session start, whether the session's transcript file already existed and whose
+rows it held). Those files are not events and are not committed; four facts
+read from them are stated below. Scrubbed with the same six substitutions in the
+same order as the sets above. Counts, in the order of the table below: the
+client's folder name 63, 126 and 86; the scratch directory 36, 59 and 37; the
+configuration directory 36, 73 and 50; the home directory 0, 2 and 0 (the two
+are the store path inside the `treecontext_status` answer of the second
+recording, lines 37 and 38, now `/home/dev/.treecontext/stores/<name>/treecontext.db`);
+the user name as a whole word nothing further. The sixth (the sign-in notice)
+found nothing: no worker ran. The scrub changed no event name, key order or
+line count. Run files are committed under `run-files/<recording>/<session>/`: the
+journal of each workflow run, and the run record where a session saw the run
+finish (the first recording has a journal only, as the exit recordings do; the
+second has its journal under the original's folder and its run record under the
+third session's; the third has both under the original's), scrubbed the same
+way (the run records held the folder name and the configuration directory once
+each, and in the second one the scratch directory once, in a tool summary).
+
+Read and scanned, every line of every recording and run file, including the
+`treecontext_status` answer (a scratch store's name, path, counts and settings)
+and the `treecontext_query` answer (four hits from the same scratch store: the
+probe's own earlier prompt, reply, notification and Workflow call) in the second
+recording, the main agent's remarks about them, and the `/fork` copy's reply in
+the third. Nothing private was found. Kept, with the reason: the scratch store
+name `rec5f-3b2b30`, its path (after the scrub) and its counts, as the earlier
+sets keep the throwaway stores they name; the model's remark that the probe
+directory holds untracked `.claude/`, `dump/`, `log-hook.sh` and `pause.sh`
+(second recording, lines 49 and 51: the probe's own files); `sk-` (inside
+`task-notification`) and `token` (`context_tokens`, `subagent_tokens`): not
+credentials; ids, `/tmp/claude-1000/...` paths: as before.
+
+Four facts read from the hook's own files (the process facts are about the
+client's process tree, the transcript facts about the file the client keeps for
+each session):
+
+- In `terminal-branch-then-exit-with-subagents-running` and
+  `terminal-branch-then-clear-with-subagents-running`, every session's hooks
+  descend from one client process: the original, its branch and, in the second,
+  the session the `/clear` started.
+- In `terminal-fork-copy-takes-a-turn-then-stopped` the copy's hooks descend
+  from a different client process than the original's. That fits a copy that was
+  attached from a second terminal.
+- At the start of a branch (the first two recordings) the transcript file already
+  existed and already held the original's rows: 37 lines in the first, 33 in the
+  second, a part of them marked with the original's session id. At the start of
+  the third recording's session (the one the `/clear` started) the file existed
+  with 2 lines and no row of another session.
+- At the start of the `/fork` copy (the third recording) the transcript file
+  existed with 2 lines and no row of the original. The row that names the
+  original (a `derived-from` row with `via` `background`, line 8 of the finished
+  transcript, which is not committed) is written after the start hook and before
+  the copy's first prompt: that is the owner's reading of the finished
+  transcript, not something a payload says.
+
+| Recording | What it shows |
+| --- | --- |
+| `terminal-branch-then-exit-with-subagents-running.ndjson` | 28 lines, 2 sessions (the original `e72d1ec2`, 26 lines; the branch `d6af9808`, 2 lines). A workflow of 3 `workflow-subagent` (`SubagentStart` 9, 11, 12): `fast` finishes (`SubagentStop` 20); `slow1` and `slow2` are inside `sh pause.sh 90` (`PreToolUse` 21 and 25; `slow2` read `pause.sh` first, 22 to 24); the original's `Stop` (16) lists the workflow `running`. `/branch`: `SessionEnd` `resume` at 26, `SessionStart` `fork` at 27 under a new id, with the same `prompt_id` as the end (and `session_title` ending `(Branch)`, `seconds_since_last_response` 8, `context_tokens` 45645, no `InstructionsLoaded`). Then `SessionEnd` `prompt_input_exit` at 28, about six seconds after the branch started. Nothing follows: no `PostToolUse` or `SubagentStop` for the two carried subagents under either id, and no notification. The main agent read `pause.sh` first with `cat` (4 to 6). The run's journal holds only `fast`'s result; there is no run record (no session saw the run finish). No untyped `SubagentStop` in this recording. |
+| `terminal-branch-then-clear-with-subagents-running.ndjson` | 52 lines, 3 sessions (the original `ef7d95fc`, 21 lines; the branch `ef004da1`, 2; the third `4db641ad`, 29). The same up to the branch: `SessionEnd` `resume` 21, `SessionStart` `fork` 22 (`seconds_since_last_response` 3, `context_tokens` 45125). Then `/clear` in the branch, about five seconds later: `SessionEnd` `clear` 23, `SessionStart` `clear` 24 under a third id (no `model`; its `session_title` still ends `(Branch)`). Under the third id arrive the two subagents' `PostToolUse` (25, 28), `PostToolBatch` (26, 29), `SubagentStop` (27, 30) and the notification (31, `completed`, result `["quick","slow1","slow2"]`, with the original's tool-use id and paths). Then an `InstructionsLoaded` (32) and three calls of the main agent's own: `ToolSearch` (33, 34), `treecontext_status` (36, 37: the scratch store `rec5f-3b2b30`, 11 nodes, no resume pointers) and `treecontext_query` (39, 40: four rows of the probe's own earlier turns, three under the original's session id and the notification under the third's), its orientation reply (42 to 51), and `SessionEnd` `prompt_input_exit` 52. The third session's `Stop` (51) lists no background task: the workflow had finished. The original's `Stop` (14) listed it `running`. The journal is under the original's folder (the `fast` result under the original's session id, the two slow ones' under the third's); the run record is under the third's. No untyped `SubagentStop`. |
+| `terminal-fork-copy-takes-a-turn-then-stopped.ndjson` | 37 lines, 2 sessions (the original `598c6e4a`, 31 lines; the copy `fcdf3c67`, 6). A workflow with 240-second pauses (`SubagentStart` 6, 8, 9; `fast` stops at 15; `PreToolUse` 16, 17; the original's `Stop` 11 lists the workflow `running`). `/fork`: `SessionStart` `fork` at 18 under a new id (no `model`, `seconds_since_last_response` 6, `context_tokens` 45082); the original gets no `SessionEnd` and no pause in its own events. The copy takes one prompt, `say hello` (20), and answers that the background workflow is still running (21); its `Stop` (22) carries `background_tasks` as an empty list, while the original's workflow is still running. The copy ends with `SessionEnd` `other` at 23 (`claude stop`), 168 seconds before the original's subagents return. The original then gets the two subagents' `PostToolUse` (24, 26), `PostToolBatch` (25, 27), `SubagentStop` (28, 29) and the notification (30, `completed`), answers (31 to 33; the `Stop` at 33 lists no background task), takes a `say hello` (34 to 36) and ends `prompt_input_exit` (37). The run took 244 seconds. Journal and run record are both under the original's folder. No untyped `SubagentStop`. |
