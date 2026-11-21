@@ -28,7 +28,7 @@ import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '..
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { mcpOver, parseTool } from '../world.js'
-import { buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.js'
+import { recordSessionLink, buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.js'
 import { briefsForPacket } from '../../../src/brief-policy.js'
 import { openRunsOf, composeRunsSection } from '../../../src/packet-runs.js'
 
@@ -41,6 +41,7 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   /** The session the result arrived in, and the launch's session. */
   resultSession?: string
   launchSession?: string
+  killedSession?: string
   /** The line the prompt hook emitted beside the result, or null. */
   beside?: string | null
   /** What an agent's read of the run returned (the export tool's reply). */
@@ -704,7 +705,8 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
 
   // D556, D631, D662: the count line, rows 0|0 and 3|3. The lanes that
   // have one: workflow-1-subagent-1-call (2.1.328, one subagent ending
-  // with its reply), the session the main agent searches from. The 3 not
+  // with its reply), the session the main agent searches from when none
+  // lacks one. The 3 not
   // yet ended: session-killed-with-workflow-running (2.1.328) up to the
   // kill, its 3 subagents started and none stopped (replayed second, so no
   // later start of another session judges them).
@@ -725,8 +727,16 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
       w.lanesWithout = killed.slice(0, second).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
       expect(killed.slice(0, second).filter((e) => e['hook_event_name'] === 'SubagentStop')).toHaveLength(0)
       expect(liveOf(w, sessionOf(killed))).toEqual(expect.arrayContaining(w.lanesWithout))
+      w.killedSession = sessionOf(killed)
     }
     await drainStaging(w)
+    if (w.killedSession !== undefined) {
+      // The count line counts the caller's own session chain (the 2026-11-20
+      // ruling): the main agent's session is the one that continued the
+      // session whose workflow was killed, so those lanes are in its chain.
+      const db = new DatabaseSync(w.dbPath!)
+      try { recordSessionLink(db as never, w.launchSession!, w.killedSession) } finally { db.close() }
+    }
     expect(w.lanesWithout).toHaveLength(Number(without))
     expect(withSummary).toHaveLength(1)
     expect(rawJournal(w).filter((r) => r.metadata['kind'] === 'subagent-summary').map((r) => r.metadata['_writer_agent_id'])).toEqual(withSummary)
