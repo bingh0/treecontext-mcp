@@ -183,6 +183,11 @@ const STOPPED_AT_ALLOWED: Array<{ file: string; line: string; reason: string }> 
   { file: 'src/workflow-runs.ts', line: 'AND ((workflow_run IS NULL AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL)))', reason: 'a read of the unplaced subagents a run file may place (D669): a SELECT, sets nothing' },
   { file: 'src/workflow-runs.ts', line: 'OR (workflow_run IS NOT NULL AND workflow_placed_by = ? AND stopped_at IS NULL AND ended IS NULL))`,', reason: 'the same read, for the live lanes their start placed by count, which a run file may overrule (unit 4)' },
   { file: 'src/session-ends.ts', line: 'OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != \'\' AND a.stopped_at IS NULL', reason: 'a read of whether a session has a live subagent left to settle (D528): a SELECT, sets nothing' },
+  { file: 'src/worker-starts.ts', line: 'const w = db.prepare("SELECT stopped_at, run FROM session_registry WHERE session_id = ? AND agent_id = ?").get(worker, WORKER_AGENT_ID)', reason: 'the field check of a worker\'s starting call (unit 18) reads when the worker stopped; a SELECT of a worker\'s row (agent id `worker`), sets nothing' },
+  { file: 'src/worker-starts.ts', line: 'if (!w || w.stopped_at === null || w.stopped_at > c.at) return', reason: 'the same read, compared with the call\'s moment' },
+  { file: 'src/worker-starts.ts', line: 'parent_declared: string | null; started_at: number; stopped_at: number | null', reason: 'the row type of a run\'s workers (unit 18)' },
+  { file: 'src/worker-starts.ts', line: 'const cols = \'session_id, agent_type, run, run_key, parent_session, parent_declared, started_at, stopped_at', reason: 'the columns a read of a run\'s workers reads (kind `worker`, agent id `worker`): a SELECT, sets nothing' },
+  { file: 'src/worker-starts.ts', line: 'startedAt: w.started_at, stoppedAt: w.stopped_at', reason: 'the worker\'s row read into the run\'s reading' },
 ]
 
 /** Lines of a file's code (comments stripped) that name stopped_at. */
