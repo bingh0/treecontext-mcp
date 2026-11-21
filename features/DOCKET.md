@@ -6176,3 +6176,65 @@ D791 2026-11-21 [I>V] amends D740
   serves: N33 N38
   touches: D740 D589 D788 D732 D665 D586 D567 D302 D300 D492 D177
 # restates `D740`, and so `D589`, whole at the recorded run; the scenario's title reads "a workflow run's default export of 8 subagents says how many replies it holds", the title's number following the approved Given
+
+D792 2026-11-21 [I>V] amends D741
+  trig:  a leg through the hooks door starts or stops while the store is locked, busy or unreachable [I>V]
+  resp:  the leg starts, as the platform decides, since the subagent-start hook is context-only and cannot decline a spawn; what the hook says at the start carries no brief the store could not give it; its start and its stop wait out the outage whole beside the store, as a workflow subagent's do (`D564`), and are written in order, each with the time its event happened, once the store can be written again; a subagent of a named type whose start waited is recorded late as a plain subagent with no leg facts: its brief was never handed to it, so no first-moment row is written, and one capture-gap row at its start says that its role had a brief in effect which was not handed to it; a named type with no brief in effect is recorded with no gap; its stop still lands, and its summary after it; this holds for every subagent, a workflow's or one the Agent tool started; an event that cannot be held is still marked as a capture gap and never passed over in silence; the not-started rule of `D307` stands for the ticket door, where the door is the spawner and can decline; the two doors differ because the platform makes them differ, and the record says so [I>V]
+  sib:   none -- a record that promises not-started at both doors while one door cannot deliver it, or a hooks-door leg whose start is dropped at an outage that a workflow's subagent would have waited out, is what this prevents, not a behaviour
+  serves: N27 N28 N32
+  touches: D741 D314 D307 D298 D279 D305 D175 D2 D564 D563 D706 D334
+# the visionary, 2026-11-21, by structured questions, item 29: the two journal-legs scenarios are reworded to what the build does, with no change to the code; the option he chose, the interviewer's recommendation, in the interviewer's wording; restates `D741` whole with the build's handling of a held start of a named type (the build round of `efd489d`); the two scenarios' sentences are put to him first, in `docs/review/beta5-read-list-2.md`, and the feature file waits for his answer
+
+D793 2026-11-21 [I>V] amends D747
+  resp:  the first session after the upgrade is told of the one-time pass of `D548` once, at its next prompt after its start, held while the store was migrated, is replayed; if that session ends without being told, the next session to start is told; `D548`'s order stands [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D747 D548 D541 D706
+# the visionary, 2026-11-21, by structured questions, item 30: confirmed as built, the option he chose, the interviewer's recommendation, in the interviewer's wording; restates `D747` whole in the build's terms, the replayed start itself not being where the notice is given
+
+D794 2026-11-21 [I>V]
+  resp:  a session start that meets a locked store is held, as any event of the outage is (`D564`, `D741`), and replayed once the store can be written, so neither its registration nor its link to the session before it is lost; in `0.1.0-beta.5` [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D564 D741 D792 D706 D603 D167
+# the visionary, 2026-11-21, by structured questions, item 31: the option he chose, the interviewer's recommendation, in the interviewer's wording; found by the outage round's builder, whose test was tried and not committed; one build round with a review, running apart from this entry
+
+D795 2026-11-21 [I>V]
+  resp:  the scenarios of `D509`, `D511` and `D537` are reworded to `D751` and `D753`, a captured call with its own id never folded into another row and a note never folded into a row whose writer is a guess, with the three edges of `D796`; the present and proposed sentences go to the visionary first, in a short read list [I>V]
+  ->     boundary
+  serves: N33
+  touches: D509 D751 D511 D537 D753
+# the visionary, 2026-11-21, by structured questions, item 32: the option he chose, the interviewer's recommendation, in the interviewer's wording; the read list is `docs/review/beta5-read-list-2.md`
+
+D796 2026-11-21 [I>V] amends D753
+  resp:  a note is never folded into a row whose writer is only a guess, provisional, concurrent or ambiguous: two subagents' identical notes written while the first one's writer is still a guess become two rows, and the fold applies only when the earlier row's writer is known, so identical notes of two subagents stay two rows only while the first writer is a guess; an import of a file whose notes carry no id still folds into a row whose writer is a guess, so that a file imported twice lands once [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D753 D392 D509 D511 D512 D560 D169
+# the visionary, 2026-11-21, by structured questions, item 33: the three edges of the build accepted as built, the option he chose, the interviewer's recommendation, in the interviewer's wording (migration `045`, `src/persistence/curated-index.ts`); restates `D753` whole with them; read against `D511` and `D512`, which have each subagent's identical note land in its own lane: once the first writer is known a second subagent's identical note is folded into that row, so the second lane holds none; the scenarios are on the read list of `D795`
+
+D797 2026-11-21 [I>V]
+  resp:  the field check's scenarios are drafted for the visionary's read, amending `D570` and `D571`: a finding clears once its signal is seen working again, and the doctor shows when it was last seen broken and when it was seen working; a tie between the two moments does not clear; the sign that a message appears to hold more than one task notification never clears [I>V]
+  ->     boundary
+  serves: N35 N33
+  touches: D570 D571 D713 D744 D730
+# the visionary, 2026-11-21, by structured questions, item 34: the option he chose, the interviewer's recommendation, in the interviewer's wording; as built (`src/field-check.ts`); the amendments of `D713`, `D570`'s chain, and of `D571` follow his read of `docs/review/beta5-read-list-2.md`
+
+D798 2026-11-21 [I>V]
+  resp:  the count line keeps the build's words, "N subagent lanes of this session's chain have no summary, M of them not yet ended; list them (the list reaches the whole store, not only this chain) …" and "No subagent lane of this session's chain lacks a summary."; the two scenarios' "a store holding N lanes" are reworded to lanes of this session's chain, for the visionary's read [I>V]
+  ->     boundary
+  serves: N39 N33
+  touches: D748 D556 D554 D767
+# the visionary, 2026-11-21, by structured questions, item 35: the option he chose, the interviewer's recommendation, in the interviewer's wording; the words are `countLine`'s in `src/search-aside.ts`; the N and M are the line's own placeholders, not counts
+
+D799 2026-11-21 [V] ratifies D737
+  resp:  the plain scenario of `D573` at the kept row, as `D737` has it [V]
+  touches: D737
+# the visionary, 2026-11-21, by structured questions, item 36: "ratify" chosen for `D737`, put in the interviewer's wording; one answer, one ratifies entry, as `D771` to `D784`
+
+D800 2026-11-21 [I>V]
+  resp:  the scenario of `D573` is given a small real short count, `3` launched and `2` seen, if a recording holds a run whose journal saw fewer starts than the client launched; the same check is made for the scenarios of `D545`, `D551` and `D589`, which test less at one subagent, and the smallest recorded size that restores what each title claims is proposed for the visionary's read [I>V]
+  ->     boundary
+  serves: N33 N39
+  touches: D573 D737 D545 D738 D551 D739 D589 D791 D664 D665
+# the visionary, 2026-11-21, by structured questions, item 36: the option he chose, the interviewer's recommendation, in the interviewer's wording; checked on 2026-11-21 against the recordings committed then (`tests/fixtures/claude-code-hooks/README.md`): none holds a run whose journal saw fewer starts than the client launched (the relaunches replay with no start event, but the run's starts across its launches are not fewer than its script's), so `D573` keeps `1` and `1`; `D589` is already at `8` (`D791`); the sizes proposed for `D545` and `D551` are in `docs/review/beta5-read-list-2.md`; recordings still being taken as fixtures were not read

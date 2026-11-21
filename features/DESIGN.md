@@ -834,6 +834,9 @@ selected (D613, D614).
   where a workflow's is "not yet ended"; older runs are named only on
   narrow evidence; the search's parameter names stand. [ruled: D761,
   D762, D763, D766, D767]
+  A session start that meets a locked store is held and replayed with
+  the outage's other events, so its registration and its link to the
+  session before it are kept (2026-11-21). [ruled: D794]
 - **Upkeep is owed to a signal, never to a calendar.** Probes are run
   again and payloads recorded anew only when the field check or a user
   reports something; no client is held at a version. [ruled: D572]
@@ -1036,3 +1039,4 @@ newest lines had been prepended out of order.*
 - **2026-11-19** — the build's rulings of the day entered (D664 to D691): sizes bound from real recordings and extremes declined as contract rows (D664, D665); undocumented signals as hints and the two-runs join (D668 to D670); named agent types as lanes (D671); the drain at a headless exit (D672); the interviewer's gate rulings on held client events and on a run's close and membership, ratified (D673 to D686); the store-byte budget default to `256 MiB` (D687, D688). The "How the contract is bound" bullet restated; a held-events bullet added; the D141 and D255 index lines carry their amendments.
 - **2026-11-19** — the visionary's second set of rulings of the day entered (D692 to D715): D688 ratified; three rules the build had made and five gate rulings ratified (D696 to D711), the held-events bullet restated with them and the upgrade's window added; the doctor's "stopped unfinished", the join signals watched, the named type's start line and "not yet ended" (D712 to D715). The build's own resolutions and decisions entered as the interviewer's, awaiting ratification (D716 to D729), in one bullet of their own.
 - **2026-11-20** — the visionary's run-through of the questions still open entered (D730 to D787): D716 to D729 ratified (D771 to D784), their bullet retitled; the rulings of the day in one bullet of their own; the amendments of D522, D556, D643, D509, D586 and D314, and of the eight rulings whose outlines became plain scenarios (D732 to D740), need no line here, their bullets citing what they amend.
+- **2026-11-21** — the visionary's approval of the read list and his eighth set of rulings entered (D788 to D800): D603, D560 and D589 restated to the approved scenarios; the held start of a named type, the pass notice and ruling 16's edges restated as built; a session start held through a locked store added to the rulings' bullet; D737 ratified.
