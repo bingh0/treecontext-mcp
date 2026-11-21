@@ -247,12 +247,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the agent sees for "agent-a01" that its start and its stop arrived and it left a summary
 
   @D545
-  Scenario: a default subagent in a workflow of 1 searches its own lane and its launch
-    Given the workflow run "r7" of 1 default subagent, "agent-a05", launched under the main agent's plan "plan: wire the login form"
-    And its own lane, the launch of "r7" and its script each hold a row mentioning "login", and every other subagent of "r7" holds a row mentioning "login"
-    And a store holding the lanes of default subagents of earlier, unrelated workflows, each mentioning "login"
-    When "agent-a05" searches "login" without asking for more
-    Then the reply "agent-a05" receives draws on its own lane, the launch of "r7", the script captured with the launch and the plan "plan: wire the login form"
+  Scenario: a default subagent in a workflow of 3 searches its own lane and its launch
+    Given the workflow run "r7" of 3 default subagents, among them "agent-a05", launched under the main agent's plan "plan: echo each step"
+    And its own lane, the launch of "r7" and its script each hold a row mentioning "echo", and every other subagent of "r7" holds a row mentioning "echo"
+    And a store holding the lanes of default subagents of earlier, unrelated workflows, each mentioning "echo"
+    When "agent-a05" searches "echo" without asking for more
+    Then the reply "agent-a05" receives draws on its own lane, the launch of "r7", the script captured with the launch and the plan "plan: echo each step"
     And the reply carries no row of any other subagent of "r7" or of any other workflow
     And the reply "agent-a05" receives says its own lane and the launch of "r7" were searched
 
@@ -280,10 +280,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Then the reply "agent-a05" receives holds 1 hit, its own row "login form fixture written"
 
   @D551
-  Scenario: a match only in a trail of a run of 1 leaves breadcrumbs naming the 1 lane that holds it
-    Given the finished workflow run "r7" of 1 subagent in which 1 subagent lane holds a tool call whose output mentions "CSRF token mismatch"
+  Scenario: a match only in a trail of a run of 3 leaves breadcrumbs naming the 1 lane that holds it
+    Given the finished workflow run "r7" of 3 subagents in which 1 subagent lane holds a tool call whose output mentions "second2"
     And no summary and no row of the main agent's mentions it
-    When the main agent searches "CSRF token mismatch" without asking for the whole store
+    When the main agent searches "second2" without asking for the whole store
     Then the main agent's search reply returns no hit of its own
     And the main agent's search reply leaves breadcrumbs naming the run "r7" and the 1 lane that holds a match, by its id and its label when known
 
@@ -321,7 +321,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D556 @D631
   Scenario Outline: every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended
-    Given a store holding <nosummary> subagent lanes that have no summary, <notended> of them not yet ended, among lanes that have one
+    Given a session whose chain holds <nosummary> subagent lanes that have no summary, <notended> of them not yet ended, among lanes that have one
     And the main agent's own note "login form wired" is the only row in the store that mentions "login"
     When the main agent makes an ordinary search for "login"
     Then the main agent's search reply ends with one line saying <saying>
@@ -329,10 +329,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the main agent's search reply returns the note "login form wired" as its 1 hit
 
     Examples:
-      | nosummary | notended | saying                                                |
-      | 0         | 0        | that no lane lacks a summary, and nothing on how to list any |
-      | 3         | 3        | 3 lanes have no summary, 3 of them not yet ended, and how to list them |
-      | 349       | 3        | 349 lanes have no summary, 3 of them not yet ended, and how to list them |
+      | nosummary | notended | saying                                                                                                                                          |
+      | 0         | 0        | that no subagent lane of this session's chain lacks a summary, and nothing on how to list any                                                   |
+      | 3         | 3        | 3 subagent lanes of this session's chain have no summary, 3 of them not yet ended, and how to list them, the list reaching the whole store     |
+      | 349       | 3        | 349 subagent lanes of this session's chain have no summary, 3 of them not yet ended, and how to list them, the list reaching the whole store |
 
   @D556
   Scenario: the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome
@@ -353,10 +353,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D554
   Scenario: a search that misses everywhere carries the count line alone, and more words find the record
     Given the record says "CSRF token mismatch" and the developer asks about "the login bug"
-    And a store holding 349 subagent lanes that have no summary, 3 of them not yet ended
+    And a session whose chain holds 349 subagent lanes that have no summary, 3 of them not yet ended
     When the main agent searches "login bug" and the search finds no match anywhere in the store
     Then the main agent's search reply says plainly that nothing matched anywhere
-    And the main agent's search reply ends with the line counting 349 lanes with no summary and 3 not yet ended
+    And the main agent's search reply ends with the line counting 349 subagent lanes of this session's chain with no summary and 3 not yet ended
     And the main agent's search reply carries no list of runs or lanes to walk and no other words to search
     When the main agent searches "login bug CSRF token"
     Then the main agent's search reply returns the row that says "CSRF token mismatch"
@@ -364,11 +364,11 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D590
   Scenario: the breadcrumbs and the count line go to a session's own agent and to no subagent
     Given a session in the worktree "subproject" that launched the finished workflow run "r7", whose subagent "agent-a17" holds the only match for "CSRF token mismatch" in a tool call's output
-    And 349 subagent lanes that have no summary
+    And 349 subagent lanes of the worktree session's chain that have no summary
     And the subagent "agent-a05" of the run "r7", and a tester subagent the Agent tool started
     When the worktree session's own agent searches "CSRF token mismatch" without asking for the whole store
     Then the worktree session's agent's search reply names "agent-a17" as a breadcrumb
-    And that reply ends with the line counting 349 lanes with no summary
+    And that reply ends with the line counting 349 subagent lanes of the worktree session's chain with no summary
     When "agent-a05" searches "CSRF token mismatch" without asking for more
     Then the reply "agent-a05" receives names no lane as a breadcrumb and carries no line counting lanes with no summary
     When the tester searches "CSRF token mismatch" without asking for more
@@ -378,10 +378,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   Scenario: a search whose caller cannot be told is answered as the session's own agent's
     Given a session whose own agent and the workflow run "r7" of 64 default subagents, among them "agent-a05", are live at once
     And the main agent's note "CSRF token mismatch seen in staging", the subagent "agent-a01"'s summary "CSRF token mismatch traced to login.ts", and the subagent "agent-a17"'s tool call whose output mentions "CSRF token mismatch"
-    And 349 subagent lanes that have no summary
+    And 349 subagent lanes of that session's chain that have no summary
     When a search for "CSRF token mismatch" comes from an agent of that session the journal cannot tell
     Then the search reply returns the note and the summary as hits, and no tool call of "agent-a17"
-    And the search reply names "agent-a17" as a breadcrumb and ends with the line counting 349 lanes with no summary
+    And the search reply names "agent-a17" as a breadcrumb and ends with the line counting 349 subagent lanes of that session's chain with no summary
     And the search reply says the caller could not be told, and that this is why it was answered so
     When "agent-a05" searches "CSRF token mismatch" and the journal can tell it is that default subagent
     Then the reply "agent-a05" receives says its own lane and the launch of "r7" were searched, names no lane as a breadcrumb and carries no line counting lanes with no summary

@@ -84,8 +84,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And the main agent reads "src/auth.ts" with the identical tool call within the dedup window
     And the subagent "a1" reads "src/auth.ts" with the identical tool call a second time within the dedup window
     When the workflow's result arrives
-    Then a reader of the store by plain SQL finds <subagents> rows for that call in the subagents' lanes, one in each, each naming its own subagent as the writer and carrying its own time
-    And the reader finds one row for that call in the main agent's lane and one in the lane of "a1"
+    Then a reader of the store by plain SQL finds a row for that call in each of the <subagents> subagents' lanes, each naming its own subagent as the writer and carrying its own time
+    And the reader finds one row for that call in the main agent's lane and two in the lane of "a1", each with its own call id
 
     Examples:
       | subagents |
@@ -132,6 +132,13 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     When the workflow subagent "a2" inserts the note "no issues found"
     Then a reader of the store by plain SQL finds the lane of "a2" holding 1 row with "no issues found", written by "a2"
     And the reader finds the lane of "a1" still holding its own 1 row with "no issues found", written by "a1"
+
+  @D796
+  Scenario: a file of notes with no ids imported twice lands once, even over a note whose writer is still a guess
+    Given a store holding the note "no issues found" written by a workflow subagent, the journal not yet having confirmed who wrote it
+    And a file holding the note "no issues found" with no id
+    When the file is imported twice
+    Then a reader of the store by plain SQL finds one row holding "no issues found"
 
   # The journal has caught up when the result arrives
 

@@ -6312,3 +6312,46 @@ D811 2026-11-21 [I>V]
   serves: N33
   touches: D803 D499 D500 D549 D507 D664 D665
 # read list 3's items B1, B2, B3, C1 and C2, approved by `D803` (option A for each, B3 moot with it); the scripts are `docs/review/beta5-recording-script-2.md`, 2b with its third launch of two reviewers for `D549`'s row of two; not made on 2026-11-21; how a replay writes a recorded reviewer's checkpoint into the test's store, through the tools with its recorded input, is the builder's to settle when 2b is bound
+
+D830 2026-11-21 [V]
+  resp:  "fix the build for B3, apply the rest as recommended" [V]
+  ->     boundary
+  serves: N33
+  touches: D792 D795 D796 D797 D798 D800 D751 D713 D571 D738 D739 D748 D556 D554 D573 D589 D511 D512 D537
+# the visionary, 2026-11-21, his words as the orchestrator relayed them, on the read list of `D792`, `D795` to `D798` and `D800` (`docs/review/beta5-read-list-2.md`), read with its adversarial review: item B3 is answered no, the build to be fixed (`D802`); every other item is answered as the review recommended it: A3, B5, C1 to C3, D1, D2, E1, E3 and E4 yes as proposed, A1, A2, B1, C4 and E2 yes with the review's amended wording, B2 and B4 reworded to the fixed build; where an answer leaves a ruling's text behind, the ruling is restated by `D831` to `D834`; D2's two loose lines of `D590` and `D646` ("349 lanes") are reworded with it, as the review found them
+
+D831 2026-11-21 [I>V] amends D713
+  pre:   a client release stops doing one of the things `D612` and `D670` hold as assumed [I>V]
+  trig:  a workflow's result arrives for which no subagent start or stop event came; or a launch's result carries no run id; or no default subagent of a workflow reports the expected type; or a workflow subagent placed in an open run stops with a transcript path that names no run; or a workflow's result comes with no run file where the journal looks for it, though the files of its subagents are there; and afterwards a session starts, or the doctor or the status is read [I>V]
+  resp:  the journal notices from what it does and does not receive; the packet of the next session to start carries one line saying which assumption looks broken and that the doctor has the detail, once for each new finding, a line that stays when other sections give way (`D643`); the doctor and the status each say which assumption looks broken, since the moment the journal first saw it, and on which version of the client it was seen; a finding clears once the signal it is about is seen working again later than it was last seen broken, a tie not clearing it, and the doctor then says when it was last seen broken and when it was seen working; the sign that a message appears to hold more than one task notification never clears; a workflow's result with no subagent event is also what a workflow that started no subagents sends (`D521`), and where the journal cannot tell the two apart the line says it may be either; it is said as something seen and not as a verdict on the client, and the journal goes on recording whatever it still receives; nobody has to remember to check after a client's update [I>V]
+  sib:   D832
+  serves: N35 N33
+  touches: D713 D797 D744 D730 D830 D656 D585 D670 D669 D668 D612 D569 D521 D494 D536 D564 D643 D529
+# read-list item C4, answered yes by `D830`: restates `D713`, and so `D570`'s chain, whole with the clearing of `D744` and `D797` placed, as built (`src/field-check.ts`: `noteWorking`, `NOT_CLEARABLE`, the strict `workingAt > lastAt`); the three scenarios it tests (items C1 to C3) go after the scenarios of `D570` in `features/journal-workflow-continuity.feature`, a file this round did not hold, in the words of the read list
+
+D832 2026-11-21 [I>V] amends D571 !
+  trig:  a client release stops sending what `beta.5` rests on [I>V]
+  resp:  workflows go on being journaled as runs with no subagents, or not at all, and nothing the developer is shown says that anything changed; or a finding that stays a warning after its signal is seen working again, other than the sign that a message appears to hold more than one task notification, which cannot be seen working; or one that clears and hides when it was broken [I>V]
+  serves: N35
+  touches: D571 D831 D830 D797 D730
+# read-list item C4, answered yes with the review's amended wording by `D830`: the exception keeps the never-clearing sign of `D730` and `D797` out of the failure this guards against
+
+D833 2026-11-21 [I>V] amends D738
+  pre:   a workflow of `3` default subagents, and a store that holds the lanes of default subagents of earlier, unrelated workflows [I>V]
+  trig:  one of the default subagents searches the journal without asking for more [I>V]
+  resp:  its search covers its own lane and the workflow launch it belongs to, the script captured with the launch and the plan of the main agent that launched it; it returns no row of another subagent, of its own run or of any other workflow, unless the subagent asks for its run or for the whole store by name, and the reply says which was searched; a subagent of a named agent type searches its role's earlier trail and the plan as today (`D150`) [I>V]
+  why:   `3` subagents are the smallest recorded run with other subagents of its own run for the search to leave out (`workflow-3-subagents-2-calls`, `D800`); at `1` no other subagent of its run exists [I>V]
+  sib:   D546
+  serves: N33 N37
+  touches: D738 D545 D800 D830 D732 D665 D150 D487 D500 D502 D504 D169 D533
+# read-list item E2, answered yes with the review's amended wording by `D830`: restates `D738`, and so `D545`, whole at the recorded run of 3; the scenario's title reads "a default subagent in a workflow of 3 searches its own lane and its launch", its searched word and rows read "echo", the word every lane of that recording holds, and the plan reads "plan: echo each step"; held unbound: in that recording the main agent's turn ends after the three starts, so a later search of the session is one the journal cannot tell apart (`D646`)
+
+D834 2026-11-21 [I>V] amends D739
+  pre:   a workflow of `3` subagents has finished; one of its lanes holds a tool call whose output mentions `second2`, and neither its summary nor any row of the main agent's does [I>V]
+  trig:  the main agent searches for `second2` without asking for the whole store [I>V]
+  resp:  the search returns the main agent's own rows and the subagents' summaries as today, and its reply always leaves breadcrumbs for the matches it did not return, so the agent can direct its next query: how many more matches lie in subagents' trails, in which runs, and in which subagent's lane, each lane named by its id and its label when known, with the way to search that one lane and the way to read the run; here it returns no hit of its own and names the `1` lane of that run that holds a match; when the lanes holding matches are too many for the reply they are counted for each run instead of named; where no match lies anywhere the reply says so, so that an empty result is never read as "the journal does not hold it" while it does; the subagents' tool calls are still not mixed into the main agent's results [I+V]
+  why:   `3` subagents and `1` lane are the recording `workflow-3-subagents-2-calls`, whose second subagent alone echoes `second2` (`D800`) [I>V]
+  sib:   D552
+  serves: N39 N34 N33
+  touches: D739 D553 D551 D800 D830 D732 D665 D552 D374 D545 D522 D491 D538 D481 D484
+# read-list item E3, answered yes by `D830`: restates `D739`, and so `D553` and `D551`, whole at the recorded run of 3; the response keeps `D553`'s tag; the scenario's title reads "a match only in a trail of a run of 3 leaves breadcrumbs naming the 1 lane that holds it", and its search reads "second2"

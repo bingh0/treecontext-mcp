@@ -148,19 +148,10 @@ export const CHARTER_WIP: WipEntry[] = [
       "install writes Antigravity CLI its own named hook beside the developer's",
     ],
   },
-  {
-    feature: 'journal-legs',
-    scenarios: [
-      // The owner's ruling of 2026-11-20 (D741 amends D314): every
-      // subagent's start and stop wait out an outage. Reworded on the
-      // fence's Sanctioned changes. The build round landed (efd489d); both
-      // stay held: a start replayed after an outage is registered as a
-      // plain subagent with its brief not handed to it and a gap at its
-      // start, so no first-moment row is written (each one's last Then).
-      "a leg through the hooks door that starts while the store is unreachable waits out the outage, and its start is written late",
-      "a leg whose start and stop wait out an outage stops unasked and its summary lands after its start",
-    ],
-  },
+  // journal-legs left the register with read list 2 (2026-11-21, D792):
+  // the two outage scenarios are reworded to what the build does and bound
+  // through a real lock (another process holding the whole store) and the
+  // shipped drain, with the named type of no brief beside them.
   // journal-orchestration left the register with unit 11 (D421).
   {
     feature: 'journal-search-modes',

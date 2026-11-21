@@ -1716,6 +1716,31 @@ re-decided, and the previous text is in git history.
   Bound scenarios touched: D531's outline, its step pattern changed with
   the words; the rest were held in the suite's register, and the ones
   this change binds leave it. (D803 to D811, 2026-11-21)
+- **The read list of 2026-11-21, answered** — the proposals of
+  `docs/review/beta5-read-list-2.md`, answered as its adversarial review
+  recommended, B3 answered no (D830). journal-legs: the two outage
+  scenarios of a leg read as the build records them, a plain subagent
+  registered at its start's time with no first-moment row and one gap
+  row saying its role's brief was not handed to it, the stop's scenario
+  of a subagent whose role has a brief, its summary after that gap
+  (rewords; D792); a new scenario, a named type with no brief recorded
+  late with no gap (adds; D792). journal-workflows: the D509 outline's
+  Thens, a row for the call in each subagent's lane and two in "a1"'s,
+  each with its own call id (rewords; D751); a new scenario, a file of
+  id-less notes imported twice lands once over a guessed writer's note
+  (adds; D796). journal-workflow-reading: the D556 outline and D554's
+  scenario count the lanes of this session's chain in the build's words,
+  the list reaching the whole store, and D590's and D646's "349 lanes"
+  read the same way (rewords; D798); D545's default subagent is in a run
+  of 3, its word "echo" and its plan "plan: echo each step" (rewords;
+  D833); D551's trail-only match is in a run of 3, its word "second2"
+  (rewords; D834). The field check's three scenarios of a finding that
+  clears, a tie and the sign that never clears (C1 to C3) are ruled
+  (D831, D832) and wait to be placed in journal-workflow-continuity,
+  which this round did not hold. Bound by this round: the three
+  journal-legs outage scenarios, through a real lock and the shipped
+  drain; D551's run of 3; the D556 outline's rows 0|0 and 3|3 keep their
+  binding under the new words. (D830 to D834, 2026-11-21)
 
 ---
 

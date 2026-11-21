@@ -4,7 +4,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 import { expect } from 'vitest'
 import { parseTool, rawAll } from '../world.js'
-import type { FlatStore } from '../../../src/flat-store.js'
+import { FlatStore } from '../../../src/flat-store.js'
+import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
+import type { ChildProcess } from 'node:child_process'
 import { runHook, drainStaging, bashPayload, spawnHooksInBatches, hookJson } from '../capture-harness.js'
 import { SUBAGENT_SUMMARY_KIND } from '../../../src/handoff.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND } from '../../../src/run-kinds.js'
@@ -17,7 +19,7 @@ import { NOTICED_BY_SESSION_START, type LegRef } from '../../../src/persistence/
 import { keyLookupReply } from '../../../src/key-lookup.js'
 import {
   type RunWorld, openRunWorld, briefFor, seedCheckpoints, sessionClient, insertEchoed, subagentStopHook, blocks,
-  rawOne, rawMetaOf, rawContentOf, rawRegistration, rawCheckpoints, cpLabel, startContext, sessionStartHook, agentToolReturns, agentToolLaunchesInBackground, lockStore,
+  rawOne, rawMetaOf, rawContentOf, rawRegistration, rawCheckpoints, cpLabel, startContext, sessionStartHook, agentToolReturns, agentToolLaunchesInBackground, lockStore, killAndReap,
 } from '../run-world.js'
 import { hooksLeg, hooksSubagent, recordedSession, replayRecordedSession } from '../standins.js'
 import { DOOR_EVENT_KIND, heldEventOfLine, readPendingLines } from '../../../src/persistence/held-events.js'
@@ -169,6 +171,28 @@ async function lockWhole(w: HooksWorld): Promise<void> {
   await w.store!.close()
   delete w.store
   w.facts!['locker'] = await lockStore(w, 'whole')
+}
+
+/** The lock let go, the store opened again as a serving process opens it,
+ *  and this build's drain run until the replayed start's gap record (if
+ *  any) is written. `gapless`: no gap is expected, so a fixed number of
+ *  ticks, each a real drain, stand in for the settle. */
+async function unlockAndDrain(w: HooksWorld, hook: string, opts: { gapless?: boolean } = {}): Promise<void> {
+  if (w.facts!['locker']) {
+    await killAndReap(w.facts!['locker'] as ChildProcess)
+    w.facts!['locker'] = null
+  }
+  if (!w.store) {
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true, retentionInterval: 1_000_000_000 })
+    w.defer(() => store.close())
+    w.store = store
+  }
+  if (opts.gapless) { for (let i = 0; i < 4; i++) await drainStaging(w) } else await drainUntilGapsSettle(w, hook)
+}
+
+/** The first-moment rows a subagent's lane holds, from the file. */
+function firstMomentsOf(w: HooksWorld, agentId: string): unknown[] {
+  return rawAll(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'first-moment' AND json_extract(metadata_json, '$._writer_agent_id') = ?", agentId)
 }
 
 /** A leg's lane, oldest first, from the file. */
@@ -335,7 +359,10 @@ export function hooksDoorSteps(define: Define): void {
   })
 
   define(/^(?:a|the) ([a-z-]+) subagent starts(?: through the hooks door)?$/, (w, role) => {
+    w.moments ??= {}
+    w.moments[`start:${role!}`] = Date.now() / 1000
     hooksSubagent(w, role!, role!)
+    w.moments[`started:${role!}`] = Date.now() / 1000
   })
 
   define(/^the context the subagent-start hook emits for the builder carries the brief and checkpoint number (\d+)'s text whole, with its writer "([^"]+)" and its moment$/, (w, num, writer) => {
@@ -496,7 +523,7 @@ export function hooksDoorSteps(define: Define): void {
     expect(heldOf(w, 'subagent-stop')).toEqual([{ agent, outage: true }])
   })
 
-  define(/^a builder leg whose start waited out an unreachable store$/, async (w) => {
+  define(/^a builder subagent whose role has a brief in effect and whose start waited out an unreachable store$/, async (w) => {
     await openRunWorld(w)
     await briefFor(w, 'builder', RUN, 'login-form', { checkpointer: 'builder' })
     await lockWhole(w)
@@ -856,6 +883,65 @@ export function hooksDoorSteps(define: Define): void {
 
   define(/^a store that is locked for longer than the hook's time budget$/, async (w) => {
     await lockWhole(w)
+  })
+
+  // D792 (amends D741): a start of a named type that waited out a lock is
+  // replayed by this build's drain once the lock clears. The lock is a
+  // real one, another process holding the whole store (lockStore); the
+  // drain is the shipped ingestion loop (drainStaging), over the store
+  // opened again as a serving process opens it.
+  define(/^no brief row for the builder role$/, async (w) => {
+    await openRunWorld(w)
+    expect(rawAll(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'")).toHaveLength(0)
+  })
+
+  define(/^the store, once writable, holds the builder as a plain subagent registered at the time its start happened, with no first-moment row, and a capture-gap marker at the builder's start saying its role had a brief in effect which was not handed to it$/, async (w) => {
+    const agentId = w.legs!['builder']!.agentId
+    // While the lock held, the start waited whole beside the store.
+    expect(heldOf(w, 'subagent-start')).toEqual([{ agent: agentId, outage: true }])
+    await unlockAndDrain(w, 'subagent-start')
+    const reg = rawRegistration(w, w.legs!['builder']!)
+    expect(reg['agent_type']).toBe('builder')
+    // A plain subagent: every leg fact unset.
+    for (const k of ['door', 'run', 'run_key', 'key_src', 'brief_id', 'checkpointer']) expect(reg[k] ?? null, k).toBeNull()
+    // Registered at the moment its start happened, not at the replay.
+    expect(Number(reg['started_at'])).toBeGreaterThanOrEqual(w.moments!['start:builder']! - 1)
+    expect(Number(reg['started_at'])).toBeLessThanOrEqual(w.moments!['started:builder']! + 1)
+    expect(firstMomentsOf(w, agentId)).toHaveLength(0)
+    const gaps = hookGaps(w, 'subagent-start')
+    expect(gaps).toHaveLength(1)
+    const g = gaps[0]!
+    expect([g.m['agent_id'], g.m['agent_type']]).toEqual([agentId, 'builder'])
+    expect(g.content).toContain('Its role had a brief in effect, which was not handed to it.')
+    expect(g.content).toContain('the store could not be written when the event arrived')
+    expect(g.created_at).toBeGreaterThanOrEqual(w.moments!['start:builder']! - 1)
+    expect(g.created_at).toBeLessThanOrEqual(w.moments!['started:builder']! + 1)
+  })
+
+  define(/^the store, once writable, holds the builder as a plain subagent, and carries no capture-gap marker at the builder's start$/, async (w) => {
+    const agentId = w.legs!['builder']!.agentId
+    expect(heldOf(w, 'subagent-start')).toEqual([{ agent: agentId, outage: true }])
+    await unlockAndDrain(w, 'subagent-start', { gapless: true })
+    const reg = rawRegistration(w, w.legs!['builder']!)
+    expect(reg['agent_type']).toBe('builder')
+    for (const k of ['door', 'run', 'run_key', 'brief_id']) expect(reg[k] ?? null, k).toBeNull()
+    expect(firstMomentsOf(w, agentId)).toHaveLength(0)
+    expect(hookGaps(w, 'subagent-start')).toEqual([])
+  })
+
+  define(/^the store, once writable, holds no first-moment row for the builder, and its summary row after the capture-gap marker at its start, in the order their events happened$/, async (w) => {
+    const agentId = w.legs!['builder']!.agentId
+    await unlockAndDrain(w, 'subagent-start')
+    await drainStaging(w)
+    expect(firstMomentsOf(w, agentId)).toHaveLength(0)
+    const gaps = hookGaps(w, 'subagent-start')
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]!.content).toContain('Its role had a brief in effect, which was not handed to it.')
+    const summaries = rawAll<{ created_at: number }>(w,
+      "SELECT created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?", SUBAGENT_SUMMARY_KIND, agentId)
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0]!.created_at).toBeGreaterThan(gaps[0]!.created_at)
+    expect(summaries[0]!.created_at).toBeGreaterThanOrEqual(w.moments!['stop:builder']! - 1)
   })
 
   define(/^the context the subagent-start hook emits for the builder carries no brief$/, (w) => {

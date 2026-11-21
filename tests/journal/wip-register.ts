@@ -216,6 +216,11 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "<subagents> workflow subagents writing \"no issues found\" leave one row in each lane",
       "<subagents> Agent-tool subagents and the main agent writing \"no issues found\" leave <rows> rows, one in each lane",
       "a subagent's note whose text another lane holds is never left out of its lane",
+      // Read list 2 (2026-11-21): the third edge of D796, a file of id-less
+      // notes imported twice, added; bound with the build round of D802,
+      // which settles which notes fold (pinned meanwhile by
+      // tests/dedup-rulings.test.ts, ruling 16's import case).
+      "a file of notes with no ids imported twice lands once, even over a note whose writer is still a guess",
       "when the result of 1 subagent of 1 tool call arrives, its line counts the whole run",
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
       "a reader looking at once after the result finds no lane incomplete and no summary missing",
@@ -618,6 +623,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // writes (needs such a run recorded), and D590's and D646's 349 lanes.
     // Pinned below the charter by tests/search-aside.test.ts, from
     // recordings.
+    // Read list 2 (2026-11-21, D800, D833, D834): D551's trail-only match is
+    // at the recorded run of 3 (workflow-3-subagents-2-calls, "second2",
+    // which only its second subagent's Bash call holds) and binds. D545's
+    // default subagent at 3 is reworded but stays held: in that recording
+    // the main agent's turn ends (its Stop, line 10) after all three
+    // starts, so every later call of the session reads as one the journal
+    // cannot tell apart (concurrent, D646) and no search is answered as a
+    // default subagent's own; it waits for a recording whose main agent is
+    // silent from a subagent's start to its search.
     scenarios: [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
@@ -640,10 +654,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
       "a read of a run says what the journal saw of each subagent",
-      "a default subagent in a workflow of 1 searches its own lane and its launch",
+      "a default subagent in a workflow of 3 searches its own lane and its launch",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
-      "a match only in a trail of a run of 1 leaves breadcrumbs naming the 1 lane that holds it",
       "the main agent's search returns its own rows and the summaries and points into the trail for the rest",
       "breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted",
       "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",

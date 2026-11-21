@@ -1,5 +1,11 @@
 # beta.5 read list 2: rewordings for the owner's read
 
+Answered by the owner on 2026-11-21 (D830): B3 no, the build fixed so a
+subagent's note is never left out of its own lane (D802); every other item
+as its adversarial review recommended, five of them with the review's
+amended wording, B2 and B4 reworded to the fixed build. C1 to C3 are ruled
+(D831, D832) and wait to be placed in journal-workflow-continuity.
+
 For the owner, 2026-11-21 (rulings D792, D795 to D798 and D800). Nothing
 below has been changed in the feature files. Each item gives the file
 and line, the sentence as it stands, the sentence proposed, and one line
@@ -40,7 +46,7 @@ What changes: the scenario says what the build does. The start is kept,
 but the brief never reached the subagent, and a gap row says so. Today's
 words promise a first-moment row, and the build writes none.
 
-Answer: yes / no
+Answer: yes, amended: "registered at the time its start happened" kept
 
 ### A2. A leg whose start and stop both come during an outage
 
@@ -66,7 +72,7 @@ Proposed:
 What changes: as in A1. There is no first-moment row. The summary still
 lands, after the gap row that marks the start.
 
-Answer: yes / no
+Answer: yes, amended: its Given and title name a subagent whose role has a brief
 
 ### A3. A named type with no brief (a new scenario)
 
@@ -91,7 +97,7 @@ Proposed:
 What changes: this adds a claim the build already holds. When there was
 no brief to miss, no gap row is written.
 
-Answer: yes / no
+Answer: yes
 
 ---
 
@@ -115,7 +121,7 @@ What changes: a call that carries its own id from the client is never
 folded into an earlier identical call (ruling 14), so "a1"'s second
 reading of the file is a row of its own.
 
-Answer: yes / no
+Answer: yes, amended: line 87 reads "a row for that call in each of the <subagents> subagents' lanes"
 
 ### B2. Subagents writing the same note (D511)
 
@@ -142,7 +148,7 @@ the writer is still a guess, each note is a row of its own (ruling 16).
 Once "a1" is confirmed as the writer, its repeated note folds into its
 first, so "a1"'s lane still holds one row.
 
-Answer: yes / no
+Answer: reworded to the fixed build (D802)
 
 ### B3. A second subagent's note after the first is confirmed (D512, and the first edge of ruling 33)
 
@@ -165,7 +171,7 @@ first writer is a guess. Once "a1" is confirmed, an identical note from
 against D511 and D512, which put every subagent's note in its own lane.
 Mark "no" if a confirmed writer should not take another lane's note.
 
-Answer: yes / no
+Answer: no: the build is fixed (D802), the scenario stands as written
 
 ### B4. Agent-tool subagents and the main agent writing the same note (D537)
 
@@ -191,7 +197,7 @@ What changes: the same as B2, for subagents the Agent tool started. A
 writer the journal cannot tell apart ("ambiguous") counts as a guess too
 (the second edge).
 
-Answer: yes / no
+Answer: reworded to the fixed build (D802)
 
 ### B5. A file imported twice (a new scenario, the third edge of ruling 33)
 
@@ -218,7 +224,7 @@ Proposed:
 What changes: this adds the third edge as a claim. An import without ids
 folds into a guessed row, so importing the same file again adds nothing.
 
-Answer: yes / no
+Answer: yes
 
 ---
 
@@ -250,7 +256,7 @@ What changes: this adds a claim the build holds. A finding no longer
 stays for good once its signal works again. The README's "Workflow runs"
 doctor row already says so.
 
-Answer: yes / no
+Answer: yes (ruled, D831; placement waits)
 
 ### C2. A tie does not clear (a new scenario)
 
@@ -274,7 +280,7 @@ Proposed:
 
 What changes: when the two moments are the same, the finding stands.
 
-Answer: yes / no
+Answer: yes (ruled, D831; placement waits)
 
 ### C3. The sign of two notifications in one message never clears (a new scenario)
 
@@ -300,7 +306,7 @@ Proposed:
 What changes: one notification in a later message does not show that
 none was lost, so this sign stays.
 
-Answer: yes / no
+Answer: yes (ruled, D831; placement waits)
 
 ### C4. The rulings behind them (D570, D571)
 
@@ -328,7 +334,7 @@ D571, the failure it guards against, gains:
 
 What changes: the rulings say what C1 to C3 test.
 
-Answer: yes / no
+Answer: yes, amended: the never-clearing sign is excepted in D571 (D832)
 
 ---
 
@@ -372,7 +378,7 @@ What changes: the line counts only the lanes of this session and the
 sessions it continues, as you ruled (D748), in the words the build
 prints. Asking for the list can still reach the whole store.
 
-Answer: yes / no
+Answer: yes
 
 ### D2. A search that misses everywhere (D554)
 
@@ -398,7 +404,7 @@ Proposed:
 What changes: the same as D1. Two later scenarios (lines 371 and 384,
 D590) also count "349 lanes" and are not reworded here.
 
-Answer: yes / no
+Answer: yes, with the lines of D590 and D646 reworded too
 
 ---
 
@@ -417,7 +423,7 @@ as many as its script asked for. So the scenario keeps 1 and 1, which
 cannot show a short count. The recordings still being added as fixtures
 were not read.
 
-Answer: yes (keep 1 and 1 until a recording has one) / no
+Answer: yes
 
 ### E2. A default subagent searches its own lane (D545)
 
@@ -448,7 +454,7 @@ What changes: at 1 subagent, "no row of any other subagent of r7" is
 empty. At 3, the scenario shows the search leaving the run's other two
 subagents out. The smallest recording that does this has 3.
 
-Answer: yes / no
+Answer: yes, amended: the whole scenario, its plan "plan: echo each step" (D833)
 
 ### E3. A match only in a trail (D551)
 
@@ -477,11 +483,11 @@ builds the word from parts, so the main agent's rows do not spell it.)
 What changes: at 1 subagent, naming "the lane that holds it" picks from
 one. At 3, the breadcrumb must name the right lane of three.
 
-Answer: yes / no
+Answer: yes (D834)
 
 ### E4. A run's export (D589): already done
 
 The read list of 2026-11-20 put this scenario at the recorded run of 8
 (item 5, D791). Nothing more is proposed.
 
-Answer: yes / no
+Answer: yes

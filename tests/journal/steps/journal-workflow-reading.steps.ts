@@ -667,7 +667,49 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     Object.assign(w, { run: launchOfEvents(events).run, launchSession: session, agents: { 'agent-a17': String(holding[0]!.metadata['_writer_agent_id']) } })
   })
 
-  reg.define(/^the main agent searches "(visible|CSRF token mismatch)" without asking for the whole store$/, async (w: WorkflowReadingWorld, words: unknown) => {
+  // D551 at the recorded run of 3 (read list 2, D800, D834):
+  // workflow-3-subagents-2-calls (2.1.328), finished. Only its second
+  // subagent ran `echo second2`; no final message holds the word, and the
+  // launch's script builds it from parts ("second' + i"), so no row of the
+  // main agent's spells it.
+  reg.define(/^the finished workflow run "r7" of (3) subagents in which (1) subagent lane holds a tool call whose output mentions "second2"$/, async (w: WorkflowReadingWorld, n: unknown, lanes: unknown) => {
+    const events = recordedSession('2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const starts = events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
+    expect(starts).toHaveLength(Number(n))
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    replayRecordedSession(w, events)
+    await drainStaging(w)
+    const holding = rawJournal(w).filter((r) => mentions(r.content, 'second2'))
+    expect(holding.length).toBeGreaterThan(0)
+    const holders = [...new Set(holding.map((r) => String(r.metadata['_writer_agent_id'])))]
+    expect(holders).toHaveLength(Number(lanes))
+    expect(holders[0]).toBe(starts[1])
+    expect(holding.some((r) => r.metadata['tool_name'] === 'Bash' && r.content.slice(r.content.indexOf('\nOutput:\n')).includes('second2'))).toBe(true)
+    const session = sessionOf(events)
+    expect(liveOf(w, session)).toEqual([])
+    Object.assign(w, { run: launchOfEvents(events).run, launchSession: session, agents: { 'the lane': holders[0]! } })
+  })
+
+  reg.define(/^no summary and no row of the main agent's mentions it$/, (w: WorkflowReadingWorld) => {
+    const holding = rawJournal(w).filter((r) => mentions(r.content, 'second2'))
+    expect(holding.filter((r) => r.metadata['kind'] === 'subagent-summary')).toEqual([])
+    expect(holding.filter((r) => typeof r.metadata['_writer_agent_id'] !== 'string')).toEqual([])
+  })
+
+  reg.define(/^the main agent's search reply returns no hit of its own$/, (w: WorkflowReadingWorld) => {
+    expect(hitsOf(w)).toEqual([])
+  })
+
+  reg.define(/^the main agent's search reply leaves breadcrumbs naming the run "r7" and the (1) lane that holds a match, by its id and its label when known$/, (w: WorkflowReadingWorld, n: unknown) => {
+    const crumbs = w.searchReply!['trails'] as { runs: Array<{ run: string; lanes_holding_a_match: number; lanes: Array<{ agent_id: string; label?: unknown }> }> }
+    expect(crumbs, 'the reply leaves no breadcrumbs').toBeDefined()
+    expect(crumbs.runs.map((r) => r.run)).toEqual([w.run])
+    expect(crumbs.runs[0]!.lanes_holding_a_match).toBe(Number(n))
+    expect(crumbs.runs[0]!.lanes.map((l) => l.agent_id)).toEqual([w.agents!['the lane']])
+  })
+
+  reg.define(/^the main agent searches "(visible|CSRF token mismatch|second2)" without asking for the whole store$/, async (w: WorkflowReadingWorld, words: unknown) => {
     await searchAs(w, w.launchSession!, { query: String(words) })
     // The session's own agent, read so (no subagent of it runs): its lane.
     expect(w.searchReply!['scope']).toMatchObject({ lane: 'main' })
@@ -711,7 +753,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   // yet ended: session-killed-with-workflow-running (2.1.328) up to the
   // kill, its 3 subagents started and none stopped (replayed second, so no
   // later start of another session judges them).
-  reg.define(/^a store holding (0|3) subagent lanes that have no summary, (0|3) of them not yet ended, among lanes that have one$/, async (w: WorkflowReadingWorld, without: unknown, live: unknown) => {
+  reg.define(/^a session whose chain holds (0|3) subagent lanes that have no summary, (0|3) of them not yet ended, among lanes that have one$/, async (w: WorkflowReadingWorld, without: unknown, live: unknown) => {
     expect(without).toBe(live)
     await openCaptureWorld(w)
     const done = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
@@ -757,11 +799,11 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   })
 
   const COUNT_LINES: Record<string, string> = {
-    'that no lane lacks a summary, and nothing on how to list any': "No subagent lane of this session's chain lacks a summary.",
-    '3 lanes have no summary, 3 of them not yet ended, and how to list them':
+    "that no subagent lane of this session's chain lacks a summary, and nothing on how to list any": "No subagent lane of this session's chain lacks a summary.",
+    "3 subagent lanes of this session's chain have no summary, 3 of them not yet ended, and how to list them, the list reaching the whole store":
       '3 subagent lanes of this session\'s chain have no summary, 3 of them not yet ended; list them (the list reaches the whole store, not only this chain) with treecontext_query and list_lanes_with_no_summary, narrowed by time, agent type, label, run or outcome.',
   }
-  reg.define(/^the main agent's search reply ends with one line saying (that no lane lacks a summary, and nothing on how to list any|3 lanes have no summary, 3 of them not yet ended, and how to list them)$/, (w: WorkflowReadingWorld, saying: unknown) => {
+  reg.define(/^the main agent's search reply ends with one line saying (that no subagent lane of this session's chain lacks a summary, and nothing on how to list any|3 subagent lanes of this session's chain have no summary, 3 of them not yet ended, and how to list them, the list reaching the whole store)$/, (w: WorkflowReadingWorld, saying: unknown) => {
     const keys = Object.keys(w.searchReply!)
     expect(keys.at(-1)).toBe('lanes_with_no_summary')
     expect(w.searchReply!['lanes_with_no_summary']).toBe(COUNT_LINES[String(saying)])
