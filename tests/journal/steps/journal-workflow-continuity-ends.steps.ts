@@ -177,7 +177,7 @@ const AFTER_EXIT = { version: '2.1.330', file: 'terminal-clear-with-subagents-ru
  *  event: three subagents, "s1" finished and "s2" and "s3" inside a call, the
  *  run open. The events the world holds end with the startup event of the
  *  session that starts in that checkout afterwards ("S2"). */
-export const exitedSession = async (w: WorkflowEndsWorld): Promise<void> => {
+export const exitedSession = async (w: WorkflowEndsWorld, client?: 'passing'): Promise<void> => {
   await openCaptureWorld(w)
   const rec = recordedSession(EXITED.version, EXITED.file)
   const end = rec.length - 1
@@ -185,7 +185,9 @@ export const exitedSession = async (w: WorkflowEndsWorld): Promise<void> => {
   const startup = recordedSession(AFTER_EXIT.version, AFTER_EXIT.file)[0]!
   expect([startup['hook_event_name'], startup['source']]).toEqual(['SessionStart', 'startup'])
   const events = [...rec, startup]
-  fire(w, events, 0, end - 1, yesterdayLocal(10))
+  // A client that is a passing stand-in is gone once the session's start hook
+  // has run, as a killed client is; the session's own events follow.
+  if (client === 'passing') { fire(w, events, 0, 0, yesterdayLocal(10), { client }); fire(w, events, 1, end - 1, yesterdayLocal(10) + 1) } else fire(w, events, 0, end - 1, yesterdayLocal(10))
   await drainStaging(w)
   w.weRun = { ...workflowOf(events, end - 1), events }
   w.weSessions = { S1: String(rec[0]!['session_id']), S2: String(startup['session_id']) }
@@ -321,9 +323,16 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
   // session-killed-with-workflow-running: S1 from line 0 to its subagents'
   // calls (line 13), its client a passing stand-in (killed: no end event);
   // the run's result never arrives. "s2" is the second subagent it started.
-  // Each row's ending is a different recorded session, so the Given names
-  // the state and each When replays its recording up to it (as D540's rows).
-  reg.define(/^a workflow whose run "r1" has the subagent "s2" "not yet ended" and its result never arrives$/, (_w: WorkflowEndsWorld) => { /* the When's recording holds it */ })
+  // Both rows share terminal-exit-with-workflow-running up to the line before
+  // its end event: S1's client a passing stand-in (gone afterwards, as a
+  // killed client is), the run open, "s2" (its second subagent) inside a call,
+  // its result never sent. The exit row then fires the end event; the kill row
+  // sends none and lets the next session's start notice it.
+  reg.define(/^a workflow whose run "r1" has the subagent "s2" "not yet ended" and its result never arrives$/, async (w: WorkflowEndsWorld) => {
+    await exitedSession(w, 'passing')
+    expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', w.weRun!.names['s2']!)).toEqual([{ stopped_at: null, ended: null }])
+    expect(sql(w, 'SELECT ended_at FROM workflow_launches WHERE run = ?', w.weRun!.run)).toEqual([{ ended_at: null }])
+  })
 
   // The D528 outline's row the recording holds: 3 subagents, none finished,
   // all 3 working when the process is killed (the row 3|1|2 has no
@@ -482,15 +491,12 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
   ])
 
   reg.define(/^its session is noticed gone at the next session's start$/, async (w: WorkflowEndsWorld) => {
-    await killedSession(w)
     await nextSessionStarts(w)
   })
 
   // terminal-exit-with-workflow-running: "s2" is the second subagent it
   // starts, inside a call at the exit.
   reg.define(/^its session ends by an exit$/, async (w: WorkflowEndsWorld) => {
-    await exitedSession(w)
-    expect(sql(w, 'SELECT ended FROM session_registry WHERE agent_id = ?', w.weRun!.names['s2']!)).toEqual([{ ended: null }])
     await exitFires(w)
   })
 
@@ -529,6 +535,8 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     expect(self!.ended).toBe('session-end')
     expect(self!.noticed_at).toBe(w.weAt!['exit'])
     expect(self!.noticed_by).toMatch(/\(SessionEnd\), reason "prompt_input_exit"$/)
+    // The end is the event's: no stop moment is written on a session's own registration.
+    expect(self!.stopped_at).toBeNull()
     // The next session's own registration is not ended.
     expect(sql(w, "SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''", w.weSessions!['S2']!)).toEqual([{ ended: null }])
   })
