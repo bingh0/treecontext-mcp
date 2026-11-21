@@ -20,6 +20,7 @@ import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
+import { charactersOf } from '../src/runs.js'
 import { workflowLaunchOf, taskNotificationOf } from '../src/workflow-runs.js'
 import { runReadOf, RUN_READ_PAGE, RUN_READ_LIST_LIMIT, LAUNCH_NOT_SEEN, STATE_NOT_KNOWN } from '../src/run-read.js'
 import { resultLineInputOf } from '../src/hooks/workflow-result.js'
@@ -585,6 +586,25 @@ describe('a run too large to list (D522: SYNTHETIC, no recording holds a run of 
     const listing = JSON.stringify((JSON.parse(whole.text) as { run_read: { ended_with_a_summary: { listed: unknown } } }).run_read.ended_with_a_summary.listed).length
     expect(listing + 1000).toBeLessThan(size)
     expect(built(listing + 1000).listed).toEqual(expect.stringMatching(/^no/))
+  })
+
+  it('the limit counts characters as the repo counts them (charactersOf): a reply of astral characters is listed at its character count, though its UTF-16 length is over it', () => {
+    const c = census(10, 2)
+    const nodes = Array.from({ length: 20 }, (_, i) => ({ nodeId: `row-${i}`, content: '\u{1F600}'.repeat(500), metadata: { kind: 'note' } }))
+    const exporter: HandoffExporter = {
+      namespace: 'project', handoffRows: () => ({ nodes: [], total: 0 }), runRows: () => ({ nodes, total: nodes.length }), runCensus: () => c,
+    }
+    const built = (limit?: number): { text: string; listed: unknown } => {
+      const { text } = buildHandoff(exporter, { form: 'skeleton', project: 'p', path: null, inlineLimit: 100, run: 'r7', now: new Date(0), ...(limit !== undefined ? { runReadLimit: limit } : {}) })
+      return { text, listed: (JSON.parse(text) as { run_read: { ended_with_a_summary: { listed: unknown } } }).run_read.ended_with_a_summary.listed }
+    }
+    const whole = built()
+    expect(Array.isArray(whole.listed)).toBe(true)
+    const chars = charactersOf(whole.text)
+    // the two measures differ by the 20 x 500 astral characters
+    expect(whole.text.length - chars).toBe(10_000)
+    expect(built(chars).text).toBe(whole.text)
+    expect(built(chars - 1).listed).toEqual(expect.stringMatching(/^no/))
   })
 
   it('the lanes and outcomes beside the read are the census\'s, never a second reading', () => {

@@ -26,6 +26,7 @@ import { sessionOf, NO_SESSION } from './dedup-identity.js'
 import { WRITER_STAMP_KEYS } from './persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND } from './run-kinds.js'
 import type { RunByWording } from './run-by.js'
+import { charactersOf } from './runs.js'
 import { runReadOf, lanesReadingOf, RUN_READ_LIST_LIMIT, type RunRead } from './run-read.js'
 import type { RunCensus } from './workflow-run-census.js'
 import { FIRST_MOMENTS_NOTE, doorLineNote, errorTailNote, firstMomentLegName, summaryLegName, type RunForm } from './run-export.js'
@@ -472,11 +473,12 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     return inline ? JSON.stringify(file) : `${JSON.stringify(file, null, 2)}\n`
   }
   let text = textWith(runRead)
-  // D522: the subagents that ended with a summary are listed when the whole
-  // reply stays within the size a reply is limited to, else counted. A
+  // D522, D731: the subagents that ended with a summary are listed when the whole
+  // reply stays within the size a reply is limited to (in characters, as every
+  // size a run reports is counted, charactersOf: D344), else counted. A
   // file lists them all; a page asked for is that page.
   if (runRead !== null && runRead.summarizedListed && inline
-    && text.length > (opts.runReadLimit ?? RUN_READ_LIST_LIMIT)) {
+    && charactersOf(text) > (opts.runReadLimit ?? RUN_READ_LIST_LIMIT)) {
     text = textWith(runReadOf(census!, { list: false }))
   }
   return { text, entries: nodes.length, total, omitted, notes, runLines, innerRuns, innerRunsLine, leftOutLine }
