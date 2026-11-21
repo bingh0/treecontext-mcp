@@ -886,10 +886,11 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
     if (ruledOut) {
       db.prepare('UPDATE session_registry SET workflow_wait = NULL, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND workflow_wait = 1 AND workflow_run IS NULL')
         .run(at, u.session_id, u.agent_id)
-    } else if (cands.length > 0 && named.length === 0 && cands.every((c) => liveRun.get(c) === undefined)) {
+    } else if (cands.length > 0 && cands.every((c) => liveRun.get(c) === undefined)) {
       // The owner's ruling of 2026-11-20 (over D670 in this case only):
       // every run it could be a lane of has ended and no file placed or
-      // ruled it out. It is settled, ended without a stop event, its run
+      // ruled it out (files that name it in more than one run place it in
+      // none, so it is still waiting). It is settled, ended without a stop event, its run
       // not known: it keeps its wait mark (never guessed into a run, never
       // made a plain subagent), and only a lane still live is settled.
       settleSubagent(db, { sessionId: u.session_id, agentId: u.agent_id }, { at, by: NOTICED_BY_CANDIDATE_RUNS_ENDED })

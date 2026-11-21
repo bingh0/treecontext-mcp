@@ -680,6 +680,16 @@ describe('C1, C2: what a run file must be before its silence rules a lane out, a
     expect([t.wait(), t.ending()]).toEqual([1, settledAt(21)])
   })
 
+  it('both candidate runs\' files name the lane, so neither places it: once both runs have ended it is settled, its run not known, never guessed into either', async () => {
+    const NAMES = `${WHOLE}{"type":"started","key":"k2","agentId":"w1","label":"y"}\n`
+    const t = await setUp({ wf_A: NAMES, wf_B: NAMES })
+    t.close('wf_A', 20)
+    expect([t.wait(), t.ending()]).toEqual([1, LIVE])
+    t.close('wf_B', 21)
+    expect(rows(t.w.dbPath!, "SELECT workflow_run AS run, workflow_wait AS wait FROM session_registry WHERE agent_id = 'w1'")).toEqual([{ run: null, wait: 1 }])
+    expect(t.ending()).toEqual(settledAt(21))
+  })
+
   it('a waiting lane with no candidate run known keeps waiting, never settled, though every run of its session has ended', async () => {
     const t = await setUp({}, [])
     t.close('wf_A', 20)
