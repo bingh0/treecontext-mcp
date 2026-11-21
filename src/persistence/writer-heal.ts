@@ -305,7 +305,7 @@ export function healWriterFromEcho(db: Database, opts: {
         // as read (past the window, or settled as read); its row, found by
         // the survivor's forward pointer, is healed by this echo as a row
         // of its own call is.
-        if (!matched) {
+        if (matched === 'none') {
           const landed = restoredFrom(db, opts.nodeId)
             .map((id) => db.prepare('SELECT node_id, created_at, metadata_json FROM nodes WHERE node_id = ?').get(id) as { node_id: string; created_at: number; metadata_json: string | null } | undefined)
             .filter((r): r is { node_id: string; created_at: number; metadata_json: string | null } => r !== undefined)

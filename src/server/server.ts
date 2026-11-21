@@ -2416,14 +2416,6 @@ export async function startServer(opts: StartServerOptions): Promise<void> {
     // Staging drains straight into the store as `auto-capture` nodes,
     // governed by D6 retention (Step 6A). One store; nothing to promote.
     if (isIngestible(c)) {
-      // D802 (fold-memory.ts): a server opening the store judges, as read,
-      // every remembered fold no echo can settle any more, so a quiet store
-      // whose servers never reach the retention sweep's trigger does not
-      // keep one waiting. Once per open, its own transaction; best effort.
-      try {
-        const judged = c.store.expireFoldMemories()
-        dbg('capture', 'fold memories past the echo window judged at open', { judged })
-      } catch (err) { dbg('capture', 'fold memory expiry at open failed', { error: err instanceof Error ? err.message : String(err) }) }
       // C1: the drain serves every namespace of the store. Each staged
       // row drains into the tree its stamp names, through a cached
       // per-namespace handle (create-if-absent); the serving handle seeds

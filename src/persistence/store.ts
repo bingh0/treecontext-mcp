@@ -16,6 +16,7 @@ import { indexTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_P
 import { contentFingerprint } from '../fingerprint.js'
 import { sessionOf, dedupClassOf, reliedCountOf, liftBoundary, subagentLaneOf } from '../dedup-identity.js'
 import { recordFold, expireFoldMemories, type FoldEntry, type RestoredNote } from './fold-memory.js'
+import { pendingLedgerExists, readPendingLines, heldEventOfLine } from './held-events.js'
 import { randomUUID } from 'node:crypto'
 import { attributeColumn, columnForIndex, columnIndex, ftsColumnValues, FTS_COLUMNS } from './fts-columns.js'
 import { runMigrations, currentSchemaVersion, ensureBaseSchema, type MigrationOptions } from './migrations.js'
@@ -564,8 +565,18 @@ export class Persistence {
 
   /** D802 (fold-memory.ts): judge, as read, every remembered fold no echo
    *  can settle any more (past the echo window); the retention sweep's. */
-  expireFoldMemories(): number {
-    return this.db.transaction(() => expireFoldMemories(this.db, ECHO_HEAL_WINDOW_SECS, { restore: (note) => this.restoreFoldedNote(note), now: Date.now() / 1000 }))
+  expireFoldMemories(waiting: ReadonlySet<string> = new Set()): number {
+    // The sessions whose events wait beside the store (the pending ledger
+    // of an outage or the upgrade window, hooks/door-wait.ts): an echo
+    // among them may still settle a fold, so it is not judged.
+    const all = new Set(waiting)
+    try {
+      const file = (this.db.prepare('PRAGMA database_list').all() as Array<{ name: string; file: string }>).find((d) => d.name === 'main')?.file
+      if (file && pendingLedgerExists(file)) {
+        for (const line of readPendingLines(file)) { try { all.add(heldEventOfLine(line).sessionId) } catch { /* names no session */ } }
+      }
+    } catch { /* no file: nothing pending beside it */ }
+    return this.db.transaction(() => expireFoldMemories(this.db, ECHO_HEAL_WINDOW_SECS, { restore: (note) => this.restoreFoldedNote(note), now: Date.now() / 1000 }, all))
   }
 
   /** Replace the start of a row's content, `from` with `to`, keeping the

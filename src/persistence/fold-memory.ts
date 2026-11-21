@@ -23,10 +23,9 @@
  *
  * Each entry is settled once both readings are:
  *  - the folded call's own echo (a dedup echo naming the survivor) names
- *    the fold's writer exactly, matched to the entry of the same session
- *    nearest the echo's moment within the echo window (the tools door is
- *    not handed the client's call id, so no closer match exists: D802's
- *    gate note);
+ *    the fold's writer exactly, matched by the client's call id where both
+ *    carry it (D837), else to the entry of the same session nearest the
+ *    echo's moment within the echo window;
  *  - the survivor's own echo settles its lane;
  *  - an entry whose stamp no echo can correct is settled as read.
  * A settled entry whose writer is of another lane than the survivor's is
@@ -46,14 +45,20 @@
  * entry): it finds the row through the survivor's `_restored_to`.
  *
  * Past the echo window nothing more can settle a reading: the retention
- * sweep (FlatStore.retentionSweep, every `retentionInterval` inserts) lands
- * or drops each such entry as read, by the same rule, and clears the
- * memory, and the memory of a row that no longer exists.
+ * sweep (FlatStore.retentionSweep, every `retentionInterval` inserts) and a
+ * server's drain, the first time it finds nothing to claim
+ * (IngestionLoop), land or drop each such entry as read, by the same rule,
+ * and clear the memory, and the memory of a row that no longer exists;
+ * never an entry whose session, or its survivor's, still has rows staged
+ * or events pending beside the store: its echo may be among them.
  *
- * At most FOLDS_KEPT entries are remembered for one survivor. A fold past
- * that is made all the same and not remembered (`given_up` counts them on
- * the memory): what is given up is that fold's moment and tags, should an
- * echo later prove it wrong; the note itself is in its lane as read.
+ * At most FOLDS_KEPT entries are remembered whole for one survivor. A fold
+ * past that keeps its moment, call id and session only (`given_up_folds`,
+ * `given_up` counting them): an echo that names it by its call id lands it
+ * in its writer's lane, its tags lost and the mark saying so; with no call
+ * id it stays folded as read. An echo carrying a call id is matched only by
+ * it, and one already settled (`settled_ids`) is refused when drained
+ * again.
  */
 import type { Database } from './database.js'
 import { decodeContent } from './content-codec.js'
@@ -88,12 +93,18 @@ export interface FoldEntry {
   known?: { agent: string | null; meta: Record<string, unknown> }
 }
 
-/** A fold past the cap, not remembered: its moment and call id are kept
- *  (at most FOLDS_KEPT of them), so its echo is never taken for a
- *  remembered fold's. */
-interface GivenUp { at: number; call_id?: string }
+/** A fold past the cap, not remembered whole: its moment, its call id and
+ *  its session are kept (at most FOLDS_KEPT of them), so its echo is never
+ *  taken for a remembered fold's, and an echo that names it by its id can
+ *  still land it in its true lane (its tags are what is lost). */
+interface GivenUp { at: number; call_id?: string; session?: string; known?: { agent: string | null; meta: Record<string, unknown> } }
 
-interface Memory { entries: FoldEntry[]; lane_asked?: Tags; given_up?: number; given_up_folds?: GivenUp[] }
+/** The call ids of the echoes already settled, kept while the memory is, so
+ *  an echo drained again (a staging claim that expired and re-ran) is
+ *  refused by its id. */
+export const SETTLED_IDS_KEPT = 64
+
+interface Memory { entries: FoldEntry[]; lane_asked?: Tags; given_up?: number; given_up_folds?: GivenUp[]; settled_ids?: string[] }
 
 const correctable = (src: unknown): boolean => typeof src === 'string' && UNSETTLED_SRC.has(src)
 
@@ -123,8 +134,8 @@ function readMemory(db: Database, id: string): Memory | null {
 }
 
 function writeMemory(db: Database, id: string, m: Memory): void {
-  if (m.entries.length === 0 && (m.given_up ?? 0) === 0) db.prepare('DELETE FROM store_config WHERE key = ?').run(`${FOLD_MEMORY_PREFIX}${id}`)
-  else db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(`${FOLD_MEMORY_PREFIX}${id}`, JSON.stringify(m.entries.length === 0 ? { entries: [], given_up: m.given_up } : m))
+  if (m.entries.length === 0 && (m.given_up_folds ?? []).length === 0 && (m.settled_ids ?? []).length === 0) db.prepare('DELETE FROM store_config WHERE key = ?').run(`${FOLD_MEMORY_PREFIX}${id}`)
+  else db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(`${FOLD_MEMORY_PREFIX}${id}`, JSON.stringify(m))
 }
 
 /** Remember one fold (inside the insert's write transaction). Returns
@@ -133,7 +144,8 @@ export function recordFold(db: Database, survivorId: string, entry: FoldEntry): 
   const m = readMemory(db, survivorId) ?? { entries: [] }
   if (m.entries.length >= FOLDS_KEPT) {
     m.given_up = (m.given_up ?? 0) + 1
-    m.given_up_folds = [...(m.given_up_folds ?? []), { at: entry.at, ...(entry.call_id !== undefined ? { call_id: entry.call_id } : {}) }].slice(-FOLDS_KEPT)
+    const sess = sessionOf(entry.meta)
+    m.given_up_folds = [...(m.given_up_folds ?? []), { at: entry.at, ...(entry.call_id !== undefined ? { call_id: entry.call_id } : {}), ...(sess !== NO_SESSION ? { session: sess } : {}) }].slice(-FOLDS_KEPT)
     writeMemory(db, survivorId, m)
     return false
   }
@@ -212,73 +224,104 @@ function writeSurvivor(db: Database, id: string, s: Survivor): void {
   db.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(JSON.stringify(s.meta), id)
 }
 
+/** Land again a fold given up at the cap whose echo named its writer, when
+ *  that writer is of another lane than the survivor's: its moment and
+ *  writer are known, its tags are not, and the mark says so. */
+function judgeGivenUp(survivorId: string, s: Survivor, g: GivenUp, ctx: FoldContext): boolean {
+  if (g.known === undefined || laneKey(g.known.agent) === laneKey(subagentLaneOf(s.meta))) return false
+  const meta = { ...g.known.meta, [RESTORED_KEY]: { from: survivorId, at: ctx.now, tags_lost: true } }
+  const id = ctx.restore({ treeId: s.treeId, content: s.content, meta, createdAt: g.at, source: null })
+  if (id === null) return false
+  const to = Array.isArray(s.meta[RESTORED_TO_KEY]) ? (s.meta[RESTORED_TO_KEY] as unknown[]).filter((x): x is string => typeof x === 'string') : []
+  if (!to.includes(id)) s.meta[RESTORED_TO_KEY] = [...to, id]
+  return true
+}
+
 /** Settle what can be settled now, the survivor's lane being settled:
- *  every settled entry is judged; the others wait. */
+ *  every settled entry is judged, and every given-up fold its echo named;
+ *  the others wait. */
 function settleAll(db: Database, survivorId: string, s: Survivor, m: Memory, ctx: FoldContext, settledNow: (e: FoldEntry) => boolean): void {
   const waiting = m.entries.filter((e) => !settledNow(e))
   let changed = false
   for (const e of m.entries.filter(settledNow)) changed = judge(survivorId, s, e, m, waiting, ctx) || changed
   m.entries = waiting
   if (waiting.length === 0) delete m.lane_asked
+  const named = (m.given_up_folds ?? []).filter((g) => g.known !== undefined)
+  for (const g of named) changed = judgeGivenUp(survivorId, s, g, ctx) || changed
+  if (named.length > 0) m.given_up_folds = (m.given_up_folds ?? []).filter((g) => g.known === undefined)
   if (changed) writeSurvivor(db, survivorId, s)
   writeMemory(db, survivorId, m)
 }
 
+export type EchoMatch = 'matched' | 'replay' | 'none'
+
 /**
  * A dedup echo of a folded call: `exact` is the writer it names (the stamp
- * the echo heal gives a row of its own). Matched to the remembered fold of
- * the same session nearest the echo's moment within `windowSecs`. Returns
- * whether a remembered fold was matched.
+ * the echo heal gives a row of its own). Matched by matchEntry. Returns
+ * 'matched', 'replay' (an echo whose call id was already settled here:
+ * drained again, refused) or 'none'.
  */
-export function settleFoldByItsEcho(db: Database, survivorId: string, echo: { sessionId: string; at: number; windowSecs: number; exact: Record<string, unknown>; callId?: string | null }, ctx: FoldContext): boolean {
+export function settleFoldByItsEcho(db: Database, survivorId: string, echo: { sessionId: string; at: number; windowSecs: number; exact: Record<string, unknown>; callId?: string | null }, ctx: FoldContext): EchoMatch {
   const m = readMemory(db, survivorId)
-  if (!m) return false
-  const best = matchEntry(m, echo)
-  if (best === -1) return false
-  const e = m.entries[best]!
-  const meta: Record<string, unknown> = { ...e.meta, ...echo.exact }
-  if (!echo.exact['_writer_agent_id']) delete meta['_writer_agent_id']
-  if (!echo.exact['_writer_run']) delete meta['_writer_run']
-  delete meta['_writer_candidates']
-  e.known = { agent: subagentLaneOf(echo.exact), meta }
+  if (!m) return 'none'
+  const id = typeof echo.callId === 'string' && echo.callId !== '' ? echo.callId : null
+  if (id !== null && (m.settled_ids ?? []).includes(id)) return 'replay'
+  const meta = (base: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = { ...base, ...echo.exact }
+    if (!echo.exact['_writer_agent_id']) delete out['_writer_agent_id']
+    if (!echo.exact['_writer_run']) delete out['_writer_run']
+    delete out['_writer_candidates']
+    return out
+  }
+  const hit = matchEntry(m, echo)
+  if (hit.kind === 'none') return 'none'
+  if (id !== null) m.settled_ids = [...(m.settled_ids ?? []), id].slice(-SETTLED_IDS_KEPT)
+  if (hit.kind === 'given') {
+    const g = m.given_up_folds![hit.i]!
+    g.known = { agent: subagentLaneOf(echo.exact), meta: meta({ _cc_session_id: g.session ?? echo.sessionId }) }
+  } else {
+    const e = m.entries[hit.i]!
+    e.known = { agent: subagentLaneOf(echo.exact), meta: meta(e.meta) }
+  }
   const s = survivorOf(db, survivorId)
   if (s && settled(s.meta)) settleAll(db, survivorId, s, m, ctx, entrySettled)
   else writeMemory(db, survivorId, m)
-  return true
+  return 'matched'
 }
 
 /**
- * Which remembered fold an echo is of (D837). By the client's call id
- * first: an echo carrying one is matched to the entry carrying the same,
- * and never to an entry carrying another (nor, then, to anything: a fold
- * past the cap carries its id among those given up). Only where the echo
- * or an entry has no id, by session and the nearest moment within the
- * window; and not even then where a fold given up past the cap is nearer
- * the echo's moment than every remembered one (the echo is that fold's).
- * Returns the entry's index, or -1.
+ * Which remembered fold an echo is of (D837). An echo carrying the
+ * client's call id matches only by that id: the entry carrying it, or the
+ * fold given up at the cap carrying it, or nothing; it never falls back to
+ * a moment. Only an echo with no id is matched by session and the nearest
+ * moment within the window, among entries with no id; and not even then
+ * where a fold given up past the cap is nearer the echo's moment than
+ * every remembered one (the echo is that fold's, and an echo with no id
+ * cannot land it).
  */
-function matchEntry(m: Memory, echo: { sessionId: string; at: number; windowSecs: number; callId?: string | null }): number {
+function matchEntry(m: Memory, echo: { sessionId: string; at: number; windowSecs: number; callId?: string | null }): { kind: 'entry' | 'given'; i: number } | { kind: 'none' } {
   const id = typeof echo.callId === 'string' && echo.callId !== '' ? echo.callId : null
   if (id !== null) {
     const exact = m.entries.findIndex((e) => e.known === undefined && e.call_id === id)
-    if (exact !== -1) return exact
-    if ((m.given_up_folds ?? []).some((g) => g.call_id === id)) return -1
+    if (exact !== -1) return { kind: 'entry', i: exact }
+    const given = (m.given_up_folds ?? []).findIndex((g) => g.known === undefined && g.call_id === id)
+    if (given !== -1) return { kind: 'given', i: given }
+    return { kind: 'none' }
   }
   let best = -1
   for (let i = 0; i < m.entries.length; i++) {
     const e = m.entries[i]!
-    if (e.known !== undefined) continue
-    if (id !== null && e.call_id !== undefined) continue
+    if (e.known !== undefined || e.call_id !== undefined) continue
     const sess = sessionOf(e.meta)
     if (sess !== NO_SESSION && sess !== echo.sessionId) continue
     const d = Math.abs(echo.at - e.at)
     if (d > echo.windowSecs) continue
     if (best === -1 || d < Math.abs(echo.at - m.entries[best]!.at)) best = i
   }
-  if (best === -1) return -1
+  if (best === -1) return { kind: 'none' }
   const nearest = Math.abs(echo.at - m.entries[best]!.at)
-  const givenUpNearer = (m.given_up_folds ?? []).some((g) => (id === null || g.call_id === undefined) && Math.abs(echo.at - g.at) < nearest)
-  return givenUpNearer ? -1 : best
+  const givenUpNearer = (m.given_up_folds ?? []).some((g) => g.call_id === undefined && Math.abs(echo.at - g.at) < nearest)
+  return givenUpNearer ? { kind: 'none' } : { kind: 'entry', i: best }
 }
 
 /** The survivor's own echo settled its lane: every remembered fold whose
@@ -301,26 +344,36 @@ export function restoredFrom(db: Database, survivorId: string): string[] {
 
 /**
  * Past the echo window nothing more can settle a reading. Every
- * remembered fold whose readings can no longer change (the survivor
- * settled or older than the window, the entry settled or older than the
- * window) is judged as read; the memory of a row that no longer exists is
- * dropped. Returns how many entries were judged.
+ * remembered fold whose readings can no longer change is judged as read:
+ * the survivor settled or older than the window, the entry settled or
+ * older than the window, and neither the survivor's session nor the
+ * fold's holding an echo that may still be drained (`waiting`: the
+ * sessions with captured rows not yet drained, or events held beside the
+ * store, an outage's or the upgrade window's). The memory of a row that no
+ * longer exists is dropped, and a memory with nothing left to judge is
+ * cleared. Returns how many entries were judged.
  */
-export function expireFoldMemories(db: Database, windowSecs: number, ctx: FoldContext): number {
+export function expireFoldMemories(db: Database, windowSecs: number, ctx: FoldContext, waiting: ReadonlySet<string> = new Set()): number {
   const keys = db.prepare('SELECT key FROM store_config WHERE key LIKE ?').all(`${FOLD_MEMORY_PREFIX}%`) as Array<{ key: string }>
+  if (keys.length === 0) return 0
+  const busy = new Set<string>(waiting)
+  try {
+    for (const r of db.prepare('SELECT DISTINCT session_id AS s FROM staging WHERE processed = 0 AND session_id IS NOT NULL').all() as Array<{ s: string }>) busy.add(r.s)
+  } catch { /* no staging table: nothing waits there */ }
   let judged = 0
   for (const { key } of keys) {
     const id = key.slice(FOLD_MEMORY_PREFIX.length)
     const m = readMemory(db, id)
     const s = survivorOf(db, id)
     if (!m || !s) { db.prepare('DELETE FROM store_config WHERE key = ?').run(key); continue }
+    if (busy.has(sessionOf(s.meta))) continue
     if (!(settled(s.meta) || ctx.now - s.createdAt > windowSecs)) continue
-    const done = (e: FoldEntry): boolean => entrySettled(e) || ctx.now - e.at > windowSecs
+    const done = (e: FoldEntry): boolean => !busy.has(sessionOf(e.meta)) && (entrySettled(e) || ctx.now - e.at > windowSecs)
     judged += m.entries.filter(done).length
     settleAll(db, id, s, m, ctx, done)
-    // Past the window the count of folds given up has no reading left to
-    // wait for either.
-    if (m.entries.length === 0 && (m.given_up ?? 0) > 0) db.prepare('DELETE FROM store_config WHERE key = ?').run(key)
+    // Past the window the folds given up and the settled ids have no echo
+    // left to wait for either.
+    if (m.entries.length === 0) db.prepare('DELETE FROM store_config WHERE key = ?').run(key)
   }
   return judged
 }

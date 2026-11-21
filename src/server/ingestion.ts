@@ -517,6 +517,30 @@ export class IngestionLoop {
     if (all) claim.done()
   }
 
+  /** D802 (fold-memory.ts): once per server, the first time this drain
+   *  finds nothing left to claim (the staged rows drained and the events
+   *  held beside the store replayed before them, this tick), every
+   *  remembered fold no echo can settle any more is judged as read, so a
+   *  quiet store whose servers never reach the retention sweep's trigger
+   *  does not keep one waiting. Never before the first drain: an echo still
+   *  staged or held would find its fold judged. The sessions of events
+   *  still pending beside the store are left alone. */
+  private foldsJudged = false
+  private judgeFoldsOnce(): void {
+    if (this.foldsJudged) return
+    const persistence = this.ctx.store as Partial<{ expireFoldMemories(waiting?: ReadonlySet<string>): number }>
+    if (typeof persistence.expireFoldMemories !== 'function') { this.foldsJudged = true; return }
+    try {
+      // The store's own expiry leaves alone the sessions with rows still
+      // staged or events still pending beside the store.
+      const judged = persistence.expireFoldMemories.call(this.ctx.store)
+      this.foldsJudged = true
+      dbg('ingest', 'fold memories past the echo window judged after the first drain', { judged })
+    } catch (err) {
+      dbg('ingest', 'fold memory expiry not run (tried again next tick)', { error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
   async ingestBatch(): Promise<number> {
     // Drain-role gate (G4): acquiring per tick IS the heartbeat, and a
     // refusal — live foreign holder, busy store, anything — skips the
@@ -619,6 +643,7 @@ export class IngestionLoop {
     const rows = this.ctx.store.claimStagingBatch(this.claimant, this.options.batchSize, STAGING_CLAIM_TTL_SECS)
     if (rows.length === 0) {
       dbg('ingest', 'tick — no claimable staging rows')
+      this.judgeFoldsOnce()
       return 0
     }
 

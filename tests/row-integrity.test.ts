@@ -26,7 +26,7 @@
  *     payload is written or repeated; what is composed is only that the
  *     sessions share one store and one clock.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { cpSync, existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -34,6 +34,7 @@ import { spawn } from 'node:child_process'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { TS_ROOT, tsxArgv, killAndWait } from './journal/proc.js'
+import { lockStore, killAndReap } from './journal/run-world.js'
 import { sandboxedSpawnEnv } from './helpers/cli-spawn.js'
 import { storesDirIn } from './helpers/home.js'
 import { join } from 'node:path'
@@ -601,6 +602,72 @@ describe('D802 at a larger count, through the real hooks and the shipped drain',
       expect(rows).toEqual(agents.map((a) => ({ agent: a, src: 'echo', cls: 'curated_subagent' })))
     } finally { db.close() }
   }, 300_000)
+})
+
+describe('D802: a fold whose echoes still wait in staging or beside the store is never judged before they are drained', () => {
+  // The survivor and the fold were written, and their echoes captured, by
+  // a server that then stopped; the echoes wait in staging or, the store
+  // locked by another process, beside it in the pending ledger. The next
+  // server opens 300 s later (this process's clock moved on 300 s; the
+  // hooks ran at their own moment). The expiry (the sweep's, or the
+  // drain's once it has nothing to claim) leaves them alone; the drain
+  // settles each note into its true lane.
+  const echoOf = (w: CaptureWorld, reply: Record<string, unknown>, callId: string, agent: string | null): void => {
+    runHook(w, 'post-tool-use', {
+      hook_event_name: 'PostToolUse', transcript_path: join(w.proj!, 'transcript.jsonl'), permission_mode: 'default',
+      ...(agent !== null ? { agent_id: agent, agent_type: WORKFLOW_SUBAGENT_TYPE } : {}),
+      tool_name: 'mcp__treecontext__treecontext_insert', tool_input: { content: 'waiting text' },
+      tool_response: [{ type: 'text', text: JSON.stringify(reply) }], tool_use_id: callId,
+    })
+  }
+  const lanes = (w: CaptureWorld): Array<[string | null, string | null]> => {
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      return (db.prepare(`SELECT json_extract(metadata_json, '$._writer_agent_id') AS a, json_extract(metadata_json, '$._writer_src') AS src FROM nodes
+        WHERE dedup_class != 'auto' AND CAST(content AS TEXT) = 'waiting text' ORDER BY created_at, rowid`).all() as Array<{ a: string | null; src: string | null }>).map((r) => [r.a, r.src])
+    } finally { db.close() }
+  }
+  for (const [name, survivorAgent, foldAgent, end] of [
+    ['R: the survivor really a1\'s, the fold really main\'s', 'a1rrrr', null, [['a1rrrr', 'echo'], [null, 'echo']]],
+    ['R2: the survivor really main\'s, the fold really a2\'s', null, 'a2rrrr', [[null, 'echo'], ['a2rrrr', 'echo']]],
+  ] as const) {
+    for (const where of ['staging', 'held beside a locked store'] as const) {
+      it(`${name}, its echoes ${where}: each note ends in its true lane`, async () => {
+        const w = world()
+        await openCaptureWorld(w)
+        runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', transcript_path: join(w.proj!, 'transcript.jsonl') })
+        await drainStaging(w)
+        const t = Date.now() / 1000
+        const stamp = { _cc_session_id: w.sessionId!, _writer: 'main', _writer_src: 'self' }
+        const r = await w.store!.insert('waiting text', { metadata: stamp, createdAt: t })
+        const f = await w.store!.insert('waiting text', { metadata: stamp, createdAt: t + 1, callId: 'toolu_rwaitfold' })
+        expect(f.nodeId).toBe(r.nodeId)
+        let locker: ReturnType<typeof spawn> | null = null
+        if (where !== 'staging') {
+          await w.store!.close()
+          delete w.store
+          locker = await lockStore(w as never, 'whole')
+        }
+        echoOf(w, { node_id: r.nodeId, deduplicated: false }, 'toolu_rwaitsurv', survivorAgent)
+        echoOf(w, { node_id: r.nodeId, deduplicated: true }, 'toolu_rwaitfold', foldAgent)
+        if (locker !== null) {
+          await killAndReap(locker)
+          const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true, retentionInterval: 1_000_000 })
+          defers.push(() => store.close())
+          w.store = store
+        }
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 300_000 })
+        try {
+          // An expiry now, 300 s on, as the sweep or a server's first drain
+          // would run it, judges nothing: the session's echoes still wait.
+          expect(w.store!.store.expireFoldMemories()).toBe(0)
+          await drainStaging(w)
+          await drainStaging(w)
+        } finally { vi.useRealTimers() }
+        expect(lanes(w)).toEqual(end)
+      }, 300_000)
+    }
+  }
 })
 
 describe('D802: a server opening a quiet store judges the folds no echo can settle any more', () => {

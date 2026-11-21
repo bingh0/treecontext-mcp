@@ -836,7 +836,7 @@ describe('D837: a folded call\'s echo is matched to its fold by the client\'s ca
   }
 
   for (const ids of [true, false] as const) {
-    it(`X4: the echo of a fold past the cap is never taken for a remembered fold's (${ids ? 'by its call id' : 'by its moment, no call ids'})`, async () => {
+    it(`X4: the echo of a fold past the cap is never taken for a remembered fold's (${ids ? 'by its call id, and lands it in its lane, tags lost' : 'by its moment, no call ids: it stays folded as read'})`, async () => {
       const path = tmpPath()
       const s = await store(path)
       try {
@@ -854,10 +854,33 @@ describe('D837: a folded call\'s echo is matched to its fold by the client\'s ca
         // The last remembered fold's own echo still finds it.
         echo(s, r.nodeId, 'a3', t + 0.1 * FOLDS_KEPT, ids ? `toolu_k${String(FOLDS_KEPT - 1)}` : null)
         s.store.healWriterFromEcho({ nodeId: r.nodeId, echoSessionId: 's1', echoTs: t + 4, deduplicated: false, agentId: null, agentType: null })
-        expect(rows(path, 'X4 text')).toEqual([[null, 'echo', null], ['a3', 'echo', `k${String(FOLDS_KEPT - 1)}`]])
+        // With ids, the given-up fold is landed in its writer's lane, its
+        // tags lost and the mark saying so; without, it stays folded as read.
+        expect(rows(path, 'X4 text')).toEqual(ids
+          ? [[null, 'echo', null], ['a3', 'echo', `k${String(FOLDS_KEPT - 1)}`], ['a2', 'echo', null]]
+          : [[null, 'echo', null], ['a3', 'echo', `k${String(FOLDS_KEPT - 1)}`]])
+        if (ids) {
+          expect(read<{ lost: number }>(path, "SELECT json_extract(metadata_json, '$._restored_after_fold.tags_lost') AS lost FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a2'")).toEqual([{ lost: 1 }])
+        }
       } finally { await s.close() }
     })
   }
+
+  it('M: an echo carrying a call id matches only by it: drained again, it is refused, and never takes an id-less fold of another writer', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const t = Date.now() / 1000
+      const r = await s.insert('M text', { metadata: stamp('self', undefined, { tag: 'survivor' }), createdAt: t })
+      await s.insert('M text', { metadata: stamp('self', undefined, { tag: 'idful' }), createdAt: t + 1, callId: 'toolu_x' }) // really a2
+      await s.insert('M text', { metadata: stamp('self', undefined, { tag: 'idless' }), createdAt: t + 1.2 }) // really a3, no id
+      s.store.healWriterFromEcho({ nodeId: r.nodeId, echoSessionId: 's1', echoTs: t + 0.5, deduplicated: false, agentId: null, agentType: null })
+      echo(s, r.nodeId, 'a2', t + 1.3, 'toolu_x')
+      echo(s, r.nodeId, 'a2', t + 1.3, 'toolu_x')
+      echo(s, r.nodeId, 'a3', t + 1.4, null)
+      expect(rows(path, 'M text')).toEqual([[null, 'echo', 'survivor'], ['a2', 'echo', 'idful'], ['a3', 'echo', 'idless']])
+    } finally { await s.close() }
+  })
 
   it('the insert tool reads the call id Claude Code sends in the request\'s _meta, and the fold remembered carries it; a request with none or a malformed one leaves it unset', async () => {
     const path = tmpPath()
