@@ -6402,3 +6402,8 @@ D812 2026-11-21 [I>V] amends D499
   serves: N33 N27
   touches: D499 D669 D671 D811 D487 D289 D305 D326 D302 D479
 # the interviewer's proposal, decided under the owner's delegation of 2026-11-21 as the main session relayed it (nothing lost, lanes straight, search within and across lanes); restates `D499` whole with its trigger at the subagent's stop: in recording 2b (`workflow-reviewers-one-then-one-then-two`, Claude Code `2.1.330`) the reviewer of the first launch is placed in the workflow's run only by its stop, so at the registrations the run lists the 2 default subagents alone; the scenario's When reads "When the workflow's 3 subagents have stopped", its three Thens unchanged
+
+D838 2026-11-21 [V] ratifies D835
+  resp:  "yes" [V]
+  touches: D835 D511 D802
+# the visionary, 2026-11-21, asked what `D835` is and told in plain words (a subagent's repeat of its own note leaves one row where the journal knows the writer at that instant, and otherwise is kept as another row of its lane, marked a twin of the first and naming it; nothing is lost and nothing lands in another lane; deleting the repeat later would break what points at the id the agent was given); his answer in one word; one answer, one ratifies entry, as `D804`
