@@ -1032,7 +1032,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     const link = forkRowOf(w, fk.sessions['S2']!)
     expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy', start: 'seen' })
-    // Known from the client's provenance row (D839), its word kept.
+    // Known from the client's provenance row (D901), its word kept.
     expect(String(link!['sign'])).toBe(`its transcript's provenance row names the session ${fk.sessions['S1']!} (the client's word: via "background")`)
     expect(sql(w, "SELECT json_extract(value, '$.via') AS via FROM store_config WHERE key = ?", FORK_LINK_PREFIX + fk.sessions['S2']!)).toEqual([{ via: 'background' }])
     expect(sql(w, 'SELECT key FROM store_config WHERE key IN (?, ?)', `session_chain:${fk.sessions['S2']!}`, `session_chain:${fk.sessions['S1']!}`)).toEqual([])
@@ -1477,7 +1477,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
   // 18, the fork's start at 19 (no prompt id), its InstructionsLoaded at 20
   // (no hook), the "failed" notification at 21; the fork under a client of
   // its own, its own transcript (the committed projection) where its start
-  // points, as the field has it (D838).
+  // points, as the field has it (D900).
   reg.define(/^the developer exits choosing "Move to background and exit", the client ending the session "S1" with the reason "prompt_input_exit" and starting the session "S2" with the source "fork", and the first prompt of the session "S2" is the workflow's notification with the status "failed"$/, async (w: ForksWorld) => {
     expect(w.fk?.given).toBe('three, one finished, two inside a call')
     const fk = await openRecording(w, MOVED)

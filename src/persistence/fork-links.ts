@@ -70,6 +70,10 @@ export interface ForkLink {
   promptId?: string
   /** Where the link was upgraded (to a branch), when and by what (F7). */
   upgraded?: string
+  /** The fork's start carried a prompt id no end given the reason "resume"
+   *  has matched yet (N-C): a branch the client's provenance row alone made
+   *  (uncorroborated), or a copy or an unknown fork a late end may upgrade. */
+  awaitsPrompt?: boolean
 }
 
 const KINDS: ReadonlySet<string> = new Set<ForkKind>(['branch', 'copy', 'event', 'unknown'])
@@ -97,6 +101,7 @@ export function parseForkLink(value: string | undefined | null): ForkLink | null
     ...(carriedOf(o['carried']) !== null ? { carried: carriedOf(o['carried'])! } : {}),
     ...(typeof o['promptId'] === 'string' ? { promptId: o['promptId'] } : {}),
     ...(typeof o['upgraded'] === 'string' ? { upgraded: o['upgraded'] } : {}),
+    ...(o['awaitsPrompt'] === true ? { awaitsPrompt: true } : {}),
   }
 }
 
@@ -136,12 +141,19 @@ export function forkLinkOf(db: Handle, sessionId: string): ForkLink | null {
 /** The key that lists, per origin, the sessions forked from it (F9: a
  *  keyed read, no scan of the store's configuration). */
 export const FORKS_OF_PREFIX = 'session_forks_of:'
-/** The key that names the fork whose start carried a prompt id (F7). */
+/** The key that names a fork whose start carried a prompt id (F7, N-C):
+ *  `fork_prompt:<prompt id>:<fork>`, one row a fork, so two forks sharing
+ *  an id never overwrite each other; deleted at the upgrade, at the fork's
+ *  end, and once the window for the end has passed. */
 export const FORK_PROMPT_PREFIX = 'fork_prompt:'
+/** The key listing the forks whose walked edge still carries open work
+ *  (F9: a session's start judges only these, never every fork in history). */
+export const FORKS_OPEN_KEY = 'session_forks_open'
 
-/** Record (or replace) a session's fork link, and its origin's list of
- *  forks, together (a savepoint, so a caller's transaction holds both). A
- *  session is never its own origin. */
+/** Record (or replace) a session's fork link, its origin's list of forks,
+ *  its prompt row and its place in the open-work list, together (a
+ *  savepoint, so a caller's transaction holds them all). A session is never
+ *  its own origin. */
 export function recordForkLink(db: Handle, sessionId: string, link: ForkLink): void {
   if (link.origin === sessionId) return
   const prior = forkLinkOf(db, sessionId)
@@ -151,7 +163,11 @@ export function recordForkLink(db: Handle, sessionId: string, link: ForkLink): v
     db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORK_LINK_PREFIX + sessionId, JSON.stringify(link))
     if (prior?.origin && prior.origin !== link.origin) setForksOf(db, prior.origin, forkIdsOf(db, prior.origin).filter((s) => s !== sessionId))
     if (link.origin !== null && !forkIdsOf(db, link.origin).includes(sessionId)) setForksOf(db, link.origin, [...forkIdsOf(db, link.origin), sessionId])
-    if (link.promptId !== undefined && link.promptId !== '') db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORK_PROMPT_PREFIX + link.promptId, JSON.stringify(sessionId))
+    if (prior?.promptId && (prior.promptId !== link.promptId || link.awaitsPrompt !== true)) deleteForkPrompt(db, prior.promptId, sessionId)
+    if (link.promptId !== undefined && link.promptId !== '' && link.awaitsPrompt === true) db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(promptKey(link.promptId, sessionId), JSON.stringify(sessionId))
+    const open = openForkIds(db).filter((s) => s !== sessionId)
+    const carries = walksFork(link) && link.carried !== undefined && (link.carried.tasks.length > 0 || link.carried.lanes.length > 0)
+    db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORKS_OPEN_KEY, JSON.stringify(carries ? [...open, sessionId] : open))
     exec('RELEASE fork_link')
   } catch (err) {
     try { exec('ROLLBACK TO fork_link'); exec('RELEASE fork_link') } catch { /* rolled back */ }
@@ -159,13 +175,34 @@ export function recordForkLink(db: Handle, sessionId: string, link: ForkLink): v
   }
 }
 
-/** The fork whose start carried `promptId`, or null (F7). */
-export function forkOfPrompt(db: Handle, promptId: string): string | null {
+const promptKey = (promptId: string, fork: string): string => `${FORK_PROMPT_PREFIX}${promptId}:${fork}`
+
+/** The forks whose start carried `promptId` and still wait for its end (F7, N-C). */
+export function forksOfPrompt(db: Handle, promptId: string): string[] {
   try {
-    const r = db.prepare('SELECT value FROM store_config WHERE key = ?').get(FORK_PROMPT_PREFIX + promptId) as { value: string } | undefined
-    const v = r ? JSON.parse(r.value) as unknown : null
-    return typeof v === 'string' ? v : null
-  } catch { return null }
+    const lo = `${FORK_PROMPT_PREFIX}${promptId}:`
+    const hi = `${FORK_PROMPT_PREFIX}${promptId};`
+    return (db.prepare('SELECT key FROM store_config WHERE key >= ? AND key < ?').all(lo, hi) as Array<{ key: string }>).map((r) => r.key.slice(lo.length))
+  } catch { return [] }
+}
+
+/** Drop a fork's prompt row (N-C). */
+export function deleteForkPrompt(db: Handle, promptId: string, fork: string): void {
+  try { db.prepare('DELETE FROM store_config WHERE key = ?').run(promptKey(promptId, fork)) } catch { /* none */ }
+}
+
+/** The forks whose walked edge may still carry open work (F9). */
+export function openForkIds(db: Handle): string[] {
+  try {
+    const r = db.prepare('SELECT value FROM store_config WHERE key = ?').get(FORKS_OPEN_KEY) as { value: string } | undefined
+    const v = r ? JSON.parse(r.value) as unknown : []
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch { return [] }
+}
+
+/** A fork all of whose carried work has ended leaves the open-work list (F9). */
+export function forkWorkEnded(db: Handle, fork: string): void {
+  try { db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(FORKS_OPEN_KEY, JSON.stringify(openForkIds(db).filter((s) => s !== fork))) } catch { /* listed again, judged again */ }
 }
 
 function forkIdsOf(db: Handle, origin: string): string[] {

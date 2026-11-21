@@ -77,7 +77,7 @@ import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-ending
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { neverIdentifiedRunRowsOfSession, releaseRunByPassReportOf } from './persistence/run-by-names.js'
 import { WHY_SESSION_ENDED } from './run-by.js'
-import { forkLinkOf, forksOf, walkedForkEdges, type ForkLink } from './persistence/fork-links.js'
+import { forkLinkOf, forksOf, openForkIds, forkWorkEnded, deleteForkPrompt, type ForkLink } from './persistence/fork-links.js'
 
 /** `ended` on a session's own registration: its end event arrived. */
 export const SESSION_ENDED_BY_EVENT = 'session-end'
@@ -210,6 +210,9 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
   // F7: a /branch whose fork's start ran before this end landed is known
   // now, by the prompt id both carry: the fork is upgraded to a branch (or a
   // branch its provenance row made is corroborated).
+  // N-C: a fork's own end drops its prompt row: no later end may claim it.
+  const own = forkLinkOf(db, e.sessionId)
+  if (own?.promptId) deleteForkPrompt(db, own.promptId, e.sessionId)
   if (reason === 'resume' && typeof payload['prompt_id'] === 'string') {
     try { branchAtResumeEnd(db, e.sessionId, payload['prompt_id'], e.receivedAt) } catch { /* the fork keeps the link it has */ }
   }
@@ -399,10 +402,12 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
   // `claude stop`, a /resume of another session): no launch or lane carries
   // the fork's own id, so the query above never selects it for that work.
   const listed = new Set(rows.map((r) => r.session_id))
-  for (const fork of walkedForkEdges(db).keys()) {
+  for (const fork of openForkIds(db)) {
     if (listed.has(fork) || fork === self) continue
     const link = forkLinkOf(db, fork)
-    if (link === null || !carriesOpenWork(db, link)) continue
+    // A fork all of whose carried work has ended leaves the list, so a start
+    // never judges every fork in history (F9).
+    if (link === null || !carriesOpenWork(db, link)) { forkWorkEnded(db, fork); continue }
     const r = db.prepare(`SELECT session_id, host, pid, proc_start, proc_start_token, ended${ns ? ', proc_ns' : ''} FROM session_registry WHERE session_id = ? AND agent_id = '' AND pid IS NOT NULL AND COALESCE(ended, '') != ? AND COALESCE(kind, '') != 'worker'`)
       .get(fork, SESSION_GONE) as SelfRow | undefined
     if (r !== undefined) { rows.push(r); listed.add(fork) }
@@ -600,6 +605,9 @@ function forkedFromRead(l: ForkLink): Record<string, unknown> {
   }
   return {
     session: l.origin, kind: FORK_KIND_READ[l.kind], sign: l.sign, linked_at: isoOf(l.at),
+    ...(l.kind === 'branch' && l.awaitsPrompt === true
+      ? { corroborated: 'not yet: the client\'s provenance row alone names it a branch; the prompt id its start carried has not been matched to an end given the reason "resume"' }
+      : {}),
     ...(l.start === 'not seen'
       ? {
         start: 'not seen by the journal',

@@ -65,7 +65,7 @@ const hasLaunches = (db: RegistryHandle): boolean => {
 /**
  * What a walked edge from `origin` carries at `at`: the launches of the
  * origin's conversation (its own /clear line and what it carried in, less
- * what it carried away) with no result and not dropped, and its lanes not
+ * what it carried away) with no result (a dropped one included), and its lanes not
  * ended (stopped_at and ended both unset). Recorded on the link.
  */
 export function carriedAt(db: RegistryHandle, origin: string): { tasks: string[]; lanes: string[] } {
@@ -73,7 +73,10 @@ export function carriedAt(db: RegistryHandle, origin: string): { tasks: string[]
   const tasks: string[] = []
   const lanes: string[] = []
   if (hasLaunches(db)) {
-    const q = `SELECT task_id, session_id FROM workflow_launches WHERE ended_at IS NULL AND unlisted_at IS NULL`
+    // N-A: a launch a list had dropped (unlisted) is still carried: an
+    // unlisting is undone when a later list names the task again (D608),
+    // and through a branch that list is the branch's; only a result ends it.
+    const q = `SELECT task_id, session_id FROM workflow_launches WHERE ended_at IS NULL`
     for (const r of db.prepare(q).all() as Array<{ task_id: string; session_id: string | null }>) {
       const mine = r.session_id !== null && scope.own.includes(r.session_id) && !scope.carriedAway.tasks.has(r.task_id)
       if (mine || scope.carriedIn.tasks.has(r.task_id)) tasks.push(r.task_id)
@@ -111,4 +114,18 @@ export function carriesOpenWork(db: RegistryHandle, link: ForkLink): boolean {
     if (c.lanes.some((l) => { const [s, a] = l.split('\u0000'); return q.get(s, a) !== undefined })) return true
   }
   return false
+}
+
+/** Whether a session's conversation crosses a walked fork edge (its chain
+ *  through forks is longer than its /clear line). */
+export function crossesFork(db: RegistryHandle, sessionId: string, chain: readonly string[]): boolean {
+  return chain.length > clearLineOf(db, sessionId).length
+}
+
+/** N-D: a lane in a session's reading scope: registered in its /clear line
+ *  and not carried away, or carried in. Used only where the conversation
+ *  crosses a fork (crossesFork), so a session with none reads as before. */
+export function laneInScope(scope: WorkScope, session: string, agent: string): boolean {
+  const k = laneKey(session, agent)
+  return scope.carriedIn.lanes.has(k) || (scope.own.includes(session) && !scope.carriedAway.lanes.has(k))
 }

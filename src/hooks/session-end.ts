@@ -6,13 +6,19 @@
  * (session-ends.ts actOnSessionEnd): the session's own registration has its
  * end recorded with the reason, and an exit stops its workflows with it.
  */
-import { parseHookInput, isDirectInvocation } from './shared.js'
+import { parseHookInput, isDirectInvocation, resolveDbPath } from './shared.js'
+import { forgetForkMarkers } from './fork-event.js'
 import { holdEvent } from './held-event.js'
 import { SESSION_END_KIND } from '../persistence/held-events.js'
 import { actOnSessionEnd } from '../session-ends.js'
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
-  await holdEvent((preParsed ?? parseHookInput() ?? {}) as Record<string, unknown>, SESSION_END_KIND, 'session-end', { act: actOnSessionEnd })
+  const input = (preParsed ?? parseHookInput() ?? {}) as Record<string, unknown>
+  await holdEvent(input, SESSION_END_KIND, 'session-end', { act: actOnSessionEnd })
+  // F9's caveat: the fork pre-step's markers of an ended session go with it.
+  if (typeof input['session_id'] === 'string' && input['session_id'] !== '') {
+    try { forgetForkMarkers(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input['session_id']) } catch { /* left beside the store */ }
+  }
   process.exit(0)
 }
 

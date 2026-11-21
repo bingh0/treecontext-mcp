@@ -310,6 +310,9 @@ export function sessionsContinuing(db: RegistryHandle, sessionId: string): strin
   try {
     const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
     return continuationsWalk(sessionId, (cur) => {
+      // One /clear successor, the one the read before forks chose (the first
+      // row the store returns), so a session with no fork walks exactly as
+      // before; its walked forks are added after it by the one rule.
       const clear = later.get(JSON.stringify(cur)) as { key: string } | undefined
       return [...(clear ? [clear.key.slice('session_chain:'.length)] : []), ...walkedForksOf(db, cur)]
     })
@@ -355,19 +358,25 @@ const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_j
 function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
   // Every /clear link and walked fork edge read once; the walk is
   // sessionsContinuing's, by the same successor rule.
-  const next = new Map<string, string[]>()
-  const add = (from: string, to: string): void => { next.set(from, [...(next.get(from) ?? []), to]) }
+  // One /clear successor per session, the one the read before forks chose
+  // (the last row the scan returns wins, as it did), so a session with no
+  // fork walks exactly as before; walked forks are added after it.
+  const clearNext = new Map<string, string>()
   try {
     for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
-      try { const from = JSON.parse(r.value) as unknown; if (typeof from === 'string') add(from, r.key.slice('session_chain:'.length)) } catch { /* not a link */ }
+      clearNext.set(r.value, r.key.slice('session_chain:'.length))
     }
   } catch { /* no links */ }
-  for (const [forked, origin] of walkedForkEdges(db)) add(origin, forked)
+  const forks = new Map<string, string[]>()
+  for (const [forked, origin] of walkedForkEdges(db)) forks.set(origin, [...(forks.get(origin) ?? []), forked])
   const memo = new Map<string, string[]>()
   return (sessionId) => {
     const hit = memo.get(sessionId)
     if (hit) return hit
-    const out = continuationsWalk(sessionId, (s) => next.get(s) ?? [])
+    const out = continuationsWalk(sessionId, (s) => {
+      const c = clearNext.get(JSON.stringify(s))
+      return [...(c !== undefined ? [c] : []), ...(forks.get(s) ?? [])]
+    })
     memo.set(sessionId, out)
     return out
   }

@@ -322,3 +322,158 @@ describe('F5: a late link and its registration land together or not at all', () 
     }
   })
 })
+
+// ── round four ─────────────────────────────────────────────────────────
+
+describe('N-A: a launch a stale list dropped at the /branch is carried, and the branch\'s list names it again', () => {
+  it('the branch\'s Stop relists it and the branch\'s exit stops it', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    db.prepare("UPDATE workflow_launches SET unlisted_at = 115, unlisted_by = 'SubagentStop at 115' WHERE task_id = 't1'").run()
+    end(db, 'S1', 'resume', 120)
+    registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
+    expect(forkLinkOf(db as never, 'S2')!.carried?.tasks).toEqual(['t1'])
+    noteListedTasks(db as never, 'S2', ['t1'], 200, 'Stop of S2 at 200')
+    expect(launches(db)['t1']!.unlisted_at).toBeNull()
+    end(db, 'S2', 'prompt_input_exit', 300)
+    expect(launches(db)['t1']!.unlisted_at).toBe(300)
+  })
+})
+
+describe('N-B: the provenance row is found in the transcript\'s tail as well as its head', () => {
+  const pad = 'x'.repeat(900)
+  const carried = (fork: string, origin: string, n: number): string[] => Array.from({ length: n }, (_, i) => JSON.stringify({ type: 'user', sessionId: fork, session_id: origin, timestamp: new Date(1e12 + i * 1000).toISOString(), pad }))
+  const df = (fork: string, id: string, via: string): string => JSON.stringify({ type: 'derived-from', v: 1, sessionId: fork, sessions: [{ type: 'claude_code_session', id, via }] })
+  const write = (lines: string[]): string => { const d = mkdtempSync(join(tmpdir(), 'tc-fguard-nb-')); dirs.push(d); const p = join(d, 'f.jsonl'); writeFileSync(p, lines.join('\n') + '\n'); return p }
+  it('a long branch\'s own row past the head is read', async () => {
+    const { originFromTranscript: read } = await import('../src/forks.js')
+    expect(read(write([...carried('B', 'S1', 5000), df('B', 'S1', 'branch')]), 'B')).toMatchObject({ origin: 'S1', by: 'derived-from', via: 'branch' })
+  })
+  it('a long copy of a branch is read by its own row (the newest), never by the branch\'s inherited one', async () => {
+    const { originFromTranscript: read } = await import('../src/forks.js')
+    expect(read(write([...carried('C', 'S1', 100), df('C', 'S1', 'branch'), ...carried('C', 'S2', 5000), df('C', 'S2', 'fork')]), 'C')).toMatchObject({ origin: 'S2', via: 'fork' })
+  })
+  it('a branch made from the provenance row alone reads as not yet corroborated until the prompt id is matched', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    const t = write([df('S2', 'S1', 'branch')])
+    const link = linkForkAtStart(db as never, { session_id: 'S2', prompt_id: 'p-nb', transcript_path: t }, { at: 119, clientPid: -1, recordable: false })
+    expect(link).toMatchObject({ kind: 'branch', awaitsPrompt: true })
+    registerSelf(db as never, 'S2', self, 119)
+    const { sessionReadOf } = await import('../src/session-ends.js')
+    expect((sessionReadOf(db as never, 'S2', { clientWordsMark: 'm' })!['forked_from'] as Record<string, unknown>)['corroborated']).toMatch(/^not yet/)
+    db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S1', ?, 120)").run(JSON.stringify({ session_id: 'S1', reason: 'resume', prompt_id: 'p-nb' }))
+    end(db, 'S1', 'resume', 120, 'p-nb')
+    expect((sessionReadOf(db as never, 'S2', { clientWordsMark: 'm' })!['forked_from'] as Record<string, unknown>)['corroborated']).toBeUndefined()
+  })
+})
+
+describe('N-C: the upgrade by prompt id is bounded in time, never collides, and leaves no row behind', () => {
+  const promptRows = (db: DatabaseSync): string[] => (db.prepare("SELECT key FROM store_config WHERE key LIKE 'fork_prompt:%' ORDER BY key").all() as Array<{ key: string }>).map((r) => r.key)
+  it('an end with the same prompt id later than the window upgrades nothing, and its row goes', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); registerSelf(db as never, 'X', self, 100)
+    linkForkAtStart(db as never, { session_id: 'C2', prompt_id: 'P1' }, { at: 121, clientPid: -1, recordable: false })
+    expect(promptRows(db)).toEqual(['fork_prompt:P1:C2'])
+    end(db, 'X', 'resume', 500, 'P1')
+    expect(forkLinkOf(db as never, 'C2')).toMatchObject({ kind: 'unknown', origin: null })
+    expect(promptRows(db)).toEqual([])
+  })
+  it('two forks sharing a prompt id each keep their row; the upgrade drops the one it used', async () => {
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    linkForkAtStart(db as never, { session_id: 'A', prompt_id: 'P2' }, { at: 121, clientPid: -1, recordable: false })
+    linkForkAtStart(db as never, { session_id: 'B', prompt_id: 'P2' }, { at: 200, clientPid: -1, recordable: false })
+    expect(promptRows(db)).toEqual(['fork_prompt:P2:A', 'fork_prompt:P2:B'])
+    end(db, 'S1', 'resume', 122, 'P2')
+    expect(forkLinkOf(db as never, 'A')!.kind).toBe('branch')
+    expect(forkLinkOf(db as never, 'B')!.kind).toBe('unknown')
+    expect(promptRows(db)).toEqual([])
+  })
+  it('a fork\'s own end drops its row', async () => {
+    const { db } = await fresh()
+    linkForkAtStart(db as never, { session_id: 'C3', prompt_id: 'P3' }, { at: 121, clientPid: -1, recordable: false })
+    registerSelf(db as never, 'C3', self, 121)
+    end(db, 'C3', 'other', 130)
+    expect(promptRows(db)).toEqual([])
+  })
+})
+
+describe('item 4: a session with no fork walks its /clear successors exactly as before the fork unit', () => {
+  it('a session cleared, resumed and cleared again: one successor, the first the store returns', async () => {
+    const { db } = await fresh()
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:A1', ?)").run(JSON.stringify('S0'))
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:B1', ?)").run(JSON.stringify('S0'))
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:A2', ?)").run(JSON.stringify('A1'))
+    expect(sessionsContinuing(db as never, 'S0')).toEqual(['S0', 'A1', 'A2'])
+  })
+  it('the store-wide read of the lanes follows the one successor its read chose before the unit (the last row it scans)', async () => {
+    const { subagentLanesOfStore } = await import('../src/subagent-endings.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S0', self, 100)
+    lane(db, 'S0', 'w1', 'r1', 101)
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:A1', ?)").run(JSON.stringify('S0'))
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:B1', ?)").run(JSON.stringify('S0'))
+    expect(subagentLanesOfStore(db as never).find((l) => l.agent_id === 'w1')!.sessions).toEqual(['S0', 'B1'])
+  })
+})
+
+describe('N-D: the count line in a branch shows what the branch carried and its own, not a resumed original\'s new lanes', () => {
+  it('the resumed original\'s new lane is not the branch\'s', async () => {
+    const { db, path } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    end(db, 'S1', 'resume', 120)
+    registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
+    db.prepare("UPDATE session_registry SET resumed_at = 150, ended = NULL WHERE session_id='S1' AND agent_id=''").run()
+    launch(db, 't2', 'w2', 'S1', 160); lane(db, 'S1', 'b1', 'w2', 161)
+    db.close()
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+    try {
+      expect(store.subagentLanes('S2').map((l) => l.agent_id).sort()).toEqual(['a2'])
+      expect(store.subagentLanes('S1').map((l) => l.agent_id).sort()).toEqual(['a2', 'b1'])
+    } finally { await store.close() }
+  })
+})
+
+describe('F9: a start judges only forks that still carry open work', () => {
+  it('a fork whose carried work has ended leaves the list', async () => {
+    const { openForkIds } = await import('../src/persistence/fork-links.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110)
+    branch(db, 'S2', 'S1', 121)
+    expect(openForkIds(db as never)).toEqual(['S2'])
+    db.prepare("UPDATE workflow_launches SET ended_at = 130 WHERE task_id = 't1'").run()
+    registerSelf(db as never, 'S9', self, 400)
+    noticeGoneSessions(db as never, { session: 'S9', at: 400, probe: goneProbe })
+    expect(openForkIds(db as never)).toEqual([])
+  })
+})
+
+describe('N-E and F9: a stale worker ticket is looked up once; a session\'s markers go at its end', () => {
+  it('the negative marker is written, and forgetForkMarkers takes the markers away', async () => {
+    const { linkForkAtEvent, forgetForkMarkers } = await import('../src/hooks/fork-event.js')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const { sessionsDir } = await import('../src/session-beacon.js')
+    const { mkdirSync, readdirSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
+    const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
+    const saved = { HOME: process.env['HOME'], USERPROFILE: process.env['USERPROFILE'], B: process.env['TREECONTEXT_BINDINGS_FILE'], T: process.env['TREECONTEXT_TICKET'], L: process.env['TREECONTEXT_WORKER_SESSION'] }
+    process.env['HOME'] = home; process.env['USERPROFILE'] = home; process.env['TREECONTEXT_BINDINGS_FILE'] = join(home, '.treecontext', 'bindings.json')
+    process.env['TREECONTEXT_TICKET'] = JSON.stringify({ v: 1, run: 'gone', no_key: true, role: 'r', parent: { id: 'p' }, minted_at: 1 }); process.env['TREECONTEXT_WORKER_SESSION'] = 'worker-stale'
+    try {
+      const dbPath = resolveDbPath(proj)
+      mkdirSync(dirname(dbPath), { recursive: true })
+      const st = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 }); await st.close()
+      linkForkAtEvent({ session_id: 'W1', cwd: proj, hook_event_name: 'Stop' })
+      expect(readdirSync(sessionsDir(dbPath))).toContain('worker-linked-W1')
+      forgetForkMarkers(dbPath, 'W1')
+      expect(readdirSync(sessionsDir(dbPath))).not.toContain('worker-linked-W1')
+    } finally {
+      for (const [k, v] of [['HOME', saved.HOME], ['USERPROFILE', saved.USERPROFILE], ['TREECONTEXT_BINDINGS_FILE', saved.B], ['TREECONTEXT_TICKET', saved.T], ['TREECONTEXT_WORKER_SESSION', saved.L]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    }
+  })
+})

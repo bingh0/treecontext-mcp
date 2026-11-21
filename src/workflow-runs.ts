@@ -354,14 +354,20 @@ export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string): s
   return rows.map((r) => r.run)
 }
 
-/** The task ids of the launches a session's sweeps reach (fork-scope.ts):
- *  its /clear line's own less what a walked fork carried away, and what its
- *  walked edges carried in. */
+/** The task ids of the launches with no result a session's sweeps reach
+ *  (fork-scope.ts): its /clear line's own less what a walked fork carried
+ *  away, and what its walked edges carried in. */
 export function launchTasksInScope(db: RegistryHandle, sessionId: string): string[] {
   const scope = workScopeOf(db, sessionId, { clearLine: true })
-  const own = db.prepare(`SELECT task_id FROM workflow_launches WHERE session_id IN (${inList(scope.own.length)})`).all(...scope.own) as Array<{ task_id: string }>
+  // Only launches with no result: every query that reads this list judges
+  // nothing else (as the session-keyed SQL before forks considered), and
+  // the list does not grow with a session's history.
+  const own = db.prepare(`SELECT task_id FROM workflow_launches WHERE session_id IN (${inList(scope.own.length)}) AND ended_at IS NULL`).all(...scope.own) as Array<{ task_id: string }>
   const out = new Set(own.map((r) => r.task_id).filter((t) => !scope.carriedAway.tasks.has(t)))
-  for (const t of scope.carriedIn.tasks) out.add(t)
+  if (scope.carriedIn.tasks.size > 0) {
+    const q = db.prepare('SELECT 1 FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL')
+    for (const t of scope.carriedIn.tasks) if (q.get(t) !== undefined) out.add(t)
+  }
   return [...out]
 }
 

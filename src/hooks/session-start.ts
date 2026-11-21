@@ -23,9 +23,10 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
-import { markForkPending } from './fork-event.js'
+import { markForkPending, forgetForkMarkers } from './fork-event.js'
 import { walksFork, walkedForkOrigin, forksOf as forksOfStart } from '../persistence/fork-links.js'
-import { workScopeOf } from '../fork-scope.js'
+import { workScopeOf, crossesFork } from '../fork-scope.js'
+import { launchTasksInScope } from '../workflow-runs.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -374,6 +375,20 @@ function copyPointerOf(db: DatabaseType, chain: readonly string[]): string | nul
   return null
 }
 
+/** N-D: where a session's conversation crosses a fork, the open runs it is
+ *  shown are those with a launch in its scope (what the fork carried and its
+ *  own), never what an original resumed after the fork started since; a run
+ *  no launch names is kept. A session with no fork is shown them all, as before. */
+function runsInScope<R extends { run: string }>(db: DatabaseType, sessionId: string, chain: readonly string[], runs: R[]): R[] {
+  if (!crossesFork(db, sessionId, chain)) return runs
+  const tasks = new Set(launchTasksInScope(db, sessionId))
+  const q = db.prepare('SELECT task_id FROM workflow_launches WHERE run = ?')
+  return runs.filter((r) => {
+    const own = (q.all(r.run) as Array<{ task_id: string }>).map((x) => x.task_id)
+    return own.length === 0 || own.some((t) => tasks.has(t))
+  })
+}
+
 /** The chain a fork's start reads its runs in: the store's links, the
  *  fork's own edge among them. */
 function registryChainOfStart(db: DatabaseType, sessionId: string): string[] {
@@ -619,6 +634,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // by the time it is replayed), and the next live start does.
             try {
               const pass = noticeGoneSessions(db, { session: sessionId, continues: predecessor !== null ? [predecessor] : [], at, waiting: (s) => sessionsWaiting(dbPath, [s]) })
+              for (const s of pass.gone) { try { forgetForkMarkers(dbPath, s) } catch { /* left beside the store */ } }
               if (pass.gone.length > 0 || pass.undecided.length > 0) dbg('hook:session-start', 'sessions found gone', { gone: pass.gone.length, undecided: pass.undecided })
             } catch (err) {
               dbg('hook:session-start', 'the sessions gone could not be noticed — a later start notices them', { error: messageOf(err) })
@@ -732,7 +748,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // D491, D529, D643: the runs still open, after the lines that never give way.
             let runsPlacement: Parameters<typeof buildClearPacket>[5]
             try {
-              const open = openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), chain)
+              const open = runsInScope(db, sessionId, chain, openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), chain))
               if (open.length > 0) {
                 const at = now.getTime() / 1000
                 const live = briefs?.live ?? []
@@ -772,7 +788,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         try {
           const tree = hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId))
           if (link !== null && walksFork(link)) {
-            const open = openRunsOf(db, tree, registryChainOfStart(db, sessionId))
+            const open = runsInScope(db, sessionId, registryChainOfStart(db, sessionId), openRunsOf(db, tree, registryChainOfStart(db, sessionId)))
             runLines = composeRunsSection(open, packetRoom(SOURCE_BUDGETS.fork), now)
           } else if (link !== null && link.kind === 'copy' && link.origin !== null) {
             stays = openRunsOf(db, tree, registryChainOfStart(db, link.origin)).map((r) => r.run)

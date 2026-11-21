@@ -21,7 +21,7 @@
  */
 import { dirname } from 'node:path'
 import { readClientFile } from './subagent-endings.js'
-import { FORK_LINK_PREFIX, forkLinkOf, forkOfPrompt, recordForkLink, type ForkLink } from './persistence/fork-links.js'
+import { FORK_LINK_PREFIX, forkLinkOf, forksOfPrompt, deleteForkPrompt, recordForkLink, type ForkLink } from './persistence/fork-links.js'
 import { withCarried } from './fork-scope.js'
 import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
 
@@ -32,10 +32,13 @@ const SESSION_END = 'session-end'
 /** The session end's reason at a /branch: the original is left as a /resume leaves it. */
 export const BRANCH_END_REASON = 'resume'
 
-/** A copy's transcript is read from its head, at most this much (the rows
- *  it carried come first; a long conversation's copy is cut, never read
- *  whole, and what lies past the window is not read). */
+/** A fork's transcript is read from its head, at most this much (the rows
+ *  it carried come first; a long conversation's fork is cut, never read
+ *  whole). */
 export const FORK_TRANSCRIPT_MAX_BYTES = 4 * 1024 * 1024
+/** And from its tail, at most this much, where the head did not hold the
+ *  whole file (N-B): the two windows are all of it that is ever read. */
+export const FORK_TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024
 
 /** The words a fork's kind is read in. */
 export const FORK_KIND_WORDS: Readonly<Record<ForkLink['kind'], string>> = {
@@ -101,8 +104,14 @@ export const DERIVED_FROM_VERSION = 1
  */
 export function originFromTranscript(transcriptPath: unknown, sessionId: string): TranscriptOrigin {
   if (typeof transcriptPath !== 'string' || transcriptPath === '') return { origin: null, readable: false }
-  const text = readClientFile(transcriptPath, FORK_TRANSCRIPT_MAX_BYTES, dirname(transcriptPath), 'head')
-  if (text === null) return { origin: null, readable: false }
+  const root = dirname(transcriptPath)
+  const head = readClientFile(transcriptPath, FORK_TRANSCRIPT_MAX_BYTES, root, 'head')
+  if (head === null) return { origin: null, readable: false }
+  // N-B: a long fork's own provenance row can lie past the head (its
+  // carried rows come first): the tail is read too, the rows of both
+  // windows taken in file order, so the newest row of the fork's own wins.
+  const tail = Buffer.byteLength(head) >= FORK_TRANSCRIPT_MAX_BYTES ? readClientFile(transcriptPath, FORK_TRANSCRIPT_TAIL_BYTES, root, 'tail') : null
+  const text = tail !== null ? `${head}\n${tail}` : head
   let best: { origin: string; at: number; place: number } | null = null
   let provenance: { origin: string; via: string | null } | null = null
   const okId = (v: unknown): v is string => typeof v === 'string' && v !== '' && v !== sessionId && v.length <= 128
@@ -199,8 +208,10 @@ export function linkForkAtStart(db: RegistryHandle, input: Record<string, unknow
     // shared prompt id is corroboration, recorded when it is seen.
     const p = processOf(read.origin)
     const prompt = branch !== null && branch.session === read.origin ? `; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume"` : ''
+    const corroborated = branch !== null && branch.session === read.origin
     link = {
       origin: read.origin, kind: 'branch', at: o.at, start: 'seen', startedAt: o.at, process: p, ...via, ...keepPrompt,
+      ...(!corroborated && promptId !== '' ? { awaitsPrompt: true } : {}),
       ...(branch !== null && branch.session !== read.origin ? { disagrees: `the end sharing its prompt id is session ${branch.session}'s` } : {}),
       ...(read.carriedNamed !== undefined ? { disagrees: `its carried rows name ${read.carriedNamed}` } : {}),
       sign: `${transcriptSign(read)}${prompt}${processWords(p)}`,
@@ -216,46 +227,63 @@ export function linkForkAtStart(db: RegistryHandle, input: Record<string, unknow
     const origin = read.origin
     link = origin !== null && !isWorkerSession(db, origin)
       ? {
-        origin, kind: 'copy', at: o.at, start: 'seen', startedAt: o.at, ...via, ...keepPrompt,
+        origin, kind: 'copy', at: o.at, start: 'seen', startedAt: o.at, ...via, ...keepPrompt, ...(promptId !== '' ? { awaitsPrompt: true } : {}),
         ...(read.carriedNamed !== undefined ? { disagrees: `its carried rows name ${read.carriedNamed}` } : {}),
         sign: transcriptSign(read),
       }
-      : { origin: null, kind: 'unknown', at: o.at, start: 'seen', startedAt: o.at, ...keepPrompt, sign: !read.readable ? 'its transcript could not be read, and its start named no turn of another session' : 'its transcript names no other session, and its start named no turn of another session' }
+      : { origin: null, kind: 'unknown', at: o.at, start: 'seen', startedAt: o.at, ...keepPrompt, ...(promptId !== '' ? { awaitsPrompt: true } : {}), sign: !read.readable ? 'its transcript could not be read, and its start named no turn of another session' : 'its transcript names no other session, and its start named no turn of another session' }
   }
   link = withCarried(db, link)
   recordForkLink(db, sessionId, link)
   return link
 }
 
+/** N-C: how far from a fork's start (seconds) the original's end given the
+ *  reason "resume" may land and still be the /branch both hooks belong to:
+ *  the recordings show 9 ms between them; a stalled hook gets room. */
+export const FORK_PROMPT_WINDOW_S = 10
+
 /**
  * F7: the original's end given the reason "resume" lands after its branch's
- * start (the two hooks raced): the fork whose start carried the same prompt
- * id is a branch of the ending session. A link made as a copy or with its
- * origin not known is upgraded, carrying what the original then has open,
- * and says when; a branch the provenance row made has the corroboration
- * added. Returns the fork upgraded or corroborated, or null.
+ * start (the two hooks raced): a fork whose start carried the same prompt
+ * id, started within FORK_PROMPT_WINDOW_S of this end, is a branch of the
+ * ending session. A link made as a copy or with its origin not known is
+ * upgraded, carrying what the original then has open, and says when; a
+ * branch the provenance row made has the corroboration added. Each fork's
+ * prompt row is dropped once read here (used, or out of its window).
+ * Returns the forks upgraded or corroborated.
  */
-export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, promptId: string, at: number): string | null {
-  if (promptId === '') return null
-  const fork = forkOfPrompt(db as never, promptId)
-  if (fork === null || fork === endingSession) return null
-  const link = forkLinkOf(db, fork)
-  if (link === null || link.promptId !== promptId) return null
-  if (link.kind === 'branch') {
-    if (link.origin !== endingSession || link.sign.includes(`prompt id ${promptId}`)) return null
-    recordForkLink(db, fork, { ...link, sign: `${link.sign}; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume", which landed after it` })
-    return fork
+export function branchAtResumeEnd(db: RegistryHandle, endingSession: string, promptId: string, at: number): string[] {
+  if (promptId === '') return []
+  const out: string[] = []
+  for (const fork of forksOfPrompt(db as never, promptId)) {
+    deleteForkPrompt(db as never, promptId, fork)
+    if (fork === endingSession) continue
+    const link = forkLinkOf(db, fork)
+    if (link === null || link.promptId !== promptId || link.awaitsPrompt !== true) continue
+    if (Math.abs(at - (link.startedAt ?? link.at)) > FORK_PROMPT_WINDOW_S) continue
+    if (link.kind === 'branch') {
+      if (link.origin !== endingSession) continue
+      const { awaitsPrompt: _a, ...rest } = link
+      void _a
+      recordForkLink(db, fork, { ...rest, sign: `${link.sign}; corroborated by the prompt id ${promptId} its start shares with that session's end given the reason "resume", which landed after it` })
+      out.push(fork)
+      continue
+    }
+    if (link.kind !== 'copy' && link.kind !== 'unknown') continue
+    if (link.origin !== null && link.origin !== endingSession) continue
+    const { awaitsPrompt: _b, ...rest } = link
+    void _b
+    recordForkLink(db, fork, withCarried(db, {
+      ...rest, origin: endingSession, kind: 'branch',
+      sign: `the prompt id ${promptId} its start shares with the end of session ${endingSession} given the reason "resume"`,
+      upgraded: `at ${new Date(at * 1000).toISOString()}, from ${FORK_KIND_WORDS[link.kind]}, when that end landed after the fork's start`,
+    }))
+    out.push(fork)
   }
-  if (link.kind !== 'copy' && link.kind !== 'unknown' && !(link.kind === 'event' && link.followed !== true)) return null
-  if (link.origin !== null && link.origin !== endingSession) return null
-  const upgraded = withCarried(db, {
-    ...link, origin: endingSession, kind: 'branch',
-    sign: `the prompt id ${promptId} its start shares with the end of session ${endingSession} given the reason "resume"`,
-    upgraded: `at ${new Date(at * 1000).toISOString()}, from ${FORK_KIND_WORDS[link.kind]}, when that end landed after the fork's start`,
-  })
-  recordForkLink(db, fork, upgraded)
-  return fork
+  return out
 }
+
 
 
 /** The one line a fork is told at its start (D889). */

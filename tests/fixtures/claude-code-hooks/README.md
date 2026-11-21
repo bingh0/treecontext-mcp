@@ -541,7 +541,7 @@ the provenance row first (its `via` is `background` for the `/fork` copy,
 the branch, whose transcript holds a second row naming the original with
 `branch` and `fork`), then the rows carried from the original, which name
 its session in `session_id` or `requestSessionId` while their `sessionId`
-is the fork's (D839).
+is the fork's (D901).
 
 ### Three more 2.1.330 recordings: reviewers across three launches, and workers started by the second of three subagents
 

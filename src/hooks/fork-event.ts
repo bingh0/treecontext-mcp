@@ -123,6 +123,12 @@ function workerLinkedPath(dbPath: string, sessionId: string): string {
   return join(sessionsDir(dbPath), `worker-linked-${safeName(sessionId)}`)
 }
 
+/** The pre-step's markers of a session, removed at its end or when a
+ *  start finds it gone (F9's caveat). */
+export function forgetForkMarkers(dbPath: string, sessionId: string): void {
+  for (const p of [forkPendingPath(dbPath, sessionId), checkedPath(dbPath, sessionId), workerLinkedPath(dbPath, sessionId)]) rmSync(p, { force: true })
+}
+
 /** How a ticketed session's client id is linked to its lane when its start never reached the journal. */
 export const LINKED_BY_FIRST_EVENT = "its first event to reach the journal (its start never did)"
 
@@ -138,10 +144,10 @@ function linkWorkerClientSession(dbPath: string, sessionId: string): void {
   if (existsSync(workerLinkedPath(dbPath, sessionId))) return
   const db = openHookDb(dbPath, { timeoutMs: FORK_EVENT_TIMEOUT_MS })
   try {
-    if (!hasLegColumns(db)) return
-    const lane = trustedWorkerLane(db)
-    if (lane === null) return
-    linkClientSession(db, { sessionId: lane, agentId: WORKER_AGENT_ID }, sessionId, { linkedBy: LINKED_BY_FIRST_EVENT, at: Date.now() / 1000 })
+    // N-E: a ticket this store holds no worker for (a stale one, or another
+    // store's) is looked up once too: the marker below says so for good.
+    const lane = hasLegColumns(db) ? trustedWorkerLane(db) : null
+    if (lane !== null) linkClientSession(db, { sessionId: lane, agentId: WORKER_AGENT_ID }, sessionId, { linkedBy: LINKED_BY_FIRST_EVENT, at: Date.now() / 1000 })
   } finally { db.close() }
   try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(workerLinkedPath(dbPath, sessionId), '', { mode: 0o600 }) } catch { /* looked up again at its next event */ }
 }

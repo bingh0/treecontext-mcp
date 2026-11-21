@@ -560,7 +560,7 @@ re-decided, and the previous text is in git history.
   whose transcript does not name its original reads as a fork whose
   origin is not known. Reopens when a recording shows any of them
   otherwise, or when the client documents another link. (D897 amends
-  D876, D839 amends D897, 2026-11-21)
+  D876, D901 amends D897, 2026-11-21)
 
 ## Out of reach by construction
 
@@ -1756,7 +1756,7 @@ re-decided, and the previous text is in git history.
   to the run "r1" that had stopped with "S1"" (direction: rewords, to
   what the client's own transcript shows). Bound scenarios touched: that
   one, bound in the same change with the fork's transcript replayed.
-  (D838 amends D862, 2026-11-21)
+  (D900 reads D862, 2026-11-21)
 - **The read list of 2026-11-21, answered as its review recommended** —
   the twenty items of `docs/review/beta5-read-list-3.md` (D801, D803,
   D804). journal-workflow-continuity: the D489 outline's lane holds each

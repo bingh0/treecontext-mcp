@@ -101,7 +101,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # branch's first Stop, the run still open), as the kill rows of
   # session-killed-with-workflow-running are cut. Replay: per-session
   # client, client ended by the test, then a later session's start.
-  @D863 @D840
+  @D863 @D902
   Scenario: a branch killed with the carried run open is found gone once, as the branch, and the run reads stopped with the branch
     Given a workflow whose run "r1" was carried into the session "S2" by a /branch from the session "S1", with "s2" and "s3" "not yet ended"
     When the client's process is killed, sending no end for the session "S2", and the session "S3" starts in that checkout on the same machine
@@ -254,9 +254,9 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # at line 18, SessionStart "fork" at 19 with no prompt id, the "failed"
   # notification naming the original launch's task at 21, a list of
   # background tasks naming none at 26, SessionEnd "other" at 28) and the
-  # committed projection of the fork's own transcript (D838, D839).
+  # committed projection of the fork's own transcript (D900, D901).
   # Replay: per-session client, the fork under a stand-in of its own.
-  @D862 @D838
+  @D862 @D900
   Scenario: after "Move to background and exit" the run stays stopped with its session and carries the client's words from the fork's failed notification
     Given a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" each inside a tool call that has not returned, in the session "S1"
     When the developer exits choosing "Move to background and exit", the client ending the session "S1" with the reason "prompt_input_exit" and starting the session "S2" with the source "fork", and the first prompt of the session "S2" is the workflow's notification with the status "failed"
@@ -267,7 +267,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
 
   # Rests on terminal-exit-move-to-background and the fork's transcript.
   # Replay: per-session client.
-  @D862 @D838
+  @D862 @D900
   Scenario: the fork's failed notification does not reopen, finish or relaunch the stopped run
     Given a workflow whose run "r1" reads "stopped with its session" after the session "S1" was moved to the background, and the session "S2" forked from it
     When the workflow's notification with the status "failed" arrives in the session "S2", the client's next list of what runs in the background in the session "S2" names no task, and the session "S2" ends with the reason "other"
@@ -335,7 +335,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # Rests on no recording. What would bind it: a /branch while two subagents
   # work, then /resume on the original's id before the result. Replay:
   # per-session client.
-  @D894 @D840
+  @D894 @D902
   Scenario: a /resume of the original after a /branch leaves the branch's work where it went, and the original is told so
     Given a workflow whose run "r1" was carried into the session "S2" by a /branch from the session "S1", with "s2" and "s3" "not yet ended"
     When the developer resumes the session "S1" with /resume on its id
