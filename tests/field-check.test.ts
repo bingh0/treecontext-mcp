@@ -26,9 +26,10 @@ import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine, HELD_PENDING_FILE } from '../src/persistence/held-events.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../src/workflow-runs.js'
+import { recordSessionLink } from '../src/checkpoints.js'
 import { recordHookGap } from '../src/hooks/gap-ledger.js'
 import {
-  noteSighting, noteWorking, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
+  noteSighting, noteWorking, stopKeepsItsRun, stopLosesItsRun, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
   scriptNamesAgentType, ASSUMPTION_WORDS, TRANSCRIPT_HEAD_BYTES, TRANSCRIPT_TAIL_BYTES, checkLaunch, readWorkflowRuns, workflowRunsRow,
   FIELD_SCRIPT_PREFIX, type FieldFinding, type ConfigHandle, type WorkflowRunsReading,
 } from '../src/field-check.js'
@@ -1037,4 +1038,99 @@ describe('a finding clears when the client is seen doing again what the finding 
     expect(findingsOf(w)[0]!.clearedAt).not.toBeNull()
     expect(runsRow(doctor(w))[0]).toContain('seen working again at')
   }, 120_000)
+})
+
+describe('the ties and the replays of the clearing, and the stop that proves the path (the review of the small rulings)', () => {
+  const T1 = 1_700_000_000
+  const at = (id: 'stop-path' | 'launch-run-id', t: number, extra: { version?: string | null; run?: string } = {}) => ({ id, at: t, version: extra.version ?? '9.9.0', run: extra.run ?? null })
+
+  it('a working moment equal to the last broken one does not clear; a broken sighting at the working moment stands', () => {
+    const db = memoryConfig()
+    noteSighting(db, at('launch-run-id', T1))
+    noteWorking(db, 'launch-run-id', T1)
+    expect(readFindings(db)[0]).toMatchObject({ lastAt: T1, clearedAt: null })
+    noteWorking(db, 'launch-run-id', T1 + 100)
+    expect(readFindings(db)[0]!.clearedAt).toBe(T1 + 100)
+    // seen broken at exactly the working moment: it stands, as a new finding
+    expect(noteSighting(db, at('launch-run-id', T1 + 100))).toBe(true)
+    expect(readFindings(db)[0]).toMatchObject({ at: T1 + 100, lastAt: T1 + 100, clearedAt: null })
+    db.close()
+  })
+
+  it('an older sighting replayed after a clear changes nothing of the finding but the last moment it was seen broken', () => {
+    const db = memoryConfig()
+    noteSighting(db, { id: 'subagent-events', at: T1 + 200, version: '9.0.1', run: 'wf_b', task: 'tb', agents: 3, either: true })
+    noteWorking(db, 'subagent-events', T1 + 300)
+    const held = readFindings(db)[0]!
+    // an earlier firm sighting of another run on another version, held behind the clear
+    expect(noteSighting(db, { id: 'subagent-events', at: T1 + 100, version: '9.0.0', run: 'wf_a', task: 'ta', agents: 2, either: false })).toBe(false)
+    expect(readFindings(db)[0]).toEqual(held)
+    // one between the last broken moment and the working one moves only that moment
+    noteSighting(db, { id: 'subagent-events', at: T1 + 250, version: '9.0.2', run: 'wf_c', task: 'tc', agents: 1, either: false })
+    expect(readFindings(db)[0]).toEqual({ ...held, lastAt: T1 + 250 })
+    db.close()
+  })
+
+  // The registry as the stop's lookup reads it, in memory: a lane of session S1
+  // placed in the open run R, the session S2 continuing S1.
+  const registry = (placedBy: string | null): ReturnType<typeof memoryConfig> => {
+    const db = memoryConfig()
+    const raw = db as unknown as { exec(sql: string): void; prepare(sql: string): { run(...p: unknown[]): unknown } }
+    raw.exec('CREATE TABLE session_registry (session_id TEXT NOT NULL, agent_id TEXT NOT NULL, kind TEXT, workflow_run TEXT, workflow_wait INTEGER, workflow_placed_by TEXT, PRIMARY KEY (session_id, agent_id))')
+    raw.exec('CREATE TABLE workflow_launches (run TEXT NOT NULL, ended_at REAL, unlisted_at REAL, launched_at REAL)')
+    raw.prepare('INSERT INTO session_registry (session_id, agent_id, workflow_run, workflow_placed_by) VALUES (?, ?, ?, ?)').run('S1', 'a1', 'wf_r', placedBy)
+    raw.prepare('INSERT INTO workflow_launches (run, launched_at) VALUES (?, ?)').run('wf_r', T1)
+    return db
+  }
+  const path = '/c/projects/p/S2/subagents/workflows/wf_r/agent-a1.jsonl'
+
+  it('a stop whose path names its run is the sign working even where that very path placed the lane', () => {
+    const db = registry('stop-path')
+    expect(stopKeepsItsRun(db as never, { sessionId: 'S1', agentId: 'a1', agentTranscriptPath: path })).toBe('wf_r')
+    // and the same lane stopping with no run in its path is no loss of the path: it was placed by it
+    expect(stopLosesItsRun(db as never, { sessionId: 'S1', agentId: 'a1', agentTranscriptPath: '/c/projects/p/S2/subagents/agent-a1.jsonl' })).toBeNull()
+    db.close()
+  })
+
+  it('the lane is found along the /clear chain: a lane registered before the clear, stopping in the session after it', () => {
+    const db = registry('start')
+    expect(stopKeepsItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: path })).toBeNull()
+    recordSessionLink(db as never, 'S2', 'S1')
+    expect(stopKeepsItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: path })).toBe('wf_r')
+    expect(stopLosesItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: '/c/projects/p/S2/subagents/agent-a1.jsonl' })).toBe('wf_r')
+    db.close()
+  })
+
+  it('a store whose registry has no placement column (schema 39 to 41) reads a stop without throwing', () => {
+    const db = memoryConfig()
+    const raw = db as unknown as { exec(sql: string): void; prepare(sql: string): { run(...p: unknown[]): unknown } }
+    raw.exec('CREATE TABLE session_registry (session_id TEXT NOT NULL, agent_id TEXT NOT NULL, kind TEXT, workflow_run TEXT, PRIMARY KEY (session_id, agent_id))')
+    raw.exec('CREATE TABLE workflow_launches (run TEXT NOT NULL, ended_at REAL, unlisted_at REAL, launched_at REAL)')
+    raw.prepare('INSERT INTO session_registry (session_id, agent_id, workflow_run) VALUES (?, ?, ?)').run('S1', 'a1', 'wf_r')
+    raw.prepare('INSERT INTO workflow_launches (run, launched_at) VALUES (?, ?)').run('wf_r', T1)
+    expect(stopKeepsItsRun(db as never, { sessionId: 'S1', agentId: 'a1', agentTranscriptPath: path })).toBe('wf_r')
+    db.close()
+  })
+})
+
+describe('the default type seen working clears its finding whatever the launch was (the review of the small rulings)', () => {
+  it('a result whose run has a default subagent clears it, for a launch the journal read as naming a type too; replayed whole', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const seed = new DatabaseSync(w.dbPath!)
+    noteSighting(seed as unknown as ConfigHandle, { id: 'default-type', at: 1_000_000, version: '9.0.0' })
+    seed.close()
+    const events = recordedSession(V, THREE)
+    // The launch's script as the client sent it, read as one that may name types
+    // (the journal marks a run only where the script is read as naming none).
+    const { event, run, task } = launchOf(events)
+    const cwd = w.proj!
+    const withCwd = (e: Record<string, unknown>): Record<string, unknown> => ({ ...e, cwd, session_id: w.sessionId, transcript_path: replayedTranscriptPath(w, e, 'transcript_path') })
+    runHook(w, 'post-tool-use', withCwd({ ...event, tool_input: { ...(event['tool_input'] as Record<string, unknown>), scriptPath: '/somewhere/script.js' } }))
+    for (const s of events.filter((e) => e['hook_event_name'] === 'SubagentStart')) runHook(w, 'subagent-start', withCwd(s))
+    for (const s of events.filter((e) => e['hook_event_name'] === 'SubagentStop')) runHook(w, 'subagent-stop', { ...withCwd(s), agent_transcript_path: replayedTranscriptPath(w, s, 'agent_transcript_path') })
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM session_registry WHERE agent_type = 'workflow-subagent' AND workflow_run = ?", run)[0]).toEqual({ n: 3 })
+    runHook(w, 'user-prompt-submit', withCwd(resultOf(events, task)))
+    expect(findingsOf(w).find((f) => f.id === 'default-type')!.clearedAt).not.toBeNull()
+  }, 240_000)
 })

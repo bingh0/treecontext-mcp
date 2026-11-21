@@ -68,7 +68,7 @@
  */
 import { dirname } from 'node:path'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
-import { hasWorkflowCandidates, hasWorkflowLanes, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { hasWorkflowCandidates, hasWorkflowLanes, hasWorkflowPlacement, registryChainOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { readClientFile, sessionStopNoticerOf } from './subagent-endings.js'
 import { runFileMissingBesideSubagents, runFileFound, workflowRunOfTranscriptPath, readTaskNotificationOf, type NotificationUsage } from './workflow-runs.js'
 import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
@@ -242,9 +242,20 @@ export function noteSighting(db: ConfigHandle, s: Sighting): boolean {
   // again, a new finding from this moment (carried once more by a packet).
   // A sighting at or before the working moment (a replay of the event that
   // was cleared, or one held behind it) changes nothing but the latest moment.
-  if (was.clearedAt !== null && working !== null && s.at > working) {
-    db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify(stored), key)
-    return true
+  if (was.clearedAt !== null && working !== null) {
+    // A tie (the same moment broken and working) does not clear: the sign
+    // stands, so a sighting at the working moment raises it again too.
+    if (s.at >= working) {
+      db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify(stored), key)
+      return true
+    }
+    // An older sighting (a replay, or an event held behind the working one)
+    // changes nothing of the finding but the latest moment it was seen broken.
+    if (s.at > was.lastAt) {
+      const kept: StoredFinding = { at: was.at, last_at: s.at, version: was.version, run: was.run, task: was.task, agents: was.agents, either: was.either, carried_at: was.carriedAt }
+      db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify(kept), key)
+    }
+    return false
   }
   const earlier = s.at < was.at
   const firmer = was.either && s.either !== true
@@ -447,10 +458,12 @@ export function checkResult(db: RegistryHandle & ConfigHandle, e: { run: string;
       noteSighting(db, { id: 'subagent-events', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task, agents: count === null && done === null ? null : Math.max(count ?? 0, done ?? 0), either: !replies })
       return
     }
-    if (asked) {
-      if (lanes.some((t) => t === WORKFLOW_SUBAGENT_AGENT_TYPE)) noteWorking(db, 'default-type', e.at)
-      else noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
-    }
+    // A default subagent of the expected type reported: the sign working, for
+    // any launch (a script by path or one that calls workflow() names no
+    // type the journal can read, and a lane of the default type is still
+    // proof). Raised only where the launch's script was read as naming none.
+    if (lanes.some((t) => t === WORKFLOW_SUBAGENT_AGENT_TYPE)) noteWorking(db, 'default-type', e.at)
+    else if (asked) noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })
   } catch { /* the check never costs the recording */ }
 }
 
@@ -497,16 +510,27 @@ export function stopKeepsItsRun(db: RegistryHandle, e: { sessionId: string; agen
     if (typeof e.agentTranscriptPath !== 'string' || e.agentTranscriptPath === '') return null
     const named = workflowRunOfTranscriptPath(e.agentTranscriptPath)
     if (named === null) return null
-    return placedOpenRunOfStop(db, e) === named ? named : null
+    // The stop that places a waiting lane by its path is the sign working:
+    // it names the run, so a lane placed by that very path counts here.
+    return placedOpenRunOfStop(db, e, true) === named ? named : null
   } catch { return null }
 }
 
-function placedOpenRunOfStop(db: RegistryHandle, e: { sessionId: string; agentId: string }): string | null {
+/** The run of the open run the registry places a stopping lane in, or null.
+ *  The lane is found along the /clear chain, as the stop's own placement
+ *  finds it. A lane placed by a stop's path is no sign of the path being
+ *  lost (`byStopPathToo` false); for the path seen working it is one. */
+function placedOpenRunOfStop(db: RegistryHandle, e: { sessionId: string; agentId: string }, byStopPathToo = false): string | null {
   try {
     if (!hasWorkflowLanes(db)) return null
-    const lane = db.prepare("SELECT workflow_run, workflow_placed_by, kind FROM session_registry WHERE session_id = ? AND agent_id = ?").get(e.sessionId, e.agentId) as
-      { workflow_run: string | null; workflow_placed_by: string | null; kind: string | null } | undefined
-    if (!lane || lane.workflow_run === null || lane.workflow_placed_by === 'stop-path' || lane.kind === 'worker') return null
+    const placedBy = hasWorkflowPlacement(db) ? 'workflow_placed_by' : 'NULL AS workflow_placed_by'
+    const q = db.prepare(`SELECT workflow_run, ${placedBy}, kind FROM session_registry WHERE session_id = ? AND agent_id = ?`)
+    let lane: { workflow_run: string | null; workflow_placed_by: string | null; kind: string | null } | undefined
+    for (const sid of registryChainOf(db, e.sessionId)) {
+      lane = q.get(sid, e.agentId) as typeof lane
+      if (lane) break
+    }
+    if (!lane || lane.workflow_run === null || (!byStopPathToo && lane.workflow_placed_by === 'stop-path') || lane.kind === 'worker') return null
     const open = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1').get(lane.workflow_run)
     return open !== undefined ? lane.workflow_run : null
   } catch { return null }
