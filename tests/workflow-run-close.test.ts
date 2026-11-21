@@ -257,3 +257,32 @@ describe('a store that holds a workflow\'s run by import, or beside another name
     expect(closesIn(w, w.store!.namespace, run)).toBe(0)
   })
 })
+
+describe('whether a run has ended is read from its newest launch (D760)', () => {
+  const dirs: string[] = []
+  afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+
+  it('a run closed by an earlier build and launched again is open: the open refusal, byte for byte', async () => {
+    const { w, run, session } = await replayed(ALONE, Infinity)
+    expect(closesOf(w, run)).toBe(1)
+    // The launch is made again after the close: open, with no result.
+    const db = new DatabaseSync(w.dbPath!)
+    try {
+      db.prepare('UPDATE workflow_launches SET ended_at = NULL, unlisted_at = NULL, launched_at = (SELECT MAX(created_at) FROM nodes) + 100 WHERE run = ?').run(run)
+    } finally { db.close() }
+    const reply = await closeThroughTools(w, session, run)
+    expect(reply).toEqual({ refused: true, kind: WORKFLOW_RUN_CLOSE_REFUSAL_KIND, run, reason: WORKFLOW_RUN_CLOSE_REFUSAL })
+  })
+
+  it('an imported run that had ended when it was exported, with no launch of it here, gets the short form', async () => {
+    const { w, run } = await replayed(ALONE, Infinity)
+    const dir = mkdtempSync(join(tmpdir(), 'tc-wrc-'))
+    dirs.push(dir)
+    const file = join(dir, 'run.json')
+    expect(exportRun(w.store!, { run, project: 'p', path: 'run.json', abs: file })).toMatchObject({ status: 'built', written: true })
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 'b.db'))), retentionInterval: 1_000_000 })
+    defers.push(() => store.close())
+    await store.importJson(readFileSync(file, 'utf8'), { label: 'run.json', handoff: { file: 'run.json', importer: 'me' }, fromFile: true })
+    await expect(store.closeRun({ run, by: 'harness', reason: 'done' })).rejects.toMatchObject({ name: 'WorkflowRunCloseRefusedError', ended: true, message: WORKFLOW_RUN_CLOSE_REFUSAL_ENDED })
+  })
+})

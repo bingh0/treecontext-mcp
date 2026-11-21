@@ -11,7 +11,7 @@
  */
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { WORKFLOW_LAUNCHES_TABLE, OPENED_VIA_WORKFLOW } from './workflow-runs.js'
-import { OPENED_VIA_KEY, runOpenOf, runClosesOf, importedRunOpenedViaOf, type RunReadHandle } from './runs.js'
+import { OPENED_VIA_KEY, RUN_CLOSE_KIND, runOpenOf, runClosesOf, importedRunOpenedViaOf, importedRunRowsOf, type RunReadHandle } from './runs.js'
 
 /** The reply's kind, as the brief refusal's is `brief-for-catch-all-role`. */
 export const WORKFLOW_RUN_CLOSE_REFUSAL_KIND = 'workflow-run-close'
@@ -30,16 +30,26 @@ export class WorkflowRunCloseRefusedError extends Error {
   }
 }
 
-/** Whether a workflow's run has already ended in this store's tree:
- *  either closed here or with no live launch remaining. */
+/** Whether a workflow's run has already ended in this store's tree (D760).
+ *  Read as the census and the field check read it, from the run's newest
+ *  launch: it has ended when that launch has a result or was stopped
+ *  (the client's list stopped naming it), or when a close row of this store
+ *  is newer than the launch (a close an earlier build allowed, then the run
+ *  relaunched: the relaunch is open again, a close older than it ends
+ *  nothing). A run with no launch row here (one that arrived by import) has
+ *  ended when a close, this store's or the one that arrived, says so. */
 export function isWorkflowRunEnded(db: RegistryHandle, treeId: number | null, run: string): boolean {
-  if (runClosesOf(db as unknown as RunReadHandle, treeId, run).length > 0) return true
+  const closes = runClosesOf(db as unknown as RunReadHandle, treeId, run)
   try {
-    const anyLaunch = db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? LIMIT 1`).get(run) !== undefined
-    if (!anyLaunch) return false
-    const liveLaunch = db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1`).get(run) !== undefined
-    return !liveLaunch
-  } catch { return false }
+    const newest = db.prepare(
+      `SELECT launched_at, ended_at, unlisted_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC LIMIT 1`,
+    ).get(run) as { launched_at: number; ended_at: number | null; unlisted_at: number | null } | undefined
+    if (newest !== undefined) {
+      if (newest.ended_at !== null || newest.unlisted_at !== null) return true
+      return closes.some((c) => c.createdAt > newest.launched_at)
+    }
+  } catch { return closes.length > 0 }
+  return closes.length > 0 || importedRunRowsOf(db as unknown as RunReadHandle, treeId, run, RUN_CLOSE_KIND).length > 0
 }
 
 /** Whether `run` is a workflow's, in this store's tree. Two signals, each
