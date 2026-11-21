@@ -21,7 +21,7 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
   Scenario: a briefed subagent of a workflow is registered in both the workflow's run and its brief's run
     Given a brief for the agent type "reviewer" naming the run "login-rework" and the key "login-form"
     And a workflow launch whose script starts 1 subagent of the type "reviewer" and 2 subagents of the type "workflow-subagent"
-    When the workflow's 3 subagents are registered
+    When the workflow's 3 subagents have stopped
     Then an agent that reads the workflow's run sees 3 subagents listed, the reviewer among them
     And a reader of the store by plain SQL finds the reviewer's lane naming the workflow's run and the run "login-rework" with the key "login-form"
     And an agent that reads the workflow's run sees "login-rework" and "login-form" beside the reviewer and beside neither default subagent

@@ -6393,3 +6393,12 @@ D837 2026-11-21 [I>V]
   touches: D802 D668 D830
 # the interviewer's, under the orchestrator's instruction of 2026-11-21 relaying the owner's approval of cheap headless probes; read in the Claude Code `2.1.330` binary by the build's reviewer and confirmed by a live capture the same day: a headless `claude -p --model haiku` session with a stdio MCP probe server logging each request's `_meta` and a project hook writing each PostToolUse payload; the main agent's call carried `toolu_018E86d73quj6WrimPHUeFBL` in both, and a call made by an Agent-tool subagent (agent `af4ca76f1af43208b`) `toolu_01DYynfMhjon7L4JZzFvawTS` in both; not watched by the field check, which this round did not widen; the id is used nowhere else yet
 
+
+D812 2026-11-21 [I>V] amends D499
+  pre:   a brief for a named agent type names a run and a key of the developer's, and a workflow launch, itself a run, starts a subagent of that type [I>V]
+  trig:  the subagent has stopped [I>V]
+  resp:  the subagent belongs to both runs, linked: it is listed in the workflow's run like every other subagent of that launch, and it works under the run and key its brief names, where its checkpoint lands; its lane names both, the workflow's run names the brief's run and key beside that subagent, and the brief's run names the workflow launch each of its legs ran in, so a reader goes from the launch to the longer piece of work and back; a subagent of a named type started while its session's workflow is open waits at its start and is placed in the workflow's run at its stop, as `D669` and `D671` have it, so the listing is read once it has stopped [I>V]
+  sib:   none -- a workflow's run that lists only its unbriefed subagents, or a brief's run that cannot say which launch a leg ran in, is what this prevents, not a behaviour
+  serves: N33 N27
+  touches: D499 D669 D671 D811 D487 D289 D305 D326 D302 D479
+# the interviewer's proposal, decided under the owner's delegation of 2026-11-21 as the main session relayed it (nothing lost, lanes straight, search within and across lanes); restates `D499` whole with its trigger at the subagent's stop: in recording 2b (`workflow-reviewers-one-then-one-then-two`, Claude Code `2.1.330`) the reviewer of the first launch is placed in the workflow's run only by its stop, so at the registrations the run lists the 2 default subagents alone; the scenario's When reads "When the workflow's 3 subagents have stopped", its three Thens unchanged

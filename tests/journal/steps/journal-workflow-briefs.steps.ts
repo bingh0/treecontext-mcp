@@ -36,7 +36,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
-import { type RunWorld, stringSteps, openRunWorld, sessionClient, briefFor, seedCheckpoints, sessionStartHook, startContext } from '../run-world.js'
+import { type RunWorld, stringSteps, openRunWorld, sessionClient, briefFor, seedCheckpoints, sessionStartHook, startContext, cpLabel } from '../run-world.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, hooksSubagent, hooksLeg, briefAsAnEarlierBuildWrote, type ReplayedEvent } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { WORKFLOW_SUBAGENT_START_LINE, WORKFLOW_RUNNING_START_LINE } from '../../../src/hooks/subagent-start.js'
@@ -65,6 +65,11 @@ export interface WorkflowBriefsWorld extends RunWorld {
   picked?: { reviewer: string; default?: string }
   /** The replies of an agent's reads, by what was read. */
   replies?: Record<string, Record<string, unknown>>
+  /** D802's bridge: this build's reply text to each recorded
+   *  treecontext_insert, by the call's id, and the client the session's
+   *  one server is reached through. */
+  insertReplies?: Record<string, string>
+  recordingClient?: import('@modelcontextprotocol/client').Client
 }
 
 const DAY = 86_400
@@ -193,11 +198,87 @@ async function replayLaunch(w: WorkflowBriefsWorld, launch: RecordedLaunch): Pro
     clientRunFilesBeside(w, version, file)
     w.fired = replayRecordedSession(w, events, { lines: (l) => l < head })
   }
-  w.fired = [...w.fired, ...replayRecordedSession(w, events, { lines: (l) => l >= launch.from && l <= launch.to })]
+  if (file !== ONE_THEN_ONE_THEN_TWO.file) {
+    w.fired = [...w.fired, ...replayRecordedSession(w, events, { lines: (l) => l >= launch.from && l <= launch.to })]
+  } else await replayBridged(w, launch)
   // What the server's drain does before any agent reads: the staged calls
   // land in their lanes, and a placed lane's rows are stamped
   // "<type>@<agent id>" (workflow-runs.ts restampPlacedLanes).
   await drainStaging(w)
+}
+
+/**
+ * Recording 2b's launch, its reviewers' checkpoints written through this
+ * build (D802's bridge, the standins header's table): each recorded
+ * treecontext_insert is made through this build's server at its recorded
+ * moment, just after the call's PreToolUse, by the one server the session's
+ * agents share (its session the recording's), the call's own id carried in
+ * the request's `_meta` as Claude Code sends it (D837); the client's echo
+ * (PostToolUse, PostToolBatch) then carries this build's reply. The server's
+ * drain has landed what arrived before the result by the time the result
+ * comes (seconds later in the recording), so the staged rows are drained
+ * just before the result's line. Nothing else of the recording changes.
+ */
+async function replayBridged(w: WorkflowBriefsWorld, launch: RecordedLaunch, through?: number): Promise<void> {
+  const events = w.recorded!.events
+  const replies: Record<string, string> = (w.insertReplies ??= {})
+  if (w.recordingClient === undefined) {
+    const own = w.client
+    const ownSession = w.clientSession
+    w.recordingClient = await mcpOver(w, { ccSessionId: String(events[0]!['session_id']), projectDir: w.proj! })
+    // The harness's own client stays the one its reads go through.
+    if (own !== undefined) w.client = own
+    else delete w.client
+    if (ownSession !== undefined) w.clientSession = ownSession
+    else delete w.clientSession
+  }
+  const found = events.findIndex((e, i) => i >= launch.from && i <= launch.to && e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.status === 'completed')
+  expect(found, "the launch's result").toBeGreaterThan(launch.from)
+  // Through a line before the result: the launch so far, no result.
+  const result = through !== undefined ? through + 1 : found
+  const inserts = events.flatMap((e, i) => (i >= launch.from && i < result && e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' ? [i] : []))
+  let from = launch.from
+  const upTo = (to: number): void => {
+    const start = from
+    w.fired = [...w.fired!, ...replayRecordedSession(w, events, { lines: (l) => l >= start && l <= to, insertReplies: replies })]
+    from = to + 1
+  }
+  for (const line of inserts) {
+    upTo(line)
+    const pre = events[line]!
+    const id = String(pre['tool_use_id'])
+    const res = await w.recordingClient.callTool({ name: 'treecontext_insert', arguments: pre['tool_input'] as Record<string, unknown>, _meta: { 'claudecode/toolUseId': id } }) as { content: Array<{ type: string; text: string }> }
+    replies[id] = res.content[0]!.text
+  }
+  upTo(result - 1)
+  await drainStaging(w)
+  if (through === undefined) upTo(launch.to)
+}
+
+/** The checkpoints the recorded reviewers of `launch` wrote, as this build
+ *  answered their calls, by reviewer. */
+function writtenBy(w: WorkflowBriefsWorld, launch: RecordedLaunch): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const e of w.recorded!.events.slice(launch.from, launch.to + 1)) {
+    if (e['hook_event_name'] !== 'PreToolUse' || e['tool_name'] !== 'mcp__treecontext__treecontext_insert') continue
+    const reply = w.insertReplies?.[String(e['tool_use_id'])]
+    expect(reply, `the call ${String(e['tool_use_id'])} went through this build`).toBeDefined()
+    out.set(String(e['agent_id']), String((JSON.parse(reply!) as Record<string, unknown>)['node_id']))
+  }
+  return out
+}
+
+/** What the prompt hook printed beside the launch's result. */
+function besideTheResult(w: WorkflowBriefsWorld): string {
+  const f = w.fired!.find((x) => x.line >= w.launch!.from && x.line <= w.launch!.to && x.event === 'UserPromptSubmit' && taskNotificationOf(x.payload['prompt'])?.status === 'completed')
+  expect(f, "the launch's result reached the prompt hook").toBeDefined()
+  for (const out of f!.stdout) for (const l of out.split('\n')) {
+    try {
+      const ctx = ((JSON.parse(l) as Record<string, unknown>)['hookSpecificOutput'] as Record<string, unknown> | undefined)?.['additionalContext']
+      if (typeof ctx === 'string') return ctx
+    } catch { /* not the hook's JSON */ }
+  }
+  throw new Error('no line beside the result')
 }
 
 /** A read through the tools, parsed. */
@@ -570,13 +651,23 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     expect([launch.reviewers.length, launch.defaults.length]).toEqual([Number(r), Number(d)])
   })
 
-  // The When, "the workflow's 3 subagents are registered", is left unbound
-  // (D499's scenario stays held, its wording put to the owner): in
-  // recording 2b the reviewer, a named type started while its session's
-  // workflow is open, waits at its start and is placed in the workflow's
-  // run only by its stop (D669, D671), so at its registration the run lists
-  // the 2 default subagents alone. Replayed through the reviewer's stop,
-  // the three Thens below hold (tried 2026-11-21).
+  // D499's When as D812 has it: a named type started while its session's
+  // workflow is open waits at its start and is placed in the run at its
+  // stop (D669, D671), so the reads come once all 3 have stopped: the
+  // launch replayed through the last of their stops, the reviewer's
+  // checkpoint written through this build (D802's bridge).
+  define(/^the workflow's (3) subagents have stopped$/, async (w, n) => {
+    const launch = w.launch!
+    const ids = new Set([...launch.reviewers, ...launch.defaults])
+    expect(ids.size).toBe(Number(n))
+    const lastStop = Math.max(...w.recorded!.events.flatMap((e, i) => (i <= launch.to && e['hook_event_name'] === 'SubagentStop' && ids.has(String(e['agent_id'])) ? [i] : [])))
+    const { head } = launchesOf(w.recorded!.events)
+    clientRunFilesBeside(w, w.recorded!.version, w.recorded!.file)
+    w.fired = replayRecordedSession(w, w.recorded!.events, { lines: (l) => l < head })
+    await replayBridged(w, launch, lastStop)
+    // Every one of the 3 stopped, the result not yet arrived.
+    expect(sql(w, 'SELECT COUNT(*) AS n FROM session_registry WHERE workflow_run = ? AND stopped_at IS NOT NULL', launch.run)).toEqual([{ n: Number(n) }])
+  })
 
   define(/^an agent that reads the workflow's run sees (3) subagents listed, the reviewer among them$/, async (w, n) => {
     const reply = await read(w, 'treecontext_export', { run: w.launch!.run })
@@ -625,6 +716,141 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     namesLaunch(regs.get(second!.reviewers[0]!), second!.run)
   })
 
+  // ── D500: a reviewer writes the next number; D500: its default
+  // neighbours; D549: one launch's reviewers each write their own ────────
+  // Recording 2b (D811), its reviewers' calls made through this build
+  // (replayBridged). Its second launch is 1 reviewer alone, its third 2
+  // reviewers at once; its first 1 reviewer beside 2 default subagents.
+
+  const launchOf2b = (w: WorkflowBriefsWorld, n: number, reviewers: number, defaults: number): RecordedLaunch => {
+    const launch = pickLaunch(w, ONE_THEN_ONE_THEN_TWO.version, ONE_THEN_ONE_THEN_TWO.file, n)
+    expect([launch.reviewers.length, launch.defaults.length]).toEqual([reviewers, defaults])
+    return launch
+  }
+
+  define(/^a workflow's script starts a subagent of the type "reviewer", which writes a checkpoint and stops$/, async (w) => {
+    await replayLaunch(w, launchOf2b(w, 1, 1, 0))
+    expect(writtenBy(w, w.launch!).size, 'the reviewer wrote through this build').toBe(1)
+  })
+
+  define(/^a workflow's script starts (1|2) subagents of the type "reviewer" and each writes a checkpoint$/, async (w, n) => {
+    await replayLaunch(w, launchOf2b(w, Number(n) === 1 ? 1 : 2, Number(n), 0))
+    expect(writtenBy(w, w.launch!).size).toBe(Number(n))
+  })
+
+  /** The context the start hook printed for each of the launch's reviewers. */
+  const reviewerContexts = (w: WorkflowBriefsWorld): string[] => {
+    const starts = new Set(w.recorded!.events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' && w.launch!.reviewers.includes(String(e['agent_id'])) ? [i] : [])))
+    const out = [...startContexts(w)].filter(([line]) => starts.has(line)).map(([, c]) => String(c ?? ''))
+    expect(out).toHaveLength(w.launch!.reviewers.length)
+    return out
+  }
+
+  define(/^the context the subagent-start hook emits for the reviewer carries the brief and checkpoint number (\d+)'s text whole$/, (w, n) => {
+    const [brief] = sql<{ content: string }>(w, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'")
+    const cp = w.cps![cpLabel(w.brief!.run, w.brief!.key, Number(n))]!
+    const [row] = sql<{ content: string }>(w, 'SELECT content FROM nodes WHERE node_id = ?', cp)
+    for (const c of reviewerContexts(w)) {
+      expect(c).toContain(String(brief!.content))
+      expect(c).toContain(String(row!.content))
+      expect(c).toContain(`Checkpoint number ${n} is in effect under "${w.brief!.key}"`)
+    }
+  })
+
+  define(/^a reader of the store by plain SQL finds no query in the reviewer's lane before that context$/, (w) => {
+    const reviewer = w.launch!.reviewers[0]!
+    const tools = sql<{ tool: string | null }>(w, "SELECT json_extract(metadata_json, '$.tool_name') AS tool FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at", reviewer).map((r) => r.tool)
+    // The lane holds its calls (positive), none of them a read of the journal.
+    expect(tools.filter((t) => t !== null).length, 'the reviewer\'s calls').toBeGreaterThan(0)
+    expect(tools.filter((t) => t === 'mcp__treecontext__treecontext_query' || t === 'mcp__treecontext__treecontext_export'), 'a query of the journal').toEqual([])
+  })
+
+  define(/^the harness looking up the key "([^"]+)" receives checkpoint number (\d+), superseding number (\d+)$/, (w, key, num, prev) => {
+    const l = w.store!.lookupKey({ run: w.brief!.run, key: key! })
+    expect(l.checkpoints.map((c) => c.number)).toEqual([Number(num)])
+    const cp = l.checkpoints[0]!
+    const reviewer = w.launch!.reviewers[0]!
+    // The reviewer's own call wrote it: its node, its lane once the echo
+    // drained, superseding the one it started from.
+    expect(cp.nodeId).toBe(writtenBy(w, w.launch!).get(reviewer))
+    expect(cp.writerAgentId, 'its writer, from the echo').toBe(reviewer)
+    const [prior] = sql<{ node_id: string }>(w, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'checkpoint' AND json_extract(metadata_json, '$._checkpoint_number') = ?", Number(prev))
+    const [m] = sql<{ m: string }>(w, 'SELECT metadata_json AS m FROM nodes WHERE node_id = ?', cp.nodeId)
+    const meta = JSON.parse(m!.m) as Record<string, unknown>
+    expect([meta['_checkpoint_number'], meta['supersedes']]).toEqual([Number(num), [prior!.node_id]])
+  })
+
+  define(/^the context the subagent-start hook emits for each default subagent carries no brief$/, (w) => {
+    const starts = new Set(w.recorded!.events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' && w.launch!.defaults.includes(String(e['agent_id'])) ? [i] : [])))
+    const contexts = [...startContexts(w)].filter(([line]) => starts.has(line))
+    expect(contexts).toHaveLength(w.launch!.defaults.length)
+    for (const [, c] of contexts) expect(c).toBe(WORKFLOW_SUBAGENT_START_LINE)
+  })
+
+  define(/^the harness looking up the key "([^"]+)" receives no checkpoint written by either default subagent$/, (w, key) => {
+    const l = w.store!.lookupKey({ run: w.brief!.run, key: key! })
+    // The lookup holds the reviewer's checkpoint (the needle can fire), and
+    // none of the defaults'.
+    expect(l.checkpoints.map((c) => c.writerAgentId)).toEqual([w.launch!.reviewers[0]])
+    for (const d of w.launch!.defaults) expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'checkpoint' AND json_extract(metadata_json, '$._writer_agent_id') = ?", d)).toEqual([])
+  })
+
+  define(/^a reader of the store by plain SQL finds a lane for each default subagent holding its tool calls and a summary row$/, (w) => {
+    for (const d of w.launch!.defaults) {
+      const rows = sql<{ kind: string | null; tool: string | null }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$.tool_name') AS tool FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", d)
+      expect(rows.filter((r) => r.tool !== null).length, `${d}'s calls`).toBeGreaterThan(0)
+      expect(rows.filter((r) => r.kind === 'subagent-summary'), `${d}'s summary`).toHaveLength(1)
+    }
+  })
+
+  define(/^the subagent-stop hook's output blocks neither default subagent's stop$/, (w) => {
+    const stops = w.fired!.filter((f) => f.event === 'SubagentStop' && w.launch!.defaults.includes(String(f.payload['agent_id'])))
+    expect(stops).toHaveLength(w.launch!.defaults.length)
+    for (const f of stops) {
+      expect(f.hooks, 'the stop reached the subagent-stop hook').toContain('subagent-stop')
+      const decisions = f.stdout.flatMap((o) => o.split('\n')).flatMap((l) => { try { return [(JSON.parse(l) as Record<string, unknown>)['decision']] } catch { return [] } })
+      expect(decisions.filter((d) => d === 'block')).toEqual([])
+    }
+  })
+
+  define(/^the context the subagent-start hook emits for each of the (\d+) reviewers carries checkpoint number (\d+)$/, (w, n, num) => {
+    const contexts = reviewerContexts(w)
+    expect(contexts).toHaveLength(Number(n))
+    for (const c of contexts) expect(c).toContain(`Checkpoint number ${num} is in effect under "${w.brief!.key}"`)
+  })
+
+  define(/^the harness looking up the key "([^"]+)" receives (\d+) checkpoints in effect, numbered (\d+) to (\d+), no number written twice$/, (w, key, n, first, last) => {
+    const l = w.store!.lookupKey({ run: w.brief!.run, key: key! })
+    const numbers = l.checkpoints.map((c) => c.number)
+    expect(numbers).toHaveLength(Number(n))
+    expect(new Set(numbers).size).toBe(numbers.length)
+    expect([Math.min(...numbers.map(Number)), Math.max(...numbers.map(Number))]).toEqual([Number(first), Number(last)])
+    // Each the reviewer's own, in its own lane once its echo drained.
+    const wrote = writtenBy(w, w.launch!)
+    expect(l.checkpoints.map((c) => [c.writerAgentId, c.nodeId]).sort()).toEqual([...wrote.entries()].sort())
+  })
+
+  define(/^the line beside the workflow's result says (\d+) subagents worked under the brief$/, (w, n) => {
+    expect(besideTheResult(w)).toContain(` ${n} subagent${Number(n) === 1 ? '' : 's'} worked under the brief of the run "${w.brief!.run}" and the key "${w.brief!.key}".`)
+  })
+
+  const numberOf = (w: WorkflowBriefsWorld, node: string): number => Number(sql<{ n: number }>(w, "SELECT json_extract(metadata_json, '$._checkpoint_number') AS n FROM nodes WHERE node_id = ?", node)[0]!.n)
+
+  define(/^the line beside the workflow's result names the reviewer with checkpoint number (\d+)$/, (w, num) => {
+    const wrote = [...writtenBy(w, w.launch!).entries()]
+    expect(wrote).toHaveLength(1)
+    const [reviewer, node] = wrote[0]!
+    expect(numberOf(w, node!)).toBe(Number(num))
+    expect(besideTheResult(w)).toMatch(new RegExp(`"${reviewer}"[^;]*, under the brief of the run "${w.brief!.run}" and the key "${w.brief!.key}", writing checkpoint ${num} there`))
+  })
+
+  define(/^the line beside the workflow's result names each reviewer with the checkpoint number it wrote$/, (w) => {
+    const line = besideTheResult(w)
+    for (const [reviewer, node] of writtenBy(w, w.launch!)) {
+      expect(line).toMatch(new RegExp(`"${reviewer}"[^;]*, under the brief of the run "${w.brief!.run}" and the key "${w.brief!.key}", writing checkpoint ${numberOf(w, node)} there`))
+    }
+  })
+
   // ── D500/D499 outline: a launch of reviewers and default subagents ─
   // Only the sizes a recording holds bind (LAUNCH_SIZES): 2 reviewers and
   // 0 default subagents (2.1.328), 2 and 2 (2.1.330's first launch), 1 and
@@ -643,7 +869,9 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     await seedCheckpoints(w, w.brief!.run, key!, Number(n), 'reviewer')
   })
 
-  const sizes = LAUNCH_SIZES.map((s) => `${s.reviewers} subagents of the type "reviewer" and ${s.defaults}`).join('|')
+  // "1 subagent" where the scenario spells one, "1 subagents" where an
+  // outline's row puts its number in the plural sentence.
+  const sizes = LAUNCH_SIZES.map((s) => `${s.reviewers} subagents? of the type "reviewer" and ${s.defaults}`).join('|')
   define(new RegExp(`^a workflow's script that starts (${sizes}) subagents of the type "workflow-subagent"$`), (w, size) => {
     const [reviewers, defaults] = /^(\d+) .* and (\d+)$/.exec(size!)!.slice(1).map(Number)
     const s = LAUNCH_SIZES.find((x) => x.reviewers === reviewers && x.defaults === defaults)!

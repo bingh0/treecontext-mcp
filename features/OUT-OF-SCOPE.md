@@ -1763,6 +1763,14 @@ re-decided, and the previous text is in git history.
   not clear; the sign that a message held more than one task notification
   never clears (adds). Bound scenarios touched: none; the three are new
   and bound. (D831, D832, 2026-11-21)
+- **A briefed reviewer's registration read at its stop** —
+  journal-workflow-briefs "a briefed subagent of a workflow is registered
+  in both the workflow's run and its brief's run": the When "the
+  workflow's 3 subagents are registered" reads "the workflow's 3 subagents
+  have stopped" (rewords; D812 amends D499): a named type started while
+  its session's workflow is open is placed in the run at its stop (D669,
+  D671). Bound scenarios touched: none; it was held and is now bound.
+  (D812, 2026-11-21)
 - **A subagent's note is never left out of its own lane** —
   journal-workflows, read-list item B3 answered no and the build fixed
   (D802 amends D796): the D511 outline's repeat is made once "a1" is

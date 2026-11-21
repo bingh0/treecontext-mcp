@@ -508,27 +508,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // bound D499's legs of each launch, the D500/D499 outline's rows of 1
     // reviewer beside 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64),
     // D507's tree scenario and its count-line outline (3|1, 1|1, 3|2).
-    // Held, each with why:
-    //  - D499's registration: its When, "the workflow's 3 subagents are
-    //    registered", is left unbound: in 2b the reviewer, a named type
-    //    started while the workflow is open, waits at its start and is
-    //    placed in the run only by its stop (D669, D671), so at registration
-    //    the run lists the 2 default subagents alone; a rewording is put to
-    //    the owner (the Thens hold once the reviewer has stopped);
-    //  - D500's next number, D500's default subagents beside a reviewer and
-    //    D549's outline (rows of 1 and 2 reviewers): each reads a checkpoint
-    //    a recorded reviewer wrote through treecontext_insert; the replay
-    //    fires hooks only, so the call must be made through this build's
-    //    server at its recorded moment, which waits for the insert bridge
-    //    of D802 (tests/journal/standins.ts, `insertReplies`, not merged);
+    // Then D499's registration, its When at the subagents' stops (D812),
+    // D500's next number and its default subagents, and D549's outline
+    // bound from 2b, each recorded reviewer's treecontext_insert made
+    // through this build's server at its recorded moment (D802's bridge).
+    // Held:
     //  - D549's 64 reviewers each sent back once: an extreme size (D665),
     //    and whether a reviewer of an inferred key is sent back at all is
     //    deferred to after the release (D810, against D326).
     scenarios: [
-      "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
-      "a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number",
-      "a default subagent beside a briefed reviewer is a default subagent as any other",
-      "<count> reviewers in one launch that start from checkpoint number <start> each write a number of their own",
       "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
       "a brief for `general-purpose` reaches its subagents outside a workflow and inside one",
       "an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result",
