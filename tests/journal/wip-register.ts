@@ -353,25 +353,17 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // start). Unit 5's fixes bound D528's session still running in another
     // terminal (the same recording, S1's client a stand-in that stays
     // alive). Still held, each with what would unblock it:
-    //  - the D528 outline's row 3|1|2: a recording of a session killed while
-    //    a workflow of 3 has 1 subagent finished and 2 working (the exit of
-    //    terminal-exit-with-workflow-running holds that shape, but no kill);
-    //  - the D519 exit outline: its Given says the working subagents made 4
-    //    tool calls each and its last Then that their lanes hold 4; in
-    //    terminal-exit-with-workflow-running each is inside one call that
-    //    has not returned, and the client sends no PostToolUse for it, so
-    //    the lane holds no call (the client's PreToolUse is not a captured
-    //    row); its row of 1 subagent has no recording either;
-    //  - D489's outline and D490: a Then says the working subagents hold
-    //    "rows from before and after the /clear", but in
-    //    terminal-clear-with-subagents-running they wrote no row before it
-    //    (a PreToolUse is no captured row); the outline's row 3|0|3 and
-    //    D490's "all still working" have no recording (one of the 3 had
-    //    finished before the /clear);
-    //  - D489's two /clears: the recording
-    //    (terminal-two-clears-with-subagents-running) has one subagent
-    //    finished before the first /clear, and the two working ones write
-    //    nothing in the middle session;
+    // (Read list 3, approved 2026-11-21 (D803 to D807), took the D528
+    // outline's row 3|1|2, the D519 exit outline, D489's outline and two
+    // /clears and D490 out of this list: D489's 3|0|3 row and D490 bind from
+    // step A of terminal-clear-stop-restart (2.1.327), its 3|1|2 row from
+    // terminal-clear-with-subagents-running and its two /clears from
+    // terminal-two-clears-with-subagents-running (2.1.330), each reworded
+    // to what a lane holds when a call open at the /clear is captured at
+    // its return; the exit is a plain scenario at 3|1|2 over
+    // terminal-exit-with-workflow-running, its working subagents holding no
+    // row; the kill row 3|1|2 reads that recording cut before its end
+    // event, as D543's kill row does.)
     //  - D637's Agent-tool subagent live across a /clear; D649 (a session
     //    end with the reason "resume" or "logout" while a workflow is open);
     //    D650 (/compact while a workflow runs); D528's session of another
@@ -412,12 +404,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    records tie to one subagent (0.1.0-beta.4 journaled every subagent
     //    of a type under one writer). Row 349|5 is an extreme size (D665).
     scenarios: [
-      "a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent",
-      "a workflow carried across two /clears keeps one lane for each subagent and its result line arrives in the third session",
       "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
-      "a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session",
-      "an exit stops a workflow of <total> subagents with its session, settling each subagent at the session's end",
-      "a killed session's workflow of <total> subagents is settled when the next session's start notices it gone",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "sessions from before beta.5 with no end recorded are left as they are at the first beta.5 session start",
       "a session that ends with the reason <reason> while its workflow's run is open leaves the run open",
@@ -503,6 +490,24 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // D530/D633's two workers still going under one subagent after the
     // result (the detached recording has one). The build behind them is
     // tried on the recorded sizes in tests/worker-starts.test.ts.
+    // Read list 3, answered 2026-11-21 (D803): the chain outline became a
+    // plain scenario at depth 2 and the outlived scenario two of one worker
+    // each (D808), bound from workflow-worker-starts-a-worker and
+    // workflow-detached-worker-alive-at-result, so they left this list.
+    // Held, each waiting for a recording the owner chose to make instead
+    // of rewording (D811; docs/review/beta5-recording-script-2.md):
+    //  - D499's registration, D499's legs of each launch, D500's next number
+    //    and its default subagents, the D500/D499 outline's rows 1|2|3|3,
+    //    1|2|3|1 and 1|2|3|64, and D549's outline (rows of 1 and of 2
+    //    reviewers writing under "login-form"): recording 2b, one reviewer
+    //    beside two default subagents under the run "login-rework" and the
+    //    key "login-form", then a launch of one reviewer and a third of two;
+    //  - D507's tree scenario (3 default subagents, the second starting 1
+    //    worker): recording 1g; D507's count-line outline, rows 3|1 and 3|2:
+    //    recordings 1g and 1h (the second subagent starting 2 workers);
+    //  - D549's 64 reviewers each sent back once: an extreme size (D665),
+    //    and whether a reviewer of an inferred key is sent back at all is
+    //    deferred to after the release (D810, against D326).
     scenarios: [
       "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
       "the brief's run names the workflow launch each of its legs ran in",
@@ -516,8 +521,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "an old brief and the subagent that joins its run are said by name",
       "a worker a workflow's subagent starts makes the run read as a tree",
       "the line beside the result counts <workers> workers apart from <subagents> subagents",
-      "a chain of <depth> workers under one workflow subagent reads as a tree <depth> levels deep",
-      "a worker that outlived its workflow's result stops reading not yet ended when it finishes or is noticed gone",
     ],
   },
   {

@@ -360,8 +360,9 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   reg.define(/^the client's session-end event is wired$/, async (w: WorkflowContinuityWorld) => {
     const event = sessionEndEvent()
     const held = await expectWired(w, event, SESSION_END_KIND)
-    // Every reason the client was recorded giving reached the hook.
-    expect([...new Set(held.map((h) => h.recorded['reason']))].sort()).toEqual(['clear', 'other', 'prompt_input_exit'])
+    // Every reason the client was recorded giving reached the hook ("resume"
+    // is the /branch recordings' end of the session left behind, 2.1.330).
+    expect([...new Set(held.map((h) => h.recorded['reason']))].sort()).toEqual(['clear', 'other', 'prompt_input_exit', 'resume'])
     for (const { row } of held) expect(row['agent_id']).toBeNull()
     // Claude Code runs SessionEnd hooks within a shared 1.5 s unless an
     // entry asks for longer; the hook's write may wait longer on a busy store.

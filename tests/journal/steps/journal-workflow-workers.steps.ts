@@ -36,8 +36,12 @@ import { mcpOver, parseTool } from '../world.js'
 import { type RunWorld, stringSteps, openRunWorld } from '../run-world.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker, type ReplayedEvent, type Outcome, type WorkerSpec } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
-import { OUTCOME_LIVE, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
-import type { TicketFields } from '../../../src/ticket.js'
+import { OUTCOME_LIVE, OUTCOME_WITH_SUMMARY, OUTCOME_PHANTOM } from '../../../src/subagent-endings.js'
+import { mintTicket, TICKET_ENV, type TicketFields } from '../../../src/ticket.js'
+import { NOTICED_BY_STATUS } from '../../../src/persistence/leg-registry.js'
+import { hostProbe } from '../../../src/persistence/process-probe.js'
+import { execFileSync } from 'node:child_process'
+import { hostname } from 'node:os'
 import { parentsDifferLine } from '../../../src/run-read.js'
 
 const VERSION = '2.1.330'
@@ -67,6 +71,8 @@ export interface WorkflowWorkersWorld extends RunWorld {
     finish?: () => Promise<Outcome>
     /** The bridge a scenario set for its later lines. */
     bridge?: Record<string, string>
+    /** The moments just before and after the status call read the registry. */
+    statusAt?: number[]
     next: number
   }
 }
@@ -171,6 +177,16 @@ function runningWorker(w: WorkflowWorkersWorld, ticket: TicketFields, name: stri
     return rows[0]!.session_id
   })
   return { registered, finish }
+}
+
+/** The process that started `pid` (its parent), as the OS reports it. */
+function parentOf(pid: number): number {
+  const out = process.platform === 'win32'
+    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ParentProcessId`], { encoding: 'utf8' })
+    : execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' })
+  const ppid = Number(out.trim())
+  expect(ppid, `the parent of ${pid}`).toBeGreaterThan(1)
+  return ppid
 }
 
 /** The added context the prompt hook gave beside the result. */
@@ -351,6 +367,173 @@ export const workflowWorkersDefiner = (reg: Registry<WorkflowWorkersWorld>): voi
     expect(w.wk!.beside).toContain(`a worker of "${agent}" is still going`)
   })
 
+  // ── D530: a chain of workers ─────────────────────────────────────────
+  // workflow-worker-starts-a-worker (2.1.330): the subagent's Bash call runs
+  // `treecontext run` (the outer worker, its ticket declaring the launching
+  // session, as `$CLAUDE_CODE_SESSION_ID` gives it); the outer worker's own
+  // Claude Code session makes a Bash call that runs `treecontext run` again
+  // (the inner worker, declaring the outer worker's client session); the
+  // inner answers, then the outer, then the subagent stops. The outer
+  // worker's recorded events are replayed as its client sent them, with the
+  // ticket and lane the test's door handed it; the inner worker's are not
+  // (the stand-in is that worker).
+
+  define(/^a workflow subagent "(agent-a\d)" that starts a headless worker, that worker starting the next, (2) workers in all$/, async (w, name, n) => {
+    await recordWorkflow(w, 'workflow-worker-starts-a-worker.ndjson')
+    const { events } = w.wk!
+    const main = String(events[0]!['session_id'])
+    // The calls that ran `treecontext run` from the subagent's lane or a
+    // worker's session (the main agent's own `treecontext run --help`
+    // before the launch started nothing).
+    const bash = events.flatMap((e, line) => (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Bash' && /\btreecontext run\b/.test(String((e['tool_input'] as Record<string, unknown>)['command']))
+      && (typeof e['agent_id'] === 'string' || e['session_id'] !== main) ? [{ line, e }] : []))
+    expect(bash, 'two starting calls: the subagent\'s and its worker\'s').toHaveLength(Number(n))
+    const outerCall = bash.find((c) => typeof c.e['agent_id'] === 'string')!
+    const innerCall = bash.find((c) => c.e['agent_id'] === undefined && c.e['session_id'] !== main)!
+    const outerClient = String(innerCall.e['session_id'])
+    const innerClient = [...workerSessionsOf(events)].find((x) => x !== outerClient)!
+    expect(innerClient).toBeDefined()
+    const outerStart = events.findIndex((e) => e['session_id'] === outerClient)
+    const doorLine = (e: Record<string, unknown>): string => /\(session (worker-[0-9a-f]+)\)/.exec(String((e['tool_response'] as Record<string, unknown>)['stdout'] ?? ''))![1]!
+    w.wk!.names[name!] = String(outerCall.e['agent_id'])
+    let next = 0
+    const bridge: Record<string, string> = {}
+    const until = (to: number, env?: Record<string, string>, only?: (x: string) => boolean): void => {
+      const from = next
+      w.wk!.fired.push(...replayRecordedSession(w, events, { lines: (l, e) => l >= from && l < to && String(e['session_id']) !== innerClient && (only === undefined || only(String(e['session_id']))), doorWorkerSessions: bridge, ...(env ? { env } : {}) }))
+      next = to
+    }
+    until(outerStart)
+    // The outer worker: the real door, left running until its client's
+    // recorded events have made the inner call.
+    const outerTicket: TicketFields = { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: main } }
+    const outer = runningWorker(w, outerTicket, 'outer', 'outer note', 'outer')
+    const outerId = await outer.registered
+    const outerEnv = { [TICKET_ENV]: mintTicket(outerTicket), TREECONTEXT_WORKER_SESSION: outerId }
+    until(innerCall.line, outerEnv, (x) => x === outerClient)
+    next = outerStart
+    until(innerCall.line, undefined, (x) => x !== outerClient)
+    // The inner worker, its ticket declaring the outer worker's client
+    // session, as the outer worker's shell gives it.
+    const inner = await runWorker(w, spec({ run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: outerClient } }), 'inner')
+    expect(inner.exitCode, inner.stderr).toBe(0)
+    bridge[doorLine(innerCall.e)] = inner.sessionId!
+    const mark = next
+    until(outerCall.line, outerEnv, (x) => x === outerClient)
+    next = mark
+    until(outerCall.line, undefined, (x) => x !== outerClient)
+    expect((await outer.finish()).exitCode).toBe(0)
+    bridge[doorLine(outerCall.e)] = outerId
+    w.wk!.workers.push(outerId, inner.sessionId!)
+    w.wk!.bridge = bridge
+    // The rest replays from the subagent's call on, the two worker sessions
+    // left out as replayUntil leaves them.
+    w.wk!.next = next
+  })
+
+  define(/^the workflow's result arrives and an agent reads the workflow's run from the top$/, async (w) => {
+    resultArrives(w)
+    await readTheRun(w)
+  })
+
+  define(/^the agent's reply carries all (2) workers, each with its own lane and summary, each saying it is a worker and naming the lane that started it$/, (w, n) => {
+    const all = listed(w)
+    expect(all.map((x) => x.entry.lane).sort()).toEqual([...w.wk!.workers].sort())
+    expect(all).toHaveLength(Number(n))
+    expect(treeOf(w).count).toBe(Number(n))
+    for (const { under, entry } of all) {
+      expect(entry.marked).toBe('worker')
+      expect(entry.started_by, `${entry.lane} names the lane that started it`).toBe(under)
+      expect([entry.reading, typeof entry.summary_pointer], `${entry.lane}'s summary`).toEqual([OUTCOME_WITH_SUMMARY, 'string'])
+      expect(sql(w, "SELECT 1 FROM nodes WHERE node_id = ? AND session_key = ?", entry.summary_pointer!, entry.lane), `${entry.lane}'s summary is in its own lane`).toHaveLength(1)
+    }
+  })
+
+  define(/^the agent sees the first worker under "(agent-a\d)" and worker number (2) under worker number (1)$/, (w, name, last, parent) => {
+    const tree = treeOf(w).tree
+    expect(tree.map((t) => t.lane)).toEqual([named(w, name!)])
+    const first = tree[0]!.workers
+    expect(first.map((x) => x.lane)).toEqual([w.wk!.workers[Number(parent) - 1]])
+    expect((first[0]!.workers ?? []).map((x) => x.lane)).toEqual([w.wk!.workers[Number(last) - 1]])
+  })
+
+  // ── D530, D633: a worker that outlived the result ────────────────────
+  // workflow-detached-worker-alive-at-result (2.1.330), as for the run that
+  // closes with a worker still going: the result is replayed while the
+  // test's door runs its worker.
+
+  define(/^a closed workflow run whose worker under "(agent-a\d)" reads "not yet ended", on this host$/, async (w, name) => {
+    await recordWorkflow(w, 'workflow-detached-worker-alive-at-result.ndjson')
+    const [call] = w.wk!.calls
+    expect(w.wk!.calls).toHaveLength(1)
+    w.wk!.names[name!] = call!.agent
+    replayUntil(w, call!.line + 1)
+    const worker = runningWorker(w, { run: 'wfw1d', role: 'probe-worker', noKey: true, parent: { id: 'probe-parent' } }, 'outlived', 'outlived note', 'lint clean')
+    w.wk!.workers.push(await worker.registered)
+    w.wk!.finish = worker.finish
+    resultArrives(w)
+    await readTheRun(w)
+    expect((w.wk!.read!['run_read'] as { facts: { state: string } }).facts.state).toBe('closed')
+    const all = listed(w)
+    expect(all.map((x) => [x.under, x.entry.lane, x.entry.reading])).toEqual([[call!.agent, w.wk!.workers[0], OUTCOME_LIVE]])
+    // Registered on this host, by its process.
+    expect(sql(w, "SELECT host FROM session_registry WHERE session_id = ? AND agent_id = 'worker'", w.wk!.workers[0]!)).toEqual([{ host: hostname() }])
+  })
+
+  define(/^the worker finishes with its last output "lint clean"$/, async (w) => {
+    const out = await w.wk!.finish!()
+    expect(out.exitCode, out.stderr).toBe(0)
+  })
+
+  define(/^an agent that reads the workflow's run sees the worker under "(agent-a\d)" with its summary "lint clean", no longer reading "not yet ended"$/, async (w, name) => {
+    await readTheRun(w)
+    const all = listed(w)
+    expect(all).toHaveLength(1)
+    expect([all[0]!.under, all[0]!.entry.lane]).toEqual([named(w, name!), w.wk!.workers[0]])
+    expect(all[0]!.entry.reading).toBe(OUTCOME_WITH_SUMMARY)
+    expect(all[0]!.entry.reading).not.toBe(OUTCOME_LIVE)
+    const [row] = sql<{ content: string }>(w, 'SELECT content FROM nodes WHERE node_id = ?', all[0]!.entry.summary_pointer!)
+    expect(row?.content).toContain('lint clean')
+  })
+
+  // Its door is gone first (killed from outside, nothing of it left to
+  // write the worker's end), then the worker's process exits on its own:
+  // no summary, no exit time, its registration as the door left it.
+  define(/^the worker's process exits without a summary and the status call next reads the registry on this host$/, async (w) => {
+    const worker = w.wk!.workers[0]!
+    const [reg] = sql<{ pid: number | null }>(w, 'SELECT pid FROM session_registry WHERE session_id = ? AND agent_id = \'worker\'', worker)
+    expect(reg?.pid, 'the worker\'s process is on record').not.toBeNull()
+    const door = parentOf(reg!.pid!)
+    process.kill(door, 'SIGKILL')
+    const until = Date.now() + 30_000
+    while (hostProbe.exists(door) && Date.now() < until) await new Promise((r) => setTimeout(r, 25))
+    await w.wk!.finish!().catch(() => undefined)
+    while (hostProbe.exists(reg!.pid!) && Date.now() < until + 30_000) await new Promise((r) => setTimeout(r, 25))
+    expect(hostProbe.exists(reg!.pid!), 'the worker\'s process has exited').toBe(false)
+    expect(registration(w, worker).ended, 'nothing retired it yet').toBeNull()
+    w.wk!.statusAt = [Date.now() / 1000]
+    const client = w.client ?? await mcpOver(w)
+    parseTool(await client.callTool({ name: 'treecontext_status', arguments: {} }))
+    w.wk!.statusAt.push(Date.now() / 1000)
+  })
+
+  define(/^an agent that reads the workflow's run sees the worker under "(agent-a\d)" no longer reading "not yet ended"$/, async (w, name) => {
+    await readTheRun(w)
+    const all = listed(w)
+    expect(all.map((x) => [x.under, x.entry.lane])).toEqual([[named(w, name!), w.wk!.workers[0]]])
+    expect(all[0]!.entry.reading).toBe(OUTCOME_PHANTOM)
+  })
+
+  define(/^a reader of the worker's registration by plain SQL finds it retired as a phantom, with the moment it was noticed, the status call as what noticed it, and no summary row and no exit time$/, (w) => {
+    const worker = w.wk!.workers[0]!
+    const r = registration(w, worker)
+    expect([r.ended, r.noticed_by, r.stopped_at]).toEqual(['phantom', NOTICED_BY_STATUS, null])
+    const [from, to] = w.wk!.statusAt!
+    expect(r.noticed_at!).toBeGreaterThanOrEqual(from! - 1)
+    expect(r.noticed_at!).toBeLessThanOrEqual(to! + 1)
+    expect(sql(w, "SELECT 1 FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", worker)).toEqual([])
+  })
+
   // ── D531, D633: the call and the ticket's declared parent ────────────
   // workflow-1-subagent-1-worker (2.1.330): the subagent's Bash call runs
   // `treecontext run` and waits; its output's door line names the worker.
@@ -409,7 +592,7 @@ export const workflowWorkersDefiner = (reg: Registry<WorkflowWorkersWorld>): voi
     expect(e.parents_differ).toMatch(/the two parents differ$/)
   })
 
-  define(/^a reader of the worker's registration by plain SQL finds (the session "s\d"|the name "[^"]+") as its parent, unchanged and marked declared$/, (w, declared) => {
+  define(/^a reader of the worker's registration by plain SQL finds (the session "s\d"|the name "[^"]+") as its parent, unchanged, as the ticket declared it$/, (w, declared) => {
     const id = named(w, /"([^"]+)"/.exec(declared!)![1]!)
     const r = registration(w, w.wk!.workers[0]!)
     // Unchanged: the id the ticket declared, never the subagent the read
