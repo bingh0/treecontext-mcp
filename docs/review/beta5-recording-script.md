@@ -164,10 +164,14 @@ cd "${1:-.}" || exit 1
 while :; do
   python3 - <<'PY'
 import json,glob,sys
-stop=0; calls=0
-for f in glob.glob('dump/*.json'):
-    try: e=json.load(open(f))
+stop=0; calls=0; ev=[]
+for f in sorted(glob.glob('dump/*.json')):
+    try: ev.append(json.load(open(f)))
     except Exception: continue
+# only what came after the newest workflow launch, so an older try left in dump is not counted
+last=max([i for i,e in enumerate(ev) if e.get('hook_event_name')=='PreToolUse' and e.get('tool_name')=='Workflow'], default=-1)
+if last<0: print('no workflow launched yet -> wait'); sys.exit(0)
+for e in ev[last:]:
     n=e.get('hook_event_name'); t=e.get('agent_type')
     if n=='SubagentStop' and t=='workflow-subagent': stop+=1
     if n=='PreToolUse' and t=='workflow-subagent' and 'pause.sh' in str((e.get('tool_input') or {}).get('command','')) and 'cat ' not in str((e.get('tool_input') or {}).get('command','')): calls+=1
