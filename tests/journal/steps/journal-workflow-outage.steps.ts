@@ -21,7 +21,7 @@
  *    set them (D688).
  * The scenarios' names for things are the recordings' (the scenario's "r1"
  * is the run the recording's launch opened, "s2" the second subagent it
- * started), and the scenarios' clock times (10:02, 10:07, 11:00, 11:30) are
+ * started), and the scenarios' clock times (10:02, 10:07, 11:00) are
  * the moments the hooks received the events the scenario names: a hook
  * reads the wall clock, so a test cannot set it, and each is read back
  * within the window of the hook process that received it.
@@ -561,7 +561,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     await lockWrites(w)
   })
 
-  reg.define(/^the result arrives, the store can be written again at (?:11:30) with (0|12) of the held events lost, and later the next session starts$/, async (w: WorkflowOutageWorld, lost: unknown) => {
+  reg.define(/^the result arrives, the store can be written again later with (0|12) of the held events lost, and later the next session starts$/, async (w: WorkflowOutageWorld, lost: unknown) => {
     const wo = w.wo!
     const outage = wiredLines(wo, wo.outageFrom, wo.resultLine)
     const n = Number(lost)
@@ -569,7 +569,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     const lostLines = new Set(outage.slice(0, n))
     fire(w, outage, { lost: (l) => lostLines.has(l), clock: wo.clock! })
     fire(w, [wo.resultLine], { clock: wo.clock! })
-    // "11:30" is when the drain writes, in this process: its clock is the
+    // "later" is when the drain writes, in this process: its clock is the
     // real one, so the moment is checked as after the store came back.
     await unlock(w)
     wo.unlockedAt = Date.now() / 1000
@@ -669,12 +669,13 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     await makeRoom(w)
     const tombs = tombstonesOf(w, wo.run)
     expect(tombs).toHaveLength(1)
-    // The scenario names the archive "archive-2026-11.db"; the store writes
-    // one export-format .json per run (FlatStore.archiveRunCallsForRoom), so
-    // the name is listed for the owner and the path checked is the
-    // tombstone's own.
-    expect(String(name)).toBe('archive-2026-11.db')
+    // The scenario names the archive "archive/workflow-run-r1.json", "r1"
+    // standing for the client's run id: the store writes one export-format
+    // .json per run beside it (FlatStore.archiveRunCallsForRoom), and the
+    // tombstone's path is that file.
+    expect(String(name)).toBe('archive/workflow-run-r1.json')
     wo.archivePath = tombs[0]!.path
+    expect(wo.archivePath.split(/[\\/]/).slice(-2)).toEqual(['archive', `workflow-run-${wo.run.replace(/[^A-Za-z0-9._-]/g, '_')}.json`])
     expect(existsSync(wo.archivePath)).toBe(true)
   })
 
@@ -737,7 +738,7 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     w.wo!.runRead = await readRun(w)
   })
 
-  reg.define(/^the agent sees that the captured tool calls of "(?:r1)" are archived, in "(?:archive-2026-11\.db)"$/, (w: WorkflowOutageWorld) => {
+  reg.define(/^the agent sees that the captured tool calls of "(?:r1)" are archived, in "(?:archive\/workflow-run-r1\.json)"$/, (w: WorkflowOutageWorld) => {
     const wo = w.wo!
     const path = wo.archivePath!
     expect(tombstonesOf(w, wo.run).map((t) => t.path)).toEqual([path])

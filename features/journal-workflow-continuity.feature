@@ -20,18 +20,18 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   @D489
   Scenario Outline: a workflow of <total> subagents carries on across a /clear as one run with one lane for each subagent
-    Given a workflow whose run "r1" has <total> subagents, <finished> finished and <working> still working, launched by the main agent of the session "S1", each subagent with rows written before a /clear
+    Given a workflow whose run "r1" has <total> subagents, <finished> finished and <working> still working, launched by the main agent of the session "S1"
     When the developer types /clear, the packet for the new session "S2" is put together, and the <working> subagents still working finish under the session "S2" and the workflow's result arrives there
     Then a reader of the store by plain SQL finds each of the <working> subagents with exactly one lane, holding its rows from before and after the /clear, in the order their events happened
     And an agent in the session "S2" that reads the run "r1" sees none of the <working> subagents ended at the /clear
     And the packet handed to the session "S2"'s agent names the run "r1" as still going, with <total> subagents, <finished> ended and <working> "not yet ended"
     And a reader of the store by plain SQL finds one run "r1", opened in the session "S1" and closed at the moment the result arrived in the session "S2"
     And a reader of the store by plain SQL finds no second run for that workflow
-    And an agent in the session "S2" that reads the run "r1" and its lanes sees the main agent's rows of the session "S1" from before the /clear, and the rows of each of the <total> subagents from before the /clear, each in its own lane
+    And an agent in the session "S2" that reads the run "r1" and its lanes sees the main agent's rows of the session "S1" from before the /clear, each in its own lane
 
     Examples:
       | total | finished | working |
-      | 1     | 0        | 1       |
+      | 3     | 0        | 3       |
       | 3     | 1        | 2       |
 
   @D489
@@ -56,10 +56,10 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   @D490
   Scenario: a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session
-    Given a workflow whose run "r1" has 3 subagents, "s1" finished and "s2" and "s3" still working with rows written in the session "S1"
-    When the developer types /clear, the packet for the session "S2" is put together, and "s2" and "s3" go on writing rows under the session "S2"
-    Then a reader of the store by plain SQL finds each of the 2 subagents still working reading "not yet ended" and holding 1 lane with rows from before and after the /clear
-    And the packet handed to the session "S2"'s agent names the run "r1" with 2 subagents "not yet ended"
+    Given a workflow whose run "r1" has 3 subagents, all still working, with no row yet written in the session "S1"
+    When the developer types /clear, the packet for the session "S2" is put together, and the 3 subagents go on writing rows under the session "S2"
+    Then a reader of the store by plain SQL finds each of the 3 subagents still working reading "not yet ended" and holding 1 lane with rows from after the /clear
+    And the packet handed to the session "S2"'s agent names the run "r1" with 3 subagents "not yet ended"
 
   # ---- an exit (D519, D520)
 
@@ -200,12 +200,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | the main agent |
 
   @D610
-  Scenario: a result that arrives after the stop was noticed corrects the run to finished
-    Given a workflow whose run "r1" reads "stopped before finishing", with "s2" and "s3" settled as "ended without a stop event"
-    When the workflow's result arrives, naming "s2" and "s3" as finished
-    Then an agent that reads the run "r1" sees it finished, and "s2" and "s3" as the result has them
-
-  @D610
   Scenario Outline: a workflow launched before a /clear that <event> reads <reads> when the new session's list <list>
     Given a workflow whose run "r1" was launched in the session "S1" and is still running after a /clear started the session "S2"
     And the workflow <event>
@@ -247,8 +241,17 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     Examples:
       | total | replayed | ran  |
       | 3     | 2        | 1    |
-      | 3     | 3        | 0    |
       | 3     | 0        | 3    |
+
+  @D524
+  Scenario: a relaunch of a finished run with all 3 replayed reads as one run launched twice
+    Given a workflow whose run "r1" of 3 subagents finished with all 3 ended with a summary, and is relaunched
+    And the client replays the 3 from their saved results with no event for them
+    When the relaunched workflow's result arrives
+    Then a reader of the store by plain SQL finds one run "r1", reopened at the relaunch and closed again when the result arrived
+    And an agent that reads the run "r1" sees it launched twice, with the moment of each launch
+    And a reader of the store by plain SQL finds one lane and one summary each for the 3 replayed subagents, the same rows as before the relaunch
+    And the line the journal puts beside the workflow's result says 3 subagents were replayed from saved results and 0 ran
 
   @D616
   Scenario Outline: a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch
@@ -262,31 +265,26 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
     Examples:
       | total | finished | working |
-      | 1     | 0        | 1       |
+      | 3     | 0        | 3       |
       | 3     | 1        | 2       |
 
   # ---- a /restart (D603, D604)
 
   @D603
-  Scenario Outline: a /restart that reports <after> afterwards is the same conversation going on
+  Scenario: a /restart that reports the same session id afterwards is the same conversation going on
     Given a Claude Code session "S1" with history in the journal, no work running in the background, an update of the client installed, and its last captured events staged and not yet in the store
-    When the developer runs /restart and the client restarts and resumes the session, reporting <after>
+    When the developer runs /restart and the client restarts and resumes the session, reporting the same session id
     Then the context the session-start hook emits after the restart carries no re-orientation packet
     And a reader of the store by plain SQL finds nothing of the session "S1"'s thread recorded as ended at the restart
-    And an agent that reads the session's history sees the rows from before and after the restart as one thread, <linked>
+    And an agent that reads the session's history sees the rows from before and after the restart as one thread, under the session "S1"
     And a reader of the store by plain SQL finds every event captured before the restart in the store before any event of the resumed session
-
-    Examples:
-      | after                   | linked                                                   |
-      | the same session id     | under the session "S1"                                   |
-      | the new session id "S2" | with the session "S2" linked to "S1" as its continuation |
 
   @D604
   Scenario: a /restart is not read as an unrelated conversation
     Given a Claude Code session "S1" with history in the journal, a chapter summary and a bookmark, and no work running in the background
-    When the developer runs /restart to apply an update of the client and the client resumes the session under the new session id "S2"
+    When the developer runs /restart to apply an update of the client and the client resumes the session under the same session id "S1"
     Then the context the session-start hook emits after the restart carries 0 chapter summaries, 0 bookmarks and 0 recent developer turns
-    And a reader of the store by plain SQL finds "S2" linked to "S1" as its continuation
+    And a reader of the store by plain SQL finds the rows from before and after the restart under the session "S1"
 
   # ---- who may not close a workflow's run (D542, D543)
 
@@ -554,7 +552,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   @D588
   Scenario Outline: a result that arrives while the journal is unavailable is recorded late and the next session is told its record <outcome>
     Given a workflow whose run "r1" is running while the journal can save nothing, and still cannot when the workflow's result arrives at 11:00
-    When the result arrives, the store can be written again at 11:30 with <lost> of the held events lost, and later the next session starts
+    When the result arrives, the store can be written again later with <lost> of the held events lost, and later the next session starts
     Then the line the journal puts beside the workflow's result says the journal is unavailable and carries no counts
     And a reader of the store by plain SQL finds the held events of "r1" written and the run "r1" closed at 11:00
     And the packet handed to the new session's agent says the record of the run "r1" <outcome>
@@ -584,9 +582,9 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   @D592
   Scenario: a read of a run partly archived says which part and where the archive is
-    Given a workflow's run "r1" whose captured tool calls were moved to the archive "archive-2026-11.db" to make room
+    Given a workflow's run "r1" whose captured tool calls were moved to the archive "archive/workflow-run-r1.json" to make room
     When an agent reads the run "r1"
-    Then the agent sees that the captured tool calls of "r1" are archived, in "archive-2026-11.db"
+    Then the agent sees that the captured tool calls of "r1" are archived, in "archive/workflow-run-r1.json"
 
   # ---- the client changing what it sends (D570 as amended by D585, D571, D572)
 

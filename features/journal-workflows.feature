@@ -503,7 +503,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And the main agent and the subagent "a1" each wrote a row at the same instant 09:14:02
     When a reader of the store by plain SQL chooses the main agent's rows and lays the lanes of the main agent and "a1" side by side by their times
     Then the reader finds the main agent's 10 tool calls, none of them stamped with a subagent as writer, and no row of the 64 subagents among them
-    And the reader sees both rows at 09:14:02, neither marked as before the other
+    And the reader sees both rows at 09:14:02, each with the sequence number it was given at capture, and no claim that one of them happened before the other
 
   @D561
   Scenario: no row of a large workflow is missing its writer or the time its event happened

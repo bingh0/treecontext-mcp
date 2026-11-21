@@ -1625,6 +1625,40 @@ re-decided, and the previous text is in git history.
   suite's register until the build round that makes the hooks wait for
   every subagent lands, their old step definitions removed with no
   consumer left. (D741 amends D314, 2026-11-20)
+- **The read list of 2026-11-20, approved whole** — the sixteen
+  proposals of `docs/review/beta5-read-list.md`, each written as the
+  list has it (D785, D788). journal-workflow-reading: the packet's
+  scenario of open runs gives the status word "running" for "r7" and
+  carries no status word for it (rewords; D749's other words wait for a
+  client that gives one); a read of an open run is of a run the client
+  still lists as running after a /clear, last heard from at its last
+  tool call (rewords); the D567 outline's row 2|3|3|0 reads 1|2|2|0
+  (rewords, one run line); D568's run is 8 subagents, 6 with a summary,
+  2 of those structured replies, 2 left in and 6 counted out (rewords);
+  D589's export is of that run, its title "of 8 subagents" following
+  its Given (rewords; D791); the named type of D545 is a "reviewer"
+  (rewords). journal-workflow-continuity: the D489 outline drops the
+  subagents' rows from before the /clear and its row 1|0|1 reads 3|0|3
+  (narrows); D490's subagents are all 3 still working with no row
+  before the /clear, its When and Thens reading 3 (rewords); D603's row
+  of a new session id is removed and the outline is a plain scenario at
+  the same id, and D604 resumes under the same id "S1", its rows before
+  and after under "S1" (narrows; D789); D524's row 3|3|0 is a scenario
+  of its own, a finished run relaunched with all 3 replayed, its steps
+  the outline's at those values without the step of the 0 that ran
+  again (rewords, the interviewer's steps beside the approved Given);
+  D616's row 1|0|1 reads 3|0|3 (rewords); D610's scenario of a result
+  arriving after the stop was noticed is removed (narrows); the archive
+  "archive-2026-11.db" reads "archive/workflow-run-r1.json" and "at
+  11:30" reads "later" (rewords). journal-workflows: under load the two
+  rows of one instant each carry the sequence number given at capture,
+  with no claim that one happened before the other (rewords; D790).
+  D551's main-agent search is unchanged, waiting for its recording;
+  D760's short refusal is approved in the words built. Bound scenarios
+  touched: the archive scenario of D592 and the late-record outline of
+  D588, their step patterns changed with the words; the rest were held
+  in the suite's register and stay there, retitled where a title
+  changed. (D788, D789, D790, D791, 2026-11-21)
 
 ---
 
@@ -1665,3 +1699,5 @@ The owner's rulings of 2026-11-20 (D730 to D787) added four Sanctioned
 changes: the eight outlines of one row made plain scenarios, the close
 asked from the command line, the packet's clip and a reachable number of
 subagents, and every subagent's start and stop waiting out an outage.
+The owner's approval of the read list on 2026-11-21 (D788 to D791) added
+one Sanctioned change, its sixteen rewordings in one entry.

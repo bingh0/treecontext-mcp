@@ -6139,3 +6139,40 @@ D787 2026-11-20 [I>V]
   serves: N33
   touches: D742 D743 D785 D786
 # the visionary, 2026-11-20 evening, by structured questions: the go-ahead, the option he chose, in the interviewer's wording
+
+D788 2026-11-21 [V]
+  resp:  "read-list okay all `16` proposed changes" [V]
+  ->     boundary
+  serves: N33
+  touches: D785 D491 D749 D567 D568 D589 D740 D489 D490 D603 D604 D524 D616 D610 D545 D551 D560 D752 D592 D588 D755 D760
+# the visionary, 2026-11-21, his words whole, the backticks only the grammar's mark for a number in a quote, on the read list of `D785` (`docs/review/beta5-read-list.md`): each of its sixteen proposed sentences is applied as written there; item 13 changes no words, the scenario of `D551`'s main-agent search waiting for its recording; item 16 approves the short refusal of `D760` in the words the build already gives (`src/workflow-run-close.ts`); where an approved sentence leaves a ruling's text behind, the ruling is restated by `D789` to `D791`; where a sentence asked for words the list did not give, a title, a step beside it, the words added are the interviewer's and are named on the fence's Sanctioned changes
+
+D789 2026-11-21 [I>V] amends D603
+  pre:   a Claude Code session with history in the journal, no work running in the background, and an update of the client installed [I>V]
+  trig:  the developer runs `/restart`, the client restarts and resumes the same session [I>V]
+  resp:  the journal treats it as the same conversation going on, not as a `/clear` or a cold start: no re-orientation packet is handed to the agent, which still has its conversation, and nothing of the thread is retired as though it had ended; the client keeps the session id across the restart, and the session's history before and after it reads as one thread under that id; no captured event is left waiting across the restart, as `D513` has it for a headless exit; no rule is added for a workflow, the client refusing to restart while work runs in the background, so a workflow has finished and its run is closed, or was stopped by the developer first [I>V]
+  sib:   D604
+  serves: N34 N33 N35
+  touches: D603 D788 D785 D489 D513 D519 D328 D547 D167 D162 D569 D536 D570
+# restates `D603` whole without the case of a new session id at a restart, which the client was not seen to give (read-list item 8, approved by `D788`); the outline of `D603` became a plain scenario at its row of the same session id, a one-row outline being refused by the strict feature lint; `D603` had no spread line
+
+D790 2026-11-21 [I>V] amends D560
+  pre:   a main agent launches a workflow of {64} subagents and keeps working while they run; all {65} agents write at once, some of the journal's writing falls behind, and one subagent makes {3} tool calls in the same instant [I>V]
+  trig:  the workflow's result has arrived, and a reader rebuilds each agent's history from the store alone [I>V]
+  resp:  every row stands on its own: it carries when its event happened, which agent wrote it, in which lane and of which run, and its content, and nothing about it has to be worked out from its neighbours; choosing any one agent's rows and putting them in the order of their times gives that agent's history from its start to its end, for the main agent and for each subagent alike, with no row of the main agent's stamped as a subagent's and none folded into another's; the lanes are laid side by side by their times, and no order is promised or made up between two rows of different agents in the same instant: each row carries the sequence number it was given at capture (`D752`), which is the order of capture and no claim that one of them happened before the other; rows one agent wrote in the same instant read back in the same order every time, and that order claims nothing about which came first; under load the journal may be late and is never incomplete: a row stored late carries the time its event happened, and no row, writer or time is dropped to keep up [I>V]
+  why:   {64} is the size of the largest probe run so far, and {65} is those subagents and the main agent; {3} is the interviewer's example of one agent's calls in one instant [I>V]
+  sib:   D561
+  spread: with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone
+  serves: N33 N34 N39
+  touches: D560 D752 D788 D487 D509 D513 D374 D481 D482 D539 D556 D169 D283 N37
+# restates `D560` whole with the capture sequence number of `D752` placed, in the words of read-list item 14 approved by `D788`; this settles the pull between `D752` and `D560` that `D752`'s note left for the visionary: the number orders capture and claims no order between agents
+
+D791 2026-11-21 [I>V] amends D740
+  pre:   a workflow's run of `8` subagents, `6` with a summary, `2` of those structured replies [I>V]
+  trig:  the developer or an agent exports that run in its default form [I>V]
+  resp:  the export is written as any run's default export is, each subagent's summary in it; the reply says how many subagents' replies the file holds and that they can quote whatever those subagents saw; it is a notice, and nothing has to be acknowledged before the file is written [I>V]
+  why:   `8`, `6` and `2` are the recording `workflow-subagent-endings`, the one run whose summaries include structured replies (read-list item `5`, approved by `D788`) [I>V]
+  sib:   none -- a file of a thousand machine-written replies committed by someone who was told only that it held summaries is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D740 D589 D788 D732 D665 D586 D567 D302 D300 D492 D177
+# restates `D740`, and so `D589`, whole at the recorded run; the scenario's title reads "a workflow run's default export of 8 subagents says how many replies it holds", the title's number following the approved Given

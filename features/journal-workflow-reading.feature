@@ -121,7 +121,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   Scenario: the packet after a /clear carries a section on the runs still open after the chapter and the bookmark
     Given the main lane's chapter summary "plan: wire the login form; next: write its tests" and its newest bookmark "at: CSRF test failing in login.test"
     And the workflow run "r7" labeled "audit the login flow" of 64 subagents still open, paused by the developer 3 hours ago: 61 ended, among them "agent-a01", 2 of the ended ones having given no stop, and 3 not yet ended: "agent-a09" labeled "reviewer", "agent-a10" and "agent-a11" with no label known
-    And the journal last heard from any of the subagents of "r7" at 15:42, and the client's latest event gives the status word "paused" for it
+    And the journal last heard from any of the subagents of "r7" at 15:42, and the client's latest event gives the status word "running" for it
     And the workflow run "r8" with no label known, still open, waiting for a usage limit to reset, for which the client gives no status word
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent carries the chapter summary first, the bookmark next, and after them a section on the runs still open naming "r7"
@@ -129,7 +129,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the packet names "r8" with "label unknown"
     And the packet says "agent-a09" is "not yet ended"
     And the packet's section on the runs still open carries no "running"
-    And the packet carries "paused" for "r7", marked as the client's word
+    And the packet carries no status word for "r7"
     And the packet carries neither "paused" nor "waiting" for "r8"
     And the packet names "agent-a09" with "reviewer", "agent-a10" and "agent-a11" as pointers
     And the packet counts 61 ended and names none of them, "agent-a01" among them
@@ -153,9 +153,9 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D491
   Scenario: a read of an open run says what the packet says of it
-    Given the workflow run "r7" still open, paused by the developer, its subagent "agent-a09" having sent no stop and the journal last heard from it at 15:42
+    Given the workflow run "r7" still open after a /clear, the client listing it as running, its subagent "agent-a09" having sent no stop and the journal last hearing from it at its last tool call after the /clear
     When an agent reads the run "r7"
-    Then the agent that reads the run sees "agent-a09" as "not yet ended", never "running", and the run last heard from at 15:42
+    Then the agent that reads the run sees "agent-a09" as "not yet ended", never "running", and the run last heard from at that call's moment
 
   @D539
   Scenario: the briefs give way first, to one line
@@ -267,10 +267,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D545
   Scenario: a workflow subagent of a named agent type searches its role's earlier trail and the plan as today
-    Given the workflow run "r7" whose subagent "agent-a08" is of the agent type "tester"
-    And an earlier tester subagent whose trail mentions "login form fixtures", and the main agent's plan "plan: wire the login form"
+    Given the workflow run "r7" whose subagent "agent-a08" is of the agent type "reviewer"
+    And an earlier reviewer subagent whose trail mentions "login form fixtures", and the main agent's plan "plan: wire the login form"
     When "agent-a08" searches "login" without asking for more
-    Then the reply "agent-a08" receives carries the earlier tester's trail and the plan
+    Then the reply "agent-a08" receives carries the earlier reviewer's trail and the plan
 
   @D546
   Scenario: a default subagent's search does not return every default subagent of every workflow
@@ -399,7 +399,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Examples:
       | runs | subagents | briefed | left |
       | 1    | 1         | 0       | 1    |
-      | 2    | 3         | 3       | 0    |
+      | 1    | 2         | 2       | 0    |
 
   @D567
   Scenario: a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike
@@ -409,16 +409,16 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D568
   Scenario: a default handoff does not commit every workflow subagent's structured reply unwarned
-    Given developer A's store holding the workflow run "r7" of 64 subagents, each ending with a structured reply, none under a brief
+    Given developer A's store holding the workflow run "r7" of 8 subagents, 6 of them ending with a summary, 2 of those a structured reply, none under a brief
     When A exports a handoff without choosing a form
-    Then the file A commits holds none of the 64 structured replies, and the tool's reply says 64 were left out
+    Then the file A commits holds neither of the 2 structured replies, and the tool's reply says 6 were left out
 
   @D589
-  Scenario: a workflow run's default export of 1 subagent says how many replies it holds
-    Given the workflow run "r7" of 1 subagent, each with a summary, most of them structured replies
+  Scenario: a workflow run's default export of 8 subagents says how many replies it holds
+    Given the workflow run "r7" of 8 subagents, 6 with a summary, 2 of those structured replies
     When an agent exports the run "r7" in its default form through the tools
-    Then the file written holds the 1 subagent's summary, as any run's default export does
-    And the tool's reply says the file holds 1 subagent's replies and that they can quote whatever those subagents saw
+    Then the file written holds each of the 6 subagents' summaries, as any run's default export does
+    And the tool's reply says the file holds 6 subagents' replies and that they can quote whatever those subagents saw
     And the file is written on that one call and the tool's reply asks no acknowledgement
 
   @D591
