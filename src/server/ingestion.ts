@@ -49,6 +49,7 @@ import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearW
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
+import { ownerOf } from '../fork-owner.js'
 
 /**
  * What the IngestionLoop needs from a backend: the MemoryStore surface
@@ -823,7 +824,9 @@ export class IngestionLoop {
             // from its registration: its rows name it, never the type every
             // default subagent shares, and the run they belong to.
             const stamp = (() => {
-              try { return agentStampOf(this.ctx.store.database, row.sessionId, row.agentType, row.agentId) } catch { return { writer: laneWriterOfAgent(row.agentType, row.agentId), run: null } }
+              // D904: a row staged under the original's id before a link
+              // moved its subagent is stamped from the row's owner now.
+              try { return agentStampOf(this.ctx.store.database, (row.sessionId ? ownerOf(this.ctx.store.database, { sessionId: row.sessionId, agentId: row.agentId }) : row.sessionId), row.agentType, row.agentId) } catch { return { writer: laneWriterOfAgent(row.agentType, row.agentId), run: null } }
             })()
             meta._writer = stamp.writer
             if (row.agentId != null) meta._writer_agent_id = row.agentId

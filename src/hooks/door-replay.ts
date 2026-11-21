@@ -39,6 +39,7 @@ import { noteOutage } from '../persistence/outage.js'
 import { noteBackgroundTasks } from './background-tasks.js'
 import { sessionStartDoor, sessionStartWhole } from './session-start.js'
 import { dbg } from '../debug.js'
+import { forkPreStepAtReplay } from './fork-event.js'
 
 /** Replay one waiting event through its hook's code, the recorded moment
  *  its clock. Throws for a hook with no replay (a ledger line of a build
@@ -106,6 +107,9 @@ export class DoorReplayer {
         at: e.receivedAt, dbPath: this.dbPath, handle: this.handle, store: unclosable(store), namespace: e.door.namespace,
         client: e.door.client, waitedAt: e.door.schema, outage: e.door.outage ?? null, gaps: [],
       }
+      // D904, Argon 7: the fork link this event shows, and its owner by its
+      // recorded moment (re-homing), on this connection, in this transaction.
+      forkPreStepAtReplay(raw as never, this.dbPath, input, e.receivedAt)
       await withReplay(ctx, () => dispatch(e, input, ctx))
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
       if (e.cut) {

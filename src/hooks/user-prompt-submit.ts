@@ -7,6 +7,7 @@ import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
 import { keepClientWords, summaryOfNotification } from '../workflow-client-words.js'
 import { sessionStopNoticerOf, sessionsContinuing } from '../subagent-endings.js'
+import { forkTellLineOf } from './fork-event.js'
 import { forkLinkOf } from '../persistence/fork-links.js'
 import { registryChainOf } from '../persistence/session-registry.js'
 import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification } from '../workflow-runs.js'
@@ -87,8 +88,11 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // that waited for the upgrade (session-start.ts sessionStartDoor), told
     // once, as context beside this prompt.
     const notice = typeof session_id === 'string' && session_id !== '' ? passNoticeOf(dbPath, session_id) : null
+    // D905: a fork linked after its start is told, once, the line its
+    // start would have told it.
+    const forkLine = typeof session_id === 'string' && session_id !== '' ? forkTellLineOf(dbPath, session_id) : null
     const tell = (lines: string[]): void => {
-      const text = promptContextOf(notice, lines)
+      const text = promptContextOf(notice, forkLine !== null ? [forkLine, ...lines] : lines)
       if (text !== '') process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }) + '\n')
     }
 

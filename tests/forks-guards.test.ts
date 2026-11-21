@@ -610,3 +610,89 @@ describe('the mover: what a branch\'s link moves, in one transaction, and what i
     expect([ownerOfTask(db, 't1'), forkLinkOf(db as never, 'S2')]).toEqual(['S1', null])
   })
 })
+
+describe('owner resolution (D904): an event under the original\'s id after the move acts as the owner, at each entry path', () => {
+  /** S1 launches r1 with lane a2, ends at a /branch into S2 at 121 (the move). */
+  const moved = async (): Promise<{ db: DatabaseSync; path: string }> => {
+    const f = await fresh()
+    registerSelf(f.db as never, 'S1', self, 100)
+    launch(f.db, 't1', 'r1', 'S1', 110); lane(f.db, 'S1', 'a2', 'r1', 111)
+    end(f.db, 'S1', 'resume', 120)
+    registerSelf(f.db as never, 'S2', self, 121); branch(f.db, 'S2', 'S1', 121)
+    return f
+  }
+  it('the rule: a moved subagent, a moved task, a registered row, a session with no fork', async () => {
+    const { ownerOf } = await import('../src/fork-owner.js')
+    const { db } = await moved()
+    registerSelf(db as never, 'X', self, 100); registerSubagent(db as never, 'X', 'x1', 'Explore', self, 101)
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'a2' })).toBe('S2')
+    expect(ownerOf(db as never, { sessionId: 'S1', taskId: 't1' })).toBe('S2')
+    expect(ownerOf(db as never, { sessionId: 'X', agentId: 'x1' })).toBe('X')
+    expect(ownerOf(db as never, { sessionId: 'S1' })).toBe('S1')
+    // a second branch moves it on; the event under the first original still finds it.
+    registerSelf(db as never, 'S4', self, 200); branch(db, 'S4', 'S2', 200)
+    expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'a2' })).toBe('S4')
+  })
+  it('the hook entry: a late SubagentStop under the original\'s id is given the owner; a session never marked opens nothing', async () => {
+    const { ownerAtEntry, markMovedFrom } = await import('../src/hooks/fork-event.js')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const { mkdirSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
+    const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
+    const undo = inHome(home)
+    try {
+      const dbPath = resolveDbPath(proj)
+      mkdirSync(dirname(dbPath), { recursive: true })
+      const st = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 }); await st.close()
+      const db = new DatabaseSync(dbPath)
+      registerSelf(db as never, 'S1', self, 100)
+      launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+      registerSelf(db as never, 'S2', self, 121); branch(db, 'S2', 'S1', 121)
+      db.close()
+      const unmarked = { session_id: 'S1', cwd: proj, hook_event_name: 'SubagentStop', agent_id: 'a2' }
+      ownerAtEntry(unmarked)
+      expect(unmarked.session_id).toBe('S1')
+      markMovedFrom(dbPath, 'S1')
+      const late = { session_id: 'S1', cwd: proj, hook_event_name: 'SubagentStop', agent_id: 'a2' }
+      ownerAtEntry(late)
+      expect(late.session_id).toBe('S2')
+      const own = { session_id: 'S1', cwd: proj, hook_event_name: 'PostToolUse' }
+      ownerAtEntry(own)
+      expect(own.session_id).toBe('S1')
+    } finally { undo() }
+  })
+  it('the drain: a row staged under the original\'s id is stamped from the owner\'s row (the expression the drain runs)', async () => {
+    const { ownerOf } = await import('../src/fork-owner.js')
+    const { agentStampOf } = await import('../src/workflow-runs.js')
+    const { db } = await moved()
+    expect(agentStampOf(db as never, 'S1', 'workflow-subagent', 'a2').run).toBeNull()
+    expect(agentStampOf(db as never, ownerOf(db as never, { sessionId: 'S1', agentId: 'a2' }), 'workflow-subagent', 'a2').run).toBe('r1')
+  })
+  it('the held replay: a start of the original made before the fork started lands under the fork (re-homed); one made after is the original\'s own', async () => {
+    const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
+    const { db, path } = await moved()
+    db.exec('BEGIN IMMEDIATE')
+    const before = { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a9', agent_type: 'workflow-subagent' }
+    forkPreStepAtReplay(db as never, path, before, 115)
+    const after = { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'b9', agent_type: 'workflow-subagent' }
+    forkPreStepAtReplay(db as never, path, after, 160)
+    const stop = { session_id: 'S1', hook_event_name: 'SubagentStop', agent_id: 'a2' }
+    forkPreStepAtReplay(db as never, path, stop, 170)
+    db.exec('COMMIT')
+    expect([before.session_id, after.session_id, stop.session_id]).toEqual(['S2', 'S1', 'S2'])
+  })
+  it('Argon 7: a fork whose start was never seen is linked at a replayed event, inside the replay\'s own transaction, and takes the work then', async () => {
+    const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
+    const { db, path } = await fresh()
+    registerSelf(db as never, 'S1', self, 100)
+    launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+    db.exec('BEGIN IMMEDIATE')
+    const ev = { session_id: 'S2', hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'a2', agent_type: 'workflow-subagent' }
+    forkPreStepAtReplay(db as never, path, ev, 130)
+    db.exec('COMMIT')
+    expect(forkLinkOf(db as never, 'S2')).toMatchObject({ kind: 'event', origin: 'S1', followed: true, start: 'not seen', at: 130 })
+    expect([ownerOfTask(db, 't1'), ...ownerOfLane(db, 'a2')]).toEqual(['S2', 'S2'])
+    expect(ev.session_id).toBe('S2')
+  })
+})

@@ -10,15 +10,19 @@ import { dbg } from '../debug.js'
 /**
  * The event's payload, read once here and handed to its hook, after a fork
  * whose origin the journal does not know yet, or whose start it never saw,
- * is linked where this event shows it (hooks/fork-event.ts, D887, D888).
+ * is linked where this event shows it (hooks/fork-event.ts, D887, D888),
+ * and after an event under a session whose open work a link moved is given
+ * the session that owns it now (D904, fork-owner.ts: the hook entry, one of
+ * its three entry paths; the drain and the held replay are the others).
  */
 async function forkLinkedInput(): Promise<Record<string, unknown>> {
   const { parseHookInput } = await import('../hooks/shared.js')
   const input = parseHookInput() as Record<string, unknown>
   if (input !== null && typeof input === 'object') {
     try {
-      const { linkForkAtEvent } = await import('../hooks/fork-event.js')
+      const { linkForkAtEvent, ownerAtEntry } = await import('../hooks/fork-event.js')
       linkForkAtEvent(input)
+      ownerAtEntry(input)
     } catch (err) {
       dbg('hook', 'the fork check failed — the event goes to its hook', { error: String(err) })
     }
@@ -60,8 +64,9 @@ export async function dispatchHook(event: string): Promise<void> {
         break
       }
       case 'subagent-start': {
+        const input = await forkLinkedInput()
         const mod = await import('../hooks/subagent-start.js')
-        await mod.main()
+        await mod.main(input)
         break
       }
       case 'agy': {
@@ -84,8 +89,9 @@ export async function dispatchHook(event: string): Promise<void> {
         break
       }
       case 'stop-failure': {
+        const input = await forkLinkedInput()
         const mod = await import('../hooks/stop-failure.js')
-        await mod.main()
+        await mod.main(input)
         break
       }
       default:

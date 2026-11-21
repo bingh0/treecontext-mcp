@@ -23,7 +23,7 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
-import { markForkPending, forgetForkMarkers } from './fork-event.js'
+import { markForkPending, forgetForkMarkers, markMovedFrom } from './fork-event.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
@@ -297,6 +297,7 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
       const link = linkForkAtStart(db, input, { at, clientPid: typeof pid === 'number' ? pid : -1, recordable: false })
       // F10: its later events look again, as a live start's would.
       if (link.kind === 'unknown') markForkPending(resolveDbPath(cwd), sessionId)
+      if (walksFork(link)) markMovedFrom(resolveDbPath(cwd), link.origin)
     } catch (err) {
       dbg('hook:session-start', 'a held fork start could not be linked at its replay', { error: messageOf(err) })
     }
@@ -576,6 +577,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             fork = linkForkAtStart(db, input as Record<string, unknown>, { at, clientPid: process.ppid, recordable: recordableClientProcess(process.ppid) })
             // D887, D888: its later events look again, while it is not known.
             if (fork.kind === 'unknown') markForkPending(dbPath, sessionId)
+            if (walksFork(fork)) markMovedFrom(dbPath, fork.origin)
             dbg('hook:session-start', 'fork linked at its start', { kind: fork.kind, origin: fork.origin })
           } catch (err) {
             dbg('hook:session-start', 'the fork\'s link could not be recorded — a later event may link it', { error: messageOf(err) })

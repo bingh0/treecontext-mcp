@@ -33,12 +33,14 @@ import { isCodexHook } from './hook-client.js'
 import { ticketTextIn, trustedWorkerLane } from '../ticket.js'
 import { hasLegColumns, linkClientSession, WORKER_AGENT_ID } from '../persistence/leg-registry.js'
 import { readSessionBeacon, writeSessionBeacon, sessionsDir } from '../session-beacon.js'
+import { readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { forkLinkOf, type ForkLink } from '../persistence/fork-links.js'
 import { recordForkLinkMoving } from '../fork-move.js'
-import { originFromTranscript, isWorkerSession, transcriptSign } from '../forks.js'
+import { ownerOf } from '../fork-owner.js'
+import { walksFork } from '../persistence/fork-links.js'
+import { originFromTranscript, isWorkerSession, transcriptSign, forkStartLine } from '../forks.js'
 import { hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
-import { sessionsContinuing } from '../subagent-endings.js'
-import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
+import { listedWorkflowTasksOf, taskNotificationOf, workflowLaunchOf } from '../workflow-runs.js'
 import { gitSelfOf } from './git-self.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { recordSessionProcess, inImmediate } from '../session-ends.js'
@@ -126,7 +128,134 @@ function workerLinkedPath(dbPath: string, sessionId: string): string {
 /** The pre-step's markers of a session, removed at its end or when a
  *  start finds it gone (F9's caveat). */
 export function forgetForkMarkers(dbPath: string, sessionId: string): void {
-  for (const p of [forkPendingPath(dbPath, sessionId), checkedPath(dbPath, sessionId), workerLinkedPath(dbPath, sessionId)]) rmSync(p, { force: true })
+  for (const p of [forkPendingPath(dbPath, sessionId), checkedPath(dbPath, sessionId), workerLinkedPath(dbPath, sessionId), forkTellPath(dbPath, sessionId)]) rmSync(p, { force: true })
+}
+
+/** The marker beside the store that a session's open work may have been
+ *  moved to a fork (D904): written where a link that takes work is recorded
+ *  and, as a hint, at every end given the reason "resume" (a /branch ends
+ *  its original so). Only an event of a marked session opens the store to
+ *  resolve its owner (fork-owner.ts); kept past the session's end, since
+ *  the events it exists for come after it. */
+function movedFromPath(dbPath: string, sessionId: string): string {
+  return join(sessionsDir(dbPath), `fork-moved-from-${safeName(sessionId)}`)
+}
+export function markMovedFrom(dbPath: string, sessionId: string): void {
+  try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(movedFromPath(dbPath, sessionId), '', { mode: 0o600 }) } catch { /* its late events act under its own id */ }
+}
+
+/**
+ * D905: a fork told at its start that its origin is not known, and linked
+ * later, is told the line its start would have been told ONCE, at the first
+ * event whose hook can add it to the agent's context (UserPromptSubmit;
+ * linked at another, it waits for the next prompt). The marker holds nothing:
+ * the line is composed from the link when it is told.
+ */
+function forkTellPath(dbPath: string, sessionId: string): string {
+  return join(sessionsDir(dbPath), `fork-tell-${safeName(sessionId)}`)
+}
+export function markForkTell(dbPath: string, sessionId: string): void {
+  try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(forkTellPath(dbPath, sessionId), '', { mode: 0o600 }) } catch { /* not told */ }
+}
+/** Whether the line is still to be told, taking the marker away (told once). */
+export function takeForkTell(dbPath: string, sessionId: string): boolean {
+  const p = forkTellPath(dbPath, sessionId)
+  if (!existsSync(p)) return false
+  try { rmSync(p, { force: true }) } catch { return false }
+  return true
+}
+
+/** D905: the line a fork linked after its start is told once, where the
+ *  marker says it is still to be told: the line forkStartLine composes
+ *  from its link now, a copy's naming the original's runs still open. */
+export function forkTellLineOf(dbPath: string, sessionId: string): string | null {
+  if (!takeForkTell(dbPath, sessionId)) return null
+  try {
+    const db = openHookDb(dbPath, { timeoutMs: FORK_EVENT_TIMEOUT_MS })
+    try {
+      const link = forkLinkOf(db, sessionId)
+      if (link === null || link.origin === null) return null
+      let stays: string[] = []
+      if (link.kind === 'copy') {
+        const line = registryChainOf(db, link.origin)
+        try {
+          stays = (db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE session_id IN (${line.map(() => '?').join(', ')}) AND ended_at IS NULL AND unlisted_at IS NULL ORDER BY launched_at`).all(...line) as Array<{ run: string }>).map((r) => r.run)
+        } catch { stays = [] }
+      }
+      return forkStartLine(link, stays)
+    } finally { db.close() }
+  } catch { return null }
+}
+
+/** A write of the pre-step: its own immediate transaction, or the caller's
+ *  where one is open (the held replay's, Argon 7). */
+function inWrite<T>(db: DatabaseType, fn: () => T): T {
+  return (db as unknown as { isTransaction?: boolean }).isTransaction === true ? fn() : inImmediate(db, fn)
+}
+
+/** The task a UserPromptSubmit's workflow notification names, or null. */
+function notifiedTaskOf(input: Record<string, unknown>): string | null {
+  return input['hook_event_name'] === 'UserPromptSubmit' ? taskNotificationOf(input['prompt'])?.taskId ?? null : null
+}
+
+/**
+ * Owner resolution at the hook entry (D904): an event under a session whose
+ * open work a link may have moved, naming a subagent or a task, acts as the
+ * session that owns it now (fork-owner.ts): its `session_id` is rewritten
+ * before its hook reads it. Every other event costs one file check.
+ */
+export function ownerAtEntry(input: Record<string, unknown>): void {
+  try {
+    const sessionId = input['session_id']
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    const agentId = typeof input['agent_id'] === 'string' && input['agent_id'] !== '' ? input['agent_id'] : null
+    const taskId = notifiedTaskOf(input)
+    if (agentId === null && taskId === null) return
+    const dbPath = resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined)
+    if (!existsSync(movedFromPath(dbPath, sessionId))) return
+    const db = openHookDb(dbPath, { timeoutMs: FORK_EVENT_TIMEOUT_MS })
+    try {
+      const owner = ownerOf(db, { sessionId, agentId, taskId })
+      if (owner !== sessionId) {
+        input['session_id'] = owner
+        dbg('hook:fork', 'an event under the original\'s id acts as the session that owns its work now', { from: sessionId, owner })
+      }
+    } finally { db.close() }
+  } catch (err) {
+    dbg('hook:fork', 'the owner could not be resolved — the event acts under its own id', { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/**
+ * The held replay's pre-step (Argon 7): the fork link an event shows,
+ * linked on the replay's own connection inside its transaction, then the
+ * event's owner resolved with its recorded moment (re-homing, fork-owner.ts):
+ * a start or a launch of the original made before the fork started lands
+ * under the fork. The client's process and its marker are never touched
+ * here (the replay runs in the server's process).
+ */
+export function forkPreStepAtReplay(db: DatabaseType, dbPath: string, input: Record<string, unknown>, at: number): void {
+  try {
+    const sessionId = input['session_id']
+    if (typeof sessionId !== 'string' || sessionId === '' || isCodexHook()) return
+    const named = namedBy(input)
+    if (named.agent !== null || named.notified !== null || named.listed.length > 0) {
+      const pending = readPending(dbPath, sessionId)
+      try { linkOn(db, dbPath, sessionId, input, named, { pending: pending !== null, retry: false, cwd: typeof input['cwd'] === 'string' ? input['cwd'] : undefined, replay: true, at }) } catch (err) {
+        dbg('hook:fork', 'a replayed event could not link its fork — a later event may', { error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    const owner = ownerOf(db, { sessionId, agentId: named.agent, taskId: named.notified ?? taskLaunchedBy(input), at })
+    if (owner !== sessionId) input['session_id'] = owner
+  } catch (err) {
+    dbg('hook:fork', 'the owner of a replayed event could not be resolved — it acts under its own id', { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/** The task a Workflow tool's call launched, from its PostToolUse, or null. */
+function taskLaunchedBy(input: Record<string, unknown>): string | null {
+  if (input['hook_event_name'] !== 'PostToolUse') return null
+  return workflowLaunchOf(input['tool_name'], input['tool_response'])?.taskId ?? null
 }
 
 /** How a ticketed session's client id is linked to its lane when its start never reached the journal. */
@@ -146,7 +275,10 @@ function linkWorkerClientSession(dbPath: string, sessionId: string): void {
   try {
     // N-E: a ticket this store holds no worker for (a stale one, or another
     // store's) is looked up once too: the marker below says so for good.
-    const lane = hasLegColumns(db) ? trustedWorkerLane(db) : null
+    // Argon 15B: a store whose schema has no worker lanes yet links nothing
+    // and writes no marker, so its next event (after the upgrade) looks again.
+    if (!hasLegColumns(db)) return
+    const lane = trustedWorkerLane(db)
     if (lane !== null) linkClientSession(db, { sessionId: lane, agentId: WORKER_AGENT_ID }, sessionId, { linkedBy: LINKED_BY_FIRST_EVENT, at: Date.now() / 1000 })
   } finally { db.close() }
   try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(workerLinkedPath(dbPath, sessionId), '', { mode: 0o600 }) } catch { /* looked up again at its next event */ }
@@ -181,14 +313,6 @@ function workNamed(db: DatabaseType, sessionId: string, n: Named): { session: st
     if (other(r?.session_id)) return { session: r.session_id, follow: false, what: `the task ${r.task_id} (its list of background tasks)` }
   }
   return null
-}
-
-/** The session a fork came from, where the work it named was registered or
- *  launched in an earlier session of a /clear line: the newest session that
- *  continues it, other than the fork. */
-function originOf(db: DatabaseType, session: string, fork: string): string {
-  const line = sessionsContinuing(db, session).filter((s) => s !== fork)
-  return line[line.length - 1] ?? session
 }
 
 /** Link the event's session as a fork where its event shows where it came from. */
@@ -236,25 +360,38 @@ export function linkForkAtEvent(input: Record<string, unknown>): void {
   }
 }
 
-function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Record<string, unknown>, named: Named, o: { pending: boolean; retry: boolean; cwd: string | undefined }): void {
-  const at = Date.now() / 1000
+function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Record<string, unknown>, named: Named, o: { pending: boolean; retry: boolean; cwd: string | undefined; replay?: boolean; at?: number }): void {
+  const at = o.at ?? Date.now() / 1000
   const link = forkLinkOf(db, sessionId)
   const event = String(input['hook_event_name'] ?? 'an event')
   const registered = (): boolean => hasRegistry(db) && db.prepare("SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ''").get(sessionId) !== undefined
+  // Argon 9.3: the link is read again inside the write and the write
+  // dropped where another writer changed it since (a concurrent upgrade by
+  // the original's end): the next event looks again.
+  const unchanged = (): boolean => JSON.stringify(forkLinkOf(db, sessionId)) === JSON.stringify(link)
+  const record = (next: ForkLink, more?: () => void): boolean => inWrite(db, () => {
+    if (!unchanged()) return false
+    recordForkLinkMoving(db, sessionId, next)
+    more?.()
+    return true
+  })
+  const tookWork = (next: ForkLink): void => { if (walksFork(next)) markMovedFrom(dbPath, next.origin) }
   if (link !== null && (link.kind === 'branch' || link.kind === 'copy' || (link.kind === 'event' && link.followed === true))) {
     // F5: a late link whose registration did not land is mended here.
-    if (link.start === 'not seen' && !registered()) { registerLate(db, dbPath, sessionId, at, o.cwd); return }
+    if (link.start === 'not seen' && !registered()) { registerLate(db, dbPath, sessionId, at, o.cwd, o.replay === true); return }
     if (o.pending) rmSync(forkPendingPath(dbPath, sessionId), { force: true })
     return
   }
   // A session whose start was never seen: one the registry knows (its
   // start was seen, its process marker since rewritten by another start) is
-  // no fork of an unseen start.
-  if (link === null && !o.pending && registered()) { writeChecked(dbPath, sessionId, 'known'); return }
+  // no fork of an unseen start; nor is a session a /clear started (Argon
+  // 15A: its link, or its start still waiting beside the store after an
+  // outage, says so).
+  if (link === null && !o.pending && (registered() || clearStarted(db, dbPath, sessionId))) { writeChecked(dbPath, sessionId, 'known'); return }
   if (link === null && isWorkerSession(db, sessionId)) return
   // The transcript, read again at its event under the bound (D887, F7): only
   // for a fork whose start the journal saw (an unseen start is linked by its
-  // events). Its provenance row calling it a branch makes it one, carrying
+  // events). Its provenance row calling it a branch makes it one, moving
   // what the original has open now; else it is a copy.
   if (link !== null && link.kind === 'unknown' && link.start === 'seen' && o.retry) {
     const read = originFromTranscript(input['transcript_path'], sessionId)
@@ -266,20 +403,25 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
         sign: transcriptSign(read, event),
         ...(branch ? { upgraded: `at ${new Date(at * 1000).toISOString()}, from a fork whose origin was not known, when its transcript's provenance row named it a branch at its event ${event}` } : {}),
       })
-      inImmediate(db, () => recordForkLinkMoving(db, sessionId, next))
-      rmSync(forkPendingPath(dbPath, sessionId), { force: true })
+      if (record(next)) {
+        tookWork(next)
+        rmSync(forkPendingPath(dbPath, sessionId), { force: true })
+        // D905: the line its start would have told it, told once at the
+        // first event that can add it (UserPromptSubmit).
+        markForkTell(dbPath, sessionId)
+      }
       return
     }
   }
   const work = workNamed(db, sessionId, named)
   if (work === null) return
-  const origin = originOf(db, work.session, sessionId)
+  const origin = work.session
   if (link !== null && link.kind === 'event') {
     // Linked already by a list (evidence only): this event names work to
-    // follow; the edge carries what the origin has open now.
+    // follow; the link takes what the origin has open now.
     if (work.follow && link.origin === origin) {
-      inImmediate(db, () => recordForkLinkMoving(db, sessionId, ({ ...link, followed: true })))
-      rmSync(forkPendingPath(dbPath, sessionId), { force: true })
+      const next: ForkLink = { ...link, followed: true }
+      if (record(next)) { tookWork(next); rmSync(forkPendingPath(dbPath, sessionId), { force: true }) }
     }
     return
   }
@@ -299,23 +441,38 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // F5: the link and the registration of a session whose start was never
   // seen land together, or neither does; the marker and the process marker
   // change only after they have.
-  inImmediate(db, () => {
-    recordForkLinkMoving(db, sessionId, next)
-    if (!startSeen && hasRegistry(db)) registerSelf(db, sessionId, gitSelfOf(o.cwd ?? process.cwd()), at, maxSupportedVersion)
-  })
+  if (!record(next, () => { if (!startSeen && hasRegistry(db)) registerSelf(db, sessionId, gitSelfOf(o.cwd ?? process.cwd()), at, maxSupportedVersion) })) return
+  tookWork(next)
   // Linked by a list alone (evidence of the origin only): its later events
   // still look for work of the origin they name, to follow it then.
   if (work.follow) rmSync(forkPendingPath(dbPath, sessionId), { force: true })
   else markForkPending(dbPath, sessionId, 'list')
-  if (!startSeen) afterLateRegistration(db, dbPath, sessionId, o.cwd)
+  if (startSeen && link?.kind === 'unknown') markForkTell(dbPath, sessionId)
+  if (!startSeen && o.replay !== true) afterLateRegistration(db, dbPath, sessionId, o.cwd)
   dbg('hook:fork', 'fork linked at an event', { session: sessionId, origin, follow: work.follow, startSeen })
 }
 
+/** Argon 15A: a session a /clear started (its link in the store, or its
+ *  start still waiting beside the store after an outage) is never read as
+ *  a fork whose start was not seen. */
+function clearStarted(db: DatabaseType, dbPath: string, sessionId: string): boolean {
+  try {
+    if (db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`session_chain:${sessionId}`) !== undefined) return true
+  } catch { /* no store_config */ }
+  try {
+    for (const line of readPendingLines(dbPath)) {
+      const e = heldEventOfLine(line)
+      if (e?.sessionId === sessionId && e.door?.hook === 'session-start') return true
+    }
+  } catch { /* nothing waits */ }
+  return false
+}
+
 /** A session whose start was never seen registered late (F5's mending). */
-function registerLate(db: DatabaseType, dbPath: string, sessionId: string, at: number, cwd: string | undefined): void {
+function registerLate(db: DatabaseType, dbPath: string, sessionId: string, at: number, cwd: string | undefined, replay: boolean): void {
   if (!hasRegistry(db)) return
-  inImmediate(db, () => registerSelf(db, sessionId, gitSelfOf(cwd ?? process.cwd()), at, maxSupportedVersion))
-  afterLateRegistration(db, dbPath, sessionId, cwd)
+  inWrite(db, () => registerSelf(db, sessionId, gitSelfOf(cwd ?? process.cwd()), at, maxSupportedVersion))
+  if (!replay) afterLateRegistration(db, dbPath, sessionId, cwd)
 }
 
 /** D888: after a late registration, the session's client process and the
