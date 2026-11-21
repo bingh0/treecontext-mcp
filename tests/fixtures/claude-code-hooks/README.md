@@ -465,3 +465,43 @@ that writes the checkpoint (the brief and the checkpoints were written, not
 queried); a worker that sleeps through a detached minute; the two slow
 subagents running again in the fork (the notification says they are not
 resumed); a `claude agents` or `attach` view.
+
+### Four more 2.1.330 recordings: `/branch`, `/fork` and `--fork-session`
+
+Four further interactive recordings of the same day and client (Claude Code
+2.1.330, `claude --model haiku --permission-mode bypassPermissions` in a fresh
+probe directory, the dump hook on every event name), made for the beta.5
+workflow cut. Each is the dump files in name order, one payload per line, no
+event dropped or reordered. The main sessions ran on `claude-haiku-5-5`; the
+two sessions of the `claude agents` screen in the third recording report
+`claude-sonnet-5-5`. They are scrubbed with the same substitutions 1 to 5 as
+the set above, in the same order. The sixth (the sign-in notice) found nothing
+to replace: none of these recordings has a `treecontext run` worker. Counts
+of the substitutions: the folder name 98 + 112 + 124 + 36, the scratch
+directory 40 + 52 + 57 + 17 and the configuration directory 58 + 64 + 73 + 21
+(in the order of the table below), and the home directory and the user name
+as a whole word nothing further, because every occurrence sat inside the
+strings of substitutions 1 to 3. The first two recordings were made in one
+probe directory (`rec5a`), so they share the scratch path. The recordings'
+dump file counts equal their line counts. A read of every `prompt`,
+`last_assistant_message`, `delta`, `tool_input`, `tool_response` and
+`session_title` found no private text: the pasted workflow script, the probe's
+own commands (`echo quick`, `sh pause.sh 90`, `cat pause.sh`, `echo one`), the
+words `say hello` and `probe`, and the model's remarks about the probe's own
+sessions. The search for the usual suspects hits only `task-` (`sk-`),
+`context_tokens` and `subagent_tokens` (`token`) and the substituted
+`/home/dev/.claude` paths. As before, session, agent, task and prompt ids, the
+`/tmp/claude-1000/...` paths and the `session_title` (the first words of the
+pasted prompt, then `(Branch)` or `(Branch 2)`) are kept. No run files are
+committed for these four (the client's `journal.jsonl` for them was not
+collected).
+
+| Recording | What it shows |
+| --- | --- |
+| `terminal-branch-with-subagents-running.ndjson` | 40 lines, 2 sessions. A workflow of three subagents (`fast`, `slow1`, `slow2`); `/branch` typed while the two slow ones are inside `sh pause.sh 90` (their `PreToolUse` at 16, 17). `SessionEnd` with `reason` `resume` at 19 ends the original (ea16ae82); `SessionStart` with `source` `fork` at 20 starts the branch (f6baaacd; it has a `session_title` ending `(Branch 2)`, `seconds_since_last_response` 3, `context_tokens` 45179, and no `InstructionsLoaded` follows). The two slow subagents' `PostToolUse` (25, 26), `PostToolBatch` (27, 28) and `SubagentStop` (29, 30), and the `<task-notification>` (31, `completed`, with a result), all arrive under the branch's session id. The branch's `Stop` (23) still lists the workflow as `running`; the original ended at 19 with no `Stop` after it. Untyped `SubagentStop` at 15, 24, 35 and 39. |
+| `terminal-branch-after-workflow-finished.ndjson` | 48 lines, 2 sessions. The same workflow, with `/branch` typed after the notification (29) and the main turn's `Stop` (31) arrived: nothing is running to carry. `SessionEnd` `resume` 32, `SessionStart` `fork` 33 (0c19f5bf, title ending `(Branch)`, `seconds_since_last_response` 0). Everything after it is the branch's own: a `probe` prompt (35) and two `say hello` turns (40, 44), each `Stop` with an empty `background_tasks`; no subagent or notification event arrives under it. The only `SubagentStop` events under the branch are untyped ones (34, 39, 43, 47). The main agent read `pause.sh` first (4 to 7), which the script did not ask for. |
+| `terminal-fork-with-workflow-running.ndjson` | 54 lines, 6 session ids. `/fork` typed while the workflow runs. `SessionStart` `fork` at 21 (c28e13bd, `seconds_since_last_response` 3, `context_tokens` 44988) starts a background copy; the original (70dc2789) gets no `SessionEnd` at that point and carries on: its own `say hello` (23), its two slow subagents' `PostToolUse` and `SubagentStop` (31 to 36), and the `completed` notification (37). The copy has only `InstructionsLoaded` (22) until its `Notification` (53, `idle_prompt`) and its `SessionEnd` `other` at 54 (after `claude stop`). Between them: two visits to the `claude agents` screen, lines 27 to 30 and 48 to 51. Each starts a session with `agent_type` `claude` (813d7995, 3270414a; `SessionStart` `startup`, `InstructionsLoaded`), ends it with `SessionEnd` `other`, and also sends a `SessionEnd` `other` for a session id that had no start (1b4a7868, ba5101bb). The original's exit is `SessionEnd` `prompt_input_exit` at 52. |
+| `terminal-fork-session-flag.ndjson` | 17 lines, 2 sessions. A finished session (one `echo one` turn, 1 to 8, exit `prompt_input_exit` at 10), then `claude --continue --fork-session`: `SessionStart` `fork` at 11 under a new id (5fa3e940; `seconds_since_last_response` 17, `context_tokens` 43377, no `model`), an `InstructionsLoaded` (12), a `say hello` turn (13 to 15) and `SessionEnd` `prompt_input_exit` (17). Untyped `SubagentStop` at 9 and 16. |
+
+These four hold what the note above listed as missing, a `claude agents`
+view (the third recording); they still hold no `attach` view.
