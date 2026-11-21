@@ -30,6 +30,12 @@
  *    for it, though the files of the run's subagents are plainly there
  *    (the evidence that the client still writes into that directory; a
  *    replay without the run files has none, so raises nothing).
+ * Unit 18 adds the door's line in a worker's starting call (worker-starts.ts,
+ * hint h1): a subagent's Bash call that ran `treecontext run` in the
+ * foreground, sent nothing of its output elsewhere and returned after its
+ * worker ended, reported an output with no line of the door's (seen at the
+ * tie, the worker then tied by its command); seen working again when a
+ * call's door line ties a worker.
  * Where the journal is unsure, it says nothing: a missed finding is
  * acceptable, a false one is not.
  *
@@ -78,7 +84,7 @@ export { FIELD_SCRIPT_PREFIX }
 /** The store_config key prefix of a finding. */
 export const FIELD_FINDING_PREFIX = 'field_finding:'
 
-export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results'
+export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results' | 'worker-door-line'
 
 /** The assumption each finding is about, in the scenarios' words. */
 export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
@@ -88,6 +94,7 @@ export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
   'stop-path': 'the transcript path at a workflow subagent\'s stop names its run',
   'run-file': 'the client\'s run file of a workflow is found where the journal looks for it',
   'two-results': 'a message from the client holds one task notification',
+  'worker-door-line': 'the output the client reports for a Bash call that ran `treecontext run` and waited holds the door\'s line naming the worker',
 }
 
 export const ASSUMPTION_IDS = Object.keys(ASSUMPTION_WORDS) as AssumptionId[]
@@ -102,6 +109,7 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
   'stop-path': (f) => `a subagent placed in the open run ${f.run ?? 'unknown'} stopped with a transcript path that names no run`,
   'run-file': (f) => `the result of the run ${f.run ?? 'unknown'} came with no run file where the journal looks for it, though the files of its subagents are there`,
   'two-results': (f) => `a message${f.task !== null ? ` opening with the notification of task ${f.task}` : ''} appears to hold more than one task notification`,
+  'worker-door-line': (f) => `a Bash call${f.task !== null ? ` (${f.task})` : ''} that ran \`treecontext run\` and waited for its worker${f.run !== null ? ` of the run ${f.run}` : ''} reported an output with no line of the door's`,
 }
 
 export interface FieldFinding {

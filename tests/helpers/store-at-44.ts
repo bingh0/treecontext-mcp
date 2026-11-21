@@ -20,16 +20,17 @@ export interface Row44 {
   meta: Record<string, unknown>
 }
 
-/** Climb a fresh store at `path` to 44 and close it. */
-export function climbTo44(path: string): void {
+/** Climb a fresh store at `path` to `version` (44 by default) and close
+ *  it: every later rung is held back for the climb. */
+export function climbTo44(path: string, version = 44): void {
   const db = openNodeSqlite(path)
-  const at = migrations.findIndex((m) => m.version === 45)
-  const [m45] = migrations.splice(at, 1)
+  const at = migrations.findIndex((m) => m.version === version + 1)
+  const held = at === -1 ? [] : migrations.splice(at)
   try {
     ensureBaseSchema(db)
     runMigrations(db, { migrate: true })
   } finally {
-    migrations.splice(at, 0, m45!)
+    migrations.push(...held)
     db.close()
   }
 }

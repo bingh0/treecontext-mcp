@@ -183,6 +183,9 @@ export interface ClientSessionLink {
   at: number
 }
 
+/** The lane whose call started a worker, as the registry holds it. */
+export interface StartedBy { lane: string; src: string | null; call: string | null; workflowRun: string | null }
+
 /** Who links a `claude -p` child's session to its worker (D295). */
 export const LINKED_BY_SESSION_START = 'session-start hook'
 
@@ -233,6 +236,12 @@ export interface LegRegistration {
    *  child's own Claude Code session ids), each with what linked it and
    *  when: the mark that the ticket door was read by the hook. */
   clientSessions: ClientSessionLink[]
+  /** D507, D530 (migration 046, worker-starts.ts): the lane whose call
+   *  started this worker (a subagent's agent id, or a worker's session),
+   *  what tied it, the client's id of that call, and the workflow run its
+   *  starter belongs to. Null on a worker no call was tied to; absent on a
+   *  store below 046 and on a registration a caller built by hand. */
+  startedBy?: StartedBy | null
   worktree: string | null
   branch: string | null
   cwd: string | null
@@ -258,6 +267,7 @@ interface RawLeg {
   noticed_at: number | null; noticed_by: string | null; opened_runs: string | null; cap_refused: string | null
   key_settled_from: string | null; client_sessions?: string | null; proc_ns?: string | null
   workflow_run?: string | null; workflow_wait?: number | null
+  started_by?: string | null; started_by_src?: string | null; started_by_call?: string | null; worker_of_run?: string | null
 }
 
 function json<T>(text: string | null, fallback: T): T {
@@ -313,6 +323,9 @@ function toLeg(r: RawLeg): LegRegistration {
     keySettledFrom: json<LegRegistration['keySettledFrom']>(r.key_settled_from, null),
     clientSessions: json<Array<{ id: string; linked_by: string; at: number }>>(r.client_sessions ?? null, [])
       .map((c) => ({ id: c.id, linkedBy: c.linked_by, at: c.at })),
+    ...(r.started_by !== undefined
+      ? { startedBy: r.started_by !== null ? { lane: r.started_by, src: r.started_by_src ?? null, call: r.started_by_call ?? null, workflowRun: r.worker_of_run ?? null } : null }
+      : {}),
     worktree: r.worktree, branch: r.branch, cwd: r.cwd, startedAt: r.started_at, stoppedAt: r.stopped_at,
     workflowRun: r.workflow_run ?? null, workflowWaiting: (r.workflow_run ?? null) === null && r.workflow_wait === 1,
   }

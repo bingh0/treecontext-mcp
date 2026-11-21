@@ -161,6 +161,10 @@ export function legFactsOf(leg: LegRegistration): Record<string, unknown> {
     writer: legWriterOf(leg),
     host: leg.host, ended: leg.ended, noticed_at: leg.noticedAt, noticed_by: leg.noticedBy,
     opened_runs: leg.openedRuns, send_backs: leg.sendBacks,
+    // D507, D530: the lane whose call started a worker, what tied it, the
+    // call and the workflow run (migration 046), the exporting store's
+    // reading: on import a claim like every fact here.
+    ...(leg.startedBy ? { started_by: { lane: leg.startedBy.lane, src: leg.startedBy.src, call: leg.startedBy.call, workflow_run: leg.startedBy.workflowRun } } : {}),
     worktree: leg.worktree, branch: leg.branch, cwd: leg.cwd, started_at: leg.startedAt, stopped_at: leg.stoppedAt,
     // D499: the workflow launch the leg ran in, by its run.
     workflow_run: leg.workflowRun, ...(leg.workflowWaiting ? { workflow_run_not_yet_known: true } : {}),
@@ -168,6 +172,14 @@ export function legFactsOf(leg: LegRegistration): Record<string, unknown> {
 }
 
 const textOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null)
+
+/** The starter a file claims for a worker (legFactsOf's `started_by`). */
+function startedByOfFacts(v: unknown): Pick<LegRegistration, 'startedBy'> {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return {}
+  const o = v as Record<string, unknown>
+  const lane = textOrNull(o['lane'])
+  return lane === null ? {} : { startedBy: { lane, src: textOrNull(o['src']), call: textOrNull(o['call']), workflowRun: textOrNull(o['workflow_run']) } }
+}
 const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 /**
@@ -199,6 +211,7 @@ export function legFromFacts(facts: unknown): LegRegistration | null {
     sendBacks: numOrNull(f['send_backs']) ?? 0, ended: textOrNull(f['ended']) as LegEnding | null,
     noticedAt: numOrNull(f['noticed_at']), noticedBy: textOrNull(f['noticed_by']), openedRuns: list(f['opened_runs']),
     keySettledFrom: null, capRefused: [], clientSessions: [],
+    ...startedByOfFacts(f['started_by']),
     worktree: textOrNull(f['worktree']), branch: textOrNull(f['branch']), cwd: textOrNull(f['cwd']),
     startedAt: numOrNull(f['started_at']) ?? 0, stoppedAt: numOrNull(f['stopped_at']),
     workflowRun: textOrNull(f['workflow_run']), workflowWaiting: textOrNull(f['workflow_run']) === null && f['workflow_run_not_yet_known'] === true,
