@@ -83,7 +83,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // once, as context beside this prompt.
     const notice = typeof session_id === 'string' && session_id !== '' ? passNoticeOf(dbPath, session_id) : null
     const tell = (lines: string[]): void => {
-      const text = [...(notice !== null ? [notice] : []), ...(lines.length > 0 ? [fitResultLines(lines)] : [])].join('\n')
+      const text = promptContextOf(notice, lines)
       if (text !== '') process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }) + '\n')
     }
 
@@ -175,6 +175,12 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
       })
     }
   }
+}
+
+/** All the prompt hook adds to one turn, the pass's notice first, fitted
+ *  whole under the client's cap on one hook's injection (D325). */
+export function promptContextOf(notice: string | null, lines: readonly string[]): string {
+  return fitResultLines([...(notice !== null ? [notice] : []), ...lines])
 }
 
 /** How long taking the pass's notice may wait on a store write-locked now

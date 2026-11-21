@@ -22,7 +22,8 @@ import { decodeContent } from '../src/persistence/content-codec.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf, isWorkflowNotification, workflowRunIdOfDiagnostics } from '../src/workflow-runs.js'
 import { unseenLaunchLine } from '../src/workflow-result-line.js'
 import { UNAVAILABLE_RESULT_LINE, replayedCountOf, fitResultLines } from '../src/hooks/workflow-result.js'
-import { DROPPED_RESULT_LOST } from '../src/hooks/user-prompt-submit.js'
+import { DROPPED_RESULT_LOST, promptContextOf } from '../src/hooks/user-prompt-submit.js'
+import { runByPassLine } from '../src/persistence/run-by-names.js'
 import { GAP_LEDGER_FILE } from '../src/hooks/gap-ledger.js'
 import { HOOK_CONTEXT_CAP } from '../src/first-moment.js'
 import { legPointerFor } from '../src/hooks/post-tool-use.js'
@@ -818,5 +819,16 @@ describe('the hook\'s whole added context under the client\'s cap', () => {
     const over = fitResultLines(['y'.repeat(HOOK_CONTEXT_CAP + 1)])
     expect(over.length).toBe(HOOK_CONTEXT_CAP)
     expect(over).toBe(`${'y'.repeat(HOOK_CONTEXT_CAP - 1)}…`)
+  })
+
+  it('unit: the upgrade pass\'s notice and a result line near the cap fit the cap together, the notice first and whole', () => {
+    const notice = runByPassLine({ named: 5, unsettled: 2 })
+    const near = 'z'.repeat(HOOK_CONTEXT_CAP - 10)
+    const text = promptContextOf(notice, [near])
+    expect(text.length).toBe(HOOK_CONTEXT_CAP)
+    expect(text.startsWith(`${notice}\n`)).toBe(true)
+    expect(promptContextOf(notice, [])).toBe(notice)
+    expect(promptContextOf(null, ['a line'])).toBe('a line')
+    expect(promptContextOf(null, [])).toBe('')
   })
 })
