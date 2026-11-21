@@ -26,6 +26,7 @@ import { openRunWorld, briefFor, type RunWorld } from './journal/run-world.js'
 import { BriefRefusedError } from '../src/brief-policy.js'
 import { WORKFLOW_SUBAGENT_START_LINE } from '../src/hooks/subagent-start.js'
 import { legFromFacts, legFactsOf, registrationText } from '../src/run-export.js'
+import { keyLookupReply } from '../src/key-lookup.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -198,7 +199,7 @@ describe('the brief\'s run names the workflow launch each leg ran in (D499)', ()
         return [String(facts['agent_id']), { text: String(n.content), facts }]
       }))
 
-  it('says a launch whose run is not yet known until the leg\'s stop places it, then names that launch; a leg no workflow started names none', async () => {
+  it('says whether it is a workflow\'s subagent is not yet known until the leg\'s stop places it, then names its run, in the run\'s export and in the key lookup alike (D669)', async () => {
     const w = world()
     await openCaptureWorld(w)
     await w.store!.writeBrief('review the login form', { run: 'login-rework', key: 'login-form', role: 'reviewer', by: 'harness' })
@@ -213,14 +214,22 @@ describe('the brief\'s run names the workflow launch each leg ran in (D499)', ()
     expect([...waiting.keys()].sort()).toEqual(['a454e648231006844', 'a7a25bb81db446e3e'])
     for (const r of waiting.values()) {
       expect(r.facts['workflow_run']).toBeNull()
-      expect(r.facts['workflow_run_not_yet_known']).toBe(true)
-      expect(r.text).toContain(', in a workflow launch, its run not yet known, spawned from session')
+      // Not yet placed: whether it is a workflow's subagent at all is not
+      // yet known (an Agent-tool subagent waits the same way, D669).
+      expect(r.facts['workflow_subagent_not_yet_known']).toBe(true)
+      expect(r.text).toContain(", and whether it is a workflow's subagent is not yet known, spawned from session")
+      expect(r.text).not.toContain('workflow launch')
     }
+    // The key lookup's legs say the same as the run's export (finding 14).
+    const lookupLegs = (): Array<Record<string, unknown>> => keyLookupReply(w.store!.lookupKey({ run: 'login-rework', key: 'login-form' })).legs as unknown as Array<Record<string, unknown>>
+    for (const g of lookupLegs()) expect([g['workflow_run'], g['workflow_subagent_not_yet_known']]).toEqual([null, true])
     replayRecordedSession(w, events, { lines: (l) => l >= 46 && l <= 51 })
+    for (const g of lookupLegs()) expect([g['workflow_run'], g['workflow_subagent_not_yet_known']]).toEqual(['wf_1cc50b51-d11', undefined])
     for (const r of registrations(w, 'login-rework').values()) {
       expect(r.facts['workflow_run']).toBe('wf_1cc50b51-d11')
-      expect(r.facts['workflow_run_not_yet_known']).toBeUndefined()
-      expect(r.text).toContain(', in the workflow launch of the run "wf_1cc50b51-d11", spawned from session')
+      expect(r.facts['workflow_subagent_not_yet_known']).toBeUndefined()
+      // The store knows the run it was placed in, not which launch of it.
+      expect(r.text).toContain(', placed in the workflow run "wf_1cc50b51-d11", spawned from session')
     }
   })
 
@@ -228,13 +237,28 @@ describe('the brief\'s run names the workflow launch each leg ran in (D499)', ()
     const leg = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'reviewer', kind: 'subagent', door: 'hooks', run: 'login-rework', key: 'login-form', started_at: 1, workflow_run: 'wf_1' })!
     expect(leg.workflowRun).toBe('wf_1')
     expect(legFactsOf(leg)['workflow_run']).toBe('wf_1')
-    expect(registrationText(leg)).toContain('through the hooks door, in the workflow launch of the run "wf_1";')
-    const waiting = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'reviewer', kind: 'subagent', run: 'r', started_at: 1, workflow_run: null, workflow_run_not_yet_known: true })!
+    expect(registrationText(leg)).toContain('through the hooks door, placed in the workflow run "wf_1";')
+    const waiting = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'reviewer', kind: 'subagent', run: 'r', started_at: 1, workflow_run: null, workflow_subagent_not_yet_known: true })!
     expect(waiting.workflowWaiting).toBe(true)
-    expect(legFactsOf(waiting)['workflow_run_not_yet_known']).toBe(true)
+    expect(legFactsOf(waiting)['workflow_subagent_not_yet_known']).toBe(true)
     const plain = legFromFacts({ session_id: 's1', agent_id: 'a1', role: 'builder', kind: 'subagent', run: 'r', started_at: 1 })!
     expect([plain.workflowRun, plain.workflowWaiting]).toEqual([null, false])
     expect(registrationText(plain)).not.toContain('workflow launch')
+  })
+})
+
+describe('a role\'s read reaches the lanes of its workflow subagents (D500, D488)', () => {
+  it('returns the rows a workflow lane restamped to "<role>@<agent id>" beside the role\'s own, and no other role\'s', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const own = (await w.store!.insert('a reviewer outside any workflow', { metadata: { _writer: 'reviewer', _writer_agent_id: 'a-own' } })).nodeId
+    const lane = (await w.store!.insert('a workflow reviewer\'s summary', { metadata: { kind: 'subagent-summary', _writer: 'reviewer@a-wf', _writer_agent_id: 'a-wf' } })).nodeId
+    const other = (await w.store!.insert('another role\'s lane', { metadata: { _writer: 'reviewers@a-x', _writer_agent_id: 'a-x' } })).nodeId
+    const like = (await w.store!.insert('a role whose name a LIKE pattern would match', { metadata: { _writer: 'rXviewer@a-y', _writer_agent_id: 'a-y' } })).nodeId
+    const trail = (who: string): string[] => w.store!.writerTrail(who, 100).nodes.map((n) => String(n.nodeId))
+    expect(trail('reviewer').sort()).toEqual([own, lane].sort())
+    expect(trail('r_viewer')).not.toContain(like)
+    expect(trail('reviewers')).toEqual([other])
   })
 })
 

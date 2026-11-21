@@ -3758,11 +3758,16 @@ export class FlatStore implements MemoryStore {
     // the registry reads it, the session's own agent's rows of every
     // session placed there; a role's is its stamp, or its unstamped claim.
     const lane = isPlacedLane(writer) ? laneRowsSql(this.db, writer, '', 'trail') : null
+    // D500, D488: a role's trail holds the lanes of its workflow subagents
+    // too, whose rows a placed lane stamps "<role>@<agent id>"
+    // (workflow-runs.ts restampPlacedLanes); matched by the prefix, never
+    // by a LIKE pattern, so no character of a role is a wildcard.
     const where = lane
       ? `tree_id = ? AND ${lane.sql}`
       : `tree_id = ? AND (${w} = ? OR json_extract(metadata_json, '$._writer_agent_id') = ?
+          OR substr(${w}, 1, length(?)) = ?
           OR (${w} IS NULL AND json_extract(metadata_json, '$.agent_type') = ?))`
-    const params = lane ? [this.treeId, ...lane.params] : [this.treeId, writer, writer, writer]
+    const params = lane ? [this.treeId, ...lane.params] : [this.treeId, writer, writer, `${writer}@`, `${writer}@`, writer]
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(...params) as { n: number }).n)
     const rows = this.db.prepare(
       `${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,

@@ -1828,7 +1828,7 @@ export function createServer(
       ),
       writer: z.string().min(1).optional().describe(
         "Instead of a handoff: one writer's trail on its own, oldest first. A subagent role such "
-        + 'as "tester" or one subagent\'s agent id: the entries stamped with it (and older ones '
+        + 'as "tester" or one subagent\'s agent id: the entries stamped with it, a role\'s workflow subagents\' lanes among them (and older ones '
         + 'claiming it with no stamp). "main" or '
         + '"worktree:<name>": the own agent\'s entries of every session that ran in that checkout, '
         + 'stamped or not (for "main" also the older entries naming no writer). Capped like an '

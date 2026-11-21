@@ -473,9 +473,13 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // own state, written through the library.
     // Unit 16 (2026-11-21) bound, from workflow-reviewers-under-a-brief
     // (2.1.330: a brief, a launch of 2 reviewers and 2 default subagents,
-    // then a launch of 1 reviewer), D499's brief's run naming each leg's
-    // launch, D500's routes to a reviewer's and a default subagent's lane,
-    // and the outline's rows of 2|0 and 2|2. Left open, each with why:
+    // then a launch of 1 reviewer), D500's routes to a reviewer's and a
+    // default subagent's lane and the outline's rows of 2|0 and 2|2. Left
+    // open, each with why: D499's brief's run naming each leg's launch says
+    // "a reviewer leg ... that ran in a first workflow launch" and "the
+    // first leg ... and the second leg", one leg a launch, where the
+    // recording's first launch ran 2 reviewer legs (its unit 16 fix round,
+    // the owner to reword it to the legs of each launch or record one);
     // D499's registration, D500's default subagents and the outline's rows
     // of 1 reviewer and 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64)
     // name a launch of 1 reviewer beside 2 default subagents, which no
@@ -501,6 +505,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // tried on the recorded sizes in tests/worker-starts.test.ts.
     scenarios: [
       "a briefed subagent of a workflow is registered in both the workflow's run and its brief's run",
+      "the brief's run names the workflow launch each of its legs ran in",
       "a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number",
       "a default subagent beside a briefed reviewer is a default subagent as any other",
       "a launch of <reviewers> reviewers and <defaults> default subagents under checkpoint number <start>",
