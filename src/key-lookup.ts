@@ -605,6 +605,11 @@ export interface KeyLookupReply {
      *  another store): the file it came from and its registration row. A
      *  leg registered here carries no such key. */
     imported?: { file: string | null; node_id: string }
+    /** D499: the workflow run the leg's lane was placed in, as the run's
+     *  export gives it (run-export.ts legFactsOf); null for none yet.
+     *  `workflow_subagent_not_yet_known` while it waits for its stop (D669). */
+    workflow_run: string | null
+    workflow_subagent_not_yet_known?: true
   }>
   /** D296: who the run named as the key's checkpointer, and where. */
   named_checkpointer: { names: string[]; by: NamedCheckpointer['by'] }
@@ -648,6 +653,7 @@ export function keyLookupReply(l: KeyLookup): KeyLookupReply {
       state: g.state, keyless: g.keyless, checkpoints_written: g.checkpointsWritten, started_at: g.startedAt, last_write_at: g.lastWriteAt,
       stopped_at: g.stoppedAt, noticed_at: g.noticedAt, noticed_by: g.noticedBy, opened_runs: g.openedRuns,
       ...(g.imported ? { imported: { file: g.imported.file, node_id: g.imported.nodeId } } : {}),
+      workflow_run: g.registration.workflowRun, ...(g.registration.workflowWaiting ? { workflow_subagent_not_yet_known: true as const } : {}),
     })),
     named_checkpointer: { names: l.namedCheckpointer.names, by: l.namedCheckpointer.by },
     notes: l.notes,

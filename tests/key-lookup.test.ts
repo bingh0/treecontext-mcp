@@ -221,7 +221,7 @@ describe('the return of an imported hooks-door leg (D310, D343, D360)', () => {
     const file = { nodes: [
       { nodeId: 'reg-rev', content: 'treecontext: registration of the reviewer leg', createdAt: 1_500,
         metadata: { kind: 'leg-registration', run: 'r1', key: 'k', session_id: lane,
-          _leg_registration: { session_id: lane, agent_id: 'agent-rev', role: 'reviewer', kind: 'subagent', door: 'hooks', run: 'r1', key: 'k', key_src: 'inferred', ended: 'retired', started_at: 1_500, stopped_at: 1_700 } } },
+          _leg_registration: { session_id: lane, agent_id: 'agent-rev', role: 'reviewer', kind: 'subagent', door: 'hooks', run: 'r1', key: 'k', key_src: 'inferred', ended: 'retired', started_at: 1_500, stopped_at: 1_700, workflow_run: 'wf_b2' } } },
       { nodeId: 'cp-rev', content: 'state: reviewed on build-02', createdAt: 1_600,
         metadata: { kind: 'checkpoint', run: 'r1', key: 'k', _checkpoint_number: 1, supersedes: [one], session_id: lane, _writer: 'reviewer', _writer_agent_id: 'agent-rev' } },
       { nodeId: 'sum-rev', content: 'review done on build-02', createdAt: 1_700,
@@ -243,6 +243,8 @@ describe('the return of an imported hooks-door leg (D310, D343, D360)', () => {
     expect(ret.leg).toEqual({ sessionId: lane, agentId: 'agent-rev', role: 'reviewer', state: 'retired' })
     expect(ret.summary?.nodeId).toBe('sum-rev')
     expect(ret.line).toContain(`the summary row sum-rev in the handoff lane handoff:${lane}`)
+    // The workflow run the file's claim names, as the run's export reads it.
+    expect(keyLookupReply(l).legs.find((g) => g.agent_id === 'agent-rev')).toMatchObject({ workflow_run: 'wf_b2' })
   })
 })
 

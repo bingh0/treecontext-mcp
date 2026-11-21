@@ -247,11 +247,12 @@ export interface LegRegistration {
   cwd: string | null
   startedAt: number
   stoppedAt: number | null
-  /** D499: the workflow launch the leg ran in, the workflow's run its lane
-   *  is placed in (D669, D671), or null: a leg no workflow started, or a
-   *  lane whose run is not yet known (`workflowWaiting`). */
+  /** D499: the workflow run the leg's lane is placed in (D669, D671), one
+   *  per lane: a relaunch shares the run, a resumed subagent keeps the
+   *  first. Null: no workflow placed it, or it waits (`workflowWaiting`). */
   workflowRun: string | null
-  /** A lane a workflow started whose run is not yet known (D669). */
+  /** A lane waiting for its stop to place it (D669): whether it is a
+   *  workflow's subagent is not yet known. */
   workflowWaiting: boolean
 }
 

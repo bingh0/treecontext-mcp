@@ -39,7 +39,7 @@ import {
   LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, RUN_META_KEY, KEY_META_KEY, HANDOFF_CLAIMS_KEY,
 } from './run-kinds.js'
 import { STORE_WRITER, ENDED_NO_STOP } from './persistence/session-registry.js'
-import { OUTCOME_NO_STOP, OUTCOME_PHANTOM, OUTCOME_INVALID, RUN_NOT_YET_KNOWN } from './subagent-endings.js'
+import { OUTCOME_NO_STOP, OUTCOME_PHANTOM, OUTCOME_INVALID } from './subagent-endings.js'
 import { legWriterOf, WORKER_AGENT_ID, type LegRegistration, type LegKind, type LegDoor, type LegIdentity, type KeySource, type LegEnding } from './persistence/leg-registry.js'
 
 /** The forms of a run's export (D300). */
@@ -167,7 +167,7 @@ export function legFactsOf(leg: LegRegistration): Record<string, unknown> {
     ...(leg.startedBy ? { started_by: { lane: leg.startedBy.lane, src: leg.startedBy.src, call: leg.startedBy.call, workflow_run: leg.startedBy.workflowRun } } : {}),
     worktree: leg.worktree, branch: leg.branch, cwd: leg.cwd, started_at: leg.startedAt, stopped_at: leg.stoppedAt,
     // D499: the workflow launch the leg ran in, by its run.
-    workflow_run: leg.workflowRun, ...(leg.workflowWaiting ? { workflow_run_not_yet_known: true } : {}),
+    workflow_run: leg.workflowRun, ...(leg.workflowWaiting ? { workflow_subagent_not_yet_known: true } : {}),
   }
 }
 
@@ -214,7 +214,7 @@ export function legFromFacts(facts: unknown): LegRegistration | null {
     ...startedByOfFacts(f['started_by']),
     worktree: textOrNull(f['worktree']), branch: textOrNull(f['branch']), cwd: textOrNull(f['cwd']),
     startedAt: numOrNull(f['started_at']) ?? 0, stoppedAt: numOrNull(f['stopped_at']),
-    workflowRun: textOrNull(f['workflow_run']), workflowWaiting: textOrNull(f['workflow_run']) === null && f['workflow_run_not_yet_known'] === true,
+    workflowRun: textOrNull(f['workflow_run']), workflowWaiting: textOrNull(f['workflow_run']) === null && f['workflow_subagent_not_yet_known'] === true,
   }
 }
 
@@ -261,13 +261,24 @@ export function endedLineOf(leg: Pick<LegRegistration, 'ended' | 'kind' | 'stopp
   return 'it was retired'
 }
 
-/** D499: where a leg a workflow started ran, as its registration row says
- *  it: the workflow launch by its run, or a launch whose run is not yet
- *  known (D669); '' for a leg no workflow started. */
+/**
+ * D499: the workflow run a leg's lane was placed in, as its registration
+ * row says it (D669, D671). The store keeps one run per lane and not which
+ * launch of it: a relaunch (`resumeFromRunId`) runs under the same run id,
+ * and a resumed subagent keeps the run it was first placed in, so the row
+ * names the run, "placed in", and never a launch. While the lane waits for
+ * its stop to place it, whether it is a workflow's subagent at all is not
+ * yet known (a named type the Agent tool started while a workflow was open
+ * waits the same way), and the row says so in the words the key lookup
+ * uses (key-lookup.ts liveLegWords). '' for a leg no workflow placed.
+ */
 export function workflowLaunchWords(leg: Pick<LegRegistration, 'workflowRun' | 'workflowWaiting'>): string {
-  if (leg.workflowRun !== null && leg.workflowRun !== undefined) return `, in the workflow launch of the run "${leg.workflowRun}"`
-  return leg.workflowWaiting === true ? `, in a workflow launch, its ${RUN_NOT_YET_KNOWN}` : ''
+  if (leg.workflowRun !== null && leg.workflowRun !== undefined) return `, placed in the workflow run "${leg.workflowRun}"`
+  return leg.workflowWaiting === true ? `, and ${WORKFLOW_SUBAGENT_NOT_YET_KNOWN}` : ''
 }
+
+/** What a waiting lane is said to be, here and in the key lookup. */
+export const WORKFLOW_SUBAGENT_NOT_YET_KNOWN = "whether it is a workflow's subagent is not yet known"
 
 /** The text of a registration row: one line a person and a search read. */
 export function registrationText(leg: LegRegistration): string {
