@@ -498,7 +498,9 @@ describe('a packet of exactly its limit is over it and gives way (D630), tested 
     expect(sessionId).toBeTruthy()
     // The packet without briefs, by the same hook where the source allows a second start; the clear's is measured by the builder.
     let bare: number
-    if (events === null) bare = fire().length
+    // D373: a fresh start's self lines stay outside its budget; what the
+    // budget holds is the rest (a /clear's packet has none).
+    if (events === null) bare = budgetedOf(fire()).length
     else {
       const db = new DatabaseSync(w.dbPath!, { readOnly: true })
       try { bare = buildClearPacket(db as never, [sessionId], Date.now() / 1000, '2026-11-20', [], undefined).text.length } finally { db.close() }
@@ -538,14 +540,23 @@ describe('a packet of exactly its limit is over it and gives way (D630), tested 
     return fire()
   }
   const sizeOfLines = (ls: string[]): number => ls.reduce((n, l) => n + l.length + 1, 0)
+  /** A packet without the self lines a fresh start opens with (D373,
+   *  checkpoints.ts selfLines), each held to its own bound. */
+  const SELF_LINE = /^(This session runs |The main lane's own |The worktree's own |  referenced by: |The main lane has no |The worktree "|Brief for this |No chapter summary|\d+ other lanes? holds? )/
+  const budgetedOf = (packet: string): string => {
+    const lines = packet.split('\n')
+    let n = 0
+    while (n < lines.length && SELF_LINE.test(lines[n]!)) { expect(lines[n]!.length).toBeLessThanOrEqual(480); n++ }
+    return lines.slice(n).join('\n')
+  }
 
   it.each([['clear', 3000], ['resume', 500]] as const)('the briefs in full in a %s packet: at exactly %i they give way to one line, one under they stay in full', async (source, limit) => {
     const at = await withBriefs(source, limit)
-    expect(at.length).toBeLessThan(limit)
+    expect(budgetedOf(at).length).toBeLessThan(limit)
     expect(at).toMatch(/^Briefs in effect: \d+, the oldest written 0 days ago; the status lists them\.$/m)
     expect(at).not.toMatch(/^Brief in effect:/m)
     const under = await withBriefs(source, limit - 1)
-    expect(under.length).toBe(limit - 1)
+    expect(budgetedOf(under).length).toBe(limit - 1)
     expect(under).toMatch(/^Brief in effect:/m)
     expect(under).not.toMatch(/^Briefs in effect:/m)
   }, 240_000)
