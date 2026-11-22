@@ -121,14 +121,14 @@ function hasLaunches(db: RegistryHandle): boolean {
  * sessions, as ended without a stop event, by `noticer`. Returns the runs
  * stopped. The caller holds the transaction.
  */
-export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string, o: { launchedBy?: number; subagents?: boolean } = {}): string[] {
+export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string): string[] {
   const runs: string[] = []
   if (sessions.length === 0) return runs
   if (hasLaunches(db)) {
     const stopped = db.prepare(
       `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?
         WHERE session_id IN (${inList(sessions.length)}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ? RETURNING run`,
-    ).all(at, unlistedByOfSessionStop(noticer), ...sessions, Math.min(at, o.launchedBy ?? at)) as Array<{ run: string }>
+    ).all(at, unlistedByOfSessionStop(noticer), ...sessions, at) as Array<{ run: string }>
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1')
     for (const run of new Set(stopped.map((s) => s.run))) {
       if (live.get(run) !== undefined) continue
@@ -141,7 +141,7 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[],
   // end with the session too, as what they are: no run is guessed for them.
   // Only a subagent of a life the stop ends: one started (or started
   // again) after `at` is not settled by it.
-  if (o.subagents !== false) for (const s of sessions) retireAllSubagents(db, s, at, noticer, { startedBy: at })
+  for (const s of sessions) retireAllSubagents(db, s, at, noticer, { startedBy: at })
   return runs
 }
 
@@ -222,9 +222,9 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
  *    when the npm package's own entry script,
  *    `…/node_modules/@anthropic-ai/claude-code/cli.js` (the package's
  *    published layout; not verified on a machine with the npm install), is
- *    the script it runs: its first argument after flags that take no value.
- *    That path as an argument of another script, after an eval flag, or
- *    after a flag this build does not know is not evidence (D950).
+ *    the script it runs: the first positional argument after node's flags.
+ *    That path as an argument of another script, or after an eval, print,
+ *    check, interactive or stdin flag is not evidence (D950).
  * What it cannot tell: a wrapper copied or linked to such a path, a client
  * renamed on disk or installed elsewhere, a client whose executable cannot
  * be read (another user's process) and whose argv[0] is not one of these.
@@ -243,24 +243,28 @@ export interface ProcessIdentity { exe: string | null; argv: string[] }
 
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
-/** The script a node process runs: the first argument after node's own flags
- *  that is not one. Only flags that take no value, and `--` ending them, are
- *  understood: an eval-mode flag (-e, -p, -i and their long forms, whose
- *  arguments are data, never a script), a flag that may take a value in the
- *  next argument (`-r x`, `--import x`) or any flag not listed leaves the
- *  layout not understood, and nothing is read as a script (D528: evidence
- *  that is not enough means the session is not tracked, never gone). */
-const NODE_PLAIN_FLAGS: ReadonlySet<string> = new Set([
-  '--no-warnings', '--trace-warnings', '--trace-deprecation', '--no-deprecation', '--enable-source-maps', '--preserve-symlinks', '--preserve-symlinks-main',
-  '--experimental-vm-modules', '--no-experimental-fetch', '--expose-gc', '--harmony', '--use-strict',
+/** The script a node process runs (D950): the first positional argument
+ *  after node's own flags, or the one after `--`. A flag `--name=value` is one
+ *  token; a flag known to take a separate value consumes the next token; any
+ *  other flag is skipped (one that in fact takes a separate value makes its
+ *  value the "script", which then matches nothing: not tracked, the safe
+ *  direction). A flag after which the script is not the next positional
+ *  (eval, print, check, interactive, stdin) means no script is recognised. */
+const NODE_NO_SCRIPT_FLAGS: ReadonlySet<string> = new Set(['-e', '--eval', '-p', '--print', '-c', '--check', '-i', '--interactive', '-'])
+const NODE_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists', '--max-old-space-size', '--dns-result-order',
+  '--title', '--conditions', '-C', '--inspect-port', '--cpu-prof-dir', '--diagnostic-dir', '--redirect-warnings', '--trace-event-categories',
+  '--input-type', '--stack-trace-limit', '--watch-path',
 ])
 function nodeScriptOf(argv: readonly string[]): string | null {
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!
     if (a === '--') return argv[i + 1] ?? null
+    if (a === '-') return null
     if (!a.startsWith('-')) return a
-    if (NODE_PLAIN_FLAGS.has(a) || /^--max-old-space-size=\d+$/.test(a)) continue
-    return null
+    const name = a.split('=')[0]!
+    if (NODE_NO_SCRIPT_FLAGS.has(name)) return null
+    if (!a.includes('=') && NODE_VALUE_FLAGS.has(name)) i++
   }
   return null
 }
@@ -436,9 +440,8 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
  *  token, and its latest life: a resume that registered in between, even of
  *  the same process number, is left live, D951) and has not been found gone;
  *  then its own registration reads gone where it has no end recorded
- *  (noticed then by that start), and its workflows are stopped with it, and
- *  so is what it still carries from the sessions it continued across a
- *  /clear (D952). Returns whether it settled, so the caller reports a
+ *  (noticed then by that start), and its workflows are stopped with it.
+ *  Returns whether this call settled anything, so the caller reports a
  *  session found gone only then. */
 export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: { noticingSession: string; at: number }): boolean {
   const noticer = sessionGoneNoticer(o.noticingSession)
@@ -448,23 +451,14 @@ export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: 
         AND ${lifeOf(db)} = ? AND COALESCE(ended, '') != ?`,
   ).get(judged.session, judged.host, judged.pid, judged.start, judged.token, ...(ns ? [judged.ns] : []), judged.life, SESSION_GONE)
   if (still === undefined) return false
+  const before = (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n
   db.prepare(
     "UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ? WHERE session_id = ? AND agent_id = '' AND ended IS NULL",
   ).run(SESSION_GONE, o.at, noticer, judged.session)
   stopWithSession(db, [judged.session], o.at, noticer)
-  // What it still carried from the sessions it continued (D952): their open
-  // launches that were launched before the continuation began, never what
-  // one of them started after (it was resumed and went on elsewhere), and
-  // never a registration of theirs (their own end is what they recorded,
-  // D648); a launch a fork took is owned by the fork, so it is not theirs.
-  const chain = registryChainOf(db, judged.session)
-  const began = db.prepare("SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''")
-  for (let i = 1; i < chain.length; i++) {
-    const successor = began.get(chain[i - 1]!) as { started_at: number } | undefined
-    if (successor === undefined) break
-    stopWithSession(db, [chain[i]!], o.at, noticer, { launchedBy: successor.started_at, subagents: false })
-  }
-  return true
+  // Settled only where this transaction changed something (D951): a second
+  // start that judged the same session finds it already settled.
+  return (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n > before
 }
 
 /** A transaction on a hook's handle (one BEGIN IMMEDIATE, rolled back on a
