@@ -1134,6 +1134,69 @@ describe('a lane read from the registry (D376, D374)', () => {
     await s.close()
   })
 
+  it('seats the own chapter the search matched from beyond the candidate pool, within the filters, changing no score or count (D374, the field failure of 2026-11-22)', async () => {
+    const { s, ids } = await world()
+    const t0 = Date.now() / 1000
+    ids['oldPlan'] = (await s.insert('omega plan: rewrite the install section', { metadata: { session_id: 'm', next_session: true, _writer: 'main', _writer_src: 'self' }, createdAt: t0 - 7200 })).nodeId
+    // The worktree's own chapter, matched by the same words: never the
+    // main lane's seat.
+    ids['wtPlan'] = (await s.insert('omega plan: scaffold the subproject', { metadata: { session_id: 'wt', next_session: true, _writer: 'worktree:feature-login', _writer_src: 'self' }, createdAt: t0 - 3600 })).nodeId
+    // More rows of the lane's own session that match more of the words than
+    // the candidate pool holds (max(4 × top_k, 50) = 50 at top_k 3).
+    const OVERFLOW = 60
+    for (let i = 0; i < OVERFLOW; i++) {
+      ids[`turn${i}`] = (await s.insert(`omega next step ${i}: the doctor table rows`, { metadata: { source: 'auto-capture', role: 'user', session_id: 'm' }, sourceLabel: 'auto-capture', createdAt: t0 - 600 + i })).nodeId
+    }
+    const q = 'omega next step the doctor table'
+    const fused = { recencyWeight: 0.25 }
+    // The chapter ranks below every turn, out of a pool of 50.
+    const wide = await s.query(q, { topK: 100, ...fused, lane: 'main' })
+    const scoreOf = new Map(wide.map((h) => [h.nodeId, h.similarity]))
+    // Past the pool: the chapter ranks beyond the 50 candidates.
+    expect(wide.map((h) => h.nodeId).indexOf(ids['oldPlan']!)).toBeGreaterThanOrEqual(50)
+    // The page of three: the first two of the same page with no seat (the
+    // fusion of the same pool), then the chapter.
+    const unseated = await s.query(q, { topK: 3, ...fused, lane: 'main', chapterPlacement: false })
+    expect(unseated.map((h) => h.nodeId)).not.toContain(ids['oldPlan'])
+    const own = await s.query(q, { topK: 3, ...fused, lane: 'main' })
+    expect(own.map((h) => h.nodeId)).toEqual([...unseated.slice(0, 2).map((h) => h.nodeId), ids['oldPlan']])
+    for (const h of own) expect(h.similarity, h.nodeId).toBe(scoreOf.get(h.nodeId))
+    // Without fusion too, and under the adaptive count, its count kept.
+    const plain = await s.query(q, { topK: 3, lane: 'main' })
+    expect(plain.map((h) => h.nodeId)).toHaveLength(3)
+    expect(plain[2]!.nodeId).toBe(ids['oldPlan'])
+    let returnedK = -1
+    const adaptive = await s.query(q, { topK: 3, ...fused, lane: 'main', adaptive: true, onAdaptive: (a) => { returnedK = a.returnedK } })
+    expect(adaptive).toHaveLength(returnedK)
+    expect(adaptive.at(-1)!.nodeId).toBe(ids['oldPlan'])
+    // The worktree's search seats its own chapter, never main's.
+    const wt = await s.query(q, { topK: 3, ...fused, lane: 'worktree:feature-login' })
+    expect(wt.map((h) => h.nodeId)).toContain(ids['wtPlan'])
+    expect(wt.map((h) => h.nodeId)).not.toContain(ids['oldPlan'])
+    // Never past the filters, never on a temporal listing, never on a page
+    // of one place, and never a chapter the search does not match: where
+    // every match the filters admit holds no chapter, each page is the page
+    // the same search gives with no seat.
+    const pageOf = async (text: string, extra: Record<string, unknown>): Promise<void> => {
+      const page = (await s.query(text, { topK: 3, lane: 'main', ...extra })).map((h) => h.nodeId)
+      const all = (await s.query(text, { topK: 100, lane: 'main', ...extra })).map((h) => h.nodeId)
+      expect(all.length, JSON.stringify(extra)).toBeGreaterThan(3)
+      expect(all.filter((id) => id === ids['oldPlan'] || id === ids['wtPlan']), JSON.stringify(extra)).toEqual([])
+      const unseatedPage = (await s.query(text, { topK: 3, lane: 'main', ...extra, chapterPlacement: false })).map((h) => h.nodeId)
+      expect(page, JSON.stringify(extra)).toEqual(unseatedPage)
+    }
+    await pageOf(q, { ...fused, metadataFilter: { role: 'user' } })
+    await pageOf(q, { ...fused, timeRange: { after: t0 - 1200 } })
+    await pageOf('doctor table rows', fused)
+    const listed = (await s.query(q, { topK: 3, lane: 'main', sortBy: 'reverse_chronological' })).map((h) => h.nodeId)
+    const listedAll = (await s.query(q, { topK: 100, lane: 'main', sortBy: 'reverse_chronological' })).map((h) => h.nodeId)
+    expect(listedAll.indexOf(ids['oldPlan']!)).toBeGreaterThan(2)
+    expect(listed).toEqual(listedAll.slice(0, 3))
+    const one = await s.query(q, { topK: 1, ...fused, lane: 'main' })
+    expect(one.map((h) => h.nodeId)).toEqual([unseated[0]!.nodeId])
+    await s.close()
+  })
+
   it('searches the whole store for a session no hook placed, the reply saying so (D374, U3-F4)', async () => {
     const { s, ids } = await world()
     // A hookless client with a session id: the registry never held it.

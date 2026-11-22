@@ -2993,12 +2993,9 @@ export class FlatStore implements MemoryStore {
     // so SQLite's sorter records stay small and no blob is materialized
     // (or zstd-decoded) for a row that never makes the final cut. Content
     // and summary are fetched below, for exactly the returned hits.
-    const sql =
-      `SELECT n.rowid AS rowid, n.node_id, n.created_at, n.metadata_json, n.session_key, n.index_len, n.preview_len, n.source_label, ${scoreExpr} ` +
-      `${fromClause} WHERE ${where.join(' AND ')} ORDER BY ${orderBy} LIMIT ?`
-    params.push(poolLimit)
-
-    const rows = this.db.prepare(sql).all(...selectParams, ...params) as unknown as Array<{
+    const slimSelect = `SELECT n.rowid AS rowid, n.node_id, n.created_at, n.metadata_json, n.session_key, n.index_len, n.preview_len, n.source_label, ${scoreExpr} `
+    const sql = `${slimSelect}${fromClause} WHERE ${where.join(' AND ')} ORDER BY ${orderBy} LIMIT ?`
+    type SlimRow = {
       rowid: number
       node_id: string
       created_at: number
@@ -3008,7 +3005,8 @@ export class FlatStore implements MemoryStore {
       preview_len: number | null
       source_label: string | null
       score: number
-    }>
+    }
+    const rows = this.db.prepare(sql).all(...selectParams, ...params, poolLimit) as unknown as SlimRow[]
 
     interface SlimHit {
       rowid: number
@@ -3019,28 +3017,51 @@ export class FlatStore implements MemoryStore {
       sourceLabel: string | null
       similarity: number
     }
-    const out: SlimHit[] = []
-    for (const r of rows) {
-      // Columns are authoritative where present (G5): boundaries serve
-      // under their metadata names sourced from the lift, so display
-      // cuts and metadata_filter read the engine's truth.
-      const meta = applyLiftedBoundaries(parseMeta(r.metadata_json), r.index_len, r.preview_len)
-      if (metaFilter && !this.matchesMeta(meta, metaFilter)) continue
-      if (excludeNs) {
-        const ns = meta?.['_namespace']
-        if (typeof ns === 'string' && excludeNs.has(ns)) continue
+    /** The candidates the filters admit, in their order. */
+    const sift = (from: SlimRow[]): SlimHit[] => {
+      const out: SlimHit[] = []
+      for (const r of from) {
+        // Columns are authoritative where present (G5): boundaries serve
+        // under their metadata names sourced from the lift, so display
+        // cuts and metadata_filter read the engine's truth.
+        const meta = applyLiftedBoundaries(parseMeta(r.metadata_json), r.index_len, r.preview_len)
+        if (metaFilter && !this.matchesMeta(meta, metaFilter)) continue
+        if (excludeNs) {
+          const ns = meta?.['_namespace']
+          if (typeof ns === 'string' && excludeNs.has(ns)) continue
+        }
+        if (mediaFilter && !this.matchesMediaFilter(meta, mediaFilter)) continue
+        out.push({
+          rowid: r.rowid,
+          nodeId: r.node_id,
+          createdAt: r.created_at,
+          metadata: meta,
+          sessionKey: r.session_key,
+          sourceLabel: r.source_label,
+          similarity: phrase ? -r.score : 0,
+        })
       }
-      if (mediaFilter && !this.matchesMediaFilter(meta, mediaFilter)) continue
-      out.push({
-        rowid: r.rowid,
-        nodeId: r.node_id,
-        createdAt: r.created_at,
-        metadata: meta,
-        sessionKey: r.session_key,
-        sourceLabel: r.source_label,
-        similarity: phrase ? -r.score : 0,
-      })
+      return out
     }
+    const out = sift(rows)
+
+    // D374: a lane's own live chapter the search matches that ranks past
+    // the candidate pool (common words discounted in a large store, or
+    // many better-matching rows) is found by a match of its own over those
+    // chapters alone, under the same filters and scope, and offered to the
+    // seat after every candidate; its score is its own. Only where the pool
+    // holds none of them and the seat would run.
+    const own = reach?.ownChapters
+    let beyondPool: SlimHit | null = null
+    if (own && own.size > 0 && phrase && sortBy === 'relevance' && opts?.chapterPlacement !== false
+      && rows.length >= poolLimit && !out.some((h) => own.has(h.nodeId))) {
+      const ids = [...own]
+      const found = sift(this.db.prepare(
+        `${slimSelect}${fromClause} WHERE ${where.join(' AND ')} AND n.node_id IN (${ids.map(() => '?').join(',')}) ORDER BY score ASC LIMIT ?`,
+      ).all(...selectParams, ...params, ...ids, ids.length) as unknown as SlimRow[])
+      beyondPool = found[0] ?? null
+    }
+    const seatable = <T extends SlimHit>(ordered: T[]): T[] => beyondPool ? [...ordered, beyondPool as T] : ordered
 
     let hits = out
     if (recencyWeight > 0) {
@@ -3091,9 +3112,9 @@ export class FlatStore implements MemoryStore {
         : computeAdaptiveCount(hits.map((r) => r.similarity), topK, adaptiveMax)
       const finalK = Math.max(1, Math.min(applied.k, adaptiveMax, hits.length))
       opts?.onAdaptive?.({ returnedK: finalK, confidence: applied.confidence, flat: applied.flat })
-      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), finalK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement)
+      hits = this.seatOwnChapter(seatable(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement)), finalK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement)
     } else {
-      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), topK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement)
+      hits = this.seatOwnChapter(seatable(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement)), topK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement)
     }
 
     // Fetch + decode content for the RETURNED hits only.
@@ -3270,7 +3291,9 @@ export class FlatStore implements MemoryStore {
    *  and never past the filters: the chapter is taken from the filtered
    *  candidates only. No score or count changes: the seated chapter keeps
    *  its own score and the page its length. Where fusion and placement
-   *  put it when it made the cut. */
+   *  put it when it made the cut. A chapter ranked past the candidate pool
+   *  reaches `ordered` last, from query()'s own match over the lane's
+   *  chapters under the same filters. */
   private seatOwnChapter<T extends { nodeId: string }>(
     ordered: T[], k: number, own: Set<string> | undefined,
     phrase: string | null | undefined, sortBy: string, enabled: boolean | undefined,
