@@ -6779,7 +6779,7 @@ D907 2026-11-21 [I>V] amends D905
 
 D908 2026-11-22 [V] amends D373
   trig:  a session starts in a linked worktree or in the main checkout other than by a /clear, at a startup, a resume or after a compaction alike, and its lane holds a live chapter summary of its own [V]
-  resp:  the packet keeps the chapter line of D373, the lane's newest live chapter summary labeled as its own with its age, id and referrers, and after it carries the lane's newest live bookmark when that bookmark is newer than the chapter, named as a bookmark with its age, id and referrers, bounded by its first line as the chapter line is; chapter first, then bookmark, as the /clear packet orders them (D187); a bookmark older than the chapter is not carried; a lane with no chapter keeps the bookmark line of D373; the self lines, the bookmark line among them, stay outside the start's budget and take no room from the lines inside it, the briefs' lines included; everything else D373 rules is unchanged [V]
+  resp:  the packet keeps the chapter line of D373, the lane's newest live chapter summary labeled as its own with its age, id and referrers, and after it carries the lane's newest live bookmark when that bookmark is newer than the chapter, named as a bookmark with its age, id and referrers, bounded by its first line as the chapter line is; chapter first, then bookmark, as the /clear packet orders them (D187); a bookmark older than the chapter is not carried; a lane with no chapter keeps the bookmark line of D373; everything else D373 rules is unchanged [V]
   sib:   none -- a restarted session told only its chapter while its own newer bookmark says where the work stood since, or handed a bookmark the chapter already outdates, is what this prevents, not a behaviour
   serves: N23 N24 N20 N5
   touches: D373 D187 D160 D166
@@ -6800,3 +6800,11 @@ D910 2026-11-22 [I] amends D904
   serves: N33 N35
   touches: D904 D894 D905
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-22: the builder's follow-up 3(b) (commit 397f35c) marks a moved launch's late run at its owner, which D904's "the lines told once" kept under the original's id; this narrows that clause to the lines about the event's own session
+
+D911 2026-11-22 [I] amends D373
+  trig:  a session starts in a linked worktree or in the main checkout other than by a /clear, and its packet carries self lines and briefs in effect [I]
+  resp:  the self lines, the chapter and bookmark lines among them, stay outside the start's budget and take no room from the lines inside it, the briefs' lines included: an ordinary packet at a fresh start, with no fork, carries its briefs in full where they fit the budget without the self lines, so it carries more of them where the self lines are long; the whole packet may exceed the budget by the self lines' length, each self line bounded at `480` characters by its own clip; the /clear packet's giving way is as D539 rules [I]
+  sib:   none -- a fresh start's briefs cut to their count line because its own thread's lines were long, the budget taken by lines it does not hold, is what this prevents, not a behaviour
+  serves: N23 N24 N20 N5
+  touches: D373 D908 D539
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the D908 unit: session-start.ts gave the briefs the budget's room less the whole payload, self lines included, so the bookmark line D908 adds cut a resume's briefs to one line; the change reaches every fresh start with self lines, not only D908's bookmark, and is recorded here apart from the owner's ruling. The `480` is the bound the tests hold each self line to: a chapter's first line at `280` characters, a bookmark's at `200`, a referrer's at `80`, with their words and ids around them
