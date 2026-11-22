@@ -158,6 +158,15 @@ describe('what a start leaves as it is, and says why', () => {
     // The executable unreadable (another user's process): argv[0]'s first word.
     expect(clientOf({ exe: null, argv: ['claude bg-pty-host'] })).toBe('claude')
     expect(clientOf({ exe: null, argv: ['node', '/x/node_modules/@anthropic-ai/claude-code/cli.js'] })).toBeNull()
+    // D950: the npm launcher counts only as the script node runs.
+    const entry = '/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js'
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '--no-warnings', entry, '--resume'] })).toBe('claude')
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '/tmp/hook-wrapper.cjs', entry] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '-e', 'setTimeout(()=>{},1)', entry] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '-p', '1', entry] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '--eval=1', entry] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '--some-unknown-flag', entry] })).toBeNull()
+    expect(clientOf({ exe: '/usr/bin/node', argv: ['node', '-r', '/tmp/pre.js', entry] })).toBeNull()
     expect(recordableClientProcess(1, () => ({ exe: v, argv: ['claude'] }))).toBe(false)
   })
 
@@ -534,10 +543,83 @@ describe('a /clear line\'s later session found gone (F3)', () => {
       db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t2', 'w2', 'S0', 160)").run()
       registerSubagent(db as never, 'S0', 'b1', 'workflow-subagent', self, 161)
       db.prepare("UPDATE session_registry SET workflow_run = 'w2' WHERE agent_id = 'b1'").run()
-      settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999999, token: null }, { noticingSession: 'S9', at: 300 })
+      settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999999, start: null, token: null, ns: null, life: 120 }, { noticingSession: 'S9', at: 300 })
       expect(db.prepare('SELECT unlisted_at FROM workflow_launches').all()).toEqual([{ unlisted_at: null }])
       expect(db.prepare("SELECT ended FROM session_registry WHERE agent_id = 'b1'").all()).toEqual([{ ended: null }])
       db.close()
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+describe('a session found gone is settled on the whole tuple it was judged on, and with what it carried (D951, D952)', () => {
+  const probe = { host: () => 'host', exists: () => false, startMoment: () => 1 }
+  const withDb = async (work: (db: DatabaseSync) => void): Promise<void> => {
+    const dir = mkdtempSync(join(tmpdir(), 'gone-tuple-'))
+    const db = new DatabaseSync(join(dir, 'journal.db'))
+    const { FlatStore } = await import('../src/flat-store.js')
+    const { openNodeSqlite } = await import('../src/persistence/node-sqlite.js')
+    const store = await FlatStore.open({ database: openNodeSqlite(db) })
+    try { work(db) } finally { await store.close(); if (db.isOpen) db.close(); rmSync(dir, { force: true, recursive: true }) }
+  }
+  it('a resume that took the same process number on a host without start tokens is left live and not reported gone', async () => {
+    await withDb((db) => {
+      db.prepare("INSERT INTO session_registry(session_id,agent_id,started_at) VALUES('S1','',1)").run()
+      recordSessionProcess(db, 'S1', 777, { probe, recordable: () => true, at: 1, source: 'startup' })
+      const [judged] = judgeOtherSessions(db, 'S2', { probe }).gone
+      expect(judged).toBeDefined()
+      recordSessionProcess(db, 'S1', 777, { probe: { ...probe, exists: () => true, startMoment: () => 1 }, recordable: () => true, at: 21, source: 'resume' })
+      expect(inImmediate(db, () => settleGoneSession(db, judged!, { noticingSession: 'S2', at: 20 }))).toBe(false)
+      expect(db.prepare("SELECT ended, resumed_at FROM session_registry WHERE session_id = 'S1'").get()).toMatchObject({ ended: null, resumed_at: 21 })
+    })
+  })
+  it('a session whose verdict was made while another start settled it first is reported once', async () => {
+    await withDb((db) => {
+      db.prepare("INSERT INTO session_registry(session_id,agent_id,started_at) VALUES('S1','',1)").run()
+      recordSessionProcess(db, 'S1', 777, { probe, recordable: () => true, at: 1, source: 'startup' })
+      const [judged] = judgeOtherSessions(db, 'S2', { probe }).gone
+      expect(inImmediate(db, () => settleGoneSession(db, judged!, { noticingSession: 'S2', at: 20 }))).toBe(true)
+      expect(inImmediate(db, () => settleGoneSession(db, judged!, { noticingSession: 'S3', at: 21 }))).toBe(false)
+    })
+  })
+  const launched = (db: DatabaseSync, session: string, at: number, task: string, run: string): void => {
+    db.prepare('INSERT INTO workflow_launches(task_id,run,session_id,launched_at) VALUES(?,?,?,?)').run(task, run, session, at)
+  }
+  const states = (db: DatabaseSync): unknown => db.prepare('SELECT task_id, session_id, unlisted_at, ended_at FROM workflow_launches ORDER BY task_id').all()
+  it('a killed continuation settles the workflow it carried from an untracked predecessor, and leaves what the predecessor started later and its own end', async () => {
+    await withDb((db) => {
+      launched(db, 'S1', 1, 't1', 'r1')
+      db.exec("INSERT INTO session_registry(session_id,agent_id,started_at) VALUES('S1','',1),('S2','',10)")
+      db.prepare("INSERT INTO store_config(key,value) VALUES('session_chain:S2', ?)").run(JSON.stringify('S1'))
+      launched(db, 'S1', 15, 't2', 'r2') // S1 resumed elsewhere and started this after the /clear
+      launched(db, 'F', 12, 't3', 'r3') // moved to a fork
+      recordSessionProcess(db, 'S2', 777, { probe, recordable: () => true, at: 10, source: 'clear' })
+      expect(noticeGoneSessions(db, { session: 'S3', at: 20, probe }).gone).toEqual(['S2'])
+      expect(states(db)).toEqual([
+        { task_id: 't1', session_id: 'S1', unlisted_at: 20, ended_at: null },
+        { task_id: 't2', session_id: 'S1', unlisted_at: null, ended_at: null },
+        { task_id: 't3', session_id: 'F', unlisted_at: null, ended_at: null },
+      ])
+      expect(db.prepare("SELECT ended FROM session_registry WHERE session_id = 'S1'").get()).toEqual({ ended: null })
+    })
+  })
+  it.skipIf(process.platform !== 'linux')('a node hook wrapper given the client path as data is never recorded as the client, so S1 and its helper are not settled when it exits (D950)', async () => {
+    const { once } = await import('node:events')
+    const { writeFileSync } = await import('node:fs')
+    const { registerSelf, registerSubagent } = await import('../src/persistence/session-registry.js')
+    const root = mkdtempSync(join(tmpdir(), 'wrap-'))
+    const script = join(root, 'hook-wrapper.cjs')
+    writeFileSync(script, 'setTimeout(() => {}, 250)\n')
+    const wrapper = spawn(process.execPath, [script, join(root, 'node_modules/@anthropic-ai/claude-code/cli.js')], { stdio: 'ignore' })
+    const exited = once(wrapper, 'exit')
+    try {
+      await once(wrapper, 'spawn')
+      await withDb((db) => {
+        const where = { cwd: root, toplevel: null, commonDir: null, branch: null, worktree: null }
+        registerSelf(db as never, 'S1', where, 1)
+        registerSubagent(db as never, 'S1', 'A', 'reviewer', where, 2)
+        expect(recordSessionProcess(db, 'S1', wrapper.pid!)).toBe(false)
+      })
+      await exited
+    } finally { rmSync(root, { recursive: true, force: true }) }
   })
 })

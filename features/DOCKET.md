@@ -6808,3 +6808,27 @@ D911 2026-11-22 [I] amends D373
   serves: N23 N24 N20 N5
   touches: D373 D908 D539
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the D908 unit: session-start.ts gave the briefs the budget's room less the whole payload, self lines included, so the bookmark line D908 adds cut a resume's briefs to one line; the change reaches every fresh start with self lines, not only D908's bookmark, and is recorded here apart from the owner's ruling. The `480` is the bound the tests hold each self line to: a chapter's first line at `280` characters, a bookmark's at `200`, a referrer's at `80`, with their words and ids around them
+
+D950 2026-11-22 [I] amends D528
+  trig:  a session starts, and another session's recorded client process is a node process [I]
+  resp:  node is read as the Claude Code npm launcher only where that package's entry script is the script it runs, its first argument after flags that take no value; the path as an argument of another script, after an eval flag, or after a flag the build does not know is not evidence, and no process is recorded, so its session is never found gone [I]
+  sib:   none -- a short-lived node hook wrapper that is handed the client's path as data recorded as the client, and a live session settled when it exits, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D528 D317 D603
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the session-ends unit (review finding 39): evidence that is not enough means not tracked, never gone
+
+D951 2026-11-22 [I] amends D528
+  trig:  a start has judged another session's process gone, and by the time the verdict is written the session was started again under its id [I]
+  resp:  the verdict is written only while the session's registration still holds the whole tuple it was formed on, host, numbering of processes, process number, start moment and token, and the latest life of the session; a session started again, even by a process with the same number on a host that reads no start tokens, is left live, and a session is reported as found gone only where that tuple matched at the write [I]
+  sib:   none -- a resumed live session marked gone because the verdict was formed before the resume and checked on the process number alone is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D528 D317 D603
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the session-ends unit (review finding 44): "reported only where it matched" is read as the guard on the tuple, so a session whose client's own end is recorded, found gone with work still open, is still settled and reported as before
+
+D952 2026-11-22 [I] amends D528
+  trig:  a session found gone had continued another session across a /clear, and that session's launch of a workflow is still open [I]
+  resp:  the launch is stopped with the session found gone as after a plain exit (`D519`), where it was launched before the continuation began and is still the earlier session's; what the earlier session started after it (resumed elsewhere) and what a fork took are left, and the earlier session's own end is untouched (`D648`) [I]
+  sib:   none -- a workflow inherited across a /clear left open for ever when its holder is killed is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D528 D519 D489 D648
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the session-ends unit (review finding 45): the set is the clean exit's own chain (registryChainOf), cut at each continuation's start so the F3 case of forks-guards (a /clear line's earlier session resumed running its own work) keeps its answer

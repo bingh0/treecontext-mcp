@@ -121,14 +121,14 @@ function hasLaunches(db: RegistryHandle): boolean {
  * sessions, as ended without a stop event, by `noticer`. Returns the runs
  * stopped. The caller holds the transaction.
  */
-export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string): string[] {
+export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string, o: { launchedBy?: number; subagents?: boolean } = {}): string[] {
   const runs: string[] = []
   if (sessions.length === 0) return runs
   if (hasLaunches(db)) {
     const stopped = db.prepare(
       `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?
         WHERE session_id IN (${inList(sessions.length)}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ? RETURNING run`,
-    ).all(at, unlistedByOfSessionStop(noticer), ...sessions, at) as Array<{ run: string }>
+    ).all(at, unlistedByOfSessionStop(noticer), ...sessions, Math.min(at, o.launchedBy ?? at)) as Array<{ run: string }>
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1')
     for (const run of new Set(stopped.map((s) => s.run))) {
       if (live.get(run) !== undefined) continue
@@ -141,7 +141,7 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[],
   // end with the session too, as what they are: no run is guessed for them.
   // Only a subagent of a life the stop ends: one started (or started
   // again) after `at` is not settled by it.
-  for (const s of sessions) retireAllSubagents(db, s, at, noticer, { startedBy: at })
+  if (o.subagents !== false) for (const s of sessions) retireAllSubagents(db, s, at, noticer, { startedBy: at })
   return runs
 }
 
@@ -219,9 +219,12 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
  *  - Codex and Antigravity: an executable named `codex` or `agy`, the
  *    commands install detects them by (server/agents.ts);
  *  - node is never a client by its name: a node process is Claude Code only
- *    when it runs the npm package's own entry script,
+ *    when the npm package's own entry script,
  *    `…/node_modules/@anthropic-ai/claude-code/cli.js` (the package's
- *    published layout; not verified on a machine with the npm install).
+ *    published layout; not verified on a machine with the npm install), is
+ *    the script it runs: its first argument after flags that take no value.
+ *    That path as an argument of another script, after an eval flag, or
+ *    after a flag this build does not know is not evidence (D950).
  * What it cannot tell: a wrapper copied or linked to such a path, a client
  * renamed on disk or installed elsewhere, a client whose executable cannot
  * be read (another user's process) and whose argv[0] is not one of these.
@@ -240,6 +243,28 @@ export interface ProcessIdentity { exe: string | null; argv: string[] }
 
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
+/** The script a node process runs: the first argument after node's own flags
+ *  that is not one. Only flags that take no value, and `--` ending them, are
+ *  understood: an eval-mode flag (-e, -p, -i and their long forms, whose
+ *  arguments are data, never a script), a flag that may take a value in the
+ *  next argument (`-r x`, `--import x`) or any flag not listed leaves the
+ *  layout not understood, and nothing is read as a script (D528: evidence
+ *  that is not enough means the session is not tracked, never gone). */
+const NODE_PLAIN_FLAGS: ReadonlySet<string> = new Set([
+  '--no-warnings', '--trace-warnings', '--trace-deprecation', '--no-deprecation', '--enable-source-maps', '--preserve-symlinks', '--preserve-symlinks-main',
+  '--experimental-vm-modules', '--no-experimental-fetch', '--expose-gc', '--harmony', '--use-strict',
+])
+function nodeScriptOf(argv: readonly string[]): string | null {
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!
+    if (a === '--') return argv[i + 1] ?? null
+    if (!a.startsWith('-')) return a
+    if (NODE_PLAIN_FLAGS.has(a) || /^--max-old-space-size=\d+$/.test(a)) continue
+    return null
+  }
+  return null
+}
+
 /** The client a process identity is, or null (the rule above). */
 export function clientOf(id: ProcessIdentity): ClientName | null {
   if (id.exe !== null && id.exe !== '') {
@@ -247,7 +272,7 @@ export function clientOf(id: ProcessIdentity): ClientName | null {
     const name = baseName(exe)
     if (NATIVE_CLAUDE.test(exe)) return 'claude'
     if (CLIENT_EXECUTABLES.has(name)) return name as ClientName
-    if (NODE_EXECUTABLE.test(name)) return id.argv.slice(1).some((a) => NPM_CLAUDE_ENTRY.test(a)) ? 'claude' : null
+    if (NODE_EXECUTABLE.test(name)) { const script = nodeScriptOf(id.argv); return script !== null && NPM_CLAUDE_ENTRY.test(script) ? 'claude' : null }
     return null
   }
   // The executable cannot be read: argv[0]'s first word only, by its name.
@@ -330,11 +355,17 @@ export function markStartedAgain(db: RegistryHandle, sessionId: string, at: numb
 /** Why a session was left as it is. */
 export type Undecided = 'other-host' | 'other-numbering' | 'start-unreadable' | 'unknown' | 'waiting'
 
+/** What a verdict was formed on: the whole observed tuple of the session's
+ *  latest life, carried into the write and rechecked there (D951). */
 export interface SessionJudged {
   session: string
   host: string | null
   pid: number
+  start: number | null
   token: string | null
+  ns: string | null
+  /** COALESCE(resumed_at, started_at) when the verdict was formed. */
+  life: number
 }
 
 export interface GonePass {
@@ -344,7 +375,12 @@ export interface GonePass {
   undecided: Array<{ session: string; why: Undecided }>
 }
 
-interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null }
+interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null; life: number }
+
+/** A registration's latest life: `resumed_at` where it was started again. */
+function lifeOf(db: RegistryHandle, alias = ''): string {
+  return registryHasColumn(db, 'resumed_at') ? `COALESCE(${alias}resumed_at, ${alias}started_at)` : `${alias}started_at`
+}
 
 /** The verdict on one session's recorded process, from this host. */
 export function judgeSessionProcess(row: { host: string | null; pid: number; start: number | null; token: string | null; ns: string | null }, probe: ProcessProbe): 'gone' | 'live' | Undecided {
@@ -372,7 +408,7 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
   const ns = registryHasColumn(db, 'proc_ns')
   const open = hasLaunches(db) ? ' OR EXISTS (SELECT 1 FROM workflow_launches l WHERE l.session_id = s.session_id AND l.ended_at IS NULL AND l.unlisted_at IS NULL)' : ''
   const rows = db.prepare(
-    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''} FROM session_registry s
+    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''}, ${lifeOf(db, 's.')} AS life FROM session_registry s
       WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.session_id != ? AND COALESCE(s.kind, '') != 'worker' AND COALESCE(s.ended, '') != ?
         AND (s.ended IS NULL${open}
           OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != '' AND a.stopped_at IS NULL AND a.ended IS NULL AND COALESCE(a.kind, '') != 'worker'))
@@ -388,26 +424,47 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
     if (v === 'live') continue
     if (v !== 'gone') { out.undecided.push({ session: r.session_id, why: v }); continue }
     if (o.waiting?.(r.session_id) === true) { out.undecided.push({ session: r.session_id, why: 'waiting' }); continue }
-    out.gone.push({ session: r.session_id, host: r.host, pid: r.pid, token: r.proc_start_token })
+    out.gone.push({ session: r.session_id, host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null, life: r.life })
   }
   return out
 }
 
 /** The write half of the notice for one session found gone, in one
- *  immediate transaction the caller opens: its own registration reads gone,
- *  noticed then by that start, only while it still names the process judged
- *  (a resume that registered a new one in between is left live) and has no
- *  end recorded; its workflows are stopped with it. */
-export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: { noticingSession: string; at: number }): string[] {
+ *  immediate transaction the caller opens: it settles only while the
+ *  session's own registration still holds the whole tuple the verdict was
+ *  formed on (host, numbering of processes, process, its start moment and
+ *  token, and its latest life: a resume that registered in between, even of
+ *  the same process number, is left live, D951) and has not been found gone;
+ *  then its own registration reads gone where it has no end recorded
+ *  (noticed then by that start), and its workflows are stopped with it, and
+ *  so is what it still carries from the sessions it continued across a
+ *  /clear (D952). Returns whether it settled, so the caller reports a
+ *  session found gone only then. */
+export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: { noticingSession: string; at: number }): boolean {
   const noticer = sessionGoneNoticer(o.noticingSession)
+  const ns = registryHasColumn(db, 'proc_ns')
   const still = db.prepare(
-    "SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = '' AND pid = ? AND COALESCE(proc_start_token, '') = ? AND COALESCE(ended, '') != ?",
-  ).get(judged.session, judged.pid, judged.token ?? '', SESSION_GONE)
-  if (still === undefined) return []
+    `SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = '' AND host IS ? AND pid = ? AND proc_start IS ? AND proc_start_token IS ?${ns ? ' AND proc_ns IS ?' : ''}
+        AND ${lifeOf(db)} = ? AND COALESCE(ended, '') != ?`,
+  ).get(judged.session, judged.host, judged.pid, judged.start, judged.token, ...(ns ? [judged.ns] : []), judged.life, SESSION_GONE)
+  if (still === undefined) return false
   db.prepare(
     "UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ? WHERE session_id = ? AND agent_id = '' AND ended IS NULL",
   ).run(SESSION_GONE, o.at, noticer, judged.session)
-  return stopWithSession(db, [judged.session], o.at, noticer)
+  stopWithSession(db, [judged.session], o.at, noticer)
+  // What it still carried from the sessions it continued (D952): their open
+  // launches that were launched before the continuation began, never what
+  // one of them started after (it was resumed and went on elsewhere), and
+  // never a registration of theirs (their own end is what they recorded,
+  // D648); a launch a fork took is owned by the fork, so it is not theirs.
+  const chain = registryChainOf(db, judged.session)
+  const began = db.prepare("SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''")
+  for (let i = 1; i < chain.length; i++) {
+    const successor = began.get(chain[i - 1]!) as { started_at: number } | undefined
+    if (successor === undefined) break
+    stopWithSession(db, [chain[i]!], o.at, noticer, { launchedBy: successor.started_at, subagents: false })
+  }
+  return true
 }
 
 /** A transaction on a hook's handle (one BEGIN IMMEDIATE, rolled back on a
@@ -437,8 +494,7 @@ export function noticeGoneSessions(db: RegistryHandle & { exec?: (sql: string) =
   const judged = judgeOtherSessions(db, o.session, { ...(o.probe ? { probe: o.probe } : {}), ...(o.waiting ? { waiting: o.waiting } : {}), ...(o.continues ? { continues: o.continues } : {}) })
   const pass: GonePass = { gone: [], undecided: judged.undecided }
   for (const j of judged.gone) {
-    inImmediate(db, () => settleGoneSession(db, j, { noticingSession: o.session, at: o.at }))
-    pass.gone.push(j.session)
+    if (inImmediate(db, () => settleGoneSession(db, j, { noticingSession: o.session, at: o.at }))) pass.gone.push(j.session)
   }
   return pass
 }

@@ -173,7 +173,7 @@ describe('F3: a session of a /clear line found gone stops its own work only, as 
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
     registerSelf(db as never, 'S1', self, 120); pid(db, 'S1', 999_994)
     launch(db, 't2', 'w2', 'S0', 160); lane(db, 'S0', 'b1', 'w2', 161)
-    settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999_994, token: null }, { noticingSession: 'S9', at: 300 })
+    settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999_994, start: null, token: null, ns: null, life: 120 }, { noticingSession: 'S9', at: 300 })
     expect(launches(db)['t2']!.unlisted_at).toBeNull()
     expect(laneEnded(db, 'b1')).toBeNull()
   })
@@ -898,10 +898,10 @@ describe('Argon\'s action probes (A1 to A3) as regression rows: after the move e
     }
     const b = await run(await branched(null, 999_991))
     expect(b).toBe(await run(await control(null, 999_991)))
-    // As before forks, a /clear line's earlier session with no process
-    // recorded is never found gone, its successor's gone notice stopping
-    // only its own work: left open (a /clear line's rule, not a fork's).
-    expect(b).toBe('t1@S2:open | s2@S2:live')
+    // A /clear line's earlier session with no process recorded is never
+    // found gone itself (D648), but its successor's gone notice stops what
+    // the successor carried from it, as a plain exit does (D528, D952).
+    expect(b).toBe('t1@S2:unlisted400 | s2@S2:no-stop')
   })
   it('A3: the branch\'s empty list unlists what it took and settles its lanes, as a session\'s own list does', async () => {
     const { db } = await fresh()
