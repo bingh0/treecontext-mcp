@@ -61,7 +61,15 @@ export function forkPendingPath(dbPath: string, sessionId: string): string {
  * event that names work to follow), and how often its transcript was read
  * again, when first and last (ms).
  */
-export interface ForkPending { kind: 'unknown' | 'list'; reads: number; first: number; last: number }
+export interface ForkPending {
+  kind: 'unknown' | 'list'; reads: number; first: number; last: number
+  /** Neon 5 (second reading): how many events past the retry bound that
+   *  name only a subagent opened the store for it, at most FORK_UNSEEN_CHECKS. */
+  agentChecks?: number
+  /** Neon 7 (second reading): the prompt id its start carried, kept where
+   *  the start's link could not be written, for the next event's link. */
+  promptId?: string
+}
 
 /**
  * The transcript retry's bound (round two, the cost of the pre-step): a fork
@@ -93,7 +101,11 @@ function readPending(dbPath: string, sessionId: string): ForkPending | null {
   try { text = readFileSync(forkPendingPath(dbPath, sessionId), 'utf8') } catch { return null }
   try {
     const o = JSON.parse(text) as Partial<ForkPending>
-    return { kind: o.kind === 'list' ? 'list' : 'unknown', reads: typeof o.reads === 'number' ? o.reads : 0, first: typeof o.first === 'number' ? o.first : 0, last: typeof o.last === 'number' ? o.last : 0 }
+    return {
+      kind: o.kind === 'list' ? 'list' : 'unknown', reads: typeof o.reads === 'number' ? o.reads : 0, first: typeof o.first === 'number' ? o.first : 0, last: typeof o.last === 'number' ? o.last : 0,
+      ...(typeof o.agentChecks === 'number' ? { agentChecks: o.agentChecks } : {}),
+      ...(typeof o.promptId === 'string' && o.promptId !== '' ? { promptId: o.promptId } : {}),
+    }
   } catch { return { kind: 'unknown', reads: 0, first: 0, last: 0 } }
 }
 
@@ -350,20 +362,25 @@ export function linkForkAtEvent(input: Record<string, unknown>): void {
       retry = pending.kind === 'unknown' && transcriptRetryDue(pending, Date.now())
       const strong = named.notified !== null || named.listed.length > 0
       // A list-linked fork looks for work to follow at events that name some;
-      // an unknown one past its retry bound only at a notification or a list.
-      if (pending.kind === 'list' ? (named.agent === null && !strong) : (!retry && !strong)) return
+      // an unknown one past its retry bound at a notification or a list,
+      // and at an event naming a subagent (D888: its origin's subagent links
+      // it) no more than FORK_UNSEEN_CHECKS times, so the fork's own
+      // subagents' events stop opening the store (Neon 5, second reading).
+      const agentCheck = pending.kind === 'unknown' && !retry && !strong && named.agent !== null && (pending.agentChecks ?? 0) < FORK_UNSEEN_CHECKS
+      if (pending.kind === 'list' ? (named.agent === null && !strong) : (!retry && !strong && !agentCheck)) return
       if (retry) markForkPending(dbPath, sessionId, pending.kind, { ...pending, reads: pending.reads + 1, last: Date.now() })
+      else if (agentCheck) markForkPending(dbPath, sessionId, pending.kind, { ...pending, agentChecks: (pending.agentChecks ?? 0) + 1 })
     }
     const db = openHookDb(dbPath, { timeoutMs: FORK_EVENT_TIMEOUT_MS })
-    try { linkOn(db, dbPath, sessionId, input, named, { pending: pending !== null, retry, cwd }) } finally { db.close() }
+    try { linkOn(db, dbPath, sessionId, input, named, { pending: pending !== null, retry, cwd, ...(pending?.promptId !== undefined ? { promptId: pending.promptId } : {}) }) } finally { db.close() }
   } catch (err) {
     dbg('hook:fork', 'the event could not be read for a fork\'s link — a later event may link it', { error: err instanceof Error ? err.message : String(err) })
   }
 }
 
-function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Record<string, unknown>, named: Named, o: { pending: boolean; retry: boolean; cwd: string | undefined; replay?: boolean; at?: number }): void {
+function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Record<string, unknown>, named: Named, o: { pending: boolean; retry: boolean; cwd: string | undefined; replay?: boolean; at?: number; promptId?: string }): void {
   const at = o.at ?? Date.now() / 1000
-  const link = forkLinkOf(db, sessionId)
+  let link = forkLinkOf(db, sessionId)
   const event = String(input['hook_event_name'] ?? 'an event')
   const registered = (): boolean => hasRegistry(db) && db.prepare("SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ''").get(sessionId) !== undefined
   // Argon 9.3: the link is read again inside the write and the write
@@ -384,10 +401,14 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // it, from the moment its start was registered.
   if (link === null && o.pending && registered()) {
     const started = (db.prepare("SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''").get(sessionId) as { started_at: number } | undefined)?.started_at ?? at
-    const l = inWrite(db, () => linkForkAtStart(db, { session_id: sessionId, transcript_path: input['transcript_path'] }, { at: started, clientPid: -1, recordable: false }))
+    // Neon 7 (second reading): with the prompt id its start carried, kept
+    // beside the store where the start's write failed.
+    const l = inWrite(db, () => linkForkAtStart(db, { session_id: sessionId, transcript_path: input['transcript_path'], ...(o.promptId !== undefined ? { prompt_id: o.promptId } : {}) }, { at: started, clientPid: -1, recordable: false }))
     markMovedFromLink(dbPath, l)
-    if (l.kind !== 'unknown') { rmSync(forkPendingPath(dbPath, sessionId), { force: true }); markForkTell(dbPath, sessionId) }
-    return
+    if (l.kind !== 'unknown') { rmSync(forkPendingPath(dbPath, sessionId), { force: true }); markForkTell(dbPath, sessionId); return }
+    // Still not known: this event's work, where it names its origin's, links
+    // it as it would any fork whose origin is not known (below).
+    link = forkLinkOf(db, sessionId)
   }
   if (link !== null && (link.kind === 'branch' || link.kind === 'copy' || (link.kind === 'event' && link.followed === true))) {
     // F5: a late link whose registration did not land is mended here.

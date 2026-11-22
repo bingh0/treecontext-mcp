@@ -604,9 +604,11 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             dbg('hook:session-start', 'fork linked at its start', { kind: fork.kind, origin: fork.origin })
           } catch (err) {
             // K5: a link whose write failed is looked for again at the
-            // fork's next event (fork-event.ts), as one not known is.
+            // fork's next event (fork-event.ts), as one not known is, with
+            // the prompt id its start carried (Neon 7, second reading).
             fork = null
-            markForkPending(dbPath, sessionId)
+            const promptId = typeof input['prompt_id'] === 'string' && input['prompt_id'] !== '' ? input['prompt_id'] : undefined
+            markForkPending(dbPath, sessionId, 'unknown', promptId !== undefined ? { kind: 'unknown', reads: 0, first: Date.now(), last: 0, promptId } : undefined)
             dbg('hook:session-start', 'the fork\'s link could not be recorded — a later event may link it', { error: messageOf(err) })
           }
         }
