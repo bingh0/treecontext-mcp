@@ -21,7 +21,7 @@ import { markMovedFromLink, movedFromPath } from '../src/fork-owner.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { awaitsPromptPath, markAwaitsPrompt, takeForkTell } from '../src/hooks/fork-event.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
-import { DOOR_EVENT_KIND, SESSION_END_KIND, pendHeldEvent, newHeldLedgerId } from '../src/persistence/held-events.js'
+import { DOOR_EVENT_KIND, SESSION_END_KIND, pendHeldEvent, newHeldLedgerId, markSessionWaiting, readPendingLines } from '../src/persistence/held-events.js'
 import { maxSupportedVersion } from '../src/persistence/migrations/index.js'
 
 const defers: Array<() => unknown> = []
@@ -143,6 +143,63 @@ describe('3(c): a fork\'s prompt-id marker goes at the fork\'s own end', () => {
     waiting(w)
     dispatch(w, 'session-end', { session_id: 'S9', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(true)
+  }, 120_000)
+})
+
+describe('the review\'s held-end gap: a fork\'s prompt-id marker stays while its own end waits beside the store', () => {
+  /** S1 had t1 and a2 open; S2's start (live) carried P7, its link waiting. */
+  const waiting = (w: CaptureWorld, withFork = true): void => {
+    onStore(w, (db) => {
+      registerSelf(db as never, 'S1', self, T0)
+      launch(db, 't1', 'r1', 'S1', T0 + 5); lane(db, 'S1', 'a2', 'r1', T0 + 6)
+      const now = Date.now() / 1000 - 2
+      registerSelf(db as never, 'S2', self, now)
+      if (withFork) {
+        const link: ForkLink = { origin: null, kind: 'unknown', at: now, startedAt: now, start: 'seen', sign: 'none', promptId: 'P7', awaitsPrompt: true }
+        recordForkLink(db as never, 'S2', link)
+        markAwaitsPrompt(w.dbPath!, 'S2', link)
+      }
+    })
+  }
+  it('the original\'s "resume" end and then the fork\'s exit, both held, landed by the drain in that order: the fork is a branch, the markers written, the fork to be told', async () => {
+    const w = await world()
+    waiting(w)
+    // The door is closed for both sessions (an outage, an upgrade window):
+    // each end waits beside the store, in the order it came.
+    markSessionWaiting(w.dbPath!, 'S1'); markSessionWaiting(w.dbPath!, 'S2')
+    dispatch(w, 'session-end', { session_id: 'S1', hook_event_name: 'SessionEnd', reason: 'resume', prompt_id: 'P7' })
+    dispatch(w, 'session-end', { session_id: 'S2', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
+    expect(readPendingLines(w.dbPath!).length).toBeGreaterThanOrEqual(2)
+    // The fork's end has not acted: its marker stays.
+    expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(true)
+    await drainStaging(w)
+    expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
+    expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2' }])
+    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(true)
+    expect(takeForkTell(w.dbPath!, 'S2')).toBe(true)
+    // Its own end landed after: the marker went then.
+    expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
+  }, 120_000)
+  it('the same two ends live, in that order: the markers written at the original\'s end, the marker gone at the fork\'s', async () => {
+    const w = await world()
+    waiting(w)
+    dispatch(w, 'session-end', { session_id: 'S1', hook_event_name: 'SessionEnd', reason: 'resume', prompt_id: 'P7' })
+    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(true)
+    dispatch(w, 'session-end', { session_id: 'S2', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
+    expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
+    expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
+  }, 120_000)
+  it('control, no fork: two held ends landed by the drain write no fork marker and move nothing', async () => {
+    const w = await world()
+    waiting(w, false)
+    markSessionWaiting(w.dbPath!, 'S1'); markSessionWaiting(w.dbPath!, 'S2')
+    dispatch(w, 'session-end', { session_id: 'S1', hook_event_name: 'SessionEnd', reason: 'resume', prompt_id: 'P7' })
+    dispatch(w, 'session-end', { session_id: 'S2', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
+    await drainStaging(w)
+    expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toBeNull()
+    expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S1' }])
+    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(false)
+    expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
   }, 120_000)
 })
 

@@ -41,12 +41,15 @@ export { heldEventContent }
  *  gets the event pending beside it, never held unacted: this build's
  *  drain lands and acts on it when it moves it in. Never throws: a hook
  *  must not fail the client. */
-export async function holdEvent(input: Record<string, unknown>, kind: string, hook: string, opts: { viaStore?: boolean; act?: (db: DatabaseSync, e: HeldEvent) => void } = {}): Promise<void> {
+/** Returns whether the event was held in the store now (and, with `act`,
+ *  acted on): false where it waits beside the store for the drain, or was
+ *  not kept. */
+export async function holdEvent(input: Record<string, unknown>, kind: string, hook: string, opts: { viaStore?: boolean; act?: (db: DatabaseSync, e: HeldEvent) => void } = {}): Promise<boolean> {
   const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
   if (sessionId === null) {
     // No session, nothing a reader could place it in; the debug log keeps it.
     dbg(`hook:${hook}`, 'no session id — not held', { kind })
-    return
+    return false
   }
   const writer = payloadWriter(input)
   const { payload, cut } = heldEventContent(input)
@@ -81,7 +84,7 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
     }
     dbg(`hook:${hook}`, 'event held', { kind, sessionId })
     await closeAll(toClose)
-    return
+    return true
   } catch (err) {
     await closeAll(toClose)
     const error = err instanceof Error ? err.message : String(err)
@@ -94,7 +97,7 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
       const kept = dbPath !== null ? pendHeldEvent(dbPath, event) : 'not-kept'
       if (kept !== 'not-kept') {
         dbg(`hook:${hook}`, `event pending beside the store (${kept})`, { kind, error })
-        return
+        return false
       }
       dbg(`hook:${hook}`, 'event not held', { kind, error })
       if (dbPath !== null) {
@@ -108,6 +111,7 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
       }
     } catch { /* the exit code stays 0 */ }
   }
+  return false
 }
 
 /** Close each handle, in order, swallowing what a close throws. */

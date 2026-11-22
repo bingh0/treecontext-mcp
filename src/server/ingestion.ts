@@ -616,18 +616,25 @@ export class IngestionLoop {
         } : undefined
         // Neon 4 (second reading): a "resume" end that waited beside the
         // store and upgraded a fork as it landed writes the link's markers
-        // as the live end hook would (hooks/fork-event.ts markResumeEndLinks).
+        // as the live end hook would (hooks/fork-event.ts markResumeEndLinks);
+        // every session end landed lets its fork's prompt marker go after.
         const afterLanding = async (): Promise<void> => {
-          for (const e of resumeEnds.splice(0)) {
+          const ends = resumeEnds.splice(0)
+          if (ends.length === 0) return
+          const { awaitsPromptPath, markResumeEndLinks, forgetAwaitsPrompt } = await import('../hooks/fork-event.js')
+          for (const e of ends) {
             let p: Record<string, unknown> = {}
             try { p = JSON.parse(e.payload) as Record<string, unknown> } catch { continue }
             const promptId = p['prompt_id']
             if (p['reason'] !== 'resume' || typeof promptId !== 'string' || promptId === '') continue
-            const { awaitsPromptPath, markResumeEndLinks } = await import('../hooks/fork-event.js')
             if (!existsSync(awaitsPromptPath(storePath, promptId))) continue
             const handle = (this.ctx.store.database as { raw?: DatabaseSync }).raw
             if (handle) { try { markResumeEndLinks(handle, storePath, e.sessionId, promptId) } catch { /* its next events link it */ } }
           }
+          // A fork's own end that waited beside the store has acted now: its
+          // prompt id's marker goes, after the batch's "resume" ends above
+          // (session-end.ts lets it go at once only for an end that acted).
+          for (const e of ends) { try { forgetAwaitsPrompt(storePath, e.sessionId) } catch { /* left beside the store */ } }
         }
         const grace = this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}
         const raw = (this.ctx.store.database as { raw?: DatabaseSync }).raw
