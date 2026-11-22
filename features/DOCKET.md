@@ -6793,3 +6793,11 @@ D909 2026-11-22 [V] amends D286
   serves: N1 N4 N23
   touches: D286 D264 D3 D47
 # the owner's ruling of 2026-11-22, on the real store: a recovery snapshot of 2026-10-31 quoting an old finding ranked first for "what was I working on, what was the next step", since D286 kept it in the note column at note weight while bounding it like a tool event. Migration 048. Roads not taken: dropping recovery snapshot rows from search (D286's reason: they are the only record of what a compaction found); a separate down-rank factor for them (another ranking rule beside the role weights); waiting to measure after the seat of D374 reached chapters past the candidate pool (the snapshot would still outrank the finding it quotes)
+
+D910 2026-11-22 [I] amends D904
+  trig:  an event comes under the original's id after a fork's link moved the original's work, or a result of a moved launch arrives late after an outage [I]
+  resp:  an event that comes under the original's id keeps that id for everything it writes and judges (its journal and staged rows, its held event, its list, and the lines told once about its own session), and only the lane or launch it names that a link moved is acted on where its row is now; a run of such a launch whose result arrived late is marked completed late at the launch's present owner, and its line is told once at that owner's conversation's next start, never at the resumed original's [I]
+  sib:   none -- a branch's run told as completed late to the resumed original, which no longer owns it, or never to the branch, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D904 D894 D905
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22: the builder's follow-up 3(b) (commit 397f35c) marks a moved launch's late run at its owner, which D904's "the lines told once" kept under the original's id; this narrows that clause to the lines about the event's own session
