@@ -19,6 +19,8 @@
  * heal moves it; the caller's words after the line are kept.
  */
 import type { Database } from './database.js'
+import { ContentDecodeError } from '../errors/index.js'
+import { warn } from '../debug.js'
 import { decodeContent, encodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
@@ -46,7 +48,7 @@ export const UNNAMED_BY = 'unnamed'
  *  the next session start's packet (store_config). */
 export const RUN_BY_PASS_REPORT_KEY = 'run_by_pass_report'
 
-interface Row { node_id: string; session_key: string | null; created_at: number; metadata_json: string | null }
+interface Row { tree_id?: number; node_id: string; session_key: string | null; created_at: number; metadata_json: string | null }
 
 const parse = (json: string | null): Record<string, unknown> | null => {
   try {
@@ -75,7 +77,7 @@ interface EchoSeen { createdAt: number; deduplicated: boolean; meta: Record<stri
  * scan per row.
  */
 export class EchoBook {
-  private readonly bySession = new Map<string, Map<string, EchoSeen>>()
+  private readonly bySession = new Map<string, Map<string, EchoSeen[]>>()
   private retired: Map<string, Array<{ node_id: string; created_at: number; metadata_json: string | null }>> | null = null
   constructor(private readonly db: Database) {}
   /** Read the retirements again at the next heal. */
@@ -98,24 +100,46 @@ export class EchoBook {
     }
     return this.retired.get(`${treeId}\0${nodeId}`) ?? []
   }
-  echoOf(session: string, nodeId: string): EchoSeen | null {
+  /**
+   * The echo to attribute a row from (D541): a receipt of a call that
+   * created the row, never a deduplicated repeat (a retry's receipt names no
+   * writer, and can be stamped earlier than the creating one); of several,
+   * the first that meets the writer heal's time rule against the row's own
+   * time (`rowAt`, when given), else the first. A receipt whose content
+   * cannot be decoded is kept as it is and left out of the evidence, its
+   * node id said once (D541, as migrations 024, 030 and 048 leave such rows).
+   */
+  echoOf(session: string, nodeId: string, rowAt?: number): EchoSeen | null {
     let book = this.bySession.get(session)
     if (book === undefined) {
       book = new Map()
       const rows = this.db.prepare(
-        `SELECT content, preview_len, metadata_json, created_at FROM nodes
+        `SELECT node_id, content, preview_len, metadata_json, created_at FROM nodes
           WHERE tree_id IN (SELECT tree_id FROM trees) AND session_key = ?
-            AND json_extract(metadata_json, '$.tool_name') LIKE '%treecontext_insert'`,
-      ).all(session) as Array<{ content: unknown; preview_len: number | null; metadata_json: string | null; created_at: number }>
+            AND json_extract(metadata_json, '$.tool_name') LIKE '%treecontext_insert'
+          ORDER BY created_at, rowid`,
+      ).all(session) as Array<{ node_id: string; content: unknown; preview_len: number | null; metadata_json: string | null; created_at: number }>
       for (const e of rows) {
         const meta = parse(e.metadata_json) ?? {}
         if (meta['source'] !== 'auto-capture') continue
-        const echo = extractInsertEcho(decodeContent(e.content as string | Buffer | null), e.preview_len)
-        if (echo !== null && !book.has(echo.nodeId)) book.set(echo.nodeId, { createdAt: e.created_at, deduplicated: echo.deduplicated, meta })
+        let text: string
+        try { text = decodeContent(e.content as string | Buffer | null) } catch (err) {
+          if (!(err instanceof ContentDecodeError)) throw err
+          warn(`treecontext: the upgrade's pass left receipt ${e.node_id} out of its evidence: its content cannot be decoded`)
+          continue
+        }
+        const echo = extractInsertEcho(text, e.preview_len)
+        if (echo === null || echo.deduplicated) continue
+        const list = book.get(echo.nodeId) ?? []
+        list.push({ createdAt: e.created_at, deduplicated: false, meta })
+        book.set(echo.nodeId, list)
       }
       this.bySession.set(session, book)
     }
-    return book.get(nodeId) ?? null
+    const list = book.get(nodeId)
+    if (list === undefined || list.length === 0) return null
+    if (rowAt === undefined) return list[0]!
+    return list.find((e) => Math.abs(e.createdAt - rowAt) <= ECHO_HEAL_WINDOW_SECS) ?? list[0]!
   }
 }
 
@@ -177,7 +201,7 @@ function nameFromRecords(db: Database, book: EchoBook, r: Row, meta: Record<stri
     if (by !== null) settleRow(db, r, pending, null, by, BY_RECORDS, now)
     return by
   }
-  const echo = book.echoOf(session, r.node_id)
+  const echo = book.echoOf(session, r.node_id, r.created_at)
   if (echo === null) return null
   const healed = healWriterFromEcho(db, {
     nodeId: r.node_id, echoSessionId: session, echoTs: echo.createdAt, deduplicated: echo.deduplicated,
@@ -219,7 +243,11 @@ export function rewriteRunLine(db: Database, nodeId: string, from: string, to: s
     | { rid: number; content: unknown; metadata_json: string | null; index_col: number | null; index_len: number | null; preview_len: number | null }
     | undefined
   if (!row) return
-  const old = decodeContent(row.content as string | Buffer | null)
+  let old: string
+  try { old = decodeContent(row.content as string | Buffer | null) } catch (err) {
+    if (err instanceof ContentDecodeError) return
+    throw err
+  }
   if (!old.startsWith(from)) return
   const content = to + old.slice(from.length)
   const meta = applyLiftedBoundaries(parse(row.metadata_json), row.index_len, row.preview_len)
@@ -267,8 +295,14 @@ function settleRow(db: Database, r: Row, meta: Record<string, unknown>, wasBy: s
   db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(next), now, r.node_id)
 }
 
-const RUN_ROW_SQL = `SELECT node_id, session_key, created_at, metadata_json FROM nodes
+const RUN_ROW_SQL = `SELECT tree_id, node_id, session_key, created_at, metadata_json FROM nodes
   WHERE json_valid(metadata_json) AND json_extract(metadata_json, '$.kind') IN ('${RUN_OPEN_KIND}', '${RUN_CLOSE_KIND}')`
+
+/** A row recorded "unnamed" on the side its kind carries: an open's
+ *  opener, a close's closer (D541). The other side of a row is not its
+ *  word to give. */
+const UNNAMED_ON_ITS_SIDE_SQL = `((json_extract(metadata_json, '$.kind') = '${RUN_OPEN_KIND}' AND json_extract(metadata_json, '$.${OPENED_BY_KEY}') = '${UNNAMED_BY}')
+    OR (json_extract(metadata_json, '$.kind') = '${RUN_CLOSE_KIND}' AND json_extract(metadata_json, '$.${CLOSED_BY_KEY}') = '${UNNAMED_BY}'))`
 
 /**
  * The runs of a session whose opener or closer is not yet known or never
@@ -337,7 +371,7 @@ export interface RunByPassReport {
  */
 export function passOverUnnamedRuns(db: Database, now: number): RunByPassReport | null {
   const rows = db.prepare(`${RUN_ROW_SQL}
-      AND (json_extract(metadata_json, '$.${OPENED_BY_KEY}') = '${UNNAMED_BY}' OR json_extract(metadata_json, '$.${CLOSED_BY_KEY}') = '${UNNAMED_BY}')
+      AND ${UNNAMED_ON_ITS_SIDE_SQL}
       AND substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'
     ORDER BY created_at, rowid`).all() as unknown as Row[]
   if (rows.length === 0) return null
@@ -346,7 +380,7 @@ export function passOverUnnamedRuns(db: Database, now: number): RunByPassReport 
   for (const r of rows) {
     const meta = parse(r.metadata_json)
     if (!meta) continue
-    const run = String(meta['run'])
+    const run = `${r.tree_id}\0${String(meta['run'])}`
     const by = nameFromRecords(db, book, r, meta, UNNAMED_BY, now)
     if (by === null) {
       const now2 = parse((db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(r.node_id) as { metadata_json: string | null }).metadata_json) ?? meta
@@ -399,13 +433,36 @@ export function readRunByPassReport(db: { prepare(sql: string): { get(...a: neve
   } catch { return null }
 }
 
-/** The pass's report, taken (read and cleared) so it is told once. */
+/** The notice at a key, claimed by one statement (`DELETE ... RETURNING`):
+ *  of two sessions claiming together, one gets the value and the other
+ *  nothing, so it is told once (D548). */
+function claimNotice(db: ConfigDb, key: string): string | null {
+  const row = db.prepare('DELETE FROM store_config WHERE key = ? RETURNING value').get(...([key] as never[])) as { value: string } | undefined
+  return row === undefined ? null : row.value
+}
+
+/** Several statements as one: a savepoint where the handle can open one
+ *  (nesting in whatever transaction the caller holds), else as they are. */
+function atomically<T>(db: ConfigDb, fn: () => T): T {
+  const raw = db as unknown as { exec?: (sql: string) => void }
+  if (typeof raw.exec !== 'function') return fn()
+  const name = 'tc_runby_notice'
+  raw.exec(`SAVEPOINT ${name}`)
+  try {
+    const out = fn()
+    raw.exec(`RELEASE SAVEPOINT ${name}`)
+    return out
+  } catch (err) {
+    try { raw.exec(`ROLLBACK TO SAVEPOINT ${name}`); raw.exec(`RELEASE SAVEPOINT ${name}`) } catch { /* the outer transaction decides */ }
+    throw err
+  }
+}
+
+/** The pass's report, taken (claimed and cleared in one statement) so it is told once. */
 export function takeRunByPassReport(db: { prepare(sql: string): { get(...a: never[]): unknown; run(...a: never[]): unknown } }): RunByPassReport | null {
   try {
-    const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([RUN_BY_PASS_REPORT_KEY] as never[])) as { value: string } | undefined
-    if (!row) return null
-    db.prepare('DELETE FROM store_config WHERE key = ?').run(...([RUN_BY_PASS_REPORT_KEY] as never[]))
-    return JSON.parse(row.value) as RunByPassReport
+    const value = claimNotice(db, RUN_BY_PASS_REPORT_KEY)
+    return value === null ? null : JSON.parse(value) as RunByPassReport
   } catch { return null }
 }
 
@@ -428,10 +485,12 @@ type ConfigDb = { prepare(sql: string): { get(...a: never[]): unknown; run(...a:
  * chain to its live session. True when there was a report to keep.
  */
 export function keepRunByPassReportFor(db: ConfigDb, sessionId: string, continues: readonly string[] = []): boolean {
-  const r = takeRunByPassReportOf(db, continues.filter((s) => s !== sessionId)) ?? takeRunByPassReport(db)
-  if (r === null) return false
-  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([runByPassReportKeyOf(sessionId), JSON.stringify(r)] as never[]))
-  return true
+  return atomically(db, () => {
+    const r = takeRunByPassReportOf(db, continues.filter((s) => s !== sessionId)) ?? takeRunByPassReport(db)
+    if (r === null) return false
+    db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([runByPassReportKeyOf(sessionId), JSON.stringify(r)] as never[]))
+    return true
+  })
 }
 
 /** A session's end hands a notice kept for it and never told back to the
@@ -440,12 +499,12 @@ export function keepRunByPassReportFor(db: ConfigDb, sessionId: string, continue
  *  next start would already take is left as it is. */
 export function releaseRunByPassReportOf(db: ConfigDb, sessionId: string): boolean {
   try {
-    const key = runByPassReportKeyOf(sessionId)
-    const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined
-    if (!row) return false
-    db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[]))
-    db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(...([RUN_BY_PASS_REPORT_KEY, row.value] as never[]))
-    return true
+    return atomically(db, () => {
+      const value = claimNotice(db, runByPassReportKeyOf(sessionId))
+      if (value === null) return false
+      db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(...([RUN_BY_PASS_REPORT_KEY, value] as never[]))
+      return true
+    })
   } catch { return false }
 }
 
@@ -455,11 +514,9 @@ export function takeRunByPassReportOf(db: ConfigDb, sessionIds: readonly string[
   let out: RunByPassReport | null = null
   for (const s of sessionIds) {
     try {
-      const key = runByPassReportKeyOf(s)
-      const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined
-      if (!row) continue
-      db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[]))
-      out ??= JSON.parse(row.value) as RunByPassReport
+      const value = claimNotice(db, runByPassReportKeyOf(s))
+      if (value === null) continue
+      out ??= JSON.parse(value) as RunByPassReport
     } catch { /* told at a later prompt or start */ }
   }
   return out
@@ -476,14 +533,12 @@ export function neverIdentifiedRunsRow(db: { prepare(sql: string): { all(...a: n
   let rows: Array<{ run: string | null; before: number }>
   try {
     rows = db.prepare(`SELECT json_extract(metadata_json, '$.run') AS run,
-        MAX(json_extract(metadata_json, '$.${BY_WHY_KEY}') = ? OR json_extract(metadata_json, '$.${OPENED_BY_KEY}') = '${UNNAMED_BY}'
-            OR json_extract(metadata_json, '$.${CLOSED_BY_KEY}') = '${UNNAMED_BY}') AS before FROM nodes
+        MAX(json_extract(metadata_json, '$.${BY_WHY_KEY}') = ? OR ${UNNAMED_ON_ITS_SIDE_SQL}) AS before FROM nodes
        WHERE (metadata_json LIKE '%${BY_NEVER_IDENTIFIED}%' OR metadata_json LIKE '%${UNNAMED_BY}%') AND json_valid(metadata_json)
          AND json_extract(metadata_json, '$.kind') IN ('${RUN_OPEN_KIND}', '${RUN_CLOSE_KIND}')
-         AND (json_extract(metadata_json, '$.${BY_SRC_KEY}') = '${BY_NEVER_IDENTIFIED}'
-              OR json_extract(metadata_json, '$.${OPENED_BY_KEY}') = '${UNNAMED_BY}' OR json_extract(metadata_json, '$.${CLOSED_BY_KEY}') = '${UNNAMED_BY}')
+         AND (json_extract(metadata_json, '$.${BY_SRC_KEY}') = '${BY_NEVER_IDENTIFIED}' OR ${UNNAMED_ON_ITS_SIDE_SQL})
          AND substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'
-       GROUP BY run`).all(...([WHY_BEFORE_BETA5] as never[])) as Array<{ run: string | null; before: number }>
+       GROUP BY tree_id, run`).all(...([WHY_BEFORE_BETA5] as never[])) as Array<{ run: string | null; before: number }>
   } catch { return null }
   const n = rows.length
   if (n === 0) return null

@@ -54,7 +54,9 @@ export interface WorkflowBriefsWorld extends RunWorld {
   /** What the reader a scenario names printed. */
   readerText?: string
   /** Rows exactly as SQLite held them before the store was run, by id. */
-  heldRows?: Record<string, string>
+  heldRows?: Record<string, Record<string, string>>
+  /** A distinctive term of the stored brief and the rows the search index finds it in, before the upgrade. */
+  heldSearch?: { term: string; ids: string[] }
   /** The launch of the recorded session a scenario names, and the launches
    *  replayed so far, in order. */
   launch?: RecordedLaunch
@@ -82,6 +84,21 @@ const briefRows = (w: WorkflowBriefsWorld): Array<{ node_id: string; role: strin
             FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'`)
 
 /** The text of every brief the store holds (what a hand-out would carry). */
+/** Every column of the rows of a run, each as SQLite quotes it (a blob in
+ *  hex), keyed by row: "byte for byte" is every column, none left out. */
+const NODE_COLUMNS_ROW = (w: WorkflowBriefsWorld): string => sql<{ name: string }>(w, 'PRAGMA table_info(nodes)').map((c) => `'${c.name}', quote(${c.name})`).join(', ')
+const snapshotOfRun = (w: WorkflowBriefsWorld, run: string): Record<string, Record<string, string>> =>
+  Object.fromEntries(sql<{ node_id: string; row: string }>(w, `SELECT node_id, json_object(${NODE_COLUMNS_ROW(w)}) AS row FROM nodes WHERE json_extract(metadata_json, '$.run') = ?`, run)
+    .map((r) => [r.node_id, JSON.parse(r.row) as Record<string, string>]))
+/** The columns an upgrade is ruled to change in a row it keeps, and how: the
+ *  capture sequence number (ruling 15) is given where the row had none, and
+ *  where it had one it keeps it. */
+const RULED_TO_CHANGE: Record<string, (was: string, now: string) => boolean> = {
+  insert_generation: (was, now) => was === 'NULL' || was === now,
+}
+const searchOf = (w: WorkflowBriefsWorld, term: string): string[] =>
+  sql<{ node_id: string }>(w, 'SELECT n.node_id FROM nodes_fts f JOIN nodes n ON n.rowid = f.rowid WHERE nodes_fts MATCH ? ORDER BY n.node_id', term).map((r) => r.node_id)
+
 const briefTexts = (w: WorkflowBriefsWorld): string[] => {
   const texts = sql<{ content: string }>(w, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'").map((r) => String(r.content))
   expect(texts.length, 'the store holds a brief to look for').toBeGreaterThan(0)
@@ -421,7 +438,11 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     await briefAsAnEarlierBuildWrote(w, role!, run!, key!)
     await seedCheckpoints(w, run!, key!, Number(n))
     expect(briefRows(w).map((b) => b.role)).toEqual([role])
-    w.heldRows = Object.fromEntries(sql<{ node_id: string; row: string }>(w, `SELECT node_id, json_object('content', hex(content), 'meta', metadata_json, 'created', created_at, 'updated', updated_at, 'session', session_key) AS row FROM nodes WHERE json_extract(metadata_json, '$.run') = ?`, run!).map((r) => [r.node_id, r.row]))
+    w.heldRows = snapshotOfRun(w, run!) as never
+    // A term only the brief holds, found by the search index before the upgrade.
+    const term = [...new Set(briefTexts(w).flatMap((t) => t.match(/[A-Za-z]{6,}/g) ?? []))].sort((a, b) => b.length - a.length)[0]!
+    w.heldSearch = { term, ids: searchOf(w, term) }
+    expect(w.heldSearch.ids.length, `the search index finds "${term}" before the upgrade`).toBeGreaterThan(0)
     expect(Object.keys(w.heldRows)).toHaveLength(1 + 1 + Number(n))
   })
 
@@ -445,8 +466,17 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
   })
 
   define(/^a reader of the store by plain SQL finds the brief row, the run "([^"]+)" and checkpoint number (\d+) unchanged byte for byte$/, (w, run, n) => {
-    const now = Object.fromEntries(sql<{ node_id: string; row: string }>(w, `SELECT node_id, json_object('content', hex(content), 'meta', metadata_json, 'created', created_at, 'updated', updated_at, 'session', session_key) AS row FROM nodes WHERE json_extract(metadata_json, '$.run') = ?`, run!).map((r) => [r.node_id, r.row]))
-    for (const [id, row] of Object.entries(w.heldRows!)) expect(now[id], `row ${id} as it was`).toBe(row)
+    const now = snapshotOfRun(w, run!)
+    for (const [id, was] of Object.entries(w.heldRows!)) {
+      expect(Object.keys(now[id] ?? {}), `row ${id} still there with every column`).toEqual(Object.keys(was))
+      for (const [col, v] of Object.entries(was)) {
+        const ruled = RULED_TO_CHANGE[col]
+        if (ruled !== undefined) expect(ruled(v, now[id]![col]!), `row ${id} column ${col}: ${v} to ${now[id]![col]}`).toBe(true)
+        else expect(now[id]![col], `row ${id} column ${col} as it was`).toBe(v)
+      }
+    }
+    // The search index finds the brief's own term in the same rows.
+    expect(searchOf(w, w.heldSearch!.term)).toEqual(w.heldSearch!.ids)
     expect(briefRows(w)).toHaveLength(1)
     const cps = sql(w, `SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'checkpoint' AND json_extract(metadata_json, '$.run') = ? AND json_extract(metadata_json, '$._checkpoint_number') = ?`, run!, Number(n))
     expect(cps).toHaveLength(1)

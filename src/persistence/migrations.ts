@@ -22,6 +22,7 @@ import {
 import { migrations, maxSupportedVersion } from './migrations/index.js'
 import { SCHEMA_SQL } from './schema.js'
 import { dbg, warn } from '../debug.js'
+import { readRunByPassReport, runByPassLine, RUN_BY_PASS_VERSION } from './run-by-names.js'
 
 export type MigrationKind = 'additive' | 'destructive'
 
@@ -550,6 +551,15 @@ export function runMigrations(
         error: err instanceof Error ? err.message : String(err),
       })
     }
+  }
+
+  // D541, D548: the run that applied the upgrade's pass over runs recorded
+  // as "unnamed" says what it did, once, whoever the caller is (`serve`
+  // migrates before its own open, so the open that follows never applies
+  // it): the persisted notice for the session hook stays as it is.
+  if (applied.some((a) => a.version === RUN_BY_PASS_VERSION)) {
+    const r = readRunByPassReport(db)
+    if (r !== null) warn(runByPassLine(r))
   }
 
   // Terminal line: every run now ends in either 'complete' or a FAILED/

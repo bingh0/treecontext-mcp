@@ -25,8 +25,7 @@ import { healWriterFromEcho as healWriter, echoLanes, type WriterHealResult } fr
 import { AMBIGUOUS_LANE } from '../references.js'
 import { resolveCapRefusal, type CapMove } from './cap-refusals.js'
 import { legReturnStamp, type LegRef } from './leg-registry.js'
-import { dbg, warn } from '../debug.js'
-import { readRunByPassReport, runByPassLine, RUN_BY_PASS_VERSION } from './run-by-names.js'
+import { dbg } from '../debug.js'
 import { CURATED_INDEX_WHERE, WORKER_CURATED_CLASS, WORKER_INDEX_WHERE, CURATED_DUP_CLASS, SUBAGENT_HOLDER_SQL, MAIN_TWIN_SQL } from './curated-index.js'
 import { CAPTURE_SEQ_COLUMN, NEXT_CAPTURE_SEQ_SQL } from './capture-seq.js'
 
@@ -266,13 +265,7 @@ export class Persistence {
       migrationOpts.migrate = opts.migrate
     }
     if (opts?.schemaCeiling !== undefined) migrationOpts.schemaCeiling = opts.schemaCeiling
-    const migrated = runMigrations(db, migrationOpts)
-    // D541, D548: the open that ran the upgrade's pass over runs recorded
-    // as "unnamed" says what it did, once: only the open that applied it.
-    if (migrated.applied.some((m) => m.version === RUN_BY_PASS_VERSION)) {
-      const r = readRunByPassReport(db)
-      if (r !== null) warn(runByPassLine(r))
-    }
+    runMigrations(db, migrationOpts)
     if (!opts?.readOnly) writeSchemaMeta(db, 'last_opened_at', String(Math.floor(Date.now() / 1000)))
     const p = new Persistence(db)
     p._schemaVersion = currentSchemaVersion(db)

@@ -249,7 +249,7 @@ describe('migration 46 on a store at 45', () => {
     await store.close()
     const db = new DatabaseSync(path)
     try {
-      expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(48)
+      expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(49)
       expect(existsSync(`${path}.pre-migration-v45.bak`)).toBe(true)
       const cols = (db.prepare('PRAGMA table_info(session_registry)').all() as Array<{ name: string }>).map((c) => c.name)
       expect(cols).toEqual(expect.arrayContaining(['worker_calls', 'started_by', 'started_by_src', 'started_by_call', 'worker_of_run']))
