@@ -127,6 +127,45 @@
 {"file":"features/journal-clients.feature","title":"the command doctor's Codex row names makes its headless workers ready","status":"passed"}
 {"file":"features/journal-clients.feature","title":"the orchestration matrix is its own table, one cell per client and role, each with one status and its date","status":"passed"}
 {"file":"features/journal-clients.feature","title":"the orchestration matrix's Codex CLI cells say what a Codex hook can and cannot do","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a /branch does not settle the subagents it carries, leave them live under the original, or dismiss its result as another session's","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a /branch made after the workflow finished carries nothing and leaves the finished run as it was","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a /branch of a session that continues a /clear carries the open run launched before the /clear","status":"unbound"}
+{"file":"features/journal-forks.feature","title":"a /branch while two subagents work carries the run into the branch, and its result closes the one run there","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a /clear in a branch continues through the branch to the original, with the carried run in view and its lanes single","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a /clear in a copy with no chapter of its own points to the original's chapter as of the fork, and offers no target for supersession","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a /fork while a workflow runs records the copy as forked from the original and leaves the run with the original","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a /resume of the original after a /branch leaves the branch's work where it went, and the original is told so","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a branch is told in one line where it came from and the run that came with it, and is handed no re-orientation packet","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a branch killed with the carried run open is found gone once, as the branch, and the run reads stopped with the branch","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a branch whose start the journal never saw is linked by the first event of the work it carried, and that work is followed from then","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a branch's exit while the workflow it carried still runs stops the run with the branch","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a claude agents screen session is an ordinary short session, never read as a fork or as the origin of one","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy is told in one line where it came from, and is handed no re-orientation packet and no run of the original","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy linked after its start is told where it came from once, at its first prompt at or after the event that linked it, and a copy with no later prompt is told none [2]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy linked after its start is told where it came from once, at its first prompt at or after the event that linked it, and at no later event [1]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy that is exited by the developer, the client giving the reason \"prompt_input_exit\" while the original's workflow runs stops nothing of the original's [2]","status":"unbound"}
+{"file":"features/journal-forks.feature","title":"a copy that is killed, and the next session started in that checkout finds its process gone while the original's workflow runs stops nothing of the original's [3]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy that is stopped with claude stop, the client giving the reason \"other\" while the original's workflow runs stops nothing of the original's [1]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy whose transcript names its original only after its start is told the origin is not known, and is linked at the first event whose transcript names it","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy whose transcript names several sessions is forked from the session of its newest carried row","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy's turn while the original's workflow runs, its list of background tasks naming no task, neither carries nor judges the original's run [2]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a copy's turn while the original's workflow runs, its list of background tasks naming the original's workflow running, neither carries nor judges the original's run [1]","status":"unbound"}
+{"file":"features/journal-forks.feature","title":"a fork whose transcript cannot be read reads as a fork whose origin is not known [2]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a fork whose transcript names no other session reads as a fork whose origin is not known [1]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a note the agent writes in the branch, after a /branch is stamped with the session \"S2\" [1]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a note the agent writes in the copy, after a /fork is stamped with the session \"S2\" [2]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a note the agent writes in the original, after a /fork is stamped with the session \"S1\" [3]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a note the agent writes in the original, after a visit to the claude agents screen is stamped with the session \"S1\" [4]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a session end for a session the journal never saw start changes no run and is no capture gap","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a session holding a worker's ticket is never read as a fork, its start never reaching the journal [2]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"a session holding a worker's ticket is never read as a fork, its start seen by the journal [1]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"after \"Move to background and exit\" the run stays stopped with its session and carries the client's words from the fork's failed notification","status":"passed"}
+{"file":"features/journal-forks.feature","title":"after a /branch the original reads as ended with the client's word and branched, never as gone or stopped","status":"passed"}
+{"file":"features/journal-forks.feature","title":"an ordinary search in a branch with /branch made while two subagents of the original work says 2 subagent lanes of this session's chain have no summary, 2 of them not yet ended [1]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"an ordinary search in a copy with /fork made while two subagents of the original work says no subagent lane of this session's chain lacks a summary [2]","status":"passed"}
+{"file":"features/journal-forks.feature","title":"install wires the session start for a fork","status":"passed"}
+{"file":"features/journal-forks.feature","title":"the doctor names the fork's start as not wired on an install from before it, with what is lost and the command that wires it","status":"passed"}
+{"file":"features/journal-forks.feature","title":"the fork's failed notification does not reopen, finish or relaunch the stopped run","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"12000 entries exported inline write 10000 and state 2000 omitted [1]","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"500 entries exported inline write 500 and state 0 omitted [2]","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a file born in this store imports without failing","status":"passed"}
@@ -652,8 +691,8 @@
 {"file":"features/journal-workers.feature","title":"the ticket door's first message says in treecontext's own words that a checkpoint is state, not history","status":"passed"}
 {"file":"features/journal-workers.feature","title":"the wrapper never runs a worker a third time","status":"passed"}
 {"file":"features/journal-workers.feature","title":"when the stop hook could not ask, the wrapper's send-back is the leg's one","status":"passed"}
-{"file":"features/journal-workflow-briefs.feature","title":"1 reviewers in one launch that start from checkpoint number 3 each write a number of their own [1]","status":"unbound"}
-{"file":"features/journal-workflow-briefs.feature","title":"2 reviewers in one launch that start from checkpoint number 3 each write a number of their own [2]","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"1 reviewers in one launch that start from checkpoint number 3 each write a number of their own [1]","status":"passed"}
+{"file":"features/journal-workflow-briefs.feature","title":"2 reviewers in one launch that start from checkpoint number 3 each write a number of their own [2]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `Explore` is stored with one line on its reach [2]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `Plan` is stored with one line on its reach [3]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `general-purpose` is stored with one line on its reach [1]","status":"passed"}
@@ -661,9 +700,9 @@
 {"file":"features/journal-workflow-briefs.feature","title":"a brief for `general-purpose` reaches its subagents outside a workflow and inside one","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief for a custom agent type draws no line on a built-in type's reach","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief stays in effect across sessions and workflow launches until its run is closed","status":"passed"}
-{"file":"features/journal-workflow-briefs.feature","title":"a briefed subagent of a workflow is registered in both the workflow's run and its brief's run","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"a briefed subagent of a workflow is registered in both the workflow's run and its brief's run","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a chain of 2 workers under one workflow subagent reads as a tree 2 levels deep","status":"passed"}
-{"file":"features/journal-workflow-briefs.feature","title":"a default subagent beside a briefed reviewer is a default subagent as any other","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"a default subagent beside a briefed reviewer is a default subagent as any other","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a launch of 1 reviewers and 2 default subagents under checkpoint number 1 [3]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a launch of 1 reviewers and 2 default subagents under checkpoint number 3 [1]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a launch of 1 reviewers and 2 default subagents under checkpoint number 64 [4]","status":"passed"}
@@ -678,7 +717,7 @@
 {"file":"features/journal-workflow-briefs.feature","title":"a worker whose ticket declares the name \"night-shift\" as its parent sits under the subagent whose lane made the call [2]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a worker whose ticket declares the session \"s1\" as its parent sits under the subagent whose lane made the call [1]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a worker whose ticket declares the subagent that started it is shown under that subagent once","status":"passed"}
-{"file":"features/journal-workflow-briefs.feature","title":"a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"a workflow's reviewer starts from its brief and the checkpoint in effect and writes the next number","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a workflow's workers are not hung under a session instead of the subagent that started them","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"an old brief and the subagent that joins its run are said by name","status":"unbound"}
 {"file":"features/journal-workflow-briefs.feature","title":"an unrelated launch of 1 subagents with 1 reviewers names each reviewer beside the result [1]","status":"unbound"}
