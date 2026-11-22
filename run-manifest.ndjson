@@ -384,6 +384,8 @@
 {"file":"features/journal-orchestration.feature","title":"a main checkout with only a bookmark is handed the bookmark, never a worktree's chapter","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a new subagent starts from its role's prior trail and the plan it was spawned under","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a new worktree is treated as a new subagent process","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a restarted main checkout is handed its chapter summary, and its bookmark only when written after it, written after [1]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a restarted main checkout is handed its chapter summary, and its bookmark only when written after it, written before [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a restarted main checkout opens on its own thread and is told what else exists","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a restarted worktree session resumes its own thread","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a resumed Codex CLI main is the same session and is handed what a resume is handed","status":"passed"}
@@ -435,6 +437,7 @@
 {"file":"features/journal-recall.feature","title":"a metadata filter finds an entry wherever its words rank","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a metadata filter narrows recall to matching entries only","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a query reply never approaches the transport's message limit","status":"passed"}
+{"file":"features/journal-recall.feature","title":"a recovery snapshot ranks like tool output, below the chapter summary and the finding it quotes","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a tool event's searchable reach extends past its displayed preview","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a treecontext echo is found by its arguments, never by its results","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a very long conversational message is findable by any of its words","status":"passed"}
