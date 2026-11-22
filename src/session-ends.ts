@@ -120,68 +120,126 @@ export interface CarriedWork {
   lanes: Array<{ session: string; agent: string }>
 }
 
-/**
- * The work `ender`'s end settles, and nothing else (D966): the open launches
- * and live subagents of `ender` and of the sessions it continued across a
- * /clear that `ender` is carrying. Work started by a session X at a moment t
- * is carried by X's /clear successor that started at or after t (the first
- * such one), then by that session's successor on the same condition, and so
- * on: its carrier is the last of that line. Work started after X's successor
- * started (X was resumed and went on) has no such successor: X carries it.
- * Work a fork took is owned by the fork, so it is never in the line. Reads
- * only. `at` bounds the work to what had begun by then (a session's end
- * settles nothing started after it); an unbounded read is how a later start
- * tells that a session still carries something open.
- */
-export function carriedWork(db: RegistryHandle, ender: string, at = Infinity): CarriedWork {
-  const out: CarriedWork = { launches: [], lanes: [] }
-  const line = registryChainOf(db, ender)
-  const next = new Map<string, Array<{ id: string; start: number }>>()
-  const carries = (session: string, t: number): boolean => carrierOf(next, session, t) === ender
+/** How a session's end is known: an exit's own event arrives under its own id,
+ *  so its successor carries; a session found gone must have a process
+ *  recorded, since one with none is never found gone. */
+export type EndMode = 'exit' | 'gone'
+
+/** The /clear links and the sessions' starts of a store, read once. */
+interface LineIndex {
+  next: Map<string, Array<{ id: string; start: number }>>
+  self: Map<string, { start: number; resumed: number | null; tracked: boolean }>
+}
+
+function lineIndex(db: RegistryHandle): LineIndex {
+  const ix: LineIndex = { next: new Map(), self: new Map() }
   try {
-    const starts = new Map<string, number>()
-    for (const r of db.prepare("SELECT session_id, started_at FROM session_registry WHERE agent_id = ''").all() as Array<{ session_id: string; started_at: number }>) starts.set(r.session_id, r.started_at)
-    for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
-      const succ = r.key.slice('session_chain:'.length)
-      let from: unknown
-      try { from = JSON.parse(r.value) } catch { from = null }
-      const start = starts.get(succ)
-      if (typeof from !== 'string' || start === undefined) continue
-      next.set(from, [...(next.get(from) ?? []), { id: succ, start }])
+    const r = registryHasColumn(db, 'resumed_at')
+    const p = registryHasColumn(db, 'pid')
+    for (const x of db.prepare(`SELECT session_id, started_at, ${r ? 'resumed_at' : 'NULL'} AS resumed_at, ${p ? 'pid' : 'NULL'} AS pid FROM session_registry WHERE agent_id = ''`).all() as Array<{ session_id: string; started_at: number; resumed_at: number | null; pid: number | null }>) {
+      ix.self.set(x.session_id, { start: x.started_at, resumed: x.resumed_at, tracked: x.pid !== null })
     }
-  } catch { /* no links: the session carries its own */ }
+    for (const x of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
+      const succ = x.key.slice('session_chain:'.length)
+      let from: unknown
+      try { from = JSON.parse(x.value) } catch { from = null }
+      const start = ix.self.get(succ)?.start
+      if (typeof from !== 'string' || start === undefined) continue
+      ix.next.set(from, [...(ix.next.get(from) ?? []), { id: succ, start }].sort((u, v) => u.start - v.start || (u.id < v.id ? -1 : 1)))
+    }
+  } catch { /* no links: each session carries its own */ }
+  return ix
+}
+
+/**
+ * The session that settles work `owner` started at `t` when a session ends
+ * (D966): the work goes with the conversation across a /clear. Its carrier
+ * is the owner's first /clear successor that carries it, then that one's,
+ * and so on; a successor carries the work when the owner was not started
+ * again after the link (then it carries all that is open, whatever the
+ * recorded moments), or the work began by the successor's start (a resumed
+ * owner keeps what it began after, which has no successor that began after
+ * it). The last session of that line is the carrier; for a session found
+ * gone it is the last that has a process recorded, as one with none is
+ * never found gone (D528: the nearest earlier one settles it when it is).
+ */
+function carrierOf(ix: LineIndex, owner: string, t: number, mode: EndMode): string | null {
+  const line = [owner]
+  for (let cur = owner, hops = 0; hops < 64; hops++) {
+    const resumed = ix.self.get(cur)?.resumed ?? null
+    const successor = (ix.next.get(cur) ?? []).find((y) => resumed === null || resumed <= y.start || y.start >= t)
+    if (successor === undefined || line.includes(successor.id)) break
+    line.push(successor.id)
+    cur = successor.id
+  }
+  if (mode === 'exit') return line[line.length - 1]!
+  for (let i = line.length - 1; i >= 0; i--) if (ix.self.get(line[i]!)?.tracked === true) return line[i]!
+  return null
+}
+
+interface OpenRows {
+  launches: Array<{ task: string; run: string; session: string; at: number }>
+  lanes: Array<{ session: string; agent: string; first: number; life: number }>
+}
+
+/** The open launches and live subagents of the store (few), of `sessions`
+ *  where given. */
+function openRows(db: RegistryHandle, sessions?: readonly string[]): OpenRows {
+  const out: OpenRows = { launches: [], lanes: [] }
+  const within = sessions === undefined ? '' : ` AND session_id IN (${inList(sessions.length)})`
+  const bind = sessions === undefined ? [] : [...sessions]
   if (hasLaunches(db)) {
-    for (const r of db.prepare(
-      `SELECT task_id, run, session_id, launched_at FROM workflow_launches
-        WHERE session_id IN (${inList(line.length)}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ?`,
-    ).all(...line, at) as Array<{ task_id: string; run: string; session_id: string; launched_at: number }>) {
-      if (carries(r.session_id, r.launched_at)) out.launches.push({ task: r.task_id, run: r.run, session: r.session_id })
+    for (const r of db.prepare(`SELECT task_id, run, session_id, launched_at FROM workflow_launches WHERE ended_at IS NULL AND unlisted_at IS NULL${within}`).all(...bind) as Array<{ task_id: string; run: string; session_id: string; launched_at: number }>) {
+      out.launches.push({ task: r.task_id, run: r.run, session: r.session_id, at: r.launched_at })
     }
   }
   if (hasRegistry(db)) {
     const kind = registryHasColumn(db, 'kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
     const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
     const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
-    for (const r of db.prepare(
-      `SELECT session_id, agent_id, ${life} AS life FROM session_registry
-        WHERE session_id IN (${inList(line.length)}) AND agent_id != '' AND stopped_at IS NULL${ended}${kind} AND ${life} <= ?`,
-    ).all(...line, at) as Array<{ session_id: string; agent_id: string; life: number }>) {
-      if (carries(r.session_id, r.life)) out.lanes.push({ session: r.session_id, agent: r.agent_id })
+    for (const r of db.prepare(`SELECT session_id, agent_id, started_at, ${life} AS life FROM session_registry WHERE agent_id != '' AND stopped_at IS NULL${ended}${kind}${within}`).all(...bind) as Array<{ session_id: string; agent_id: string; started_at: number; life: number }>) {
+      out.lanes.push({ session: r.session_id, agent: r.agent_id, first: r.started_at, life: r.life })
     }
   }
   return out
 }
 
-/** The session that carries work `session` started at `t`: its first /clear
- *  successor that started at or after `t`, then that one's, and so on. */
-function carrierOf(next: ReadonlyMap<string, ReadonlyArray<{ id: string; start: number }>>, session: string, t: number): string {
-  let cur = session
-  for (let hops = 0; hops < 64; hops++) {
-    const later = (next.get(cur) ?? []).filter((x) => x.start >= t).sort((x, y) => x.start - y.start || (x.id < y.id ? -1 : 1))[0]
-    if (later === undefined) return cur
-    cur = later.id
+/**
+ * The work `ender`'s end settles, and nothing else (D966): the open launches
+ * and live subagents of `ender` and of the sessions it continued across a
+ * /clear whose carrier (carrierOf) is `ender`. A lane is carried by its first
+ * start; `at` bounds the work to what had begun by then (a session's end
+ * settles nothing started after it). Work a fork took is owned by the fork,
+ * so it is never in the line. Reads only.
+ */
+export function carriedWork(db: RegistryHandle, ender: string, at = Infinity, mode: EndMode = 'exit'): CarriedWork {
+  const rows = openRows(db, registryChainOf(db, ender))
+  const ix = lineIndex(db)
+  return {
+    launches: rows.launches.filter((r) => r.at <= at && carrierOf(ix, r.session, r.at, mode) === ender).map((r) => ({ task: r.task, run: r.run, session: r.session })),
+    lanes: rows.lanes.filter((r) => r.life <= at && carrierOf(ix, r.session, r.first, mode) === ender).map((r) => ({ session: r.session, agent: r.agent })),
   }
-  return cur
+}
+
+/** The sessions that carry some open work in a store, as a session found
+ *  gone settles it: read once, whatever the number of old sessions. */
+function carriersOfOpenWork(db: RegistryHandle): Set<string> {
+  const rows = openRows(db)
+  const out = new Set<string>()
+  if (rows.launches.length === 0 && rows.lanes.length === 0) return out
+  const ix = lineIndex(db)
+  for (const r of rows.launches) { const c = carrierOf(ix, r.session, r.at, 'gone'); if (c !== null) out.add(c) }
+  for (const r of rows.lanes) { const c = carrierOf(ix, r.session, r.first, 'gone'); if (c !== null) out.add(c) }
+  return out
+}
+
+/** The lanes of `session` that it still owns, not carried on by a session
+ *  that continued it (a resume of it retires only these, D966). */
+export function ownLanesOf(db: RegistryHandle, session: string): string[] {
+  const rows = openRows(db, [session]).lanes
+  if (rows.length === 0) return []
+  const ix = lineIndex(db)
+  return rows.filter((r) => carrierOf(ix, session, r.first, 'exit') === session).map((r) => r.agent)
 }
 
 /**
@@ -195,8 +253,8 @@ function carrierOf(next: ReadonlyMap<string, ReadonlyArray<{ id: string; start: 
  * transaction. Both ways a session ends, an exit and a found-gone, settle
  * through this one.
  */
-export function stopCarriedBy(db: RegistryHandle, ender: string, at: number, noticer: string): string[] {
-  const carried = carriedWork(db, ender, at)
+export function stopCarriedBy(db: RegistryHandle, ender: string, at: number, noticer: string, mode: EndMode = 'exit'): string[] {
+  const carried = carriedWork(db, ender, at, mode)
   return stopWithSession(db, [], at, noticer, carried)
 }
 
@@ -515,7 +573,7 @@ export interface GonePass {
   undecided: Array<{ session: string; why: Undecided }>
 }
 
-interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null; life: number; own: number }
+interface SelfRow { session_id: string; host: string | null; pid: number; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null; life: number }
 
 /** A registration's latest life: `resumed_at` where it was started again. */
 function lifeOf(db: RegistryHandle, alias = ''): string {
@@ -546,26 +604,24 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
   if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return out
   const probe = o.probe ?? hostProbe
   const ns = registryHasColumn(db, 'proc_ns')
-  const open = hasLaunches(db) ? ' OR EXISTS (SELECT 1 FROM workflow_launches l WHERE l.session_id = s.session_id AND l.ended_at IS NULL AND l.unlisted_at IS NULL)' : ''
-  // A session that continued another across a /clear may carry open work
-  // that sits on an earlier session (D966): it is read too, and kept only
-  // where it carries some.
-  const continuing = " OR EXISTS (SELECT 1 FROM store_config c WHERE c.key = 'session_chain:' || s.session_id)"
-  const mine = `(s.ended IS NULL${open}
-          OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != '' AND a.stopped_at IS NULL AND a.ended IS NULL AND COALESCE(a.kind, '') != 'worker'))`
+  // A session is read where it has no end recorded, or carries open work
+  // (carriersOfOpenWork): its own, or that of a session it continued across a
+  // /clear, also one whose end the client's word recorded (D966). Only the
+  // sessions that carry something are looked up, never every old session.
+  const carrying = [...carriersOfOpenWork(db)].filter((c) => c !== self)
+  const columns = `s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''}, ${lifeOf(db, 's.')} AS life`
   const rows = db.prepare(
-    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''}, ${lifeOf(db, 's.')} AS life, ${mine} AS own FROM session_registry s
+    `SELECT ${columns} FROM session_registry s
       WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.session_id != ? AND COALESCE(s.kind, '') != 'worker' AND COALESCE(s.ended, '') != ?
-        AND (${mine}${continuing})
+        AND (s.ended IS NULL${carrying.length > 0 ? ` OR s.session_id IN (${inList(carrying.length)})` : ''})
       ORDER BY s.started_at, s.session_id`,
-  ).all(self, SESSION_GONE) as SelfRow[]
+  ).all(self, SESSION_GONE, ...carrying) as SelfRow[]
   // The sessions the starting one continues (its /clear chain as the store
   // links it, and the predecessor its start names, with that one's chain):
   // the same conversation going on, never judged by its own start (D603).
   const continued = new Set([...registryChainOf(db, self), ...(o.continues ?? []).flatMap((c) => registryChainOf(db, c))])
   for (const r of rows) {
     if (continued.has(r.session_id)) continue
-    if (r.own === 0) { const c = carriedWork(db, r.session_id); if (c.launches.length === 0 && c.lanes.length === 0) continue }
     const v = judgeSessionProcess({ host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null }, probe)
     if (v === 'live') continue
     if (v !== 'gone') { out.undecided.push({ session: r.session_id, why: v }); continue }
@@ -597,7 +653,7 @@ export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: 
   db.prepare(
     "UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ? WHERE session_id = ? AND agent_id = '' AND ended IS NULL",
   ).run(SESSION_GONE, o.at, noticer, judged.session)
-  stopCarriedBy(db, judged.session, o.at, noticer)
+  stopCarriedBy(db, judged.session, o.at, noticer, 'gone')
   // Settled only where this transaction changed something (D951): a second
   // start that judged the same session finds it already settled.
   return (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n > before

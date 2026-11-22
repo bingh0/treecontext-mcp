@@ -22,7 +22,7 @@ import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal } from './admiss
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, ownLanesOf } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { markMovedFromLink, pruneMovedFrom } from '../fork-owner.js'
@@ -195,7 +195,10 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
  *  subagents not yet ended; they work on into the new session. */
 export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
   for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
+    // A resume of a session that a /clear continued retires only the lanes it
+    // still owns, never those its continuation carries (D966).
+    const own = source === 'resume' ? ownLanesOf(db as never, id) : undefined
+    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', ...(own !== undefined ? { agents: own } : {}) })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }

@@ -172,6 +172,8 @@ describe('F3: a session of a /clear line found gone stops its own work only, as 
     registerSelf(db as never, 'S0', self, 100)
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
     registerSelf(db as never, 'S1', self, 120); pid(db, 'S1', 999_994)
+    // S0 resumed elsewhere after the /clear, as a resume records it
+    db.prepare("UPDATE session_registry SET resumed_at = 150 WHERE session_id = 'S0' AND agent_id = ''").run()
     launch(db, 't2', 'w2', 'S0', 160); lane(db, 'S0', 'b1', 'w2', 161)
     settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999_994, start: null, token: null, ns: null, life: 120 }, { noticingSession: 'S9', at: 300 })
     expect(launches(db)['t2']!.unlisted_at).toBeNull()

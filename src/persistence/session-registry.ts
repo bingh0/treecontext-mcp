@@ -324,7 +324,8 @@ export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: nu
   const life = opts.startedBy === undefined ? ''
     : ` AND ${registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ${Number(opts.startedBy)}`
   // `agents`: only these subagents (the work a session's end carries).
-  const only = opts.agents === undefined ? '' : ` AND agent_id IN (${opts.agents.map((a) => `'${a.replace(/'/g, "''")}'`).join(', ')})`
+  const only = opts.agents === undefined ? '' : ` AND agent_id IN (${opts.agents.map(() => '?').join(', ')})`
+  const bound = opts.agents ?? []
   const keep = opts.keepWorkflowLanes
     ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}${hasWorkflowPlacement(db) ? ' AND COALESCE(workflow_wait, 0) != 1' : ''}`
     : ''
@@ -337,12 +338,12 @@ export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: nu
     const r = db.prepare(
       `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?${release}
         WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}${life}${only}`,
-    ).run(at, noticedBy, sessionId) as { changes?: number }
+    ).run(at, noticedBy, sessionId, ...bound) as { changes?: number }
     return r.changes ?? 0
   }
   const r = db.prepare(
     `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}${life}${only}`,
-  ).run(at, sessionId) as { changes?: number }
+  ).run(at, sessionId, ...bound) as { changes?: number }
   return r.changes ?? 0
 }
 
