@@ -115,7 +115,11 @@ interface GivenUp { at: number; call_id?: string; session?: string; asked?: Tags
 export interface RowOptions { decay_exempt?: true; read_only?: true; decay_rate?: number }
 
 /** The survivor's pointer tags before its first pending fold. */
-export interface TagBaseline { next_session: boolean; status: string | null }
+export interface TagBaseline {
+  next_session: boolean; status: string | null
+  /** The row that had retired it then, where one had (D169's trace). */
+  superseded_by?: string
+}
 
 /** The call ids of the echoes already settled, kept while the memory is, so
  *  an echo drained again (a staging claim that expired and re-ran) is
@@ -123,6 +127,9 @@ export interface TagBaseline { next_session: boolean; status: string | null }
 export const SETTLED_IDS_KEPT = 64
 
 interface Memory { entries: FoldEntry[]; lane_asked?: Tags; before?: TagBaseline; given_up?: number; given_up_folds?: GivenUp[]; settled_ids?: string[] }
+
+/** Whether a fold given up past the cap still waits for its echo. */
+const unnamedGivenUp = (m: Memory): boolean => (m.given_up_folds ?? []).some((g) => g.known === undefined)
 
 const correctable = (src: unknown): boolean => typeof src === 'string' && UNSETTLED_SRC.has(src)
 
@@ -183,7 +190,7 @@ export function recordFold(db: Database, survivorId: string, entry: FoldEntry, b
 export function recordLaneAsk(db: Database, survivorId: string, asked: Tags): void {
   if (Object.keys(asked).length === 0) return
   const m = readMemory(db, survivorId)
-  if (!m || m.entries.length === 0) return
+  if (!m || (m.entries.length === 0 && !unnamedGivenUp(m))) return
   m.lane_asked = { ...m.lane_asked, ...asked }
   writeMemory(db, survivorId, m)
 }
@@ -273,6 +280,22 @@ function reconcileTags(s: Survivor, m: Memory, waiting: FoldEntry[]): boolean {
     else s.meta['status'] = before.status
     changed = true
   }
+  // Retired since its first pending fold: the retirement's trace keeps
+  // what the row was (writer-heal.ts retireMeta), the fold's tags among it,
+  // so a later un-retire would arm them again; they come off the trace by
+  // the same rule, and the `superseded` it took for an armed `active` goes
+  // back to the status it had before.
+  const prior = s.meta['_superseded_prior']
+  if (typeof s.meta['superseded_by'] === 'string' && s.meta['superseded_by'] !== before.superseded_by
+    && prior !== null && typeof prior === 'object' && !Array.isArray(prior)) {
+    const p = prior as Record<string, unknown>
+    if (!before.next_session && p['next_session'] === true && !stillAsked('next_session')) { delete p['next_session']; changed = true }
+    if (before.status !== 'active' && p['status'] === 'active' && !stillAsked('status_active')) {
+      delete p['status']
+      if (s.meta['status'] === 'superseded') { if (before.status === null) delete s.meta['status']; else s.meta['status'] = before.status }
+      changed = true
+    }
+  }
   return changed
 }
 
@@ -309,7 +332,10 @@ function settleAll(db: Database, survivorId: string, s: Survivor, m: Memory, ctx
   for (const g of named) changed = judgeGivenUp(survivorId, s, g, m, ctx) || changed
   if (named.length > 0) m.given_up_folds = (m.given_up_folds ?? []).filter((g) => g.known === undefined)
   changed = reconcileTags(s, m, waiting) || changed
-  if (waiting.length === 0) { delete m.lane_asked; delete m.before }
+  // The baseline and the lane's asks are kept while anything may still
+  // settle: an entry, or a fold given up past the cap whose echo has not
+  // named it.
+  if (waiting.length === 0 && !unnamedGivenUp(m)) { delete m.lane_asked; delete m.before }
   if (changed) writeSurvivor(db, survivorId, s)
   writeMemory(db, survivorId, m)
 }
@@ -390,7 +416,7 @@ function matchEntry(m: Memory, echo: { sessionId: string; at: number; windowSecs
  *  still come waits for it. */
 export function settleFoldsOfSurvivor(db: Database, survivorId: string, ctx: FoldContext): void {
   const m = readMemory(db, survivorId)
-  if (!m || m.entries.length === 0) return
+  if (!m || (m.entries.length === 0 && !(m.given_up_folds ?? []).some((g) => g.known !== undefined))) return
   const s = survivorOf(db, survivorId)
   if (!s) return
   settleAll(db, survivorId, s, m, ctx, entrySettled)

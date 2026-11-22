@@ -703,8 +703,7 @@ export class FlatStore implements MemoryStore {
       // anchor beta.4 wrote for a subagent's row is keyed by its session
       // alone, the main agent's key now: a hit on it is a miss, never a
       // fold across the subagent and the main agent.
-      const target = this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(anchor.nodeId) as { metadata_json: string | null } | undefined
-      if (target === undefined || anchorKeyOf(parseMeta(target.metadata_json)) !== sessionKey) return undefined
+      if (anchorKeyOf(parseMeta(anchor.metadataJson)) !== sessionKey) return undefined
       return { nodeId: anchor.nodeId, viaAnchor: true }
     }
     // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
@@ -2553,7 +2552,16 @@ export class FlatStore implements MemoryStore {
       // writer is known (noteFoldOf); a subagent's note never into another
       // lane's, nor another lane's into it.
       const cls = dedupClassOf(source, meta)
-      const fold = cls === GUESSED_CURATED_CLASS || cls === SUBAGENT_CURATED_CLASS || cls === 'curated' ? this.noteFoldOf(this.treeId, fp, meta, cls) : {}
+      let fold = cls === GUESSED_CURATED_CLASS || cls === SUBAGENT_CURATED_CLASS || cls === 'curated' ? this.noteFoldOf(this.treeId, fp, meta, cls) : {}
+      // D930: a provisional note whose bytes differ from its lane's row and
+      // pass CHECKPOINT_CAP_CHARS is not folded: the memory would have to
+      // keep its bytes whole while the echo may still move it, so it lands
+      // as its own row (a guess's class, outside the slot), healed by its
+      // echo; no bytes are lost and the memory stays bounded.
+      if (cls === GUESSED_CURATED_CLASS && fold.into !== undefined && charactersOf(content) > CHECKPOINT_CAP_CHARS) {
+        const held = this.db.prepare('SELECT content FROM nodes WHERE node_id = ?').get(fold.into) as { content: string | Buffer | null } | undefined
+        if (held === undefined || decodeContent(held.content) !== content) fold = {}
+      }
       const guessedHolder = fold.into
       const inserted = guessedHolder === undefined && this.persistence.insertNode(this.treeId, node)
       if (!inserted) {
@@ -2599,7 +2607,10 @@ export class FlatStore implements MemoryStore {
         // D802: the survivor's tags before this fold arms any, and what
         // the call asked for whole (its bytes, its row options), so a
         // settlement that lands it elsewhere lands what was asked.
-        const before = { next_session: survivorMeta?.['next_session'] === true, status: typeof survivorMeta?.['status'] === 'string' ? survivorMeta['status'] as string : null }
+        const before = {
+          next_session: survivorMeta?.['next_session'] === true, status: typeof survivorMeta?.['status'] === 'string' ? survivorMeta['status'] as string : null,
+          ...(typeof survivorMeta?.['superseded_by'] === 'string' ? { superseded_by: survivorMeta['superseded_by'] as string } : {}),
+        }
         if (held.sameLane) this.mergePointerFlags(survivor, meta)
         const asked = tagsAsked(meta)
         const options = { ...(opts?.decayExempt === true ? { decay_exempt: true as const } : {}), ...(opts?.readOnly === true ? { read_only: true as const } : {}), ...(opts?.decayRate !== undefined ? { decay_rate: opts.decayRate } : {}) }

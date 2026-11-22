@@ -629,7 +629,7 @@ export const TWIN_OF_KEY = '_twin_of'
  */
 export function markLaneTwins(db: Database, treeId: number, fingerprint: string | null, agent: string, session: string): void {
   // D802: the lane's rows are its agent id's in its own sessions only.
-  const rows = db.prepare(LANE_TWINS_SQL).all(treeId, fingerprint, agent, JSON.stringify(laneSessionsOfNote(db as never, session, agent))) as Array<{ node_id: string; cls: string; metadata_json: string | null }>
+  const rows = db.prepare(LANE_TWINS_SQL).all(treeId, fingerprint, agent, JSON.stringify(laneSessionsOfNote(db as never, session, agent, { forward: true }))) as Array<{ node_id: string; cls: string; metadata_json: string | null }>
   if (rows.length === 0) return
   const upd = db.prepare('UPDATE nodes SET dedup_class = ?, metadata_json = ? WHERE node_id = ?')
   const first = rows[0]!

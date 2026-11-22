@@ -15,7 +15,7 @@ import { encodeContent, decodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
 import { sessionOf, dedupClassOf, reliedCountOf, liftBoundary, subagentLaneOf } from '../dedup-identity.js'
-import { recordFold, recordLaneAsk, expireFoldMemories, type FoldEntry, type RestoredNote, type Tags, type TagBaseline } from './fold-memory.js'
+import { FOLD_MEMORY_PREFIX, recordFold, recordLaneAsk, expireFoldMemories, type FoldEntry, type RestoredNote, type Tags, type TagBaseline } from './fold-memory.js'
 import { laneSessionsOfNote } from '../fork-owner.js'
 import { pendingLedgerExists, readPendingLines, heldEventOfLine } from './held-events.js'
 import { randomUUID } from 'node:crypto'
@@ -23,7 +23,8 @@ import { attributeColumn, columnForIndex, columnIndex, ftsColumnValues, FTS_COLU
 import { runMigrations, currentSchemaVersion, ensureBaseSchema, type MigrationOptions } from './migrations.js'
 import { ECHO_HEAL_WINDOW_SECS } from './capture-constants.js'
 import { healWriterFromEcho as healWriter, echoLanes, type WriterHealResult } from './writer-heal.js'
-import { AMBIGUOUS_LANE } from '../references.js'
+import { AMBIGUOUS_LANE, UNKNOWN_LANE, laneOfRow } from '../references.js'
+import { placementsOf } from './lane-scope.js'
 import { resolveCapRefusal, type CapMove } from './cap-refusals.js'
 import { legReturnStamp, type LegRef } from './leg-registry.js'
 import { dbg } from '../debug.js'
@@ -192,6 +193,8 @@ export class Persistence {
   private sInsertFts: Statement | null = null
   private sDeleteFts: Statement | null = null
   private sNodeExists: Statement | null = null
+  private sAnchorRow: Statement | null = null
+  private sDeleteFoldMemory: Statement | null = null
   private sCuratedHolder: Statement | null = null
   private sWorkerHolder: Statement | null = null
   private sSubagentHolder: Statement | null = null
@@ -477,6 +480,9 @@ export class Persistence {
       // originally indexed (C2 recompute constraint).
       const subtree = this.collectSubtree(nodeId)
       this.getDeleteStmt().run(nodeId)
+      // D930: a row's fold memory, with any bytes it kept, goes with it.
+      this.sDeleteFoldMemory ??= this.db.prepare('DELETE FROM store_config WHERE key = ?')
+      for (const entry of subtree) this.sDeleteFoldMemory.run(`${FOLD_MEMORY_PREFIX}${entry.nodeId}`)
 
       for (const entry of subtree) {
         const col = columnForIndex(entry.indexCol)
@@ -547,7 +553,12 @@ export class Persistence {
     const agent = subagentLaneOf(note.meta)
     if (agent !== null) {
       const held = this.subagentHolder(note.treeId, agent, fp, sessionOf(note.meta))
-      if (held !== undefined) { this.armAskedTags(held, agent, note.asked); return held }
+      if (held !== undefined) { this.armAskedTags(held, note); return held }
+    } else if (this.subagentHoldsSlot(note.treeId, fp)) {
+      // A subagent's row kept from before D802 holds the slot: the main
+      // agent's note of the text is the twin that landed beside it.
+      const twin = this.mainTwinBesideSlot(note.treeId, fp)
+      if (twin !== undefined) { this.armAskedTags(twin, note); return twin }
     }
     const now = Date.now() / 1000
     const nodeId = randomUUID().replace(/-/g, '')
@@ -560,22 +571,36 @@ export class Persistence {
     })
     if (landed) return nodeId
     const holder = this.curatedHolder(note.treeId, fp) ?? null
-    if (holder !== null) this.armAskedTags(holder, agent, note.asked)
+    if (holder !== null) this.armAskedTags(holder, note)
     return holder
   }
 
   /** Arm a restored note's asked pointer tags on the row of its lane that
-   *  already held its text; never on a row of another lane (D391). */
-  private armAskedTags(nodeId: string, lane: string | null, asked: Tags | undefined): void {
+   *  already held its text, as a dedup hit in its own lane arms them; never
+   *  on a row of another lane (D391, D169): the row's lane and the note's
+   *  are read as every reader reads a lane (D379, the session's placement
+   *  by the registry), so a worktree's note never arms the main checkout's
+   *  row, and a lane no reader can tell (ambiguous, unknown) arms nothing;
+   *  and a subagent's lane is its agent id (D802). Where that row has folds
+   *  of its own waiting, the asks are its lane's, so its own settlement
+   *  keeps them (fold-memory.ts recordLaneAsk). */
+  private armAskedTags(nodeId: string, note: RestoredNote): void {
+    const asked = note.asked
     if (asked === undefined || (asked.next_session !== true && asked.status_active !== true)) return
-    const r = this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(nodeId) as { metadata_json: string | null } | undefined
+    const r = this.db.prepare('SELECT metadata_json, session_key FROM nodes WHERE node_id = ?').get(nodeId) as { metadata_json: string | null; session_key: string | null } | undefined
     if (!r) return
     let meta: Record<string, unknown>
     try { meta = (JSON.parse(r.metadata_json ?? '{}') as Record<string, unknown> | null) ?? {} } catch { return }
-    if (subagentLaneOf(meta) !== lane) return
+    if (subagentLaneOf(meta) !== subagentLaneOf(note.meta)) return
+    const noteSession = sessionOf(note.meta)
+    const placed = placementsOf(this.db as never, [r.session_key, noteSession])
+    const rowLane = laneOfRow(meta, placed.get(r.session_key ?? ''))
+    const noteLane = laneOfRow(note.meta, placed.get(noteSession))
+    if (rowLane !== noteLane || rowLane === AMBIGUOUS_LANE || rowLane === UNKNOWN_LANE) return
     if (asked.next_session === true) meta['next_session'] = true
     if (asked.status_active === true) meta['status'] = 'active'
     this.db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(meta), Date.now() / 1000, nodeId)
+    recordLaneAsk(this.db, nodeId, asked)
   }
 
   /** D802 (fold-memory.ts): remember a fold whose readings an echo may
@@ -881,7 +906,7 @@ export class Persistence {
     fingerprint: string,
     createdAt: number,
     windowSecs: number,
-  ): { nodeId: string; lastSeen: number } | undefined {
+  ): { nodeId: string; lastSeen: number; metadataJson: string | null } | undefined {
     this.sGetAnchor ??= this.db.prepare(
       'SELECT node_id, last_seen FROM dedup_anchors WHERE tree_id = ? AND session_key = ? AND fingerprint = ?',
     )
@@ -889,8 +914,12 @@ export class Persistence {
       | { node_id: string; last_seen: number }
       | undefined
     if (anchor === undefined || Math.abs(createdAt - anchor.last_seen) > windowSecs) return undefined
-    if (!this.nodeExists(treeId, anchor.node_id)) return undefined
-    return { nodeId: anchor.node_id, lastSeen: anchor.last_seen }
+    // The row's metadata comes with its existence check, for the lane
+    // check of the caller (D509, flat-store.ts autoFoldTarget).
+    this.sAnchorRow ??= this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ? AND tree_id = ?')
+    const row = this.sAnchorRow.get(anchor.node_id, treeId) as { metadata_json: string | null } | undefined
+    if (row === undefined) return undefined
+    return { nodeId: anchor.node_id, lastSeen: anchor.last_seen, metadataJson: row.metadata_json }
   }
 
   /** Slide-forward only (JF-4): a backlog row deduping against a live

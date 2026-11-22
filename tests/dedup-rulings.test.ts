@@ -32,6 +32,10 @@ import { registerSelf, registerSubagent, type GitSelf } from '../src/persistence
 import { parseToolResult } from './helpers/mcp-result.js'
 import { climbTo44, write44 } from './helpers/store-at-44.js'
 import { existsSync } from 'node:fs'
+import { copyFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { recordForkLink } from '../src/persistence/fork-links.js'
+import { decodeContent } from '../src/persistence/content-codec.js'
 import { SUBAGENT_HOLDER_SQL, MAIN_TWIN_SQL, LANE_TWINS_SQL } from '../src/persistence/curated-index.js'
 import { foldMemoryOf, FOLDS_KEPT } from '../src/persistence/fold-memory.js'
 
@@ -1032,20 +1036,248 @@ describe('D802, the fix round: a corrected fold keeps what was asked, and a lane
     } finally { await s.close() }
   })
 
-  it('#9: a subagent\'s capture anchored by its session alone (beta.4) never takes the main agent\'s identical prompt', async () => {
+  it('#9: on a real beta.4 store, a subagent\'s capture anchored by its session alone never takes the main agent\'s identical prompt', async () => {
     const path = tmpPath()
-    const s = await open(path)
+    copyFileSync(resolve('tests/fixtures/installs/0.1.0-beta.4/unnamed-runs/runs-mixed/treecontext.db'), path)
+    const db = openNodeSqlite(new DatabaseSync(path))
+    const prior = db.prepare(`SELECT n.node_id, n.content, n.session_key, a.last_seen FROM dedup_anchors a JOIN nodes n USING(node_id)
+      WHERE json_extract(n.metadata_json, '$._writer_agent_id') IS NOT NULL AND a.session_key = n.session_key ORDER BY n.rowid LIMIT 1`).get() as
+      { node_id: string; content: Uint8Array; session_key: string; last_seen: number }
+    expect(prior).toBeDefined()
+    const text = decodeContent(prior.content)
+    const s = await FlatStore.open({ database: db, retentionInterval: 1_000_000 })
     try {
-      const sub = await s.insert('please review src/auth.ts', { createdAt: T, metadata: { session_id: 's1', role: 'tool', source: 'auto-capture', _writer_agent_id: 'a1' } })
-      // As beta.4 wrote it: the subagent's anchor under the bare session key.
-      const db = new DatabaseSync(path)
-      try { db.prepare("UPDATE dedup_anchors SET session_key = 's1' WHERE node_id = ?").run(sub.nodeId) } finally { db.close() }
-      const main = await s.insert('please review src/auth.ts', { createdAt: T + 1, metadata: { session_id: 's1', role: 'user', source: 'auto-capture' } })
+      const prompt = { session_id: prior.session_key, role: 'user', source: 'auto-capture' }
+      const main = await s.insert(text, { createdAt: prior.last_seen + 1, metadata: prompt })
       expect(main.deduplicated).toBe(false)
-      expect(main.nodeId).not.toBe(sub.nodeId)
+      expect(main.nodeId).not.toBe(prior.node_id)
       // The main agent's own repeat inside the window folds into its row.
-      const again = await s.insert('please review src/auth.ts', { createdAt: T + 2, metadata: { session_id: 's1', role: 'user', source: 'auto-capture' } })
+      const again = await s.insert(text, { createdAt: prior.last_seen + 2, metadata: prompt })
       expect([again.deduplicated, again.nodeId]).toEqual([true, main.nodeId])
     } finally { await s.close() }
+    expect(read<{ n: number }>(path, "SELECT COUNT(*) AS n FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.role') = 'user'", prior.session_key)).toEqual([{ n: 1 }])
+  })
+})
+
+describe('D802, the fix round\'s review: corrections arm only their own lane, lanes follow /clear and forks both ways, the memory is bounded and dies with its row', () => {
+  const WT: GitSelf = { worktree: 'wt1', branch: 'feat', cwd: '/repo-wt1', toplevel: '/repo-wt1', commonDir: '/repo/.git' }
+  const stamp = (src: string, agent?: string, session = 's1'): Record<string, unknown> => ({
+    _cc_session_id: session, _writer: agent !== undefined ? 'reviewer' : 'main', _writer_src: src,
+    ...(agent !== undefined ? { _writer_agent_id: agent } : {}),
+  })
+  const raw = (path: string, f: (db: DatabaseSync) => void): void => { const db = new DatabaseSync(path); try { f(db) } finally { db.close() } }
+  async function store(path: string, setup: (db: DatabaseSync) => void = (db) => registerSelf(db, 's1', MAIN, 100)): Promise<FlatStore> {
+    const s = await open(path)
+    raw(path, setup)
+    return s
+  }
+  const echo = (s: FlatStore, nodeId: string, agentId: string | null, callId: string, session = 's1', deduplicated = true): void => {
+    s.store.healWriterFromEcho({ nodeId, agentId, agentType: agentId !== null ? 'reviewer' : null, echoSessionId: session, echoTs: Date.now() / 1000, echoCallId: callId, deduplicated })
+  }
+  const tags = (path: string): Array<{ id: string; agent: string | null; live: number | null; status: string | null }> =>
+    read(path, "SELECT node_id AS id, json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$.next_session') AS live, json_extract(metadata_json, '$.status') AS status FROM nodes ORDER BY rowid")
+  const twins = (path: string): Array<{ id: string; cls: string; twin: string | null }> =>
+    read(path, "SELECT node_id AS id, dedup_class AS cls, json_extract(metadata_json, '$._twin_of') AS twin FROM nodes ORDER BY created_at, rowid")
+  /** A branch fork s2 of s1 that moved helper a1's row to it (D904). */
+  const forkMovingA1 = (db: DatabaseSync): void => {
+    registerSelf(db, 's2', MAIN, 200)
+    db.prepare("UPDATE session_registry SET session_id = 's2' WHERE session_id = 's1' AND agent_id = 'a1'").run()
+    recordForkLink(db as never, 's2', { origin: 's1', kind: 'branch', sign: 'test', at: 200, start: 'seen', startedAt: 200, moved: { at: 200, tasks: [], lanes: [{ agent: 'a1', from: 's1' }] } })
+  }
+
+  it('claim 1: a corrected fold of a worktree\'s main agent never arms the main checkout\'s row of the text', async () => {
+    const path = tmpPath()
+    const s = await store(path, (db) => { registerSelf(db, 's1', MAIN, 100); registerSelf(db, 's2', WT, 100); registerSubagent(db, 's2', 'a1', 'reviewer', WT, 101) })
+    let main = ''
+    try {
+      main = (await s.insert('resume triage', { metadata: stamp('echo') })).nodeId
+      const a = await s.insert('resume triage', { metadata: stamp('echo', 'a1', 's2') })
+      const b = await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1', 's2'), next_session: true, status: 'active' }, callId: 'b' })
+      expect(b.nodeId).toBe(a.nodeId)
+      echo(s, a.nodeId, null, 'b', 's2')
+    } finally { await s.close() }
+    expect(tags(path).find((r) => r.id === main)).toMatchObject({ live: null, status: null })
+  })
+
+  it('claim 1: tags armed on a destination row that has folds of its own waiting survive that row\'s own settlement', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    let m1 = ''
+    try {
+      m1 = (await s.insert('resume triage', { metadata: stamp('echo') })).nodeId
+      const a1 = (await s.insert('resume triage', { metadata: stamp('echo', 'a1') })).nodeId
+      // Helper b1's note, stamped self, folds into the main row and waits.
+      expect((await s.insert('resume triage', { metadata: stamp('self'), callId: 'bb' })).nodeId).toBe(m1)
+      expect((await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), next_session: true }, callId: 'm' })).nodeId).toBe(a1)
+      echo(s, a1, null, 'm')
+      echo(s, m1, 'b1', 'bb')
+    } finally { await s.close() }
+    const rows = tags(path)
+    expect(rows.find((r) => r.id === m1)).toMatchObject({ live: 1 })
+    expect(rows.filter((r) => r.live === 1).map((r) => r.id)).toEqual([m1])
+  })
+
+  it('claim 2: a corrected fold of the main agent beside a subagent\'s pre-D802 slot row arms the main twin there, never a second twin', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    let a = ''
+    let twin = ''
+    try {
+      a = (await s.insert('resume triage', { metadata: stamp('echo', 'a1') })).nodeId
+      raw(path, (db) => db.prepare("UPDATE nodes SET dedup_class = 'curated' WHERE node_id = ?").run(a))
+      const m = await s.insert('resume triage', { metadata: stamp('echo') })
+      expect(m.deduplicated).toBe(false)
+      twin = m.nodeId
+      expect((await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), next_session: true }, callId: 'b' })).nodeId).toBe(a)
+      echo(s, a, null, 'b')
+    } finally { await s.close() }
+    expect(tags(path).map((r) => [r.id, r.live])).toEqual([[a, null], [twin, 1]])
+    expect(read(path, "SELECT json_extract(metadata_json, '$._restored_to') AS t FROM nodes WHERE node_id = ?", a)).toEqual([{ t: JSON.stringify([twin]) }])
+  })
+
+  it('item 9: a helper a fork moved from s1 to s2 folds its repeat in s2 into its s1 row', async () => {
+    const path = tmpPath()
+    const s = await store(path, (db) => { registerSelf(db, 's1', MAIN, 100); registerSubagent(db, 's1', 'a1', 'reviewer', MAIN, 101) })
+    try {
+      const first = await s.insert('review complete', { metadata: stamp('echo', 'a1') })
+      raw(path, forkMovingA1)
+      const after = await s.insert('review complete', { metadata: stamp('echo', 'a1', 's2') })
+      expect([after.deduplicated, after.nodeId]).toEqual([true, first.nodeId])
+    } finally { await s.close() }
+  })
+
+  it('claim 3: a moved helper\'s late note under the original\'s id folds into its row in the fork', async () => {
+    const path = tmpPath()
+    const s = await store(path, (db) => { registerSelf(db, 's1', MAIN, 100); registerSubagent(db, 's1', 'a1', 'reviewer', MAIN, 101) })
+    try {
+      raw(path, forkMovingA1)
+      const inFork = await s.insert('review complete', { metadata: stamp('echo', 'a1', 's2') })
+      const late = await s.insert('review complete', { metadata: stamp('echo', 'a1', 's1') })
+      expect([late.deduplicated, late.nodeId]).toEqual([true, inFork.nodeId])
+    } finally { await s.close() }
+  })
+
+  for (const across of ['a /clear', 'a fork'] as const) {
+    it(`claim 3: two guessed rows of one helper across ${across}, the later healed first, are the first and its twin`, async () => {
+      const path = tmpPath()
+      const s = await store(path, (db) => { registerSelf(db, 's1', MAIN, 100); registerSubagent(db, 's1', 'a1', 'reviewer', MAIN, 101) })
+      try {
+        const now = Date.now() / 1000
+        const older = await s.insert('looks right', { metadata: stamp('concurrent', undefined, 's1'), createdAt: now })
+        raw(path, across === 'a fork' ? forkMovingA1 : (db) => { registerSelf(db, 's2', MAIN, 200); db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run('session_chain:s2', JSON.stringify('s1')) })
+        const newer = await s.insert('looks right', { metadata: stamp('concurrent', undefined, 's2'), createdAt: now + 1 })
+        echo(s, newer.nodeId, 'a1', 'n', 's2', false)
+        echo(s, older.nodeId, 'a1', 'o', 's1', false)
+        expect(twins(path).map((r) => [r.id, r.cls, r.twin])).toEqual([[older.nodeId, 'curated_subagent', null], [newer.nodeId, 'curated_dup', older.nodeId]])
+      } finally { await s.close() }
+    })
+  }
+
+  it('item 10: a guessed row of an unrelated session\'s helper of the same local id settles as its own lane\'s first, leaving the other session\'s row unmarked', async () => {
+    const path = tmpPath()
+    const s = await store(path, (db) => { registerSelf(db, 's1', MAIN, 100); registerSelf(db, 's2', MAIN, 100) })
+    try {
+      const now = Date.now() / 1000
+      const one = await s.insert('looks right', { metadata: stamp('echo', 'a1', 's1'), createdAt: now })
+      const two = await s.insert('looks right', { metadata: stamp('concurrent', undefined, 's2'), createdAt: now + 1 })
+      echo(s, two.nodeId, 'a1', 't', 's2', false)
+      expect(twins(path).map((r) => [r.id, r.cls, r.twin])).toEqual([[one.nodeId, 'curated_subagent', null], [two.nodeId, 'curated_subagent', null]])
+    } finally { await s.close() }
+  })
+
+  it('item 11: a helper\'s provisional fold its echo gives to another helper that holds the text arms that helper\'s row, not the first\'s, nor main\'s', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const m = (await s.insert('resume triage', { metadata: stamp('echo') })).nodeId
+      const a1 = (await s.insert('resume triage', { metadata: stamp('echo', 'a1') })).nodeId
+      const a2 = (await s.insert('resume triage', { metadata: stamp('echo', 'a2') })).nodeId
+      expect((await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), next_session: true, status: 'active' }, callId: 'b' })).nodeId).toBe(a1)
+      echo(s, a1, 'a2', 'b')
+      expect(tags(path).map((r) => [r.id, r.live, r.status])).toEqual([[m, null, null], [a1, null, null], [a2, 1, 'active']])
+      expect(read(path, "SELECT json_extract(metadata_json, '$._restored_to') AS t FROM nodes WHERE node_id = ?", a1)).toEqual([{ t: JSON.stringify([a2]) }])
+    } finally { await s.close() }
+  })
+
+  it('item 12: a tag the survivor had before a provisional fold stays after the fold is corrected', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = (await s.insert('resume triage', { metadata: { ...stamp('echo', 'a1'), next_session: true, status: 'active' } })).nodeId
+      await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), next_session: true, status: 'active' }, callId: 'b' })
+      echo(s, a, null, 'b')
+      expect(tags(path).map((r) => [r.agent, r.live, r.status])).toEqual([['a1', 1, 'active'], [null, 1, 'active']])
+    } finally { await s.close() }
+  })
+
+  const foldsPastTheCap = async (s: FlatStore, extra: Record<string, unknown>): Promise<string> => {
+    const a = (await s.insert('resume triage', { metadata: stamp('echo', 'a1') })).nodeId
+    for (let i = 0; i < FOLDS_KEPT; i++) await s.insert('resume triage', { metadata: stamp('provisional', 'a1'), callId: `f${i}` })
+    await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), ...extra }, callId: 'g' })
+    expect(foldMemoryOf(s.store.database as never, a)).toMatchObject({ given_up: 1 })
+    return a
+  }
+
+  it('claim 4: a fold given up past the cap whose echo comes after every remembered one\'s, naming main, leaves the survivor untagged', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = await foldsPastTheCap(s, { next_session: true })
+      for (let i = 0; i < FOLDS_KEPT; i++) echo(s, a, null, `f${i}`)
+      echo(s, a, null, 'g')
+      expect(tags(path).find((r) => r.id === a)).toMatchObject({ live: null })
+    } finally { await s.close() }
+  })
+
+  it('item 13: a fold given up past the cap whose echo names the survivor\'s own lane keeps its asked tag when the others move to main', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = await foldsPastTheCap(s, { next_session: true })
+      echo(s, a, 'a1', 'g')
+      for (let i = 0; i < FOLDS_KEPT; i++) echo(s, a, null, `f${i}`)
+      expect(tags(path).find((r) => r.id === a)).toMatchObject({ live: 1 })
+    } finally { await s.close() }
+  })
+
+  it('claim 5: a survivor retired while a fold waits keeps none of the fold\'s tags in its retirement once the fold moves to main', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = (await s.insert('resume triage', { metadata: stamp('echo', 'a1') })).nodeId
+      await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), next_session: true, status: 'active' }, callId: 'b' })
+      await s.insert('triage resumed elsewhere', { metadata: stamp('echo', 'a1'), supersedes: [a] })
+      expect(read(path, "SELECT json_extract(metadata_json, '$.status') AS st FROM nodes WHERE node_id = ?", a)).toEqual([{ st: 'superseded' }])
+      echo(s, a, null, 'b')
+      expect(read(path, "SELECT json_extract(metadata_json, '$.status') AS st, json_extract(metadata_json, '$._superseded_prior') AS prior FROM nodes WHERE node_id = ?", a))
+        .toEqual([{ st: null, prior: '{}' }])
+    } finally { await s.close() }
+  })
+
+  it('item 7: a provisional note differing from its lane\'s row in bytes past CHECKPOINT_CAP_CHARS is not folded: it lands as its own row', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const long = 'word '.repeat(4000)
+      const a = await s.insert(`${long}end`, { metadata: stamp('echo', 'a1') })
+      const b = await s.insert(`${long}  end`, { metadata: stamp('provisional', 'a1'), callId: 'b' })
+      expect(b.deduplicated).toBe(false)
+      expect(foldMemoryOf(s.store.database as never, a.nodeId)).toBeNull()
+      // The same bytes still fold: nothing is kept for them.
+      const c = await s.insert(`${long}end`, { metadata: stamp('provisional', 'a1'), callId: 'c' })
+      expect([c.deduplicated, c.nodeId]).toEqual([true, a.nodeId])
+    } finally { await s.close() }
+  })
+
+  it('item 8: deleting the row a fold was told it went into deletes its fold memory, kept bytes and all, with it', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = await s.insert('if ready:\n    run()\nlog()', { metadata: stamp('echo', 'a1') })
+      await s.insert('if ready:\n    run()\n    log()', { metadata: stamp('provisional', 'a1'), callId: 'b' })
+      expect(foldMemoryOf(s.store.database as never, a.nodeId)?.entries).toHaveLength(1)
+      s.delete(a.nodeId)
+    } finally { await s.close() }
+    expect(read(path, "SELECT key FROM store_config WHERE key LIKE 'fold_memory:%'")).toEqual([])
   })
 })

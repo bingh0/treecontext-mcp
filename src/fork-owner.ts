@@ -37,8 +37,8 @@
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { forkLinkOf, forksOf, movedNow, type ForkLink } from './persistence/fork-links.js'
-import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
+import { FORK_LINK_PREFIX, FORKS_OF_PREFIX, forkLinkOf, forksOf, movedNow, type ForkLink } from './persistence/fork-links.js'
+import { SESSION_LINK_PREFIX, hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
 import { sessionsDir } from './session-beacon.js'
 
 export interface OwnerQuery {
@@ -243,7 +243,7 @@ export function movedFromOf(db: RegistryHandle, sessions: readonly string[], age
     // Neon 9 (second reading): a row moved from an earlier session of the
     // origin's /clear line (a /branch after a /clear) wrote rows under each
     // session from there to the origin, which are taken in with it.
-    const originLine = link !== null && link.origin !== null ? registryChainOf(db, link.origin) : []
+    const originLine = from.length > 0 && link !== null && link.origin !== null ? registryChainOf(db, link.origin) : []
     for (const f of from) {
       const at = originLine.indexOf(f)
       const between = at > 0 ? originLine.slice(0, at + 1).reverse() : [f]
@@ -253,14 +253,50 @@ export function movedFromOf(db: RegistryHandle, sessions: readonly string[], age
   return out
 }
 
-/** D802: the sessions a subagent's note lane spans, for its lookups
- *  of its rows by agent id: the note's session and each session it
- *  continued across /clear (registryChainOf), each with the sessions a
- *  fork's link moved the lane from. An agent id is unique only within this
- *  lane: another, unrelated session's helper may carry the same local id. */
-export function laneSessionsOfNote(db: RegistryHandle, sessionId: string, agentId: string): string[] {
+/** A handle whose statements are prepared once per database (each D802
+ *  lookup reads a few store_config keys; a helper's note pays for them on
+ *  every insert, so they are not prepared again each time). */
+const cachedHandles = new WeakMap<object, RegistryHandle>()
+function cachedHandle(db: RegistryHandle): RegistryHandle {
+  let h = cachedHandles.get(db)
+  if (h === undefined) {
+    const stmts = new Map<string, ReturnType<RegistryHandle['prepare']>>()
+    h = { prepare: (sql: string) => { let st = stmts.get(sql); if (st === undefined) { st = db.prepare(sql); stmts.set(sql, st) } return st } }
+    cachedHandles.set(db, h)
+  }
+  return h
+}
+
+/** D802: the sessions a subagent's note lane spans, for its lookups of
+ *  its rows by agent id. From the note's session and, where a fork's link
+ *  moved the lane away from it, the lane's present owner (D904: an event
+ *  under the original's id acts on the moved lane where its row is now):
+ *  each session of their /clear line, back (registryChainOf) and, with
+ *  `forward`, on to the sessions continuing it (a twin's mark must not
+ *  depend on which of two sessions' echoes came first); each with the
+ *  sessions a fork's link moved the lane from. An agent id is unique only
+ *  within this lane: another, unrelated session's helper may carry the
+ *  same local id. */
+export function laneSessionsOfNote(raw: RegistryHandle, sessionId: string, agentId: string, opts: { forward?: boolean } = {}): string[] {
+  const db = cachedHandle(raw)
+  // The ordinary case, in one read: no /clear before the note's session,
+  // no fork link at it and no fork of it, so no lane can have moved to or
+  // from it.
+  if (opts.forward !== true) {
+    try {
+      const links = db.prepare('SELECT 1 FROM store_config WHERE key IN (?, ?, ?) LIMIT 1').get(SESSION_LINK_PREFIX + sessionId, FORK_LINK_PREFIX + sessionId, FORKS_OF_PREFIX + sessionId)
+      if (links === undefined) return [sessionId]
+    } catch { return [sessionId] }
+  }
+  const starts = [sessionId]
+  const owner = ownerOf(db, { sessionId, agentId })
+  if (owner !== sessionId) starts.push(owner)
   const out: string[] = []
-  for (const c of registryChainOf(db, sessionId)) for (const s of laneSessionsWithMoved(db, c, agentId)) if (!out.includes(s)) out.push(s)
+  for (const st of starts) {
+    for (const c of opts.forward === true ? candidateOrigins(db, st) : registryChainOf(db, st)) {
+      for (const s of laneSessionsWithMoved(db, c, agentId)) if (!out.includes(s)) out.push(s)
+    }
+  }
   return out
 }
 
