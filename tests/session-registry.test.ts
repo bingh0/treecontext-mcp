@@ -1197,6 +1197,28 @@ describe('a lane read from the registry (D376, D374)', () => {
     await s.close()
   })
 
+  it('seats a chapter from beyond the pool without growing the page, where the filters leave fewer than the page holds (D374, the review of 2026-11-22)', async () => {
+    const { s, ids } = await world()
+    const t0 = Date.now() / 1000
+    ids['oldPlan'] = (await s.insert('omega plan: rewrite the install section', { metadata: { session_id: 'm', next_session: true, _writer: 'main', _writer_src: 'self' }, createdAt: t0 - 7200 })).nodeId
+    // A full pool (200 under a namespace exclusion) of better matches the
+    // exclusion takes away, and two the filters keep.
+    for (let i = 0; i < 205; i++) {
+      await s.insert(`omega next step ${i}: the doctor table rows`, { metadata: { source: 'auto-capture', role: 'user', session_id: 'm', _namespace: 'elsewhere' }, sourceLabel: 'auto-capture', createdAt: t0 - 600 + i })
+    }
+    for (let i = 0; i < 2; i++) {
+      ids[`kept${i}`] = (await s.insert(`omega next step kept ${i}`, { metadata: { source: 'auto-capture', role: 'user', session_id: 'm' }, sourceLabel: 'auto-capture', createdAt: t0 - 3600 + i })).nodeId
+    }
+    const q = 'omega next step the doctor table'
+    for (const topK of [3, 5]) {
+      const unseated = (await s.query(q, { topK, lane: 'main', excludeNamespaces: ['elsewhere'], chapterPlacement: false })).map((h) => h.nodeId)
+      const page = (await s.query(q, { topK, lane: 'main', excludeNamespaces: ['elsewhere'] })).map((h) => h.nodeId)
+      expect(unseated.length, `top_k ${topK}`).toBeLessThan(topK)
+      expect(page.length, `top_k ${topK}`).toBe(unseated.length)
+    }
+    await s.close()
+  })
+
   it('searches the whole store for a session no hook placed, the reply saying so (D374, U3-F4)', async () => {
     const { s, ids } = await world()
     // A hookless client with a session id: the registry never held it.

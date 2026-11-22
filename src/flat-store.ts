@@ -3057,7 +3057,10 @@ export class FlatStore implements MemoryStore {
     // holds none of them and the seat would run.
     const own = reach?.ownChapters
     let beyondPool: SlimHit | null = null
-    if (own && own.size > 0 && phrase && sortBy === 'relevance' && opts?.chapterPlacement !== false
+    // A page of one place keeps its best hit (the seat's own rule): no
+    // second match where neither page could take a seat.
+    const seatK = adaptive ? adaptiveMax : topK
+    if (own && own.size > 0 && phrase && sortBy === 'relevance' && opts?.chapterPlacement !== false && seatK >= 2
       && rows.length >= poolLimit && !out.some((h) => own.has(h.nodeId))) {
       const ids = [...own]
       const found = sift(this.db.prepare(
@@ -3065,7 +3068,6 @@ export class FlatStore implements MemoryStore {
       ).all(...selectParams, ...params, ...ids, ids.length) as unknown as SlimRow[])
       beyondPool = found[0] ?? null
     }
-    const seatable = <T extends SlimHit>(ordered: T[]): T[] => beyondPool ? [...ordered, beyondPool as T] : ordered
 
     let hits = out
     if (recencyWeight > 0) {
@@ -3116,9 +3118,9 @@ export class FlatStore implements MemoryStore {
         : computeAdaptiveCount(hits.map((r) => r.similarity), topK, adaptiveMax)
       const finalK = Math.max(1, Math.min(applied.k, adaptiveMax, hits.length))
       opts?.onAdaptive?.({ returnedK: finalK, confidence: applied.confidence, flat: applied.flat })
-      hits = this.seatOwnChapter(seatable(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement)), finalK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement)
+      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), finalK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement, beyondPool)
     } else {
-      hits = this.seatOwnChapter(seatable(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement)), topK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement)
+      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), topK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement, beyondPool)
     }
 
     // Fetch + decode content for the RETURNED hits only.
@@ -3301,12 +3303,17 @@ export class FlatStore implements MemoryStore {
   private seatOwnChapter<T extends { nodeId: string }>(
     ordered: T[], k: number, own: Set<string> | undefined,
     phrase: string | null | undefined, sortBy: string, enabled: boolean | undefined,
+    beyondPool: T | null = null,
   ): T[] {
     const page = ordered.slice(0, k)
     if (!own || own.size === 0 || !phrase || sortBy !== 'relevance' || enabled === false || k < 2) return page
     if (page.some((h) => own.has(h.nodeId))) return page
     const chapter = ordered.find((h) => own.has(h.nodeId))
-    return chapter ? [...page.slice(0, k - 1), chapter] : page
+    if (chapter) return [...page.slice(0, k - 1), chapter]
+    // From beyond the pool it takes the page's last place, never one more
+    // (no count changes): a page the filters left shorter keeps its length,
+    // and a page of fewer than two places takes no seat.
+    return beyondPool !== null && page.length >= 2 ? [...page.slice(0, page.length - 1), beyondPool] : page
   }
 
   private matchesMeta(
