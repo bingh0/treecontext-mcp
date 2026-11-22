@@ -7,13 +7,13 @@
  * namespace (the nodes.tree_id FK).
  */
 import { randomUUID } from 'node:crypto'
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { actOnSessionEnd, sessionReadOf } from './session-ends.js'
-import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
+import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNLISTED_SETTLED_AFTER_SECS, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
 import { handoffMetadata, claimedSender, exporterName, HANDOFF_LANE_PREFIX, SUBAGENT_SUMMARY_KIND, type HandoffSource } from './handoff.js'
@@ -4815,30 +4815,42 @@ export class FlatStore implements MemoryStore {
         // Its workflow launches that have ended (W1); one still joinable
         // stays, as the registry's rows do: its run may go on in a session
         // that continues this one across a /clear.
-        const launches = endedLaunchesOfSessions(this.db, clientSessions, this.launchGate())
-        const archivePath = this.writeNodesArchive(s, sessionRows.map((r) => r.node_id), { held_events: held, workflow_launches: launches })
-        // Long sweeps must outlive their lease honestly: heartbeat per
-        // victim session so a >TTL sweep cannot be joined by a second
-        // sweeper mid-interleaving (G4 review, finding 4). renewAll
-        // swallows per-role errors — a failed heartbeat never fails the
-        // sweep — but a LOST role must abort it (release-diff review
-        // 2026-08-15): renewAll drops a role another holder now owns,
-        // and continuing to archive and delete beside that successor is
-        // exactly the two-sweeper interleaving the lease exists to
-        // exclude. The committed victims stand; the rest wait for the
-        // next trigger.
-        if (!this.sweepLeaseHeld(lease, 'mid-eviction', { evicted })) return { evicted, demoted: 0 }
-        this.db.transaction(() => {
-          this.insertTombstone(s, sessionRows, archivePath, held.length)
-          for (const h of held) this.db.prepare(`DELETE FROM ${HELD_EVENTS_TABLE} WHERE id = ?`).run(h['id'] as number)
-          for (const l of launches) this.db.prepare('DELETE FROM workflow_launches WHERE task_id = ?').run(l['task_id'] as string)
-          // Dedup state follows the rows out in this same transaction
-          // (G2): the curated index entries and — via the FK cascade —
-          // the window anchors, so no post-commit window exists where a
-          // stale entry could make the archive re-import skip its
-          // bulkiest rows (round-3, S1), and no per-row content decode.
-          for (const r of sessionRows) this.persistence.deleteNode(r.node_id)
-        })
+        // A launch another connection relists or revives between the
+        // archive and the delete is not taken (D954): the delete's own
+        // transaction rechecks, and a changed one sends the session round
+        // again with the archive rebuilt, a few times at most.
+        let done = false
+        for (let attempt = 0; attempt < 3 && !done; attempt++) {
+          const launches = endedLaunchesOfSessions(this.db, clientSessions, this.launchGate())
+          const archivePath = this.writeNodesArchive(s, sessionRows.map((r) => r.node_id), { held_events: held, workflow_launches: launches })
+          // Long sweeps must outlive their lease honestly: heartbeat per
+          // victim session so a >TTL sweep cannot be joined by a second
+          // sweeper mid-interleaving (G4 review, finding 4). renewAll
+          // swallows per-role errors — a failed heartbeat never fails the
+          // sweep — but a LOST role must abort it (release-diff review
+          // 2026-08-15): renewAll drops a role another holder now owns,
+          // and continuing to archive and delete beside that successor is
+          // exactly the two-sweeper interleaving the lease exists to
+          // exclude. The committed victims stand; the rest wait for the
+          // next trigger.
+          if (!this.sweepLeaseHeld(lease, 'mid-eviction', { evicted })) return { evicted, demoted: 0 }
+          done = this.db.transaction(() => {
+            if (!this.launchesStillAsArchived(launches)) return false
+            this.insertTombstone(s, sessionRows, archivePath, held.length)
+            for (const h of held) this.db.prepare(`DELETE FROM ${HELD_EVENTS_TABLE} WHERE id = ?`).run(h['id'] as number)
+            for (const l of launches) this.db.prepare('DELETE FROM workflow_launches WHERE task_id = ?').run(l['task_id'] as string)
+            // Dedup state follows the rows out in this same transaction
+            // (G2): the curated index entries and — via the FK cascade —
+            // the window anchors, so no post-commit window exists where a
+            // stale entry could make the archive re-import skip its
+            // bulkiest rows (round-3, S1), and no per-row content decode.
+            for (const r of sessionRows) this.persistence.deleteNode(r.node_id)
+            return true
+          })
+          // Nothing points at the archive of a round that deleted nothing.
+          if (!done) { try { unlinkSync(archivePath) } catch { /* a redundant archive is harmless */ } }
+        }
+        if (!done) continue
         evicted += sessionRows.length
       }
     }
@@ -4983,6 +4995,23 @@ export class FlatStore implements MemoryStore {
     }
   }
 
+  /** Whether every launch is, in the store now, the row that was archived
+   *  and one the valve may still take (D954). Called inside the deleting
+   *  transaction, where nothing can change it before the delete. */
+  private launchesStillAsArchived(archived: Array<Record<string, unknown>>): boolean {
+    if (archived.length === 0) return true
+    const gate = this.launchGate()
+    for (const l of archived) {
+      const now = this.db.prepare('SELECT * FROM workflow_launches WHERE task_id = ?').get(l['task_id'] as string) as Record<string, unknown> | undefined
+      if (now === undefined || JSON.stringify(now) !== JSON.stringify(l)) return false
+      const run = String(now['run'])
+      const ended = now['ended_at'] != null
+      if (!ended && !(now['unlisted_at'] != null && Number(now['unlisted_at']) <= gate.now - UNLISTED_SETTLED_AFTER_SECS)) return false
+      if (gate.runAwaited?.(run) === true || (!ended && gate.runLive(run))) return false
+    }
+    return true
+  }
+
   /** The stranded pass (step 4 of the sweep): see the comment there. */
   private sweepStranded(lease: LeaseClient): 'ran' | 'skipped' | 'lease-lost' {
     const now = Date.now() / 1000
@@ -5004,10 +5033,18 @@ export class FlatStore implements MemoryStore {
           held_events: stranded.held, workflow_launches: stranded.launches,
           note: `held client events and ended workflow launches whose session is no row's session in this store, older than ${new Date(before * 1000).toISOString()}: the later of the latest activity of the oldest session kept and ${STRANDED_MAX_AGE_SECS / 86_400} days before the sweep`,
         })
-        this.db.transaction(() => {
+        const deleted = this.db.transaction(() => {
+          // D954: a launch relisted since it was read stays, and this pass
+          // is given up with its archive; the next sweep reads it afresh.
+          if (!this.launchesStillAsArchived(stranded.launches)) return false
           for (const h of stranded.held) this.db.prepare(`DELETE FROM ${HELD_EVENTS_TABLE} WHERE id = ?`).run(h['id'] as number)
           for (const l of stranded.launches) this.db.prepare('DELETE FROM workflow_launches WHERE task_id = ?').run(l['task_id'] as string)
+          return true
         })
+        if (!deleted) {
+          try { unlinkSync(path) } catch { /* a redundant archive is harmless */ }
+          return 'skipped'
+        }
         dbg('retention', 'stranded held rows archived', { held: stranded.held.length, launches: stranded.launches.length, path })
       }
       this.db.prepare("INSERT INTO store_config (key, value) VALUES ('held_stranded_swept_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(now))
@@ -5091,6 +5128,7 @@ export class FlatStore implements MemoryStore {
     // 'wx' + explicit mode: the archive is the last copy of evicted rows
     // and lands 0600 on create, never umask-default (docs/security.md §3).
     const fd = openSync(path, 'wx', 0o600)
+    let complete = false
     try {
       // held_events, workflow_launches: the evicted sessions' held client
       // events (D519, D607) and ended launches (D487), whole, as their
@@ -5098,15 +5136,26 @@ export class FlatStore implements MemoryStore {
       // no session holds. A plain import restores both (importJson).
       const held = extra.held_events ?? []
       const launches = extra.workflow_launches ?? []
-      writeSync(fd, JSON.stringify({
+      // Encoded once, written whole (D953): writeSync may take fewer bytes
+      // than it is given, and a caller deletes the rows on our return.
+      const bytes = Buffer.from(JSON.stringify({
         version: 1, namespace: this.namespace, nodes,
         ...(extra.note ? { note: extra.note } : {}),
         ...(held.length > 0 ? { held_events: held } : {}),
         ...(launches.length > 0 ? { workflow_launches: launches } : {}),
-      }))
+      }), 'utf8')
+      for (let off = 0; off < bytes.length;) {
+        const n = writeSync(fd, bytes, off, bytes.length - off)
+        if (!(n > 0)) throw new Error(`The archive '${path}' could not be written whole (${off} of ${bytes.length} bytes)`)
+        off += n
+      }
       fsyncSync(fd)
+      complete = true
     } finally {
       closeSync(fd)
+      // A file not written whole is never left to be taken for an archive;
+      // the caller's rows stay (D953).
+      if (!complete) { try { unlinkSync(path) } catch { /* the throw says why */ } }
     }
     // The file's bytes are durable; its directory entry is not until the
     // directory is. A crash right here could otherwise lose the entry while

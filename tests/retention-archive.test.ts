@@ -1,0 +1,128 @@
+import { expect, it, vi } from 'vitest'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { FlatStore } from '../src/flat-store.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { recordedSession } from './journal/standins.js'
+import { listedWorkflowTasksOf, noteListedTasks, workflowLaunchOf } from '../src/workflow-runs.js'
+import { insertHeldEvent } from '../src/persistence/held-events.js'
+import { LeaseClient } from '../src/persistence/leases.js'
+
+const fault = vi.hoisted(() => ({ shortWrite: false, zeroWrite: false, onWrite: null as null | (() => void) }))
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return { ...fs, writeSync(fd: number, data: string | Buffer, ...rest: number[]) {
+    const text = typeof data === 'string' ? data : data.toString('utf8')
+    if (text.includes('"held_events"') && fault.zeroWrite) return 0
+    if (text.includes('"held_events"') && fault.shortWrite) {
+      fault.shortWrite = false
+      // the first call takes 50 bytes only; the caller must write the rest
+      return typeof data === 'string' ? fs.writeSync(fd, data.slice(0, 50)) : fs.writeSync(fd, data, rest[0] ?? 0, Math.min(50, rest[1] ?? data.length))
+    }
+    const n = (fs.writeSync as (...a: unknown[]) => number)(fd, data, ...rest)
+    if (fault.onWrite && text.includes('whose session is no row')) { const f = fault.onWrite; fault.onWrite = null; f() }
+    return n
+  } }
+})
+
+async function withStore(work: (store: FlatStore, path: string, archive: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'C-archive-'))
+  const path = join(dir, 'journal.db')
+  const archive = join(dir, 'archive')
+  const store = await FlatStore.open({ database: openNodeSqlite(path), ownsDatabase: true,
+    maxSessions: 1, retentionInterval: 1_000_000, archiveDir: archive })
+  try {
+    for (const [id, at] of [['S1', 100], ['S2', 200]] as const) {
+      await store.insert('turn of ' + id, { createdAt: at, metadata: { session_id: id, source: 'auto-capture', role: 'user' } })
+    }
+    work(store, path, archive)
+  } finally {
+    fault.shortWrite = false
+    fault.zeroWrite = false
+    await store.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+it('D953: a short archive write is completed: the archive is whole and valid before S1 and its held event are deleted', async () => {
+  await withStore((store, path, archive) => {
+    const end = recordedSession('2.1.328', 'main-turn-refused.ndjson').find(e => e.hook_event_name === 'SessionEnd')!
+    expect(end).toBeDefined()
+    insertHeldEvent(store.store.database, { kind: 'session-end', sessionId: 'S1',
+      payload: JSON.stringify({ ...end, session_id: 'S1' }), receivedAt: 101 })
+    fault.shortWrite = true
+    expect(store.retentionSweep().evicted).toBe(1)
+    const db = new DatabaseSync(path)
+    try {
+      expect(db.prepare('SELECT id FROM held_events').all()).toEqual([])
+      expect(db.prepare("SELECT node_id FROM nodes WHERE session_key='S1' AND source_label='auto-capture'").all()).toEqual([])
+      expect(db.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json,'$._archive_held_events')=1").all()).toHaveLength(1)
+      const bytes = readFileSync(join(archive, readdirSync(archive)[0]!))
+      expect(bytes.length).toBeGreaterThan(50)
+      expect(JSON.parse(bytes.toString()).held_events).toHaveLength(1)
+    } finally { db.close() }
+  })
+})
+
+it('D953: an archive that cannot be written whole leaves every row in place and no archive file', async () => {
+  await withStore((store, path, archive) => {
+    const end = recordedSession('2.1.328', 'main-turn-refused.ndjson').find(e => e.hook_event_name === 'SessionEnd')!
+    insertHeldEvent(store.store.database, { kind: 'session-end', sessionId: 'S1',
+      payload: JSON.stringify({ ...end, session_id: 'S1' }), receivedAt: 101 })
+    fault.zeroWrite = true
+    expect(() => store.retentionSweep()).toThrow(/could not be written whole/)
+    fault.zeroWrite = false
+    const db = new DatabaseSync(path)
+    try {
+      expect(db.prepare('SELECT id FROM held_events').all()).toHaveLength(1)
+      expect(db.prepare("SELECT node_id FROM nodes WHERE session_key='S1' AND source_label='auto-capture'").all()).toHaveLength(1)
+      expect(readdirSync(archive)).toEqual([])
+    } finally { db.close() }
+  })
+})
+
+it('D954: a launch another connection relists between the archive and the delete stays, and the archive that is kept does not hold it', async () => {
+  await withStore((store, path, archive) => {
+    const rec = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const payload = rec.find(e => e.hook_event_name === 'PostToolUse' && e.tool_name === 'Workflow')!
+    const launch = workflowLaunchOf(payload.tool_name, payload.tool_response)!
+    const list = rec.find(e => e.hook_event_name === 'Stop' && listedWorkflowTasksOf(e)?.includes(launch.taskId!))!
+    const db = new DatabaseSync(path)
+    const beforeDelete = vi.spyOn(LeaseClient.prototype, 'renewStrict')
+    try {
+      db.prepare("INSERT INTO workflow_launches(task_id,run,session_id,launched_at,unlisted_at,unlisted_by) VALUES(?,?,'S1',80,90,'Stop')").run(launch.taskId!, launch.run)
+      const query = db.prepare('SELECT unlisted_at FROM workflow_launches WHERE task_id=?')
+      beforeDelete.mockImplementationOnce(() => {
+        expect(readdirSync(archive)).toContain('S1.json')
+        noteListedTasks(db, 'S1', listedWorkflowTasksOf(list)!, Date.now() / 1000, 'Stop')
+        expect(query.get(launch.taskId!)).toMatchObject({ unlisted_at: null })
+        return true
+      })
+      expect(store.retentionSweep().evicted).toBe(1)
+      expect(query.get(launch.taskId!)).toMatchObject({ unlisted_at: null })
+      expect(readdirSync(archive)).toEqual(['S1.json'])
+      expect(JSON.parse(readFileSync(join(archive, 'S1.json'), 'utf8')).workflow_launches).toBeUndefined()
+    } finally { beforeDelete.mockRestore(); db.close() }
+  })
+})
+
+it('D954: the stranded sweep leaves a launch relisted between its archive and its delete, and keeps its marks for the next sweep', async () => {
+  await withStore((store, path, archive) => {
+    const rec = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const payload = rec.find(e => e.hook_event_name === 'PostToolUse' && e.tool_name === 'Workflow')!
+    const launch = workflowLaunchOf(payload.tool_name, payload.tool_response)!
+    const list = rec.find(e => e.hook_event_name === 'Stop' && listedWorkflowTasksOf(e)?.includes(launch.taskId!))!
+    const db = new DatabaseSync(path)
+    try {
+      const old = Date.now() / 1000 - 40 * 86_400
+      db.prepare("INSERT INTO workflow_launches(task_id,run,session_id,launched_at,unlisted_at,unlisted_by) VALUES(?,?,'ghost',?,?,'Stop')").run(launch.taskId!, launch.run, old, old + 10)
+      fault.onWrite = () => { noteListedTasks(db, 'ghost', listedWorkflowTasksOf(list)!, Date.now() / 1000, 'Stop') }
+      store.retentionSweep()
+      expect(db.prepare('SELECT unlisted_at FROM workflow_launches WHERE task_id=?').get(launch.taskId!)).toMatchObject({ unlisted_at: null })
+      expect(readdirSync(archive).filter(f => f.startsWith('held-unplaced'))).toEqual([])
+      expect(db.prepare("SELECT value FROM store_config WHERE key='held_stranded_swept_at'").get()).toBeUndefined()
+    } finally { fault.onWrite = null; db.close() }
+  })
+})
