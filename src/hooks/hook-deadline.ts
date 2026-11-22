@@ -41,6 +41,7 @@
  */
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { primaryCode, SQLITE_BUSY } from '../persistence/node-sqlite.js'
+import { noteWriteLanded } from './admission.js'
 
 /** The busy_timeout of every hook connection: the longest single wait
  *  SQLite's own arithmetic is trusted with. Short, so its oversleep is
@@ -74,6 +75,9 @@ interface HandleState {
   /** A write connection (not a read-only guard): an open made while it is
    *  open waits what is left of it (openWriteDeadline). */
   write: boolean
+  /** A statement inside the open transaction changed a row: its commit
+   *  lands a write of the event (admission.ts). */
+  txWrote: boolean
 }
 
 const STATES = new WeakMap<object, HandleState>()
@@ -216,6 +220,26 @@ function isSingleStatement(sql: string): boolean {
 
 const BUSY_PRAGMA = /busy_timeout/i
 
+/** A statement that writes, by its text (an exec reports no change count). */
+const WRITE_SQL = /^\s*(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/i
+/** A statement that ends the outermost transaction by committing it. */
+const COMMIT_SQL = /^\s*(COMMIT|END|RELEASE)\b/i
+/** A rollback of the whole transaction (not to a savepoint). */
+const ROLLBACK_SQL = /^\s*ROLLBACK\s*(TRANSACTION)?\s*;?\s*$/i
+
+/** What a statement that succeeded did to the event's writes (admission.ts):
+ *  a change outside a transaction landed; inside one, it lands at the commit. */
+function noteWrite(state: HandleState, changed: boolean): void {
+  if (!changed) return
+  if (state.raw.isTransaction) state.txWrote = true
+  else noteWriteLanded()
+}
+function noteEnd(state: HandleState, sql: string): void {
+  if (state.raw.isTransaction) return
+  if (COMMIT_SQL.test(sql) && state.txWrote) noteWriteLanded()
+  if (COMMIT_SQL.test(sql) || ROLLBACK_SQL.test(sql)) state.txWrote = false
+}
+
 /**
  * The connection a hook holds: `raw` with every statement run through the
  * deadline loop (see the module comment for which are retried and why).
@@ -225,7 +249,7 @@ const BUSY_PRAGMA = /busy_timeout/i
  * sets its slice again before the next one.
  */
 export function hookHandle(raw: DatabaseSync, deadlineAt: number, opts?: { write?: boolean }): DatabaseSync {
-  const state: HandleState = { raw, deadlineAt, busySet: null, write: opts?.write ?? false }
+  const state: HandleState = { raw, deadlineAt, busySet: null, write: opts?.write ?? false, txWrote: false }
   if (state.write) OPEN_WRITES.add(state)
   const guarded = <T>(fn: () => T): T => {
     if (raw.isTransaction) {
@@ -244,7 +268,11 @@ export function hookHandle(raw: DatabaseSync, deadlineAt: number, opts?: { write
       if (key === 'run' || key === 'get' || key === 'all') {
         const method = target[key].bind(target) as (...a: unknown[]) => unknown
         return (...args: unknown[]) => {
-          try { return guarded(() => method(...args)) } finally { afterBusyPragma(sql) }
+          try {
+            const r = guarded(() => method(...args))
+            if (key === 'run') noteWrite(state, Number((r as { changes?: number | bigint } | undefined)?.changes ?? 0) > 0)
+            return r
+          } finally { afterBusyPragma(sql) }
         }
       }
       if (key === 'iterate') {
@@ -266,8 +294,12 @@ export function hookHandle(raw: DatabaseSync, deadlineAt: number, opts?: { write
       if (key === 'exec') {
         return (sql: string) => {
           refuseDeferredBegin(sql)
+          if (!raw.isTransaction) state.txWrote = false
           try {
-            return isSingleStatement(sql) ? guarded(() => target.exec(sql)) : once(() => target.exec(sql))
+            const r = isSingleStatement(sql) ? guarded(() => target.exec(sql)) : once(() => target.exec(sql))
+            if (WRITE_SQL.test(sql)) noteWrite(state, true)
+            noteEnd(state, sql)
+            return r
           } finally { afterBusyPragma(sql) }
         }
       }

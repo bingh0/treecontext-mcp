@@ -7,7 +7,7 @@ import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION } from '../subagent-endings.js'
 import { keepClientWords, summaryOfNotification } from '../workflow-client-words.js'
 import { sessionStopNoticerOf, sessionsContinuing } from '../subagent-endings.js'
-import { forkTellLineOf } from './fork-event.js'
+import { forkTellPending } from './fork-quick.js'
 import { forkLinkOf } from '../persistence/fork-links.js'
 import { registryChainOf } from '../persistence/session-registry.js'
 import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification } from '../workflow-runs.js'
@@ -18,7 +18,8 @@ import { legPointerFor } from './post-tool-use.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
 import { eventNowSec, replayGap, replaying } from './replay-context.js'
-import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite } from './door-wait.js'
+import { admitByWrite, takeAdmissionRefusal } from './admission.js'
 import { markRunLate } from '../persistence/outage.js'
 import { actingSessionOf } from './fork-acting.js'
 import { writeSessionBeacon } from '../session-beacon.js'
@@ -71,10 +72,23 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // beside it, for the drain to write when it can, a workflow's result
     // closing its run then at the result's own moment. A workflow's result
     // is given the line that says the journal is unavailable, no counts.
+    // The store is not tried ahead of the prompt's own row: that write is
+    // what tells an outage (admission.ts), and its refusal keeps the prompt
+    // whole at its moment (holdAtOutage).
     if (typeof session_id === 'string' && session_id !== '') {
       const wait = outageWaitOf(dbPath, session_id)
-      if (wait?.outage !== undefined) {
-        waitAtDoor(dbPath, input, { hook: 'user-prompt-submit', shape: 'whole', at, wait })
+      let waits = wait?.outage !== undefined
+      if (waits) waitAtDoor(dbPath, input, { hook: 'user-prompt-submit', shape: 'whole', at, wait: wait! })
+      else {
+        if (admitsByWrite()) admitByWrite()
+        const refused = stagePrompt(input, at)
+        const refusal = takeAdmissionRefusal()
+        if (refused !== null && refusal !== null) {
+          holdAtOutage(dbPath, input, { hook: 'user-prompt-submit', at, refusal, wait })
+          waits = true
+        }
+      }
+      if (waits) {
         const r = readTaskNotificationOf(userMessage)
         if (r !== null && (isWorkflowNotification(r) || namesWorkflowWhileWaiting(dbPath, session_id, r.done.taskId))) {
           process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: fitResultLines([UNAVAILABLE_RESULT_LINE]) } }) + '\n')
@@ -82,8 +96,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         process.exit(0)
         return
       }
-    }
-    stagePrompt(input, at)
+    } else stagePrompt(input, at)
 
     // D548: the upgrade pass's notice kept for this session by its start
     // that waited for the upgrade (session-start.ts sessionStartDoor), told
@@ -91,7 +104,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     const notice = typeof session_id === 'string' && session_id !== '' ? passNoticeOf(dbPath, session_id) : null
     // D905: a fork linked after its start is told, once, the line its
     // start would have told it.
-    const forkLine = typeof session_id === 'string' && session_id !== '' ? forkTellLineOf(dbPath, session_id) : null
+    // The fork graph is loaded only where a tell waits (fork-quick.ts, #65).
+    const forkLine = typeof session_id === 'string' && session_id !== '' && forkTellPending(dbPath, session_id)
+      ? (await import('./fork-event.js')).forkTellLineOf(dbPath, session_id) : null
     const tell = (lines: string[]): void => {
       const text = promptContextOf(notice, forkLine !== null ? [forkLine, ...lines] : lines)
       if (text !== '') process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }) + '\n')
@@ -138,11 +153,11 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 
 /** A prompt's row, staged as the hook stages it (and as the drain stages a
  *  prompt that waited out an outage, at its moment). */
-export function stagePrompt(input: Record<string, unknown>, at: number): void {
+export function stagePrompt(input: Record<string, unknown>, at: number): string | null {
   const message = input['user_message'] || input['prompt']
-  if (typeof message !== 'string' || message === '') return
+  if (typeof message !== 'string' || message === '') return null
   const content = message.substring(0, STORE_SAFETY_CAP)
-  writeStaging(resolveDbPath(input['cwd'] as string | undefined), {
+  return writeStaging(resolveDbPath(input['cwd'] as string | undefined), {
     sessionId: typeof input['session_id'] === 'string' ? input['session_id'] : null,
     role: 'user',
     content,

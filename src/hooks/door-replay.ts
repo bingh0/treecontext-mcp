@@ -56,7 +56,7 @@ async function dispatch(e: HeldEvent, input: Record<string, unknown>, ctx: Repla
       await promptDoor(input, ctx.at)
       return
     case 'stop':
-      if (door.shape === 'whole') stageStopText(input, ctx.at)
+      if (door.shape === 'whole') stageStopText(input, ctx.at, door.extra)
       noteBackgroundTasks(ctx.dbPath, input, ctx.at)
       return
     // A start an outage held waited whole (the owner's ruling of 2026-11-21).

@@ -53,7 +53,8 @@ import { actingSessionOf } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
-import { outageWaitOf, waitAtDoor } from './door-wait.js'
+import { outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite } from './door-wait.js'
+import { admitByWrite, takeAdmissionRefusal } from './admission.js'
 import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, placeAtStart } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
@@ -100,8 +101,30 @@ export const DROPPED_LEG_START_LOST =
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   let input: Record<string, unknown> | null = null
   try { input = (preParsed ?? parseHookInput()) as Record<string, unknown> } catch { /* nothing to register */ }
-  if (input !== null && !(await waited(input))) await handleSubagentStart(input)
+  if (input !== null && !(await waited(input))) await admitted(input)
   process.exit(0)
+}
+
+/** The start as the live hook handles it, admitted by its own write
+ *  (admission.ts): a store that refuses its registration with an outage's
+ *  refusal keeps the start whole, at its moment, as if it had waited. */
+async function admitted(input: Record<string, unknown>): Promise<void> {
+  const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
+  const { agentId, agentType } = payloadWriter(input)
+  const at = hookNowSec()
+  if (sessionId !== null && agentId && admitsByWrite()) admitByWrite()
+  try {
+    await handleSubagentStart(input)
+  } finally {
+    const refusal = takeAdmissionRefusal()
+    if (refusal !== null && sessionId !== null) {
+      try {
+        holdAtOutage(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, { hook: 'subagent-start', at, refusal })
+        // D564, D593: told its one line as at any outage (waited, below).
+        if (agentType === WORKFLOW_SUBAGENT_TYPE && !isCodexHook()) process.stdout.write(subagentStartOutput(WORKFLOW_SUBAGENT_START_LINE))
+      } catch { /* the exit code stays 0 */ }
+    }
+  }
 }
 
 /** A subagent's start at a store this build's door cannot act on yet
@@ -118,8 +141,9 @@ async function waited(input: Record<string, unknown>): Promise<boolean> {
     // store that cannot be written now is kept whole beside it, in arrival
     // order, and this build's drain replays it once the store can be
     // written. Behind an event of its session that already waits, it waits
-    // whole too, part of that outage. Only a write that fails inside the
-    // hook itself is still a dropped start (D314, below).
+    // whole too, part of that outage. The store is not tried here: the
+    // start's own registration tells an outage (admitted). Only a write that
+    // fails once part of the start landed is still a dropped start (D314).
     const { agentType } = payloadWriter(input)
     const workflow = agentType === WORKFLOW_SUBAGENT_TYPE
     const wait = outageWaitOf(dbPath, sessionId)

@@ -20,7 +20,8 @@ import { actingSessionOf, actingSessionAt } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
 import { laneSessionsWithMoved } from '../fork-owner.js'
 import { eventNowSec, replaying, replayGap } from './replay-context.js'
-import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite, type DoorWait } from './door-wait.js'
+import { admitByWrite, admissionRefusal, takeAdmissionRefusal } from './admission.js'
 import { hookClientFrom, clientStatesOutcome, isCodexHook } from './hook-client.js'
 import { stagePreToolUse } from './codex-calls.js'
 import { ECHO_LABEL_PREFIX, echoToolOf } from '../persistence/echo-index.js'
@@ -478,11 +479,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // Codex's PreToolUse is staged as today: its replay would not know it
     // was Codex's.
     const outageable = typeof input['session_id'] === 'string' && input['session_id'] !== '' && input['hook_event_name'] !== PRE_TOOL_USE
+    // D653: the event's moment is its arrival, read once, before anything
+    // waits, and every path below carries it.
+    const at = eventNowSec()
+    let wait: DoorWait | null = null
+    const dbPath = resolveDbPath(input['cwd'] as string | undefined)
     if (shape !== null || outageable) {
       const sessionId = input['session_id'] as string
-      const dbPath = resolveDbPath(input['cwd'] as string | undefined)
-      const at = eventNowSec()
-      const wait = outageable ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
+      wait = outageable ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
       const waits = wait !== null && wait.outage !== undefined ? 'whole' : wait !== null ? shape : null
       if (wait !== null && waits !== null) {
         if (waits === 'door') await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)
@@ -491,10 +495,18 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         return
       }
     }
-    // Synchronous unless a workflow's launch opens its run (the one wait),
-    // so the hook exits as soon as its row is staged.
-    const pending = handlePostToolUse(input, 'all')
-    if (pending) await pending
+    // Admission by the call's own row (admission.ts): a store that refuses
+    // it with an outage's refusal keeps the event whole, at its moment.
+    if (outageable && admitsByWrite()) admitByWrite()
+    try {
+      // Synchronous unless a workflow's launch opens its run (the one wait),
+      // so the hook exits as soon as its row is staged.
+      const pending = handlePostToolUse(input, 'all', at)
+      if (pending) await pending
+    } finally {
+      const refusal = takeAdmissionRefusal()
+      if (refusal !== null) holdAtOutage(dbPath, input, { hook: 'post-tool-use', at, refusal, wait })
+    }
   } catch (error) {
     if (error instanceof Error) {
       console.error(error.message)
@@ -605,6 +617,9 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
       // event that this call succeeded.
       ...(stated !== null ? { statedBy: stated } : {}),
     })
+    // Refused by an outage before anything of it landed (admission.ts): the
+    // whole event waits beside the store, its door part with it.
+    if (admissionRefusal() !== null) return
   }
   if (!door) return
 

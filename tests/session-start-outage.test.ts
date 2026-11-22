@@ -463,3 +463,48 @@ describe('/clears while the session they continue waits out an outage (2.1.330 t
     expect([row()['_writer'], row()['_writer_src']]).toEqual(['main', 'echo'])
   }, LONG)
 })
+
+describe('a resume held behind an earlier outage of its session (#62, D373, D908)', () => {
+  it('the lock has cleared but the session\'s earlier event still waits: the held resume reads the placement its session already has and shows its lane\'s chapter', async () => {
+    const { vi } = await import('vitest')
+    const { mkdirSync } = await import('node:fs')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { markSessionWaiting, markSessionOutage } = await import('../src/persistence/held-events.js')
+    const { main: start } = await import('../src/hooks/session-start.js')
+    const dir = mkdtempSync(join(tmpdir(), 'held-resume-'))
+    vi.stubEnv('HOME', dir)
+    vi.stubEnv('USERPROFILE', dir)
+    const path = resolveDbPath(dir)
+    mkdirSync(dirname(path), { recursive: true })
+    const db = new DatabaseSync(path)
+    const s = await FlatStore.open({ database: openNodeSqlite(db), ownsDatabase: false })
+    try {
+      registerSelf(db, 'S1', { cwd: dir, toplevel: null, commonDir: null, branch: null, worktree: null }, 1)
+      const chapter = await s.insert('Continue the regression triage', { metadata: { _cc_session_id: 'S1', _writer: 'main', _writer_src: 'echo', next_session: true } })
+      const resume = recordedSession('2.1.319', 'manual-compaction.ndjson').find((e) => e['source'] === 'resume')!
+      const packet = async (): Promise<string> => {
+        const out: string[] = []
+        vi.spyOn(process.stdout, 'write').mockImplementation((c) => { out.push(String(c)); return true })
+        vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+        try {
+          await start({ ...resume, session_id: 'S1', cwd: dir })
+          return String((JSON.parse(out.join('')) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext)
+        } finally { vi.restoreAllMocks() }
+      }
+      expect(await packet()).toContain(chapter.nodeId)
+      markSessionWaiting(path, 'S1')
+      markSessionOutage(path, 'S1', 'database is locked', Date.now())
+      const heldPacket = await packet()
+      expect(heldPacket).toContain('What follows was read from the journal')
+      expect(heldPacket).toContain(chapter.nodeId)
+      expect(heldPacket).toContain('Continue the regression triage')
+    } finally {
+      vi.restoreAllMocks()
+      await s.close()
+      db.close()
+      vi.unstubAllEnvs()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, LONG)
+})

@@ -7,13 +7,20 @@
  * the recordings' (2.1.328), fired through the real hooks; the condition is
  * made by the test as the comment of each says.
  */
-import { afterEach, describe, expect, it } from 'vitest'
-import { chmodSync, existsSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { nodeTsArgs } from './helpers/cli-spawn.js'
+import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
 import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
-import { probeWrite, storeWriteRefusal } from '../src/hooks/door-wait.js'
-import { DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, heldEventOfLine, markSessionWaiting, readPendingLines } from '../src/persistence/held-events.js'
+import { resolveDbPath } from '../src/hooks/shared.js'
+import { gapLedgerPaths } from '../src/hooks/gap-ledger.js'
+import { recordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
+import { DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, heldEventOfLine, markSessionOutage, markSessionWaiting, readPendingLines } from '../src/persistence/held-events.js'
 import { noteOutage, downDuring, LATE_RUN_KEY_PREFIX } from '../src/persistence/outage.js'
 import { UNAVAILABLE_RESULT_LINE } from '../src/hooks/workflow-result.js'
 import { mcpOver, parseTool } from './journal/world.js'
@@ -42,55 +49,86 @@ async function started(w: WorkflowOutageWorld, subagents: number): Promise<numbe
   return pre[2]!
 }
 
-describe('what tells an outage from a store that takes writes (D564: "locked or unreadable")', () => {
-  it('a store that takes a write is no outage', async () => {
+describe('what tells an outage from a store that takes writes (D564: "locked or unreadable"): the event\'s own write (hooks/admission.ts)', () => {
+  it('a store that takes the call\'s row: it is staged, nothing waits, and the hook writes nothing of its own beside it', async () => {
     const w = world()
-    await started(w, 1)
-    expect(storeWriteRefusal(w.dbPath!, Date.now() + 2000)).toBeNull()
+    const line = await started(w, 1)
+    const staged = Number(rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM staging')[0]!['n'])
+    fire(w, [line])
+    expect(waiting(w)).toEqual([])
+    expect(Number(rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM staging')[0]!['n'])).toBe(staged + 1)
   }, LONG)
 
-  it('a store another process holds the write lock of is an outage, its refusal SQLite\'s "locked"', async () => {
-    const w = world()
-    await started(w, 1)
-    await lockWrites(w)
-    expect(storeWriteRefusal(w.dbPath!, Date.now() + 300)).toMatch(/locked/i)
-    await unlock(w)
-    expect(storeWriteRefusal(w.dbPath!, Date.now() + 300)).toBeNull()
-  }, LONG)
-
-  it('a store whose file is read-only (chmod 0444) is an outage, though a write lock is still granted on it', async () => {
-    const w = world()
-    await started(w, 1)
-    chmodSync(w.dbPath!, 0o444)
-    defers.push(() => chmodSync(w.dbPath!, 0o600))
-    // the lock alone is granted: what refuses is the write
-    const raw = new DatabaseSync(w.dbPath!)
-    try { raw.exec('BEGIN IMMEDIATE'); raw.exec('ROLLBACK') } finally { raw.close() }
-    expect(storeWriteRefusal(w.dbPath!, Date.now() + 300)).toMatch(/readonly/i)
-  }, LONG)
-
-  it('a store that cannot be opened (chmod 000) is an outage', async () => {
-    const w = world()
-    await started(w, 1)
-    chmodSync(w.dbPath!, 0o000)
-    defers.push(() => chmodSync(w.dbPath!, 0o600))
-    expect(storeWriteRefusal(w.dbPath!, Date.now() + 300)).toMatch(/unable to open database file/i)
-  }, LONG)
-
-  it('a full store (its page count at its limit) is an outage, its refusal SQLite\'s "full"', async () => {
-    const w = world()
-    await started(w, 1)
-    // The limit is a connection's (PRAGMA max_page_count is not kept in the
-    // file), so this is the probe's write on a connection that has it: a
-    // hook process cannot be handed it, and no test here fills a disk.
-    const db = new DatabaseSync(w.dbPath!)
+  it('#58: a store with room for the prompt\'s short row and no more takes it: no false outage, nothing waits', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'outage-room-'))
+    vi.stubEnv('HOME', root)
+    vi.stubEnv('USERPROFILE', root)
     try {
-      const pages = Number((db.prepare('PRAGMA page_count').get() as { page_count: number }).page_count)
-      db.exec(`PRAGMA max_page_count = ${pages}`)
-      expect(probeWrite(db)).toMatch(/full/i)
-      // and nothing was kept of the probe
-      expect(db.prepare("SELECT 1 FROM store_config WHERE key = 'treecontext_write_probe'").all()).toEqual([])
-    } finally { db.close() }
+      const path = resolveDbPath(root)
+      mkdirSync(dirname(path), { recursive: true })
+      const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true })
+      await s.close()
+      // Every connection the hook opens may grow the file by two pages: room
+      // for a short row, none for a write larger than a page.
+      const prepare = DatabaseSync.prototype.prepare
+      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
+        if (/^\s*INSERT/i.test(sql)) {
+          const pages = Number((prepare.call(this, 'PRAGMA page_count').get() as { page_count: number }).page_count)
+          this.exec(`PRAGMA max_page_count = ${pages + 2}`)
+        }
+        return prepare.call(this, sql)
+      })
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const { main: prompt } = await import('../src/hooks/user-prompt-submit.js')
+      await prompt({ hook_event_name: 'UserPromptSubmit', session_id: 'S1', cwd: root, prompt: 'ok' })
+      vi.restoreAllMocks()
+      expect(readPendingLines(path)).toEqual([])
+      expect(rowsOf(path, "SELECT CAST(content AS TEXT) AS c FROM staging WHERE role = 'user'")).toEqual([{ c: 'ok' }])
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, LONG)
+
+  it('#15: a lock taken as the call\'s row is written keeps the whole call beside the store, its 30,000-character result with it, and no gap', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'outage-lock-'))
+    vi.stubEnv('HOME', root)
+    vi.stubEnv('USERPROFILE', root)
+    const path = resolveDbPath(root)
+    mkdirSync(dirname(path), { recursive: true })
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true })
+    await s.close()
+    const other = new DatabaseSync(path)
+    try {
+      const e = recordedSession('2.1.319', 'repo-reading-and-long-output.ndjson')
+        .find((x) => x['tool_use_id'] === 'toolu_01KWsBjqjekfAv6vNyUA8d58' && x['hook_event_name'] === 'PostToolUse')!
+      expect(JSON.stringify(e['tool_response']).length).toBeGreaterThan(30000)
+      const prepare = DatabaseSync.prototype.prepare
+      let locked = false
+      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
+        if (!locked && /INSERT INTO staging/.test(sql)) { other.exec('BEGIN IMMEDIATE'); locked = true }
+        return prepare.call(this, sql)
+      })
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const { main: post } = await import('../src/hooks/post-tool-use.js')
+      await post({ ...e, session_id: 'S1', cwd: root })
+      vi.restoreAllMocks()
+      expect(locked).toBe(true)
+      other.exec('COMMIT')
+      const held = readPendingLines(path).map(heldEventOfLine)
+      expect(held.map((h) => ({ hook: h.door?.hook, outage: h.door?.outage }))).toEqual([{ hook: 'post-tool-use', outage: expect.stringMatching(/locked/i) }])
+      expect((JSON.parse(held[0]!.payload) as Record<string, unknown>)['tool_response']).toEqual(e['tool_response'])
+      expect(gapLedgerPaths(path).some((p) => existsSync(p))).toBe(false)
+      expect(rowsOf(path, 'SELECT COUNT(*) AS n FROM staging')).toEqual([{ n: 0 }])
+      await drain(path)
+      expect(rowsOf(path, "SELECT source_label AS label FROM nodes WHERE session_key = 'S1'")).toEqual([{ label: 'auto-capture' }])
+    } finally {
+      vi.restoreAllMocks()
+      try { other.close() } catch { /* closed */ }
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
   }, LONG)
 
   for (const [what, make, refusal] of [
@@ -335,3 +373,128 @@ describe('the store making room under its byte budget takes a finished run\'s ca
   }, LONG)
 })
 
+
+/** A recorded event fired through the command install wrote for it, as the
+ *  client fires it (a hook process of its own). */
+function fireInstalled(w: CaptureWorld, recorded: Record<string, unknown>): void {
+  const payload = { ...recorded, cwd: w.proj, transcript_path: join(w.proj!, 'session.jsonl') }
+  const commands = installedCommandsFor(payload).filter((c) => hookDispatchOf(c) !== null)
+  expect(commands).toHaveLength(1)
+  const cmd = commands[0]!
+  const input = join(w.home!, 'input.json')
+  writeFileSync(input, JSON.stringify(payload))
+  const fd = openSync(input, 'r')
+  try {
+    const args = nodeTsArgs(resolve('src/server/cli.ts'), ['hook', hookDispatchOf(cmd)!, ...hookArgsOf(cmd)])
+    const r = spawnSync(process.execPath, args, {
+      cwd: w.proj, env: { HOME: w.home, USERPROFILE: w.home, TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] },
+      stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15_000,
+    })
+    expect(r.status, r.stderr).toBe(0)
+  } finally { closeSync(fd) }
+}
+
+describe('an outage met first by an event that is not a capture (2.1.328 main-turn-refused, through the installed hooks)', () => {
+  const cw = (): CaptureWorld => ({ defer: (f) => { defers.push(f) } })
+
+  it('#23: a StopFailure first, then a prompt, under a read-only store: both wait whole, and the drain lands the failure and journals the prompt, no gap', async () => {
+    const w = cw()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    const events = recordedSession('2.1.328', 'main-turn-refused.ndjson')
+    const send = (kind: string): void => fireInstalled(w, events.find((e) => e['hook_event_name'] === kind)!)
+    send('SessionStart')
+    chmodSync(db, 0o444)
+    try {
+      send('StopFailure')
+      send('UserPromptSubmit')
+      expect(readPendingLines(db).map((l) => heldEventOfLine(l)).map((e) => e.door?.hook ?? e.kind)).toEqual(['stop-failure', 'user-prompt-submit'])
+    } finally { chmodSync(db, 0o600) }
+    await drain(db)
+    expect(rowsOf(db, 'SELECT kind FROM held_events ORDER BY id')).toEqual([{ kind: 'stop-failure' }, { kind: DOOR_EVENT_KIND }])
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.role') = 'user'")).toHaveLength(1)
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
+  }, LONG)
+
+  it('#24: a store directory the hook cannot enter is no fresh store: the prompt waits whole in the temp directory, and the drain journals it, no gap', async () => {
+    const w = cw()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    const events = recordedSession('2.1.328', 'main-turn-refused.ndjson')
+    chmodSync(dirname(db), 0o000)
+    try {
+      fireInstalled(w, events.find((e) => e['hook_event_name'] === 'UserPromptSubmit')!)
+    } finally { chmodSync(dirname(db), 0o700) }
+    expect(readPendingLines(db).map((l) => heldEventOfLine(l).door?.hook)).toEqual(['user-prompt-submit'])
+    expect(gapLedgerPaths(db).some((p) => existsSync(p))).toBe(false)
+    await drain(db)
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.role') = 'user'")).toHaveLength(1)
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
+  }, LONG)
+})
+
+describe('what a held event keeps of its receipt (D653)', () => {
+  /** An isolated home with a store at this build's schema. */
+  async function home(prefix: string): Promise<{ root: string; path: string; done: () => void }> {
+    const root = mkdtempSync(join(tmpdir(), prefix))
+    vi.stubEnv('HOME', root)
+    vi.stubEnv('USERPROFILE', root)
+    const path = resolveDbPath(root)
+    mkdirSync(dirname(path), { recursive: true })
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true })
+    await s.close()
+    return { root, path, done: () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }) } }
+  }
+  /** Date.now stepping 10 ms each time it is read, from `t0`. */
+  const stepping = (t0: number): void => { let n = 0; vi.spyOn(Date, 'now').mockImplementation(() => t0 + 10 * n++) }
+
+  it('#38: a tool call written live carries the moment its hook received it, read once at entry, however long the hook took after', async () => {
+    const h = await home('moment-post-')
+    try {
+      const e = recordedSession('2.1.319', 'repo-reading-and-long-output.ndjson').find((x) => x['hook_event_name'] === 'PostToolUse' && !x['agent_id'])!
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const t0 = Date.now()
+      stepping(t0)
+      const { main: post } = await import('../src/hooks/post-tool-use.js')
+      await post({ ...e, session_id: 'S1', cwd: h.root })
+      vi.restoreAllMocks()
+      expect(rowsOf(h.path, 'SELECT timestamp FROM staging')).toEqual([{ timestamp: t0 / 1000 }])
+    } finally { h.done() }
+  }, LONG)
+
+  it('#38: a stop written live carries the moment its hook received it', async () => {
+    const h = await home('moment-stop-')
+    try {
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const t0 = Date.now()
+      stepping(t0)
+      const { main: stop } = await import('../src/hooks/stop.js')
+      await stop({ hook_event_name: 'Stop', session_id: 'S1', cwd: h.root, last_assistant_message: 'done', stop_hook_active: true })
+      vi.restoreAllMocks()
+      expect(rowsOf(h.path, "SELECT timestamp FROM staging WHERE role = 'assistant'")).toEqual([{ timestamp: t0 / 1000 }])
+    } finally { h.done() }
+  }, LONG)
+
+  it('#17: a held stop keeps the turn text its hook read from the transcript; the next turn written there meanwhile is not taken for it', async () => {
+    const h = await home('held-stop-')
+    try {
+      const e = recordedSession('2.1.319', 'parallel-batch-hook-block-mcp-errors-subagent.ndjson').find((x) => x['hook_event_name'] === 'Stop')!
+      // The older payload with no `last_assistant_message` (tests/hooks/stop-payload.test.ts, D249).
+      const payload: Record<string, unknown> = { ...e, cwd: h.root, session_id: 'S1', transcript_path: join(h.root, 'session.jsonl') }
+      delete payload['last_assistant_message']
+      const reply = (text: string): string => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } }) + '\n'
+      writeFileSync(payload['transcript_path'] as string, reply('first answer'))
+      markSessionWaiting(h.path, 'S1')
+      markSessionOutage(h.path, 'S1', 'database is locked', Date.now())
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const { main: stop } = await import('../src/hooks/stop.js')
+      await stop(payload)
+      vi.restoreAllMocks()
+      expect(readPendingLines(h.path)).toHaveLength(1)
+      appendFileSync(payload['transcript_path'] as string, reply('second answer'))
+      await drain(h.path)
+      expect(rowsOf(h.path, "SELECT CAST(content AS TEXT) AS text FROM nodes WHERE session_key = 'S1' AND json_extract(metadata_json, '$.role') = 'assistant'"))
+        .toEqual([{ text: 'first answer' }])
+    } finally { h.done() }
+  }, LONG)
+})

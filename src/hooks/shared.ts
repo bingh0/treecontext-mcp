@@ -19,6 +19,7 @@ import { hostname } from 'node:os'
 import { dbg, enableDebug } from '../debug.js'
 import { hookHandle, withHookDeadline, hookDeadlineOf, busySliceUntil, openWriteDeadline, HOOK_BUSY_SLICE_MS, HOOK_DEADLINE_FLOOR_MS } from './hook-deadline.js'
 import { replaying } from './replay-context.js'
+import { admissionRefusal, refusedAtAdmission } from './admission.js'
 
 export { withHookDeadline, hookHandle, hookDeadlineOf, narrowHookDeadline, busySliceUntil, isHookBusy, openWriteDeadline, HOOK_BUSY_SLICE_MS, HOOK_DEADLINE_FLOOR_MS } from './hook-deadline.js'
 
@@ -118,6 +119,11 @@ export function openHookDb(dbPath: string, opts?: { readonly?: boolean; timeoutM
   const replay = replaying()
   if (replay !== null) return replay.handle
   const readonly = opts?.readonly ?? false
+  // Admission by the event's own write (admission.ts): a store that already
+  // refused this event's first write refuses every later one at once, in
+  // its own words, so no write of the event waits a second budget.
+  const refused = readonly ? null : admissionRefusal()
+  if (refused !== null) throw new Error(refused)
   const asked = opts?.deadlineAt ?? Date.now() + (opts?.timeoutMs ?? HOOK_DB_TIMEOUT_MS)
   const inherited = readonly ? null : openWriteDeadline()
   const deadlineAt = inherited === null ? asked : Math.min(asked, inherited)
@@ -313,7 +319,7 @@ const resolvedDbPaths = new Map<string, string>()
  *  is left of that one, never a fresh budget (openWriteDeadline). The
  *  INSERT is one autocommit statement, so the handle's retry of it never
  *  stages a row twice. */
-export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db: DatabaseType) => void, opts?: { deadlineAt?: number }): void {
+export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db: DatabaseType) => void, opts?: { deadlineAt?: number }): string | null {
   let db: DatabaseType | null = null
   try {
     // `deadlineAt`: a write phase behind an earlier one that is no longer
@@ -486,6 +492,14 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    // Admission by the event's own write (admission.ts): the store refused
+    // the event before any of it landed, with an outage's refusal. Nothing
+    // of the event is in the store; the hook keeps it whole beside it
+    // (door-wait.ts holdAtOutage), so no gap is recorded here.
+    if (refusedAtAdmission(msg)) {
+      dbg('hook', 'staging write refused by an outage — the event waits whole beside the store', { error: msg, dbPath, role: entry.role })
+      return msg
+    }
     // The one error class that means capture is losing data — a store
     // with no schema, or none at all — is named as such: the debug log is
     // the channel that survives the wrapper's stderr discard, and a reader
@@ -508,6 +522,7 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
   } finally {
     if (db) db.close()
   }
+  return null
 }
 
 /** The calls of one batch the client accounted for (PostToolBatch, D401),

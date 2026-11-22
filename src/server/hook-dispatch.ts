@@ -19,6 +19,10 @@ async function forkLinkedInput(): Promise<Record<string, unknown>> {
   const input = parseHookInput() as Record<string, unknown>
   if (input !== null && typeof input === 'object') {
     try {
+      // #65: the ordinary event is told from a few files that it needs no
+      // fork handling (fork-quick.ts), and the fork graph is never loaded.
+      const { forkCheckNeeded } = await import('../hooks/fork-quick.js')
+      if (!forkCheckNeeded(input)) return input
       const { linkForkAtEvent } = await import('../hooks/fork-event.js')
       linkForkAtEvent(input)
     } catch (err) {
