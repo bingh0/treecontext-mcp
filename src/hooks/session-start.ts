@@ -704,7 +704,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       let lateTold: string[] = []
       if (source !== 'compact' && held === null) {
         try {
-          const r = lateRunLines(db, placedLaneOf(db, sessionId))
+          const r = lateRunLines(db, placedLaneOf(db, sessionId), sessionId)
           late = r.lines
           lateTold = r.runs
         } catch (err) {

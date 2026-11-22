@@ -170,8 +170,11 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
     const replay = replaying()
     if (said !== null && said.workflow && replay !== null && replay.outage) {
       try {
-        const run = workflowRunOfTask(replay.handle, r.done.taskId, actingSessionOf(replay.handle as never, dbPath, { sessionId, taskId: r.done.taskId }))
-        if (run !== null) markRunLate(replay.handle, { run, session: sessionId, resultAt: at, recordedAt: Date.now() / 1000 })
+        // D904: the run is the session's that owns its launch now (a branch
+        // the launch moved to), which is the one told it completed late.
+        const owner = actingSessionOf(replay.handle as never, dbPath, { sessionId, taskId: r.done.taskId })
+        const run = workflowRunOfTask(replay.handle, r.done.taskId, owner)
+        if (run !== null) markRunLate(replay.handle, { run, session: owner, resultAt: at, recordedAt: Date.now() / 1000 })
       } catch { /* the run reads closed all the same */ }
     }
     // The moment to add a line beside the result has passed. A workflow's

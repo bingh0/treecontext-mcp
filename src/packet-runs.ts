@@ -31,7 +31,8 @@ import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
 import { heardAt } from './heard-at.js'
 
 export { heardAt }
-import type { RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, type RegistryHandle } from './persistence/session-registry.js'
+import { movedFromOf } from './fork-owner.js'
 import { lateRuns } from './persistence/outage.js'
 
 type Db = DatabaseType
@@ -234,10 +235,17 @@ export const LATE_LINES_MAX = 2
  * gives way, as the runs stopped unfinished. A session the registry does
  * not place takes none.
  */
-export function lateRunLines(db: Db, lane: string | null): { lines: string[]; runs: string[] } {
+export function lateRunLines(db: Db, lane: string | null, sessionId?: string): { lines: string[]; runs: string[] } {
   if (lane === null) return { lines: [], runs: [] }
   const keep = laneKeeper(db, lane)
-  const late = lateRuns(db).filter((r) => keep(r.session))
+  // D904: a run a fork's link moved away from the starting session's
+  // conversation is the fork's, told to it and never to the original's
+  // start. With no fork link nothing is moved and every run of the lane is
+  // kept, as before forks.
+  const line = sessionId !== undefined ? new Set(registryChainOf(db as unknown as RegistryHandle, sessionId)) : null
+  const movedAway = (owner: string): boolean => line !== null && !line.has(owner)
+    && movedFromOf(db as unknown as RegistryHandle, [owner]).some((s) => line.has(s))
+  const late = lateRuns(db).filter((r) => keep(r.session) && !movedAway(r.session))
   const lines: string[] = []
   const told = late.slice(0, LATE_LINES_MAX)
   for (const r of told) {

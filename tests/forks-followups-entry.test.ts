@@ -14,9 +14,15 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
 import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
-import { registerSelf } from '../src/persistence/session-registry.js'
+import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
 import { recordForkLink, type ForkLink } from '../src/persistence/fork-links.js'
+import { recordForkLinkMoving } from '../src/fork-move.js'
+import { markMovedFromLink } from '../src/fork-owner.js'
+import { actOnSessionEnd } from '../src/session-ends.js'
 import { awaitsPromptPath, markAwaitsPrompt } from '../src/hooks/fork-event.js'
+import { DoorReplayer } from '../src/hooks/door-replay.js'
+import { DOOR_EVENT_KIND } from '../src/persistence/held-events.js'
+import { maxSupportedVersion } from '../src/persistence/migrations/index.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -31,6 +37,48 @@ const T0 = Math.floor(Date.now() / 1000) - 3600
 function onStore<T>(w: CaptureWorld, fn: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(w.dbPath!)
   try { return fn(db) } finally { db.close() }
+}
+
+const sql = <R>(w: CaptureWorld, q: string, ...p: Array<string | number>): R[] => onStore(w, (db) => db.prepare(q).all(...p) as R[])
+const launch = (db: DatabaseSync, task: string, run: string, session: string, at: number): void => {
+  db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(task, run, session, at)
+}
+const lane = (db: DatabaseSync, session: string, agent: string, run: string, at: number): void => {
+  registerSubagent(db as never, session, agent, 'workflow-subagent', self, at)
+  db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, session, agent)
+}
+const end = (db: DatabaseSync, session: string, reason: string, at: number): void =>
+  actOnSessionEnd(db as never, { sessionId: session, payload: JSON.stringify({ session_id: session, reason, hook_event_name: 'SessionEnd' }), receivedAt: at })
+const note = (task: string): string => `<task-notification>\n<task-id>${task}</task-id>\n<tool-use-id>toolu_x</tool-use-id>\n<status>completed</status>\n<summary>Workflow done</summary>\n</task-notification>`
+
+/** S1 launched t1 (lane a2 live), ended at a /branch into S2 (the move). */
+function branched(w: CaptureWorld): ForkLink {
+  return onStore(w, (db) => {
+    registerSelf(db as never, 'S1', self, T0)
+    launch(db, 't1', 'r1', 'S1', T0 + 10); lane(db, 'S1', 'a2', 'r1', T0 + 11)
+    end(db, 'S1', 'resume', T0 + 20)
+    registerSelf(db as never, 'S2', self, T0 + 21)
+    const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' })
+    markMovedFromLink(w.dbPath!, link)
+    return link
+  })
+}
+
+/** A held event replayed by the server's replayer, at its recorded moment;
+ *  `outage` when it waited out a store that could not be written. */
+async function replay(w: CaptureWorld, hook: string, payload: Record<string, unknown>, at: number, id: string, outage?: string): Promise<void> {
+  const raw = new DatabaseSync(w.dbPath!)
+  const r = new DoorReplayer(raw, w.dbPath!)
+  try {
+    expect(await r.replay({
+      kind: DOOR_EVENT_KIND, sessionId: String(payload['session_id']), payload: JSON.stringify({ cwd: w.proj, ...payload }),
+      receivedAt: at, ledgerId: id, door: { hook, shape: 'whole', namespace: null, client: 'claude', schema: maxSupportedVersion, ...(outage ? { outage } : {}) } as never,
+    })).toBe(true)
+  } finally { await r.close(); raw.close() }
+}
+const contextOf = (out: { stdout: string }): string => {
+  const j = JSON.parse(out.stdout) as { hookSpecificOutput?: { additionalContext?: string } }
+  return j.hookSpecificOutput?.additionalContext ?? ''
 }
 
 /** The dispatcher as install runs it, one event, the client's payload. */
@@ -75,5 +123,28 @@ describe('3(c): a fork\'s prompt-id marker goes at the fork\'s own end', () => {
     waiting(w)
     dispatch(w, 'session-end', { session_id: 'S9', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(true)
+  }, 120_000)
+})
+
+describe('3(b): a run whose result waited out an outage under the original, moved to a branch, is told to the branch', () => {
+  const LATE = 'The record of workflow run "r1" was completed late'
+  it('the late run is the branch\'s: the resumed original\'s start is not told it, the branch\'s next start is', async () => {
+    const w = await world()
+    branched(w)
+    onStore(w, (db) => { db.prepare("UPDATE session_registry SET resumed_at = ?, ended = NULL WHERE session_id = 'S1' AND agent_id = ''").run(T0 + 25) })
+    await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('t1') }, T0 + 30, 'late-1', 'locked')
+    expect(sql(w, "SELECT session_id, ended_at IS NOT NULL AS ended FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2', ended: 1 }])
+    const late = sql<{ value: string }>(w, "SELECT value FROM store_config WHERE key = 'late_run:r1'").map((r) => JSON.parse(r.value) as { session: string })
+    expect(late.map((r) => r.session)).toEqual(['S2'])
+    expect(contextOf(dispatch(w, 'session-start', { session_id: 'S1', hook_event_name: 'SessionStart', source: 'resume' }))).not.toContain(LATE)
+    expect(contextOf(dispatch(w, 'session-start', { session_id: 'S2', hook_event_name: 'SessionStart', source: 'resume' }))).toContain(LATE)
+  }, 120_000)
+  it('control, no fork: the session the result arrived in is told at its next start', async () => {
+    const w = await world()
+    onStore(w, (db) => { registerSelf(db as never, 'S1', self, T0); launch(db, 't1', 'r1', 'S1', T0 + 10); lane(db, 'S1', 'a2', 'r1', T0 + 11) })
+    await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('t1') }, T0 + 30, 'late-0', 'locked')
+    const late = sql<{ value: string }>(w, "SELECT value FROM store_config WHERE key = 'late_run:r1'").map((r) => JSON.parse(r.value) as { session: string })
+    expect(late.map((r) => r.session)).toEqual(['S1'])
+    expect(contextOf(dispatch(w, 'session-start', { session_id: 'S1', hook_event_name: 'SessionStart', source: 'resume' }))).toContain(LATE)
   }, 120_000)
 })
