@@ -1567,7 +1567,11 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
         // characters; only what follows them is the budget's.
         const selfEnd = lines.findIndex((l) => /^(No prior snapshot|Snapshot #)/.test(l))
         expect(selfEnd, packet).toBeGreaterThan(2)
-        expect(otherLanesLineOf(lines.slice(0, selfEnd).join('\n'))).toMatch(/To look: treecontext_status with scope "all", or treecontext_export with writer naming the lane\.$/)
+        // Where another lane holds a pointer, its line is among the self
+        // lines, before the budget's part.
+        if (Object.keys(w.entries!).some((k) => k.startsWith('worktree:'))) {
+          expect(otherLanesLineOf(lines.slice(0, selfEnd).join('\n'))).toMatch(/To look: treecontext_status with scope "all", or treecontext_export with writer naming the lane\.$/)
+        }
         expect(lines.slice(selfEnd).join('\n').length).toBeLessThanOrEqual(500)
       }
     }
@@ -1595,6 +1599,55 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expect(block.lane).toBe('main')
     expect(block.lanes).toEqual([lanePanelEntry(w, lane)])
     expectNoneOf(JSON.stringify(reply), [w.entries![lane]!])
+  })
+
+  // ── D908: the fresh start's bookmark newer than its chapter ──
+  reg.define(/^a session in the main checkout that wrote the chapter summary "([^"]+)" and another that wrote the live bookmark "([^"]+)" (after|before) it$/, async (w, chapter$, bookmark$, when$) => {
+    await openGitWorld(w)
+    w.laneSessions = { main: w.sessionId! }
+    // Two sessions of the main checkout, each started by the real hook, so
+    // the bookmark stays live beside the chapter (D166 retires a bookmark
+    // only by its own session's next one).
+    const writeBookmark = async (): Promise<void> => {
+      await mcpOver(w, { ccSessionId: w.laneSessions!['main']! })
+      const reply = await insert(w, String(bookmark$), { kind: 'bookmark' })
+      expect(reply).toMatchObject({ writer: 'main', writer_src: 'self' })
+      w.entries!['bookmark'] = { id: reply['node_id'] as string, text: String(bookmark$) }
+    }
+    w.entries = {}
+    if (when$ === 'before') await writeBookmark()
+    else w.entries['main'] = await laneChapter(w, 'main', String(chapter$))
+    startIn(w, 'main')
+    w.laneSessions['main'] = w.sessionId!
+    if (when$ === 'before') w.entries['main'] = await laneChapter(w, 'main', String(chapter$))
+    else await writeBookmark()
+    const [chapter, bookmark] = [w.entries['main']!.id, w.entries['bookmark']!.id]
+    expect(createdAtOf(w, bookmark) > createdAtOf(w, chapter)).toBe(when$ === 'after')
+    // Both live, written by two sessions.
+    const live = rawAll<{ node_id: string; session_key: string }>(w,
+      "SELECT node_id, session_key FROM nodes WHERE json_extract(metadata_json, '$.next_session') = 1")
+    expect(live.map((r) => r.node_id).sort()).toEqual([chapter, bookmark].sort())
+    expect(new Set(live.map((r) => r.session_key)).size).toBe(2)
+  })
+  reg.define(/^the bookmark is (the packet's next line after the chapter's, named as the lane's own bookmark with its age and id|not in the packet, neither its text nor its id)$/, (w, placed$) => {
+    const bm = w.entries!['bookmark']!
+    for (const packet of Object.values(w.startPackets!)) {
+      const lines = packet.split('\n')
+      // The chapter and its referrers lead either way.
+      expect(lines[2], packet).toBe('  referenced by: none')
+      if (String(placed$).startsWith('not')) {
+        expectNoneOf(packet, [bm])
+        // The self lines end with the chapter's referrers: what follows is
+        // the start's own payload (a resume's snapshot line), or nothing.
+        expect(lines.length === 3 || /^(No prior snapshot|Snapshot #)/.test(lines[3]!), packet).toBe(true)
+        continue
+      }
+      // Then the bookmark and its referrers, as the /clear packet orders
+      // them; the bookmark named once.
+      expect(lines[3], packet).toBe(`The main lane's own live bookmark, newer than that chapter summary, ${ageText(createdAtOf(w, bm.id), now())} old (id ${bm.id}): ${bm.text}`)
+      expect(lines[4], packet).toBe('  referenced by: none')
+      expect(packet.split(bm.id).length - 1, packet).toBe(1)
+    }
   })
 
   // ── D373: a bookmark only; the main checkout alone ──

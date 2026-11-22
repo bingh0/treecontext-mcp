@@ -22,7 +22,9 @@ Feature: Orchestration inside one store — lanes that stay their own
   start, the search scope read from the registry, the recovery snapshot's
   lane, the unknown writer, the chapter from before writers were
   recorded); D379 of 2026-11-03 (one lane rule for every reader); D391 of
-  2026-11-09 (a curated dedup hit modifies no other lane's row). Group
+  2026-11-09 (a curated dedup hit modifies no other lane's row); D908 of
+  2026-11-22 (a fresh start carries its lane's bookmark newer than its
+  chapter, after the chapter). Group
   orientation (D168) is deferred with groups configuration (D209), no scenario yet.
 
   @D147
@@ -147,6 +149,18 @@ Feature: Orchestration inside one store — lanes that stay their own
     When a session starts in the main checkout
     Then the packet says the main lane has no chapter summary of its own and carries the bookmark, named as a bookmark, with its age and id
     And the packet names the worktree "subproject" among other lanes and carries none of its chapter's text or id
+
+  @D908
+  Scenario Outline: a restarted main checkout is handed its chapter summary, and its bookmark only when written after it, written <when>
+    Given a session in the main checkout that wrote the chapter summary "plan: rewrite the README's install section" and another that wrote the live bookmark "at: the install section half rewritten; next: the doctor table" <when> it
+    When a new session starts in the main checkout under a new session id, by a startup and again by a resume
+    Then the packet carries the main checkout's chapter summary labeled as its own, with its age and id
+    And the bookmark is <placed>
+
+    Examples:
+      | when   | placed                                                                                     |
+      | after  | the packet's next line after the chapter's, named as the lane's own bookmark with its age and id |
+      | before | not in the packet, neither its text nor its id                                             |
 
   @D373
   Scenario: a main checkout alone in its store opens on its own thread and names no other lane

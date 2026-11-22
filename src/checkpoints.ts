@@ -731,7 +731,9 @@ export function markNudged(db: DatabaseType, chain: string[], localDate: string)
 // stamp from a session it holds but places nowhere is writer unknown),
 // across every session that ever ran there; a chapter of another lane, or
 // one whose writer could not be identified, is never its own. A lane with
-// no chapter but a live bookmark is handed the bookmark, named as one. A new worktree has no
+// no chapter but a live bookmark is handed the bookmark, named as one; a
+// lane whose newest live bookmark is newer than its chapter is handed both,
+// the chapter first, as the /clear packet orders them (D908). A new worktree has no
 // chapter yet and is a new subagent process: it orients on the brief
 // addressed to it, an entry whose `brief_for` names the worktree (or
 // `main` for the main checkout), written by the orchestrator, typically
@@ -771,8 +773,9 @@ function newestBrief(db: DatabaseType, addressee: string): CheckpointRow | null 
 
 /** The lines a fresh start in a linked worktree or the main checkout
  *  opens its packet with (D167, D373): where it runs, its lane's own
- *  chapter labeled as its own (or its live bookmark, named as one), the
- *  brief addressed to it, and the other lanes holding live pointers,
+ *  chapter labeled as its own (or its live bookmark, named as one), then
+ *  its live bookmark when newer than that chapter (D908), the brief
+ *  addressed to it, and the other lanes holding live pointers,
  *  counted and at most three named. Kept outside the start's budget by
  *  the caller; each line is bounded by its own clip. */
 export function selfLines(
@@ -787,12 +790,20 @@ export function selfLines(
   else lines.push(`This session runs in the main checkout${on}; it re-orients on the main lane's own thread.`)
   const pointers = livePointers(db)
   const mine = pointers.filter((p) => p.laneKey === own)
-  const chapter = mine.find((p) => p.kind === 'chapter') ?? null
-  const bookmark = chapter ? null : (mine.find((p) => p.kind === 'bookmark') ?? null)
+  const chapterAt = mine.findIndex((p) => p.kind === 'chapter')
+  const chapter = chapterAt >= 0 ? mine[chapterAt]! : null
+  // D908: the lane's newest live bookmark, beside its chapter only when it
+  // is the newer of the two (`mine` is newest first, the store's order).
+  const bookmarkAt = mine.findIndex((p) => p.kind === 'bookmark')
+  const bookmark = bookmarkAt >= 0 && (chapterAt < 0 || bookmarkAt < chapterAt) ? mine[bookmarkAt]! : null
   const whose = name ? "The worktree's own" : "The main lane's own"
   if (chapter) {
     lines.push(`${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId}): ${checkpointBody(chapter)}`)
     lines.push(referencedByLine(db, chapter, nowSec))
+    if (bookmark) {
+      lines.push(`${whose} live bookmark, newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId}): ${checkpointBody(bookmark)}`)
+      lines.push(referencedByLine(db, bookmark, nowSec))
+    }
   } else if (bookmark) {
     lines.push(`${name ? `The worktree "${name}"` : 'The main lane'} has no chapter summary of its own; its live bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId}): ${checkpointBody(bookmark)}`)
   }
