@@ -86,7 +86,7 @@ import {
   type FirstMomentFacts, type HookCut,
 } from './first-moment.js'
 import { trustedWorkerLane, type TicketReading } from './ticket.js'
-import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
+import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, WORKFLOW_SUMMARY_CLAIM, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
   agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask, launchSessionsOf,
@@ -95,13 +95,13 @@ import {
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH,
 } from './workflow-runs.js'
-import { registryChainOf } from './persistence/session-registry.js'
+import { registryChainOf, registryHasColumn } from './persistence/session-registry.js'
 import { countLineFilterOf, withMovedHistory } from './fork-history-read.js'
 import { ownerOf, laneSessionsWithMoved, type LaneRef } from './fork-owner.js'
-import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
-import { workerLegsOfWorkflowRun } from './worker-starts.js'
+import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
+import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
-import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
+import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
 import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, hasSubagentLane, type StoreLane } from './subagent-endings.js'
 import {
@@ -3919,20 +3919,54 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     // D586: the default handoff holds no summary of a workflow subagent that
     // worked under no brief (workflow-handoff.ts).
-    const leftOut = form === 'whole' ? null : leftOutSummariesTerm(this.db)
+    // The term is two-valued (#31): a chapter with no `kind` stays in.
     const where = form === 'whole'
       ? 'tree_id = ?'
       : 'tree_id = ? AND ('
         + "(json_extract(metadata_json, '$.next_session') = 1 "
         + `AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}') `
         + `OR json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}')`
-        + (leftOut !== null ? ` AND NOT ${leftOut}` : '')
+        + ` AND NOT ${leftOutSummariesTerm(this.db)}`
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(this.treeId) as { n: number }).n)
     const rows = limit === undefined
       ? this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at ASC, rowid ASC`).all(this.treeId)
       : (this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`)
           .all(this.treeId, Math.max(0, limit)) as Array<Record<string, unknown>>).reverse()
-    return { nodes: (rows as Array<Record<string, unknown>>).map((r) => exportNode(r)), total }
+    return { nodes: this.exportProvenance((rows as Array<Record<string, unknown>>).map((r) => exportNode(r))), total }
+  }
+
+  /**
+   * What a file says of a workflow's rows beyond each row's own metadata
+   * (#32, #48 of the beta.5 review), on the exported copy only: nothing of
+   * this store's rows changes, and nothing here is a writer of the
+   * receiving store, whose import keeps it as the file's claim (D165). A
+   * summary row of this store's workflow lane carries this store's reading
+   * of its writer, briefed or not (WORKFLOW_SUMMARY_CLAIM), so a receiver
+   * keeps an unbriefed one out of its own default handoff (D586). A row an
+   * import brought forwards the claims its file made that a reader of the
+   * run needs (the writer's run, its agent id, that reading), one level
+   * deep as the sender wrote them, so the next store reads one claim and
+   * not a chain, as an imported registration goes on (runRows).
+   */
+  private exportProvenance(nodes: ExportedNode[]): ExportedNode[] {
+    let classOf: ((agentId: string) => WorkflowSummaryClass | null) | null = null
+    return nodes.map((n) => {
+      const meta = n.metadata
+      if (meta === null || meta === undefined) return n
+      const claims = meta[HANDOFF_CLAIMS_KEY]
+      if (claims !== null && typeof claims === 'object' && !Array.isArray(claims)) {
+        const c = claims as Record<string, unknown>
+        if (typeof c[WRITER_RUN_KEY] !== 'string' && typeof c[WORKFLOW_SUMMARY_CLAIM] !== 'string') return n
+        const lifted: Record<string, unknown> = {}
+        for (const k of [WRITER_RUN_KEY, '_writer_agent_id', WORKFLOW_SUMMARY_CLAIM]) if (meta[k] === undefined && c[k] !== undefined) lifted[k] = c[k]
+        return Object.keys(lifted).length === 0 ? n : { ...n, metadata: { ...meta, ...lifted } }
+      }
+      const agent = meta['_writer_agent_id']
+      if (meta['kind'] !== SUBAGENT_SUMMARY_KIND || typeof agent !== 'string' || agent === '') return n
+      classOf ??= workflowSummaryClassOf(this.db)
+      const cls = classOf(agent)
+      return cls === null ? n : { ...n, metadata: { ...meta, [WORKFLOW_SUMMARY_CLAIM]: cls } }
+    })
   }
 
   /**
@@ -3946,9 +3980,10 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     const names = workflowRunsOfTree(this.db, this.treeId, (run) => runOpenOf(this.db, this.treeId, run) !== null)
     const runs = names.map((run) => this.runCensus(run)).filter((c): c is RunCensus => c !== null)
-    const term = leftOutSummariesTerm(this.db)
-    const leftOut = term === null ? 0 : Number((this.db.prepare(
-      `SELECT COUNT(DISTINCT json_extract(metadata_json, '$._writer_agent_id')) AS n FROM nodes WHERE tree_id = ? AND ${term}`,
+    // An imported summary its file claims for an unbriefed workflow
+    // subagent is counted by the writer the file names (#48).
+    const leftOut = Number((this.db.prepare(
+      `SELECT COUNT(DISTINCT ${LEFT_OUT_WRITER_SQL}) AS n FROM nodes WHERE tree_id = ? AND ${leftOutSummariesTerm(this.db)}`,
     ).get(this.treeId) as { n: number }).n)
     return { runs, leftOut }
   }
@@ -3990,18 +4025,47 @@ export class FlatStore implements MemoryStore {
     // its lanes, migration 046) cross with it, each as its registration and
     // its summary row, so the importing store reads the same tree.
     const runWorkers = workerLegsOfWorkflowRun(this.db, run)
-    if (runWorkers.length > 0) {
-      const summaries = this.db.prepare(
-        `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key = ? AND json_extract(metadata_json, '$.kind') = ?`,
+    const held = new Set(ids)
+    const add = (id: string): void => { if (!held.has(id)) { held.add(id); ids.push(id) } }
+    const laneSummaries = this.db.prepare(
+      `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key = ? AND json_extract(metadata_json, '$.kind') = ?`,
+    )
+    for (const w of runWorkers) for (const r of laneSummaries.all(this.treeId, w.sessionId, SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string }>) add(r.node_id)
+    // #34: a worker an import brought crosses again, its imported
+    // registration row (unwrapped below) and its summary in the lane the
+    // import filed it in, as the census reads it (importedWorkersOfRun).
+    // Its summary goes on in the lane its registration goes on in (the
+    // worker's own session, not this store's handoff lane of it), so the
+    // next store files the two side by side.
+    const forwardedLane = new Map<string, string>()
+    for (const w of importedWorkerRowsOfRun(this.db, run, this.treeId, new Set(runWorkers.map((l) => l.sessionId)))) {
+      add(w.nodeId)
+      if (w.lane === null) continue
+      for (const r of laneSummaries.all(this.treeId, w.lane, SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string }>) {
+        add(r.node_id)
+        if (w.lane.startsWith(HANDOFF_LANE_PREFIX)) forwardedLane.set(r.node_id, w.lane.slice(HANDOFF_LANE_PREFIX.length))
+      }
+    }
+    // #33 (D499, D776): every summary of the workflow's own lanes as the
+    // census lists them, a lane that worked under a brief of another run
+    // included (its row names the brief's run and keeps it), so the
+    // pointer the census gives has its row in the file; within this
+    // namespace's boundary (#49), before the count and the cap.
+    if (registryHasColumn(this.db, 'workflow_run')) {
+      const ns = namespaceOfRun(this.db, run, this.treeId)
+      const summariesOf = this.db.prepare(
+        `SELECT node_id FROM nodes WHERE tree_id = ? AND json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?`,
       )
-      for (const w of runWorkers) for (const r of summaries.all(this.treeId, w.sessionId, SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string }>) if (!ids.includes(r.node_id)) ids.push(r.node_id)
+      for (const l of this.db.prepare("SELECT session_id, agent_id FROM session_registry WHERE workflow_run = ? AND agent_id != ''").all(run) as Array<{ session_id: string; agent_id: string }>) {
+        if (!ns.lane(l)) continue
+        for (const r of summariesOf.all(this.treeId, SUBAGENT_SUMMARY_KIND, l.agent_id) as Array<{ node_id: string }>) add(r.node_id)
+      }
     }
     const legs = [...legsOfRun(this.db, run), ...runWorkers].filter((leg) =>
       laneHasRows.get(this.treeId, leg.sessionId, leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? 1 : 0, leg.agentId) !== undefined)
     // A count asks for no content: the ids and the registrations the file
     // would add are all it needs (the gate's `entries`, an empty run).
     if (limit === 0) {
-      const held = new Set(ids)
       const extra = legs.filter((leg) => !held.has(registrationNode(leg).nodeId)).length
       return { nodes: [], total: ids.length + extra, innerRuns: [] }
     }
@@ -4021,14 +4085,16 @@ export class FlatStore implements MemoryStore {
         const lane = typeof meta['session_id'] === 'string' && meta['session_id'].startsWith(HANDOFF_LANE_PREFIX) ? meta['session_id'].slice(HANDOFF_LANE_PREFIX.length) : null
         if (claimed !== null && lane !== null) return registrationNode({ ...claimed, sessionId: lane }) as unknown as ExportedNode
       }
+      const lane = forwardedLane.get(String(node.nodeId))
+      if (lane !== undefined && meta) return { ...node, metadata: { ...meta, session_id: lane } }
       return node
     })
-    const held = new Set(nodes.map((n) => String(n.nodeId)))
+    const inFile = new Set(nodes.map((n) => String(n.nodeId)))
     // Each leg registered under the run crosses as one row the file
     // synthesizes (run-export.ts).
     for (const leg of legs) {
       const reg = registrationNode(leg) as unknown as ExportedNode
-      if (!held.has(String(reg.nodeId))) nodes.push(reg)
+      if (!inFile.has(String(reg.nodeId))) nodes.push(reg)
     }
     // The order of capture (owner ruling 15): the rows came in it; at one
     // instant a synthesized registration (no number) follows the rows, in
@@ -4048,7 +4114,8 @@ export class FlatStore implements MemoryStore {
       if (Array.isArray(facts?.opened_runs)) for (const r of facts.opened_runs) if (typeof r === 'string' && r !== run) inner.add(r)
     }
     const total = nodes.length
-    return { nodes: limit === undefined ? nodes : limit <= 0 ? [] : nodes.slice(-limit), total, innerRuns: [...inner].sort() }
+    const kept = this.exportProvenance(limit === undefined ? nodes : limit <= 0 ? [] : nodes.slice(-limit))
+    return { nodes: kept, total, innerRuns: [...inner].sort() }
   }
 
   /**

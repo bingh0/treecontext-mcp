@@ -22,15 +22,17 @@
  * It worked under a brief when its registration names a brief's run
  * (`run`, D320), as the census counts it.
  */
-import { SUBAGENT_SUMMARY_KIND } from './run-kinds.js'
+import { SUBAGENT_SUMMARY_KIND, HANDOFF_CLAIMS_KEY, WORKFLOW_SUMMARY_CLAIM } from './run-kinds.js'
 import { hasRegistry, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
 import { WORKFLOW_SUBAGENT_TYPE } from './workflow-runs.js'
 import { runReadOf } from './run-read.js'
 import type { RunCensus } from './workflow-run-census.js'
 
 /** The registry rows that are a workflow subagent's, as a WHERE term; null
- *  where the store has no registry or no column that could name one. */
-function workflowLaneTerm(db: RegistryHandle): string | null {
+ *  where the store has no registry or no column that could name one.
+ *  `unbriefed` narrows them to those that worked under no brief, `briefed`
+ *  to those that worked under one. */
+function workflowLaneTerm(db: RegistryHandle, which: 'unbriefed' | 'briefed' = 'unbriefed'): string | null {
   if (!hasRegistry(db)) return null
   const terms: string[] = []
   if (registryHasColumn(db, 'workflow_run')) terms.push('workflow_run IS NOT NULL')
@@ -39,18 +41,47 @@ function workflowLaneTerm(db: RegistryHandle): string | null {
   // Choice 1: a lane of a briefed role is read as the census reads it, by
   // the brief's run on its registration; a store with no such column holds
   // no brief for any lane.
-  const unbriefed = registryHasColumn(db, 'run') ? ' AND run IS NULL' : ''
-  return `agent_id != ''${unbriefed} AND ${lane}`
+  const hasRun = registryHasColumn(db, 'run')
+  if (which === 'briefed' && !hasRun) return null
+  const brief = which === 'briefed' ? ' AND run IS NOT NULL' : hasRun ? ' AND run IS NULL' : ''
+  return `agent_id != ''${brief} AND ${lane}`
+}
+
+/** WORKFLOW_SUMMARY_CLAIM (run-kinds.ts) is a claim on import (handoff.ts
+ *  HANDOFF_CLAIM_KEYS), never a writer of the receiving store: provenance
+ *  the receiver reads only to keep an unbriefed workflow subagent's summary
+ *  out of its own default handoff (D586), and forwards on its own exports
+ *  (FlatStore.exportProvenance). */
+export type WorkflowSummaryClass = 'unbriefed' | 'briefed'
+
+/** How this store reads a summary row's writer for the file it exports:
+ *  `unbriefed` where any registration of that agent is an unbriefed
+ *  workflow lane (the rows a default handoff leaves out), `briefed` where
+ *  it is a workflow lane under a brief, null for any other writer. */
+export function workflowSummaryClassOf(db: RegistryHandle): (agentId: string) => WorkflowSummaryClass | null {
+  const unbriefed = workflowLaneTerm(db, 'unbriefed')
+  const briefed = workflowLaneTerm(db, 'briefed')
+  const u = unbriefed === null ? null : db.prepare(`SELECT 1 AS x FROM session_registry WHERE agent_id = ? AND ${unbriefed} LIMIT 1`)
+  const b = briefed === null ? null : db.prepare(`SELECT 1 AS x FROM session_registry WHERE agent_id = ? AND ${briefed} LIMIT 1`)
+  return (agentId) => (u?.get(agentId) !== undefined ? 'unbriefed' : b?.get(agentId) !== undefined ? 'briefed' : null)
 }
 
 /** A node WHERE term (over a namespace's own rows) for the summary rows a
  *  default handoff leaves out: those whose writer is an unbriefed workflow
- *  subagent; null where there is no such lane to name. */
-export function leftOutSummariesTerm(db: RegistryHandle): string | null {
+ *  subagent of this store's registry, and those an import brought whose
+ *  file claims so (WORKFLOW_SUMMARY_CLAIM). Two-valued (#31 of the beta.5
+ *  review): a row with no `kind` or no writer's agent id reads false, never
+ *  SQL NULL, so `NOT` of it keeps every chapter summary. */
+export function leftOutSummariesTerm(db: RegistryHandle): string {
   const lane = workflowLaneTerm(db)
-  if (lane === null) return null
-  return `(json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}' AND json_extract(metadata_json, '$._writer_agent_id') IN (SELECT agent_id FROM session_registry WHERE ${lane}))`
+  const local = lane === null ? '' : `json_extract(metadata_json, '$._writer_agent_id') IN (SELECT agent_id FROM session_registry WHERE ${lane}) OR `
+  const claimed = `json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${WORKFLOW_SUMMARY_CLAIM}') = 'unbriefed'`
+  return `COALESCE(json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}' AND (${local}${claimed}), 0)`
 }
+
+/** The writer a left-out summary row is counted by: its own agent id, or
+ *  the one its file claims for a row an import brought. */
+export const LEFT_OUT_WRITER_SQL = `COALESCE(json_extract(metadata_json, '$._writer_agent_id'), json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}._writer_agent_id'))`
 
 /** The workflow runs this namespace's store holds, by name: a run a lane's
  *  session has rows of here, or one whose open row is here. */

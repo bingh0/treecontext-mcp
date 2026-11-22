@@ -322,8 +322,10 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   // recording and its Givens match no definition.
   reg.define(/^developer A's store holding the chapter summary "plan: wire the login form; next: write its tests" and the summary "gamma" of a general-purpose subagent the Agent tool started$/, async (w: WorkflowReadingWorld) => {
     await openCaptureWorld(w)
-    // The chapter summary is the agent's own note, written through the library.
-    await w.store!.insert(CHAPTER, { metadata: { next_session: true, kind: 'chapter' } })
+    // The chapter summary is the agent's own note, written through the
+    // library with the metadata the protocol gives one (`next_session`, no
+    // `kind`): an extra `kind` hid a chapter the left-out term read as NULL.
+    await w.store!.insert(CHAPTER, { metadata: { next_session: true } })
     const events = await replayWith(w, '2.1.327', 'agent-tool-background-return.ndjson')
     const stop = events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] === 'general-purpose')
     expect(stop, 'the recording holds a general-purpose subagent').toBeDefined()

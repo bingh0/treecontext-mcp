@@ -24,7 +24,7 @@ import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { sessionOf, NO_SESSION } from './dedup-identity.js'
 import { WRITER_STAMP_KEYS } from './persistence/session-registry.js'
-import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND } from './run-kinds.js'
+import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND, WORKFLOW_SUMMARY_CLAIM } from './run-kinds.js'
 import type { RunByWording } from './run-by.js'
 import { charactersOf } from './characters.js'
 import { runReadOf, lanesReadingOf, RUN_READ_LIST_LIMIT, type RunRead } from './run-read.js'
@@ -86,6 +86,11 @@ export const HANDOFF_CLAIM_KEYS: readonly string[] = [
   // claim and never read here as a stamp this store made.
   ...WRITER_STAMP_KEYS,
   '_cap_refused',
+  // The exporting store's reading of a workflow subagent's summary, briefed
+  // or not (workflow-handoff.ts, #48 of the beta.5 review): provenance a
+  // receiver reads to keep an unbriefed one out of its own default handoff,
+  // never a writer of its own.
+  WORKFLOW_SUMMARY_CLAIM,
   // A captured call's marks and the client session it was staged in, and
   // the drain's own marks on a gap row or a resolved entry: the sender's
   // capture facts, which the gates and counters of this store read only on

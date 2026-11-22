@@ -765,6 +765,31 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
   })
 }
 
+/** The imported registration rows of a run's workers (importedWorkersOfRun
+ *  reads its workers from them; FlatStore.runRows forwards them with the
+ *  run, #34 of the beta.5 review): each row's id, the lane the import filed
+ *  it in, and the leg its file claims, whose claimed starter names this
+ *  run. A worker in `held` (this store's own registry holds it) is left
+ *  out. */
+export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): Array<{ nodeId: string; lane: string | null; leg: LegRegistration }> {
+  let rows: Array<{ node_id: string; metadata_json: string }>
+  try {
+    rows = db.prepare(
+      `SELECT node_id, metadata_json FROM nodes WHERE ${treeId === null ? '' : 'tree_id = ? AND '}json_extract(metadata_json, '$.kind') = ?
+         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.kind') = 'worker'
+         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?`,
+    ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ node_id: string; metadata_json: string }>
+  } catch { return [] }
+  return rows.flatMap((r) => {
+    try {
+      const m = JSON.parse(r.metadata_json) as Record<string, unknown>
+      const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
+      const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
+      return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ nodeId: r.node_id, leg, lane }] : []
+    } catch { return [] }
+  })
+}
+
 /**
  * The workers of a run an import brought (unit 18's review, point 4): read
  * from the imported registration rows the way a run's imported legs are
@@ -774,22 +799,7 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
  * store's own registry holds is read from there, never twice.
  */
 export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): RunWorker[] {
-  let rows: Array<{ metadata_json: string }>
-  try {
-    rows = db.prepare(
-      `SELECT metadata_json FROM nodes WHERE ${treeId === null ? '' : 'tree_id = ? AND '}json_extract(metadata_json, '$.kind') = ?
-         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.kind') = 'worker'
-         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?`,
-    ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ metadata_json: string }>
-  } catch { return [] }
-  const legs = rows.flatMap((r) => {
-    try {
-      const m = JSON.parse(r.metadata_json) as Record<string, unknown>
-      const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
-      const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
-      return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ leg, lane }] : []
-    } catch { return [] }
-  })
+  const legs = importedWorkerRowsOfRun(db, run, treeId, held)
   const ids = new Set(legs.map((l) => l.leg.sessionId))
   const seen = new Set<string>()
   const out: RunWorker[] = []

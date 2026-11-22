@@ -268,18 +268,55 @@ export function runLabelsOf(db: RegistryHandle, run: string, o: { treeId: number
   return { run: str(m[WORKFLOW_LABEL_KEY]), lanes }
 }
 
+/**
+ * The namespace boundary of a run's lanes (#49 of the beta.5 review, D196):
+ * the registry and the launches table are tables of the whole file, while
+ * a namespace's export holds its own tree's rows only. A session is this
+ * namespace's when it holds rows of this tree, a lane when its sessions
+ * (its own, the run's conversation from it, and those a fork moved it
+ * from) do. A store of one tree, and a reader of the file whole (`treeId`
+ * null, the line beside a result), has no boundary to draw: every lane is
+ * its own, as before. A run open row of this namespace alone makes no lane
+ * of another namespace's workflow of the same name part of it.
+ */
+export function namespaceOfRun(db: RegistryHandle, run: string, treeId: number | null): { session(s: string | null): boolean; lane(l: { session_id: string; agent_id: string }): boolean } {
+  let bounded = false
+  if (treeId !== null) {
+    try { bounded = db.prepare('SELECT 1 AS x FROM trees WHERE tree_id != ? LIMIT 1').get(treeId) !== undefined } catch { bounded = false }
+  }
+  if (!bounded) return { session: () => true, lane: () => true }
+  const holds = db.prepare('SELECT 1 AS x FROM nodes WHERE tree_id = ? AND session_key IN (SELECT value FROM json_each(?)) LIMIT 1')
+  const memo = new Map<string, boolean>()
+  const sessionsHold = (sessions: readonly string[]): boolean => {
+    const k = JSON.stringify(sessions)
+    let hit = memo.get(k)
+    if (hit === undefined) { hit = holds.get(treeId, k) !== undefined; memo.set(k, hit) }
+    return hit
+  }
+  return {
+    // A launch whose session the journal did not record cannot be told
+    // apart: it is kept, as before.
+    session: (s) => s === null || sessionsHold([s]),
+    lane: (l) => sessionsHold([...new Set([l.session_id, ...runConversationFrom(db, run, l.session_id), ...laneMovedFrom(db, l.session_id, l.agent_id)])]),
+  }
+}
+
 export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: number | null }): RunCensus {
   const open = runOpenOf(db as unknown as RunsHandle, o.treeId, run)
   const m = (open?.metadata ?? {}) as Record<string, unknown>
   const openSession = str(m['_cc_session_id'])
-  const launchSessions = openSession !== null ? [] : (db.prepare(`SELECT session_id FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND session_id IS NOT NULL GROUP BY session_id ORDER BY MIN(launched_at)`).all(run) as Array<{ session_id: string }>).map((r) => r.session_id)
+  const ns = namespaceOfRun(db, run, o.treeId)
+  // #49: the launches and the lanes of this namespace's tree, never another's.
+  const launchRows = (db.prepare(`SELECT session_id, launched_at, ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at, rowid`).all(run) as Array<{ session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }>)
+    .filter((r) => ns.session(r.session_id))
+  const launchSessions = openSession !== null ? [] : [...new Set(launchRows.flatMap((r) => (r.session_id !== null ? [r.session_id] : [])))]
   // D904: a run's history crosses a fork that took it (fork-history-read.ts):
   // the rows its lanes wrote before the branch stay under the original's
   // id. A session with no fork reads its /clear line as before.
   // Neon 10: only the forks that took THIS run, never a sibling branch.
   const chain = openSession !== null ? runConversationFrom(db, run, openSession) : [...new Set(launchSessions.flatMap((s) => runConversationFrom(db, run, s)))]
   const runFile = open !== null ? runFileOfOpen(db, run, m, openSession) : null
-  const lanes = lanesOfRun(db, run, runFile)
+  const lanes = lanesOfRun(db, run, runFile).filter((l) => ns.lane(l))
   const agents = lanes.map((l) => l.agent_id)
   const sessions = [...new Set([...chain, ...lanes.flatMap((l) => [...runConversationFrom(db, run, l.session_id), ...laneMovedFrom(db, l.session_id, l.agent_id)])])]
   const calls = toolCallsByAgent(db, sessions, agents)
@@ -289,9 +326,8 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   // passed over by the relaunch that follows); a run no launch names (an
   // earlier build's) is closed when it has a close row, and otherwise the
   // journal cannot say whether it is open: not known.
-  const launched = db.prepare(`SELECT COUNT(*) AS n FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { n: number }
-  const newest = db.prepare(`SELECT ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null } | undefined
-  const launches = launched.n
+  const newest = launchRows.length > 0 ? launchRows[launchRows.length - 1] : undefined
+  const launches = launchRows.length
   const closes = runClosesOf(db as unknown as RunsHandle, o.treeId, run)
   const moved = runMovedOf(db, run)
   return {
