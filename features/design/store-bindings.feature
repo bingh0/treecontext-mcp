@@ -38,6 +38,7 @@ Feature: Project-store bindings preserve, never clobber
   dies leaves at most a temporary file that no reader reads, and nothing
   waits for it.
 
+  @D972
   Scenario: a corrupt binding file is side-filed, never overwritten
     Given a project's binding file holding unparseable bytes, written long ago
     When a project resolves its store name
@@ -52,6 +53,7 @@ Feature: Project-store bindings preserve, never clobber
     # garbage — an older build sharing the machine with a newer one must
     # not eat the newer build's binding.
 
+  @D972
   Scenario: a symlinked binding file is refused for reading and writing
     Given a project's binding file that is a symlink to a foreign file
     When a project resolves its store name
@@ -61,12 +63,14 @@ Feature: Project-store bindings preserve, never clobber
     # planted at a binding's name must neither redirect resolution nor
     # be replaced by the resolver's write.
 
+  @D972
   Scenario: a symlinked bindings directory is refused for reading and writing
     Given a bindings directory that is a symlink to a foreign directory holding this project's binding
     When a project resolves its store name
     Then a safe store name is still derived
     And the foreign directory is untouched
 
+  @D972
   Scenario: concurrent first resolutions all keep their bindings
     Given six unbound project directories
     When each resolves its store name in its own process at the same moment
@@ -77,12 +81,14 @@ Feature: Project-store bindings preserve, never clobber
     # followed lost updates in its turn. Six real processes, a barrier so
     # the overlap is real: one file per project is what this exercises.
 
+  @D972
   Scenario: concurrent first bindings of one project agree on one store
     Given one unbound project
     When six processes each publish a first binding for it at the same moment, each naming a different store
     Then the project has one binding file, naming one of the six stores
     And every process answered with the store that file names
 
+  @D972
   Scenario: a binding file still being written defers the write, never the answer
     Given a project's binding file still being written, its bytes incomplete
     When a project resolves its store name
@@ -94,12 +100,14 @@ Feature: Project-store bindings preserve, never clobber
     # a short while, then taken as absent for that resolution, and never
     # deleted or side-filed by the reader.
 
+  @D972
   Scenario: a writer that died mid-write cannot block persistence
     Given a temporary file left in the bindings directory by a writer that died before publishing
     When a project resolves its store name
     Then the project's binding file holds the fresh binding
     And the resolution waited for nothing
 
+  @D975
   Scenario: an older build's bindings.json is honoured entry by entry and never written
     Given a bindings.json an older build wrote, holding this project's binding and another project's
     When a project resolves its store name
@@ -111,11 +119,13 @@ Feature: Project-store bindings preserve, never clobber
     # this build makes is not in it, which is why the release note says
     # to restart open sessions after upgrading.
 
+  @D973
   Scenario: a repoint stopped part way is finished by running it again
     Given ten bindings naming one store and a repoint to another that stopped after moving three
     When the repoint runs again
     Then all ten bindings name the store it points at, each keeping its source and its age
 
+  @D973
   Scenario: a binding carried forward after a repoint went past follows its predecessor
     Given a predecessor's binding that a repoint has just moved to a new store
     When a successor that read the predecessor before the move publishes its carried-forward binding
@@ -319,12 +329,14 @@ Feature: Project-store bindings preserve, never clobber
     # stores that are merely unreadable and can still hear merge's own
     # refusal messages.
 
+  @D973
   Scenario: doctor names a carried-forward binding a repoint went past
     Given a carried-forward binding naming a store while the binding it was carried from names another
     When doctor runs from an unrelated directory
     Then the binding is reported as a warning with the repoint command that moves it
     And the bindings are byte-identical afterwards
 
+  @D973
   Scenario: doctor names a binding whose store is not on disk
     Given a binding written long ago to a store that is not on disk
     And a second bound store holding entries

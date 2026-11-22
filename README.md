@@ -201,11 +201,11 @@ re-run it, Claude Code keeps summarising idle sessions.
   same way (§8, "Held events").
 - **A beta.4 process left running** (an open session's server, a hook it
   started) steps aside once beta.5 has migrated the store and drains
-  nothing until its session restarts. It also keeps beta.4's behaviour in
-  two other places until it quits: the lock beside `install-state.json`
-  and the lock beside `bindings.json`, which beta.5 repairs (two waiters on
-  one stale lock could both hold it and lose an update; a live holder's
-  bindings lock was broken after 5 seconds). Quit them to be rid of it.
+  nothing until its session restarts. It also keeps reading
+  `install-state.json` and `bindings.json`, which beta.5 no longer
+  writes (install's record is `install-state.db`, each binding a file in
+  `bindings.d/`), so it does not see a binding or a record change beta.5
+  makes. Restart every open session after upgrading.
 - The default byte budget is 256 MiB (it was 128 MiB); a `max_store_bytes`
   you set keeps its value.
 - `treecontext doctor` gains rows for what this build keeps (§8, "What

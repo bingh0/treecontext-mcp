@@ -805,9 +805,11 @@ selected (D613, D614).
   ahead of the clock says so; the packet bounds the lines of briefs and
   cuts their names. [ruled: D723, D724, D728] The doctor says what an
   unwired failure event loses for both kinds of subagent. [ruled: D725]
-  The locks beside the install record and the bindings file break a
-  dead holder's lock at once and a live one's only past a fixed age,
-  and remove only the lock they judged. [ruled: D729]
+  The install record and the store bindings keep no lock file: each
+  binding is a file of its own made by exclusive creation, and the
+  install record a small SQLite database changed one transaction at a
+  time; readers of many bindings read them file by file, with no
+  moment that holds for all. [ruled: D970, D972, D974, D976]
 - **Ruled by the visionary on 2026-11-20, each the option he chose in
   the interviewer's wording.** Of two results in one message the first
   is read, and the doctor notes a message that seems to hold more; a
