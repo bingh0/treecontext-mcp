@@ -9,13 +9,15 @@ import { recordedSession } from './journal/standins.js'
 import { listedWorkflowTasksOf, noteListedTasks, workflowLaunchOf } from '../src/workflow-runs.js'
 import { insertHeldEvent } from '../src/persistence/held-events.js'
 import { LeaseClient } from '../src/persistence/leases.js'
+import { registerSubagent } from '../src/persistence/session-registry.js'
+import { markWaiting } from '../src/workflow-runs.js'
 
 const fault = vi.hoisted(() => ({ shortWrite: false, zeroWrite: false, onWrite: null as null | (() => void) }))
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>()
   return { ...fs, writeSync(fd: number, data: string | Buffer, ...rest: number[]) {
     const text = typeof data === 'string' ? data : data.toString('utf8')
-    if (text.includes('"held_events"') && fault.zeroWrite) return 0
+    if (text.startsWith('{"version":1') && fault.zeroWrite) return 0
     if (text.includes('"held_events"') && fault.shortWrite) {
       fault.shortWrite = false
       // the first call takes 50 bytes only; the caller must write the rest
@@ -124,5 +126,52 @@ it('D954: the stranded sweep leaves a launch relisted between its archive and it
       expect(readdirSync(archive).filter(f => f.startsWith('held-unplaced'))).toEqual([])
       expect(db.prepare("SELECT value FROM store_config WHERE key='held_stranded_swept_at'").get()).toBeUndefined()
     } finally { fault.onWrite = null; db.close() }
+  })
+})
+
+it('D955: an insert whose swept archive cannot be written returns its row, which is in the store; a direct sweep still throws', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'C-archive-'))
+  const path = join(dir, 'journal.db')
+  const store = await FlatStore.open({ database: openNodeSqlite(path), ownsDatabase: true, maxSessions: 1, retentionInterval: 2, archiveDir: join(dir, 'archive') })
+  try {
+    await store.insert('turn of S1', { createdAt: 100, metadata: { session_id: 'S1', source: 'auto-capture', role: 'user' } })
+    fault.zeroWrite = true
+    const r = await store.insert('turn of S2', { createdAt: 200, metadata: { session_id: 'S2', source: 'auto-capture', role: 'user' } })
+    expect(r.nodeId).toBeTruthy()
+    const db = new DatabaseSync(path)
+    try { expect(db.prepare('SELECT node_id FROM nodes WHERE node_id = ?').all(r.nodeId)).toHaveLength(1) } finally { db.close() }
+    expect(() => store.retentionSweep()).toThrow(/could not be written whole/)
+  } finally { fault.zeroWrite = false; await store.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('D953: a write that fails partway leaves nothing at the archive name or beside it, and a success leaves only the archive', async () => {
+  await withStore((store, _path, archive) => {
+    fault.zeroWrite = true
+    expect(() => store.retentionSweep()).toThrow()
+    fault.zeroWrite = false
+    expect(readdirSync(archive)).toEqual([])
+    expect(store.retentionSweep().evicted).toBe(1)
+    expect(readdirSync(archive)).toEqual(['S1.json'])
+  })
+})
+
+it('D954: a run that goes awaited between the archive and the delete, its launch row unchanged, keeps the launch', async () => {
+  await withStore((store, path, _archive) => {
+    const rec = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const payload = rec.find(e => e.hook_event_name === 'PostToolUse' && e.tool_name === 'Workflow')!
+    const launch = workflowLaunchOf(payload.tool_name, payload.tool_response)!
+    const db = new DatabaseSync(path)
+    const beforeDelete = vi.spyOn(LeaseClient.prototype, 'renewStrict')
+    try {
+      db.prepare("INSERT INTO workflow_launches(task_id,run,session_id,launched_at,unlisted_at,unlisted_by) VALUES(?,?,'S1',80,90,'Stop')").run(launch.taskId!, launch.run)
+      beforeDelete.mockImplementationOnce(() => {
+        const self = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
+        registerSubagent(db as never, 'S1', 'w1', 'reviewer', self, 100)
+        expect(markWaiting(db as never, 'S1', 'w1', 101, [launch.run])).toBe(true)
+        return true
+      })
+      store.retentionSweep()
+      expect(db.prepare('SELECT task_id FROM workflow_launches WHERE task_id=?').all(launch.taskId!)).toHaveLength(1)
+    } finally { beforeDelete.mockRestore(); db.close() }
   })
 })

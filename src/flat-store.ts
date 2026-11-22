@@ -7,7 +7,7 @@
  * namespace (the nodes.tree_id FK).
  */
 import { randomUUID } from 'node:crypto'
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
@@ -2684,7 +2684,15 @@ export class FlatStore implements MemoryStore {
     // of which can nest. Dedup hits don't advance the counter (unchanged).
     if (!result.deduplicated && !result.refused) {
       this.insertsSinceSweep++
-      if (this.insertsSinceSweep >= this.retentionInterval) this.retentionSweep()
+      if (this.insertsSinceSweep >= this.retentionInterval) {
+        // The row has committed: a sweep that fails (an archive that cannot be
+        // written) is logged once per distinct message, never reported as
+        // the insert's failure (D955). A direct retentionSweep() still throws.
+        try { this.retentionSweep() } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          if (!FlatStore.sweepFailuresLogged.has(msg)) { FlatStore.sweepFailuresLogged.add(msg); dbg('retention', 'the sweep after an insert failed; the insert stands', { error: msg }) }
+        }
+      }
     }
     // D534: a brief for a built-in type is stored with one line on its reach.
     const reach = runKind === BRIEF_KIND && !result.refused ? builtInReachLine(String(meta?.['brief_for'])) : null
@@ -4984,6 +4992,8 @@ export class FlatStore implements MemoryStore {
 
   /** What the valve may take of a workflow launch (W1): the gate's moment
    *  and the registry's own reading of a lane (subagent-endings.ts). */
+  private static readonly sweepFailuresLogged = new Set<string>()
+
   private launchGate(): LaunchGate {
     const now = Date.now() / 1000
     // R7: a run a lane still waits on (its candidates, D669) keeps its
@@ -5127,7 +5137,10 @@ export class FlatStore implements MemoryStore {
     }))
     // 'wx' + explicit mode: the archive is the last copy of evicted rows
     // and lands 0600 on create, never umask-default (docs/security.md §3).
-    const fd = openSync(path, 'wx', 0o600)
+    // Written under a private temp name and renamed whole (D953): a crash
+    // mid-write leaves no file at the archive's name.
+    const tmp = `${path}.tmp-${process.pid}-${randomUUID().slice(0, 8)}`
+    const fd = openSync(tmp, 'wx', 0o600)
     let complete = false
     try {
       // held_events, workflow_launches: the evicted sessions' held client
@@ -5152,11 +5165,14 @@ export class FlatStore implements MemoryStore {
       fsyncSync(fd)
       complete = true
     } finally {
-      closeSync(fd)
-      // A file not written whole is never left to be taken for an archive;
-      // the caller's rows stay (D953).
-      if (!complete) { try { unlinkSync(path) } catch { /* the throw says why */ } }
+      try { closeSync(fd) } finally {
+        // A file not written whole is never left behind; the caller's rows stay (D953).
+        if (!complete) { try { unlinkSync(tmp) } catch { /* the throw says why */ } }
+      }
     }
+    // 'wx' semantics for the final name: never replace an archive already there.
+    if (existsSync(path)) { try { unlinkSync(tmp) } catch { /* */ } throw new Error(`The archive '${path}' already exists`) }
+    try { renameSync(tmp, path) } catch (err) { try { unlinkSync(tmp) } catch { /* */ } throw err }
     // The file's bytes are durable; its directory entry is not until the
     // directory is. A crash right here could otherwise lose the entry while
     // the rows it archives are deleted next (D55: archived whole and

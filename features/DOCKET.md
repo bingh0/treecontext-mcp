@@ -6835,7 +6835,7 @@ D951 2026-11-22 [I] amends D528
 
 D953 2026-11-22 [I] amends D55
   trig:  the valve writes an archive of the rows, held events and launches it is about to delete, and the write takes fewer bytes than it was given, or none, or fails [I]
-  resp:  the archive is encoded once and all its bytes are written, each short count continued from where it stopped, then synced; the rows are deleted only after the whole file is written and synced; a write that cannot complete leaves every row in place and removes the partial file, so no truncated file is ever taken for an archive
+  resp:  the archive is encoded once and all its bytes are written, each short count continued from where it stopped, under a private temporary name in the archive directory, then synced, closed and renamed to its name, and the directory synced; the rows are deleted only after that; a write that cannot complete leaves every row in place and removes the temporary file, so no truncated file is ever at an archive's name, a crash mid-write included
   sib:   none -- a short write that leaves a truncated archive under a deleted session is what this prevents, not a behaviour
   serves: N33 N35
   touches: D55 D579
@@ -6848,3 +6848,11 @@ D954 2026-11-22 [I] amends D487
   serves: N33 N35
   touches: D487 D615
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the retention unit (review finding 25): "a relisted or live-lane launch stays" holds up to the delete, not only up to the choice
+
+D955 2026-11-22 [I] amends D55
+  trig:  the sweep an insert triggers after its row has committed fails, as when an archive cannot be written [I]
+  resp:  the insert returns its row as it landed; the failure is logged once for each distinct message in the process and is not the insert's error; a direct call of the valve still reports it
+  sib:   none -- an insert that landed reported as failed, and retried, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D55 D953
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the second fix round of the retention unit
