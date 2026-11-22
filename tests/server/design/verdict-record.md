@@ -51,9 +51,21 @@ backup that is already gone), and the next sweep takes the residue.
   "migratedEntries": 36,
   "from": 17,
   "to": 21,
-  "recordedAt": 1786050000
+  "recordedAt": 1786050000,
+  "backupSizeBytes": 315392,
+  "backupSha256": "<64 lowercase hex chars>"
 }
 ```
+
+**Snapshot identity binding.** `backupSizeBytes` and `backupSha256` bind
+each verdict to the completed backup file it judged. Content identity
+(rather than inode or mtime) survives directory moves and machine copies
+and is immune to inode reuse after a sweep deletes an older backup. A
+verdict whose identity disagrees with the backup file at that path is
+rejected by every reader (`readVerdict`, doctor, sweep, rm, prune), so a
+different backup at the same path is kept as unverified ("no migration
+verdict"). Legacy v1 sidecars written before binding omit both fields and
+remain readable.
 
 ## The comparison
 

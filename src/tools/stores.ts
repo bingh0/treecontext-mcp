@@ -14,7 +14,7 @@ import { join, basename, sep } from 'node:path'
 import { homedir } from 'node:os'
 
 import {
-  listMigrationBackups, listOrphanVerdictSidecars, verdictPathFor, type MigrationBackup,
+  listMigrationBackups, listOrphanVerdictSidecars, readVerdict, verdictPathFor, type MigrationBackup,
 } from '../persistence/backup-verdict.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 
@@ -536,6 +536,13 @@ export function sweepMigrationBackups(
   if (!dryRun) {
     for (const item of items) {
       if (!item.eligible) continue
+      // Re-verify the verdict binding immediately before unlink so a
+      // backup swapped at this path mid-sweep is never deleted under an
+      // earlier snapshot's success verdict.
+      if (readVerdict(item.backup.path)?.verdict !== 'success') {
+        failed.push({ item, error: 'backup verdict no longer matches snapshot' })
+        continue
+      }
       try {
         rmSync(item.backup.path, { force: true })
       } catch (err) {

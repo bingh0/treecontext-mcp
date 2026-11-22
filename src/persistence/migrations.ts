@@ -9,11 +9,18 @@
  * See planning/04-persistence-and-schemas.md for the behavior table.
  */
 
-import { chmodSync, existsSync } from 'node:fs'
-import { openRaw, isBusyError } from './node-sqlite.js'
+import {
+  chmodSync, closeSync, fsyncSync, linkSync, lstatSync, openSync,
+  renameSync, unlinkSync,
+} from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { openRaw, isBusyError, pragmaRows, pragmaValue } from './node-sqlite.js'
 
 import type { Database } from './database.js'
-import { writeVerdict, type Verdict } from './backup-verdict.js'
+import {
+  backupIdentityOf, verdictPathFor, writeVerdict,
+  type BackupIdentity, type Verdict,
+} from './backup-verdict.js'
 import {
   SchemaVersionError,
   MigrationRequiredError,
@@ -105,7 +112,9 @@ export interface MigrationReport {
  */
 export function recordCompletionVerdict(db: Database, backupPath: string, from: number): Verdict | undefined {
   let backupIds: string[]
+  let identity: BackupIdentity
   try {
+    identity = backupIdentityOf(backupPath)
     const bak = openRaw(backupPath, { readOnly: true, mustExist: true })
     try {
       backupIds = (bak.prepare('SELECT node_id FROM nodes').all() as Array<{ node_id: unknown }>).map((r) => String(r.node_id))
@@ -138,6 +147,8 @@ export function recordCompletionVerdict(db: Database, backupPath: string, from: 
       version: 1, verdict, backupEntries, migratedEntries,
       ...(missing > 0 ? { missingEntries: missing } : {}),
       from, to: maxSupportedVersion, recordedAt: Math.floor(Date.now() / 1000),
+      backupSizeBytes: identity.sizeBytes,
+      backupSha256: identity.sha256,
     })
   } catch (err) {
     dbg('migration', 'verdict NOT recorded — sidecar write failed', {
@@ -224,6 +235,226 @@ export function ensureBaseSchema(db: Database): boolean {
     applied = true
   })
   return applied
+}
+
+type BackupCheck =
+  | { ok: true }
+  | { ok: false; busy?: true; reason: string }
+
+function pathExists(path: string): boolean {
+  try {
+    lstatSync(path)
+    return true
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return false
+    return true
+  }
+}
+
+/**
+ * Validate a candidate pre-migration backup snapshot: must be a non-empty
+ * regular file that opens read-only as SQLite, holds `expectedVersion`,
+ * carries the `nodes` table when expected, and passes `integrity_check`.
+ * SQLite treats a 0-byte file as an empty v0 database, so the size check
+ * catches empty remnants even when migrating from v0.
+ */
+function validateMigrationBackup(
+  path: string,
+  expectedVersion: number,
+  expectNodesTable: boolean,
+): BackupCheck {
+  try {
+    const st = lstatSync(path)
+    if (!st.isFile()) return { ok: false, reason: 'not a regular file' }
+    if (st.size === 0) return { ok: false, reason: 'empty file (0 bytes)' }
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+  }
+  try {
+    const bak = openRaw(path, { readOnly: true, mustExist: true, timeoutMs: 500 })
+    try {
+      const version = pragmaValue(bak, 'user_version')
+      if (version !== expectedVersion) {
+        return { ok: false, reason: `schema version ${String(version)} !== expected ${expectedVersion}` }
+      }
+      if (expectNodesTable) {
+        const hasNodes = bak
+          .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'nodes'")
+          .get()
+        if (hasNodes === undefined) {
+          return { ok: false, reason: 'missing nodes table' }
+        }
+      }
+      const rows = pragmaRows(bak, 'integrity_check') as Array<{ integrity_check: string }>
+      if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok') {
+        return { ok: false, reason: `integrity_check failed: ${rows[0]?.integrity_check ?? 'empty'}` }
+      }
+      return { ok: true }
+    } finally {
+      bak.close()
+    }
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err)
+    if (isBusyError(err)) return { ok: false, busy: true, reason }
+    return { ok: false, reason }
+  }
+}
+
+/**
+ * Move an invalid pre-existing file at `backupPath` aside under a suspect
+ * name rather than deleting it, so nothing on disk is destroyed while a
+ * fresh validated backup takes its place.
+ */
+function quarantineSuspectBackup(backupPath: string, reason: string): string | null {
+  const suspectPath = `${backupPath}.suspect-${Date.now()}-${randomBytes(4).toString('hex')}`
+  try {
+    renameSync(backupPath, suspectPath)
+    dbg('migration', 'existing backup failed validation — kept aside as suspect', {
+      backupPath, suspectPath, reason,
+    })
+    return suspectPath
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return null
+    throw err
+  }
+}
+
+/**
+ * Remove an orphaned verdict sidecar sitting at `verdictPathFor(backupPath)`
+ * when no backup exists at `backupPath`. Leaves any sidecar beside an
+ * existing backup untouched. Only `ENOENT` is ignored: an unremovable
+ * orphan sidecar must not be silently inherited by a newly published backup.
+ */
+function removeOrphanVerdict(backupPath: string): void {
+  if (pathExists(backupPath)) return
+  const sidecar = verdictPathFor(backupPath)
+  try {
+    unlinkSync(sidecar)
+    dbg('migration', 'removed orphan verdict sidecar before publishing new backup', {
+      backupPath, sidecar,
+    })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return
+    throw err
+  }
+}
+
+/**
+ * Publish a completed, validated temporary snapshot at `backupPath`
+ * atomically without ever replacing a file already there. Uses hard-link
+ * (`linkSync`) + temp unlink on POSIX/NTFS; falls back to an existence-
+ * guarded rename only on filesystems that do not support hard links.
+ */
+function publishBackupExclusive(tmpPath: string, backupPath: string): boolean {
+  try {
+    linkSync(tmpPath, backupPath)
+    try { unlinkSync(tmpPath) } catch { /* best-effort */ }
+    return true
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code
+    if (code === 'EEXIST') return false
+    if (code === 'EPERM' || code === 'ENOTSUP' || code === 'EOPNOTSUPP' || code === 'ENOSYS') {
+      if (pathExists(backupPath)) return false
+      renameSync(tmpPath, backupPath)
+      return true
+    }
+    throw err
+  }
+}
+
+type BackupPrepResult =
+  | { kind: 'created'; backupPath: string }
+  | { kind: 'kept'; backupPath: string }
+  | { kind: 'advanced'; nowVersion: number }
+
+const MAX_BACKUP_PUBLISH_ATTEMPTS = 3
+
+function prepareMigrationBackup(db: Database, current: number): BackupPrepResult {
+  const backupPath = `${db.path!}.pre-migration-v${current}.bak`
+  const sourceHasNodes = db
+    .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'nodes'")
+    .get() !== undefined
+  const expectNodesTable = current >= 1 || sourceHasNodes
+
+  for (let attempt = 0; attempt < MAX_BACKUP_PUBLISH_ATTEMPTS; attempt++) {
+    if (pathExists(backupPath)) {
+      const check = validateMigrationBackup(backupPath, current, expectNodesTable)
+      if (check.ok) {
+        dbg('migration', 'backup already exists and validated — keeping the earlier one', { backupPath })
+        return { kind: 'kept', backupPath }
+      }
+      if (check.busy) {
+        throw new StoreBusyError(
+          'Cannot validate existing pre-migration backup: another process is using it. ' +
+            'Close all other treecontext instances and retry.',
+        )
+      }
+      quarantineSuspectBackup(backupPath, check.reason)
+    }
+
+    // Clear any orphan verdict left by an earlier generation before taking
+    // and publishing a fresh backup at this path.
+    removeOrphanVerdict(backupPath)
+
+    const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+    try {
+      db.exec(`VACUUM INTO '${tmpPath.replaceAll("'", "''")}'`)
+      // SQLite creates the destination with its own default file
+      // permissions; the backup is the pre-migration journal and lands
+      // private like every other regular file under ~/.treecontext
+      // (docs/security.md §3). Set mode and sync before publishing so
+      // `backupPath` never appears half-written or world-readable.
+      try { chmodSync(tmpPath, 0o600) } catch { /* best-effort */ }
+      try {
+        const fd = openSync(tmpPath, 'r+')
+        try { fsyncSync(fd) } finally { closeSync(fd) }
+      } catch { /* best-effort */ }
+
+      const check = validateMigrationBackup(tmpPath, current, expectNodesTable)
+      if (!check.ok) {
+        try { unlinkSync(tmpPath) } catch { /* ignore */ }
+        const nowVersion = currentSchemaVersion(db)
+        if (nowVersion > current) {
+          dbg('migration', 'store advanced while snapshotting — concurrent migrator ran ahead', {
+            from: current, nowVersion,
+          })
+          return { kind: 'advanced', nowVersion }
+        }
+        throw new Error(`Pre-migration backup validation failed for ${backupPath}: ${check.reason}`)
+      }
+
+      removeOrphanVerdict(backupPath)
+      if (publishBackupExclusive(tmpPath, backupPath)) {
+        // We are the sole publisher of `backupPath` and have not migrated
+        // yet; any sidecar that appeared in the narrow window before our
+        // link belongs to an earlier generation and must be cleared.
+        try { unlinkSync(verdictPathFor(backupPath)) } catch (err) {
+          if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') throw err
+        }
+        dbg('migration', 'backed up before migrating', {
+          backupPath, from: current, to: maxSupportedVersion,
+        })
+        return { kind: 'created', backupPath }
+      }
+
+      // A concurrent starter published a file at `backupPath` first; drop
+      // our temp copy and loop to validate the winner's file.
+      try { unlinkSync(tmpPath) } catch { /* ignore */ }
+      dbg('migration', 'concurrent starter published at backupPath — validating theirs', { backupPath })
+    } catch (err) {
+      try { unlinkSync(tmpPath) } catch { /* ignore */ }
+      if (isBusyError(err)) {
+        throw new StoreBusyError(
+          'Cannot back up before migrating: another process is using the store. ' +
+            'Close all other treecontext instances and retry.',
+          { cause: err },
+        )
+      }
+      throw err
+    }
+  }
+
+  throw new Error(`Could not publish a validated pre-migration backup at ${backupPath} after ${MAX_BACKUP_PUBLISH_ATTEMPTS} attempts`)
 }
 
 export function runMigrations(
@@ -349,40 +580,15 @@ export function runMigrations(
   // oversight, not a policy. An in-memory database has no path to copy
   // beside and is the one exemption.
   if (pending.length > 0 && db.path) {
-    backupPath = `${db.path}.pre-migration-v${current}.bak`
-    if (existsSync(backupPath)) {
-      dbg('migration', 'backup already exists — keeping the earlier one', { backupPath })
-    } else {
-      try {
-        db.exec(`VACUUM INTO '${backupPath.replaceAll("'", "''")}'`)
-        // SQLite creates the destination with its own default file
-        // permissions; the backup is the pre-migration journal and lands
-        // private like every other regular file under ~/.treecontext
-        // (docs/security.md §3). Mode applies on create — an earlier
-        // run's backup keeps the mode it was minted with.
-        try { chmodSync(backupPath, 0o600) } catch { /* best-effort */ }
-        backupTakenThisRun = true
-        dbg('migration', 'backed up before migrating', {
-          backupPath, from: current, to: maxSupportedVersion,
-        })
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        if (/output file already exists|already exists/i.test(msg) || existsSync(backupPath)) {
-          // A concurrent starter snapshotted first — its file is the
-          // pre-migration state; keep it, exactly as if it had existed
-          // at the existsSync above.
-          dbg('migration', 'concurrent starter took the backup — keeping theirs', { backupPath })
-        } else if (isBusyError(err)) {
-          throw new StoreBusyError(
-            'Cannot back up before migrating: another process is using the store. ' +
-              'Close all other treecontext instances and retry.',
-            { cause: err },
-          )
-        } else {
-          throw err
-        }
+    const prep = prepareMigrationBackup(db, current)
+    if (prep.kind === 'advanced') {
+      if (prep.nowVersion >= maxSupportedVersion) {
+        return { from: current, to: prep.nowVersion, applied: [] }
       }
+      return runMigrations(db, opts)
     }
+    backupPath = prep.backupPath
+    backupTakenThisRun = prep.kind === 'created'
   }
 
   // Process pending migrations in order, batching consecutive

@@ -7,8 +7,13 @@
  * backup-{visibility,sweep,lifecycle}.feature; storage decision:
  * tests/server/design/verdict-record.md.
  */
-import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs'
+import {
+  chmodSync, closeSync, openSync, readdirSync, readFileSync, readSync,
+  renameSync, statSync, unlinkSync, writeFileSync,
+} from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
+import { dbg } from '../debug.js'
 
 /**
  * The exact filename doctor and the sweep recognize, database prefix
@@ -19,7 +24,15 @@ import { join } from 'node:path'
  */
 export const MIGRATION_BACKUP_RE = /^treecontext\.db\.pre-migration-v(\d+)\.bak$/
 
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/
+const HASH_CHUNK_BYTES = 256 * 1024
+
 export type Verdict = 'success' | 'failed'
+
+export interface BackupIdentity {
+  sizeBytes: number
+  sha256: string
+}
 
 export interface VerdictRecord {
   version: 1
@@ -32,6 +45,13 @@ export interface VerdictRecord {
   from: number
   to: number
   recordedAt: number
+  /** Byte length of the completed backup snapshot this verdict judges.
+   *  Present on every verdict written with snapshot binding; a verdict
+   *  whose identity disagrees with the backup on disk is rejected so the
+   *  backup is kept as unverified. */
+  backupSizeBytes?: number
+  /** SHA-256 hex digest of the completed backup snapshot this verdict judges. */
+  backupSha256?: string
 }
 
 export interface MigrationBackup {
@@ -50,12 +70,75 @@ export function verdictPathFor(backupPath: string): string {
   return `${backupPath}.verdict.json`
 }
 
-/** Read a backup's verdict sidecar; null when absent or unparseable. */
+/**
+ * Compute the immutable content identity (exact byte count + SHA-256 hex
+ * digest) of a completed backup snapshot in one streaming pass. Content
+ * identity (unlike inode/mtime) survives directory moves and machine copies
+ * (verdict-record.md) and is immune to inode reuse after sweep deletion.
+ */
+export function backupIdentityOf(backupPath: string): BackupIdentity {
+  const fd = openSync(backupPath, 'r')
+  try {
+    const hash = createHash('sha256')
+    const buf = Buffer.allocUnsafe(HASH_CHUNK_BYTES)
+    let sizeBytes = 0
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null)
+      if (n === 0) break
+      hash.update(n === buf.length ? buf : buf.subarray(0, n))
+      sizeBytes += n
+    }
+    return { sizeBytes, sha256: hash.digest('hex') }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * Verify that `record` binds to the backup file currently at `backupPath`.
+ * Legacy v1 verdicts written before snapshot binding carry neither field
+ * and remain readable for existing stores; any verdict carrying a binding
+ * field must match both byte length and SHA-256 digest of `backupPath`.
+ */
+export function verdictMatchesBackup(backupPath: string, record: VerdictRecord): boolean {
+  if (record.backupSha256 === undefined && record.backupSizeBytes === undefined) {
+    return true
+  }
+  if (
+    typeof record.backupSha256 !== 'string' ||
+    !SHA256_HEX_RE.test(record.backupSha256) ||
+    typeof record.backupSizeBytes !== 'number' ||
+    !Number.isInteger(record.backupSizeBytes) ||
+    record.backupSizeBytes < 0
+  ) {
+    return false
+  }
+  try {
+    const st = statSync(backupPath)
+    if (!st.isFile() || st.size !== record.backupSizeBytes) return false
+    const actual = backupIdentityOf(backupPath)
+    return actual.sizeBytes === record.backupSizeBytes && actual.sha256 === record.backupSha256
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Read a backup's verdict sidecar; null when absent, unparseable, or bound
+ * to a different backup snapshot than the file currently at `backupPath`.
+ */
 export function readVerdict(backupPath: string): VerdictRecord | null {
   try {
     const raw = JSON.parse(readFileSync(verdictPathFor(backupPath), 'utf8')) as VerdictRecord
-    if (raw && (raw.verdict === 'success' || raw.verdict === 'failed')) return raw
-    return null
+    if (!raw || (raw.verdict !== 'success' && raw.verdict !== 'failed')) return null
+    if (!verdictMatchesBackup(backupPath, raw)) {
+      dbg('backup-verdict', 'verdict snapshot identity mismatch — treating backup as unverified', {
+        backupPath,
+        expectedSize: raw.backupSizeBytes,
+      })
+      return null
+    }
+    return raw
   } catch {
     return null
   }
@@ -63,8 +146,18 @@ export function readVerdict(backupPath: string): VerdictRecord | null {
 
 export function writeVerdict(backupPath: string, record: VerdictRecord): void {
   // Mode applies on create — the verdict sits beside the backup it judges
-  // and is private like it (docs/security.md §3).
-  writeFileSync(verdictPathFor(backupPath), JSON.stringify(record, null, 2) + '\n', { mode: 0o600 })
+  // and is private like it (docs/security.md §3). Write via temp + rename
+  // so an interrupted write never leaves a half-written sidecar behind.
+  const target = verdictPathFor(backupPath)
+  const tmp = `${target}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
+  try {
+    writeFileSync(tmp, JSON.stringify(record, null, 2) + '\n', { mode: 0o600 })
+    try { chmodSync(tmp, 0o600) } catch { /* best-effort */ }
+    renameSync(tmp, target)
+  } catch (err) {
+    try { unlinkSync(tmp) } catch { /* ignore */ }
+    throw err
+  }
 }
 
 /**
