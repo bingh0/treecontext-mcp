@@ -258,6 +258,7 @@ const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
  *  not recognised: the flags after which the script is not the next
  *  positional or which run no script (-e/--eval, -p/--print, every combined
  *  short form, -c/--check, -i/--interactive, `-`, --run, --test, --watch,
+ *  --watch-path (it turns watch mode on, so the process is the watcher),
  *  --help, --version, --v8-options, --completion-bash, --prof-process,
  *  --build-snapshot, --build-snapshot-config, --entry-url,
  *  --experimental-sea-config). A newer node's new flag is not recognised
@@ -275,7 +276,7 @@ const NODE_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--test-global-setup', '--test-isolation', '--test-name-pattern', '--test-random-seed', '--test-reporter', '--test-reporter-destination',
   '--test-rerun-failures', '--test-shard', '--test-skip-pattern', '--test-timeout', '--title', '--tls-cipher-list', '--tls-keylog',
   '--trace-event-categories', '--trace-event-file-pattern', '--trace-require-module', '--unhandled-rejections', '--use-largepages', '--v8-pool-size',
-  '--watch-kill-signal', '--watch-path', '-C', '-r',
+  '--watch-kill-signal', '-C', '-r',
 ])
 const NODE_PLAIN_FLAGS: ReadonlySet<string> = new Set([
   '--abort-on-uncaught-exception', '--allow-addons', '--allow-child-process', '--allow-inspector', '--allow-openssl-store', '--allow-wasi',

@@ -175,6 +175,9 @@ describe('what a start leaves as it is, and says why', () => {
     expect(node('--run', entry, '/tmp/wrapper.js')).toBeNull()
     expect(node('--test', entry)).toBeNull()
     expect(node('--watch', entry)).toBeNull()
+    // --watch-path turns watch mode on as --watch does: the process is the watcher, not the client.
+    expect(node('--watch-path=/x', entry)).toBeNull()
+    expect(node('--watch-path', '/x', entry)).toBeNull()
     expect(node('inspect', entry)).toBeNull()
     for (const f of ['--disable-warning', '--report-dir', '--openssl-config', '--icu-data-dir', '--snapshot-blob', '--localstorage-file', '--test-reporter-destination', '--experimental-config-file']) {
       expect(node(f, entry, '/tmp/wrapper.js'), f).toBeNull()
