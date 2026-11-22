@@ -1,0 +1,81 @@
+/**
+ * The fork unit's follow-ups after its merge (item 3 of the beta.5 builder
+ * brief of 2026-11-22, and the second Neon reading of the merged code):
+ * each row reproduces a fault first, on a migrated store, through the
+ * product's own functions or entry paths, and holds the fix. Every row
+ * with no fork link keeps a control that reads as at f3dd1ca.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { FlatStore } from '../src/flat-store.js'
+import { registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
+import { registerSubagentLeg, legOf, type LegRef } from '../src/persistence/leg-registry.js'
+import { recordForkLinkMoving } from '../src/fork-move.js'
+import { actOnSessionEnd } from '../src/session-ends.js'
+import { settleFromStagedEchoes } from '../src/hooks/subagent-stop.js'
+
+const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
+const dirs: string[] = []
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+
+async function fresh(): Promise<{ s: FlatStore; path: string }> {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-ffollow-'))
+  dirs.push(dir)
+  const path = join(dir, 'treecontext.db')
+  const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+  return { s, path }
+}
+function onDb<T>(path: string, fn: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(path)
+  try { return fn(db) } finally { db.close() }
+}
+const end = (db: DatabaseSync, session: string, reason: string, at: number): void =>
+  actOnSessionEnd(db as never, { sessionId: session, payload: JSON.stringify({ session_id: session, reason, hook_event_name: 'SessionEnd' }), receivedAt: at })
+/** A branch linked as the session-start hook links one: what is open then moved (D904). */
+const branch = (db: DatabaseSync, fork: string, origin: string, at: number): void => {
+  registerSelf(db as never, fork, MAIN, at)
+  recordForkLinkMoving(db as never, fork, { origin, kind: 'branch', at, start: 'seen', startedAt: at, sign: 'test' })
+}
+
+/** The insert call's PostToolUse echo, staged as the hook stages it under
+ *  the session the client sent, with the caller's agent fields. */
+function stageInsertEcho(s: FlatStore, session: string, agentId: string, agentType: string, nodeId: string): void {
+  const reply = JSON.stringify([{ type: 'text', text: JSON.stringify({ node_id: nodeId, deduplicated: false }, null, 2) }])
+  s.store.insertStaging({
+    sessionId: session, role: 'assistant', toolName: 'mcp__treecontext__treecontext_insert', timestamp: Date.now() / 1000,
+    content: `Tool: mcp__treecontext__treecontext_insert\nInput:\n{}\nOutput:\n${reply}`, agentId, agentType,
+  })
+}
+
+describe('3(d): the stop\'s settle from staged echoes reads the leg\'s echoes under every session it was moved from', () => {
+  const setup = async (fork: boolean): Promise<{ s: FlatStore; path: string; lane: LegRef }> => {
+    const { s, path } = await fresh()
+    onDb(path, (db) => {
+      registerSelf(db as never, 'S1', MAIN, 100)
+      registerSubagent(db as never, 'S1', 'a-builder', 'builder', MAIN, 110)
+      registerSubagentLeg(db as never, { sessionId: 'S1', agentId: 'a-builder', role: 'builder' }, { run: 'r1', key: 'login-form', keySrc: 'inferred', checkpointer: 'builder' }, { at: 110 })
+    })
+    const target = await s.insert('a note under the run\'s key', { metadata: { run: 'r1', key: 'login-form' } })
+    // The leg's echo, staged under the original before the /branch.
+    stageInsertEcho(s, 'S1', 'a-builder', 'builder', target.nodeId)
+    if (fork) onDb(path, (db) => { end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121) })
+    return { s, path, lane: { sessionId: fork ? 'S2' : 'S1', agentId: 'a-builder' } }
+  }
+  it('a leg moved to a branch settles its key from the echo staged under the original', async () => {
+    const { s, path, lane } = await setup(true)
+    onDb(path, (db) => { expect(legOf(db as never, lane)?.keySrc).toBe('inferred') })
+    expect(onDb(path, (db) => settleFromStagedEchoes(db as never, lane))).toBe(1)
+    onDb(path, (db) => { expect(legOf(db as never, lane)?.keySrc).toBe('own') })
+    await s.close()
+  })
+  it('control, no fork: the leg settles from its own session\'s echo as before', async () => {
+    const { s, path, lane } = await setup(false)
+    expect(onDb(path, (db) => settleFromStagedEchoes(db as never, lane))).toBe(1)
+    onDb(path, (db) => { expect(legOf(db as never, lane)?.keySrc).toBe('own') })
+    await s.close()
+  })
+})

@@ -50,7 +50,7 @@ import { noteBackgroundTasks } from './background-tasks.js'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { parseHookInput, resolveDbPath, writeStaging, openHookDb, isDirectInvocation, payloadWriter, storeRefusesWrites, blockOutput, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
 import { actingSessionAt } from './fork-acting.js'
-import type { LaneRef } from '../fork-owner.js'
+import { movedFromOf, type LaneRef } from '../fork-owner.js'
 import { extractLastAssistantText, extractHandbackReport } from './stop.js'
 import { hookStoreOn, hookTreeOf } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
@@ -140,13 +140,18 @@ function retire(db: DatabaseType, sessionId: string, agentId: string, at: number
  * the same rule whichever runs first. Never from a row's text alone.
  */
 export function settleFromStagedEchoes(db: DatabaseType, ref: LegRef): number {
+  // D904: a leg a fork's link moved keeps its echoes staged under the
+  // session the client sent them in; they are read under its present
+  // session and every session its lane was moved from. With no fork link
+  // the list is the leg's own session alone, as before forks.
+  const sessions = [ref.sessionId, ...movedFromOf(db as never, [ref.sessionId], ref.agentId)]
   const rows = db.prepare(
     // A failed call's row and the batch's account of a call are not the
     // call's own reply (D400, D401): only the own event of a call that
     // succeeded is evidence.
-    `SELECT content, tool_name, preview_len FROM staging WHERE session_id = ? AND agent_id = ? AND tool_name LIKE '%treecontext_insert'
+    `SELECT content, tool_name, preview_len FROM staging WHERE session_id IN (${sessions.map(() => '?').join(', ')}) AND agent_id = ? AND tool_name LIKE '%treecontext_insert'
         AND outcome IS NULL AND captured_from IS NULL ORDER BY id`,
-  ).all(ref.sessionId, ref.agentId) as Array<{ content: string; tool_name: string; preview_len: number | null }>
+  ).all(...sessions, ref.agentId) as Array<{ content: string; tool_name: string; preview_len: number | null }>
   let settled = 0
   for (const r of rows) {
     if (!isInsertEchoTool(r.tool_name)) continue
