@@ -516,8 +516,11 @@ export class Persistence {
   /** The echo heal of a checkpoint-cap refusal (cap-refusals.ts, D359): the
    *  refused call's own echo names its caller, and the pending refusal
    *  moves to that writer. */
-  healCapRefusalFromEcho(opts: { echoSessionId: string; refusalId: string; agentId: string | null }): CapMove {
-    return this.db.transaction(() => resolveCapRefusal(this.db, { sessionId: opts.echoSessionId, refusalId: opts.refusalId, agentId: opts.agentId }))
+  healCapRefusalFromEcho(opts: { echoSessionId: string; refusalId: string; agentId: string | null; laneSessionId?: string }): CapMove {
+    return this.db.transaction(() => resolveCapRefusal(this.db, {
+      sessionId: opts.echoSessionId, refusalId: opts.refusalId, agentId: opts.agentId,
+      ...(opts.laneSessionId !== undefined ? { laneSessionId: opts.laneSessionId } : {}),
+    }))
   }
 
   /** The echo heal of a writer (writer-heal.ts): the insert's own
@@ -620,6 +623,9 @@ export class Persistence {
      *  a dedup hit's echo heals only from the survivor's lane (D391). */
     agentId?: string | null
     agentType?: string | null
+    /** D904: the echoing subagent's row's present owner (fork-owner.ts),
+     *  where a fork's link moved it (Neon 8, second reading). */
+    laneSessionId?: string
     windowSecs?: number
   }): EchoHealOutcome {
     const windowSecs = opts.windowSecs ?? ECHO_HEAL_WINDOW_SECS
@@ -656,7 +662,7 @@ export class Persistence {
    * branch ladder could not tell guess candidates from causal ones).
    */
   private computeEchoHeal(
-    opts: { nodeId: string; echoSessionId: string; echoTs: number; deduplicated: boolean; agentId?: string | null; agentType?: string | null },
+    opts: { nodeId: string; echoSessionId: string; echoTs: number; deduplicated: boolean; agentId?: string | null; agentType?: string | null; laneSessionId?: string },
     windowSecs: number,
   ): { outcome: EchoHealOutcome; write?: { metaJson: string; sessionKey: string } } {
     this.sEchoHealSelect ??= this.db.prepare(
@@ -697,7 +703,7 @@ export class Persistence {
     // included. The caller is read from the echo's own agent fields and
     // the registry, the lanes as every reader reads them (D379).
     if (opts.deduplicated) {
-      const lanes = echoLanes(this.db, { nodeMeta: meta, echoSessionId: opts.echoSessionId, agentId: opts.agentId ?? null, agentType: opts.agentType ?? null })
+      const lanes = echoLanes(this.db, { nodeMeta: meta, echoSessionId: opts.echoSessionId, ...(opts.laneSessionId !== undefined ? { laneSessionId: opts.laneSessionId } : {}), agentId: opts.agentId ?? null, agentType: opts.agentType ?? null })
       if (lanes.caller !== lanes.row || lanes.row === AMBIGUOUS_LANE) return { outcome: 'other-lane' }
     }
 

@@ -1006,7 +1006,11 @@ export class IngestionLoop {
               const refusalId = extractRefusalId(row.content, row.previewLen)
               if (refusalId) {
                 try {
-                  const moved = this.ctx.store.healCapRefusalFromEcho({ echoSessionId: this.laneSessionOf(row) ?? row.sessionId, refusalId, agentId: row.agentId ?? null })
+                  // D904 (Neon 8, second reading): the refusal sits where the
+                  // call was made, under the echo's own session; the caller's
+                  // registration is read at its present owner.
+                  const laneSessionId = this.laneSessionOf(row) ?? row.sessionId
+                  const moved = this.ctx.store.healCapRefusalFromEcho({ echoSessionId: row.sessionId, laneSessionId, refusalId, agentId: row.agentId ?? null })
                   dbg('ingest', 'cap refusal heal', { refusalId, ...moved })
                   const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg
                   if (moved.settled && row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })
@@ -1041,6 +1045,8 @@ export class IngestionLoop {
                 const outcome = this.ctx.store.healCuratedSessionIdentity({
                   nodeId: echo.nodeId,
                   echoSessionId: row.sessionId,
+                  // D904: the echoing subagent's row at its present owner.
+                  ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),
                   echoTs: row.timestamp,
                   deduplicated: echo.deduplicated,
                   // D391: a hit's echo heals only from the survivor's lane.

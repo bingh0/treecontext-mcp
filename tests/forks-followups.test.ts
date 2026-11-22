@@ -18,12 +18,19 @@ import { recordForkLinkMoving, moveRow } from '../src/fork-move.js'
 import { markMovedFromLink, movedFromPath, pruneMovedFrom } from '../src/fork-owner.js'
 import { forkLinkOf } from '../src/persistence/fork-links.js'
 import { existsSync } from 'node:fs'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { createServer } from '../src/server/server.js'
+import { resolveStagedCapRefusals } from '../src/persistence/cap-refusals.js'
+import { capRefusalsOf } from '../src/persistence/leg-registry.js'
+import { parseToolResult } from './helpers/mcp-result.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { settleFromStagedEchoes } from '../src/hooks/subagent-stop.js'
 import { clearPacketHistoryOf } from '../src/fork-history-read.js'
 import { endingOf, lanesOfRun, recordReply, OUTCOME_WITH_SUMMARY } from '../src/subagent-endings.js'
 import { legPointerFor } from '../src/hooks/post-tool-use.js'
 import { lookupKey } from '../src/key-lookup.js'
+import { placeFromRunFile, restampPlacedLanes, type RunFilesRead } from '../src/workflow-runs.js'
+import { withMovedHistory } from '../src/fork-history-read.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 const dirs: string[] = []
@@ -227,4 +234,148 @@ describe('Neon 3 (second reading): a session\'s moved-from marker stays while wo
       expect(existsSync(movedFromPath(path, 'S1'))).toBe(false)
     })
   })
+})
+
+describe('Neon 8 (second reading): a refusal pending when a /branch moved its caller is confirmed at the caller\'s owner, never dropped', () => {
+  /** Two legs of r1 live in S1 (the stamp ambiguous), one over-cap write
+   *  through the insert tool: the refusal sits pending on S1's self row. */
+  const setup = async (fork: boolean): Promise<{ s: FlatStore; path: string; refusalId: string; owner: string }> => {
+    const { s, path } = await fresh()
+    onDb(path, (db) => {
+      registerSelf(db as never, 'S1', MAIN, 100)
+      for (const role of ['builder', 'reviewer']) {
+        registerSubagent(db as never, 'S1', `a-${role}`, role, MAIN, 110)
+        registerSubagentLeg(db as never, { sessionId: 'S1', agentId: `a-${role}`, role }, { run: 'r1', key: 'login-form', keySrc: 'inferred', checkpointer: role }, { at: 110 })
+      }
+    })
+    const server = createServer(s, { ccSessionId: 'S1' })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const c = new Client({ name: 'n8', version: '0' })
+    await server.connect(st)
+    await c.connect(ct)
+    const r = parseToolResult(await c.callTool({ name: 'treecontext_insert', arguments: { content: `A${'x'.repeat(19_999)}`, metadata: { kind: 'checkpoint', run: 'r1', key: 'login-form' } } }))
+    await c.close(); await server.close()
+    expect(r['writer_pending']).toBe(true)
+    const refusalId = String(r['refusal_id'])
+    // The caller's echo, staged under the original before the /branch.
+    s.store.insertStaging({
+      sessionId: 'S1', role: 'assistant', toolName: 'mcp__treecontext__treecontext_insert', timestamp: 125,
+      content: `Tool: mcp__treecontext__treecontext_insert\nInput:\n{}\nOutput:\n${JSON.stringify(r)}`, agentId: 'a-builder', agentType: 'builder',
+    })
+    if (fork) onDb(path, (db) => { end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121) })
+    return { s, path, refusalId, owner: fork ? 'S2' : 'S1' }
+  }
+  for (const fork of [true, false]) {
+    it(fork ? 'the stop\'s read of the staged echoes confirms it on the moved leg' : 'control, no fork: confirmed on the leg in its own session', async () => {
+      const { s, path, refusalId, owner } = await setup(fork)
+      onDb(path, (db) => {
+        expect(resolveStagedCapRefusals(db as never, 'S1')).toBe(1)
+        expect(capRefusalsOf(db as never, { sessionId: 'S1', agentId: '' })?.filter((e) => e.id === refusalId) ?? []).toEqual([])
+        expect((capRefusalsOf(db as never, { sessionId: owner, agentId: 'a-builder' }) ?? []).map((e) => [e.id, e.src])).toEqual([[refusalId, 'echo']])
+      })
+      await s.close()
+    })
+    it(fork ? 'the drain\'s echo heal confirms it on the moved leg' : 'control, no fork: the drain\'s heal as before', async () => {
+      const { s, path, refusalId, owner } = await setup(fork)
+      const moved = s.store.healCapRefusalFromEcho({ echoSessionId: 'S1', ...(fork ? { laneSessionId: 'S2' } : {}), refusalId, agentId: 'a-builder' } as never)
+      expect(moved.moved).toBe(true)
+      onDb(path, (db) => {
+        expect((capRefusalsOf(db as never, { sessionId: owner, agentId: 'a-builder' }) ?? []).map((e) => [e.id, e.src])).toEqual([[refusalId, 'echo']])
+      })
+      await s.close()
+    })
+  }
+})
+
+describe('Neon 2 (second reading): a branch\'s placement pass reads only the lanes of the original it may place', () => {
+  const launchAt = (db: DatabaseSync, task: string, run: string, session: string, at: number): void => {
+    db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(task, run, session, at)
+  }
+  const waiting = (db: DatabaseSync, session: string, agent: string, at: number, candidates: string[]): void => {
+    registerSubagent(db as never, session, agent, 'workflow-subagent', MAIN, at)
+    db.prepare('UPDATE session_registry SET workflow_wait = 1, workflow_candidates = ? WHERE session_id = ? AND agent_id = ?').run(JSON.stringify(candidates), session, agent)
+  }
+  const reg = (db: DatabaseSync, agent: string): Record<string, unknown> =>
+    db.prepare('SELECT session_id, workflow_run, workflow_wait, stopped_at, ended FROM session_registry WHERE agent_id = ?').get(agent) as Record<string, unknown>
+  const file = (run: string, started: string[]): RunFilesRead => ({ files: new Map([[run, { run, started: new Set(started), whole: true }]]) as RunFilesRead['files'] })
+  it('the resumed original\'s live waiting lane, started after the branch, is never unwaited or settled by the branch\'s pass', async () => {
+    const { s, path } = await fresh()
+    await s.close()
+    onDb(path, (db) => {
+      registerSelf(db as never, 'S1', MAIN, 100)
+      launchAt(db, 't1', 'r1', 'S1', 100)
+      end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
+      db.prepare("UPDATE session_registry SET resumed_at = 150, ended = NULL WHERE session_id = 'S1' AND agent_id = ''").run()
+      launchAt(db, 't2', 'w2', 'S1', 160)
+      waiting(db, 'S1', 'b1', 161, ['w2'])
+      db.prepare("UPDATE workflow_launches SET ended_at = 170 WHERE task_id = 't2'").run()
+      placeFromRunFile(db as never, 'S2', 200, file('w2', []))
+      expect(reg(db, 'b1')).toMatchObject({ session_id: 'S1', workflow_wait: 1, stopped_at: null, ended: null })
+      // control: the original's own pass still rules its lane out, as before.
+      placeFromRunFile(db as never, 'S1', 201, file('w2', []))
+      expect(reg(db, 'b1')).toMatchObject({ session_id: 'S1', workflow_wait: null })
+    })
+  })
+  it('a waiting lane that stopped before the branch in the original is placed in a run the original launched and finished before it', async () => {
+    const { s, path } = await fresh()
+    await s.close()
+    onDb(path, (db) => {
+      registerSelf(db as never, 'S1', MAIN, 100)
+      launchAt(db, 't0', 'r0', 'S1', 100)
+      launchAt(db, 't1', 'r1', 'S1', 101)
+      waiting(db, 'S1', 'w1', 102, ['r0', 'r1'])
+      db.prepare("UPDATE session_registry SET stopped_at = 105 WHERE agent_id = 'w1'").run()
+      db.prepare("UPDATE workflow_launches SET ended_at = 110 WHERE task_id = 't0'").run()
+      end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
+      expect(placeFromRunFile(db as never, 'S2', 200, file('r0', ['w1']))).toBe(1)
+      expect(reg(db, 'w1')).toMatchObject({ session_id: 'S1', workflow_run: 'r0', workflow_wait: null })
+    })
+  })
+})
+
+describe('Neon 9 (second reading): a lane moved by a /branch after a /clear has the rows it wrote in the /clear\'s session read and restamped', () => {
+  it('the rows under the intermediate session take the lane\'s run once it is placed, and its history holds that session', async () => {
+    const { s, path } = await fresh()
+    await s.close()
+    onDb(path, (db) => {
+      registerSelf(db as never, 'S0', MAIN, 100)
+      registerSubagent(db as never, 'S0', 'w1', 'Explore', MAIN, 101)
+      db.prepare("UPDATE session_registry SET workflow_wait = 1 WHERE agent_id = 'w1'").run()
+      end(db, 'S0', 'clear', 110)
+      registerSelf(db as never, 'S1', MAIN, 111)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+      db.prepare('INSERT INTO nodes (node_id, tree_id, content, metadata_json, session_key, created_at, updated_at) VALUES (?, (SELECT MIN(tree_id) FROM trees), ?, ?, ?, ?, ?)')
+        .run('w1-call', 'Tool: Bash', JSON.stringify({ source: 'auto-capture', role: 'assistant', tool_name: 'Bash', _writer: 'Explore', _writer_agent_id: 'w1' }), 'S1', 115, 115)
+      end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
+      expect(db.prepare("SELECT session_id FROM session_registry WHERE agent_id = 'w1'").all()).toEqual([{ session_id: 'S2' }])
+      db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run('t1', 'r1', 'S2', 125)
+      expect(placeFromRunFile(db as never, 'S2', 130, { files: new Map([['r1', { run: 'r1', started: new Set(['w1']), whole: true }]]) as RunFilesRead['files'] })).toBe(1)
+      restampPlacedLanes(db as never)
+      const m = JSON.parse((db.prepare("SELECT metadata_json AS m FROM nodes WHERE node_id = 'w1-call'").get() as { m: string }).m) as Record<string, unknown>
+      expect(m['_writer_run']).toBe('r1')
+      const [lane] = withMovedHistory(db as never, [{ session_id: 'S2', agent_id: 'w1', sessions: ['S2'] }])
+      expect([...lane!.sessions].sort()).toEqual(['S0', 'S1', 'S2'])
+    })
+  })
+})
+
+describe('Neon 8 (second reading): a deduplicated insert echo of a moved named-type workflow subagent reads its caller at the owner', () => {
+  for (const fork of [true, false]) {
+    it(fork ? 'the echo staged under the original heals from the subagent\'s own lane' : 'control, no fork: as before', async () => {
+      const { s, path } = await fresh()
+      onDb(path, (db) => {
+        registerSelf(db as never, 'S1', MAIN, 100)
+        db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run('t1', 'r1', 'S1', 110)
+        registerSubagent(db as never, 'S1', 'a2', 'Explore', MAIN, 111)
+        db.prepare("UPDATE session_registry SET workflow_run = 'r1' WHERE agent_id = 'a2'").run()
+      })
+      const row = await s.insert('a note of the explorer', { metadata: { session_id: 'S1', _writer: 'Explore@a2', _writer_agent_id: 'a2', _writer_src: 'hook', _writer_run: 'r1' } })
+      if (fork) onDb(path, (db) => { end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121) })
+      const outcome = s.store.healCuratedSessionIdentity({
+        nodeId: row.nodeId, echoSessionId: 'S1', ...(fork ? { laneSessionId: 'S2' } : {}), echoTs: Date.now() / 1000, deduplicated: true, agentId: 'a2', agentType: 'Explore',
+      } as never)
+      expect(outcome).not.toBe('other-lane')
+      await s.close()
+    })
+  }
 })

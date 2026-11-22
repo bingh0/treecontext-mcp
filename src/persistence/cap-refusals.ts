@@ -18,6 +18,7 @@
  */
 import { extractRefusalId, isInsertEchoTool } from '../server/echo-correlation.js'
 import { SELF_AGENT_ID, type RegistryHandle } from './session-registry.js'
+import { ownerOf } from '../fork-owner.js'
 import {
   capRefusalsOf, setCapRefusals, settleLegKey, hasLegColumns, isConfirmedRefusal, legOf,
   type CapRefusal, type LegRef,
@@ -42,14 +43,22 @@ export interface CapMove {
  * keeps no refusal (D359): the pending one is dropped. Idempotent: a
  * replayed echo finds the refusal already confirmed and changes nothing.
  */
-export function resolveCapRefusal(db: RegistryHandle, o: { sessionId: string; refusalId: string; agentId: string | null }): CapMove {
+export function resolveCapRefusal(db: RegistryHandle, o: {
+  sessionId: string; refusalId: string; agentId: string | null
+  /** D904: the caller's registration's present owner, where a fork's link
+   *  moved it after the refusal was made under `sessionId` (Neon 8, second
+   *  reading): the refusal is looked for under both and confirmed there. */
+  laneSessionId?: string
+}): CapMove {
   const none: CapMove = { moved: false, settled: false }
   if (!hasLegColumns(db)) return none
-  const rows = db.prepare('SELECT agent_id FROM session_registry WHERE session_id = ? AND cap_refused IS NOT NULL').all(o.sessionId) as Array<{ agent_id: string }>
-  const truth: LegRef = { sessionId: o.sessionId, agentId: o.agentId ?? SELF_AGENT_ID }
+  const lane = o.agentId !== null && o.laneSessionId !== undefined ? o.laneSessionId : o.sessionId
+  const sessions = lane === o.sessionId ? [o.sessionId] : [o.sessionId, lane]
+  const rows = db.prepare(`SELECT session_id, agent_id FROM session_registry WHERE session_id IN (${sessions.map(() => '?').join(', ')}) AND cap_refused IS NOT NULL`).all(...sessions) as Array<{ session_id: string; agent_id: string }>
+  const truth: LegRef = { sessionId: lane, agentId: o.agentId ?? SELF_AGENT_ID }
   let found: CapRefusal | null = null
   for (const r of rows) {
-    const ref = { sessionId: o.sessionId, agentId: r.agent_id }
+    const ref = { sessionId: r.session_id, agentId: r.agent_id }
     const entries = capRefusalsOf(db, ref) ?? []
     const hit = entries.find((e) => e.id === o.refusalId && !isConfirmedRefusal(e))
     if (!hit) continue
@@ -88,7 +97,9 @@ export function resolveStagedCapRefusals(db: RegistryHandle, sessionId: string):
   for (const r of rows) {
     if (!isInsertEchoTool(r.tool_name)) continue
     const id = extractRefusalId(r.content, r.preview_len)
-    if (id && resolveCapRefusal(db, { sessionId, refusalId: id, agentId: r.agent_id }).moved) n++
+    // D904: the caller's registration read at its present owner.
+    const laneSessionId = r.agent_id !== null && r.agent_id !== '' ? ownerOf(db, { sessionId, agentId: r.agent_id }) : sessionId
+    if (id && resolveCapRefusal(db, { sessionId, refusalId: id, agentId: r.agent_id, laneSessionId }).moved) n++
   }
   return n
 }
