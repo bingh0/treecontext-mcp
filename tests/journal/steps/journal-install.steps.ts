@@ -28,6 +28,7 @@ import { parseCodexRollout, classify, storeViewOf, CODEX_INFER_WHY, type CensusR
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { type EventList, readEventList, provenanceProblems, dispositionProblems, unlistedWiredProblems, recordingProblems, readClientEventList, recordedEventNames, CODEX_LIST, CLAUDE_CODE_LIST, AGY_LIST } from '../event-list.js'
 import { allBindings } from '../../helpers/bindings-dir.js'
+import { readRecord, recordPath } from '../../helpers/install-record.js'
 
 export const installDefiner = (reg: Registry<InstallWorld>): void => {
   // ── install wires only the agents that are present ──────────────────
@@ -1833,8 +1834,7 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
   const agyPermissions = (w: InstallWorld): Record<string, unknown[]> =>
     ((agySettings(w)['permissions'] ?? {}) as Record<string, unknown[]>)
   const installRecord = (w: InstallWorld): { toolApprovals?: { written?: Record<string, Record<string, { items: string[] }>>; off?: Record<string, unknown> } } => {
-    const p = join(w.ihome!, '.treecontext', 'install-state.json')
-    return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) as ReturnType<typeof installRecord> : {}
+    return readRecord<ReturnType<typeof installRecord>>(w.ihome!) ?? {}
   }
 
   reg.define(/^Codex CLI is installed at a version that reads per-tool approvals$/, async (w: InstallWorld) => {
@@ -2719,7 +2719,7 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
     if (String(ours).startsWith('the hooks install wrote')) {
       const run = tcCli(w, ['install', '--yes'])
       expect(run.status, run.out).toBe(0)
-      const record = JSON.parse(readFileSync(join(w.ihome!, '.treecontext', 'install-state.json'), 'utf8')) as { codexHooks?: { commands: string[] } }
+      const record = readRecord<{ codexHooks?: { commands: string[] } }>(w.ihome!)!
       expect(record.codexHooks?.commands.length).toBe(Object.keys(codexHooksBlock()).length)
     } else {
       const run = tcCli(w, ['install', '--yes', '--agent', 'claude'])
@@ -3005,9 +3005,8 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
     await agyAt(w, AGY_CAPTURE_FLOOR)
     w.irun = tcCli(w, ['install', '--yes', '--agent', 'agy'])
     expect(w.irun.status, w.irun.out).toBe(0)
-    const record = join(w.ihome!, '.treecontext', 'install-state.json')
-    expect(JSON.parse(readFileSync(record, 'utf8'))['agyHooks']).toBeDefined()
-    rmSync(record)
+    expect(readRecord(w.ihome!)!['agyHooks']).toBeDefined()
+    rmSync(recordPath(w.ihome!))
   })
   reg.define(/^the hooks file holds nothing of treecontext's$/, (w: InstallWorld) => {
     const text = readFileSync(agyHooksFile(w), 'utf8')
@@ -3016,8 +3015,7 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
   })
   reg.define(/^the hooks file is still there, install's record no longer saying install created it$/, (w: InstallWorld) => {
     expect(existsSync(agyHooksFile(w))).toBe(true)
-    const record = join(w.ihome!, '.treecontext', 'install-state.json')
-    const created = existsSync(record) ? (JSON.parse(readFileSync(record, 'utf8')) as { createdFiles?: Record<string, unknown> }).createdFiles ?? {} : {}
+    const created = readRecord<{ createdFiles?: Record<string, unknown> }>(w.ihome!)?.createdFiles ?? {}
     expect(Object.keys(created)).not.toContain(agyHooksFile(w))
   })
 

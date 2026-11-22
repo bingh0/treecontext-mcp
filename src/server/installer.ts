@@ -3418,7 +3418,7 @@ function grantWhere(slug: ApprovalClient, files: readonly string[]): string {
 
 /** The words for an unknown choice. */
 function unknownChoiceNote(backup: string | null): string {
-  return `whether you turned tool approvals off is not known (install's record ${backup ? `could not be read and was moved to ${backup}` : 'could not be read'}); choose with ${TOOL_APPROVALS_ON_COMMAND}, or off`
+  return `whether you turned tool approvals off is not known (install's record could not be read${backup ? `; it is kept at ${backup}` : ''}); choose with ${TOOL_APPROVALS_ON_COMMAND}, or off`
 }
 
 /** The install message for tool approvals (D390): per client what install approved and where, what the developer's rules decide, what still asks; and the way back. */
@@ -4233,7 +4233,7 @@ export async function uninstall(opts: {
     : null
   if (lostRecord) {
     // The repair says where the record went; a dry run moves nothing.
-    if (opts.dryRun) console.error(`[warn] treecontext's install record ${installStatePath()} could not be read (a real run moves it aside, as install does).`)
+    if (opts.dryRun) console.error(`[warn] treecontext's install record ${installStatePath()} could not be read (a real run settles it, as install does).`)
     else repairInstallState()
     console.error('[warn] Without install\'s record uninstall cannot tell what install wrote from what you wrote, so it removes none of the following; '
       + 'remove them by hand where install wrote them:')

@@ -362,7 +362,7 @@ This detects your installed agents and wires treecontext into them. Add
 | `~/.gemini/antigravity-cli/settings.json` | where Antigravity CLI is detected (or on its own with `--agent agy`): `permissions.allow` gets `mcp(treecontext/<tool>)` for status, query, export and insert |
 | `~/.gemini/GEMINI.md` | the instruction block of Antigravity CLI |
 | `~/.treecontext/config.toml` | treecontext's own settings |
-| `~/.treecontext/install-state.json` | install's record: the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), so uninstall and `config tool-approvals` remove only what install wrote |
+| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), so uninstall and `config tool-approvals` remove only what install wrote |
 
 For each other agent it detects (or the one `--agent` names) install
 writes that client's MCP entry; Codex CLI's, in `~/.codex/config.toml`, also
@@ -1566,7 +1566,7 @@ more than five files can sit on disk inside that window.
 Hooks serve no client, so their diagnostics still go to stderr by design.
 
 **What install's record cannot follow.** Install's record
-(`~/.treecontext/install-state.json`) names each file it wrote by its
+(`~/.treecontext/install-state.db`) names each file it wrote by its
 absolute path, so after your home directory moves (a renamed account, a
 home restored on another machine) uninstall and `config tool-approvals`
 no longer find what install wrote there, and you remove those rules by

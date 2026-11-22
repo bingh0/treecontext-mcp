@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, test } from 'vitest'
 import { parse as parseToml } from 'smol-toml'
 import { spawnCli } from '../helpers/cli-spawn.js'
+import { corruptRecord, legacyRecordPath, readRecord, recordPath } from '../helpers/install-record.js'
 import { markClaudeCodeInstalled, sandboxedEnv } from '../helpers/home.js'
 import { writeFakeCodex, developerTrustsCodexHooks } from '../journal/standins.js'
 import {
@@ -277,7 +278,7 @@ describe.skipIf(process.platform === 'win32')('every echo reads what the files l
   test('a lost record: off takes nothing back and says what still approves, by name and file', () => {
     const { h, env } = setup()
     expect(spawnCli(['install', '--yes'], { home: h, env }).status).toBe(0)
-    rmSync(join(h, '.treecontext', 'install-state.json'))
+    rmSync(recordPath(h))
     const off = spawnCli(['config', 'tool-approvals', 'off'], { home: h, env })
     expect(off.status, off.out).toBe(0)
     expect(off.stdout).toMatch(/Claude Code: nothing of install's to take back by its record; now none approved by install; status, query, export and insert approved by your allow rules mcp__treecontext__treecontext_status/)
@@ -318,14 +319,15 @@ describe.skipIf(process.platform === 'win32')('every echo reads what the files l
     })
   }
 
-  test('a record that does not parse is moved aside, said loudly, and install writes no approval until the developer chooses', () => {
+  test('an older record that does not parse is left where it is, said loudly, and install writes no approval until the developer chooses', () => {
     const { h, env } = setup()
     mkdirSync(join(h, '.treecontext'), { recursive: true })
-    writeFileSync(join(h, '.treecontext', 'install-state.json'), '{"toolApprovals": {"off": {"claude"')
+    writeFileSync(legacyRecordPath(h), '{"toolApprovals": {"off": {"claude"')
     const run = spawnCli(['install', '--yes'], { home: h, env })
     expect(run.status, run.out).toBe(0)
-    expect(run.stderr).toMatch(/install record .* could not be read; it was moved to .*install-state\.json\.corrupt-\d{8}T\d{6}Z/)
-    expect(readdirSync(join(h, '.treecontext')).some(f => f.startsWith('install-state.json.corrupt-'))).toBe(true)
+    expect(run.stderr).toMatch(/install record .*install-state\.json could not be read; it is left where it is/)
+    expect(readFileSync(legacyRecordPath(h), 'utf8')).toBe('{"toolApprovals": {"off": {"claude"')
+    expect(Object.keys((readRecord<{ toolApprovals: { unknown: object } }>(h))!.toolApprovals.unknown).sort()).toEqual(['agy', 'claude', 'codex'])
     const settings = JSON.parse(readFileSync(join(h, '.claude', 'settings.json'), 'utf8')) as Record<string, unknown>
     expect(settings['permissions']).toBeUndefined()
     expect(run.stdout).toMatch(/Claude Code: none written — whether you turned tool approvals off is not known/)
@@ -335,6 +337,24 @@ describe.skipIf(process.platform === 'win32')('every echo reads what the files l
     expect(second.stdout).toMatch(/none written — whether you turned tool approvals off is not known/)
     expect(spawnCli(['config', 'tool-approvals', 'on'], { home: h, env }).status).toBe(0)
     expect(JSON.parse(readFileSync(join(h, '.claude', 'settings.json'), 'utf8'))['permissions']).toEqual({ allow: FOUR })
+  })
+
+  test('a record database that is not one is moved aside, said loudly, and every client\'s approvals are unknown until the developer chooses', () => {
+    const { h, env } = setup()
+    expect(spawnCli(['install', '--yes'], { home: h, env }).status).toBe(0)
+    expect(spawnCli(['config', 'tool-approvals', 'off'], { home: h, env }).status).toBe(0)
+    corruptRecord(h)
+    // Read only, a doctor run already says "not known", never "on".
+    const doctor = spawnCli(['doctor'], { home: h, env })
+    expect(doctor.stdout).toMatch(/tool approvals: not known — install's record could not be read/)
+    const run = spawnCli(['install', '--yes'], { home: h, env })
+    expect(run.status, run.out).toBe(0)
+    expect(run.stderr).toMatch(/install record .*install-state\.db could not be read; it was moved to .*install-state\.db\.corrupt-\d{8}T\d{6}Z/)
+    const moved = readdirSync(join(h, '.treecontext')).filter(f => f.startsWith('install-state.db.corrupt-'))
+    expect(moved).toHaveLength(1)
+    expect(readFileSync(join(h, '.treecontext', moved[0]!), 'utf8')).toBe('these bytes are not a database, not even its header')
+    expect(Object.keys(readRecord<{ toolApprovals: { unknown: object } }>(h)!.toolApprovals.unknown).sort()).toEqual(['agy', 'claude', 'codex'])
+    expect(JSON.parse(readFileSync(join(h, '.claude', 'settings.json'), 'utf8'))['permissions']).toBeUndefined()
   })
 })
 

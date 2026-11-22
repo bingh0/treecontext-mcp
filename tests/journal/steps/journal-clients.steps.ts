@@ -23,6 +23,7 @@ import { codexHooksBlock } from '../../../src/server/codex-hooks.js'
 import { type CodexListedHook } from '../../../src/server/codex-client.js'
 import { documentedCommands, runLineRefusal } from '../../helpers/readme-commands.js'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
+import { readRecord, recordPath } from '../../helpers/install-record.js'
 
 // ── journal-clients ─────────────────────────────────────────────────────
 //
@@ -691,8 +692,7 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
     await developerTrustsCodexHooks(w.ihome!, w.iproj ?? w.ihome!)
     edit!(w)
     // No choice of the developer's is recorded for any row.
-    const statePath = join(w.ihome!, '.treecontext', 'install-state.json')
-    const record = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) as { toolApprovals?: { off?: unknown } } : {}
+    const record = readRecord<{ toolApprovals?: { off?: unknown } }>(w.ihome!) ?? {}
     expect(record.toolApprovals?.off).toBeUndefined()
   })
   reg.define(/^the developer sees doctor's row for Codex CLI (read that headless workers can use the tools|warn that a worker's rows would land in no lane|warn that a `codex exec` worker would be refused every treecontext call|warn that a `codex exec` worker would be refused treecontext_insert|say in words that a headless worker can also clear, delete, import and merge, and not warn)$/, (w: ClientsWorld, ...captures) => {
@@ -768,7 +768,7 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
       delete e['tools']
       e['args'] = ['serve', '--transport', 'stdio', '--capture', '--debug', '--lexical']
     })
-    rmSync(join(w.ihome!, '.treecontext', 'install-state.json'), { force: true })
+    rmSync(recordPath(w.ihome!), { force: true })
     const before = approvalRow(w, 'Codex CLI')
     expect(before.status).toBe('warn')
     expect(before.clause).toMatch(/would land in no lane.*refused every treecontext call/)

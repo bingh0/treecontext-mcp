@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { spawnCli } from '../helpers/cli-spawn.js'
 import { markClaudeCodeInstalled } from '../helpers/home.js'
+import { corruptRecord, recordPath } from '../helpers/install-record.js'
 
 // Uninstall when install's record does not parse (MED-2 of the final
 // review, D361, D390): only the record tells install's approvals, its
@@ -29,19 +30,19 @@ describe("uninstall without a readable record (D390)", () => {
     const claudeSettings = join(h, '.claude', 'settings.json')
     const agySettings = join(h, '.gemini', 'antigravity-cli', 'settings.json')
     expect((json(claudeSettings)['permissions'] as { allow: string[] }).allow).toEqual(FOUR_CLAUDE)
-    const record = join(h, '.treecontext', 'install-state.json')
-    writeFileSync(record, '{ not a record')
+    const record = recordPath(h)
+    corruptRecord(h, '{ not a record')
 
     const dry = spawnCli(['uninstall', '--yes', '--dry-run'], { home: h })
     expect(dry.status).toBe(0)
-    expect(dry.stderr).toContain(`[warn] treecontext's install record ${record} could not be read (a real run moves it aside, as install does).`)
+    expect(dry.stderr).toContain(`[warn] treecontext's install record ${record} could not be read (a real run settles it, as install does).`)
     expect(readFileSync(record, 'utf8')).toBe('{ not a record')
 
     const run = spawnCli(['uninstall', '--yes'], { home: h })
     expect(run.status, run.out).toBe(0)
-    const moved = readdirSync(join(h, '.treecontext')).filter(f => f.startsWith('install-state.json.corrupt-'))
+    const moved = readdirSync(join(h, '.treecontext')).filter(f => f.startsWith('install-state.db.corrupt-'))
     expect(moved).toHaveLength(1)
-    expect(moved[0]).toMatch(/^install-state\.json\.corrupt-\d{8}T\d{6}Z$/)
+    expect(moved[0]).toMatch(/^install-state\.db\.corrupt-\d{8}T\d{6}Z$/)
     expect(readFileSync(join(h, '.treecontext', moved[0]!), 'utf8')).toBe('{ not a record')
     expect(run.stderr).toContain(`it was moved to ${join(h, '.treecontext', moved[0]!)}`)
     expect(run.stderr).toContain("[warn] Without install's record uninstall cannot tell what install wrote from what you wrote, so it removes none of the following; remove them by hand where install wrote them:")

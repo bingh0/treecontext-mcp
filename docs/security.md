@@ -34,7 +34,7 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | `~/.treecontext/bindings.d/` | project-directory → store-name bindings, one file per project (`<fingerprint>.json`) |
 | `~/.treecontext/bindings.json` | the bindings an older build wrote, read for a project with no file yet and never written |
 | `~/.treecontext/config.toml` | configuration written by `treecontext install` |
-| `~/.treecontext/install-state.json` | install's own record of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, and the hooks it wrote into Codex's and Antigravity CLI's hooks files, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
+| `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, and the hooks it wrote into Codex's and Antigravity CLI's hooks files, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
 | `~/.treecontext/shield/` | shielded oversize tool responses — **only if** shielding is enabled, see §3 |
 | `~/.treecontext/logs/` | debug logs (paths and event names, never message bodies), `0o700` |
 

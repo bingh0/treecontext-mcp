@@ -699,7 +699,7 @@ function offWords(w: ViewWords, refusedBy: string): string {
 }
 
 function unknownWords(backup: string | null): string {
-  return `not known — install's record ${backup ? `could not be read and was moved to ${backup}` : 'could not be read'}, so install writes none until you choose: ${TOOL_APPROVALS_ON_COMMAND}, or off`
+  return `not known — install's record could not be read${backup ? ` (it is kept at ${backup})` : ''}, so install writes none until you choose: ${TOOL_APPROVALS_ON_COMMAND}, or off`
 }
 
 /** Claude Code's approval clause, from its effective settings files. */
