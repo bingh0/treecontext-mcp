@@ -30,6 +30,8 @@ export function noteBackgroundTasks(dbPath: string, input: Record<string, unknow
     // The event's first write refused by an outage (admission.ts): the hook
     // keeps the whole event, its list with it, for the drain to replay.
     if (refusedAtAdmission(error)) return
+    // #2: a replayed list is its replay's to land or roll back.
+    if (replaying() !== null) throw err
     dbg('hook:background-tasks', 'the list could not be noted', { error })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }

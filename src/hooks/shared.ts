@@ -500,6 +500,10 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
       dbg('hook', 'staging write refused by an outage — the event waits whole beside the store', { error: msg, dbPath, role: entry.role })
       return msg
     }
+    // #2: a replayed event's row is required of its replay: the failure goes
+    // up, the replay's one transaction rolls back (its receipt with it), and
+    // the whole event stays pending for the next attempt.
+    if (replaying() !== null) throw err
     // The one error class that means capture is losing data — a store
     // with no schema, or none at all — is named as such: the debug log is
     // the channel that survives the wrapper's stderr discard, and a reader
@@ -613,6 +617,8 @@ export function stageBatchAccount(dbPath: string, sessionId: string | null, call
     dbg('hook', 'batch account staged', { dbPath, staged: result.staged.length, captured: result.captured.length })
     return result
   } catch (err) {
+    // #2: under a replay, the batch's rows are its replay's to land or roll back.
+    if (replaying() !== null) throw err
     const msg = err instanceof Error ? err.message : String(err)
     console.error(`[treecontext hook] Failed to stage the batch's account: ${msg}`)
     const writer = calls[0]!.entry

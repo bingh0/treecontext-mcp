@@ -1,0 +1,230 @@
+/**
+ * The held events' recovery (D564, D565, D706): what the drain does with an
+ * event kept beside the store, so that nothing kept is lost, counted twice,
+ * landed in the wrong place or acknowledged before it is written. Each case
+ * is a finding of the beta.5 gate's review, pinned at its correct state.
+ * The client's events are the recordings' (2.1.328), fired through the
+ * installed hooks where a hook's own behaviour is the point.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { climbTo44 } from './helpers/store-at-44.js'
+import { nodeTsArgs } from './helpers/cli-spawn.js'
+import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
+import { drain, rowsOf } from './journal/steps/journal-workflow-outage.steps.js'
+import { gapLedgerPaths, ledgerPaths, recordHookGap, claimHookGaps } from '../src/hooks/gap-ledger.js'
+import {
+  DOOR_EVENT_KIND, HELD_LAND_ATTEMPTS, HELD_SET_ASIDE_FILE, eventLedgerId, insertHeldEvent, pendHeldEvent, readPendingLines,
+  settlePendingEvents, addToReplayReport, takeReplayReport, countCutEvent, cutGapOfSession, settleCutGaps,
+} from '../src/persistence/held-events.js'
+import { DoorReplayer } from '../src/hooks/door-replay.js'
+import { writeSessionNamespaceAnnotation } from '../src/session-beacon.js'
+
+const cleanup: Array<() => unknown> = []
+afterEach(async () => { for (const f of cleanup.splice(0).reverse()) await f() })
+const world = (): CaptureWorld => ({ defer: (f) => { cleanup.push(f) } })
+const LONG = 120_000
+const MAIN = recordedSession('2.1.328', 'main-turn-refused.ndjson')
+const ofKind = (kind: string): Record<string, unknown> => MAIN.find((e) => e['hook_event_name'] === kind)!
+
+/** A store at this build's schema in a directory of its own. */
+function store(prefix: string): { dir: string; path: string } {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'treecontext.db')
+  climbTo44(path, 48)
+  return { dir, path }
+}
+
+/** A recorded event fired through the command install wrote for it. */
+function fire(w: CaptureWorld, recorded: Record<string, unknown>): void {
+  const payload = { ...recorded, cwd: w.proj, transcript_path: join(w.proj!, 'session.jsonl') }
+  const cmd = installedCommandsFor(payload).filter((c) => hookDispatchOf(c) !== null)[0]!
+  const input = join(w.home!, 'input.json')
+  writeFileSync(input, JSON.stringify(payload))
+  const fd = openSync(input, 'r')
+  try {
+    const r = spawnSync(process.execPath, nodeTsArgs(resolve('src/server/cli.ts'), ['hook', hookDispatchOf(cmd)!, ...hookArgsOf(cmd)]), {
+      cwd: w.proj, env: { HOME: w.home, USERPROFILE: w.home, TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] },
+      stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15_000,
+    })
+    expect(r.status, r.stderr).toBe(0)
+  } finally { closeSync(fd) }
+}
+
+describe('a held event\'s identity (#5)', () => {
+  it('two prompts asked alike in two turns, each with its own prompt id, are two held occurrences', () => {
+    const { path } = store('held-id-')
+    const db = openNodeSqlite(path)
+    try {
+      for (const [at, promptId] of [[100, 'p1'], [200, 'p2']] as const) {
+        const input = { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'Explain the <task-notification> element.', prompt_id: promptId }
+        insertHeldEvent(db, { kind: DOOR_EVENT_KIND, sessionId: 'S1', payload: JSON.stringify(input), receivedAt: at, cut: null, ledgerId: eventLedgerId(DOOR_EVENT_KIND, input, at) })
+      }
+      expect(db.prepare('SELECT received_at FROM held_events ORDER BY received_at').all()).toEqual([{ received_at: 100 }, { received_at: 200 }])
+    } finally { db.close() }
+  })
+
+  it('a prompt with no prompt id that only mentions the element keeps a receipt\'s own id; one that is a notification is named by its text', () => {
+    const mention = { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'Explain the <task-notification> element.' }
+    expect(eventLedgerId(DOOR_EVENT_KIND, mention, 1)).not.toBe(eventLedgerId(DOOR_EVENT_KIND, mention, 2))
+    const note = { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: '<task-notification>\n<task-id>t1</task-id>\n<status>completed</status>\n</task-notification>' }
+    expect(eventLedgerId(DOOR_EVENT_KIND, note, 1)).toBe(eventLedgerId(DOOR_EVENT_KIND, note, 2))
+  })
+})
+
+describe('the replay window\'s report (#67)', () => {
+  it('an increment another connection commits between the take\'s read and its clear is told, now or at the next take', () => {
+    const { path } = store('held-report-')
+    const db = new DatabaseSync(path)
+    const other = new DatabaseSync(path)
+    try {
+      addToReplayReport(db, { replayed: 1 })
+      const interleave = { prepare(sql: string) {
+        if (sql.startsWith('DELETE FROM store_config')) addToReplayReport(other, { replayed: 1 })
+        return db.prepare(sql)
+      } }
+      const first = takeReplayReport(interleave as never, 'S1')?.replayed ?? 0
+      const next = takeReplayReport(db, 'S2')?.replayed ?? 0
+      expect(first + next).toBe(2)
+      addToReplayReport(db, { gaps: 1 })
+      addToReplayReport(db, { gaps: 2, setAside: 1 })
+      expect(takeReplayReport(db)).toMatchObject({ replayed: 0, gaps: 3, setAside: 1, notKept: 0 })
+    } finally { other.close(); db.close() }
+  })
+})
+
+describe('a session\'s cut-field gap (#30)', () => {
+  it('a gap no ledger takes leaves the count, and a later tick writes it once a ledger takes it', () => {
+    const { path } = store('held-cut-')
+    const db = new DatabaseSync(path)
+    try {
+      countCutEvent(db, 'S1', ['tool_response'], 10)
+      const places = gapLedgerPaths(path)
+      for (const p of places) mkdirSync(p)
+      try {
+        expect(cutGapOfSession(db, path, 'S1')).toBe(false)
+        expect(db.prepare("SELECT 1 AS k FROM store_config WHERE key = 'door_cut:S1'").get()).toEqual({ k: 1 })
+      } finally { for (const p of places) rmSync(p, { recursive: true }) }
+      settleCutGaps(db, path)
+      const claim = claimHookGaps(path, { graceMs: 0 })
+      expect(claim.gaps.map((g) => g.hook)).toEqual(['upgrade-window'])
+      claim.done()
+      expect(db.prepare("SELECT 1 FROM store_config WHERE key = 'door_cut:S1'").get()).toBeUndefined()
+      expect(takeReplayReport(db)).toMatchObject({ gaps: 1 })
+    } finally { db.close() }
+  })
+})
+
+describe('a replay whose captured row cannot be staged (#2)', () => {
+  it('rolls back whole: no receipt, and the event replays once the failure is gone', async () => {
+    const { path } = store('held-replay-')
+    const db = new DatabaseSync(path)
+    const replayer = new DoorReplayer(db, path)
+    try {
+      const held = {
+        kind: DOOR_EVENT_KIND, sessionId: String(ofKind('UserPromptSubmit')['session_id']), payload: JSON.stringify(ofKind('UserPromptSubmit')), cut: null, receivedAt: 1, ledgerId: 'retry-me',
+        door: { hook: 'user-prompt-submit', shape: 'whole' as const, namespace: null, client: 'claude-code', schema: 37 },
+      }
+      db.exec("CREATE TRIGGER fail_stage BEFORE INSERT ON staging BEGIN SELECT RAISE(ABORT, 'transient failure'); END")
+      await expect(replayer.replay(held)).rejects.toThrow(/transient failure/)
+      expect(db.prepare('SELECT ledger_id FROM held_events').all()).toEqual([])
+      db.exec('DROP TRIGGER fail_stage')
+      expect(await replayer.replay(held)).toBe(true)
+      expect(db.prepare("SELECT role FROM staging").all()).toEqual([{ role: 'user' }])
+    } finally { await replayer.close(); db.close() }
+  })
+})
+
+describe('a store refusing every writer for a while (#27)', () => {
+  it('more lock refusals than an event\'s attempts spend none of them: the event lands once the lock is gone', async () => {
+    const { path } = store('held-busy-')
+    const db = new DatabaseSync(path)
+    const locker = new DatabaseSync(path)
+    try {
+      db.exec('PRAGMA busy_timeout = 0')
+      expect(pendHeldEvent(path, { kind: 'stop-failure', sessionId: 'S1', receivedAt: 100, payload: JSON.stringify(ofKind('StopFailure')) })).toBe('whole')
+      locker.exec('BEGIN IMMEDIATE')
+      for (let n = 0; n < HELD_LAND_ATTEMPTS + 1; n++) {
+        await settlePendingEvents(db, path, { graceMs: 0, now: Date.now() + n * 10_000, land: (e) => insertHeldEvent(db, e), replay: () => { throw new Error('no door event') } })
+      }
+      locker.exec('ROLLBACK')
+      expect(ledgerPaths(path, HELD_SET_ASIDE_FILE).some((p) => existsSync(p))).toBe(false)
+      await settlePendingEvents(db, path, { graceMs: 0, now: Date.now() + 100_000, land: (e) => insertHeldEvent(db, e), replay: () => { throw new Error('no door event') } })
+      expect(db.prepare('SELECT kind FROM held_events').all()).toEqual([{ kind: 'stop-failure' }])
+      expect(readPendingLines(path)).toEqual([])
+    } finally { locker.close(); db.close() }
+  })
+})
+
+describe('an outage\'s lost events, counted (#29)', () => {
+  it('a claim read again after a crash does not hide the next lost event of the same lane: both are counted', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    const gap = { sessionId: 'S1', hook: 'stop', outage: true, outageId: 'O', error: 'readonly', lost: 'turn' }
+    expect(recordHookGap(db, { ...gap, at: 100, id: 'first' })).toBe(true)
+    const [live] = gapLedgerPaths(db)
+    const first = readFileSync(live!)
+    await drain(db)
+    // The claim a crash left after the commits and before the unlink.
+    writeFileSync(`${live!}.claimed-1-42`, first)
+    expect(recordHookGap(db, { ...gap, at: 110, id: 'second' })).toBe(true)
+    await drain(db)
+    expect(rowsOf(db, "SELECT json_extract(value, '$.lost') AS n FROM store_config WHERE key = 'journal_outage:S1:O'")).toEqual([{ n: 2 }])
+    expect(rowsOf(db, "SELECT json_extract(metadata_json, '$.gap_id') AS id FROM nodes WHERE source_label = 'capture-gap' ORDER BY created_at")).toEqual([{ id: 'first' }, { id: 'second' }])
+    expect(existsSync(`${live!}.claimed-1-42`)).toBe(false)
+  }, LONG)
+})
+
+describe('a held failure\'s namespace (#28)', () => {
+  it('a failure that waited out a read-only store lands in the namespace its session\'s live failure lands in', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    for (const s of ['S1', 'S2']) writeSessionNamespaceAnnotation(db, s, 'alpha', 'status-echo')
+    fire(w, { ...ofKind('StopFailure'), session_id: 'S1' })
+    chmodSync(db, 0o444)
+    try {
+      fire(w, { ...ofKind('StopFailure'), session_id: 'S2' })
+      expect(readPendingLines(db)).toHaveLength(1)
+    } finally { chmodSync(db, 0o600) }
+    // The server's drain: a journal per namespace (server.ts storeFor).
+    await drainStaging(w)
+    expect(rowsOf(db, `SELECT session_key, namespace FROM nodes JOIN trees USING (tree_id)
+      WHERE json_extract(metadata_json, '$.kind') = 'turn-failed' ORDER BY session_key`))
+      .toEqual([{ session_key: 'S1', namespace: 'alpha' }, { session_key: 'S2', namespace: 'alpha' }])
+  }, LONG)
+})
+
+describe('a failed retry whose replacement no place takes (#1)', () => {
+  it('keeps the original claim: the event is still pending, and lands once the disk takes writes again', async () => {
+    const fs = (await import('node:fs')).default
+    const { syncBuiltinESMExports } = await import('node:module')
+    const { vi } = await import('vitest')
+    const { path } = store('held-retry-')
+    const db = openNodeSqlite(path)
+    try {
+      const start = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson').find((e) => e['hook_event_name'] === 'SubagentStart')!
+      expect(pendHeldEvent(path, { kind: 'stop-failure', sessionId: String(start['session_id']), payload: JSON.stringify(start), cut: null, receivedAt: 1, ledgerId: 'L1' })).toBe('whole')
+      const full = (): never => { throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }) }
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(full)
+      vi.spyOn(fs, 'appendFileSync').mockImplementation(full)
+      syncBuiltinESMExports()
+      try {
+        const r = await settlePendingEvents(db, path, { graceMs: 0, land: () => { throw new Error('a refused act') }, replay: async () => false })
+        expect(r.putBack).toBe(1)
+      } finally { vi.restoreAllMocks(); syncBuiltinESMExports() }
+      expect(readPendingLines(path)).toHaveLength(1)
+      await settlePendingEvents(db, path, { graceMs: 0, now: Date.now() + 10_000, land: (e) => insertHeldEvent(db, e), replay: async () => false })
+      expect(db.prepare('SELECT ledger_id FROM held_events').all()).toEqual([{ ledger_id: 'L1' }])
+      expect(readPendingLines(path)).toEqual([])
+    } finally { db.close() }
+  })
+})

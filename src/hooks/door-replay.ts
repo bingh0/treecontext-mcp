@@ -26,7 +26,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../flat-store.js'
 import { openNodeSqlite } from '../persistence/node-sqlite.js'
 import {
-  DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, countCutEvent, cutGapOfSession, type HeldEvent, type PendingSettled,
+  DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, countCutEvent, settleCutGaps, type HeldEvent, type PendingSettled,
 } from '../persistence/held-events.js'
 import { recordHookGap } from './gap-ledger.js'
 import { replayHandle, withReplay, unclosable, whyLate, type ReplayContext } from './replay-context.js'
@@ -173,15 +173,13 @@ export class DoorReplayer {
 /** The drain's step: every pending line, held events landed and door events
  *  replayed, in order (persistence/held-events.ts settlePendingEvents). */
 export async function settleWaitingEvents(raw: DatabaseSync, db: Parameters<typeof settlePendingEvents>[0], dbPath: string, opts: {
-  graceMs?: number; land: (e: HeldEvent) => boolean; stopping?: () => boolean
+  graceMs?: number; land: (e: HeldEvent) => boolean | Promise<boolean>; stopping?: () => boolean
 }): Promise<PendingSettled> {
   const replayer = new DoorReplayer(raw, dbPath)
   try {
     const out = await settlePendingEvents(db, dbPath, {
       ...opts, replay: (e) => replayer.replay(e),
-      onSessionsDone: (sessions) => {
-        for (const s of sessions) { try { if (cutGapOfSession(raw, dbPath, s)) addToReplayReport(raw, { gaps: 1 }) } catch { /* written when the next window of it ends */ } }
-      },
+      onSessionsDone: (sessions) => { settleCutGaps(raw, dbPath, sessions) },
     })
     if (out.setAside > 0) { try { addToReplayReport(raw, { setAside: out.setAside }) } catch { /* counted next time */ } }
     return out
