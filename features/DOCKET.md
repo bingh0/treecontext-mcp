@@ -6777,7 +6777,6 @@ D907 2026-11-21 [I>V] amends D905
   touches: D865 D869 D887 D904 D878
 # the interviewer's, by the visionary's delegation (`D878`), on field truth: the `rec5e` sidecar (a `/fork` copy's transcript holds two rows at its start) and the coordinator's headless probe (a `--fork-session` copy's transcript does not exist at its start); restates `D905` whole with the reviewer's point that the line is told at the first prompt after the linking event; the four rewordings and the added outline are the fence's "Sanctioned changes" entry of this date
 
-
 D908 2026-11-22 [V] amends D373
   trig:  a session starts in a linked worktree or in the main checkout other than by a /clear, at a startup, a resume or after a compaction alike, and its lane holds a live chapter summary of its own [V]
   resp:  the packet keeps the chapter line of D373, the lane's newest live chapter summary labeled as its own with its age, id and referrers, and after it carries the lane's newest live bookmark when that bookmark is newer than the chapter, named as a bookmark with its age, id and referrers, bounded by its first line as the chapter line is; chapter first, then bookmark, as the /clear packet orders them (D187); a bookmark older than the chapter is not carried; a lane with no chapter keeps the bookmark line of D373; everything else D373 rules is unchanged [V]
