@@ -2615,8 +2615,18 @@ export class FlatStore implements MemoryStore {
         const asked = tagsAsked(meta)
         const options = { ...(opts?.decayExempt === true ? { decay_exempt: true as const } : {}), ...(opts?.readOnly === true ? { read_only: true as const } : {}), ...(opts?.decayRate !== undefined ? { decay_rate: opts.decayRate } : {}) }
         if (remember) {
+          // D930: differing bytes are kept only up to CHECKPOINT_CAP_CHARS
+          // (a provisional note past it never folds, above; a `self` or
+          // `unregistered` one must, the slot holding its text): past it
+          // none are kept, the entry saying so, and a correction lands the
+          // survivor's bytes, its mark saying they are the survivor's.
+          let kept: { content: string } | { bytes_not_kept: true } = { content }
+          if (charactersOf(content) > CHECKPOINT_CAP_CHARS) {
+            const held = this.db.prepare('SELECT content FROM nodes WHERE node_id = ?').get(survivor) as { content: string | Buffer | null } | undefined
+            if (held === undefined || decodeContent(held.content) !== content) kept = { bytes_not_kept: true }
+          }
           this.persistence.rememberFold(survivor, {
-            at: createdAt, source: source ?? null, meta: meta!, content, ...(opts?.callId !== undefined ? { call_id: opts.callId } : {}),
+            at: createdAt, source: source ?? null, meta: meta!, ...kept, ...(opts?.callId !== undefined ? { call_id: opts.callId } : {}),
             ...(Object.keys(asked).length > 0 ? { asked } : {}), ...(Object.keys(options).length > 0 ? { options } : {}),
           }, before)
         } else if (held.sameLane && srow !== undefined) this.persistence.rememberLaneAsk(survivor, asked)

@@ -99,6 +99,10 @@ export interface FoldEntry {
   /** The bytes the folded call submitted, kept only where they differ from
    *  the survivor's (D802): a restore lands these, never the survivor's. */
   content?: string
+  /** D930: the folded call's bytes differed from the survivor's past
+   *  CHECKPOINT_CAP_CHARS and were not kept: a restore lands the
+   *  survivor's, its mark saying so. */
+  bytes_not_kept?: true
   /** The row options the folded call asked for (D802). */
   options?: RowOptions
   /** The writer the folded call's own echo named, once it came. */
@@ -250,7 +254,7 @@ function judge(survivorId: string, s: Survivor, e: FoldEntry, m: Memory, ctx: Fo
     return false
   }
   const base = { ...(e.known?.meta ?? e.meta) }
-  base[RESTORED_KEY] = { from: survivorId, at: ctx.now }
+  base[RESTORED_KEY] = { from: survivorId, at: ctx.now, ...(e.bytes_not_kept === true ? { bytes_not_kept: true } : {}) }
   const id = ctx.restore({
     treeId: s.treeId, content: e.content ?? s.content, meta: base, createdAt: e.at, source: e.source,
     ...(e.options !== undefined ? { options: e.options } : {}), ...(e.asked !== undefined ? { asked: e.asked } : {}),

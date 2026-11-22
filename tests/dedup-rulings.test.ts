@@ -1269,6 +1269,65 @@ describe('D802, the fix round\'s review: corrections arm only their own lane, la
     } finally { await s.close() }
   })
 
+  it('item 7, its control: a long note of the main agent and of a known helper, repeated with only whitespace changed, still folds', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const long = 'word '.repeat(4000)
+      for (const agent of [undefined, 'a1']) {
+        const first = await s.insert(`${long}end ${agent ?? 'main'}`, { metadata: stamp('echo', agent) })
+        const again = await s.insert(`${long}  end ${agent ?? 'main'}`, { metadata: stamp('echo', agent) })
+        expect([again.deduplicated, again.nodeId]).toEqual([true, first.nodeId])
+      }
+    } finally { await s.close() }
+    expect(read(path, 'SELECT COUNT(*) AS n FROM nodes')).toEqual([{ n: 2 }])
+  })
+
+  const kept = (path: string): Array<{ size: number; content: number; notKept: number | null }> =>
+    read(path, "SELECT length(value) AS size, json_extract(value, '$.entries[0].content') IS NOT NULL AS content, json_extract(value, '$.entries[0].bytes_not_kept') AS notKept FROM store_config WHERE key LIKE 'fold_memory:%'")
+
+  it('D930, self: a fold whose bytes differ past CHECKPOINT_CAP_CHARS keeps none of them; corrected, the note lands with the survivor\'s bytes, its mark saying so', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    const long = 'word '.repeat(4000)
+    try {
+      const m = await s.insert(`${long}end`, { metadata: stamp('echo') })
+      const b = await s.insert(`${long}  end`, { metadata: stamp('self'), callId: 'b' })
+      expect([b.deduplicated, b.nodeId]).toEqual([true, m.nodeId])
+      const held = kept(path)
+      expect(held.map((r) => [r.content, r.notKept])).toEqual([[0, 1]])
+      expect(held[0]!.size).toBeLessThan(2000)
+      echo(s, m.nodeId, 'b1', 'b')
+    } finally { await s.close() }
+    const landed = read<{ content: Uint8Array | string; mark: number | null }>(path, "SELECT content, json_extract(metadata_json, '$._restored_after_fold.bytes_not_kept') AS mark FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'b1'")
+    expect(landed.map((r) => [decodeContent(r.content as never) === `${long}end`, r.mark])).toEqual([[true, 1]])
+  })
+
+  it('D930, self: a fold whose bytes differ within the bound keeps them whole', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const m = await s.insert('if ready:\n    run()\nlog()', { metadata: stamp('echo') })
+      await s.insert('if ready:\n    run()\n    log()', { metadata: stamp('self'), callId: 'b' })
+      expect(foldMemoryOf(s.store.database as never, m.nodeId)?.entries.map((e) => (e as { content?: string }).content)).toEqual(['if ready:\n    run()\n    log()'])
+    } finally { await s.close() }
+  })
+
+  it('D930, unregistered: an echo can still correct such a fold, so it is kept as a self one is: past the bound, no bytes', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    const long = 'word '.repeat(4000)
+    const loose = { _cc_session_id: 's9', _writer_src: 'unregistered' }
+    try {
+      const u = await s.insert(`${long}end`, { metadata: loose })
+      const again = await s.insert(`${long}  end`, { metadata: loose, callId: 'u' })
+      expect([again.deduplicated, again.nodeId]).toEqual([true, u.nodeId])
+    } finally { await s.close() }
+    const held = kept(path)
+    expect(held.map((r) => [r.content, r.notKept])).toEqual([[0, 1]])
+    expect(held[0]!.size).toBeLessThan(2000)
+  })
+
   it('item 8: deleting the row a fold was told it went into deletes its fold memory, kept bytes and all, with it', async () => {
     const path = tmpPath()
     const s = await store(path)
