@@ -113,11 +113,35 @@ export function laneMovedFrom(db: RegistryHandle, sessionId: string, agentId: st
   const out: string[] = []
   let cur = sessionId
   for (let hops = 0; hops < MAX_CHAIN; hops++) {
-    const from = movedNow(forkLinkOf(db, cur))?.lanes.find((l) => l.agent === agentId)?.from
+    const link = forkLinkOf(db, cur)
+    const from = movedNow(link)?.lanes.find((l) => l.agent === agentId)?.from
     if (from === undefined || out.includes(from) || from === sessionId) break
-    out.push(from)
+    // Neon 9 (second reading): moved from an earlier session of the
+    // origin's /clear line, its rows sit under each session from there to
+    // the origin, newest first.
+    const originLine = link !== null && link.origin !== null ? registryChainWalk(db, link.origin) : []
+    const at = originLine.indexOf(from)
+    for (const b of at > 0 ? originLine.slice(0, at + 1) : [from]) if (!out.includes(b) && b !== sessionId) out.push(b)
     cur = from
   }
+  return out
+}
+
+/** A session's /clear line backwards, newest first (the links checkpoints.ts
+ *  records), at most MAX_CHAIN. */
+function registryChainWalk(db: RegistryHandle, sessionId: string): string[] {
+  const out = [sessionId]
+  try {
+    const cfg = db.prepare('SELECT value FROM store_config WHERE key = ?')
+    for (let i = 0; i < MAX_CHAIN; i++) {
+      const row = cfg.get(SESSION_LINK_PREFIX + out.at(-1)!) as { value: string } | undefined
+      if (!row) break
+      let prev: unknown = null
+      try { prev = JSON.parse(row.value) } catch { prev = null }
+      if (typeof prev !== 'string' || out.includes(prev)) break
+      out.push(prev)
+    }
+  } catch { /* the session alone */ }
   return out
 }
 

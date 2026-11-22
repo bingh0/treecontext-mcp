@@ -220,11 +220,20 @@ export function movedFromOf(db: RegistryHandle, sessions: readonly string[], age
   const seen = new Set(sessions)
   const queue = [...sessions]
   for (let i = 0; i < queue.length && i < MAX_HOPS; i++) {
-    let m = null
-    try { m = movedNow(forkLinkOf(db, queue[i]!)) } catch { m = null }
+    let link: ForkLink | null = null
+    try { link = forkLinkOf(db, queue[i]!) } catch { link = null }
+    const m = movedNow(link)
     if (m === null) continue
     const from = agentId !== undefined ? m.lanes.filter((l) => l.agent === agentId).map((l) => l.from) : [...m.tasks.map((t) => t.from), ...m.lanes.map((l) => l.from)]
-    for (const f of from) if (!seen.has(f)) { seen.add(f); out.push(f); queue.push(f) }
+    // Neon 9 (second reading): a row moved from an earlier session of the
+    // origin's /clear line (a /branch after a /clear) wrote rows under each
+    // session from there to the origin, which are taken in with it.
+    const originLine = link !== null && link.origin !== null ? registryChainOf(db, link.origin) : []
+    for (const f of from) {
+      const at = originLine.indexOf(f)
+      const between = at > 0 ? originLine.slice(0, at + 1).reverse() : [f]
+      for (const b of between) if (!seen.has(b)) { seen.add(b); out.push(b); queue.push(b) }
+    }
   }
   return out
 }
