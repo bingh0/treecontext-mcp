@@ -46,7 +46,7 @@ import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText, outageGapsByLane, outageGapText } from '../hooks/gap-ledger.js'
 import { noteOutage } from '../persistence/outage.js'
-import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, type HeldEvent } from '../persistence/held-events.js'
+import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, SESSION_END_KIND, type HeldEvent } from '../persistence/held-events.js'
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
@@ -607,7 +607,28 @@ export class IngestionLoop {
         // acted on in one transaction (FlatStore.landHeldEvent); one that
         // fails rolls back and keeps the ledger for the next tick.
         const lander = this.ctx as Partial<{ landHeldEvent(e: HeldEvent): boolean }>
-        const land = typeof lander.landHeldEvent === 'function' ? (e: HeldEvent): boolean => lander.landHeldEvent!.call(this.ctx, e) : undefined
+        const storePath = this.storePath
+        const resumeEnds: HeldEvent[] = []
+        const land = typeof lander.landHeldEvent === 'function' ? (e: HeldEvent): boolean => {
+          const held = lander.landHeldEvent!.call(this.ctx, e)
+          if (e.kind === SESSION_END_KIND) resumeEnds.push(e)
+          return held
+        } : undefined
+        // Neon 4 (second reading): a "resume" end that waited beside the
+        // store and upgraded a fork as it landed writes the link's markers
+        // as the live end hook would (hooks/fork-event.ts markResumeEndLinks).
+        const afterLanding = async (): Promise<void> => {
+          for (const e of resumeEnds.splice(0)) {
+            let p: Record<string, unknown> = {}
+            try { p = JSON.parse(e.payload) as Record<string, unknown> } catch { continue }
+            const promptId = p['prompt_id']
+            if (p['reason'] !== 'resume' || typeof promptId !== 'string' || promptId === '') continue
+            const { awaitsPromptPath, markResumeEndLinks } = await import('../hooks/fork-event.js')
+            if (!existsSync(awaitsPromptPath(storePath, promptId))) continue
+            const handle = (this.ctx.store.database as { raw?: DatabaseSync }).raw
+            if (handle) { try { markResumeEndLinks(handle, storePath, e.sessionId, promptId) } catch { /* its next events link it */ } }
+          }
+        }
         const grace = this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}
         const raw = (this.ctx.store.database as { raw?: DatabaseSync }).raw
         if (land && raw && pendingLedgerExists(this.storePath)) {
@@ -619,9 +640,11 @@ export class IngestionLoop {
           // until then.
           const { settleWaitingEvents } = await import('../hooks/door-replay.js')
           const r = await settleWaitingEvents(raw, this.ctx.store.database, this.storePath, { ...grace, land, stopping: () => this.isStopped })
+          await afterLanding()
           if (r.moved + r.setAside + r.putBack > 0) dbg('ingest', 'pending events landed and replayed', { ...r })
         } else {
           const moved = settlePendingHeldEvents(this.ctx.store.database, this.storePath, { ...grace, ...(land ? { land } : {}) })
+          await afterLanding()
           if (moved > 0) dbg('ingest', 'pending held events moved into the store', { moved })
           // A waiting mark no pending line names (an event that could not
           // be kept) is let go here too.

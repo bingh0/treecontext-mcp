@@ -7,10 +7,8 @@
  * end recorded with the reason, and an exit stops its workflows with it.
  */
 import { parseHookInput, isDirectInvocation, resolveDbPath } from './shared.js'
-import { forgetForkMarkers, markForkTell, awaitsPromptPath } from './fork-event.js'
-import { existsSync, rmSync } from 'node:fs'
-import { markMovedFromLink } from '../fork-owner.js'
-import { forksOf } from '../persistence/fork-links.js'
+import { forgetForkMarkers, awaitsPromptPath, markResumeEndLinks } from './fork-event.js'
+import { existsSync } from 'node:fs'
 import { openHookDb } from './shared.js'
 import { holdEvent } from './held-event.js'
 import { SESSION_END_KIND } from '../persistence/held-events.js'
@@ -34,17 +32,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     if (input['reason'] === 'resume' && typeof promptId === 'string' && promptId !== '' && existsSync(awaitsPromptPath(dbPath, promptId))) {
       try {
         const db = openHookDb(dbPath, { timeoutMs: 200 })
-        let matched = false
-        try {
-          for (const f of forksOf(db as never, sessionId)) {
-            if (f.link.promptId !== promptId || f.link.kind !== 'branch') continue
-            matched = true
-            markMovedFromLink(dbPath, f.link)
-            if (f.link.upgraded?.includes('when that end landed after the fork\'s start') === true) markForkTell(dbPath, f.session)
-          }
-        } finally { db.close() }
-        // An end held through an outage upgrades at its replay: the marker stays.
-        if (matched) rmSync(awaitsPromptPath(dbPath, promptId), { force: true })
+        // An end held through an outage upgrades when the drain lands it,
+        // which writes the markers then (ingestion.ts): the marker stays.
+        try { markResumeEndLinks(db, dbPath, sessionId, promptId) } finally { db.close() }
       } catch { /* the fork's next events link it as they would */ }
     }
   }

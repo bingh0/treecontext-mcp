@@ -12,16 +12,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
+import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
 import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
-import { recordForkLink, type ForkLink } from '../src/persistence/fork-links.js'
+import { recordForkLink, forkLinkOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
-import { markMovedFromLink } from '../src/fork-owner.js'
+import { markMovedFromLink, movedFromPath } from '../src/fork-owner.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
-import { awaitsPromptPath, markAwaitsPrompt } from '../src/hooks/fork-event.js'
+import { awaitsPromptPath, markAwaitsPrompt, takeForkTell } from '../src/hooks/fork-event.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
-import { DOOR_EVENT_KIND } from '../src/persistence/held-events.js'
+import { DOOR_EVENT_KIND, SESSION_END_KIND, pendHeldEvent, newHeldLedgerId } from '../src/persistence/held-events.js'
 import { maxSupportedVersion } from '../src/persistence/migrations/index.js'
 
 const defers: Array<() => unknown> = []
@@ -146,5 +146,28 @@ describe('3(b): a run whose result waited out an outage under the original, move
     const late = sql<{ value: string }>(w, "SELECT value FROM store_config WHERE key = 'late_run:r1'").map((r) => JSON.parse(r.value) as { session: string })
     expect(late.map((r) => r.session)).toEqual(['S1'])
     expect(contextOf(dispatch(w, 'session-start', { session_id: 'S1', hook_event_name: 'SessionStart', source: 'resume' }))).toContain(LATE)
+  }, 120_000)
+})
+
+describe('Neon 4 (second reading): a held "resume" end that upgrades a fork when the drain lands it writes the link\'s markers', () => {
+  it('the drain lands the original\'s end: the fork is a branch with the work, the moved-from marker is written, the fork is to be told, the prompt id no longer waits', async () => {
+    const w = await world()
+    onStore(w, (db) => {
+      registerSelf(db as never, 'S1', self, T0)
+      launch(db, 't1', 'r1', 'S1', T0 + 10); lane(db, 'S1', 'a2', 'r1', T0 + 11)
+      registerSelf(db as never, 'S2', self, T0 + 21)
+      const link: ForkLink = { origin: null, kind: 'unknown', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'none', promptId: 'p1', awaitsPrompt: true }
+      recordForkLink(db as never, 'S2', link)
+      markAwaitsPrompt(w.dbPath!, 'S2', link)
+    })
+    // The end waited beside the store (an outage at the /branch).
+    const at = T0 + 20
+    expect(pendHeldEvent(w.dbPath!, { kind: SESSION_END_KIND, sessionId: 'S1', payload: JSON.stringify({ session_id: 'S1', hook_event_name: 'SessionEnd', reason: 'resume', prompt_id: 'p1' }), receivedAt: at, ledgerId: newHeldLedgerId(at) })).toBe('whole')
+    await drainStaging(w)
+    expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
+    expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2' }])
+    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(true)
+    expect(existsSync(awaitsPromptPath(w.dbPath!, 'p1'))).toBe(false)
+    expect(takeForkTell(w.dbPath!, 'S2')).toBe(true)
   }, 120_000)
 })

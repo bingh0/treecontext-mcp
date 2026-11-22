@@ -34,7 +34,7 @@ import { ticketTextIn, trustedWorkerLane } from '../ticket.js'
 import { hasLegColumns, linkClientSession, WORKER_AGENT_ID } from '../persistence/leg-registry.js'
 import { readSessionBeacon, writeSessionBeacon, sessionsDir } from '../session-beacon.js'
 import { readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { forkLinkOf, type ForkLink } from '../persistence/fork-links.js'
+import { forkLinkOf, forksOf, type ForkLink } from '../persistence/fork-links.js'
 import { recordForkLinkMoving } from '../fork-move.js'
 import { sessionsContinuing } from '../subagent-endings.js'
 import { markMovedFromLink } from '../fork-owner.js'
@@ -180,6 +180,23 @@ export function markAwaitsPrompt(dbPath: string, sessionId: string, link: ForkLi
     writeFileSync(awaitsPromptPath(dbPath, link.promptId), '', { mode: 0o600 })
     writeFileSync(awaitsPromptOfPath(dbPath, sessionId), link.promptId, { mode: 0o600 })
   } catch { /* the end reads nothing: no tell, no marker */ }
+}
+
+/** F7, D905, K6: after a "resume" end carrying a prompt id a fork's start
+ *  left waiting has acted (live, or landed by the drain from beside the
+ *  store), the branch it matches has its link's moved-from markers written
+ *  and, upgraded by that end, its line kept to be told; the waiting marker
+ *  goes once an end matched. Returns whether one matched. */
+export function markResumeEndLinks(db: DatabaseType, dbPath: string, sessionId: string, promptId: string): boolean {
+  let matched = false
+  for (const f of forksOf(db as never, sessionId)) {
+    if (f.link.promptId !== promptId || f.link.kind !== 'branch') continue
+    matched = true
+    markMovedFromLink(dbPath, f.link)
+    if (f.link.upgraded?.includes('when that end landed after the fork\'s start') === true) markForkTell(dbPath, f.session)
+  }
+  if (matched) rmSync(awaitsPromptPath(dbPath, promptId), { force: true })
+  return matched
 }
 
 /** D905: the line a fork linked after its start is told once, where the
