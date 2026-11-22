@@ -31,7 +31,7 @@ import { markSessionWaiting } from '../src/persistence/held-events.js'
 import { hostProbe, type ProcessProbe } from '../src/persistence/process-probe.js'
 import { AGENTS } from '../src/server/agents.js'
 import {
-  judgeSessionProcess, stopWithSession, clientOf, processIdentityOf, unwatchedSessionsRow, judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
+  judgeSessionProcess, stopWithSession, carriedWork, actOnSessionEnd, clientOf, processIdentityOf, unwatchedSessionsRow, judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
   SESSION_GONE, SESSION_ENDED_BY_EVENT, sessionGoneNoticer,
 } from '../src/session-ends.js'
 import { OUTCOME_NO_STOP, NOTICED_BY_WORKFLOW_RESULT, sessionStopNoticerOf } from '../src/subagent-endings.js'
@@ -676,5 +676,110 @@ describe('a session found gone is settled on the whole tuple it was judged on, a
           .toEqual([{ agent_id: '', ended: null }, { agent_id: 'A', ended: null }])
       })
     } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+})
+
+describe('a session ending settles the work it carries across a /clear, by one rule for an exit and for being found gone (D966)', () => {
+  const where = { cwd: '/x', toplevel: null, commonDir: null, branch: null, worktree: null }
+  const alive = (...pids: number[]) => ({ host: () => 'host', exists: (p: number) => pids.includes(p), startMoment: () => 1 })
+  const withDb = async (work: (db: DatabaseSync) => void | Promise<void>): Promise<void> => {
+    const dir = mkdtempSync(join(tmpdir(), 'carried-'))
+    const db = new DatabaseSync(join(dir, 'journal.db'))
+    const { FlatStore } = await import('../src/flat-store.js')
+    const { openNodeSqlite } = await import('../src/persistence/node-sqlite.js')
+    const store = await FlatStore.open({ database: openNodeSqlite(db) })
+    try { await work(db) } finally { await store.close(); if (db.isOpen) db.close(); rmSync(dir, { force: true, recursive: true }) }
+  }
+  const session = (db: DatabaseSync, id: string, at: number, o: { pid?: number; resumed?: number; clears?: string } = {}): void => {
+    db.prepare("INSERT INTO session_registry(session_id,agent_id,started_at) VALUES(?, '', ?)").run(id, at)
+    if (o.pid !== undefined) db.prepare("UPDATE session_registry SET host = 'host', pid = ?, proc_start = 1 WHERE session_id = ? AND agent_id = ''").run(o.pid, id)
+    if (o.resumed !== undefined) db.prepare("UPDATE session_registry SET resumed_at = ? WHERE session_id = ? AND agent_id = ''").run(o.resumed, id)
+    if (o.clears !== undefined) db.prepare('INSERT INTO store_config(key,value) VALUES(?, ?)').run(`session_chain:${id}`, JSON.stringify(o.clears))
+  }
+  const launch = (db: DatabaseSync, owner: string, at: number, task: string): void => {
+    db.prepare('INSERT INTO workflow_launches(task_id,run,session_id,launched_at) VALUES(?,?,?,?)').run(task, `run-${task}`, owner, at)
+  }
+  const lane = async (db: DatabaseSync, owner: string, agent: string, at: number, waiting: boolean): Promise<void> => {
+    const { registerSubagent } = await import('../src/persistence/session-registry.js')
+    registerSubagent(db as never, owner, agent, 'workflow-subagent', where, at)
+    if (waiting) db.prepare('UPDATE session_registry SET workflow_wait = 1 WHERE session_id = ? AND agent_id = ?').run(owner, agent)
+  }
+  const open = (db: DatabaseSync): string[] => (db.prepare('SELECT task_id FROM workflow_launches WHERE unlisted_at IS NULL AND ended_at IS NULL ORDER BY task_id').all() as Array<{ task_id: string }>).map((r) => r.task_id)
+  const laneEnd = (db: DatabaseSync, agent: string): string | null => (db.prepare('SELECT ended FROM session_registry WHERE agent_id = ?').get(agent) as { ended: string | null }).ended
+  const selfEnd = (db: DatabaseSync, id: string): string | null => (db.prepare("SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''").get(id) as { ended: string | null }).ended
+  const exit = (db: DatabaseSync, id: string, at: number): void => actOnSessionEnd(db as never, { sessionId: id, payload: JSON.stringify({ reason: 'prompt_input_exit' }), receivedAt: at })
+
+  it('(a) an untracked S1 launched two runs and has a waiting lane, cleared to a tracked S2 that is killed: both runs stop and the lane is settled', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); launch(db, 'S1', 2, 't1'); launch(db, 'S1', 3, 't2'); await lane(db, 'S1', 'w1', 4, true)
+      session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+      expect(noticeGoneSessions(db, { session: 'S9', at: 20, probe: alive() }).gone).toEqual(['S2'])
+      expect(open(db)).toEqual([])
+      expect(laneEnd(db, 'w1')).toBe('no-stop')
+      expect(selfEnd(db, 'S1')).toBeNull()
+    })
+  })
+  it('(b) S0 -> S1 -> S2, S1 resumed in a process that dies while S2 lives: what S2 carries stays open, only what S1 started after its resume is settled', async () => {
+    await withDb(async (db) => {
+      session(db, 'S0', 1); launch(db, 'S0', 5, 't0')
+      session(db, 'S1', 10, { pid: 701, resumed: 30, clears: 'S0' }); launch(db, 'S1', 35, 't1')
+      session(db, 'S2', 20, { pid: 702, clears: 'S1' })
+      expect(noticeGoneSessions(db, { session: 'S9', at: 40, probe: alive(702) }).gone).toEqual(['S1'])
+      expect(open(db)).toEqual(['t0'])
+    })
+  })
+  it('(c) and (e) S1 launched t1, cleared to S2, was resumed elsewhere and runs on: S2 killed or exiting stops t1 and leaves what S1 started after its resume', async () => {
+    for (const how of ['killed', 'exit'] as const) {
+      await withDb(async (db) => {
+        session(db, 'S1', 1, { pid: 701, resumed: 30 }); launch(db, 'S1', 5, 't1'); launch(db, 'S1', 35, 't2'); await lane(db, 'S1', 'old', 6, true); await lane(db, 'S1', 'new', 36, true)
+        session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+        if (how === 'killed') expect(noticeGoneSessions(db, { session: 'S9', at: 40, probe: alive(701) }).gone).toEqual(['S2'])
+        else exit(db, 'S2', 40)
+        expect(open(db), how).toEqual(['t2'])
+        expect([laneEnd(db, 'old'), laneEnd(db, 'new')], how).toEqual(['no-stop', null])
+        expect(selfEnd(db, 'S1'), how).toBeNull()
+      })
+    }
+  })
+  it('(d) a continuation that ended by the client\'s word and then died settles the work that sits on its predecessor, at the next start', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); launch(db, 'S1', 2, 't1')
+      session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+      actOnSessionEnd(db as never, { sessionId: 'S2', payload: JSON.stringify({ reason: 'other' }), receivedAt: 15 })
+      expect(selfEnd(db, 'S2')).toBe('session-end')
+      expect(open(db)).toEqual(['t1'])
+      expect(noticeGoneSessions(db, { session: 'S9', at: 20, probe: alive() }).gone).toEqual(['S2'])
+      expect(open(db)).toEqual([])
+      expect(selfEnd(db, 'S2')).toBe('session-end')
+      expect(noticeGoneSessions(db, { session: 'S10', at: 21, probe: alive() }).gone).toEqual([])
+    })
+  })
+  it('(f) a launch a fork took from the line is left alone by both ways', async () => {
+    for (const how of ['killed', 'exit'] as const) {
+      await withDb(async (db) => {
+        session(db, 'S1', 1); launch(db, 'F', 2, 't1'); launch(db, 'S1', 3, 't2')
+        session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+        if (how === 'killed') noticeGoneSessions(db, { session: 'S9', at: 20, probe: alive() }); else exit(db, 'S2', 20)
+        expect(open(db), how).toEqual(['t1'])
+      })
+    }
+  })
+  it('(g) the ordinary case: a session with no /clear, and S1 and S2 of one process, both found gone, stop their work as before', async () => {
+    await withDb(async (db) => {
+      session(db, 'A', 1, { pid: 703 }); launch(db, 'A', 2, 'ta')
+      session(db, 'S1', 1, { pid: 777 }); launch(db, 'S1', 2, 't1')
+      session(db, 'S2', 10, { pid: 777, clears: 'S1' })
+      expect(noticeGoneSessions(db, { session: 'S9', at: 20, probe: alive() }).gone.sort()).toEqual(['A', 'S1', 'S2'])
+      expect(open(db)).toEqual([])
+    })
+  })
+  it('a launch a session started after its successor began is carried by that session, the first successor at or after a launch carrying it on', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1, { resumed: 50 }); launch(db, 'S1', 5, 'a'); launch(db, 'S1', 60, 'b')
+      session(db, 'S2', 10, { clears: 'S1' }); session(db, 'S3', 20, { clears: 'S2', pid: 703 })
+      expect(carriedWork(db as never, 'S3').launches.map((l) => l.task)).toEqual(['a'])
+      expect(carriedWork(db as never, 'S1').launches.map((l) => l.task)).toEqual(['b'])
+      expect(carriedWork(db as never, 'S2').launches).toEqual([])
+    })
   })
 })

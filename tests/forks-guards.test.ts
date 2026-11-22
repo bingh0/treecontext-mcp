@@ -898,10 +898,12 @@ describe('Argon\'s action probes (A1 to A3) as regression rows: after the move e
     }
     const b = await run(await branched(null, 999_991))
     expect(b).toBe(await run(await control(null, 999_991)))
-    // As before forks, a /clear line's earlier session with no process
-    // recorded is never found gone, its successor's gone notice stopping
-    // only its own work: left open (a /clear line's rule, not a fork's).
-    expect(b).toBe('t1@S2:open | s2@S2:live')
+    // D966 amends D902: a /clear line's earlier session with no process
+    // recorded is never found gone itself (D648), but its successor's gone
+    // notice stops the work the successor carried from it, as an exit does,
+    // equal to the control where the work was launched in the session that
+    // was killed.
+    expect(b).toBe('t1@S2:unlisted400 | s2@S2:no-stop')
   })
   it('A3: the branch\'s empty list unlists what it took and settles its lanes, as a session\'s own list does', async () => {
     const { db } = await fresh()

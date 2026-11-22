@@ -6866,6 +6866,15 @@ D955 2026-11-22 [I] amends D55
   touches: D55 D953
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the second fix round of the retention unit
 
+D966 2026-11-23 [V] amends D902
+  pre:   a session continued another across a `/clear`, and a workflow of the earlier session, its launch or its subagents, is still open [V]
+  trig:  the continuing session ends by an exit, or is found gone [V]
+  resp:  the session's end stops the work it carries, and that work only: work started by a session at a moment is carried by the session's `/clear` successor that started at or after that moment, then by that session's successor on the same condition, the last of that line being the carrier; work a session started after its successor began (it was resumed and went on) is carried by that session itself, and is judged for itself; the end settles the launches, the live lanes of their runs, and the lanes a `/clear` left live with no run yet (each by its own start moment), as a plain exit does (`D519`), and leaves what a fork took (`D904`), the earlier session's own end (`D648`) and a session of another machine (`D528`); a later start selects a session that carries open work sitting on an earlier session, even one whose own end the client's word recorded (`D649`) and whose process then died, and a session found gone is reported once [V]
+  sib:   none -- a workflow left open for ever because its holder after a `/clear` was killed, or a resumed earlier session's own work stopped by its successor's end, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D902 D904 D528 D519 D489 D648 D649
+# the owner's ruling of 2026-11-23 on finding 45 of the gate review ("yes, build it, with a bound"), put by the coordinator; the bound is the carrier rule: one function (src/session-ends.ts carriedWork) serves the exit and the found-gone, so the exit no longer stops what a resumed earlier session started after its /clear; amends only the clause of `D902` that says each session of a `/clear` line is judged for itself and the sib's "stopped by its successor's gone notice"
+
 D995 2026-11-23 [I]
   resp:  a pre-migration backup remnant quarantined beside a store under its `*.suspect-*` name, or a crashed `VACUUM INTO` snapshot left as a `*.tmp` file matching the runner's own temporary pattern, is reported by `treecontext doctor` in its migration-backups section with its size and age and a fix line stating it is safe to remove by hand; nothing deletes a suspect file automatically because it may be the only copy of something; a temporary file older than `1 day` whose name matches the runner's own pattern is removed at the start of the next pre-migration backup, while recent temporary files and foreign `.tmp` files are left alone [I]
   ->     structural
