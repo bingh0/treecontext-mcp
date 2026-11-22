@@ -90,15 +90,24 @@ export function pruneMovedFrom(db: RegistryHandle, dbPath: string, sessionId: st
 /** Whether work a link moved from `sessionId` is still open where it went. */
 function movedWorkOpen(db: RegistryHandle, sessionId: string): boolean {
   const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
+  // Neon 3 (second reading): work moved from any session of this /clear
+  // line (a /branch after a /clear moves what the line's first session
+  // opened), and rows of the line still waiting for the drain, which reads
+  // the marker to stamp them at their owner.
+  const line = new Set(registryChainOf(db, sessionId))
+  try {
+    const ids = [...line]
+    if (db.prepare(`SELECT 1 FROM staging WHERE processed = 0 AND session_id IN (${ids.map(() => '?').join(', ')}) LIMIT 1`).get(...ids) !== undefined) return true
+  } catch { /* no staging table: nothing waits */ }
   for (const c of candidateOrigins(db, sessionId)) {
     for (const f of forksOf(db, c)) {
       const m = movedNow(f.link)
       if (m === null) continue
-      for (const t of m.tasks.filter((x) => x.from === sessionId)) {
+      for (const t of m.tasks.filter((x) => line.has(x.from))) {
         const r = db.prepare('SELECT 1 FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL').get(t.task)
         if (r !== undefined) return true
       }
-      for (const l of m.lanes.filter((x) => x.from === sessionId)) {
+      for (const l of m.lanes.filter((x) => line.has(x.from))) {
         const r = db.prepare(`SELECT 1 FROM session_registry WHERE agent_id = ? AND stopped_at IS NULL${ended}`).get(l.agent)
         if (r !== undefined) return true
       }
