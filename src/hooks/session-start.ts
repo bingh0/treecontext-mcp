@@ -664,6 +664,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     try {
       const sign = `treecontext: this session journals into store "${storeName}" (${dbPath}).`
       let payload: string
+      /** The self lines' length in the payload (D373: outside the budget). */
+      let selfChars = 0
       // D570, D656, D643: a finding of the field check no packet has carried
       // yet rides in this one as one line each, after the chapter summary and
       // the bookmark and before the rest, outside what gives way to the
@@ -831,13 +833,16 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           }
         }
         payload = [...went, ...own, ...kept, ...(rest ? [rest] : [])].join('\n')
+        // D373: the self lines stay outside the start's budget, so the
+        // briefs' room below is not taken by them.
+        selfChars = own.length > 0 ? own.join('\n').length + 1 : 0
         carriedFound = true
       }
       // A packet that held no chapter summary or bookmark to follow (an
       // unknown predecessor, a read that failed) opens with the lines.
       if (!carriedFound && kept.length > 0) payload = [...kept, payload].join('\n')
       if (briefs !== null && briefs.oneLine !== null) {
-        const room = packetRoom(SOURCE_BUDGETS[source]) - payload.length
+        const room = packetRoom(SOURCE_BUDGETS[source]) - (payload.length - selfChars)
         payload = [payload, ...liveBriefLinesWithin(briefs, room)].filter((l) => l !== '').join('\n')
       }
       // The upgrade's window, told once (door-wait.ts): how many events

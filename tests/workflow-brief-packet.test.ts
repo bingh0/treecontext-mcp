@@ -64,6 +64,25 @@ async function packetAt(source: Source, set: Setup): Promise<string> {
 }
 
 const lineIndex = (lines: string[], re: RegExp): number => lines.findIndex((l) => re.test(l))
+
+/** The self lines a fresh start opens with (D373, D908: checkpoints.ts
+ *  selfLines), which stay outside the start's budget: where the session
+ *  runs, its lane's own chapter and bookmark with their referrers, its
+ *  brief, the other lanes. */
+const SELF_LINE = /^(This session runs |The main lane's own |The worktree's own |  referenced by: |The main lane has no |The worktree "|Brief for this |No chapter summary|\d+ other lanes? holds? )/
+const selfCount = (lines: string[]): number => { let n = 0; while (n < lines.length && SELF_LINE.test(lines[n]!)) n++; return n }
+/** Each self line is bounded by its own clip: a chapter's first line at
+ *  280 characters, a bookmark's at 200, a referrer's at 80, with their
+ *  words and ids around them. */
+const SELF_LINE_MAX = 480
+/** What of a packet the start's budget holds: everything after the self
+ *  lines, each of which is checked to be bounded on its own. */
+function budgetedPart(packet: string): string {
+  const lines = packet.split('\n')
+  const n = selfCount(lines)
+  for (const l of lines.slice(0, n)) expect(l.length, l).toBeLessThanOrEqual(SELF_LINE_MAX)
+  return lines.slice(n).join('\n')
+}
 const liveLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith('Brief in effect:'))
 const asideLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith('Brief no longer handed out:'))
 
@@ -73,7 +92,7 @@ describe.each(SOURCES)('the packet at a %s with briefs in effect', (source) => {
   it.each([40, 70])('gives %i briefs as one line that says how many, inside the packet\'s budget', async (live) => {
     const packet = await packetAt(source, { live, aside: 0 })
     const lines = packet.split('\n')
-    expect(packet.length).toBeLessThanOrEqual(budget)
+    expect(budgetedPart(packet).length).toBeLessThanOrEqual(budget)
     expect(liveLines(lines)).toEqual([])
     expect(lines.filter((l) => l.startsWith('Briefs in effect:'))).toEqual([`Briefs in effect: ${live}, the oldest written ${live} days ago; the status lists them.`])
     // The one line closes the packet.
@@ -88,7 +107,7 @@ describe.each(SOURCES)('the packet at a %s with briefs in effect', (source) => {
   it('cuts one brief whose run, key and role are 2,000 characters each, and the packet stays inside its budget', async () => {
     const packet = await packetAt(source, { live: 1, aside: 0, names: 2000 })
     const lines = packet.split('\n')
-    expect(packet.length).toBeLessThanOrEqual(budget)
+    expect(budgetedPart(packet).length).toBeLessThanOrEqual(budget)
     const line = (liveLines(lines)[0] ?? lines.filter((l) => l.startsWith('Briefs in effect:'))[0])!
     expect(line, packet.slice(0, 600)).toBeDefined()
     expect(packet).not.toContain('x'.repeat(BRIEF_NAME_CHARS + 1))
@@ -102,7 +121,7 @@ describe.each(SOURCES)('the packet at a %s with briefs in effect', (source) => {
   it('cuts the names of a brief whose line would fit if they were not cut, at the stated length with the mark for cut text', async () => {
     const packet = await packetAt(source, { live: 1, aside: 0, names: 200 })
     const lines = packet.split('\n')
-    expect(packet.length).toBeLessThanOrEqual(budget)
+    expect(budgetedPart(packet).length).toBeLessThanOrEqual(budget)
     if (source === 'resume') return // 500 characters of room: the one line stands in
     expect(liveLines(lines)).toHaveLength(1)
     expect(packet).not.toContain('x'.repeat(BRIEF_NAME_CHARS))
@@ -143,5 +162,17 @@ describe('the packet at a clear, briefs in effect that fit', () => {
     expect(lineIndex(lines, /^Brief no longer handed out:/)).toBeLessThan(lineIndex(lines, /^(Since|No developer turn)/))
     expect(lineIndex(lines, /^Brief in effect:/)).toBeGreaterThan(lineIndex(lines, /^To leave a chapter summary/))
     expect(packet.length).toBeLessThanOrEqual(PACKET_BUDGET_CHARS + 600)
+  }, 120_000)
+})
+
+describe('the packet at a resume: the briefs\' room is the budget\'s, the self lines outside it (D373)', () => {
+  it('a lane handed its chapter and a newer bookmark still lists two short briefs in full, the budgeted part inside the budget', async () => {
+    const packet = await packetAt('resume', { live: 2, aside: 0 })
+    const lines = packet.split('\n')
+    // The self lines carry the chapter and the newer bookmark (D908).
+    expect(lines.slice(0, selfCount(lines)).filter((l) => l.startsWith("The main lane's own "))).toHaveLength(2)
+    expect(liveLines(lines)).toHaveLength(2)
+    expect(lines.filter((l) => l.startsWith('Briefs in effect:'))).toEqual([])
+    expect(budgetedPart(packet).length).toBeLessThanOrEqual(SOURCE_BUDGETS.resume)
   }, 120_000)
 })
