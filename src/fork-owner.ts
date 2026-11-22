@@ -194,7 +194,22 @@ export function ownerOf(db: RegistryHandle, q: OwnerQuery): string {
 function rehomed(db: RegistryHandle, s: string, at: number | undefined, resumeEnd: string | undefined): string | null {
   const takers = forksOf(db, s).filter((f) => movedNow(f.link) !== null)
   if (takers.length === 0) return null
-  if (at !== undefined) return takers.filter((f) => at < (f.link.startedAt ?? f.link.at)).at(-1)?.session ?? null
+  if (at !== undefined) {
+    // Neon 10 (second reading): the first fork that started after the
+    // start's moment took what was open then (a later one took only what
+    // the original had open when it started); followed into a branch of
+    // that fork which started after the moment too.
+    let owner: string | null = null
+    let from = s
+    for (let hops = 0; hops < MAX_HOPS; hops++) {
+      const next = forksOf(db, from).filter((f) => movedNow(f.link) !== null && at < (f.link.startedAt ?? f.link.at))
+        .sort((a, b) => (a.link.startedAt ?? a.link.at) - (b.link.startedAt ?? b.link.at))[0]
+      if (next === undefined || next.session === owner) break
+      owner = next.session
+      from = next.session
+    }
+    return owner
+  }
   // Live: the session ended by "resume" (a /branch) and was not resumed
   // after the newest link that took its work.
   if (!registryHasColumn(db, 'ended') || resumeEnd === undefined) return null
