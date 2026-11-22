@@ -31,7 +31,8 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | `~/.treecontext/stores/<name>/query-telemetry.jsonl` | **only if** you opt in — see §6 |
 | `~/.treecontext/stores/<name>/hook-gaps.jsonl` | the gap ledger: events a hook could not write while the store refused them (the hook, session, agent, moment, error and a bounded prefix of the payload's text; the drain turns each into a `[capture gap]` row and then removes the file). Falls back to the temp directory when the store's directory is unwritable (`src/hooks/gap-ledger.ts`) |
 | `~/.treecontext/stores/<name>/sidecar.json`, `sidecar-threads.json`, `sidecar-trail.json` | the sidecar panes, rewritten on each drain unless `serve --no-sidecar` (`src/server/sidecar-blob.ts`, [ccr-pane.md](ccr-pane.md)) |
-| `~/.treecontext/bindings.json` | project-directory → store-name bindings |
+| `~/.treecontext/bindings.d/` | project-directory → store-name bindings, one file per project (`<fingerprint>.json`) |
+| `~/.treecontext/bindings.json` | the bindings an older build wrote, read for a project with no file yet and never written |
 | `~/.treecontext/config.toml` | configuration written by `treecontext install` |
 | `~/.treecontext/install-state.json` | install's own record of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, and the hooks it wrote into Codex's and Antigravity CLI's hooks files, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
 | `~/.treecontext/shield/` | shielded oversize tool responses — **only if** shielding is enabled, see §3 |
@@ -64,12 +65,15 @@ alone, never from repo-controlled files or the ambient environment):
   readable, so `safe.directory` still works for root-owned and
   bind-mounted checkouts. Legacy `.treecontext-store` sticky files are read only if
 they are not symlinks and match `SAFE_STORE_RE`, then migrated into
-`bindings.json` (`resolveStoreName` in `src/server/bindings.ts`,
-`resolveAutoStore` in `src/server/cli.ts`). `bindings.json` itself gets
-the same care: a symlinked path is refused for reading and writing, an
-unreadable or unrecognized file is side-filed to
-`bindings.json.corrupt` instead of being overwritten, and stored values
-are re-validated against `SAFE_STORE_RE` on every load.
+a binding file (`resolveStoreName` in `src/server/bindings.ts`,
+`resolveAutoStore` in `src/server/cli.ts`). The bindings get the same
+care: a symlinked bindings directory, or a binding file that is a
+symlink or not a regular file, is refused for reading and writing; a
+damaged or unrecognized binding file is side-filed to
+`<fingerprint>.json.corrupt-<moment>-…` instead of being overwritten;
+the older `bindings.json` is read through the same symlink refusal and
+never written; and stored values are re-validated against
+`SAFE_STORE_RE` on every load.
 
 ## 2. What the hooks capture
 
@@ -140,7 +144,7 @@ existing permissions produce a stderr warning rather than an auto-fix
 (you may have set group-share deliberately). Every other regular file
 the tool writes under `~/.treecontext` — beacons, backups, debug logs,
 query-telemetry lines, retention/demotion archives, migration verdict
-sidecars, `config.toml`, `bindings.json` and its transient write lock —
+sidecars, `config.toml`, each binding file and its temporary file —
 is written `0o600` on create rather than left to the umask. The mode applies at creation: a file that predates this
 rule keeps the mode it was minted with.
 

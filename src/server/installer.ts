@@ -6398,6 +6398,31 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           + ' changed under it; no byte was copied or moved (§3)',
       })
     }
+
+    // A carried-forward binding a repoint went past (D973): its
+    // predecessors all name one other store now, so the repoint that moved
+    // them ran while this binding was being carried forward from them. The
+    // resolver follows them itself; this names what is left (a resolver
+    // killed between its link and that check, or a machine upgraded from a
+    // build without it). Read only.
+    for (const [key, entry] of Object.entries(projects)) {
+      if (entry.source !== 'carried-forward' || !entry.from || entry.from.length === 0) continue
+      const now = entry.from.map((p) => projects[p]?.store ?? null)
+      if (now.some((st) => st === null || st === entry.store)) continue
+      const moved = [...new Set(now as string[])]
+      if (moved.length !== 1) continue
+      const target = moved[0]!
+      const addressable = isCliAddressableStoreName(entry.store) && isCliAddressableStoreName(target)
+      results.push({
+        check: 'Bindings a repoint went past', status: 'warn',
+        detail: `a binding (${key}) carried forward onto ${entry.store} names it still, while the binding`
+          + `${entry.from.length > 1 ? 's' : ''} it was carried from now name${entry.from.length > 1 ? '' : 's'} ${target}:`
+          + ' a repoint moved them while this one was being made',
+        fix: addressable
+          ? `treecontext stores merge ${entry.store} ${target} --repoint --yes (the merge itself is idempotent)`
+          : `the CLI cannot address these store names; the binding is ${join((await import('./bindings.js')).bindingsDirPath(), `${key}.json`)}`,
+      })
+    }
   })()
 
   // Fingerprint collisions and bound-but-empty stores (§11a checks 2-3).
@@ -6487,6 +6512,21 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       } finally {
         try { db?.close() } catch { /* nothing was written to lose */ }
       }
+    }
+
+    // Bindings naming a store not on disk (D973): the ordinary state of a
+    // project bound and never captured, and the state a store removed after
+    // a merge leaves, which the next capture would start again empty under
+    // the old name. Nothing tells the two apart; the age is worth reading.
+    const missing = stores.filter((b) => !existsSync(join(storesDir, b.store)))
+    if (missing.length > 0) {
+      results.push({
+        check: 'Bindings to a store not on disk', status: 'ok',
+        detail: missing.map((b) => `${b.store} (${bindingStamp(b.updatedAt, now)})`).join('; ')
+          + ' — a project bound and not yet captured looks exactly like one whose store was removed after a'
+          + ' merge; a binding left on a removed store starts it again, empty, at the next capture. If it was'
+          + ` merged into another store, the binding is one a repoint missed (the bindings are in ${(await import('./bindings.js')).bindingsDirPath()})`,
+      })
     }
 
     const coverage = `${scanned} bound store${scanned !== 1 ? 's' : ''}`

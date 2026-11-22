@@ -11,13 +11,14 @@
  */
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { runHook } from '../journal/capture-harness.js'
 import { type CaptureWorld } from '../journal/capture-harness.js'
+import { allBindings } from '../helpers/bindings-dir.js'
 
 const gitEnv = (): NodeJS.ProcessEnv => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
@@ -60,8 +61,8 @@ describe('a session below a .git file git cannot read is placed where its store 
       // repository's store, as the session at the checkout's top was.
       const stores = readdirSync(join(home, '.treecontext', 'stores'))
       expect(stores).toHaveLength(1)
-      const bindings = JSON.parse(readFileSync(join(home, '.treecontext', 'bindings.json'), 'utf8')) as { projects: Record<string, { store: string }> }
-      expect(Object.values(bindings.projects).map((p) => p.store)).toEqual(stores)
+      const bindings = allBindings(join(home, '.treecontext', 'bindings.json'))
+      expect(Object.values(bindings).map((p) => p.store)).toEqual(stores)
       const db = new DatabaseSync(join(home, '.treecontext', 'stores', stores[0]!, 'treecontext.db'), { readOnly: true })
       try {
         const reg = (s: string): { worktree: string | null; branch: string | null } | undefined =>

@@ -1,16 +1,19 @@
 Feature: Project-store bindings preserve, never clobber
 
-  bindings.json is machine-wide state: one file holding every project's
-  store binding, rewritten whole by whichever process next resolves a
-  missing binding — most often a capture hook, firing in the background.
-  Before this contract an unreadable file was indistinguishable from an
-  empty one, so a single corrupt byte cost every other project its
-  binding on the next hook fire, and a symlinked path was silently
-  replaced by a fresh file. The ruling (2026-08-15): preserve, never
-  clobber. Damage is side-filed where a human can recover it, a symlink
-  is refused in both directions while resolution continues unpersisted,
-  and a stored value that fails the safe-name rule is dropped alone —
-  every neighboring entry survives.
+  Store bindings are machine-wide state: one small file per project in
+  the bindings directory, named by the project's fingerprint, made by
+  whichever process first resolves the project, most often a capture
+  hook firing in the background. Before the preserve contract an
+  unreadable bindings file was indistinguishable from an empty one, so a
+  single corrupt byte cost every other project its binding on the next
+  hook fire, and a symlinked path was silently replaced by a fresh file.
+  The ruling (2026-08-15): preserve, never clobber. Damage is side-filed
+  where a human can recover it, a symlink is refused in both directions
+  while resolution continues unpersisted, and a stored value that fails
+  the safe-name rule is dropped alone — every neighboring binding
+  survives. bindings.json, the one file older builds rewrote whole, is
+  frozen: it is read for a project that has no file yet and never
+  written again.
 
   The second contract this file binds is continuity (ruling 2026-08-16,
   design docs/project-identity.md). A project's binding key is derived
@@ -25,61 +28,98 @@ Feature: Project-store bindings preserve, never clobber
   quietly.
 
   The third contract is concurrency (added 2026-08-24, design
-  docs/project-identity.md §3.6). Bindings are written by whichever
-  hook fires next, and hooks fire in parallel: every writer holds a
-  bounded lock across a re-read of the file and writes only its own
-  entries over what is on disk at that moment, so two projects minting
-  their first bindings in the same instant both survive. The lock is
-  never load-bearing — a writer that cannot get it skips the write and
-  resolution continues unpersisted, exactly like the symlink and
-  unreadable refusals, and a lock left by a dead writer is broken as
-  stale rather than blocking every future persist.
+  docs/project-identity.md §3.6; without a lock since the owner's
+  rulings of 2026-11-22 and 2026-11-23). Bindings are written by
+  whichever hook fires next, and hooks fire in parallel: a project's
+  first binding is published whole under its own name, and only if no
+  binding holds that name yet, so the first writer wins and every other
+  writer of that project answers with the winner's store, and two
+  projects never write the same file. Nothing is locked: a writer that
+  dies leaves at most a temporary file that no reader reads, and nothing
+  waits for it.
 
-  Scenario: a corrupt bindings file is side-filed, never overwritten
-    Given a bindings file holding unparseable bytes
+  Scenario: a corrupt binding file is side-filed, never overwritten
+    Given a project's binding file holding unparseable bytes, written long ago
     When a project resolves its store name
     Then the original bytes survive in a corrupt side-file
-    And the bindings file holds the fresh binding
+    And the project's binding file holds the fresh binding
 
-  Scenario: an unrecognized bindings version is preserved the same way
-    Given a bindings file marked with a future version and holding another project's binding
+  Scenario: an unrecognized binding version is preserved the same way
+    Given a project's binding file marked with a future version
     When a project resolves its store name
-    Then the original file survives in the corrupt side-file with the other binding intact
+    Then the original file survives in a corrupt side-file with its store intact
     # A version this build does not know is somebody else's data, not
     # garbage — an older build sharing the machine with a newer one must
-    # not eat the newer file's bindings.
+    # not eat the newer build's binding.
 
-  Scenario: a symlinked bindings file is refused for reading and writing
-    Given a bindings path that is a symlink to a foreign file
+  Scenario: a symlinked binding file is refused for reading and writing
+    Given a project's binding file that is a symlink to a foreign file
     When a project resolves its store name
     Then a safe store name is still derived
     And the symlink and its target are untouched
     # Same threat model as the repo sticky file (security S3): a link
-    # planted at the bindings path must neither redirect resolution nor
-    # be replaced by the resolver's atomic rename.
+    # planted at a binding's name must neither redirect resolution nor
+    # be replaced by the resolver's write.
+
+  Scenario: a symlinked bindings directory is refused for reading and writing
+    Given a bindings directory that is a symlink to a foreign directory holding this project's binding
+    When a project resolves its store name
+    Then a safe store name is still derived
+    And the foreign directory is untouched
 
   Scenario: concurrent first resolutions all keep their bindings
     Given six unbound project directories
     When each resolves its store name in its own process at the same moment
-    Then the bindings file holds all six bindings
-    # The lost-update race (tracked since rc.2): the file is rewritten
-    # whole, so whichever rename landed last used to erase every other
-    # first binding minted during the interval. Six real processes, one
-    # bindings file, a barrier so the overlap is real — the lock and the
-    # under-lock delta merge are what this scenario exercises.
+    Then each of the six projects has its own binding file holding its binding
+    # The lost-update race (tracked since rc.2): bindings.json was
+    # rewritten whole, so whichever rename landed last erased every other
+    # first binding minted during the interval, and the lock that
+    # followed lost updates in its turn. Six real processes, a barrier so
+    # the overlap is real: one file per project is what this exercises.
 
-  Scenario: a held bindings lock defers the write, never the answer
-    Given another writer holds the bindings lock
+  Scenario: concurrent first bindings of one project agree on one store
+    Given one unbound project
+    When six processes each publish a first binding for it at the same moment, each naming a different store
+    Then the project has one binding file, naming one of the six stores
+    And every process answered with the store that file names
+
+  Scenario: a binding file still being written defers the write, never the answer
+    Given a project's binding file still being written, its bytes incomplete
     When a project resolves its store name
     Then a safe store name is still derived
-    And no binding is persisted while the lock is held
-    And the resolution after the lock is released persists the binding
+    And the file being written is left exactly as it was
+    And once its writer has finished, the next resolution answers with the store it wrote
+    # Where the filesystem has no hard links, a binding is created in
+    # place and a reader can meet it half written: it is read again for
+    # a short while, then taken as absent for that resolution, and never
+    # deleted or side-filed by the reader.
 
-  Scenario: a lock left by a dead writer cannot block persistence
-    Given a bindings lock file left behind by a writer that died
+  Scenario: a writer that died mid-write cannot block persistence
+    Given a temporary file left in the bindings directory by a writer that died before publishing
     When a project resolves its store name
-    Then the bindings file holds the fresh binding
-    And the stale lock file is gone
+    Then the project's binding file holds the fresh binding
+    And the resolution waited for nothing
+
+  Scenario: an older build's bindings.json is honoured entry by entry and never written
+    Given a bindings.json an older build wrote, holding this project's binding and another project's
+    When a project resolves its store name
+    Then the resolved name is the one bindings.json names for it
+    And the project's binding file now holds that binding
+    And bindings.json is byte-identical afterwards
+    And the other project's binding is still read from bindings.json
+    # An older build still open keeps reading bindings.json; a binding
+    # this build makes is not in it, which is why the release note says
+    # to restart open sessions after upgrading.
+
+  Scenario: a repoint stopped part way is finished by running it again
+    Given ten bindings naming one store and a repoint to another that stopped after moving three
+    When the repoint runs again
+    Then all ten bindings name the store it points at, each keeping its source and its age
+
+  Scenario: a binding carried forward after a repoint went past follows its predecessor
+    Given a predecessor's binding that a repoint has just moved to a new store
+    When a successor that read the predecessor before the move publishes its carried-forward binding
+    Then the successor's binding names the new store
 
   Scenario: an unsafe stored value is dropped and re-derived while its neighbors survive
     Given a bindings file where this project's entry names an unsafe store beside a valid neighbor
@@ -91,7 +131,7 @@ Feature: Project-store bindings preserve, never clobber
     Given a bindings file where this project's entry names an unsafe store beside a valid neighbor
     When the binding is looked up read-only
     Then no store name is reported
-    And the bindings file is unchanged
+    And the bindings are unchanged
 
   Scenario: backup never mints a binding for an unbound directory
     Given a project directory with no binding
@@ -234,7 +274,7 @@ Feature: Project-store bindings preserve, never clobber
   # A split is invisible from inside either journal — each store is
   # complete and consistent about itself — so the only surface that can
   # report one is the machine-wide diagnosis surface. doctor reads the
-  # bindings FILE and the stores directory, names candidates with both
+  # bindings as written and the stores directory, names candidates with both
   # node counts, and writes nothing: it once left a binding behind for
   # every directory it was run from, and the check that reports the
   # binding defect must not commit it.
@@ -245,7 +285,7 @@ Feature: Project-store bindings preserve, never clobber
     Then the split is reported as a candidate naming both stores and both node counts
     And the fix line names the merge command with the path-bound store as its source
     And the report states that the list is not exhaustive
-    And bindings.json is byte-identical afterwards
+    And the bindings are byte-identical afterwards
     And neither store gained a write-ahead sidecar
     # The observed shape on this machine, five times over: the path side
     # bound first and the git side is where the project ended up, so the
@@ -279,6 +319,22 @@ Feature: Project-store bindings preserve, never clobber
     # stores that are merely unreadable and can still hear merge's own
     # refusal messages.
 
+  Scenario: doctor names a carried-forward binding a repoint went past
+    Given a carried-forward binding naming a store while the binding it was carried from names another
+    When doctor runs from an unrelated directory
+    Then the binding is reported as a warning with the repoint command that moves it
+    And the bindings are byte-identical afterwards
+
+  Scenario: doctor names a binding whose store is not on disk
+    Given a binding written long ago to a store that is not on disk
+    And a second bound store holding entries
+    When doctor runs from an unrelated directory
+    Then the binding is reported as naming a store not on disk, with the age of its binding
+    And the store holding entries is not named among them
+    And the bindings are byte-identical afterwards
+    # A store removed after a merge looks exactly like a store never
+    # written: the age is what is worth reading, as for an empty store.
+
   # ── Self-audit (docs/project-identity.md §11a) ─────────────────────
   #
   # The split above is one question about the bindings map. These are the
@@ -297,7 +353,7 @@ Feature: Project-store bindings preserve, never clobber
     When doctor runs from an unrelated directory
     Then the collision is reported as one group of two rows, naming only that store
     And the report says the rows are at risk only on import and merge, and names the migration that retires the class
-    And bindings.json is byte-identical and neither store file changed
+    And the bindings are byte-identical and neither store file changed
     # The healthy half is the load-bearing one. Two rows of identical
     # content under one key is what dedup LOOKS like when it is working —
     # outside its window, or across sessions — so a check that compared

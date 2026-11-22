@@ -27,6 +27,7 @@ import { openCaptureWorld, drainStaging, type CaptureWorld } from '../capture-ha
 import { parseCodexRollout, classify, storeViewOf, CODEX_INFER_WHY, type CensusRow } from '../../../scripts/capture-census.js'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { type EventList, readEventList, provenanceProblems, dispositionProblems, unlistedWiredProblems, recordingProblems, readClientEventList, recordedEventNames, CODEX_LIST, CLAUDE_CODE_LIST, AGY_LIST } from '../event-list.js'
+import { allBindings } from '../../helpers/bindings-dir.js'
 
 export const installDefiner = (reg: Registry<InstallWorld>): void => {
   // ── install wires only the agents that are present ──────────────────
@@ -1293,10 +1294,8 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
       input: JSON.stringify({ session_id: 'cc-runaway', cwd: TS_ROOT, hook_event_name: 'UserPromptSubmit', prompt: 'binds this directory' }),
     })
     expect(hook.status, hook.out).toBe(0)
-    const bindings = JSON.parse(readFileSync(join(w.ihome!, '.treecontext', 'bindings.json'), 'utf8')) as {
-      projects: Record<string, { store: string }>
-    }
-    const names = [...new Set(Object.values(bindings.projects).map((p) => p.store))]
+    const bindings = allBindings(join(w.ihome!, '.treecontext', 'bindings.json'))
+    const names = [...new Set(Object.values(bindings).map((p) => p.store))]
     expect(names).toHaveLength(1)
     const dbPath = join(storesDirIn(w.ihome!), names[0]!, 'treecontext.db')
     // The process that spins: a live one, so the fix names a real pid.

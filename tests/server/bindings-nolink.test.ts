@@ -1,0 +1,131 @@
+/**
+ * A filesystem without hard links (D971): the link that publishes a binding
+ * fails with EPERM, as on FAT and exFAT, and the writer falls back to an
+ * exclusive create of the final name. A reader meeting such a file before
+ * its bytes land reads it as not yet published: a short bounded re-read,
+ * then absent for that call, never deleted, never side-filed by a reader.
+ */
+import { spawn } from 'node:child_process'
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import { bindingFiles, bindingsDirOf } from '../helpers/bindings-dir.js'
+
+const links = vi.hoisted(() => ({ fail: false, tried: 0 }))
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>()
+  const linkSync = ((...args: Parameters<typeof real.linkSync>) => {
+    links.tried++
+    if (links.fail) throw Object.assign(new Error('EPERM: operation not permitted, link'), { code: 'EPERM' })
+    return real.linkSync(...args)
+  }) as typeof real.linkSync
+  return { ...real, linkSync }
+})
+
+const { lookupStoreName, publishFirstBinding, resolveStoreName } = await import('../../src/server/bindings.js')
+
+const cleanup: (() => void)[] = []
+afterEach(() => {
+  links.fail = false
+  links.tried = 0
+  for (const undo of cleanup.splice(0).reverse()) undo()
+})
+
+function sandbox(): { home: string; file: string; dir: string } {
+  const home = mkdtempSync(join(tmpdir(), 'tc-bindings-nolink-'))
+  const file = join(home, 'bindings.json')
+  const prev = process.env['TREECONTEXT_BINDINGS_FILE']
+  process.env['TREECONTEXT_BINDINGS_FILE'] = file
+  cleanup.push(() => rmSync(home, { recursive: true, force: true }))
+  cleanup.push(() => { if (prev === undefined) delete process.env['TREECONTEXT_BINDINGS_FILE']; else process.env['TREECONTEXT_BINDINGS_FILE'] = prev })
+  return { home, file, dir: bindingsDirOf(file) }
+}
+
+describe('no hard links', () => {
+  test('the binding is published by an exclusive create of its name, whole, with no temporary file left', () => {
+    const { home, file, dir } = sandbox()
+    links.fail = true
+    const proj = join(home, 'proj')
+    mkdirSync(proj)
+    const r = resolveStoreName(proj)
+    expect(links.tried).toBe(1)
+    const files = bindingFiles(file)
+    expect(Object.values(files).map((e) => e.store)).toEqual([r.storeName])
+    expect(readdirSync(dir).filter((n) => n.startsWith('.tmp-'))).toEqual([])
+    // A second writer of the same project: the exclusive create fails, and it answers with the first's store.
+    const fp = Object.keys(files)[0]!
+    expect(publishFirstBinding(fp, 'another-store')).toEqual({ store: r.storeName, won: false })
+  })
+
+  test('a file still being written reads as not yet published: absent for the call, left exactly as it is', () => {
+    const { home, file, dir } = sandbox()
+    const proj = join(home, 'proj')
+    mkdirSync(proj)
+    const derived = resolveStoreName(proj).storeName
+    const fp = Object.keys(bindingFiles(file))[0]!
+    const path = join(dir, `${fp}.json`)
+    writeFileSync(path, '{"version":1,"store":"half-wr')
+    // Read-only, and the resolver: neither waits more than the short re-read, neither touches the file.
+    const t0 = Date.now()
+    expect(lookupStoreName(proj)).toBeNull()
+    expect(resolveStoreName(proj).storeName).toBe(derived)
+    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(readFileSync(path, 'utf8')).toBe('{"version":1,"store":"half-wr')
+    expect(readdirSync(dir).filter((n) => n.includes('corrupt'))).toEqual([])
+  })
+
+  test('a file whose writer finishes within the re-read is read whole', async () => {
+    const { home, file, dir } = sandbox()
+    const proj = join(home, 'proj')
+    mkdirSync(proj)
+    resolveStoreName(proj)
+    const fp = Object.keys(bindingFiles(file))[0]!
+    const path = join(dir, `${fp}.json`)
+    writeFileSync(path, '{"version":1,"store":"slow-wr')
+    // Another process finishes the write 40 ms from now, while this one is re-reading.
+    const child = spawn(process.execPath, ['-e',
+      `setTimeout(() => require('fs').writeFileSync(${JSON.stringify(path)}, ${JSON.stringify(JSON.stringify({ version: 1, store: 'slow-writer', updatedAt: 1, source: 'path' }) + '\n')}), 40); process.stdout.write('up')`])
+    await new Promise<void>((res) => child.stdout.once('data', () => res()))
+    expect(lookupStoreName(proj)).toBe('slow-writer')
+    await new Promise((res) => child.once('exit', res))
+  })
+})
+
+describe('refused, never followed (S3)', () => {
+  test('a binding file that is a symlink is neither read nor replaced', () => {
+    const { home, file, dir } = sandbox()
+    const proj = join(home, 'proj')
+    mkdirSync(proj)
+    const derived = resolveStoreName(proj).storeName
+    const fp = Object.keys(bindingFiles(file))[0]!
+    const foreign = join(home, 'foreign.json')
+    writeFileSync(foreign, JSON.stringify({ version: 1, store: 'foreign-store', updatedAt: 1, source: 'git' }))
+    rmSync(join(dir, `${fp}.json`))
+    symlinkSync(foreign, join(dir, `${fp}.json`))
+    expect(lookupStoreName(proj)).toBeNull()
+    expect(resolveStoreName(proj).storeName).toBe(derived)
+    expect(lstatSync(join(dir, `${fp}.json`)).isSymbolicLink()).toBe(true)
+    expect(JSON.parse(readFileSync(foreign, 'utf8')).store).toBe('foreign-store')
+    expect(readdirSync(dir).filter((n) => n.includes('corrupt'))).toEqual([])
+  })
+
+  test('a bindings directory that is a symlink is neither read nor written through', () => {
+    const { home, file, dir } = sandbox()
+    const proj = join(home, 'proj')
+    mkdirSync(proj)
+    const derived = resolveStoreName(proj).storeName
+    const fp = Object.keys(bindingFiles(file))[0]!
+    rmSync(dir, { recursive: true })
+    // The link's target holds a binding for this very project, naming a foreign store.
+    const elsewhere = join(home, 'elsewhere')
+    mkdirSync(elsewhere)
+    writeFileSync(join(elsewhere, `${fp}.json`), JSON.stringify({ version: 1, store: 'planted', updatedAt: 1, source: 'path' }))
+    symlinkSync(elsewhere, dir)
+    expect(lookupStoreName(proj)).toBeNull()
+    expect(resolveStoreName(proj).storeName).toBe(derived)
+    expect(readdirSync(elsewhere)).toEqual([`${fp}.json`])
+    expect(lstatSync(dir).isSymbolicLink()).toBe(true)
+  })
+})
