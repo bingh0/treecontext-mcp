@@ -46,6 +46,7 @@ import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { movedFromOf } from './fork-owner.js'
+import { forkLinkOf, movedNow } from './persistence/fork-links.js'
 import { registryChainOf, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
@@ -812,14 +813,37 @@ function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: 
   // from, where a lane that waited for its run and stopped before the
   // /branch stays (none where no link moved work: the /clear line alone).
   const line = registryChainOf(db, sessionId)
-  const chain = [...line, ...movedFromOf(db, line)]
+  const from = movedFromOf(db, line).filter((s) => !line.includes(s))
   const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'
-  return db.prepare(
-    `SELECT session_id, agent_id, workflow_run AS run, workflow_wait, ${cand} FROM session_registry WHERE session_id IN (${inList(chain.length)}) AND agent_id != ''
+  type Unplaced = { session_id: string; agent_id: string; run: string | null; workflow_wait: number | null; workflow_candidates: string | null }
+  const own = db.prepare(
+    `SELECT session_id, agent_id, workflow_run AS run, workflow_wait, ${cand} FROM session_registry WHERE session_id IN (${inList(line.length)}) AND agent_id != ''
         AND COALESCE(kind, '') != 'worker'
         AND ((workflow_run IS NULL AND (workflow_wait = 1 OR (stopped_at IS NULL AND ended IS NULL)))
           OR (workflow_run IS NOT NULL AND workflow_placed_by = ? AND stopped_at IS NULL AND ended IS NULL))`,
-  ).all(...chain, PLACED_BY_START) as Array<{ session_id: string; agent_id: string; run: string | null; workflow_wait: number | null; workflow_candidates: string | null }>
+  ).all(...line, PLACED_BY_START) as Unplaced[]
+  if (from.length === 0) return own
+  // Neon 2 (second reading): of the sessions work was moved from, only a
+  // lane that waited for its run and stopped before the fork started: a
+  // live one there is the original's own (resumed), never this line's.
+  const bound = forkBoundOf(db, line)
+  const moved = db.prepare(
+    `SELECT session_id, agent_id, workflow_run AS run, workflow_wait, ${cand} FROM session_registry WHERE session_id IN (${inList(from.length)}) AND agent_id != ''
+        AND COALESCE(kind, '') != 'worker'
+        AND workflow_run IS NULL AND workflow_wait = 1 AND stopped_at IS NOT NULL AND started_at <= ?`,
+  ).all(...from, bound) as Unplaced[]
+  return [...own, ...moved]
+}
+
+/** The moment the newest fork of a /clear line that took work started:
+ *  what was the original's before it is the line's to place. */
+function forkBoundOf(db: RegistryHandle, line: readonly string[]): number {
+  let bound = -Infinity
+  for (const s of line) {
+    const l = forkLinkOf(db, s)
+    if (l !== null && movedNow(l) !== null) bound = Math.max(bound, l.startedAt ?? l.at)
+  }
+  return bound === -Infinity ? 0 : bound
 }
 
 /**
@@ -875,11 +899,15 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
   const unplaced = unplacedOf(db, sessionId)
   if (unplaced.length === 0) return 0
   const launched = launchedRunsOf(db, sessionId)
+  const line = registryChainOf(db, sessionId)
   const liveRun = db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1`)
   let placed = 0
   for (const u of unplaced) {
     const named = [...read.files.values()].filter((f): f is RunFileRead => f !== null && f.started.has(u.agent_id)).map((f) => f.run)
-    const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched })
+    // Neon 2 (second reading): a lane left in a session work was moved
+    // from may be placed in a run that session launched too.
+    const runsOf = line.includes(u.session_id) ? launched : new Set([...launched, ...launchedRunsOf(db, u.session_id)])
+    const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched: runsOf })
     if (u.run !== null) {
       // Placed by its start's count: the file overrules it where it names
       // exactly one other launched run; one naming the same run confirms
