@@ -79,7 +79,10 @@ export const CURATED_DUP_CLASS = 'curated_dup'
  * amending D796): its dedup is its own lane's, never the tree's. A
  * subagent shares its parent's session, so no column the indexes key by
  * tells its lane; its lane is its agent id (`_writer_agent_id`), unique to
- * one subagent across its whole life, a /clear included. Such a row holds
+ * one subagent across its whole life, a /clear included, within its
+ * registration's lane (D802: another, unrelated session may have a helper
+ * of the same local id, so each lookup is bounded to the lane's sessions,
+ * fork-owner.ts laneSessionsOfNote). Such a row holds
  * no slot in either unique index (their predicates name `'curated'` and
  * `'worker_curated'` alone, so neither is rebuilt and no migration is
  * needed): a note of another lane, the main agent's or another
@@ -127,13 +130,20 @@ export const NOTE_FP_INDEX_DDL =
 const NOT_GUESSED_SQL = "COALESCE(json_extract(metadata_json, '$._writer_src'), '') NOT IN ('provisional', 'concurrent', 'ambiguous')"
 const NOT_HANDOFF_SQL = "(session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:')"
 
+/** A subagent lane's rows are those of its agent id in its lane's
+ *  sessions (D802: an agent id is unique only within its registration's
+ *  lane, so two unrelated sessions may each have a helper of one local
+ *  id): a JSON array of session keys (fork-owner.ts laneSessionsOfNote).
+ *  The unary `+` keeps the planner on idx_nodes_note_fp. */
+const IN_LANE_SESSIONS_SQL = '+session_key IN (SELECT value FROM json_each(?))'
+
 /** D802's three lookups, each spelling idx_nodes_note_fp's predicate (047)
  *  so the planner seeks it. Persistence.subagentHolder: a subagent's own
- *  known row of a text, oldest first (tree, fingerprint, agent id, a node
- *  id to leave out or null). */
+ *  known row of a text, oldest first (tree, fingerprint, agent id, the
+ *  lane's sessions as a JSON array, a node id to leave out or null). */
 export const SUBAGENT_HOLDER_SQL =
   `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL} AND ${NOT_HANDOFF_SQL}
-     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${NOT_GUESSED_SQL} AND node_id != COALESCE(?, '')
+     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${IN_LANE_SESSIONS_SQL} AND ${NOT_GUESSED_SQL} AND node_id != COALESCE(?, '')
    ORDER BY created_at, rowid LIMIT 1`
 
 /** Persistence.mainTwinBesideSlot: the session's own agent's note beside a
@@ -144,8 +154,9 @@ export const MAIN_TWIN_SQL =
    ORDER BY created_at, rowid LIMIT 1`
 
 /** writer-heal.ts markLaneTwins: a subagent lane's known rows of a text,
- *  oldest first (tree, fingerprint, agent id). */
+ *  oldest first (tree, fingerprint, agent id, the lane's sessions as a
+ *  JSON array). */
 export const LANE_TWINS_SQL =
   `SELECT node_id, dedup_class AS cls, metadata_json FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL}
-     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${NOT_GUESSED_SQL}
+     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${IN_LANE_SESSIONS_SQL} AND ${NOT_GUESSED_SQL}
    ORDER BY created_at, rowid`

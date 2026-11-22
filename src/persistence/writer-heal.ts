@@ -46,6 +46,7 @@ import type { Database } from './database.js'
 import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY } from '../references.js'
 import { placementsOf, type PlacedLane } from './lane-scope.js'
 import { sessionOf, NO_SESSION, dedupClassOf, subagentLaneOf } from '../dedup-identity.js'
+import { laneSessionsOfNote } from '../fork-owner.js'
 import { settleFoldByItsEcho, settleFoldsOfSurvivor, restoredFrom, type RestoredNote } from './fold-memory.js'
 import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, LANE_TWINS_SQL, isGuessedWriterSrc } from './curated-index.js'
 import { sessionChainWith } from '../checkpoints.js'
@@ -626,8 +627,9 @@ export const TWIN_OF_KEY = '_twin_of'
  * (`_twin_of`), whichever of them an echo settled first. Rows already as
  * they should be are not written.
  */
-export function markLaneTwins(db: Database, treeId: number, fingerprint: string | null, agent: string): void {
-  const rows = db.prepare(LANE_TWINS_SQL).all(treeId, fingerprint, agent) as Array<{ node_id: string; cls: string; metadata_json: string | null }>
+export function markLaneTwins(db: Database, treeId: number, fingerprint: string | null, agent: string, session: string): void {
+  // D802: the lane's rows are its agent id's in its own sessions only.
+  const rows = db.prepare(LANE_TWINS_SQL).all(treeId, fingerprint, agent, JSON.stringify(laneSessionsOfNote(db as never, session, agent))) as Array<{ node_id: string; cls: string; metadata_json: string | null }>
   if (rows.length === 0) return
   const upd = db.prepare('UPDATE nodes SET dedup_class = ?, metadata_json = ? WHERE node_id = ?')
   const first = rows[0]!
@@ -653,7 +655,7 @@ export function settleNoteClass(db: Database, nodeId: string, treeId: number): v
   const want = dedupClassOf(r.source_label, meta)
   if (want === SUBAGENT_CURATED_CLASS) {
     db.prepare('UPDATE nodes SET dedup_class = ? WHERE node_id = ?').run(SUBAGENT_CURATED_CLASS, nodeId)
-    markLaneTwins(db, treeId, r.fingerprint, subagentLaneOf(meta)!)
+    markLaneTwins(db, treeId, r.fingerprint, subagentLaneOf(meta)!, sessionOf(meta))
     return
   }
   if (r.dedup_class !== GUESSED_CURATED_CLASS || want !== 'curated' || isGuessedWriterSrc(meta?.['_writer_src'])) return

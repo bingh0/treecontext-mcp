@@ -15,7 +15,8 @@ import { encodeContent, decodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
 import { sessionOf, dedupClassOf, reliedCountOf, liftBoundary, subagentLaneOf } from '../dedup-identity.js'
-import { recordFold, expireFoldMemories, type FoldEntry, type RestoredNote } from './fold-memory.js'
+import { recordFold, recordLaneAsk, expireFoldMemories, type FoldEntry, type RestoredNote, type Tags, type TagBaseline } from './fold-memory.js'
+import { laneSessionsOfNote } from '../fork-owner.js'
 import { pendingLedgerExists, readPendingLines, heldEventOfLine } from './held-events.js'
 import { randomUUID } from 'node:crypto'
 import { attributeColumn, columnForIndex, columnIndex, ftsColumnValues, FTS_COLUMNS } from './fts-columns.js'
@@ -537,28 +538,56 @@ export class Persistence {
    *  again as its own row, with a fresh id. Where its lane already holds
    *  the text under a known writer (a subagent's own row, or the slot's
    *  holder for the session's own agent), the lane is not missing it:
-   *  nothing lands, and that row's id is the one returned. */
+   *  nothing lands, that row's id is the one returned, and the pointer
+   *  tags the note asked for are armed on it, as a dedup hit in its own
+   *  lane arms them (D391, D802). A row that lands carries the bytes and
+   *  the row options the note asked for (D802). */
   private restoreFoldedNote(note: RestoredNote): string | null {
     const fp = contentFingerprint(note.content)
     const agent = subagentLaneOf(note.meta)
     if (agent !== null) {
-      const held = this.subagentHolder(note.treeId, agent, fp)
-      if (held !== undefined) return held
+      const held = this.subagentHolder(note.treeId, agent, fp, sessionOf(note.meta))
+      if (held !== undefined) { this.armAskedTags(held, agent, note.asked); return held }
     }
     const now = Date.now() / 1000
     const nodeId = randomUUID().replace(/-/g, '')
+    const o = note.options ?? {}
     const landed = this.insertNode(note.treeId, {
       nodeId, treeId: note.treeId, parentId: null, depth: 0, isLeaf: true,
       content: note.content, summary: '', createdAt: note.createdAt, updatedAt: now, summaryStale: false,
-      readOnly: false, decayExempt: false, utilityScore: 0.5, sourceLabel: note.source, metadata: note.meta,
+      readOnly: o.read_only === true, decayExempt: o.decay_exempt === true, ...(o.decay_rate !== undefined ? { decayRate: o.decay_rate } : {}),
+      utilityScore: 0.5, sourceLabel: note.source, metadata: note.meta,
     })
-    return landed ? nodeId : (this.curatedHolder(note.treeId, fp) ?? null)
+    if (landed) return nodeId
+    const holder = this.curatedHolder(note.treeId, fp) ?? null
+    if (holder !== null) this.armAskedTags(holder, agent, note.asked)
+    return holder
+  }
+
+  /** Arm a restored note's asked pointer tags on the row of its lane that
+   *  already held its text; never on a row of another lane (D391). */
+  private armAskedTags(nodeId: string, lane: string | null, asked: Tags | undefined): void {
+    if (asked === undefined || (asked.next_session !== true && asked.status_active !== true)) return
+    const r = this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(nodeId) as { metadata_json: string | null } | undefined
+    if (!r) return
+    let meta: Record<string, unknown>
+    try { meta = (JSON.parse(r.metadata_json ?? '{}') as Record<string, unknown> | null) ?? {} } catch { return }
+    if (subagentLaneOf(meta) !== lane) return
+    if (asked.next_session === true) meta['next_session'] = true
+    if (asked.status_active === true) meta['status'] = 'active'
+    this.db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?').run(JSON.stringify(meta), Date.now() / 1000, nodeId)
   }
 
   /** D802 (fold-memory.ts): remember a fold whose readings an echo may
    *  still prove wrong, in the store's working memory, never on the row. */
-  rememberFold(survivorId: string, entry: FoldEntry): boolean {
-    return recordFold(this.db, survivorId, entry)
+  rememberFold(survivorId: string, entry: FoldEntry, before: TagBaseline): boolean {
+    return recordFold(this.db, survivorId, entry, before)
+  }
+
+  /** D802: a fold of the survivor's own lane no echo can correct, made
+   *  while others wait: its asked tags are the lane's. */
+  rememberLaneAsk(survivorId: string, asked: Tags): void {
+    recordLaneAsk(this.db, survivorId, asked)
   }
 
   /** D802 (fold-memory.ts): judge, as read, every remembered fold no echo
@@ -793,12 +822,16 @@ export class Persistence {
   /** The note a subagent's lane already holds with this text, whose
    *  writer is known (D802): the oldest row of this tree whose stamp names
    *  the subagent (`_writer_agent_id`) and is not a guess, of a class a
-   *  note folds into (LANE_NOTE_CLASSES_SQL), never a handoff lane's. No
-   *  index covers it: the tree's rows are read by fingerprint, once per
-   *  note a subagent writes, inside the insert's transaction. */
-  subagentHolder(treeId: number, agentId: string, fingerprint: string, exceptNodeId?: string): string | undefined {
+   *  note folds into (LANE_NOTE_CLASSES_SQL), never a handoff lane's, in
+   *  the lane's own sessions (D802: `session` is the note's, and the lane
+   *  spans the sessions it continued across /clear and the ones a fork
+   *  moved it from, fork-owner.ts laneSessionsOfNote). Read through
+   *  idx_nodes_note_fp, once per note a subagent writes, inside the
+   *  insert's transaction. */
+  subagentHolder(treeId: number, agentId: string, fingerprint: string, session: string, exceptNodeId?: string): string | undefined {
     this.sSubagentHolder ??= this.db.prepare(SUBAGENT_HOLDER_SQL)
-    const row = this.sSubagentHolder.get(treeId, fingerprint, agentId, exceptNodeId ?? null) as { node_id: string } | undefined
+    const sessions = JSON.stringify(laneSessionsOfNote(this.db as never, session, agentId))
+    const row = this.sSubagentHolder.get(treeId, fingerprint, agentId, sessions, exceptNodeId ?? null) as { node_id: string } | undefined
     return row?.node_id
   }
 

@@ -253,6 +253,17 @@ export function movedFromOf(db: RegistryHandle, sessions: readonly string[], age
   return out
 }
 
+/** D802: the sessions a subagent's note lane spans, for its lookups
+ *  of its rows by agent id: the note's session and each session it
+ *  continued across /clear (registryChainOf), each with the sessions a
+ *  fork's link moved the lane from. An agent id is unique only within this
+ *  lane: another, unrelated session's helper may carry the same local id. */
+export function laneSessionsOfNote(db: RegistryHandle, sessionId: string, agentId: string): string[] {
+  const out: string[] = []
+  for (const c of registryChainOf(db, sessionId)) for (const s of laneSessionsWithMoved(db, c, agentId)) if (!out.includes(s)) out.push(s)
+  return out
+}
+
 /** D904: the sessions a subagent lane's rows may sit in: its present
  *  session, then every session a fork's link moved the lane from (a late
  *  stop under the original's id keeps its return row there). With no fork

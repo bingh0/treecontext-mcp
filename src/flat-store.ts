@@ -647,7 +647,8 @@ export class FlatStore implements MemoryStore {
    *  - A known subagent's note (SUBAGENT_CURATED_CLASS) folds into its own
    *    lane's row of that text (Persistence.subagentHolder), and into no
    *    other: not the main agent's, not another subagent's, not one of an
-   *    earlier session.
+   *    earlier session, nor a helper's of another session that carries the
+   *    same local agent id (D802: the lane's sessions bound the lookup).
    *  - A note whose writer is a guess (owner ruling 16) folds only where
    *    the guess names one lane: a provisional stamp names the one subagent
    *    live while the session's own agent was silent since its start, and
@@ -664,7 +665,7 @@ export class FlatStore implements MemoryStore {
   private noteFoldOf(treeId: number, fp: string, meta: Record<string, unknown> | null, cls: string): { into?: string } {
     if (cls === SUBAGENT_CURATED_CLASS || cls === GUESSED_CURATED_CLASS) {
       const lane = cls === GUESSED_CURATED_CLASS && meta?.['_writer_src'] !== 'provisional' ? null : subagentLaneOf(meta)
-      const into = lane !== null ? this.persistence.subagentHolder(treeId, lane, fp) : undefined
+      const into = lane !== null ? this.persistence.subagentHolder(treeId, lane, fp, sessionOf(meta)) : undefined
       return into !== undefined ? { into } : {}
     }
     const holder = this.persistence.curatedHolder(treeId, fp)
@@ -697,7 +698,14 @@ export class FlatStore implements MemoryStore {
     const id = callIdOf(meta)
     if (id === null) {
       const anchor = this.persistence.liveAnchor(treeId, sessionKey, fp, createdAt, DEDUP_WINDOW_SECS)
-      return anchor === undefined ? undefined : { nodeId: anchor.nodeId, viaAnchor: true }
+      if (anchor === undefined) return undefined
+      // D509: the anchor's row must be of the lane asked for. An
+      // anchor beta.4 wrote for a subagent's row is keyed by its session
+      // alone, the main agent's key now: a hit on it is a miss, never a
+      // fold across the subagent and the main agent.
+      const target = this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(anchor.nodeId) as { metadata_json: string | null } | undefined
+      if (target === undefined || anchorKeyOf(parseMeta(target.metadata_json)) !== sessionKey) return undefined
+      return { nodeId: anchor.nodeId, viaAnchor: true }
     }
     // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
     // read to the session's rows inside the window.
@@ -2588,14 +2596,19 @@ export class FlatStore implements MemoryStore {
         // is never modified (D169, D391), so a fold across checkouts is not
         // remembered on it.
         const remember = held.sameLane && srow !== undefined && meta !== null && foldIsUnsettled(survivorHealable ? survivorMeta : null, meta)
-        const armed: { next_session?: true; status_was?: string | null } = {}
-        if (remember) {
-          if (meta!['next_session'] === true && survivorMeta?.['next_session'] !== true) armed.next_session = true
-          if (meta!['status'] === 'active' && survivorMeta?.['status'] !== 'active') armed.status_was = typeof survivorMeta?.['status'] === 'string' ? survivorMeta['status'] as string : null
-        }
+        // D802: the survivor's tags before this fold arms any, and what
+        // the call asked for whole (its bytes, its row options), so a
+        // settlement that lands it elsewhere lands what was asked.
+        const before = { next_session: survivorMeta?.['next_session'] === true, status: typeof survivorMeta?.['status'] === 'string' ? survivorMeta['status'] as string : null }
         if (held.sameLane) this.mergePointerFlags(survivor, meta)
         const asked = tagsAsked(meta)
-        if (remember) this.persistence.rememberFold(survivor, { at: createdAt, source: source ?? null, meta: meta!, ...(opts?.callId !== undefined ? { call_id: opts.callId } : {}), ...(Object.keys(asked).length > 0 ? { asked } : {}), ...(Object.keys(armed).length > 0 ? { armed } : {}) })
+        const options = { ...(opts?.decayExempt === true ? { decay_exempt: true as const } : {}), ...(opts?.readOnly === true ? { read_only: true as const } : {}), ...(opts?.decayRate !== undefined ? { decay_rate: opts.decayRate } : {}) }
+        if (remember) {
+          this.persistence.rememberFold(survivor, {
+            at: createdAt, source: source ?? null, meta: meta!, content, ...(opts?.callId !== undefined ? { call_id: opts.callId } : {}),
+            ...(Object.keys(asked).length > 0 ? { asked } : {}), ...(Object.keys(options).length > 0 ? { options } : {}),
+          }, before)
+        } else if (held.sameLane && srow !== undefined) this.persistence.rememberLaneAsk(survivor, asked)
         const flags = held.sameLane ? {} : this.unarmedFlags(meta)
         const sup = heldStamp ? {} : this.applySupersedes(withPriorBookmarks(survivor), survivor)
         return {

@@ -609,9 +609,9 @@ describe('D802, its review: twins name their first, folds an echo proves wrong a
       const db = new DatabaseSync(path, { readOnly: true })
       try {
         const plan = (sql: string, ...p: Array<string | number | null>): string => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...p) as Array<{ detail: string }>).map((r) => r.detail).join(' | ')
-        expect(plan(SUBAGENT_HOLDER_SQL, 1, 'fp', 'a1', null)).toContain('idx_nodes_note_fp')
+        expect(plan(SUBAGENT_HOLDER_SQL, 1, 'fp', 'a1', '["s1"]', null)).toContain('idx_nodes_note_fp')
         expect(plan(MAIN_TWIN_SQL, 1, 'fp')).toContain('idx_nodes_note_fp')
-        expect(plan(LANE_TWINS_SQL, 1, 'fp', 'a1')).toContain('idx_nodes_note_fp')
+        expect(plan(LANE_TWINS_SQL, 1, 'fp', 'a1', '["s1"]')).toContain('idx_nodes_note_fp')
       } finally { db.close() }
     })
   })
@@ -924,3 +924,128 @@ describe('migration 47: the note classes\' index (D802, F3 of its review)', () =
   })
 })
 
+
+describe('D802, the fix round: a corrected fold keeps what was asked, and a lane\'s lookups stay in its own sessions', () => {
+  // The pre-echo stamps are explicit, so the provisional reading is the one
+  // under test; the echo is the production writer heal the drain calls.
+  const stamp = (src: string, agent?: string, session = 's1'): Record<string, unknown> => ({
+    _cc_session_id: session, _writer: agent !== undefined ? 'reviewer' : 'main', _writer_src: src,
+    ...(agent !== undefined ? { _writer_agent_id: agent } : {}),
+  })
+  async function store(path: string, sessions: string[] = ['s1']): Promise<FlatStore> {
+    const s = await open(path)
+    const db = new DatabaseSync(path)
+    try { for (const id of sessions) registerSelf(db, id, MAIN, 100) } finally { db.close() }
+    return s
+  }
+  const echo = (s: FlatStore, nodeId: string, agentId: string | null, callId: string): void => {
+    s.store.healWriterFromEcho({ nodeId, agentId, agentType: agentId !== null ? 'reviewer' : null, echoSessionId: 's1', echoTs: Date.now() / 1000, echoCallId: callId, deduplicated: true })
+  }
+
+  it('#16: the note landed again in its lane carries the bytes its writer submitted and the row options it asked for', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = await s.insert('if ready:\n    run()\nlog()', { metadata: stamp('echo', 'a1') })
+      const b = await s.insert('if ready:\n    run()\n    log()', { metadata: stamp('provisional', 'a1'), decayExempt: true, callId: 'b' })
+      expect([b.deduplicated, b.nodeId]).toEqual([true, a.nodeId])
+      echo(s, a.nodeId, null, 'b')
+    } finally { await s.close() }
+    expect(read(path, "SELECT CAST(content AS TEXT) AS text, decay_exempt FROM nodes WHERE json_extract(metadata_json, '$._restored_after_fold.from') IS NOT NULL"))
+      .toEqual([{ text: 'if ready:\n    run()\n    log()', decay_exempt: 1 }])
+    expect(read(path, "SELECT CAST(content AS TEXT) AS text, decay_exempt FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'"))
+      .toEqual([{ text: 'if ready:\n    run()\nlog()', decay_exempt: 0 }])
+  })
+
+  it('#40: two folds whose pointer asks both move to main leave the tags on main\'s row alone, the helper\'s row as it was before them', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = await s.insert('resume triage', { metadata: stamp('echo', 'a1') })
+      for (const id of ['b', 'c']) {
+        const r = await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), next_session: true, status: 'active' }, callId: id })
+        expect(r.nodeId).toBe(a.nodeId)
+      }
+      for (const id of ['b', 'c']) echo(s, a.nodeId, null, id)
+    } finally { await s.close() }
+    expect(read(path, "SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.next_session') AS live, json_extract(metadata_json, '$.status') AS status FROM nodes ORDER BY rowid"))
+      .toEqual([{ writer: 'reviewer', live: null, status: null }, { writer: 'main', live: 1, status: 'active' }])
+  })
+
+  it('#40: a tag the helper\'s row had before the folds stays on it, and one its own lane asked for while they waited stays too', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    try {
+      const a = await s.insert('resume review', { metadata: { ...stamp('echo', 'a1'), status: 'active' } })
+      await s.insert('resume review', { metadata: { ...stamp('provisional', 'a1'), next_session: true, status: 'active' }, callId: 'b' })
+      // a1 itself asks for the pointer while b's fold waits: a fold no echo can correct.
+      await s.insert('resume review', { metadata: { ...stamp('echo', 'a1'), next_session: true } })
+      echo(s, a.nodeId, null, 'b')
+    } finally { await s.close() }
+    expect(read(path, "SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.next_session') AS live, json_extract(metadata_json, '$.status') AS status FROM nodes ORDER BY rowid"))
+      .toEqual([{ writer: 'reviewer', live: 1, status: 'active' }, { writer: 'main', live: 1, status: 'active' }])
+  })
+
+  it('#18: a corrected fold whose true lane already holds the text arms the asked tags on that lane\'s row, and takes them off the helper\'s', async () => {
+    const path = tmpPath()
+    const s = await store(path)
+    let main = ''
+    let a = ''
+    try {
+      main = (await s.insert('resume triage', { metadata: stamp('echo') })).nodeId
+      a = (await s.insert('resume triage', { metadata: stamp('echo', 'a1') })).nodeId
+      const b = await s.insert('resume triage', { metadata: { ...stamp('provisional', 'a1'), next_session: true, status: 'active' }, callId: 'b' })
+      expect(b.nodeId).toBe(a)
+      echo(s, a, null, 'b')
+    } finally { await s.close() }
+    expect(read(path, "SELECT json_extract(metadata_json, '$._restored_to[0]') AS target FROM nodes WHERE node_id = ?", a)).toEqual([{ target: main }])
+    expect(read(path, "SELECT node_id AS id, json_extract(metadata_json, '$.next_session') AS live, json_extract(metadata_json, '$.status') AS status FROM nodes ORDER BY rowid"))
+      .toEqual([{ id: main, live: 1, status: 'active' }, { id: a, live: null, status: null }])
+  })
+
+  it('#19: a helper of another, unrelated session with the same local agent id keeps its own note; its own repeat still folds', async () => {
+    const path = tmpPath()
+    const s = await store(path, ['s1', 's2'])
+    try {
+      const db = new DatabaseSync(path)
+      try { for (const id of ['s1', 's2']) registerSubagent(db, id, 'a1', 'reviewer', MAIN, 101) } finally { db.close() }
+      const first = await s.insert('review complete', { metadata: stamp('echo', 'a1') })
+      const second = await s.insert('review complete', { metadata: stamp('echo', 'a1', 's2') })
+      expect(second.deduplicated).toBe(false)
+      expect(second.nodeId).not.toBe(first.nodeId)
+      const again = await s.insert('review complete', { metadata: stamp('echo', 'a1', 's2') })
+      expect([again.deduplicated, again.nodeId]).toEqual([true, second.nodeId])
+    } finally { await s.close() }
+    expect(read(path, 'SELECT session_key AS k, dedup_class AS cls FROM nodes ORDER BY rowid'))
+      .toEqual([{ k: 's1', cls: 'curated_subagent' }, { k: 's2', cls: 'curated_subagent' }])
+  })
+
+  it('#19: a helper that wrote before the session\'s /clear still folds its repeat after it into its own row', async () => {
+    const path = tmpPath()
+    const s = await store(path, ['s1', 's1b'])
+    try {
+      const db = new DatabaseSync(path)
+      try { db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run('session_chain:s1b', JSON.stringify('s1')) } finally { db.close() }
+      const first = await s.insert('review complete', { metadata: stamp('echo', 'a1') })
+      const after = await s.insert('review complete', { metadata: stamp('echo', 'a1', 's1b') })
+      expect([after.deduplicated, after.nodeId]).toEqual([true, first.nodeId])
+    } finally { await s.close() }
+  })
+
+  it('#9: a subagent\'s capture anchored by its session alone (beta.4) never takes the main agent\'s identical prompt', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const sub = await s.insert('please review src/auth.ts', { createdAt: T, metadata: { session_id: 's1', role: 'tool', source: 'auto-capture', _writer_agent_id: 'a1' } })
+      // As beta.4 wrote it: the subagent's anchor under the bare session key.
+      const db = new DatabaseSync(path)
+      try { db.prepare("UPDATE dedup_anchors SET session_key = 's1' WHERE node_id = ?").run(sub.nodeId) } finally { db.close() }
+      const main = await s.insert('please review src/auth.ts', { createdAt: T + 1, metadata: { session_id: 's1', role: 'user', source: 'auto-capture' } })
+      expect(main.deduplicated).toBe(false)
+      expect(main.nodeId).not.toBe(sub.nodeId)
+      // The main agent's own repeat inside the window folds into its row.
+      const again = await s.insert('please review src/auth.ts', { createdAt: T + 2, metadata: { session_id: 's1', role: 'user', source: 'auto-capture' } })
+      expect([again.deduplicated, again.nodeId]).toEqual([true, main.nodeId])
+    } finally { await s.close() }
+  })
+})
