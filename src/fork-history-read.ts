@@ -147,23 +147,93 @@ function registryChainWalk(db: RegistryHandle, sessionId: string): string[] {
 
 /** The lanes of the store, each one's `sessions` (where its rows may sit)
  *  taking in the sessions a fork link moved its row from: what it wrote
- *  before the move stays under those ids. A lane no link moved is as read. */
+ *  before the move stays under those ids. A lane no link moved is as read.
+ *  Looks up fork links per unique session in batched reads, never per row. */
 export function withMovedHistory<L extends { session_id: string; agent_id: string; sessions: readonly string[] }>(db: RegistryHandle, lanes: L[]): L[] {
+  if (lanes.length === 0) return lanes
+  type Link = ReturnType<typeof parseForkLink>
+  const links = new Map<string, Link>()
+  const unique = [...new Set(lanes.map((l) => l.session_id))]
+  try {
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500)
+      for (const s of chunk) links.set(s, null)
+      const rows = db.prepare(
+        `SELECT key, value FROM store_config WHERE key IN (${chunk.map(() => '?').join(', ')})`,
+      ).all(...chunk.map((s) => FORK_LINK_PREFIX + s)) as Array<{ key: string; value: string }>
+      for (const r of rows) links.set(r.key.slice(FORK_LINK_PREFIX.length), parseForkLink(r.value))
+    }
+  } catch { return lanes }
+  let anyMoved = false
+  for (const l of links.values()) if (movedNow(l) !== null) { anyMoved = true; break }
+  if (!anyMoved) return lanes
+
+  let cfgStmt: { get(...a: unknown[]): unknown } | null | undefined
+  const getCfg = (k: string): string | undefined => {
+    if (cfgStmt === undefined) {
+      try { cfgStmt = db.prepare('SELECT value FROM store_config WHERE key = ?') } catch { cfgStmt = null }
+    }
+    return (cfgStmt?.get(k) as { value: string } | undefined)?.value
+  }
+  const linkOf = (s: string): Link => {
+    if (links.has(s)) return links.get(s)!
+    const parsed = parseForkLink(getCfg(FORK_LINK_PREFIX + s))
+    links.set(s, parsed)
+    return parsed
+  }
+  const originLines = new Map<string, string[]>()
+  const originLineOf = (origin: string): string[] => {
+    let line = originLines.get(origin)
+    if (line !== undefined) return line
+    line = [origin]
+    for (let i = 0; i < MAX_CHAIN; i++) {
+      const raw = getCfg(SESSION_LINK_PREFIX + line.at(-1)!)
+      if (raw === undefined) break
+      let prev: unknown = null
+      try { prev = JSON.parse(raw) } catch { prev = null }
+      if (typeof prev !== 'string' || line.includes(prev)) break
+      line.push(prev)
+    }
+    originLines.set(origin, line)
+    return line
+  }
+  const laneMapOf = new Map<string, Map<string, string> | null>()
+  const fromInLink = (s: string, agentId: string): { from: string; origin: string | null } | undefined => {
+    const link = linkOf(s)
+    let byAgent = laneMapOf.get(s)
+    if (byAgent === undefined) {
+      const m = movedNow(link)
+      if (m === null) { laneMapOf.set(s, null); return undefined }
+      byAgent = new Map<string, string>()
+      for (const entry of m.lanes) if (!byAgent.has(entry.agent)) byAgent.set(entry.agent, entry.from)
+      laneMapOf.set(s, byAgent)
+    }
+    if (byAgent === null) return undefined
+    const from = byAgent.get(agentId)
+    return from === undefined ? undefined : { from, origin: link?.origin ?? null }
+  }
   return lanes.map((l) => {
-    const from = laneMovedFrom(db, l.session_id, l.agent_id)
-    return from.length === 0 ? l : { ...l, sessions: [...l.sessions, ...from.filter((s) => !l.sessions.includes(s))] }
+    const out: string[] = []
+    let cur = l.session_id
+    for (let hops = 0; hops < MAX_CHAIN; hops++) {
+      const hit = fromInLink(cur, l.agent_id)
+      if (hit === undefined || out.includes(hit.from) || hit.from === l.session_id) break
+      const originLine = hit.origin !== null ? originLineOf(hit.origin) : []
+      const at = originLine.indexOf(hit.from)
+      for (const b of at > 0 ? originLine.slice(0, at + 1) : [hit.from]) if (!out.includes(b) && b !== l.session_id) out.push(b)
+      cur = hit.from
+    }
+    return out.length === 0 ? l : { ...l, sessions: [...l.sessions, ...out.filter((s) => !l.sessions.includes(s))] }
   })
 }
 
 /**
- * The count line's lanes for a session (Argon 6, D904): its own /clear
- * line's, as before forks, and, through a fork that took its origin's work,
- * the earlier conversation's lanes that started before that fork started
- * (a lane the original started after it, once resumed, is the original's).
- * The moved lanes are the fork's rows already. For a session with no fork
- * this is its /clear chain exactly.
+ * The sessions in `sessionId`'s count line (Argon 6, D904) and each one's
+ * exclusive `started_at` upper bound (`Infinity` on its own `/clear` line;
+ * the fork's start moment for sessions behind a fork that took its origin's
+ * work). Bounded to MAX_CHAIN sessions and read through one prepared query.
  */
-export function countLineFilterOf(db: RegistryHandle, sessionId: string): (l: { session_id: string; started_at: number }) => boolean {
+export function countLineBoundsOf(db: RegistryHandle, sessionId: string): Map<string, number> {
   const bound = new Map<string, number>()
   let cfg: { get(...a: unknown[]): unknown } | null = null
   try { cfg = db.prepare('SELECT value FROM store_config WHERE key = ?') } catch { cfg = null }
@@ -176,10 +246,23 @@ export function countLineFilterOf(db: RegistryHandle, sessionId: string): (l: { 
     let clear: unknown = null
     try { clear = JSON.parse(lookup(SESSION_LINK_PREFIX + cur) ?? 'null') } catch { clear = null }
     if (typeof clear !== 'string' && i + 1 < chain.length) {
-      const l = forkLinkOf(db, cur)
+      const l = parseForkLink(lookup(FORK_LINK_PREFIX + cur))
       if (l !== null) limit = Math.min(limit, l.startedAt ?? l.at)
     }
   }
+  return bound
+}
+
+/**
+ * The count line's lanes for a session (Argon 6, D904): its own /clear
+ * line's, as before forks, and, through a fork that took its origin's work,
+ * the earlier conversation's lanes that started before that fork started
+ * (a lane the original started after it, once resumed, is the original's).
+ * The moved lanes are the fork's rows already. For a session with no fork
+ * this is its /clear chain exactly.
+ */
+export function countLineFilterOf(db: RegistryHandle, sessionId: string): (l: { session_id: string; started_at: number }) => boolean {
+  const bound = countLineBoundsOf(db, sessionId)
   return (l) => {
     const b = bound.get(l.session_id)
     return b !== undefined && (b === Infinity || l.started_at < b)

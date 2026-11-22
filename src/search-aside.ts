@@ -33,7 +33,7 @@
  */
 import { clientLabel, RUN_READ_PAGE } from './run-read.js'
 import { RESULT_LINE_LIMIT } from './workflow-result-line.js'
-import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type StoreLane } from './subagent-endings.js'
+import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, RUN_NOT_YET_KNOWN, type StoreLane } from './subagent-endings.js'
 import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
 
 /** The query tool's parameter that asks for the list of lanes with no
@@ -94,6 +94,10 @@ export function countLine(lanes: readonly Pick<StoreLane, 'outcome'>[], scope: '
 
 // ── The breadcrumbs (D553) ─────────────────────────────────────────
 
+/** What a breadcrumb group holds when its lanes still wait to be placed
+ *  (`workflow_wait = 1`, D669): never described as started by the Agent tool. */
+export const RUN_NOT_YET_KNOWN_DESC = 'subagents whose run is not yet known'
+
 /** The matches one lane's trail holds that the search did not return. */
 export interface TrailMatch {
   run: string | null
@@ -102,6 +106,9 @@ export interface TrailMatch {
    *  outside one), or null. */
   writer: string | null
   matches: number
+  /** D669: the lane's registration still waits to be placed (`workflow_wait = 1`),
+   *  so its run is not yet known; grouped apart from Agent-tool lanes. */
+  waiting?: boolean
 }
 
 /** The labels a run's breadcrumbs give: the run's and each lane's, the
@@ -121,6 +128,7 @@ function typeOf(m: TrailMatch): string | null {
 
 interface RunCrumb {
   run: string | null
+  waiting: boolean
   matches: number
   lanes: TrailMatch[]
 }
@@ -139,13 +147,15 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
   if (matches.length === 0) return null
   const byRun = new Map<string, RunCrumb>()
   for (const m of matches) {
-    const k = m.run ?? ''
-    const c = byRun.get(k) ?? { run: m.run, matches: 0, lanes: [] }
+    const waiting = m.run === null && m.waiting === true
+    const k = m.run !== null ? `r:${m.run}` : waiting ? 'w:' : 'o:'
+    const c = byRun.get(k) ?? { run: m.run, waiting, matches: 0, lanes: [] }
     c.matches += m.matches
     c.lanes.push(m)
     byRun.set(k, c)
   }
-  const runs = [...byRun.values()].sort((a, b) => b.matches - a.matches || String(a.run ?? '￿').localeCompare(String(b.run ?? '￿')))
+  const sortKey = (r: RunCrumb): string => r.run ?? (r.waiting ? '\ufffe' : '\uffff')
+  const runs = [...byRun.values()].sort((a, b) => b.matches - a.matches || sortKey(a).localeCompare(sortKey(b)))
   for (const r of runs) r.lanes.sort((a, b) => b.matches - a.matches || a.agent_id.localeCompare(b.agent_id))
   const total = runs.reduce((n, r) => n + r.matches, 0)
   const labels = new Map<string, RunLabels>()
@@ -165,14 +175,16 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
     const listed = runs.slice(0, shown)
     const rest = runs.slice(shown)
     const says = `${plural(total, "more match lies in a subagent's trail", "more matches lie in subagents' trails")}, which this search does not return: `
-      + listed.map((r) => `${String(r.matches)} ${r.run === null ? 'outside any workflow run' : `in the workflow run "${r.run}"`}`).join(', ')
+      + listed.map((r) => `${String(r.matches)} ${r.run !== null ? `in the workflow run "${r.run}"` : r.waiting ? `with ${RUN_NOT_YET_KNOWN}` : 'outside any workflow run'}`).join(', ')
       + (rest.length > 0 ? `, and ${String(rest.reduce((n, r) => n + r.matches, 0))} in ${plural(rest.length, 'other run', 'other runs')} not listed here` : '')
       + '.'
     const out: Record<string, unknown> = { says }
     out['runs'] = listed.map((r) => {
       const e: Record<string, unknown> = {}
-      if (r.run === null) e['outside_any_run'] = 'subagents the Agent tool started'
-      else {
+      if (r.run === null) {
+        if (r.waiting) e['run_not_yet_known'] = RUN_NOT_YET_KNOWN_DESC
+        else e['outside_any_run'] = 'subagents the Agent tool started'
+      } else {
         e['run'] = r.run
         const label = labelled.has(r) ? labelOf(r.run).run : null
         if (label !== null) e['label'] = clientLabel(label)

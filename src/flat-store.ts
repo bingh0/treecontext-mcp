@@ -95,15 +95,15 @@ import {
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH,
 } from './workflow-runs.js'
-import { registryChainOf } from './persistence/session-registry.js'
-import { countLineFilterOf, withMovedHistory } from './fork-history-read.js'
-import { ownerOf, laneSessionsWithMoved, type LaneRef } from './fork-owner.js'
+import { registryChainOf, hasWorkflowPlacement } from './persistence/session-registry.js'
+import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
+import { ownerOf, laneSessionsWithMoved, movedFromOf, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
-import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, hasSubagentLane, type StoreLane } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -933,40 +933,166 @@ export class FlatStore implements MemoryStore {
   }
 
   /**
-   * What a lane's search cut that the reply owes the agent (D553, D636):
+   * What a lane's search cut that the reply owes the agent (D553, D636, D669):
    * the matches of the words in the trails of the lane's helpers (the rows
    * of its sessions that carry a subagent's agent id and are not its
-   * report), by run and lane; and whether any row of the store's tree
-   * matches the words at all. The same MATCH the search ran, and the same
-   * span of time. Two reads: one GROUP BY over the trails' matches, one
-   * LIMIT 1 over the whole tree, and that only when asked.
+   * report), by run and lane (with `waiting: true` where a registration still
+   * waits to be placed, `workflow_wait = 1`); and whether any row of the
+   * store's tree matches the words and eligibility filters at all. Uses the
+   * same MATCH and eligibility filters (timeRange, metadataFilter,
+   * mediaFilter, excludeNamespaces) as `query()`, so a positive breadcrumb
+   * always points to a row eligible once only the lane scope is widened.
    */
-  searchAside(text: string, lane: PlacedLane | null, o: { timeRange?: { after?: number; before?: number }; anywhere?: boolean } = {}): { trails: TrailMatch[]; anywhere: boolean | null } {
+  searchAside(
+    text: string,
+    lane: PlacedLane | null,
+    o: {
+      timeRange?: { after?: number; before?: number }
+      metadataFilter?: Record<string, unknown>
+      mediaFilter?: MediaFilter
+      excludeNamespaces?: string[]
+      anywhere?: boolean
+    } = {},
+  ): { trails: TrailMatch[]; anywhere: boolean | null } {
     this.ensureOpen()
     const phrase = buildFtsMatch(this.pruneHighDfTokens(ftsTokens(text)))
     if (phrase === '') return { trails: [], anywhere: o.anywhere ? false : null }
-    const time: string[] = []
-    const timeParams: unknown[] = []
-    if (o.timeRange?.after !== undefined) { time.push('n.created_at >= ?'); timeParams.push(o.timeRange.after) }
-    if (o.timeRange?.before !== undefined) { time.push('n.created_at <= ?'); timeParams.push(o.timeRange.before) }
-    const timeSql = time.map((t) => ` AND ${t}`).join('')
+    const filters: string[] = []
+    const filterParams: unknown[] = []
+    if (o.timeRange?.after !== undefined) { filters.push('n.created_at >= ?'); filterParams.push(o.timeRange.after) }
+    if (o.timeRange?.before !== undefined) { filters.push('n.created_at <= ?'); filterParams.push(o.timeRange.before) }
+    const metaSql = o.metadataFilter ? metadataFilterSql(o.metadataFilter, 'n.metadata_json') : undefined
+    if (metaSql && metaSql.where.length > 0) { filters.push(...metaSql.where); filterParams.push(...metaSql.params) }
+    if (o.excludeNamespaces && o.excludeNamespaces.length > 0) {
+      const excl = [...new Set(o.excludeNamespaces)]
+      filters.push(
+        `NOT (CASE WHEN json_valid(n.metadata_json) AND json_type(n.metadata_json, '$._namespace') = 'text'`
+        + ` THEN json_extract(n.metadata_json, '$._namespace') IN (${excl.map(() => '?').join(', ')}) ELSE 0 END)`,
+      )
+      filterParams.push(...excl)
+    }
+    const filterSql = filters.map((f) => ` AND ${f}`).join('')
+    const metaFilter = metaSql?.residue
+    const mediaFilter = o.mediaFilter
+    const needsSift = metaFilter !== undefined || mediaFilter !== undefined
+    const admits = (metaJson: string | null, indexLen: number | null, previewLen: number | null): Record<string, unknown> | null | false => {
+      const meta = applyLiftedBoundaries(parseMeta(metaJson), indexLen, previewLen)
+      if (metaFilter && !this.matchesMeta(meta, metaFilter)) return false
+      if (mediaFilter && !this.matchesMediaFilter(meta, mediaFilter)) return false
+      return meta
+    }
+
     let trails: TrailMatch[] = []
     if (lane !== null) {
       const t = laneTrailsSql(this.db, lane, 'n.')
-      trails = (this.db.prepare(
-        `SELECT json_extract(n.metadata_json, '$._writer_run') AS run, json_extract(n.metadata_json, '$._writer_agent_id') AS agent,
-                json_extract(n.metadata_json, '$._writer') AS writer, COUNT(*) AS matches
-           FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
-          WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${timeSql}
-          GROUP BY run, agent`,
-      ).all(phrase, this.treeId, ...t.params, ...timeParams) as Array<{ run: string | null; agent: string; writer: string | null; matches: number }>)
-        .map((r) => ({ run: r.run, agent_id: r.agent, writer: r.writer, matches: Number(r.matches) }))
+      type GroupedTrail = { run: string | null; agent: string; session_key: string | null; writer: string | null; matches: number }
+      let grouped: GroupedTrail[]
+      if (!needsSift) {
+        grouped = (this.db.prepare(
+          `SELECT json_extract(n.metadata_json, '$._writer_run') AS run, json_extract(n.metadata_json, '$._writer_agent_id') AS agent,
+                  n.session_key AS session_key, json_extract(n.metadata_json, '$._writer') AS writer, COUNT(*) AS matches
+             FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
+            WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${filterSql}
+            GROUP BY run, agent, n.session_key`,
+        ).all(phrase, this.treeId, ...t.params, ...filterParams) as Array<{ run: string | null; agent: string; session_key: string | null; writer: string | null; matches: number }>)
+          .map((r) => ({ ...r, matches: Number(r.matches) }))
+      } else {
+        const rows = this.db.prepare(
+          `SELECT n.session_key, n.metadata_json, n.index_len, n.preview_len
+             FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
+            WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${filterSql}`,
+        ).all(phrase, this.treeId, ...t.params, ...filterParams) as Array<{
+          session_key: string | null; metadata_json: string | null; index_len: number | null; preview_len: number | null
+        }>
+        const acc = new Map<string, GroupedTrail>()
+        for (const r of rows) {
+          const meta = admits(r.metadata_json, r.index_len, r.preview_len)
+          if (meta === false) continue
+          const run = typeof meta?.['_writer_run'] === 'string' ? meta['_writer_run'] : null
+          const agent = typeof meta?.['_writer_agent_id'] === 'string' ? meta['_writer_agent_id'] : null
+          if (agent === null) continue
+          const writer = typeof meta?.['_writer'] === 'string' ? meta['_writer'] : null
+          const k = `${run ?? ''}\u0000${agent}\u0000${r.session_key ?? ''}`
+          const cur = acc.get(k)
+          if (cur) cur.matches += 1
+          else acc.set(k, { run, agent, session_key: r.session_key, writer, matches: 1 })
+        }
+        grouped = [...acc.values()]
+      }
+
+      // D669: for trail matches carrying no run, check whether the lane's
+      // registration still waits to be placed (`workflow_wait = 1`), so they
+      // are never described as started by the Agent tool.
+      const unplacedAgents = [...new Set(grouped.filter((g) => g.run === null).map((g) => g.agent))]
+      const waitingByAgent = new Map<string, Set<string>>()
+      if (unplacedAgents.length > 0 && hasWorkflowPlacement(this.db)) {
+        const checkout = checkoutOfLane(lane)
+        for (let i = 0; i < unplacedAgents.length; i += 500) {
+          const chunk = unplacedAgents.slice(i, i + 500)
+          const wRows = this.db.prepare(
+            `SELECT h.session_id, h.agent_id
+               FROM session_registry h
+               JOIN session_registry s ON s.session_id = h.session_id AND s.agent_id = ''
+              WHERE h.workflow_run IS NULL AND h.workflow_wait = 1
+                AND h.agent_id IN (${chunk.map(() => '?').join(', ')})
+                AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'}`,
+          ).all(...chunk, ...(checkout === null ? [] : [checkout])) as Array<{ session_id: string; agent_id: string }>
+          for (const w of wRows) {
+            let set = waitingByAgent.get(w.agent_id)
+            if (!set) { set = new Set(); waitingByAgent.set(w.agent_id, set) }
+            set.add(w.session_id)
+          }
+        }
+      }
+      const chainCache = new Map<string, string[]>()
+      const movedCache = new Map<string, Set<string>>()
+      const isWaiting = (sessionKey: string | null, agentId: string): boolean => {
+        const regSessions = waitingByAgent.get(agentId)
+        if (!regSessions) return false
+        if (sessionKey === null) return false
+        if (regSessions.has(sessionKey)) return true
+        // Row written after a /clear under a later session id: registration sits earlier on its chain.
+        let chain = chainCache.get(sessionKey)
+        if (!chain) { chain = registryChainOf(this.db, sessionKey); chainCache.set(sessionKey, chain) }
+        if (chain.some((s) => regSessions.has(s))) return true
+        // Row written before a /branch under the origin's session id: registration moved to the fork.
+        for (const reg of regSessions) {
+          const mk = `${reg}\u0000${agentId}`
+          let moved = movedCache.get(mk)
+          if (!moved) { moved = new Set(movedFromOf(this.db, [reg], agentId)); movedCache.set(mk, moved) }
+          if (moved.has(sessionKey)) return true
+        }
+        return false
+      }
+
+      const merged = new Map<string, TrailMatch>()
+      for (const g of grouped) {
+        const waiting = g.run === null && isWaiting(g.session_key, g.agent)
+        const k = `${g.run ?? ''}\u0000${g.agent}\u0000${waiting ? '1' : '0'}`
+        const cur = merged.get(k)
+        if (cur) cur.matches += g.matches
+        else merged.set(k, { run: g.run, agent_id: g.agent, writer: g.writer, matches: g.matches, ...(waiting ? { waiting: true } : {}) })
+      }
+      trails = [...merged.values()]
     }
+
     let anywhere: boolean | null = null
     if (o.anywhere) {
-      anywhere = this.db.prepare(
-        `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${timeSql} LIMIT 1`,
-      ).get(phrase, this.treeId, ...timeParams) !== undefined
+      if (!needsSift) {
+        anywhere = this.db.prepare(
+          `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${filterSql} LIMIT 1`,
+        ).get(phrase, this.treeId, ...filterParams) !== undefined
+      } else {
+        anywhere = false
+        const stmt = this.db.prepare(
+          `SELECT n.metadata_json, n.index_len, n.preview_len FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${filterSql}`,
+        )
+        for (const r of stmt.iterate(phrase, this.treeId, ...filterParams) as IterableIterator<{
+          metadata_json: string | null; index_len: number | null; preview_len: number | null
+        }>) {
+          if (admits(r.metadata_json, r.index_len, r.preview_len) !== false) { anywhere = true; break }
+        }
+      }
     }
     return { trails, anywhere }
   }
@@ -974,12 +1100,12 @@ export class FlatStore implements MemoryStore {
   /** D556: subagent lanes of the store with their outcome, the reading
    *  a run's lanes get (subagent-endings.ts subagentLanesOfStore). A store
    *  with no subagent lane reads nothing more than that it has none. The
-   *  store-wide reading is kept until anything in the store changes
-   *  (laneReadKey) and read again whole after any change, so it is never
-   *  other than a fresh read would give. When `sessionId` is given, only
-   *  lanes registered in that session's /clear chain are returned, and,
+   *  reading is kept until anything in the store changes (laneReadKey) and
+   *  read again after any change, so it is never other than a fresh read
+   *  would give. When `sessionId` is given, only that session's chain (and,
    *  through a fork that took its origin's work, the earlier lanes that
-   *  started before it (countLineFilterOf). */
+   *  started before it: countLineBoundsOf) is queried from `session_registry`
+   *  and summarized, never touching unrelated sessions' registrations. */
   subagentLanes(sessionId?: string): StoreLane[] {
     this.ensureOpen()
     // A reading taken inside this connection's own open transaction is
@@ -988,6 +1114,21 @@ export class FlatStore implements MemoryStore {
     // left it, so the key could not tell the two apart.
     const inTransaction = this.db.inTransaction
     const key = this.laneReadKey()
+    if (sessionId !== undefined) {
+      if (!inTransaction && this.sessionLanesCache !== null && this.sessionLanesCache.key === key) {
+        const hit = this.sessionLanesCache.bySession.get(sessionId)
+        if (hit !== undefined) return hit
+      }
+      const bounds = countLineBoundsOf(this.db, sessionId)
+      const lanes = withMovedHistory(this.db, subagentLanesOfSessions(this.db, bounds))
+      if (!inTransaction) {
+        if (this.sessionLanesCache === null || this.sessionLanesCache.key !== key) {
+          this.sessionLanesCache = { key, bySession: new Map() }
+        }
+        this.sessionLanesCache.bySession.set(sessionId, lanes)
+      }
+      return lanes
+    }
     let lanes: StoreLane[]
     if (!inTransaction && this.lanesCache !== null && this.lanesCache.key === key) {
       lanes = this.lanesCache.lanes
@@ -1000,11 +1141,7 @@ export class FlatStore implements MemoryStore {
       }
       if (!inTransaction) this.lanesCache = { key, lanes }
     }
-    if (sessionId === undefined || lanes.length === 0) return lanes
-    // The count line's lanes: the /clear line's, and through a fork that
-    // took its origin's work the earlier lanes (fork-history-read.ts).
-    const inLine = countLineFilterOf(this.db, sessionId)
-    return lanes.filter(inLine)
+    return lanes
   }
 
   /** Whether the store holds any subagent lane at all (one row read). */
@@ -1027,6 +1164,7 @@ export class FlatStore implements MemoryStore {
   }
 
   private lanesCache: { key: string; lanes: StoreLane[] } | null = null
+  private sessionLanesCache: { key: string; bySession: Map<string, StoreLane[]> } | null = null
   private laneReadCount = 0
 
   /** How many times the lanes were read whole (for the tests that hold the

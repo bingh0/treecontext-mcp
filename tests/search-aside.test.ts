@@ -14,8 +14,12 @@
  * replay wrote reads it as (D240). Where a test composes a size no
  * recording holds, it says so and calls the pure composer.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { openCaptureWorld, drainStaging, rawJournal, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
@@ -30,6 +34,9 @@ import { indexTextFor, applyLiftedBoundaries } from '../src/persistence/index-te
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { createServer } from '../src/server/server.js'
+import { registerSelf, registerSubagent, retireSubagent } from '../src/persistence/session-registry.js'
+import { parseToolResult } from './helpers/mcp-result.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -727,4 +734,234 @@ describe('the kept reading of the lanes is never other than a fresh read (proper
     // Every kind of step ran, and the store held lanes of every outcome at the end or along the way.
     expect(Object.keys(ops).sort()).toEqual(['delete', 'drain', 'insert', 'other-copy', 'other-delete', 'other-registry', 'replay', 'sweep'])
   }, 900_000)
+})
+
+describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D553, D636)', () => {
+  async function openFilteredRig() {
+    const root = mkdtempSync(join(tmpdir(), 'tc-aside-filter-'))
+    const db = new DatabaseSync(join(root, 'treecontext.db'))
+    const store = await FlatStore.open({ database: openNodeSqlite(db), ownsDatabase: false })
+    const server = createServer(store, { ccSessionId: 'S1' })
+    const client = new Client({ name: 'aside-filter', version: '1' })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    await server.connect(st)
+    await client.connect(ct)
+    defers.push(async () => {
+      await client.close()
+      await server.close()
+      await store.close()
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    })
+    const where = { cwd: root, toplevel: root, commonDir: root, worktree: null, branch: 'main' }
+    registerSelf(db as never, 'S1', where, 1)
+    registerSubagent(db as never, 'S1', 'A', 'reviewer', where, 2)
+    retireSubagent(db as never, 'S1', 'A', 10)
+    const query = async (args: Record<string, unknown>): Promise<Reply> =>
+      parseToolResult(await client.callTool({ name: 'treecontext_query', arguments: args }))
+    return { root, db, store, query, where }
+  }
+
+  it('metadata_filter (flat and residual keys) gates both trails and nothing_matched', async () => {
+    const { db, store, query, root } = await openFilteredRig()
+    await store.insert('quartzcrystal tool output', {
+      metadata: {
+        session_id: 'S1', source: 'auto-capture', role: 'tool', tool_name: 'Bash',
+        'dotted.key': 'match', _writer_agent_id: 'A', _writer: 'reviewer', _writer_src: 'hook',
+      },
+    })
+    // Flat SQL filter excludes A's tool row: no breadcrumb, nothing_matched says so, and scope:"all" agrees.
+    const miss = await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' } })
+    expect(hits(miss)).toEqual([])
+    expect(miss['trails']).toBeUndefined()
+    expect(miss['nothing_matched']).toBe(NOTHING_ANYWHERE)
+    expect(hits(await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' }, scope: 'all' }))).toEqual([])
+
+    // Flat SQL filter admits A's tool row: breadcrumb names A, and scope:"all" returns it.
+    const hit = await query({ query: 'quartzcrystal', metadata_filter: { role: 'tool' } })
+    expect(hits(hit)).toEqual([])
+    expect(hit['nothing_matched']).toBeUndefined()
+    expect((hit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+    expect(hits(await query({ query: 'quartzcrystal', metadata_filter: { role: 'tool' }, scope: 'all' }))).toHaveLength(1)
+
+    // Residual (non-flat dotted) metadata_filter gates both trails and nothing_matched.
+    const resMiss = await query({ query: 'quartzcrystal', metadata_filter: { 'dotted.key': 'other' } })
+    expect(resMiss['trails']).toBeUndefined()
+    expect(resMiss['nothing_matched']).toBe(NOTHING_ANYWHERE)
+    const resHit = await query({ query: 'quartzcrystal', metadata_filter: { 'dotted.key': 'match' } })
+    expect(resHit['nothing_matched']).toBeUndefined()
+    expect((resHit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+
+    // An eligible match in another checkout's lane clears nothing_matched while keeping trails absent.
+    const wt = { cwd: join(root, 'wt'), toplevel: join(root, 'wt'), commonDir: root, worktree: 'wt1', branch: 'feat' }
+    registerSelf(db as never, 'S-WT', wt, 20)
+    await store.insert('quartzcrystal user note in wt', {
+      metadata: { session_id: 'S-WT', role: 'user', _writer: 'worktree:wt1', _writer_src: 'self' },
+    })
+    const otherLane = await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' } })
+    expect(hits(otherLane)).toEqual([])
+    expect(otherLane['trails']).toBeUndefined()
+    expect(otherLane['nothing_matched']).toBeUndefined()
+    expect(hits(await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' }, scope: 'all' }))).toHaveLength(1)
+  })
+
+  it('media_filter gates both trails and nothing_matched', async () => {
+    const { store, query } = await openFilteredRig()
+    await store.insert('mediaquartz diagram note', {
+      metadata: {
+        session_id: 'S1', source: 'auto-capture', role: 'tool',
+        _writer_agent_id: 'A', _writer: 'reviewer', _writer_src: 'hook',
+        _media: { mediaId: 'm1', filename: 'report.pdf', extension: '.pdf', mimeType: 'application/pdf', sizeBytes: 12 },
+      },
+    })
+    // Ineligible extension / mime_prefix / filename must produce no breadcrumb and report nothing_matched.
+    for (const mf of [{ extension: '.png' }, { mime_prefix: 'image/' }, { filename: 'diagram' }]) {
+      const miss = await query({ query: 'mediaquartz', media_filter: mf })
+      expect(hits(miss)).toEqual([])
+      expect(miss['trails']).toBeUndefined()
+      expect(miss['nothing_matched']).toBe(NOTHING_ANYWHERE)
+      expect(hits(await query({ query: 'mediaquartz', media_filter: mf, scope: 'all' }))).toEqual([])
+    }
+    // Matching media_filter advertises A and widening returns it.
+    for (const mf of [{ extension: '.pdf' }, { mime_prefix: 'application/' }, { filename: 'report' }]) {
+      const hit = await query({ query: 'mediaquartz', media_filter: mf })
+      expect(hits(hit)).toEqual([])
+      expect(hit['nothing_matched']).toBeUndefined()
+      expect((hit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+      expect(hits(await query({ query: 'mediaquartz', media_filter: mf, scope: 'all' }))).toHaveLength(1)
+    }
+  })
+
+  it('exclude_namespaces gates both trails and nothing_matched', async () => {
+    const { store, query } = await openFilteredRig()
+    await store.insert('nsquartz helper output', {
+      metadata: {
+        session_id: 'S1', source: 'auto-capture', role: 'tool',
+        _namespace: 'excluded-ns', _writer_agent_id: 'A', _writer: 'reviewer', _writer_src: 'hook',
+      },
+    })
+    const miss = await query({ query: 'nsquartz', exclude_namespaces: ['excluded-ns'] })
+    expect(hits(miss)).toEqual([])
+    expect(miss['trails']).toBeUndefined()
+    expect(miss['nothing_matched']).toBe(NOTHING_ANYWHERE)
+    expect(hits(await query({ query: 'nsquartz', exclude_namespaces: ['excluded-ns'], scope: 'all' }))).toEqual([])
+
+    const hit = await query({ query: 'nsquartz', exclude_namespaces: ['other-ns'] })
+    expect(hits(hit)).toEqual([])
+    expect(hit['nothing_matched']).toBeUndefined()
+    expect((hit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+    expect(hits(await query({ query: 'nsquartz', exclude_namespaces: ['other-ns'], scope: 'all' }))).toHaveLength(1)
+  })
+})
+
+describe('session-scoped search does not pay for unrelated helpers (#64, D556)', () => {
+  it('statement preparations for a session search stay constant beside 1,000 unrelated helpers, and whole-store reads stay O(1)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-aside-scale-'))
+    const db = new DatabaseSync(join(root, 'treecontext.db'))
+    const store = await FlatStore.open({ database: openNodeSqlite(db), ownsDatabase: false })
+    const server = createServer(store, { ccSessionId: 'S1' })
+    const client = new Client({ name: 'aside-scale', version: '1' })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    await server.connect(st)
+    await client.connect(ct)
+    defers.push(async () => {
+      vi.restoreAllMocks()
+      await client.close()
+      await server.close()
+      await store.close()
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    })
+    const where = { cwd: root, toplevel: root, commonDir: root, worktree: null, branch: 'main' }
+    registerSelf(db as never, 'S1', where, 1)
+    registerSubagent(db as never, 'S1', 'A', 'reviewer', where, 2)
+    retireSubagent(db as never, 'S1', 'A', 3)
+    const query = async () => parseToolResult(await client.callTool({ name: 'treecontext_query', arguments: { query: 'quartzcrystal' } }))
+
+    // Warm up one-time FTS vocab table creation before measuring baseline prepares.
+    await query()
+    const spy = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    // Baseline: S1 alone (0 unrelated helpers).
+    await store.insert('baseline note', { metadata: { _cc_session_id: 'S1', _writer: 'main', _writer_src: 'echo' } })
+    spy.mockClear()
+    const baseReply = await query()
+    const baselinePrepares = spy.mock.calls.length
+
+    // Add 1,000 unrelated helpers in S2 (half stopped, half live).
+    registerSelf(db as never, 'S2', where, 10)
+    for (let i = 0; i < 1000; i++) {
+      registerSubagent(db as never, 'S2', `other-${String(i)}`, 'reviewer', where, 11 + i)
+      if (i % 2 === 0) retireSubagent(db as never, 'S2', `other-${String(i)}`, 2000 + i)
+    }
+
+    // First query after adding 1,000 unrelated helpers, cached repeat, and after an ordinary write.
+    spy.mockClear()
+    const firstReply = await query()
+    const first = spy.mock.calls.length
+    spy.mockClear()
+    await query()
+    const cached = spy.mock.calls.length
+    await store.insert('ordinary change', { metadata: { _cc_session_id: 'S1', _writer: 'main', _writer_src: 'echo' } })
+    spy.mockClear()
+    const afterReply = await query()
+    const afterWrite = spy.mock.calls.length
+
+    expect(firstReply['lanes_with_no_summary']).toBe(baseReply['lanes_with_no_summary'])
+    expect(afterReply['lanes_with_no_summary']).toBe(baseReply['lanes_with_no_summary'])
+    // Must not grow with the 1,000 unrelated helpers.
+    expect(first).toBe(baselinePrepares)
+    expect(afterWrite).toBe(baselinePrepares)
+    expect(afterWrite - cached).toBeLessThan(20)
+
+    // Whole-store listing also keeps O(1) statement preparations (no per-row forkLinkOf).
+    await store.insert('invalidation note', {})
+    spy.mockClear()
+    const all = store.subagentLanes()
+    const wholeStorePrepares = spy.mock.calls.length
+    expect(all).toHaveLength(1001)
+    expect(wholeStorePrepares).toBeLessThan(25)
+  })
+})
+
+describe('waiting workflow subagents read as run not yet known in breadcrumbs (#57, D669, D553)', () => {
+  it('composeBreadcrumbs separates placed runs, waiting lanes and Agent-tool lanes', () => {
+    const noLabels = (): RunLabels => ({ run: null, lanes: new Map() })
+    const c = composeBreadcrumbs([
+      { run: 'r7', agent_id: 'p1', writer: 'workflow-subagent@p1', matches: 3 },
+      { run: null, agent_id: 'w1', writer: 'workflow-subagent@w1', matches: 2, waiting: true },
+      { run: null, agent_id: 'a1', writer: 'tester', matches: 1 },
+    ], noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
+    expect(c.says).toBe('6 more matches lie in subagents\' trails, which this search does not return: 3 in the workflow run "r7", 2 with run not yet known, 1 outside any workflow run.')
+    expect(c.runs).toEqual([
+      { run: 'r7', matches: 3, lanes_holding_a_match: 1, lanes: [{ agent_id: 'p1', matches: 3 }], read_run: 'treecontext_export with run "r7"' },
+      { run_not_yet_known: 'subagents whose run is not yet known', matches: 2, lanes_holding_a_match: 1, lanes: [{ agent_id: 'w1', matches: 2 }] },
+      { outside_any_run: 'subagents the Agent tool started', matches: 1, lanes_holding_a_match: 1, lanes: [{ agent_id: 'a1', type: 'tester', matches: 1 }] },
+    ])
+  })
+
+  it('a search while two workflows are open labels a waiting subagent as run not yet known, never started by the Agent tool (two-workflows-at-once, 2.1.328)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    // Replay through both launches, two waiting subagents' starts (so D646 answers as main) and the first's Bash call (line 29), before any stop places it.
+    const picks = new Set([1, 2, 4, 5, 7, 9, 29])
+    replayRecordedSession(w, events, { lines: (l) => picks.has(l) })
+    await drainStaging(w)
+    const agent = String(events[5]!['agent_id'])
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect(db.prepare('SELECT workflow_run, workflow_wait FROM session_registry WHERE agent_id = ?').get(agent)).toEqual({ workflow_run: null, workflow_wait: 1 })
+    } finally { db.close() }
+    const aside = w.store!.searchAside('sleep', 'main')
+    expect(aside.trails).toContainEqual(expect.objectContaining({ run: null, agent_id: agent, waiting: true }))
+    const reply = await search(w, sessionOf(events), { query: 'sleep' })
+    const crumbs = reply['trails'] as Crumbs
+    expect(crumbs.says).toContain('with run not yet known')
+    expect(crumbs.says).not.toContain('outside any workflow run')
+    expect(JSON.stringify(crumbs)).not.toContain('subagents the Agent tool started')
+    expect(crumbs.runs).toContainEqual(expect.objectContaining({
+      run_not_yet_known: 'subagents whose run is not yet known',
+      lanes: expect.arrayContaining([expect.objectContaining({ agent_id: agent })]),
+    }))
+  }, 120_000)
 })

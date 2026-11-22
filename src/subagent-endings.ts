@@ -37,9 +37,10 @@
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
 import { basename, dirname, join, join as joinPath, resolve as resolvePath, sep } from 'node:path'
 import {
-  ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, workflowLaneOf, agentStampOf, MAIN_WRITER,
+  ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, workflowLaneOf, agentStampOf, MAIN_WRITER, SESSION_LINK_PREFIX,
   type GitSelf, type RegistryHandle,
 } from './persistence/session-registry.js'
+import { FORK_LINK_PREFIX, forkLinksOf, movedNow, parseForkLink, type ForkLink } from './persistence/fork-links.js'
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
@@ -350,19 +351,23 @@ function foldSummaries(into: Map<string, { at: number; nodeId: string }>, found:
 const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_json, '$.kind') = ?
             AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL`
 
-/** Every /clear link of the store read once, as sessionsContinuing walks
- *  them one by one: a lane's sessions for a store-wide read. */
+/** Every /clear link of the store read once (lazily, on first lookup), as
+ *  sessionsContinuing walks them one by one: a lane's sessions for a
+ *  store-wide read. */
 function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
-  const next = new Map<string, string>()
-  try {
-    for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
-      next.set(r.value, r.key.slice('session_chain:'.length))
-    }
-  } catch { /* no links */ }
+  let next: Map<string, string> | null = null
   const memo = new Map<string, string[]>()
   return (sessionId) => {
     const hit = memo.get(sessionId)
     if (hit) return hit
+    if (next === null) {
+      next = new Map<string, string>()
+      try {
+        for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
+          next.set(r.value, r.key.slice('session_chain:'.length))
+        }
+      } catch { /* no links */ }
+    }
     const out = [sessionId]
     for (let cur = sessionId, hops = 0; hops < 64; hops++) {
       const n = next.get(JSON.stringify(cur))
@@ -375,19 +380,135 @@ function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
   }
 }
 
-/** The newest summary row each registration's lane holds, by agent id:
- *  one read of the summaries for every lane given, by the sessions their
- *  rows sit in (a run of a thousand lanes is one or two sessions), never
- *  one scan per lane; each lane takes the newest of its own sessions'. */
+/** Lazy, memoized sessionsContinuing using one prepared statement, for
+ *  session-scoped and single-run reads. */
+function continuingReader(db: RegistryHandle): (sessionId: string) => string[] {
+  let later: { get(...a: unknown[]): unknown } | null | undefined
+  const memo = new Map<string, string[]>()
+  return (sessionId) => {
+    const hit = memo.get(sessionId)
+    if (hit) return hit
+    if (later === undefined) {
+      try { later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?") } catch { later = null }
+    }
+    const out = [sessionId]
+    if (later !== null) {
+      for (let cur = sessionId, hops = 0; hops < 64; hops++) {
+        const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
+        if (!next) break
+        cur = next.key.slice('session_chain:'.length)
+        if (out.includes(cur)) break
+        out.push(cur)
+      }
+    }
+    memo.set(sessionId, out)
+    return out
+  }
+}
+
+/** Batched per-session moved-history reader for `newestSummariesOf`: reads
+ *  fork links once per unique session (never per row) and returns `[]` in
+ *  O(1) with no further queries when no session has moved lanes. */
+function movedSessionsReader(
+  db: RegistryHandle,
+  rows: readonly Pick<RawReg, 'session_id' | 'agent_id'>[],
+  chainOf: (s: string) => string[],
+): (r: Pick<RawReg, 'session_id' | 'agent_id'>) => string[] {
+  const links = forkLinksOf(db, rows.map((r) => r.session_id))
+  let anyMoved = false
+  for (const l of links.values()) if (movedNow(l) !== null) { anyMoved = true; break }
+  if (!anyMoved) return () => []
+
+  let cfgStmt: { get(...a: unknown[]): unknown } | null | undefined
+  const getCfg = (k: string): string | undefined => {
+    if (cfgStmt === undefined) {
+      try { cfgStmt = db.prepare('SELECT value FROM store_config WHERE key = ?') } catch { cfgStmt = null }
+    }
+    return (cfgStmt?.get(k) as { value: string } | undefined)?.value
+  }
+  const linkOf = (s: string): ForkLink | null => {
+    if (links.has(s)) return links.get(s)!
+    const parsed = parseForkLink(getCfg(FORK_LINK_PREFIX + s))
+    links.set(s, parsed)
+    return parsed
+  }
+  const originLines = new Map<string, string[]>()
+  const originLineOf = (origin: string): string[] => {
+    let line = originLines.get(origin)
+    if (line !== undefined) return line
+    line = [origin]
+    for (let i = 0; i < 64; i++) {
+      const raw = getCfg(SESSION_LINK_PREFIX + line.at(-1)!)
+      if (raw === undefined) break
+      let prev: unknown = null
+      try { prev = JSON.parse(raw) } catch { prev = null }
+      if (typeof prev !== 'string' || line.includes(prev)) break
+      line.push(prev)
+    }
+    originLines.set(origin, line)
+    return line
+  }
+  const movedMap = new Map<string, Map<string, string[]> | null>()
+  const movedByAgent = (s: string): Map<string, string[]> | null => {
+    let byAgent = movedMap.get(s)
+    if (byAgent !== undefined) return byAgent
+    const m = movedNow(linkOf(s))
+    if (m === null) { movedMap.set(s, null); return null }
+    byAgent = new Map<string, string[]>()
+    for (const l of m.lanes) {
+      const list = byAgent.get(l.agent)
+      if (list) list.push(l.from)
+      else byAgent.set(l.agent, [l.from])
+    }
+    movedMap.set(s, byAgent)
+    return byAgent
+  }
+  const memo = new Map<string, string[]>()
+  return (r) => {
+    const key = summaryKey(r.session_id, r.agent_id)
+    const cached = memo.get(key)
+    if (cached !== undefined) return cached
+    const out: string[] = []
+    const seen = new Set<string>([r.session_id])
+    const queue = [r.session_id]
+    for (let i = 0; i < queue.length && i < 64; i++) {
+      const cur = queue[i]!
+      const byAgent = movedByAgent(cur)
+      const from = byAgent?.get(r.agent_id)
+      if (!from || from.length === 0) continue
+      const link = linkOf(cur)
+      const originLine = link !== null && link.origin !== null ? originLineOf(link.origin) : []
+      for (const f of from) {
+        const at = originLine.indexOf(f)
+        const between = at > 0 ? originLine.slice(0, at + 1).reverse() : [f]
+        for (const b of between) if (!seen.has(b)) { seen.add(b); out.push(b); queue.push(b) }
+      }
+    }
+    const expanded = out.flatMap((f) => chainOf(f))
+    memo.set(key, expanded)
+    return expanded
+  }
+}
+
+/** The newest summary row each stopped registration's lane holds, keyed by
+ *  `summaryKey(session_id, agent_id)`: one read of the summaries for every
+ *  stopped lane given, by the sessions their rows sit in (a run of a thousand
+ *  lanes is one or two sessions), never one scan or one fork lookup per lane;
+ *  each lane takes the newest of its own sessions'. */
 function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[]): Map<string, { at: number; nodeId: string }> {
-  const sessionsOf = (r: RawReg): string[] => [...(r.workflow_run ? chainOf(r.session_id) : [r.session_id]), ...movedSessionsOf(db, r)]
   // Only a lane whose own stop came in its latest life can read "ended
   // with a summary", and only by a summary from that life on: the read is
   // of those lanes' sessions, from the earliest such life, by the session
   // index (idx_nodes_session_key: tree, session, moment), tree by tree.
   const stopped = rows.filter((r) => r.stopped_at !== null && r.stopped_at >= (r.resumed_at ?? r.started_at))
-  const bySession = new Map<string, { at: number; nodeId: string }>()
   if (stopped.length === 0) return new Map()
+  const movedOf = movedSessionsReader(db, stopped, chainOf)
+  const sessionsOf = (r: RawReg): string[] => {
+    const base = r.workflow_run ? chainOf(r.session_id) : [r.session_id]
+    const moved = movedOf(r)
+    return moved.length === 0 ? base : [...base, ...moved]
+  }
+  const bySession = new Map<string, { at: number; nodeId: string }>()
   const since = Math.min(...stopped.map((r) => r.resumed_at ?? r.started_at))
   const sessions = [...new Set(stopped.flatMap(sessionsOf))]
   let trees: number[] = []
@@ -404,10 +525,11 @@ function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf:
     }
   }
   const out = new Map<string, { at: number; nodeId: string }>()
-  for (const r of rows) {
+  for (const r of stopped) {
+    const key = summaryKey(r.session_id, r.agent_id)
     for (const s of sessionsOf(r)) {
       const f = bySession.get(summaryKey(s, r.agent_id))
-      if (f !== undefined && (out.get(r.agent_id)?.at ?? -Infinity) <= f.at) out.set(r.agent_id, f)
+      if (f !== undefined && (out.get(key)?.at ?? -Infinity) <= f.at) out.set(key, f)
     }
   }
   return out
@@ -418,11 +540,22 @@ const LANE_READ_COLUMNS: readonly string[] = [
   'session_id', 'agent_id', 'agent_type', 'kind', 'started_at', 'stopped_at', 'ended', 'noticed_at', 'noticed_by', 'client_error', 'resumed_at', 'workflow_run',
 ]
 
+/** The columns `session_registry` carries, read once (empty when the table
+ *  does not exist). Replaces repeated `PRAGMA table_info` calls. */
+function registryColumns(db: RegistryHandle): Set<string> {
+  try {
+    return new Set((db.prepare('PRAGMA table_info(session_registry)').all() as Array<{ name: string }>).map((c) => c.name))
+  } catch {
+    return new Set()
+  }
+}
+
 /** Whether the store's registry holds any subagent lane at all (never a
  *  worker's, never a session's own agent): one row read at most. */
 export function hasSubagentLane(db: RegistryHandle): boolean {
-  if (!hasRegistry(db)) return false
-  const notWorker = registryHasColumn(db, 'kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
+  const tableCols = registryColumns(db)
+  if (tableCols.size === 0) return false
+  const notWorker = tableCols.has('kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
   return db.prepare(`SELECT 1 FROM session_registry WHERE agent_id != ''${notWorker} LIMIT 1`).get() !== undefined
 }
 
@@ -444,24 +577,11 @@ export interface StoreLane {
   settled_at: number | null
 }
 
-/**
- * Every subagent lane the store's registry holds, workflow and Agent-tool
- * alike (never a ticket-door worker, never a session's own agent), each
- * with the outcome lanesOfRun reads (subagentOutcomeOf over the same
- * evidence), oldest start first. Two reads whatever the size: the
- * registrations, and the summaries of the sessions they sit in.
- */
-export function subagentLanesOfStore(db: RegistryHandle): StoreLane[] {
-  if (!hasRegistry(db)) return []
-  const notWorker = registryHasColumn(db, 'kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
-  // The columns the reading needs and no more (a registration also holds
-  // a subagent's reply, which this read never needs).
-  const cols = LANE_READ_COLUMNS.filter((c) => c === 'session_id' || c === 'agent_id' || c === 'started_at' || registryHasColumn(db, c))
-  const rows = db.prepare(`SELECT ${cols.join(', ')} FROM session_registry WHERE agent_id != ''${notWorker} ORDER BY started_at, agent_id`).all() as unknown as RawReg[]
-  const chainOf = chainReader(db)
+function toStoreLanes(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[]): StoreLane[] {
+  if (rows.length === 0) return []
   const newest = newestSummariesOf(db, rows, chainOf)
   return rows.map((r) => {
-    const reading = subagentOutcomeOf(evidenceOf(r, newest.get(r.agent_id)?.at ?? null))
+    const reading = subagentOutcomeOf(evidenceOf(r, newest.get(summaryKey(r.session_id, r.agent_id))?.at ?? null))
     const sessions = r.workflow_run ? chainOf(r.session_id) : [r.session_id]
     return {
       agent_id: r.agent_id, agent_type: r.agent_type, session_id: r.session_id, sessions, run: r.workflow_run ?? null,
@@ -470,15 +590,57 @@ export function subagentLanesOfStore(db: RegistryHandle): StoreLane[] {
   })
 }
 
+/**
+ * Every subagent lane the store's registry holds, workflow and Agent-tool
+ * alike (never a ticket-door worker, never a session's own agent), each
+ * with the outcome lanesOfRun reads (subagentOutcomeOf over the same
+ * evidence), oldest start first. Two reads whatever the size: the
+ * registrations, and the summaries of the sessions they sit in.
+ */
+export function subagentLanesOfStore(db: RegistryHandle): StoreLane[] {
+  const tableCols = registryColumns(db)
+  if (tableCols.size === 0) return []
+  const notWorker = tableCols.has('kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
+  // The columns the reading needs and no more (a registration also holds
+  // a subagent's reply, which this read never needs).
+  const cols = LANE_READ_COLUMNS.filter((c) => c === 'session_id' || c === 'agent_id' || c === 'started_at' || tableCols.has(c))
+  const rows = db.prepare(`SELECT ${cols.join(', ')} FROM session_registry WHERE agent_id != ''${notWorker} ORDER BY started_at, agent_id`).all() as unknown as RawReg[]
+  return toStoreLanes(db, rows, chainReader(db))
+}
+
+/**
+ * The subagent lanes registered in `bounds`'s sessions (a session's `/clear`
+ * chain and, through a fork that took its origin's work, the earlier
+ * conversation's lanes that started before that fork started), oldest start
+ * first. Queries only those sessions from `session_registry` and reads
+ * summaries only for the surviving lanes, never touching unrelated sessions.
+ */
+export function subagentLanesOfSessions(db: RegistryHandle, bounds: ReadonlyMap<string, number>): StoreLane[] {
+  if (bounds.size === 0) return []
+  const tableCols = registryColumns(db)
+  if (tableCols.size === 0) return []
+  const notWorker = tableCols.has('kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
+  const cols = LANE_READ_COLUMNS.filter((c) => c === 'session_id' || c === 'agent_id' || c === 'started_at' || tableCols.has(c))
+  const sessionIds = [...bounds.keys()]
+  const raw = db.prepare(
+    `SELECT ${cols.join(', ')} FROM session_registry WHERE session_id IN (${sessionIds.map(() => '?').join(', ')}) AND agent_id != ''${notWorker} ORDER BY started_at, agent_id`,
+  ).all(...sessionIds) as unknown as RawReg[]
+  const rows = raw.filter((r) => {
+    const b = bounds.get(r.session_id)
+    return b !== undefined && (b === Infinity || r.started_at < b)
+  })
+  return toStoreLanes(db, rows, continuingReader(db))
+}
+
 /** Every lane of a workflow run, oldest start first, as a reader reads it
  *  (D494/D635, D536, D611). `runFile` is the client's run file read as a
  *  file (readRunFile), or null where none was found. */
 export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAttempts | null = null): LaneRead[] {
   if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
   const rows = db.prepare('SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id').all(run) as RawReg[]
-  const newest = newestSummariesOf(db, rows, (sid) => sessionsContinuing(db, sid))
+  const newest = newestSummariesOf(db, rows, continuingReader(db))
   return rows.map((r) => {
-    const summary = newest.get(r.agent_id) ?? null
+    const summary = newest.get(summaryKey(r.session_id, r.agent_id)) ?? null
     const reading = subagentOutcomeOf(evidenceOf(r, summary?.at ?? null))
     const life = r.resumed_at ?? r.started_at
     const read: LaneRead = {

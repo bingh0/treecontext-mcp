@@ -159,6 +159,27 @@ export function forkLinkOf(db: Handle, sessionId: string): ForkLink | null {
   } catch { return null }
 }
 
+/** Fork links for a set of sessions in one batched read per 500 sessions,
+ *  so per-session callers never prepare a statement per row. */
+export function forkLinksOf(db: Handle, sessionIds: Iterable<string>): Map<string, ForkLink | null> {
+  const unique = [...new Set(sessionIds)]
+  const out = new Map<string, ForkLink | null>()
+  if (unique.length === 0) return out
+  try {
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500)
+      for (const s of chunk) out.set(s, null)
+      const rows = db.prepare(
+        `SELECT key, value FROM store_config WHERE key IN (${chunk.map(() => '?').join(', ')})`,
+      ).all(...chunk.map((s) => FORK_LINK_PREFIX + s)) as Array<{ key: string; value: string }>
+      for (const r of rows) out.set(r.key.slice(FORK_LINK_PREFIX.length), parseForkLink(r.value))
+    }
+  } catch {
+    for (const s of unique) if (!out.has(s)) out.set(s, null)
+  }
+  return out
+}
+
 /** The key that lists, per origin, the sessions forked from it (F9: a
  *  keyed read, no scan of the store's configuration). */
 export const FORKS_OF_PREFIX = 'session_forks_of:'
