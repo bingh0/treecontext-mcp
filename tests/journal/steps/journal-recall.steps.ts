@@ -16,6 +16,7 @@ import { IngestionLoop } from '../../../src/server/ingestion.js'
 import { maxSupportedVersion } from '../../../src/persistence/migrations/index.js'
 import { RECOVERY_SNAPSHOT_SOURCE, RECOVERY_PREVIEW_LEN, RECOVERY_INDEX_LEN, RECOVERY_QUOTE_CAP } from '../../../src/persistence/recovery-snapshot.js'
 import { REPLY_CEILING_BYTES } from '../../../src/server/reply-ceiling.js'
+import { columnForIndex } from '../../../src/persistence/fts-columns.js'
 
 // ── journal-recall ──────────────────────────────────────────────────────
 
@@ -1025,6 +1026,54 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
     const row = recoveryRows(w).find((r) => r.node_id === w.recovery!.nodeId)!
     expect(decodeContent(row.content)).toBe(w.recovery!.before)
     expect(exportNode(w, w.recovery!.nodeId)['content']).toBe(w.recovery!.before)
+  })
+
+  // ── D909: a recovery snapshot ranks like tool output ────────────────
+  reg.define(/^a live chapter summary, an older finding, and a recovery snapshot the drain wrote quoting both for the query "([^"]+)"$/, async (w: RecallWorld, q$) => {
+    await openLiveStore(w)
+    const finding = (await w.store!.insert('finding: what I was working on was the valve rework; the next step was the lock test, which was blocked', { metadata: { type: 'note' }, createdAt: T0 - 3600 })).nodeId
+    const chapter = (await w.store!.insert('plan: what I am working on is the README install section; the next step is the doctor table', { metadata: { next_session: true }, createdAt: T0 - 60 })).nodeId
+    // The drain's own path: a claimed pre-compact snapshot whose recovery
+    // query is the orientation search, quoting what it finds.
+    w.store!.store.insertStaging({
+      sessionId: 's-recovery', role: 'snapshot', priority: 0, timestamp: T0,
+      content: JSON.stringify({ queries: [String(q$)], original_session_id: 's-before-compaction' }),
+    })
+    await drainAll(w)
+    const rows = recoveryRows(w)
+    expect(rows).toHaveLength(1)
+    const quoted = decodeContent(rows[0]!.content)
+    expect(quoted).toContain('the next step was the lock test')
+    expect(quoted).toContain('the next step is the doctor table')
+    w.recovery = { nodeId: rows[0]!.node_id, full: quoted, farToken: '', previewWord: '', sourceIds: [chapter, finding] }
+  })
+  reg.define(/^the session searches "([^"]+)"$/, async (w: RecallWorld, q$) => {
+    // The served search's defaults: fusion at 0.25 (D264, D273).
+    w.results = await w.store!.query(String(q$), { topK: 10, recencyWeight: 0.25 })
+  })
+  reg.define(/^the chapter summary and the finding rank above the recovery snapshot, which is still among the hits$/, (w: RecallWorld) => {
+    const order = w.results!.map((r) => r.nodeId)
+    const [chapter, finding] = w.recovery!.sourceIds
+    const snap = order.indexOf(w.recovery!.nodeId)
+    expect(snap, JSON.stringify(order)).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf(chapter!), JSON.stringify(order)).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf(finding!), JSON.stringify(order)).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf(chapter!)).toBeLessThan(snap)
+    expect(order.indexOf(finding!)).toBeLessThan(snap)
+    // Indexed in the tool column, as a tool event's words are.
+    const col = rawAll<{ c: number }>(w, 'SELECT index_col AS c FROM nodes WHERE node_id = ?', w.recovery!.nodeId)[0]!.c
+    expect(columnForIndex(col)).toBe('tool_text')
+  })
+  reg.define(/^a search filtered to source "([^"]+)" returns the recovery snapshot$/, async (w: RecallWorld, source$) => {
+    const hits = await w.store!.query('what was I working on, what was the next step', { topK: 10, recencyWeight: 0.25, metadataFilter: { source: String(source$) } })
+    expect(hits.map((h) => h.nodeId)).toEqual([w.recovery!.nodeId])
+    expect(exportNode(w, w.recovery!.nodeId)['content']).toBe(w.recovery!.full)
+  })
+  reg.define(/^a search that sets the tool weight to 0 still returns the recovery snapshot, last$/, async (w: RecallWorld) => {
+    const hits = await w.store!.query('what was I working on, what was the next step', { topK: 10, roleWeights: { tool: 0 } })
+    const order = hits.map((h) => h.nodeId)
+    expect(order.at(-1), JSON.stringify(order)).toBe(w.recovery!.nodeId)
+    expect(order).toEqual(expect.arrayContaining(w.recovery!.sourceIds))
   })
 
   // ── D287: the reply ceiling ──────────────────────────────────────────

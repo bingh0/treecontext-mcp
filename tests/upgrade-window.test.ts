@@ -189,6 +189,6 @@ describe('the upgrade\'s window: events wait whole and are replayed in order (re
     expect(got.rows).toEqual(expected.rows)
     // Each replayed row carries its event's moment, never the drain's.
     expect(got.newest).toBeLessThan(drainedAt)
-    expect(maxSupportedVersion).toBe(47)
+    expect(maxSupportedVersion).toBe(48)
   }, 900_000)
 })

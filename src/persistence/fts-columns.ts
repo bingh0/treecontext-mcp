@@ -11,6 +11,7 @@
  */
 
 import { JOURNAL_LINE_KINDS } from '../run-kinds.js'
+import { RECOVERY_SNAPSHOT_SOURCE } from './recovery-snapshot.js'
 
 export const FTS_COLUMNS = ['user_text', 'assistant_text', 'tool_text', 'note_text'] as const
 
@@ -18,6 +19,7 @@ export type FtsColumn = (typeof FTS_COLUMNS)[number]
 
 /**
  * First-match attribution rule (spec table):
+ *   0. source === 'recovery-snapshot' (machine output)  -> tool_text
  *   1. source !== 'auto-capture' (agent-authored)      -> note_text
  *   2. role === 'user'                                 -> user_text
  *   3. role === 'assistant' AND tool_name present       -> tool_text
@@ -25,9 +27,13 @@ export type FtsColumn = (typeof FTS_COLUMNS)[number]
  *   5. anything else (legacy/unknown)                   -> user_text (conservative)
  *  The journal's own captured lines (run-kinds.ts JOURNAL_LINE_KINDS: a
  *  resume's mark, a failed turn's row) rank as a tool event does (T3).
+ *  A recovery snapshot is the store's own machine output quoting the
+ *  journal: it ranks as a tool event does too, down-ranked, never dropped
+ *  (D909, amending D286; migration 048 moves the rows already indexed).
  */
 export function attributeColumn(meta: Record<string, unknown> | null | undefined): FtsColumn {
   if (!meta) return 'user_text'
+  if (meta['source'] === RECOVERY_SNAPSHOT_SOURCE) return 'tool_text'
   if (meta['source'] !== 'auto-capture') return 'note_text'
   if (typeof meta['kind'] === 'string' && JOURNAL_LINE_KINDS.includes(meta['kind'])) return 'tool_text'
   const role = meta['role']

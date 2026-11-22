@@ -180,6 +180,17 @@ Feature: Journal recall — a cold-started agent recovers prior context
     # Migration 030. The words stay; only the display cut and the indexed
     # view change. Retention never destroys, and this heal keeps to that.
 
+  @D909
+  Scenario: a recovery snapshot ranks like tool output, below the chapter summary and the finding it quotes
+    Given a live chapter summary, an older finding, and a recovery snapshot the drain wrote quoting both for the query "what was I working on, what was the next step"
+    When the session searches "what was I working on, what was the next step"
+    Then the chapter summary and the finding rank above the recovery snapshot, which is still among the hits
+    And a search filtered to source "recovery-snapshot" returns the recovery snapshot
+    And a search that sets the tool weight to 0 still returns the recovery snapshot, last
+    # The owner, 2026-11-22: on the real store a snapshot of 10-31 quoting
+    # an old finding ranked first for the orientation search, its quotes
+    # indexed as a note. Down-ranked, never dropped (D909, D286).
+
   @D287
   Scenario: a query reply never approaches the transport's message limit
     Given a store whose entries, returned whole, would make a reply far over the reply ceiling

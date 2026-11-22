@@ -154,7 +154,7 @@ re-run it, Claude Code keeps summarising idle sessions.
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
 
-- The store's schema moves from 37 to 47 (migrations 038 to 047, all
+- The store's schema moves from 37 to 48 (migrations 038 to 048, all
   additive) the first time a beta.5 server opens it, after the automatic
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
   beside it (the number is the schema the store was at). beta.4 then
@@ -171,6 +171,10 @@ re-run it, Claude Code keeps summarising idle sessions.
 - Migration 047 adds an index over notes by their text, so finding a
   subagent's own earlier note of the same words stays fast in a large
   store; no row changes.
+- Migration 048 indexes each recovery snapshot (the row the journal
+  writes after a compaction, quoting what it found) as tool output rather
+  than as a note, so it ranks below your notes and chapter summaries; its
+  content is unchanged and it is still found and exported.
 - Migration 044 also changes rows already in the store. Runs
   an earlier build recorded with "unnamed" as the opener or closer are
   named where the journal's own records show who (the call's own echo and
