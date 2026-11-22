@@ -306,6 +306,7 @@ export function runMigrations(
   }
 
   const applied: MigrationReport['applied'] = []
+  let passReport: ReturnType<typeof readRunByPassReport> = null
   const useExclusive = destructive.length > 0
 
   // The store is copied aside before any pending migration starts. A
@@ -484,6 +485,11 @@ export function runMigrations(
         }
         dbg('migration', 'applying', { version: bm.version, kind: bm.kind, description: bm.description })
         bm.up(db)
+        // D541, D548: the pass's report is read here, inside the transaction
+        // that wrote it, and said after COMMIT: a hook that claims the
+        // persisted notice while the verdict or VACUUM runs cannot silence
+        // the first open's line.
+        if (bm.version === RUN_BY_PASS_VERSION) passReport = readRunByPassReport(db)
         db.pragma('user_version', bm.version)
         applied.push({ version: bm.version, description: bm.description, kind: bm.kind })
       }
@@ -557,10 +563,7 @@ export function runMigrations(
   // as "unnamed" says what it did, once, whoever the caller is (`serve`
   // migrates before its own open, so the open that follows never applies
   // it): the persisted notice for the session hook stays as it is.
-  if (applied.some((a) => a.version === RUN_BY_PASS_VERSION)) {
-    const r = readRunByPassReport(db)
-    if (r !== null) warn(runByPassLine(r))
-  }
+  if (passReport !== null) warn(runByPassLine(passReport))
 
   // Terminal line: every run now ends in either 'complete' or a FAILED/
   // BLOCKED record above, so a log that stops after 'pending migrations'

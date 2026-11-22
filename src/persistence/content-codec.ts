@@ -93,7 +93,11 @@ export function decodeContent(value: string | Buffer | Uint8Array | null | undef
         'Content is zstd-encoded (flag 0x01) but this runtime\'s node:zlib has no zstdDecompressSync',
       )
     }
-    return zstdZlib().zstdDecompressSync!(payload).toString('utf8')
+    try {
+      return zstdZlib().zstdDecompressSync!(payload).toString('utf8')
+    } catch (cause) {
+      throw new ContentDecodeError('Content is zstd-encoded (flag 0x01) but its payload does not decompress', { cause })
+    }
   }
   throw new ContentDecodeError(
     `Unknown content encoding flag byte: 0x${(flag ?? 0).toString(16).padStart(2, '0')}`,

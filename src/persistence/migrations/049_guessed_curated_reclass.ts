@@ -23,7 +23,7 @@ const migration: Migration = {
     if (!hasTable(db, 'nodes')) return
     if (!(db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>).some((c) => c.name === 'dedup_class')) return
     db.prepare(
-      `UPDATE nodes SET dedup_class = ? WHERE dedup_class = 'curated'
+      `UPDATE nodes SET dedup_class = ? WHERE dedup_class = 'curated' AND json_valid(metadata_json)
          AND json_extract(metadata_json, '$._writer_src') IN (${GUESSED_WRITER_SRCS.map(() => '?').join(', ')})`,
     ).run(GUESSED_CURATED_CLASS, ...GUESSED_WRITER_SRCS)
   },

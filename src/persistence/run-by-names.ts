@@ -104,8 +104,9 @@ export class EchoBook {
    * The echo to attribute a row from (D541): a receipt of a call that
    * created the row, never a deduplicated repeat (a retry's receipt names no
    * writer, and can be stamped earlier than the creating one); of several,
-   * the first that meets the writer heal's time rule against the row's own
-   * time (`rowAt`, when given), else the first. A receipt whose content
+   * the nearest that meets the writer heal's time rule against the row's own
+   * time (`rowAt`, when given; none when none does, or when two that do name
+   * different callers), else the first. A receipt whose content
    * cannot be decoded is kept as it is and left out of the evidence, its
    * node id said once (D541, as migrations 024, 030 and 048 leave such rows).
    */
@@ -139,7 +140,16 @@ export class EchoBook {
     const list = book.get(nodeId)
     if (list === undefined || list.length === 0) return null
     if (rowAt === undefined) return list[0]!
-    return list.find((e) => Math.abs(e.createdAt - rowAt) <= ECHO_HEAL_WINDOW_SECS) ?? list[0]!
+    // Only a creating receipt inside the heal's window can name the row's
+    // writer; the nearest in time is the one. Two inside the window that name
+    // different callers cannot be told apart, and a wrong opener named is
+    // worse than "never identified": none.
+    const inside = list.filter((e) => Math.abs(e.createdAt - rowAt) <= ECHO_HEAL_WINDOW_SECS)
+      .sort((a, b) => Math.abs(a.createdAt - rowAt) - Math.abs(b.createdAt - rowAt))
+    if (inside.length === 0) return null
+    const callerOf = (e: EchoSeen): string => JSON.stringify(echoCallerOf(this.db, session, e.meta))
+    if (inside.some((e) => callerOf(e) !== callerOf(inside[0]!))) return null
+    return inside[0]!
   }
 }
 

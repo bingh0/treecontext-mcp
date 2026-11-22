@@ -33,6 +33,7 @@
  */
 import { expect } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
+import { copyFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
@@ -42,6 +43,12 @@ import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs
 import { WORKFLOW_SUBAGENT_START_LINE, WORKFLOW_RUNNING_START_LINE } from '../../../src/hooks/subagent-start.js'
 import { spawnCli } from '../../helpers/cli-spawn.js'
 import { drainStaging } from '../capture-harness.js'
+import { FlatStore } from '../../../src/flat-store.js'
+import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
+import { decodeContent } from '../../../src/persistence/content-codec.js'
+import { indexTextFor, applyLiftedBoundaries } from '../../../src/persistence/index-text.js'
+import { columnForIndex, ftsColumnValues, FTS_COLUMNS } from '../../../src/persistence/fts-columns.js'
+import { TS_ROOT } from '../proc.js'
 
 type Reader = 'the session-start packet' | 'the status' | 'the doctor'
 
@@ -55,8 +62,10 @@ export interface WorkflowBriefsWorld extends RunWorld {
   readerText?: string
   /** Rows exactly as SQLite held them before the store was run, by id. */
   heldRows?: Record<string, Record<string, string>>
-  /** A distinctive term of the stored brief and the rows the search index finds it in, before the upgrade. */
-  heldSearch?: { term: string; ids: string[] }
+  /** What the search index held for each of those rows, before the upgrade. */
+  heldSearch?: Record<string, string[]>
+  /** The store is a published 0.1.0-beta.4 store with those rows put in; the upgrade is still to run. */
+  awaitingUpgrade?: boolean
   /** The launch of the recorded session a scenario names, and the launches
    *  replayed so far, in order. */
   launch?: RecordedLaunch
@@ -84,20 +93,87 @@ const briefRows = (w: WorkflowBriefsWorld): Array<{ node_id: string; role: strin
             FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'`)
 
 /** The text of every brief the store holds (what a hand-out would carry). */
-/** Every column of the rows of a run, each as SQLite quotes it (a blob in
- *  hex), keyed by row: "byte for byte" is every column, none left out. */
-const NODE_COLUMNS_ROW = (w: WorkflowBriefsWorld): string => sql<{ name: string }>(w, 'PRAGMA table_info(nodes)').map((c) => `'${c.name}', quote(${c.name})`).join(', ')
-const snapshotOfRun = (w: WorkflowBriefsWorld, run: string): Record<string, Record<string, string>> =>
-  Object.fromEntries(sql<{ node_id: string; row: string }>(w, `SELECT node_id, json_object(${NODE_COLUMNS_ROW(w)}) AS row FROM nodes WHERE json_extract(metadata_json, '$.run') = ?`, run)
+/** Every named column of the rows of a run, each as SQLite quotes it (a blob
+ *  in hex), keyed by row: "byte for byte" is every column, none left out. */
+const snapshotOfRun = (w: WorkflowBriefsWorld, run: string, columns?: string[]): Record<string, Record<string, string>> => {
+  const cols = columns ?? sql<{ name: string }>(w, 'PRAGMA table_info(nodes)').map((c) => c.name)
+  return Object.fromEntries(sql<{ node_id: string; row: string }>(w, `SELECT node_id, json_object(${cols.map((c) => `'${c}', quote(${c})`).join(', ')}) AS row FROM nodes WHERE json_extract(metadata_json, '$.run') = ?`, run)
     .map((r) => [r.node_id, JSON.parse(r.row) as Record<string, string>]))
+}
 /** The columns an upgrade is ruled to change in a row it keeps, and how: the
  *  capture sequence number (ruling 15) is given where the row had none, and
  *  where it had one it keeps it. */
 const RULED_TO_CHANGE: Record<string, (was: string, now: string) => boolean> = {
   insert_generation: (was, now) => was === 'NULL' || was === now,
 }
-const searchOf = (w: WorkflowBriefsWorld, term: string): string[] =>
-  sql<{ node_id: string }>(w, 'SELECT n.node_id FROM nodes_fts f JOIN nodes n ON n.rowid = f.rowid WHERE nodes_fts MATCH ? ORDER BY n.node_id', term).map((r) => r.node_id)
+/** What the search index holds for each row of a run: every term it indexed,
+ *  with its column and place (the index's own vocabulary, read through a
+ *  temporary table), and a column-qualified lookup of each word of the row's
+ *  text, as the ranked search runs one (among the run's rows: rows a later
+ *  session adds are not what the upgrade kept). */
+const searchHeldFor = (w: WorkflowBriefsWorld, run: string): Record<string, string[]> => {
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try {
+    db.exec("CREATE VIRTUAL TABLE temp.tc_vocab USING fts5vocab(main, nodes_fts, 'instance')")
+    const out: Record<string, string[]> = {}
+    const rows = db.prepare("SELECT rowid AS rid, node_id, content, index_col FROM nodes WHERE json_extract(metadata_json, '$.run') = ?").all(run) as Array<{ rid: number; node_id: string; content: Uint8Array | string; index_col: number | null }>
+    const ids = new Set(rows.map((r) => r.node_id))
+    for (const r of rows) {
+      const held = (db.prepare('SELECT col, term, offset FROM temp.tc_vocab WHERE doc = ? ORDER BY col, offset, term').all(r.rid) as Array<{ col: string; term: string; offset: number }>)
+        .map((v) => `${v.col}:${v.term}@${v.offset}`)
+      const col = columnForIndex(r.index_col)
+      const words = [...new Set(decodeContent(r.content).match(/[A-Za-z]{4,}/g) ?? [])].map((x) => x.toLowerCase()).sort()
+      const hits = words.map((x) => `${col}:${x} -> ${(db.prepare('SELECT n.node_id FROM nodes_fts f JOIN nodes n ON n.rowid = f.rowid WHERE nodes_fts MATCH ? ORDER BY n.node_id').all(`${col} : "${x}"`) as Array<{ node_id: string }>).map((h) => h.node_id).filter((id) => ids.has(id)).join(',')}`)
+      out[r.node_id] = [...held, ...hits]
+    }
+    return out
+  } finally { db.close() }
+}
+
+/**
+ * The store the Given describes, as the 0.1.0-beta.4 build left stores: a
+ * published beta.4 store (tests/fixtures/installs/0.1.0-beta.4/unnamed-runs/
+ * runs-0, schema 37) with the run, brief and checkpoints put in by plain
+ * SQL, their rows written by this build's own writers in a scratch store and
+ * their search entries made as the store makes them (a composed stand-in: no
+ * published build is at hand to write a brief). The upgrade is then still
+ * to run: the When opens the store, as the server does.
+ */
+async function composeOnBeta4Store(w: WorkflowBriefsWorld, run: string): Promise<void> {
+  const scratch = new DatabaseSync(w.dbPath!)
+  const rows = scratch.prepare("SELECT rowid AS rid, * FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY rowid").all(run) as Array<Record<string, unknown>>
+  scratch.close()
+  await w.store!.close()
+  for (const f of ['', '-wal', '-shm']) rmSync(`${w.dbPath}${f}`, { force: true })
+  copyFileSync(join(TS_ROOT, 'tests', 'fixtures', 'installs', '0.1.0-beta.4', 'unnamed-runs', 'runs-0', 'treecontext.db'), w.dbPath!)
+  const db = new DatabaseSync(w.dbPath!)
+  try {
+    const have = (db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>).map((c) => c.name)
+    const tree = (db.prepare("SELECT tree_id FROM trees WHERE namespace = 'project' ORDER BY ensemble_index").get() as { tree_id: number }).tree_id
+    const cols = have.filter((c) => c in rows[0]! && c !== 'rid')
+    const put = db.prepare(`INSERT INTO nodes (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+    const fts = db.prepare(`INSERT INTO nodes_fts(rowid, ${FTS_COLUMNS.join(', ')}) VALUES (?, ?, ?, ?, ?)`)
+    db.exec('BEGIN')
+    for (const r of rows) {
+      const out: Record<string, unknown> = { ...r, tree_id: tree, insert_generation: null }
+      const res = put.run(...cols.map((c) => out[c] as never))
+      const meta = applyLiftedBoundaries(JSON.parse(String(r['metadata_json'])) as Record<string, unknown>, r['index_len'] as number | null, r['preview_len'] as number | null)
+      fts.run(Number(res.lastInsertRowid), ...ftsColumnValues(columnForIndex(r['index_col'] as number | null), indexTextFor(decodeContent(r['content'] as Uint8Array | string), meta)))
+    }
+    db.exec('COMMIT')
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 37 })
+  } finally { db.close() }
+}
+
+/** The store opened by 0.1.0-beta.5, as its server opens it: the upgrade runs. */
+async function upgradeStore(w: WorkflowBriefsWorld): Promise<void> {
+  const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true, retentionInterval: 1_000_000_000 })
+  w.defer(() => store.close())
+  w.store = store
+  w.awaitingUpgrade = false
+  expect(sql(w, 'PRAGMA user_version')).toEqual([{ user_version: 49 }])
+  sessionStartHook(w)
+}
 
 const briefTexts = (w: WorkflowBriefsWorld): string[] => {
   const texts = sql<{ content: string }>(w, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'").map((r) => String(r.content))
@@ -438,15 +514,16 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     await briefAsAnEarlierBuildWrote(w, role!, run!, key!)
     await seedCheckpoints(w, run!, key!, Number(n))
     expect(briefRows(w).map((b) => b.role)).toEqual([role])
-    w.heldRows = snapshotOfRun(w, run!) as never
-    // A term only the brief holds, found by the search index before the upgrade.
-    const term = [...new Set(briefTexts(w).flatMap((t) => t.match(/[A-Za-z]{6,}/g) ?? []))].sort((a, b) => b.length - a.length)[0]!
-    w.heldSearch = { term, ids: searchOf(w, term) }
-    expect(w.heldSearch.ids.length, `the search index finds "${term}" before the upgrade`).toBeGreaterThan(0)
+    await composeOnBeta4Store(w, run!)
+    w.awaitingUpgrade = true
+    w.heldRows = snapshotOfRun(w, run!)
+    w.heldSearch = searchHeldFor(w, run!)
+    expect(sql(w, 'PRAGMA user_version'), 'the store is the beta.4 build\'s').toEqual([{ user_version: 37 }])
     expect(Object.keys(w.heldRows)).toHaveLength(1 + 1 + Number(n))
   })
 
-  define(/^0\.1\.0-beta\.5 runs on that store and a workflow starts a subagent of the type "([^"]+)"$/, (w, type) => {
+  define(/^0\.1\.0-beta\.5 runs on that store and a workflow starts a subagent of the type "([^"]+)"$/, async (w, type) => {
+    if (w.awaitingUpgrade) await upgradeStore(w)
     recordWorkflow(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
     const start = subagentStartLines(w)
     expect(start).toHaveLength(1)
@@ -466,17 +543,22 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
   })
 
   define(/^a reader of the store by plain SQL finds the brief row, the run "([^"]+)" and checkpoint number (\d+) unchanged byte for byte$/, (w, run, n) => {
-    const now = snapshotOfRun(w, run!)
-    for (const [id, was] of Object.entries(w.heldRows!)) {
-      expect(Object.keys(now[id] ?? {}), `row ${id} still there with every column`).toEqual(Object.keys(was))
-      for (const [col, v] of Object.entries(was)) {
+    expect(sql(w, 'PRAGMA user_version'), 'the store was upgraded').toEqual([{ user_version: 49 }])
+    const was = w.heldRows!
+    // The columns the earlier store had: any column since added is the
+    // upgrade's own and no row's word.
+    const now = snapshotOfRun(w, run!, Object.keys(Object.values(was)[0]!))
+    for (const [id, row] of Object.entries(was)) {
+      expect(now[id], `row ${id} still there`).toBeDefined()
+      for (const [col, v] of Object.entries(row)) {
         const ruled = RULED_TO_CHANGE[col]
         if (ruled !== undefined) expect(ruled(v, now[id]![col]!), `row ${id} column ${col}: ${v} to ${now[id]![col]}`).toBe(true)
         else expect(now[id]![col], `row ${id} column ${col} as it was`).toBe(v)
       }
     }
-    // The search index finds the brief's own term in the same rows.
-    expect(searchOf(w, w.heldSearch!.term)).toEqual(w.heldSearch!.ids)
+    // The search index holds the same terms for each row, and finds each
+    // word of its text in the column it was indexed in, in the same rows.
+    expect(searchHeldFor(w, run!)).toEqual(w.heldSearch)
     expect(briefRows(w)).toHaveLength(1)
     const cps = sql(w, `SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'checkpoint' AND json_extract(metadata_json, '$.run') = ? AND json_extract(metadata_json, '$._checkpoint_number') = ?`, run!, Number(n))
     expect(cps).toHaveLength(1)
