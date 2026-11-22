@@ -97,7 +97,7 @@ import {
 } from './workflow-runs.js'
 import { registryChainOf } from './persistence/session-registry.js'
 import { countLineFilterOf, withMovedHistory } from './fork-history-read.js'
-import { ownerOf, type LaneRef } from './fork-owner.js'
+import { ownerOf, laneSessionsWithMoved, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
@@ -1980,7 +1980,8 @@ export class FlatStore implements MemoryStore {
         }, o.at)
       }
       retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)
-      releaseReply(this.db, ref)
+      // The reply is held on the lane's row, at its present owner (Neon 1).
+      releaseReply(this.db, { sessionId: lane.sessionId, agentId: ref.agentId })
       return { summaryId, stamp, run: lane.run }
     }, { mode: 'immediate' })
     if (done === null) return null
@@ -2197,10 +2198,13 @@ export class FlatStore implements MemoryStore {
     const leg = legOf(this.db, ref)
     if (!leg) return null
     const worker = leg.kind === 'worker'
+    // D904: a subagent leg a fork's link moved keeps a late stop's return
+    // row under the session the stop came in.
+    const sessions = worker ? [ref.sessionId] : laneSessionsWithMoved(this.db, ref.sessionId, ref.agentId)
     const r = this.db.prepare(
-      `SELECT node_id FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = ?
+      `SELECT node_id FROM nodes WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$.kind') = ?
           ${worker ? '' : "AND json_extract(metadata_json, '$._writer_agent_id') = ?"} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    ).get(...(worker ? [ref.sessionId, SUBAGENT_SUMMARY_KIND] : [ref.sessionId, SUBAGENT_SUMMARY_KIND, ref.agentId])) as { node_id: string } | undefined
+    ).get(...(worker ? [...sessions, SUBAGENT_SUMMARY_KIND] : [...sessions, SUBAGENT_SUMMARY_KIND, ref.agentId])) as { node_id: string } | undefined
     return r?.node_id ?? null
   }
 

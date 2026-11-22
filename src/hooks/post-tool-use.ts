@@ -18,6 +18,7 @@ import {
 import { dbg } from '../debug.js'
 import { actingSessionOf, actingSessionAt } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
+import { laneSessionsWithMoved } from '../fork-owner.js'
 import { eventNowSec, replaying, replayGap } from './replay-context.js'
 import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
 import { hookClientFrom, clientStatesOutcome, isCodexHook } from './hook-client.js'
@@ -97,10 +98,13 @@ export function legPointerFor(dbPath: string, sessionId: string, agentId: string
     if (!hasLegColumns(db)) return null
     const leg = legOf(db, { sessionId, agentId })
     if (!leg || leg.kind !== 'subagent' || (leg.run === null && leg.keyCandidates.length === 0)) return null
+    // D904: a leg a fork's link moved keeps a late stop's return row under
+    // the session the stop came in.
+    const sessions = laneSessionsWithMoved(db as never, sessionId, agentId)
     const row = db.prepare(
-      `SELECT node_id, metadata_json FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
+      `SELECT node_id, metadata_json FROM nodes WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?
           AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    ).get(sessionId, agentId, SUBAGENT_SUMMARY_KIND) as { node_id: string; metadata_json: string } | undefined
+    ).get(...sessions, agentId, SUBAGENT_SUMMARY_KIND) as { node_id: string; metadata_json: string } | undefined
     if (!row) {
       return `treecontext: the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${agentId}) left no summary row in the store yet; `
         + 'its key lookup says how it ended.'

@@ -31,6 +31,7 @@ import {
   type LegRegistration, type PhantomPass,
 } from './persistence/leg-registry.js'
 import { agentWriterOf, workflowLaneStateOf, ENDED_NO_STOP, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { laneSessionsWithMoved, ownerOf } from './fork-owner.js'
 import { OUTCOME_NO_STOP } from './subagent-endings.js'
 import type { ProcessProbe } from './persistence/process-probe.js'
 import { SUBAGENT_SUMMARY_KIND } from './handoff.js'
@@ -152,13 +153,15 @@ export function importedLegsNotRegistered(
 
 /** The SQL that picks a leg's lane (D289's recipe): a worker's lane is its
  *  whole session; a subagent's is its session and its own agent id. */
-function laneWhere(leg: Pick<LegRegistration, 'kind' | 'agentId'>): string {
+function laneWhere(db: RunReadHandle, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): string {
   return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID
     ? 'session_key = ?'
-    : "session_key = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?"
+    : `session_key IN (${laneSessionsWithMoved(db as unknown as RegistryHandle, leg.sessionId, leg.agentId).map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?`
 }
-function laneParams(leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): unknown[] {
-  return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? [leg.sessionId] : [leg.sessionId, leg.agentId]
+/** D904: a subagent leg a fork's link moved has its rows read under its
+ *  present session and the sessions it was moved from. */
+function laneParams(db: RunReadHandle, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): unknown[] {
+  return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? [leg.sessionId] : [...laneSessionsWithMoved(db as unknown as RegistryHandle, leg.sessionId, leg.agentId), leg.agentId]
 }
 
 /** The checkpoints a leg wrote in its own lane under a run's key (D279,
@@ -173,8 +176,8 @@ export function checkpointsWrittenBy(
 
 /** D312: the moment of the newest row in a leg's lane, or null. */
 export function lastWriteOf(db: RunReadHandle, treeId: number | null, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): number | null {
-  const r = db.prepare(`SELECT MAX(created_at) AS t FROM nodes WHERE ${treeClause(treeId)} AND ${laneWhere(leg)}`)
-    .get(...treeParams(treeId), ...laneParams(leg)) as { t: number | null } | undefined
+  const r = db.prepare(`SELECT MAX(created_at) AS t FROM nodes WHERE ${treeClause(treeId)} AND ${laneWhere(db, leg)}`)
+    .get(...treeParams(treeId), ...laneParams(db, leg)) as { t: number | null } | undefined
   return r?.t ?? null
 }
 
@@ -341,8 +344,10 @@ function liveLegWords(db: RegistryHandle, reg: { sessionId: string; agentId: str
 export function legReturnOf(db: RunReadHandle & RegistryHandle, treeId: number | null, cp: CheckpointRecord): LegReturn {
   const name = checkpointName(cp.number)
   if (cp.imported) return importedReturnOf(db, treeId, cp)
+  // D904: the leg is read at its present owner, where a fork's link moved
+  // it after it wrote the checkpoint under the original's id.
   const reg = cp.sessionKey !== null && cp.writerAgentId !== null && cp.writerAgentId !== ''
-    ? legOf(db, { sessionId: cp.sessionKey, agentId: cp.writerAgentId }) : null
+    ? legOf(db, { sessionId: ownerOf(db, { sessionId: cp.sessionKey, agentId: cp.writerAgentId }), agentId: cp.writerAgentId }) : null
   if (!reg) {
     return { leg: null, summary: null, line: `${capital(name)} was written by "${cp.writer}", not by a registered leg, so there is no leg return to point to.` }
   }
@@ -351,9 +356,9 @@ export function legReturnOf(db: RunReadHandle & RegistryHandle, treeId: number |
   const role = reg.role ?? reg.agentId
   const row = db.prepare(
     `SELECT node_id, created_at, metadata_json FROM nodes
-      WHERE ${treeClause(treeId)} AND ${laneWhere(reg)} AND json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}'
+      WHERE ${treeClause(treeId)} AND ${laneWhere(db, reg)} AND json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}'
       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-  ).get(...treeParams(treeId), ...laneParams(reg)) as { node_id: string; created_at: number; metadata_json: string | null } | undefined
+  ).get(...treeParams(treeId), ...laneParams(db, reg)) as { node_id: string; created_at: number; metadata_json: string | null } | undefined
   if (!row) {
     // A live leg that is a workflow's subagent reads "not yet ended" (the
     // owner's ruling of 2026-11-19); an Agent-tool leg keeps "live" (D547).

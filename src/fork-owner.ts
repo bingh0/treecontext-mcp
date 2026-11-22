@@ -219,3 +219,13 @@ export function movedFromOf(db: RegistryHandle, sessions: readonly string[], age
   }
   return out
 }
+
+/** D904: the sessions a subagent lane's rows may sit in: its present
+ *  session, then every session a fork's link moved the lane from (a late
+ *  stop under the original's id keeps its return row there). With no fork
+ *  link, the present session alone, as before forks. */
+export function laneSessionsWithMoved(db: RegistryHandle, sessionId: string, agentId: string): string[] {
+  let from: string[] = []
+  try { from = movedFromOf(db, [sessionId], agentId) } catch { from = [] }
+  return [sessionId, ...from]
+}

@@ -43,6 +43,7 @@ import {
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
+import { movedFromOf } from './fork-owner.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
 
@@ -295,7 +296,17 @@ export function endingOf(db: RegistryHandle, sessionId: string, agentId: string)
  *  for a workflow lane, the sessions that continue it across a /clear,
  *  whose ids its later events carry (D489). */
 function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
-  return r.workflow_run ? sessionsContinuing(db, r.session_id) : [r.session_id]
+  return [...(r.workflow_run ? sessionsContinuing(db, r.session_id) : [r.session_id]), ...movedSessionsOf(db, r)]
+}
+
+/** D904: the sessions a lane a fork's link moved was moved from, each with
+ *  the sessions continuing it across a /clear: a late stop under the
+ *  original's id writes the lane's summary there. Empty with no fork link,
+ *  so a lane reads as before forks. */
+function movedSessionsOf(db: RegistryHandle, r: Pick<RawReg, 'session_id' | 'agent_id'>): string[] {
+  let from: string[] = []
+  try { from = movedFromOf(db, [r.session_id], r.agent_id) } catch { from = [] }
+  return from.flatMap((f) => sessionsContinuing(db, f))
 }
 
 /** A session and the sessions that continue it across a /clear, oldest
@@ -369,7 +380,7 @@ function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
  *  rows sit in (a run of a thousand lanes is one or two sessions), never
  *  one scan per lane; each lane takes the newest of its own sessions'. */
 function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[]): Map<string, { at: number; nodeId: string }> {
-  const sessionsOf = (r: RawReg): string[] => (r.workflow_run ? chainOf(r.session_id) : [r.session_id])
+  const sessionsOf = (r: RawReg): string[] => [...(r.workflow_run ? chainOf(r.session_id) : [r.session_id]), ...movedSessionsOf(db, r)]
   // Only a lane whose own stop came in its latest life can read "ended
   // with a summary", and only by a summary from that life on: the read is
   // of those lanes' sessions, from the earliest such life, by the session

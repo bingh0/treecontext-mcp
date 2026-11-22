@@ -18,6 +18,9 @@ import { recordForkLinkMoving, moveRow } from '../src/fork-move.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { settleFromStagedEchoes } from '../src/hooks/subagent-stop.js'
 import { clearPacketHistoryOf } from '../src/fork-history-read.js'
+import { endingOf, lanesOfRun, recordReply, OUTCOME_WITH_SUMMARY } from '../src/subagent-endings.js'
+import { legPointerFor } from '../src/hooks/post-tool-use.js'
+import { lookupKey } from '../src/key-lookup.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 const dirs: string[] = []
@@ -116,4 +119,61 @@ describe('Neon 6 (second reading): a branch\'s /clear packet stops at the branch
       expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual({ chain: ['S3', 'S2'], cut: { origin: 'S1', at: 121 } })
     })
   })
+})
+
+describe('Neon 1 (second reading): a late stop under the original of a lane moved to a branch is read as ended with its summary', () => {
+  const setup = async (fork: boolean): Promise<{ s: FlatStore; path: string; owner: string }> => {
+    const { s, path } = await fresh()
+    onDb(path, (db) => {
+      registerSelf(db as never, 'S1', MAIN, 100)
+      db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run('t1', 'r1', 'S1', 110)
+      registerSubagent(db as never, 'S1', 'a2', 'workflow-subagent', MAIN, 111)
+      db.prepare("UPDATE session_registry SET workflow_run = 'r1' WHERE session_id = 'S1' AND agent_id = 'a2'").run()
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a2' }, { tool: 'StructuredOutput', text: 'late report', cut: null }, 115)).toBe(true)
+      if (fork) { end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121) }
+    })
+    const owner = fork ? 'S2' : 'S1'
+    // The stop under the original's id, the lane read at its owner (the
+    // stop hook's LaneRef).
+    expect(s.retireWorkflowLane({ sessionId: 'S1', agentId: 'a2', ...(fork ? { laneSessionId: 'S2' } : {}) } as never, { report: 'late report', at: 130 })).not.toBeNull()
+    return { s, path, owner }
+  }
+  for (const fork of [true, false]) {
+    it(fork ? 'moved to a branch: its ending, the run\'s lane and its held reply' : 'control, no fork: the same, as before forks', async () => {
+      const { s, path, owner } = await setup(fork)
+      onDb(path, (db) => {
+        const summary = (db.prepare("SELECT node_id, session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'").all() as Array<{ node_id: string; session_key: string }>)
+        expect(summary.map((r) => r.session_key)).toEqual(['S1'])
+        expect(endingOf(db as never, owner, 'a2')?.outcome).toBe(OUTCOME_WITH_SUMMARY)
+        const lane = lanesOfRun(db as never, 'r1')
+        expect(lane.map((l) => [l.session_id, l.outcome, l.summary])).toEqual([[owner, OUTCOME_WITH_SUMMARY, summary[0]!.node_id]])
+        expect(db.prepare("SELECT reply FROM session_registry WHERE agent_id = 'a2'").all()).toEqual([{ reply: null }])
+      })
+      await s.close()
+    })
+  }
+})
+
+describe('Neon 1 (second reading): a briefed leg moved to a branch, its late stop under the original, has its return found', () => {
+  for (const fork of [true, false]) {
+    it(fork ? 'the Agent tool\'s pointer, the key lookup and the leg\'s summary read find the return row the stop kept under the original' : 'control, no fork: the same, as before forks', async () => {
+      const { s, path } = await fresh()
+      onDb(path, (db) => {
+        registerSelf(db as never, 'S1', MAIN, 100)
+        registerSubagent(db as never, 'S1', 'a-builder', 'builder', MAIN, 110)
+        registerSubagentLeg(db as never, { sessionId: 'S1', agentId: 'a-builder', role: 'builder' }, { run: 'r1', key: 'login-form', keySrc: 'own', checkpointer: 'builder' }, { at: 110 })
+      })
+      await s.writeCheckpoint('the login form: fields done, the submit next', { run: 'r1', key: 'login-form', leg: { sessionId: 'S1', agentId: 'a-builder' } })
+      if (fork) onDb(path, (db) => { end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121) })
+      const owner = fork ? 'S2' : 'S1'
+      const { summaryId } = s.retireHooksLeg({ sessionId: 'S1', agentId: 'a-builder', ...(fork ? { laneSessionId: 'S2' } : {}) } as never, { report: 'the login form is done', at: 130 })
+      expect(summaryId).not.toBeNull()
+      expect(s.legSummaryOf({ sessionId: owner, agentId: 'a-builder' })).toBe(summaryId)
+      const pointer = legPointerFor(path, owner, 'a-builder')
+      expect(pointer).toContain(summaryId!)
+      const lookup = onDb(path, (db) => lookupKey(db as never, null, { run: 'r1', key: 'login-form', phantomPass: false }))
+      expect(lookup.checkpoints.map((c) => c.legReturn.summary?.nodeId ?? null)).toEqual([summaryId])
+      await s.close()
+    })
+  }
 })
