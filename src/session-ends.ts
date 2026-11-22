@@ -224,7 +224,8 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
  *    published layout; not verified on a machine with the npm install), is
  *    the script it runs: the first positional argument after node's flags.
  *    That path as an argument of another script, or after an eval, print,
- *    check, interactive or stdin flag is not evidence (D950).
+ *    check, interactive, run, test, watch or stdin flag, or after a flag this
+ *    build does not know, is not evidence (D950).
  * What it cannot tell: a wrapper copied or linked to such a path, a client
  * renamed on disk or installed elsewhere, a client whose executable cannot
  * be read (another user's process) and whose argv[0] is not one of these.
@@ -244,27 +245,71 @@ export interface ProcessIdentity { exe: string | null; argv: string[] }
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 /** The script a node process runs (D950): the first positional argument
- *  after node's own flags, or the one after `--`. A flag `--name=value` is one
- *  token; a flag known to take a separate value consumes the next token; any
- *  other flag is skipped (one that in fact takes a separate value makes its
- *  value the "script", which then matches nothing: not tracked, the safe
- *  direction). A flag after which the script is not the next positional
- *  (eval, print, check, interactive, stdin) means no script is recognised. */
-const NODE_NO_SCRIPT_FLAGS: ReadonlySet<string> = new Set(['-e', '--eval', '-p', '--print', '-c', '--check', '-i', '--interactive', '-'])
+ *  after node's flags, or the one after `--`. A flag is passed over only
+ *  where it is known: on the list of flags that take no value, or on the list
+ *  of flags that take a value, which consume the next token (node accepts the
+ *  value apart or as `--name=value`, one token). Any other token that starts
+ *  with `-` leaves the layout not recognised and no script is read: an
+ *  unknown flag may take a value, and that value would be read as the script.
+ *  Not recognised means not tracked, never gone.
+ *  The lists were drawn from `node --help` of Node v24.22.3: every option it
+ *  lists, those shown as `--name=...` (and any alias of one) as taking a
+ *  value, plus V8's `--max-old-space-size`. Left out on purpose, so they are
+ *  not recognised: the flags after which the script is not the next
+ *  positional or which run no script (-e/--eval, -p/--print, every combined
+ *  short form, -c/--check, -i/--interactive, `-`, --run, --test, --watch,
+ *  --help, --version, --v8-options, --completion-bash, --prof-process,
+ *  --build-snapshot, --build-snapshot-config, --entry-url,
+ *  --experimental-sea-config). A newer node's new flag is not recognised
+ *  until added. */
 const NODE_VALUE_FLAGS: ReadonlySet<string> = new Set([
-  '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists', '--max-old-space-size', '--dns-result-order',
-  '--title', '--conditions', '-C', '--inspect-port', '--cpu-prof-dir', '--diagnostic-dir', '--redirect-warnings', '--trace-event-categories',
-  '--input-type', '--stack-trace-limit', '--watch-path',
+  '--allow-fs-read', '--allow-fs-write', '--conditions', '--cpu-prof-dir', '--cpu-prof-interval', '--cpu-prof-name', '--debug-port',
+  '--diagnostic-dir', '--disable-proto', '--disable-warning', '--dns-result-order', '--env-file', '--env-file-if-exists',
+  '--experimental-config-file', '--experimental-default-config-file', '--experimental-loader', '--experimental-package-map',
+  '--experimental-test-isolation', '--experimental-test-tag-filter', '--heap-prof-dir', '--heap-prof-interval', '--heap-prof-name',
+  '--heapsnapshot-near-heap-limit', '--heapsnapshot-signal', '--icu-data-dir', '--import', '--input-type', '--inspect-port', '--inspect-publish-uid',
+  '--loader', '--localstorage-file', '--max-http-header-size', '--max-old-space-size', '--max-old-space-size-percentage',
+  '--network-family-autoselection-attempt-timeout', '--openssl-config', '--redirect-warnings', '--report-dir', '--report-directory',
+  '--report-filename', '--report-signal', '--require', '--secure-heap', '--secure-heap-min', '--snapshot-blob', '--test-concurrency',
+  '--test-coverage-branches', '--test-coverage-exclude', '--test-coverage-functions', '--test-coverage-include', '--test-coverage-lines',
+  '--test-global-setup', '--test-isolation', '--test-name-pattern', '--test-random-seed', '--test-reporter', '--test-reporter-destination',
+  '--test-rerun-failures', '--test-shard', '--test-skip-pattern', '--test-timeout', '--title', '--tls-cipher-list', '--tls-keylog',
+  '--trace-event-categories', '--trace-event-file-pattern', '--trace-require-module', '--unhandled-rejections', '--use-largepages', '--v8-pool-size',
+  '--watch-kill-signal', '--watch-path', '-C', '-r',
 ])
+const NODE_PLAIN_FLAGS: ReadonlySet<string> = new Set([
+  '--abort-on-uncaught-exception', '--allow-addons', '--allow-child-process', '--allow-inspector', '--allow-openssl-store', '--allow-wasi',
+  '--allow-worker', '--cpu-prof', '--disable-sigusr1', '--disable-wasm-trap-handler', '--disallow-code-generation-from-strings',
+  '--enable-etw-stack-walking', '--enable-fips', '--enable-fips-indicator-events', '--enable-network-family-autoselection', '--enable-source-maps',
+  '--experimental-addon-modules', '--experimental-eventsource', '--experimental-import-meta-resolve', '--experimental-import-text',
+  '--experimental-inspector-network-resource', '--experimental-network-inspection', '--experimental-print-required-tla',
+  '--experimental-storage-inspection', '--experimental-stream-iter', '--experimental-strip-types', '--experimental-test-coverage',
+  '--experimental-test-module-mocks', '--experimental-transform-types', '--experimental-vm-modules', '--experimental-webstorage',
+  '--experimental-worker-inspection', '--expose-gc', '--force-context-aware', '--force-fips', '--force-node-api-uncaught-exceptions-policy',
+  '--frozen-intrinsics', '--heap-prof', '--insecure-http-parser', '--inspect', '--inspect-brk', '--inspect-wait',
+  '--interpreted-frames-native-stack', '--jitless', '--no-addons', '--no-async-context-frame', '--no-deprecation', '--no-experimental-detect-module',
+  '--no-experimental-global-navigator', '--no-experimental-repl-await', '--no-experimental-require-module', '--no-experimental-sqlite',
+  '--no-experimental-websocket', '--no-extra-info-on-fatal-exception', '--no-force-async-hooks-checks', '--no-global-search-paths',
+  '--no-network-family-autoselection', '--no-require-module', '--no-strip-types', '--no-warnings', '--node-memory-debug',
+  '--openssl-legacy-provider', '--openssl-shared-config', '--pending-deprecation', '--permission', '--permission-audit', '--preserve-symlinks',
+  '--preserve-symlinks-main', '--prof', '--report-compact', '--report-exclude-env', '--report-exclude-network', '--report-on-fatalerror',
+  '--report-on-signal', '--report-uncaught-exception', '--test-force-exit', '--test-only', '--test-randomize', '--test-update-snapshots',
+  '--throw-deprecation', '--tls-max-v1.2', '--tls-max-v1.3', '--tls-min-v1.0', '--tls-min-v1.1', '--tls-min-v1.2', '--tls-min-v1.3',
+  '--trace-deprecation', '--trace-env', '--trace-env-js-stack', '--trace-env-native-stack', '--trace-exit', '--trace-promises', '--trace-sigint',
+  '--trace-sync-io', '--trace-tls', '--trace-uncaught', '--trace-warnings', '--track-heap-objects', '--use-bundled-ca', '--use-env-proxy',
+  '--use-openssl-ca', '--use-system-ca', '--watch-preserve-output', '--zero-fill-buffers',
+])
+
 function nodeScriptOf(argv: readonly string[]): string | null {
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!
     if (a === '--') return argv[i + 1] ?? null
-    if (a === '-') return null
     if (!a.startsWith('-')) return a
-    const name = a.split('=')[0]!
-    if (NODE_NO_SCRIPT_FLAGS.has(name)) return null
-    if (!a.includes('=') && NODE_VALUE_FLAGS.has(name)) i++
+    const eq = a.indexOf('=')
+    const name = eq === -1 ? a : a.slice(0, eq)
+    if (eq === -1 && NODE_VALUE_FLAGS.has(name)) { i++; continue }
+    if (NODE_VALUE_FLAGS.has(name) || NODE_PLAIN_FLAGS.has(name)) continue
+    return null
   }
   return null
 }

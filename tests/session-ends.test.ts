@@ -162,12 +162,24 @@ describe('what a start leaves as it is, and says why', () => {
     const entry = '/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js'
     const node = (...argv: string[]): ReturnType<typeof clientOf> => clientOf({ exe: '/usr/bin/node', argv: ['node', ...argv] })
     expect(node('--no-warnings', entry, '--resume')).toBe('claude')
-    for (const flags of [['--use-system-ca'], ['--dns-result-order=ipv4first'], ['-r', '/tmp/m.js'], ['--import', 'mod'], ['--env-file', 'f'], ['--max-old-space-size', '8192'], ['--max-old-space-size=8192', '--'], ['--require=x', '--some-unknown']]) {
+    for (const flags of [['--use-system-ca'], ['--dns-result-order=ipv4first'], ['-r', '/tmp/m.js'], ['--import', 'mod'], ['--env-file', 'f'], ['--max-old-space-size', '8192'], ['--max-old-space-size=8192', '--'], ['--require=x', '--use-system-ca']]) {
       expect(node(...flags, entry), flags.join(' ')).toBe('claude')
     }
     expect(node('/tmp/hook-wrapper.cjs', entry)).toBeNull()
     for (const f of ['-e', '--eval', '-p', '--print', '-c', '--check', '-i', '--interactive', '-', '--eval=1', '-p=1']) expect(node(f, '1', entry), f).toBeNull()
     expect(node('--unknown-flag-with-value', 'v', entry)).toBeNull()
+    expect(node('--eval=1', entry)).toBeNull()
+    expect(node('--print=1', entry)).toBeNull()
+    expect(node('-pe', '1', entry)).toBeNull()
+    expect(node('-pe', entry)).toBeNull()
+    expect(node('--run', entry, '/tmp/wrapper.js')).toBeNull()
+    expect(node('--test', entry)).toBeNull()
+    expect(node('--watch', entry)).toBeNull()
+    expect(node('inspect', entry)).toBeNull()
+    for (const f of ['--disable-warning', '--report-dir', '--openssl-config', '--icu-data-dir', '--snapshot-blob', '--localstorage-file', '--test-reporter-destination', '--experimental-config-file']) {
+      expect(node(f, entry, '/tmp/wrapper.js'), f).toBeNull()
+      expect(node(f, 'v', entry), f).toBe('claude')
+    }
     expect(recordableClientProcess(1, () => ({ exe: v, argv: ['claude'] }))).toBe(false)
   })
 
@@ -571,6 +583,20 @@ describe('a session found gone is settled on the whole tuple it was judged on, a
       recordSessionProcess(db, 'S1', 777, { probe: { ...probe, exists: () => true, startMoment: () => 1 }, recordable: () => true, at: 21, source: 'resume' })
       expect(inImmediate(db, () => settleGoneSession(db, judged!, { noticingSession: 'S2', at: 20 }))).toBe(false)
       expect(db.prepare("SELECT ended, resumed_at FROM session_registry WHERE session_id = 'S1'").get()).toMatchObject({ ended: null, resumed_at: 21 })
+    })
+  })
+  it('a session settled by another start between the verdict and the write is not reported by this pass', async () => {
+    await withDb((db) => {
+      db.prepare("INSERT INTO session_registry(session_id,agent_id,started_at) VALUES('S1','',1)").run()
+      db.prepare("INSERT INTO workflow_launches(task_id,run,session_id,launched_at) VALUES('t1','r1','S1',1)").run()
+      recordSessionProcess(db, 'S1', 777, { probe, recordable: () => true, at: 1, source: 'startup' })
+      db.prepare("UPDATE session_registry SET ended = 'session-end' WHERE session_id = 'S1'").run()
+      // the other start settles it from inside the verdict's own callback
+      const waiting = (): boolean => {
+        db.prepare("UPDATE workflow_launches SET unlisted_at = 19 WHERE task_id = 't1'").run()
+        return false
+      }
+      expect(noticeGoneSessions(db, { session: 'S2', at: 20, probe, waiting }).gone).toEqual([])
     })
   })
   it('a session whose verdict was made while another start settled it first is reported once', async () => {

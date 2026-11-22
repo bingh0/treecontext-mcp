@@ -6811,11 +6811,11 @@ D911 2026-11-22 [I] amends D373
 
 D950 2026-11-22 [I] amends D528
   trig:  a session starts, and its own parent process, the client's, is a node process [I]
-  resp:  node is read as the Claude Code npm launcher only where that package's entry script is the script it runs: the first positional argument after node's flags (a flag `--name=value` is one token, a flag known to take a separate value takes the next), or the one after `--`; the path as an argument of another script, or after an eval, print, check, interactive or stdin flag, is not evidence, and no process is recorded, so its session is never found gone [I]
-  sib:   none -- a short-lived node hook wrapper that is handed the client's path as data recorded as the client, and a live session settled when it exits, is what this prevents, not a behaviour
+  resp:  node is read as the Claude Code npm launcher only where that package's entry script is the script it runs: the first positional argument after node's flags, or the one after `--`; a flag is passed over only where it is known, a node option that takes no value, or one that takes a value (the next token, or `--name=value` as one token); any other flag, the flags after which the script is not the next positional or that run no script (`-e`, `-p`, `-c`, `-i`, `-`, `--run`, `--test`, `--watch` and their kin) and every combined short form among them, leaves the layout not recognised; the path as an argument of another script is not evidence either, and no process is recorded in any of these, so its session is never found gone [I]
+  sib:   none -- a short-lived node hook wrapper that is handed the client's path as data, as an unknown flag's value among them, recorded as the client, and a live session settled when it exits, is what this prevents, not a behaviour
   serves: N33 N35
   touches: D528 D317 D603
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the session-ends unit (review finding 39): evidence that is not enough means not tracked, never gone; the rule accepts any node flag but those after which the script is not the next positional, so a client run with node's other flags stays tracked
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the session-ends unit (review finding 39): evidence that is not enough means not tracked, never gone; skipping unknown flags was tried and let an unknown value flag hand the launcher's path over as the script, so a flag is passed over only where the build knows it (drawn from node's own help)
 
 D951 2026-11-22 [I] amends D528
   trig:  a start has judged another session's process gone, and by the time the verdict is written the session was started again under its id [I]
