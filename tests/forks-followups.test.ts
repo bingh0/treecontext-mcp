@@ -17,6 +17,7 @@ import { registerSubagentLeg, legOf, type LegRef } from '../src/persistence/leg-
 import { recordForkLinkMoving, moveRow } from '../src/fork-move.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { settleFromStagedEchoes } from '../src/hooks/subagent-stop.js'
+import { clearPacketHistoryOf } from '../src/fork-history-read.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 const dirs: string[] = []
@@ -94,5 +95,25 @@ describe('Neon 11: a merge at the move keeps the fork\'s newer life whole, its c
       return db.prepare("SELECT session_id, stopped_at, ended, client_error FROM session_registry WHERE agent_id = 'a2'").all()
     })
     expect(row).toEqual([{ session_id: 'S2', stopped_at: null, ended: null, client_error: null }])
+  })
+})
+
+describe('Neon 6 (second reading): a branch\'s /clear packet stops at the branch only where the original\'s own agent went on', () => {
+  const put = (db: DatabaseSync, id: string, meta: Record<string, unknown>, at: number): void => {
+    db.prepare('INSERT INTO nodes (node_id, tree_id, content, metadata_json, session_key, created_at, updated_at) VALUES (?, (SELECT MIN(tree_id) FROM trees), ?, ?, ?, ?, ?)').run(id, `row ${id}`, JSON.stringify(meta), 'S1', at, at)
+  }
+  it('a late row of a moved subagent under the original, never resumed, keeps the original\'s history in the packet; a row of its own agent cuts it', async () => {
+    const { s, path } = await fresh()
+    await s.close()
+    onDb(path, (db) => {
+      registerSelf(db as never, 'S1', MAIN, 100)
+      end(db, 'S1', 'resume', 120)
+      branch(db, 'S2', 'S1', 121)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S3', ?)").run(JSON.stringify('S2'))
+      put(db, 'late-sub', { source: 'auto-capture', role: 'assistant', tool_name: 'Bash', _writer: 'workflow-subagent', _writer_agent_id: 's2' }, 122)
+      expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual({ chain: ['S3', 'S2', 'S1'], cut: null })
+      put(db, 'own', {}, 200)
+      expect(clearPacketHistoryOf(db as never, ['S3', 'S2'])).toEqual({ chain: ['S3', 'S2'], cut: { origin: 'S1', at: 121 } })
+    })
   })
 })

@@ -182,7 +182,10 @@ export function clearPacketHistoryOf(db: RegistryHandle, chain: readonly string[
     if (line.length === 0) return { chain: out, cut: null }
     let later = false
     try {
-      later = db.prepare(`SELECT 1 FROM nodes WHERE session_key IN (${line.map(() => '?').join(', ')}) AND created_at > ? LIMIT 1`).get(...line, bound) !== undefined
+      // A row of the original's own agent: a subagent's late row under its
+      // id (a hook in flight at the /branch, a moved lane's) is no sign the
+      // original went on (Neon 6, second reading).
+      later = db.prepare(`SELECT 1 FROM nodes WHERE session_key IN (${line.map(() => '?').join(', ')}) AND created_at > ? AND json_extract(metadata_json, '$._writer_agent_id') IS NULL LIMIT 1`).get(...line, bound) !== undefined
     } catch { later = false }
     if (later) return { chain: out, cut: { origin: link.origin, at: bound } }
     out.push(...line)
