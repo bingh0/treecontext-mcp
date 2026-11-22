@@ -329,7 +329,7 @@ function linkHeldForkStart(db: DatabaseType, input: Record<string, unknown>, at:
     if (link.kind === 'unknown') markForkPending(dbPath, String(input['session_id']))
     else markForkTell(dbPath, String(input['session_id']))
     markMovedFromLink(dbPath, link)
-    markAwaitsPrompt(dbPath, link)
+    markAwaitsPrompt(dbPath, String(input['session_id']), link)
   } catch (err) {
     // K5: its next event links it.
     markForkPending(dbPath, String(input['session_id']))
@@ -600,7 +600,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // D887, D888: its later events look again, while it is not known.
             if (fork.kind === 'unknown') markForkPending(dbPath, sessionId)
             markMovedFromLink(dbPath, fork)
-            markAwaitsPrompt(dbPath, fork)
+            markAwaitsPrompt(dbPath, sessionId, fork)
             dbg('hook:session-start', 'fork linked at its start', { kind: fork.kind, origin: fork.origin })
           } catch (err) {
             // K5: a link whose write failed is looked for again at the

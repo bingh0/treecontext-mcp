@@ -23,7 +23,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   await holdEvent(input, SESSION_END_KIND, 'session-end', { act: actOnSessionEnd })
   if (sessionId !== null && dbPath !== null) {
     // F9's caveat: the fork pre-step's markers of an ended session go with it.
-    try { forgetForkMarkers(dbPath, sessionId) } catch { /* left beside the store */ }
+    try { forgetForkMarkers(dbPath, sessionId, { keepAwaitsPrompt: input['reason'] === 'clear' }) } catch { /* left beside the store */ }
     // F7, D905, K6: a /branch's original ends with the reason "resume"; a
     // fork its end upgraded to a branch (the fork's start ran first, its
     // prompt id waiting) is told its line at its next prompt, and the

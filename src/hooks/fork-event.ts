@@ -127,8 +127,17 @@ function workerLinkedPath(dbPath: string, sessionId: string): string {
 
 /** The pre-step's markers of a session, removed at its end or when a
  *  start finds it gone (F9's caveat). */
-export function forgetForkMarkers(dbPath: string, sessionId: string): void {
+export function forgetForkMarkers(dbPath: string, sessionId: string, opts: { keepAwaitsPrompt?: boolean } = {}): void {
   for (const p of [forkPendingPath(dbPath, sessionId), checkedPath(dbPath, sessionId), workerLinkedPath(dbPath, sessionId), forkTellPath(dbPath, sessionId)]) rmSync(p, { force: true })
+  // A fork's prompt id still waiting for its original's end goes with the
+  // fork's own end: the session's note of which id it left waiting. Kept
+  // at a /clear, whose conversation goes on (its original's late end still
+  // writes the link's markers).
+  const of = awaitsPromptOfPath(dbPath, sessionId)
+  if (opts.keepAwaitsPrompt !== true && existsSync(of)) {
+    try { const id = readFileSync(of, 'utf8'); if (id !== '') rmSync(awaitsPromptPath(dbPath, id), { force: true }) } catch { /* left beside the store */ }
+    rmSync(of, { force: true })
+  }
 }
 
 /**
@@ -159,9 +168,18 @@ export function takeForkTell(dbPath: string, sessionId: string): boolean {
 export function awaitsPromptPath(dbPath: string, promptId: string): string {
   return join(sessionsDir(dbPath), `fork-awaits-prompt-${safeName(promptId)}`)
 }
-export function markAwaitsPrompt(dbPath: string, link: ForkLink | null): void {
+/** Which prompt id a fork's start left waiting, by the fork's session, so
+ *  the fork's own end takes the marker away (forgetForkMarkers). */
+function awaitsPromptOfPath(dbPath: string, sessionId: string): string {
+  return join(sessionsDir(dbPath), `fork-awaits-prompt-of-${safeName(sessionId)}`)
+}
+export function markAwaitsPrompt(dbPath: string, sessionId: string, link: ForkLink | null): void {
   if (link === null || link.awaitsPrompt !== true || typeof link.promptId !== 'string' || link.promptId === '') return
-  try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(awaitsPromptPath(dbPath, link.promptId), '', { mode: 0o600 }) } catch { /* the end reads nothing: no tell, no marker */ }
+  try {
+    mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 })
+    writeFileSync(awaitsPromptPath(dbPath, link.promptId), '', { mode: 0o600 })
+    writeFileSync(awaitsPromptOfPath(dbPath, sessionId), link.promptId, { mode: 0o600 })
+  } catch { /* the end reads nothing: no tell, no marker */ }
 }
 
 /** D905: the line a fork linked after its start is told once, where the
