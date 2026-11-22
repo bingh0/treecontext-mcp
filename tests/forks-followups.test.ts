@@ -14,7 +14,7 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import { registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
 import { registerSubagentLeg, legOf, type LegRef } from '../src/persistence/leg-registry.js'
-import { recordForkLinkMoving } from '../src/fork-move.js'
+import { recordForkLinkMoving, moveRow } from '../src/fork-move.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { settleFromStagedEchoes } from '../src/hooks/subagent-stop.js'
 
@@ -77,5 +77,22 @@ describe('3(d): the stop\'s settle from staged echoes reads the leg\'s echoes un
     expect(onDb(path, (db) => settleFromStagedEchoes(db as never, lane))).toBe(1)
     onDb(path, (db) => { expect(legOf(db as never, lane)?.keySrc).toBe('own') })
     await s.close()
+  })
+})
+
+describe('Neon 11: a merge at the move keeps the fork\'s newer life whole, its client error too', () => {
+  it('a live row the fork already held keeps no error of the original\'s settled row', async () => {
+    const { s, path } = await fresh()
+    await s.close()
+    const row = onDb(path, (db) => {
+      registerSelf(db as never, 'S1', MAIN, 100)
+      registerSubagent(db as never, 'S1', 'a2', 'workflow-subagent', MAIN, 110)
+      db.prepare("UPDATE session_registry SET stopped_at = 115, ended = 'no-stop', client_error = 'rate_limit' WHERE session_id = 'S1' AND agent_id = 'a2'").run()
+      registerSelf(db as never, 'S2', MAIN, 121)
+      registerSubagent(db as never, 'S2', 'a2', 'workflow-subagent', MAIN, 122)
+      expect(moveRow(db as never, 'S1', 'a2', 'S2', 130)).toBe(true)
+      return db.prepare("SELECT session_id, stopped_at, ended, client_error FROM session_registry WHERE agent_id = 'a2'").all()
+    })
+    expect(row).toEqual([{ session_id: 'S2', stopped_at: null, ended: null, client_error: null }])
   })
 })

@@ -178,7 +178,9 @@ export function moveRow(db: RegistryHandle, from: string, agentId: string, to: s
   // being live) stands, never the moved row's; its placement is the moved
   // row's where it had none, and then it waits no more and its rows are
   // restamped.
-  const life = new Set(['stopped_at', 'ended', 'noticed_at', 'noticed_by', 'reply', 'reply_at'])
+  // Neon 11 (second reading): the client's error of the settled life, and
+  // a resume's moment, are that life's too.
+  const life = new Set(['stopped_at', 'ended', 'noticed_at', 'noticed_by', 'reply', 'reply_at', 'client_error', 'resumed_at'])
   const gainedRun = there['workflow_run'] == null && here['workflow_run'] != null
   const merged = cols.map((c) => {
     if (c === 'started_at' && typeof here[c] === 'number' && typeof there[c] === 'number') return Math.min(here[c] as number, there[c] as number)
