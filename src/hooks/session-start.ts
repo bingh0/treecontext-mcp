@@ -23,7 +23,7 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
-import { markForkPending, forgetForkMarkers, markForkTell, markAwaitsPrompt } from './fork-event.js'
+import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { markMovedFromLink, pruneMovedFrom } from '../fork-owner.js'
 import { inImmediate } from '../session-ends.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
@@ -635,7 +635,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // by the time it is replayed), and the next live start does.
             try {
               const pass = noticeGoneSessions(db, { session: sessionId, continues: predecessor !== null ? [predecessor] : [], at, waiting: (s) => sessionsWaiting(dbPath, [s]) })
-              for (const s of pass.gone) { try { forgetForkMarkers(dbPath, s) } catch { /* left beside the store */ } }
+              for (const s of pass.gone) { try { forgetForkMarkers(dbPath, s); forgetAwaitsPrompt(dbPath, s) } catch { /* left beside the store */ } }
               if (pass.gone.length > 0 || pass.undecided.length > 0) dbg('hook:session-start', 'sessions found gone', { gone: pass.gone.length, undecided: pass.undecided })
             } catch (err) {
               dbg('hook:session-start', 'the sessions gone could not be noticed — a later start notices them', { error: messageOf(err) })

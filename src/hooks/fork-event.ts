@@ -139,17 +139,26 @@ function workerLinkedPath(dbPath: string, sessionId: string): string {
 
 /** The pre-step's markers of a session, removed at its end or when a
  *  start finds it gone (F9's caveat). */
-export function forgetForkMarkers(dbPath: string, sessionId: string, opts: { keepAwaitsPrompt?: boolean } = {}): void {
+export function forgetForkMarkers(dbPath: string, sessionId: string): void {
   for (const p of [forkPendingPath(dbPath, sessionId), checkedPath(dbPath, sessionId), workerLinkedPath(dbPath, sessionId), forkTellPath(dbPath, sessionId)]) rmSync(p, { force: true })
-  // A fork's prompt id still waiting for its original's end goes with the
-  // fork's own end: the session's note of which id it left waiting. Kept
-  // at a /clear, whose conversation goes on (its original's late end still
-  // writes the link's markers).
+}
+
+/**
+ * At a fork's own end, whatever its reason, a /clear's too (or when a start
+ * finds it gone): its prompt id's marker goes. The end's own act drops the
+ * fork's prompt row (session-ends.ts, N-C: "a fork's own end drops its
+ * prompt row: no later end may claim it"), so no "resume" end of its
+ * original landing after it can upgrade it or need the marker; kept, it
+ * would only wait for good. No store is opened.
+ */
+export function forgetAwaitsPrompt(dbPath: string, sessionId: string): void {
   const of = awaitsPromptOfPath(dbPath, sessionId)
-  if (opts.keepAwaitsPrompt !== true && existsSync(of)) {
-    try { const id = readFileSync(of, 'utf8'); if (id !== '') rmSync(awaitsPromptPath(dbPath, id), { force: true }) } catch { /* left beside the store */ }
+  if (!existsSync(of)) return
+  try {
+    const id = readFileSync(of, 'utf8')
+    if (id !== '') rmSync(awaitsPromptPath(dbPath, id), { force: true })
     rmSync(of, { force: true })
-  }
+  } catch { /* left beside the store */ }
 }
 
 /**
@@ -204,6 +213,7 @@ export function markResumeEndLinks(db: DatabaseType, dbPath: string, sessionId: 
   for (const f of forksOf(db as never, sessionId)) {
     if (f.link.promptId !== promptId || f.link.kind !== 'branch') continue
     matched = true
+    rmSync(awaitsPromptOfPath(dbPath, f.session), { force: true })
     markMovedFromLink(dbPath, f.link)
     if (f.link.upgraded?.includes('when that end landed after the fork\'s start') === true) markForkTell(dbPath, f.session)
   }
