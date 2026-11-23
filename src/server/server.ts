@@ -28,7 +28,7 @@ import { isVitalsSource, publishSidecarPanes } from './sidecar-blob.js'
 import type { Database } from '../persistence/database.js'
 import type { QueryResult, InsertOptions, MediaRef, MediaFilter, BackendMode } from '../core/types.js'
 import { DEFAULT_CONVERSATION_WINDOW } from '../core/types.js'
-import { NodeNotFoundError, StoreLockedError } from '../errors/index.js'
+import { NodeNotFoundError, SchemaVersionError, StoreLockedError } from '../errors/index.js'
 import { INSTRUCTIONS_BRIEF_LEXICAL, resolveInstructions } from './instructions.js'
 import { policyAllows, captureEnabled, effectivePolicy, type Policy } from './policy.js'
 import { shieldResponse, defaultShieldConfig, cleanShieldDir, cleanLegacyShieldDir, type ShieldConfig } from './shielding.js'
@@ -329,6 +329,12 @@ export function createServer(
   // the drain, and a store a newer treecontext has migrated past this
   // build answers every tool with one line telling the agent to restart.
   const schemaCeiling = opts.schemaCeiling ?? maxSupportedVersion
+  if (opts.schemaCeiling !== undefined) {
+    try {
+      const s = (resolve() as Partial<IngestibleStore>).store
+      s?.database?.setWriteSchemaCeiling?.(opts.schemaCeiling)
+    } catch { /* factory not yet initialized */ }
+  }
   let schemaReadAt = -Infinity
   let schemaSeen = 0
   /** The restart line when the store is past this build, else null.
@@ -362,6 +368,13 @@ export function createServer(
   /** Format a tool error response with proper sanitization. */
   const toolError = (err: unknown) => {
     if (err instanceof NewerSchemaError) return newerSchemaReply(err.message)
+    if (err instanceof SchemaVersionError) {
+      const live = err.storeVersion ?? schemaSeen
+      const ceil = err.ceiling ?? schemaCeiling
+      schemaSeen = live
+      schemaReadAt = Date.now()
+      return newerSchemaReply(newerSchemaLine(live, ceil))
+    }
     // Any other failure re-reads the version uncached: a migration that
     // landed inside the cache window answers with the restart line, never
     // the raw constraint error it caused (the insert path is where

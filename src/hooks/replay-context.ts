@@ -106,13 +106,18 @@ const NESTED: Array<[RegExp, string]> = [
  *  `close` does nothing (the drain owns it), and a hook's own BEGIN,
  *  COMMIT or ROLLBACK runs as a savepoint inside the replay's transaction. */
 export function replayHandle(raw: DatabaseSync): DatabaseSync {
+  // A transaction begun through this handle while none was open (the
+  // replay's journal writing at its open, outside any replay, D928's
+  // checked write) is its own: its COMMIT or ROLLBACK is the real one.
+  let own = false
   return new Proxy(raw, {
     get(target, key) {
       if (key === 'close') return () => { /* the drain's connection */ }
       if (key === 'exec') {
         return (sql: string) => {
-          if (target.isTransaction) for (const [re, nested] of NESTED) if (re.test(sql)) return target.exec(nested)
-          return target.exec(sql)
+          if (target.isTransaction && !own) for (const [re, nested] of NESTED) if (re.test(sql)) return target.exec(nested)
+          if (!target.isTransaction && NESTED[0]![0].test(sql)) { target.exec(sql); own = true; return }
+          try { return target.exec(sql) } finally { if (own && !target.isTransaction) own = false }
         }
       }
       const v = Reflect.get(target, key, target) as unknown
