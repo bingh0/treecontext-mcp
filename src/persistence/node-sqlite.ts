@@ -214,20 +214,83 @@ export function hasFts5(db?: SqlHandle): boolean {
 
 // ── the Database adapter ────────────────────────────────────────────────
 
+// ── the write schema check (D928, amending D265) ─────────────────────────
+
+/** The ceiling each checked connection carries, by its raw handle, so a
+ *  caller holding only the raw handle (the drain's replay of waiting
+ *  events, hooks/door-replay.ts) checks against the same ceiling the
+ *  store's open set. A handle not here is unchecked (hooks, migrations,
+ *  doctor probes). */
+const ceilings = new WeakMap<DatabaseSync, number>()
+
+/** The write schema ceiling set on this raw handle's store, or null. */
+export function writeSchemaCeilingOf(raw: DatabaseSync): number | null {
+  return ceilings.get(raw) ?? null
+}
+
+const userVersionStmts = new WeakMap<DatabaseSync, StatementSync>()
+
+/** Throws SchemaVersionError when the store behind `raw` is newer than the
+ *  ceiling its open set (D928). Call it inside a write transaction, after
+ *  its BEGIN IMMEDIATE holds the write lock, so no upgrade can commit
+ *  between the check and the write. A handle with no ceiling passes. */
+export function checkWriteSchema(raw: DatabaseSync): void {
+  const ceiling = ceilings.get(raw)
+  if (ceiling === undefined) return
+  let stmt = userVersionStmts.get(raw)
+  if (stmt === undefined) { stmt = raw.prepare('PRAGMA user_version'); userVersionStmts.set(raw, stmt) }
+  const row = stmt.get() as { user_version?: unknown } | undefined
+  const live = Number(row?.user_version ?? 0)
+  if (live > ceiling) {
+    throw new SchemaVersionError(newerSchemaLine(live, ceiling), { storeVersion: live, ceiling })
+  }
+}
+
+/** A write on a raw handle outside any transaction, made one checked write
+ *  transaction (BEGIN IMMEDIATE, the check, `fn`, COMMIT) when the handle
+ *  has a ceiling; inside a transaction (whose BEGIN checked) or on an
+ *  unchecked handle, `fn` alone, exactly as before. */
+export function inCheckedWrite<T>(db: unknown, fn: () => T): T {
+  const raw = db as DatabaseSync
+  if (!(raw instanceof DatabaseSync) || raw.isTransaction || !ceilings.has(raw)) return fn()
+  raw.exec('BEGIN IMMEDIATE')
+  try {
+    checkWriteSchema(raw)
+    const out = fn()
+    raw.exec('COMMIT')
+    return out
+  } catch (err) {
+    if (raw.isTransaction) { try { raw.exec('ROLLBACK') } catch { /* already gone */ } }
+    throw markAfterBegin(err)
+  }
+}
+
+/** A statement that writes the store (DML, with or without RETURNING), by
+ *  its text: such a statement run outside a transaction on a checked
+ *  connection is run as its own checked write transaction. */
+const WRITES_RE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:INSERT|UPDATE|DELETE|REPLACE)\b|^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*WITH\b[\s\S]*\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE\b[\s\S]*?\bSET|DELETE\s+FROM)\b/i
+
 class NodeSqliteStatement implements Statement {
-  constructor(private readonly stmt: StatementSync) {}
+  constructor(private readonly stmt: StatementSync, private readonly owner: NodeSqliteDatabase, private readonly writes: boolean) {}
+
+  /** A write outside any transaction on a checked connection runs as its
+   *  own checked transaction (D928): the autocommit write an upgrade could
+   *  slip under is gone. Otherwise exactly the statement. */
+  private guarded<T>(fn: () => T): T {
+    return this.writes && this.owner.checksAutocommitWrites() ? this.owner.transaction(fn) : fn()
+  }
 
   run(...params: unknown[]): RunResult {
-    const r = this.stmt.run(...(params as never[]))
+    const r = this.guarded(() => this.stmt.run(...(params as never[])))
     return { changes: Number(r.changes), lastInsertRowid: r.lastInsertRowid }
   }
 
   get(...params: unknown[]): Record<string, unknown> | undefined {
-    return this.stmt.get(...(params as never[])) as Record<string, unknown> | undefined
+    return this.guarded(() => this.stmt.get(...(params as never[]))) as Record<string, unknown> | undefined
   }
 
   all(...params: unknown[]): Array<Record<string, unknown>> {
-    return this.stmt.all(...(params as never[])) as Array<Record<string, unknown>>
+    return this.guarded(() => this.stmt.all(...(params as never[]))) as Array<Record<string, unknown>>
   }
 
   iterate(...params: unknown[]): IterableIterator<Record<string, unknown>> {
@@ -239,7 +302,6 @@ export class NodeSqliteDatabase implements Database {
   private closed = false
   private savepointDepth = 0
   private writeSchemaCeiling: number | null = null
-  private sUserVersion: StatementSync | null = null
   readonly secureDelete: boolean
   /** The path the caller opened, as spelled (made absolute), when the
    *  opener had one: node:sqlite's location() resolves symlinks (macOS's
@@ -288,15 +350,24 @@ export class NodeSqliteDatabase implements Database {
   }
 
   prepare(sql: string): Statement {
-    return new NodeSqliteStatement(this.db.prepare(sql))
+    return new NodeSqliteStatement(this.db.prepare(sql), this, WRITES_RE.test(sql))
   }
 
   exec(sql: string): void {
+    if (this.checksAutocommitWrites() && WRITES_RE.test(sql)) { this.transaction(() => this.db.exec(sql)); return }
     this.db.exec(sql)
   }
 
   setWriteSchemaCeiling(ceiling: number | null): void {
     this.writeSchemaCeiling = ceiling
+    if (ceiling === null) ceilings.delete(this.db)
+    else ceilings.set(this.db, ceiling)
+  }
+
+  /** Whether a write statement run now, outside any transaction, is made
+   *  its own checked transaction: a ceiling is set and none is open. */
+  checksAutocommitWrites(): boolean {
+    return this.writeSchemaCeiling !== null && !this.db.isTransaction
   }
 
   transaction<T>(fn: () => T, opts?: { mode?: 'deferred' | 'immediate'; bypassSchemaCheck?: boolean }): T {
@@ -324,17 +395,7 @@ export class NodeSqliteDatabase implements Database {
       // D928 (amending D265): check the live schema version INSIDE the
       // write transaction, after BEGIN IMMEDIATE holds the write lock, so
       // no concurrent upgrade can commit between the check and the write.
-      if (mode !== 'deferred' && !opts?.bypassSchemaCheck && this.writeSchemaCeiling !== null) {
-        this.sUserVersion ??= this.db.prepare('PRAGMA user_version')
-        const row = this.sUserVersion.get() as { user_version?: unknown } | undefined
-        const live = Number(row?.user_version ?? 0)
-        if (live > this.writeSchemaCeiling) {
-          throw new SchemaVersionError(newerSchemaLine(live, this.writeSchemaCeiling), {
-            storeVersion: live,
-            ceiling: this.writeSchemaCeiling,
-          })
-        }
-      }
+      if (mode !== 'deferred' && !opts?.bypassSchemaCheck && this.writeSchemaCeiling !== null) checkWriteSchema(this.db)
       const out = fn()
       this.db.exec('COMMIT')
       return out

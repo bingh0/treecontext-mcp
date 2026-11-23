@@ -21,17 +21,28 @@ if (source && target) {
     held.exec('BEGIN IMMEDIATE')
     if (process.env.TC_LOCK_MARK) writeFileSync(process.env.TC_LOCK_MARK, 'locked')
   }
+  // A statement run inside a transaction (a write the store's connection
+  // runs as its own checked transaction, D928) lands at its COMMIT: the
+  // lock is taken right after it.
+  let pending = null
   const prepare = DatabaseSync.prototype.prepare
   DatabaseSync.prototype.prepare = function (sql, ...rest) {
     const stmt = prepare.call(this, sql, ...rest)
     if (held === null && this !== held && pattern.test(sql)) {
       const run = stmt.run.bind(stmt)
+      const conn = this
       stmt.run = (...args) => {
         const r = run(...args)
-        if (Number(r?.changes ?? 0) > 0) lock()
+        if (Number(r?.changes ?? 0) > 0) { if (conn.isTransaction) pending = conn; else lock() }
         return r
       }
     }
     return stmt
+  }
+  const exec = DatabaseSync.prototype.exec
+  DatabaseSync.prototype.exec = function (sql, ...rest) {
+    const r = exec.call(this, sql, ...rest)
+    if (pending === this && !this.isTransaction) { pending = null; if (!/^\s*ROLLBACK/i.test(sql)) lock() }
+    return r
   }
 }

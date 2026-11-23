@@ -562,7 +562,12 @@ export class IngestionLoop {
         if (g.toolUseId) this.resolveCall(g.toolUseId, g.sessionId, gap.nodeId, 'capture-gap')
         // An event that could not wait through the upgrade is counted in the
         // window's report, told once at a session's start.
-        if (g.notKept && span === null) { try { addToReplayReport(db, { notKept: 1 }) } catch { /* the gap row says it */ } }
+        if (g.notKept && span === null) {
+          try { addToReplayReport(db, { notKept: 1 }) } catch (reportErr) {
+            if (reportErr instanceof SchemaVersionError) throw reportErr
+            /* the gap row says it */
+          }
+        }
       } catch (err) {
         if (err instanceof SchemaVersionError) throw err
         all = false

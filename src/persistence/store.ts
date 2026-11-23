@@ -976,7 +976,10 @@ export class Persistence {
   }
 
   insertStaging(entry: StagingEntry): number {
-    const result = this.getInsertStagingStmt().run(
+    // A staged row is the hooks' write, kept on a store of any schema
+    // (D265: hooks keep staging), so it passes the schema check (D928).
+    const stmt = this.getInsertStagingStmt()
+    const result = this.db.transaction(() => stmt.run(
       entry.sessionId ?? null,
       entry.role,
       entry.content,
@@ -994,7 +997,7 @@ export class Persistence {
       entry.capturedFrom ?? null,
       entry.statedBy ?? null,
       entry.client ?? null,
-    )
+    ), { bypassSchemaCheck: true })
     const id = Number(result.lastInsertRowid)
     dbg('store', 'staging insert', { id, role: entry.role, toolName: entry.toolName, bytes: entry.content.length })
     return id
@@ -1059,7 +1062,10 @@ export class Persistence {
     this.sReleaseStagingClaims ??= this.db.prepare(
       'UPDATE staging SET claimed_by = NULL, claimed_at = NULL WHERE claimed_by = ? AND processed = 0',
     )
-    return this.sReleaseStagingClaims.run(claimant).changes
+    // D265: a server older than the store still lets its own claims go as
+    // it steps aside, so this write passes the schema check (D928).
+    const stmt = this.sReleaseStagingClaims
+    return this.db.transaction(() => stmt.run(claimant).changes, { bypassSchemaCheck: true })
   }
 
   private mapStagingRows(rows: Array<Record<string, unknown>>): StagingRow[] {

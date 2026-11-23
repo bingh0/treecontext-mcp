@@ -6,7 +6,7 @@
  * Reads keep the cached check (SCHEMA_CHECK_TTL_MS).
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,6 +20,14 @@ import { newerSchemaLine } from '../../src/persistence/migrations.js'
 import { LeaseClient, DRAIN_LEASE_TTL_SECS } from '../../src/persistence/leases.js'
 import { registerSelf } from '../../src/persistence/session-registry.js'
 import { decodeContent } from '../../src/persistence/content-codec.js'
+import { SchemaVersionError } from '../../src/errors/index.js'
+import { climbTo44 } from '../helpers/store-at-44.js'
+import { claimHookGaps, ledgerPaths } from '../../src/hooks/gap-ledger.js'
+import {
+  DOOR_EVENT_KIND, HELD_LAND_ATTEMPTS, HELD_SET_ASIDE_FILE, addToReplayReport, countCutEvent, insertHeldEvent, pendHeldEvent,
+  readPendingLines, settleCutGaps, settlePendingEvents, settlePendingHeldEvents, takeReplayReport, type HeldEvent,
+} from '../../src/persistence/held-events.js'
+import { DoorReplayer } from '../../src/hooks/door-replay.js'
 
 const cleanups: Array<() => Promise<void> | void> = []
 afterEach(async () => {
@@ -220,6 +228,10 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
         expect(queryRaw<{ n: number }>(dbPath, 'SELECT COUNT(*) AS n FROM nodes')[0]!.n, `${name} row count`).toBe(countBefore)
         expect(queryRaw<{ node_id: string }>(dbPath, 'SELECT node_id FROM nodes WHERE node_id = ?', existing.nodeId))
           .toEqual([{ node_id: existing.nodeId }])
+        // The refusal refreshed the cache: a read inside the same window
+        // now answers the restart line too.
+        const readAfter = await client.callTool({ name: 'treecontext_status', arguments: {} })
+        expect(textOf(readAfter), `${name} read after`).toBe(RESTART_LINE)
       } finally {
         await client.close()
         await server.close()
@@ -313,4 +325,210 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
     expect(clr.isError).toBeFalsy()
     expect(queryRaw<{ n: number }>(dbPath, "SELECT COUNT(*) AS n FROM nodes n JOIN trees t USING(tree_id) WHERE t.namespace = 'project'")[0]!.n).toBe(0)
   })
+
+  it('the check runs after BEGIN IMMEDIATE holds the lock: an upgrade tried at the moment of the check waits for the write, never slips under it', async () => {
+    const { dbPath } = tempStorePath('tc-guard-race-')
+    // The connection's own handle, its schema read watched: at the check an
+    // upgrade is tried on a second connection that does not wait. Held
+    // under BEGIN IMMEDIATE, the lock refuses it; read before the BEGIN, it
+    // commits, and the write would then go in under the newer schema.
+    const raw = new DatabaseSync(dbPath)
+    const prepare = raw.prepare.bind(raw)
+    let armed = false
+    const tried: Array<'raised' | 'refused'> = []
+    raw.prepare = ((sql: string) => {
+      const stmt = prepare(sql)
+      if (sql !== 'PRAGMA user_version') return stmt
+      const get = stmt.get.bind(stmt)
+      stmt.get = ((...args: never[]) => {
+        if (armed) {
+          armed = false
+          const other = new DatabaseSync(dbPath, { timeout: 0 })
+          try { setPragma(other, `user_version = ${NEXT_VERSION}`); tried.push('raised') } catch { tried.push('refused') } finally { other.close() }
+        }
+        return get(...args)
+      }) as typeof stmt.get
+      return stmt
+    }) as typeof raw.prepare
+    const store = await FlatStore.open({ database: openNodeSqlite(raw), ownsDatabase: true })
+    cleanups.push(() => store.close())
+
+    armed = true
+    await store.insert('written before the upgrade')
+    expect(tried).toEqual(['refused'])
+    expect(queryRaw<{ n: number }>(dbPath, 'SELECT COUNT(*) AS n FROM nodes')).toEqual([{ n: 1 }])
+
+    // The same through an autocommit write on the connection (D928: a
+    // write statement outside a transaction is its own checked one).
+    armed = true
+    store.store.database.prepare("INSERT INTO store_config (key, value) VALUES ('race-probe', '1')").run()
+    expect(tried).toEqual(['refused', 'refused'])
+    // The upgrade, once the write is done, is refused its next write.
+    raiseSchemaVersion(dbPath)
+    expect(() => store.store.database.prepare("INSERT INTO store_config (key, value) VALUES ('after', '1')").run()).toThrow(SchemaVersionError)
+    expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'after'")).toEqual([])
+    // A write by `exec` outside a transaction is checked the same way.
+    expect(() => store.store.database.exec("INSERT INTO store_config (key, value) VALUES ('after-exec', '1')")).toThrow(SchemaVersionError)
+    expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'after-exec'")).toEqual([])
+    // A staged row is the hooks' write and is kept at any schema (D265).
+    store.store.insertStaging({ sessionId: 'S9', role: 'user', content: 'staged on the newer store', timestamp: 1700000009 })
+    expect(queryRaw(dbPath, "SELECT content FROM staging WHERE session_id = 'S9'")).toEqual([{ content: 'staged on the newer store' }])
+  })
+
+  it('drain: an upgrade between the tick\'s check and its claim leaves the batch unclaimed: no row is handed to the old build', async () => {
+    const { dbPath } = tempStorePath('tc-guard-claim-')
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true })
+    cleanups.push(() => store.close())
+    store.store.insertStaging({ sessionId: 'S1', role: 'user', content: 'a prompt the claim must not take', timestamp: 1700000001 })
+    const loop = new IngestionLoop(store, { batchSize: 20 })
+    cleanups.push(() => loop.stop())
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    cleanups.push(() => errSpy.mockRestore())
+
+    // The claim's own lock-free probe sees the row; the upgrade commits
+    // right after it, before the claiming UPDATE.
+    const real = store.store.database.prepare('SELECT 1 FROM staging WHERE processed = 0 AND (claimed_by IS NULL OR claimed_at < ?) LIMIT 1')
+    ;(store.store as unknown as { sClaimProbe: unknown }).sClaimProbe = {
+      get: (...a: unknown[]) => { const out = real.get(...a); raiseSchemaVersion(dbPath); return out },
+    }
+    let inserts = 0
+    const insert = store.insert.bind(store)
+    store.insert = async (content, opts) => { inserts++; return insert(content, opts) }
+    const released: number[] = []
+    const release = store.store.releaseStagingClaims.bind(store.store)
+    store.store.releaseStagingClaims = (c) => { const n = release(c); released.push(n); return n }
+
+    expect(await loop.ingestBatch()).toBe(0)
+    expect(inserts).toBe(0)
+    // Nothing was claimed, so stepping aside had nothing to let go.
+    expect(released.every((n) => n === 0)).toBe(true)
+    expect(queryRaw(dbPath, 'SELECT processed, claimed_by, claimed_at, attempts FROM staging'))
+      .toEqual([{ processed: 0, claimed_by: null, claimed_at: null, attempts: 0 }])
+    expect(await loop.ingestBatch()).toBe(0)
+  })
+
+  it('sweep: an upgrade after the sweep\'s check purges nothing, and the server steps aside', async () => {
+    const { dbPath } = tempStorePath('tc-guard-purge-')
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true })
+    cleanups.push(() => store.close())
+    const old = Date.now() / 1000 - 3 * 86400
+    store.store.database.prepare(
+      'INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at) VALUES (?, ?, ?, ?, 3, 1, ?)',
+    ).run('S1', 'user', 'an old processed row', old, old)
+    const loop = new IngestionLoop(store, { batchSize: 20 })
+    cleanups.push(() => loop.stop())
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    cleanups.push(() => errSpy.mockRestore())
+
+    const origLive = store.store.liveSchemaVersion.bind(store.store)
+    let raised = false
+    store.store.liveSchemaVersion = () => {
+      const prior = origLive()
+      if (!raised) { raised = true; raiseSchemaVersion(dbPath) }
+      return prior
+    }
+    expect(await loop.runSweep()).toBe(0)
+    expect(queryRaw(dbPath, 'SELECT content FROM staging')).toEqual([{ content: 'an old processed row' }])
+    // Stepped aside: the drain no longer ticks.
+    expect(await loop.ingestBatch()).toBe(0)
+    expect(raised).toBe(true)
+  })
+
+  describe('the events waiting beside the store (a and b of the review of D928)', () => {
+    const FAILURE = { session_id: 'S1', hook_event_name: 'StopFailure', error: 'rate_limit' }
+
+    /** A store at this build's schema, its connection checked as the
+     *  server's open checks it, and a second one that upgrades it. */
+    function checkedStore(prefix: string): { dbPath: string; raw: DatabaseSync; db: ReturnType<typeof openNodeSqlite> } {
+      const { dbPath } = tempStorePath(prefix)
+      climbTo44(dbPath, maxSupportedVersion)
+      const raw = new DatabaseSync(dbPath)
+      const db = openNodeSqlite(raw)
+      db.setWriteSchemaCeiling!(maxSupportedVersion)
+      cleanups.push(() => db.close())
+      return { dbPath, raw, db }
+    }
+
+    it('(a) a held event the newer store refuses spends none of its attempts, however many ticks meet it, and the tick stops', async () => {
+      const { dbPath, db } = checkedStore('tc-guard-held-')
+      expect(pendHeldEvent(dbPath, { kind: 'stop-failure', sessionId: 'S1', receivedAt: 100, payload: JSON.stringify(FAILURE), ledgerId: 'L1' })).toBe('whole')
+      raiseSchemaVersion(dbPath)
+      const land = (e: HeldEvent): boolean => db.transaction(() => insertHeldEvent(db, e))
+      for (let n = 0; n < HELD_LAND_ATTEMPTS + 1; n++) {
+        await expect(settlePendingEvents(db, dbPath, { graceMs: 0, now: Date.now() + n * 10_000, land, replay: async () => false })).rejects.toThrow(SchemaVersionError)
+        expect(() => settlePendingHeldEvents(db, dbPath, { graceMs: 0, land })).toThrow(SchemaVersionError)
+      }
+      const lines = readPendingLines(dbPath).map((l) => JSON.parse(l) as HeldEvent)
+      expect(lines.map((l) => [l.ledgerId, l.attempts ?? 0])).toEqual([['L1', 0]])
+      expect(ledgerPaths(dbPath, HELD_SET_ASIDE_FILE).some((p) => existsSync(p))).toBe(false)
+      expect(queryRaw(dbPath, 'SELECT ledger_id FROM held_events')).toEqual([])
+    })
+
+    it('(a) the drain meeting a held event on a store upgraded after its check steps aside with the event as it was', async () => {
+      const { dbPath } = tempStorePath('tc-guard-held-drain-')
+      const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true })
+      cleanups.push(() => store.close())
+      expect(pendHeldEvent(dbPath, { kind: 'stop-failure', sessionId: 'S1', receivedAt: 100, payload: JSON.stringify(FAILURE), ledgerId: 'L2' })).toBe('whole')
+      const loop = new IngestionLoop(store, { batchSize: 20, storePath: dbPath, hookGapGraceMs: 0 })
+      cleanups.push(() => loop.stop())
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      cleanups.push(() => errSpy.mockRestore())
+      const origLive = store.store.liveSchemaVersion.bind(store.store)
+      let raised = false
+      store.store.liveSchemaVersion = () => {
+        const prior = origLive()
+        if (!raised) { raised = true; raiseSchemaVersion(dbPath) }
+        return prior
+      }
+      expect(await loop.ingestBatch()).toBe(0)
+      expect(raised).toBe(true)
+      expect(readPendingLines(dbPath).map((l) => (JSON.parse(l) as HeldEvent).attempts ?? 0)).toEqual([0])
+      expect(queryRaw(dbPath, 'SELECT ledger_id FROM held_events')).toEqual([])
+    })
+
+    it('(b) a waiting event\'s replay, its own transaction on the raw handle, writes nothing on a store upgraded before its BEGIN', async () => {
+      const { dbPath, raw } = checkedStore('tc-guard-replay-')
+      const replayer = new DoorReplayer(raw, dbPath)
+      cleanups.push(() => replayer.close())
+      const prompt = { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'a prompt that waited through the upgrade', prompt_id: 'p1' }
+      const held: HeldEvent = {
+        kind: DOOR_EVENT_KIND, sessionId: 'S1', payload: JSON.stringify(prompt), cut: null, receivedAt: 1, ledgerId: 'door-1',
+        door: { hook: 'user-prompt-submit', shape: 'whole', namespace: null, client: 'claude-code', schema: 37 },
+      }
+      // The ordinary case first: an earlier event replayed at this build's
+      // schema lands (and opens the replay's journal, so the refusal below
+      // is the replay transaction's own, not its journal's open).
+      const earlier: HeldEvent = { ...held, ledgerId: 'door-0', payload: JSON.stringify({ ...prompt, prompt_id: 'p0' }) }
+      expect(await replayer.replay(earlier)).toBe(true)
+      expect(queryRaw(dbPath, 'SELECT ledger_id FROM held_events')).toEqual([{ ledger_id: 'door-0' }])
+      const staged = queryRaw<{ n: number }>(dbPath, 'SELECT COUNT(*) AS n FROM staging')[0]!.n
+      raiseSchemaVersion(dbPath)
+      await expect(replayer.replay(held)).rejects.toThrow(SchemaVersionError)
+      expect(queryRaw<{ n: number }>(dbPath, 'SELECT COUNT(*) AS n FROM staging')[0]!.n).toBe(staged)
+      expect(queryRaw(dbPath, 'SELECT ledger_id FROM held_events')).toEqual([{ ledger_id: 'door-0' }])
+      expect(raw.isTransaction).toBe(false)
+    })
+
+    it('(b) the cut-field gap and the replay report, written alone on the raw handle, are refused on an upgraded store and kept for the newer build', () => {
+      const { dbPath, raw } = checkedStore('tc-guard-cut-')
+      countCutEvent(raw, 'S1', ['tool_response'], 10)
+      raiseSchemaVersion(dbPath)
+      expect(() => settleCutGaps(raw, dbPath)).toThrow(SchemaVersionError)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'door_cut:S1'")).toEqual([{ key: 'door_cut:S1' }])
+      const claim = claimHookGaps(dbPath, { graceMs: 0 })
+      expect(claim.gaps).toEqual([])
+      claim.done()
+      expect(() => addToReplayReport(raw, { replayed: 1 })).toThrow(SchemaVersionError)
+      expect(takeReplayReport(new DatabaseSync(dbPath))).toBeNull()
+      // At this build's schema both are written, as before.
+      raiseSchemaVersion(dbPath, maxSupportedVersion)
+      settleCutGaps(raw, dbPath)
+      addToReplayReport(raw, { replayed: 1 })
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'door_cut:S1'")).toEqual([])
+      const after = claimHookGaps(dbPath, { graceMs: 0 })
+      expect(after.gaps.map((g) => g.hook)).toEqual(['upgrade-window'])
+      after.done()
+    })
+  })
 })
+
