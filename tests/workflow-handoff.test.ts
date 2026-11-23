@@ -19,6 +19,8 @@ import { mcpOver, parseTool } from './journal/world.js'
 import { workflowLaunchOf } from '../src/workflow-runs.js'
 import { buildHandoff } from '../src/handoff.js'
 import { runReadOf } from '../src/run-read.js'
+import { resultLineInputOf } from '../src/hooks/workflow-result.js'
+import { workflowResultLine } from '../src/workflow-result-line.js'
 import { leftOutSentence, repliesSentence } from '../src/workflow-handoff.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
@@ -863,15 +865,22 @@ const fakeStaysImported = (w: CaptureWorld): void => {
   expect(rowsOf(w, "SELECT COUNT(*) AS n FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = 'leg-registration'", `handoff:${FAKE}`)).toEqual([{ n: 1 }])
 }
 /** D957, D343: the worker is listed and flagged as imported, by the file the importer recorded. */
-const listedAndFlagged = (store: FlatStore, run: string, id: string, file: string): void => {
+const listedAndFlagged = (store: FlatStore, run: string, id: string, file: string, w?: CaptureWorld): void => {
   expect(workerIds(store, run)).toContain(id)
-  const w = (store.runCensus(run)?.workers ?? []).find((x) => x.id === id)
-  expect(w?.imported?.file).toBe(file)
+  const c = (store.runCensus(run)?.workers ?? []).find((x) => x.id === id)
+  expect(c?.imported?.file).toBe(file)
   const e = entryOf(store, run, id)
   expect(e).toBeDefined()
-  expect(e!['imported']).toEqual({ file, node_id: w!.imported!.nodeId })
-  // Its summary row, where the read points at one, says it arrived by import, and from which file.
-  if (e!['summary_pointer'] !== undefined) expect(e!['summary_arrived_by_import']).toEqual({ file })
+  expect(e!['imported']).toEqual({ file, node_id: c!.imported!.nodeId })
+  // Every file here carries the worker's summary: the read points at it, and says it arrived by import, from which file.
+  expect(c!.summary).not.toBeNull()
+  expect(e!['summary_pointer']).toBeDefined()
+  expect(e!['summary_arrived_by_import']).toEqual({ file })
+  // The flag names the worker's own registration row, not only the id the census passed along.
+  if (w !== undefined) {
+    const reg = rowsOf(w, "SELECT node_id FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = 'leg-registration'", `handoff:${id}`)
+    expect(reg.map((r) => r['node_id'])).toContain(e!['imported'] && (e!['imported'] as { node_id: string }).node_id)
+  }
 }
 describe('an imported worker is believed and flagged in a run an import brought, whichever file brought it (D957, D343, D165)', () => {
   it('a second file claiming the same sender, with no open row of its own, lists its worker too, flagged by its own file', async () => {
@@ -881,8 +890,8 @@ describe('an imported worker is believed and flagged in a run an import brought,
     await importAs(w.store!, g.text)
     await importAs(w.store!, variant(g, { worker: FAKE, open: 'drop' }), 'later.json')
     expect(workerIds(w.store!, g.run)).toEqual([g.worker, FAKE].sort())
-    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
-    listedAndFlagged(w.store!, g.run, FAKE, 'later.json')
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json', w)
+    listedAndFlagged(w.store!, g.run, FAKE, 'later.json', w)
     expect(exportsHold(w.store!, g.run, FAKE)).toEqual([true, true, true, true])
     expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
     fakeStaysImported(w)
@@ -895,7 +904,7 @@ describe('an imported worker is believed and flagged in a run an import brought,
     await importAs(w.store!, g.text)
     await importAs(w.store!, variant(g, { worker: FAKE, open: 'forge', exportedBy: 'someone@elsewhere' }), 'later.json')
     expect(workerIds(w.store!, g.run)).toEqual([g.worker, FAKE].sort())
-    listedAndFlagged(w.store!, g.run, FAKE, 'later.json')
+    listedAndFlagged(w.store!, g.run, FAKE, 'later.json', w)
     expect(exportsHold(w.store!, g.run, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }, 180_000)
@@ -907,8 +916,8 @@ describe('an imported worker is believed and flagged in a run an import brought,
     await importAs(w.store!, variant(g, { worker: FAKE, open: 'drop' }), 'earlier.json')
     await importAs(w.store!, g.text)
     expect(workerIds(w.store!, g.run)).toEqual([g.worker, FAKE].sort())
-    listedAndFlagged(w.store!, g.run, FAKE, 'earlier.json')
-    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
+    listedAndFlagged(w.store!, g.run, FAKE, 'earlier.json', w)
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json', w)
     expect(exportsHold(w.store!, g.run, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }, 180_000)
@@ -922,7 +931,7 @@ describe('an imported worker is believed and flagged in a run an import brought,
     await importAs(w.store!, variant(g, { withoutWorker: true }))
     await importAs(w.store!, g.text)
     expect(workerIds(w.store!, g.run)).toEqual([g.worker])
-    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json', w)
     expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
     // Nothing is lost: the worker's registration and summary are the store's rows, under their handoff lane.
     expect(rowsOf(w, 'SELECT session_key FROM nodes WHERE node_id = ?', g.summary)).toEqual([{ session_key: `handoff:${g.worker}` }])
@@ -935,7 +944,7 @@ describe('an imported worker is believed and flagged in a run an import brought,
     await importAs(w.store!, g.text)
     await importAs(w.store!, g.text)
     expect(workerIds(w.store!, g.run)).toEqual([g.worker])
-    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json', w)
     expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
   }, 180_000)
 })
@@ -956,7 +965,7 @@ describe('a run of this store\'s own lists an imported worker, flagged, each cla
   }
   const listsIt = (w: CaptureWorld): void => {
     expect(workerIds(w.store!, ownRun)).toEqual([FAKE])
-    listedAndFlagged(w.store!, ownRun, FAKE, 'run.json')
+    listedAndFlagged(w.store!, ownRun, FAKE, 'run.json', w)
     expect(exportsHold(w.store!, ownRun, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }
@@ -980,6 +989,18 @@ describe('a run of this store\'s own lists an imported worker, flagged, each cla
     listsIt(await imported(async (w) => { await w.store!.openRun({ run: ownRun, by: 'harness' }) }))
   }, 180_000)
 
+  it('the line beside the run\'s result counts the imported worker apart from the subagents, as the census lists it (D957, D343)', async () => {
+    // COMPOSED: the launch row the hooks door writes, its task named by the notification the line is read for.
+    const w = await imported(async (x) => sql(x, "INSERT INTO workflow_launches (task_id, run, session_id, launched_at, ended_at) VALUES ('t1', ?, 'S1', 1, 2)"))
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const input = resultLineInputOf(db as never, 'S1', { taskId: 't1', toolUseId: null, status: 'completed' }, null)
+      expect(input).not.toBeNull()
+      expect(input!.workers).toHaveLength(1)
+      expect(workflowResultLine(input!)).toContain('1 worker apart from them')
+    } finally { db.close() }
+  }, 180_000)
+
   it('a file imported before the run is launched here: its worker stays listed and flagged once it is', async () => {
     const g = await genuine()
     const w = world()
@@ -992,7 +1013,7 @@ describe('a run of this store\'s own lists an imported worker, flagged, each cla
     await drainStaging(w)
     // The launch here changes nothing: the worker stays listed, and flagged.
     expect(workerIds(w.store!, run)).toEqual([FAKE])
-    listedAndFlagged(w.store!, run, FAKE, 'run.json')
+    listedAndFlagged(w.store!, run, FAKE, 'run.json', w)
     expect(exportsHold(w.store!, run, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }, 180_000)

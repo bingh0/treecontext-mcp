@@ -3,7 +3,10 @@
  * read learned to flag imported workers (D957, D343): the export of a
  * workflow run whose subagent started a worker through this build's own
  * door is compared with a committed file, `tests/expected/run-export-no-import.json`,
- * written by the build at 71e09c5 for the same store. Ids this build
+ * written by the build at 71e09c5 for the same store; a second shape, a
+ * run cleared in the middle, with `run-export-no-import-clear.json`. To
+ * remake a file, run this test in an extract of 71e09c5 with WRITE_EXPECTED
+ * (first shape) or WRITE_EXPECTED_CLEAR (second) set to the file's path. Ids this build
  * mints per run and the moments of the run are replaced by fixed tokens
  * before the comparison, in both the file and the export.
  */
@@ -22,19 +25,32 @@ const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
 
 const EXPECTED = join(import.meta.dirname, 'expected', 'run-export-no-import.json')
+const EXPECTED_CLEAR = join(import.meta.dirname, 'expected', 'run-export-no-import-clear.json')
+
+/** The two shapes of run the golden covers: a worker under a subagent of
+ *  the run (the recording of a subagent starting a worker), and a worker
+ *  under a subagent with a /clear in the middle of the run (the recording
+ *  of a workflow whose session was cleared while two subagents ran; the
+ *  worker starts after the /clear, under the subagent that began before it). */
+type Shape = 'worker-under-subagent' | 'worker-after-clear'
+const SHAPES: Record<Shape, { file: string; session: string | undefined; lines: (l: number) => boolean; launch: number; parent: number }> = {
+  'worker-under-subagent': { file: 'workflow-worker-starts-a-worker.ndjson', session: 'S1', lines: (l) => [0, 10, 11].includes(l), launch: 10, parent: 11 },
+  'worker-after-clear': { file: 'workflow-worker-before-and-after-clear.ndjson', session: undefined, lines: (l) => l <= 44, launch: 8, parent: 9 },
+}
 
 /** The store's exports of the run, ids and moments made fixed. */
-async function exportsOfNoImportStore(): Promise<string> {
+async function exportsOfNoImportStore(shape: Shape): Promise<string> {
+  const sh = SHAPES[shape]
   const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
   await openCaptureWorld(w)
-  const nested = recordedSession('2.1.330', 'workflow-worker-starts-a-worker.ndjson')
-  replayRecordedSession(w, nested, { sessionId: 'S1', lines: (l) => [0, 10, 11].includes(l) })
+  const nested = recordedSession('2.1.330', sh.file)
+  replayRecordedSession(w, nested, { ...(sh.session !== undefined ? { sessionId: sh.session } : {}), lines: sh.lines })
   const outer = await spawnWorker({
     store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
     env: { ...homeEnv(w.home!), PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
-    ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: String(nested[11]!['agent_id']) } },
+    ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: String(nested[sh.parent]!['agent_id']) } },
   })
-  const e = nested[10]!
+  const e = nested[sh.launch]!
   const l = workflowLaunchOf(e['tool_name'], e['tool_response'])!
   const run = l.run
   const parts = [
@@ -60,8 +76,14 @@ async function exportsOfNoImportStore(): Promise<string> {
 
 describe('a store with no import writes the run export it wrote before the imported flag (D957, D343)', () => {
   it('its skeleton and whole exports, as the handoff and as the run rows, equal the committed file of 71e09c5', async () => {
-    const got = await exportsOfNoImportStore()
+    const got = await exportsOfNoImportStore('worker-under-subagent')
     if (process.env['WRITE_EXPECTED'] !== undefined) writeFileSync(process.env['WRITE_EXPECTED'], got)
     expect(got).toBe(readFileSync(EXPECTED, 'utf8'))
+  }, 180_000)
+
+  it('a run whose session was cleared in the middle, with a worker under a subagent, equals its committed file of 71e09c5 too', async () => {
+    const got = await exportsOfNoImportStore('worker-after-clear')
+    if (process.env['WRITE_EXPECTED_CLEAR'] !== undefined) writeFileSync(process.env['WRITE_EXPECTED_CLEAR'], got)
+    expect(got).toBe(readFileSync(EXPECTED_CLEAR, 'utf8'))
   }, 180_000)
 })
