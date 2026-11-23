@@ -28,7 +28,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { RegistryHandle, GitSelf } from './session-registry.js'
-import { hasRegistry, selfOf, agentWriterOf } from './session-registry.js'
+import { hasRegistry, selfOf, agentWriterOf, laneRegistrationOf } from './session-registry.js'
 import { hostProbe, sameProcessStart, MACHINE_PID_NAMESPACE, UNREAD_PID_NAMESPACE, UNREAD_TIME_NAMESPACE, type ProcessProbe } from './process-probe.js'
 import { RUN_META_KEY, KEY_META_KEY } from '../run-kinds.js'
 import { workflowRunOfLane } from '../workflow-runs.js'
@@ -758,7 +758,12 @@ export function recordOpenedRun(db: RegistryHandle, ref: LegRef, run: string): b
  * exactly as today (D305), stamps nothing.
  */
 export function legReturnStamp(db: RegistryHandle, ref: LegRef): Record<string, string> {
-  const leg = legOf(db, ref)
+  // The registration the store holds for the stop (its own session's, or
+  // the one a /clear carried to it, D966): a reviewer briefed under one
+  // session whose report is staged under the one a /clear made.
+  let held = ref.sessionId
+  try { held = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId } catch { held = ref.sessionId }
+  const leg = legOf(db, { sessionId: held, agentId: ref.agentId })
   if (!leg || leg.kind === null || leg.run === null) {
     // D487: a workflow subagent's summary is a row of the workflow's run,
     // named on its registration (migration 039).

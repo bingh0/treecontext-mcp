@@ -86,6 +86,11 @@ it('a waiting lane structured reply stopping across a clear is held and becomes 
   expect(read(w, "SELECT json_extract(metadata_json,'$.tool_name') AS tool FROM nodes WHERE json_extract(metadata_json,'$.tool_use_id')=?", String(structured[20]!.tool_use_id))).toEqual([{tool: 'StructuredOutput'}])
   expect(read(w, "SELECT session_key, json_extract(metadata_json,'$.run') AS run FROM nodes WHERE json_extract(metadata_json,'$.kind')='subagent-summary' AND json_extract(metadata_json,'$._writer_agent_id')=?", agent))
     .toEqual([{session_key: 'S2', run: launch(structured, 4)}])
+  // The summary is the structured reply the script received, whole.
+  const summary = read(w, "SELECT content FROM nodes WHERE json_extract(metadata_json,'$.kind')='subagent-summary' AND json_extract(metadata_json,'$._writer_agent_id')=?", agent) as Array<{content: Uint8Array | string}>
+  const { decodeContent } = await import('../src/persistence/content-codec.js')
+  const text = typeof summary[0]!.content === 'string' ? summary[0]!.content : decodeContent(summary[0]!.content)
+  expect(JSON.parse(text)).toEqual(structured[20]!.tool_input)
 }, 120000)
 
 it('a reviewer briefed under one session returns to the brief run when it stops across a clear', async () => {
@@ -103,5 +108,8 @@ it('a reviewer briefed under one session returns to the brief run when it stops 
   expect(read(w, "SELECT session_key, json_extract(metadata_json,'$.run') AS run FROM nodes WHERE json_extract(metadata_json,'$.kind')='subagent-summary' AND json_extract(metadata_json,'$._writer_agent_id')=?", agent))
     .toEqual([{session_key:'S2', run:'brief-B'}])
   expect(w.store!.runRows('brief-B','skeleton').nodes.some(n => n.metadata?.['kind'] === 'subagent-summary')).toBe(true)
+  // Its one registration, under the session that briefed it, is retired by
+  // the stop that came under the continuing one; none is left live.
+  expect(read(w, "SELECT session_id, stopped_at IS NOT NULL OR ended IS NOT NULL AS over FROM session_registry WHERE agent_id=?", agent)).toEqual([{session_id:'S1', over:1}])
 }, 120000)
 

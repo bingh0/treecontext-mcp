@@ -6985,6 +6985,15 @@ D980 2026-11-23 [I] amends D970
   touches: D970 D976
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the review of the bindings unit: `sweepTemps` kept finding 46's weakness (confirmed by a staged run)
 
+D987 2026-11-23 [I] amends D969
+  pre:   a `/clear` continued a session, and a subagent of the earlier session sends an event, or is started again, under the continuing one [I]
+  trig:  its reply, its stop, the Agent tool's word on it, a settlement or its start arrives [I]
+  resp:  the event acts on the subagent's registration in the event's own session where it has one, of whatever kind, else on the one the store holds for that session (carried to it, or to the holder of its line, by a `/clear`, `D966`), read once and never by walking the `/clear` chain; where neither holds one, the event acts on nothing of another session's; its rows are read under the sessions that continue its registration's; a start again revives across a `/clear` only a workflow run's lane that ended before it (`D608`), held from then by the session the start came in, while a lane that only waited for its run, or the Agent tool's subagent, of the earlier session is registered anew [I]
+  sib:   none -- an earlier session's ended lane revived by a later session's helper, or a /clear's carried lane left live because the Agent tool's word unwaited it before it was settled, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D969 D966 D608 D609 D637 D669
+# builder clarification in the fix round's second pass on findings 35 and 53 (the second reader's items 1, 2, 3 and 5): the lookup now reads the holder D969 stores; recorded for the owner, since the Agent tool's subagent resumed across a `/clear` gets a second registration, which `D609` names as a failure in general
+
 D995 2026-11-23 [I]
   resp:  a pre-migration backup remnant quarantined beside a store under its `*.suspect-*` name, or a crashed `VACUUM INTO` snapshot left as a `*.tmp` file matching the runner's own temporary pattern, is reported by `treecontext doctor` in its migration-backups section with its size and age and a fix line stating it is safe to remove by hand; nothing deletes a suspect file automatically because it may be the only copy of something; a temporary file older than `1 day` whose name matches the runner's own pattern is removed at the start of the next pre-migration backup, while recent temporary files and foreign `.tmp` files are left alone [I]
   ->     structural

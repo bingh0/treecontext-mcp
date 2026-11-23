@@ -427,6 +427,38 @@ describe('keyless legs (D320, D326, D341)', () => {
   })
 })
 
+describe('a leg whose registration a /clear carried (finding 53, D966)', () => {
+  it('its checkpoint and its return under the continuing session are its own: the lookup finds the leg, its return and its count', async () => {
+    const { recordClearLink } = await import('../src/session-ends.js')
+    const s = await open()
+    await s.close()
+    withRaw((db) => {
+      registerSelf(db, 'S1', MAIN, 1)
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 2)
+      registerSubagentLeg(db, { sessionId: 'S1', agentId: 'A', role: 'reviewer' }, { run: 'brief-B', key: 'review' }, { at: 2 })
+      joinWorkflowRun(db as never, 'S1', 'A', 'wf-run', 'start', 2)
+      registerSelf(db, 'S2', MAIN, 10)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = 'A'").get()).toEqual({ carried_by: 'S2' })
+    })
+    const s2 = await open()
+    const cp = await s2.writeCheckpoint('reviewed: ok', { run: 'brief-B', key: 'review', leg: { sessionId: 'S1', agentId: 'A' }, at: 11 })
+    // Written after the /clear, the row carries the continuing session's id
+    // as the client's later events do (D489).
+    withRaw((db) => { db.prepare("UPDATE nodes SET session_key = 'S2' WHERE node_id = ?").run(cp.nodeId) })
+    // The leg's stop under S2, as the hooks door writes it (legStop).
+    s2.retireHooksLeg({ sessionId: 'S2', agentId: 'A', laneSessionId: 'S1' } as never, { report: 'the review is done', at: 12 })
+    withRaw((db) => { expect(legReturnStamp(db, { sessionId: 'S2', agentId: 'A' })).toEqual({ run: 'brief-B', key: 'review' }) })
+    const l = s2.lookupKey({ run: 'brief-B', key: 'review' })
+    await s2.close()
+    const ret = l.checkpoints[0]!.legReturn
+    expect(ret.leg).toMatchObject({ sessionId: 'S1', agentId: 'A' })
+    expect(ret.summary).not.toBeNull()
+    expect(ret.line).not.toMatch(/not by a registered leg|left no return/)
+    expect(l.legs.find((g) => g.agentId === 'A')?.checkpointsWritten).toBe(1)
+  })
+})
+
 /** The reviewer's replay (unit 13's confirmation): a workflow running in a
  *  session (workflow-main-agent-works-alongside, 2.1.328, through line 8,
  *  its three subagents started), then an Agent-tool subagent started in the

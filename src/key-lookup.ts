@@ -30,9 +30,9 @@ import {
   legsOfRun, legOf, retirePhantoms, isLiveLeg, NOTICED_BY_LOOKUP, WORKER_AGENT_ID,
   type LegRegistration, type PhantomPass,
 } from './persistence/leg-registry.js'
-import { agentWriterOf, workflowLaneStateOf, ENDED_NO_STOP, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { agentWriterOf, workflowLaneStateOf, laneRegistrationOf, ENDED_NO_STOP, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { laneSessionsWithMoved, ownerOf } from './fork-owner.js'
-import { OUTCOME_NO_STOP } from './subagent-endings.js'
+import { OUTCOME_NO_STOP, sessionsContinuing } from './subagent-endings.js'
 import type { ProcessProbe } from './persistence/process-probe.js'
 import { SUBAGENT_SUMMARY_KIND } from './handoff.js'
 import { parseMeta } from './dedup-identity.js'
@@ -151,17 +151,24 @@ export function importedLegsNotRegistered(
   return importedLegsOf(db, treeId, run).filter((i) => !here.has(`${i.leg.sessionId}\0${i.leg.agentId}`))
 }
 
+/** The sessions a subagent leg's rows sit in: its registration's session
+ *  and every session that continues it across a /clear (a reviewer briefed
+ *  under one session writes and stops under the one a /clear made, D489,
+ *  D966), then every session a fork's link moved the lane from (D904). */
+function legSessionsOf(db: RunReadHandle, leg: Pick<LegRegistration, 'agentId' | 'sessionId'>): string[] {
+  const h = db as unknown as RegistryHandle
+  return [...new Set([...sessionsContinuing(h, leg.sessionId), ...laneSessionsWithMoved(h, leg.sessionId, leg.agentId)])]
+}
+
 /** The SQL that picks a leg's lane (D289's recipe): a worker's lane is its
- *  whole session; a subagent's is its session and its own agent id. */
+ *  whole session; a subagent's is its sessions and its own agent id. */
 function laneWhere(db: RunReadHandle, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): string {
   return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID
     ? 'session_key = ?'
-    : `session_key IN (${laneSessionsWithMoved(db as unknown as RegistryHandle, leg.sessionId, leg.agentId).map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?`
+    : `session_key IN (${legSessionsOf(db, leg).map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?`
 }
-/** D904: a subagent leg a fork's link moved has its rows read under its
- *  present session and the sessions it was moved from. */
 function laneParams(db: RunReadHandle, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): unknown[] {
-  return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? [leg.sessionId] : [...laneSessionsWithMoved(db as unknown as RegistryHandle, leg.sessionId, leg.agentId), leg.agentId]
+  return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? [leg.sessionId] : [...legSessionsOf(db, leg), leg.agentId]
 }
 
 /** The checkpoints a leg wrote in its own lane under a run's key (D279,
@@ -170,8 +177,9 @@ export function checkpointsWrittenBy(
   db: RunReadHandle, treeId: number | null, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>, run: string, key: string,
 ): CheckpointRecord[] {
   const worker = leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID
+  const sessions = new Set(worker ? [leg.sessionId] : legSessionsOf(db, leg))
   return checkpointsUnder(db, treeId, run, key)
-    .filter((c) => !c.imported && c.sessionKey === leg.sessionId && (worker || c.writerAgentId === leg.agentId))
+    .filter((c) => !c.imported && c.sessionKey !== null && (worker ? c.sessionKey === leg.sessionId : sessions.has(c.sessionKey) && c.writerAgentId === leg.agentId))
 }
 
 /** D312: the moment of the newest row in a leg's lane, or null. */
@@ -341,13 +349,20 @@ function liveLegWords(db: RegistryHandle, reg: { sessionId: string; agentId: str
   return lane.waiting ? "it is not settled, and whether it is a workflow's subagent is not yet known" : 'it has not yet ended'
 }
 
+/** The session of the registration a leg's write under `session` belongs
+ *  to: its own session's, or one a /clear carried to it (laneRegistrationOf,
+ *  the stored holder, D966); the session itself where neither is found. */
+function legRegistrationSessionOf(db: RegistryHandle, session: string, agentId: string): string {
+  try { return laneRegistrationOf(db, session, agentId)?.sessionId ?? session } catch { return session }
+}
+
 export function legReturnOf(db: RunReadHandle & RegistryHandle, treeId: number | null, cp: CheckpointRecord): LegReturn {
   const name = checkpointName(cp.number)
   if (cp.imported) return importedReturnOf(db, treeId, cp)
   // D904: the leg is read at its present owner, where a fork's link moved
   // it after it wrote the checkpoint under the original's id.
   const reg = cp.sessionKey !== null && cp.writerAgentId !== null && cp.writerAgentId !== ''
-    ? legOf(db, { sessionId: ownerOf(db, { sessionId: cp.sessionKey, agentId: cp.writerAgentId }), agentId: cp.writerAgentId }) : null
+    ? legOf(db, { sessionId: legRegistrationSessionOf(db, ownerOf(db, { sessionId: cp.sessionKey, agentId: cp.writerAgentId }), cp.writerAgentId), agentId: cp.writerAgentId }) : null
   if (!reg) {
     return { leg: null, summary: null, line: `${capital(name)} was written by "${cp.writer}", not by a registered leg, so there is no leg return to point to.` }
   }

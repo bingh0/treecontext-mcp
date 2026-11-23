@@ -37,7 +37,7 @@
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
 import { basename, dirname, join, join as joinPath, resolve as resolvePath, sep } from 'node:path'
 import {
-  ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, laneRegistrationOf, agentStampOf, MAIN_WRITER, SESSION_LINK_PREFIX,
+  ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, laneRegistrationOf, chainLaneStateOf, lineHolderOf, agentStampOf, CARRIER_COLUMN, MAIN_WRITER, SESSION_LINK_PREFIX,
   type GitSelf, type RegistryHandle,
 } from './persistence/session-registry.js'
 import { FORK_LINK_PREFIX, forkLinksOf, movedNow, parseForkLink, type ForkLink } from './persistence/fork-links.js'
@@ -231,6 +231,16 @@ interface RawReg {
   ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; client_error?: string | null; resumed_at?: number | null
   workflow_run?: string | null
   workflow_placed_by?: string | null
+  workflow_wait?: number | null
+  carried_by?: string | null
+}
+
+/** Whether a lane's rows may sit under the sessions that continue its own
+ *  across a /clear (D489): a workflow run's lane, one that waited for its
+ *  run, or one a /clear carried on (carried_by, D966), whose later events
+ *  carry the continuing session's id. Any other subagent's sit in its own. */
+function continuesAcrossClear(r: Pick<RawReg, 'workflow_run' | 'workflow_wait' | 'carried_by'>): boolean {
+  return (r.workflow_run ?? null) !== null || r.workflow_wait === 1 || (r.carried_by ?? null) !== null
 }
 
 /** The newest summary row a subagent's lane holds, by its moment. */
@@ -297,7 +307,7 @@ export function endingOf(db: RegistryHandle, sessionId: string, agentId: string)
  *  for a workflow lane, the sessions that continue it across a /clear,
  *  whose ids its later events carry (D489). */
 function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
-  return [...(r.workflow_run ? sessionsContinuing(db, r.session_id) : [r.session_id]), ...movedSessionsOf(db, r)]
+  return [...(continuesAcrossClear(r) ? sessionsContinuing(db, r.session_id) : [r.session_id]), ...movedSessionsOf(db, r)]
 }
 
 /** D904: the sessions a lane a fork's link moved was moved from, each with
@@ -511,7 +521,7 @@ function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf:
   if (stopped.length === 0) return new Map()
   const movedOf = movedSessionsReader(db, stopped, chainOf)
   const sessionsOf = (r: RawReg): string[] => {
-    const base = r.workflow_run ? chainOf(r.session_id) : [r.session_id]
+    const base = continuesAcrossClear(r) ? chainOf(r.session_id) : [r.session_id]
     const moved = movedOf(r)
     return moved.length === 0 ? base : [...base, ...moved]
   }
@@ -544,7 +554,7 @@ function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf:
 
 /** The registration columns a lane's reading reads (RawReg). */
 const LANE_READ_COLUMNS: readonly string[] = [
-  'session_id', 'agent_id', 'agent_type', 'kind', 'started_at', 'stopped_at', 'ended', 'noticed_at', 'noticed_by', 'client_error', 'resumed_at', 'workflow_run',
+  'session_id', 'agent_id', 'agent_type', 'kind', 'started_at', 'stopped_at', 'ended', 'noticed_at', 'noticed_by', 'client_error', 'resumed_at', 'workflow_run', 'workflow_wait', 'carried_by',
 ]
 
 /** The columns `session_registry` carries, read once (empty when the table
@@ -589,7 +599,7 @@ function toStoreLanes(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: 
   const newest = newestSummariesOf(db, rows, chainOf)
   return rows.map((r) => {
     const reading = subagentOutcomeOf(evidenceOf(r, newest.get(summaryKey(r.session_id, r.agent_id))?.at ?? null))
-    const sessions = r.workflow_run ? chainOf(r.session_id) : [r.session_id]
+    const sessions = continuesAcrossClear(r) ? chainOf(r.session_id) : [r.session_id]
     return {
       agent_id: r.agent_id, agent_type: r.agent_type, session_id: r.session_id, sessions, run: r.workflow_run ?? null,
       started_at: r.started_at, resumed_at: r.resumed_at ?? null, outcome: reading.outcome, settled_at: reading.settledAt,
@@ -845,7 +855,15 @@ export function startOrResume(
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
     return { began: 'started' }
   }
-  const lane = laneRegistrationOf(db, o.sessionId, o.agentId)
+  // The registration the store holds for this start (its own session's,
+  // or one a /clear carried to it); else, for a resume (D608), a workflow
+  // run's lane that ended before a /clear, found along the chain. A lane
+  // that only waited for its run, or the Agent tool's subagent, of an
+  // earlier session is no work this session holds: its start registers it
+  // here (D637).
+  const held = laneRegistrationOf(db, o.sessionId, o.agentId)
+  const walked = held === null && registryHasColumn(db, CARRIER_COLUMN) ? chainLaneStateOf(db, o.sessionId, o.agentId) : null
+  const lane = held ?? (walked !== null && walked.run !== null ? walked : null)
   const s = lane?.sessionId ?? o.sessionId
   const r = db.prepare('SELECT stopped_at, ended, kind, resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, o.agentId) as
     { stopped_at: number | null; ended: string | null; kind: string | null; resumed_at: number | null } | undefined
@@ -863,10 +881,15 @@ export function startOrResume(
     if (o.own === 'started' && s === o.sessionId) return { began: 'started' }
     return { began: 'again' }
   }
+  // A lane of an earlier session resumed under this one is held from now by
+  // the session its start came in (the holder of its line), stored at this
+  // write as a /clear's carrying is (D966, D969), so its later events read
+  // it in one lookup (registrationHeldOf).
+  const carry = s !== o.sessionId && held === null && registryHasColumn(db, CARRIER_COLUMN)
   db.prepare(
     `UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL, noticed_by = NULL, client_error = NULL, resumed_at = ?,
-        agent_type = COALESCE(?, agent_type) WHERE session_id = ? AND agent_id = ?`,
-  ).run(o.at, o.agentType, s, o.agentId)
+        agent_type = COALESCE(?, agent_type)${carry ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE session_id = ? AND agent_id = ?`,
+  ).run(o.at, o.agentType, ...(carry ? [lineHolderOf(db, o.sessionId) ?? o.sessionId] : []), s, o.agentId)
   return { began: 'resumed', laneSession: s, run: lane?.run ?? null }
 }
 
@@ -889,11 +912,15 @@ export function latestLifeActed(db: RegistryHandle, ref: { sessionId: string; ag
   try {
     if (db.prepare('SELECT 1 FROM staging WHERE agent_id = ? AND timestamp >= ? LIMIT 1').get(ref.agentId, r.resumed_at) !== undefined) return true
   } catch { /* no staging */ }
+  // Its drained rows sit under its registration's session and every
+  // session that continues it across a /clear (S1, S2, S3 of a line), not
+  // only the registration's and the event's.
+  const sessions = [...new Set([...sessionsContinuing(db, s), ref.sessionId])]
   try {
     return db.prepare(
-      `SELECT 1 FROM nodes WHERE session_key IN (?, ?) AND created_at >= ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
+      `SELECT 1 FROM nodes WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND created_at >= ? AND json_extract(metadata_json, '$._writer_agent_id') = ?
           AND COALESCE(json_extract(metadata_json, '$.kind'), '') != ? LIMIT 1`,
-    ).get(s, ref.sessionId, r.resumed_at, ref.agentId, RESUMED_KIND) !== undefined
+    ).get(...sessions, r.resumed_at, ref.agentId, RESUMED_KIND) !== undefined
   } catch { return false }
 }
 

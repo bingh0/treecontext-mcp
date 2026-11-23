@@ -626,8 +626,52 @@ export function hasWorkflowPlacement(db: RegistryHandle): boolean {
 export interface WorkflowLaneState { sessionId: string; run: string | null; waiting: boolean; placedBy: string | null }
 
 /** The registration of a subagent that is a workflow's lane, placed or
- *  waiting for its run, found along the /clear chain; null for any other. */
+ *  waiting for its run, as registrationHeldOf finds it; null for any other
+ *  (a registration of the event's own session that is no workflow's lane
+ *  is that subagent's, never passed over for an earlier session's). */
 export function workflowLaneStateOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
+  if (!hasWorkflowLanes(db)) return null
+  if (!registryHasColumn(db, CARRIER_COLUMN)) return chainLaneStateOf(db, sessionId, agentId)
+  const r = registrationHeldOf(db, sessionId, agentId)
+  return r !== null && (r.run !== null || r.waiting) ? r : null
+}
+
+/**
+ * The registration an event of a subagent under `sessionId` acts on, read
+ * from what the store holds (D966, D969), never by walking the /clear
+ * chain: the subagent's registration in the event's own session where it
+ * has one (whatever its kind), else the one a /clear carried to that
+ * session or to the holder of its line now (`carried_by`, carryHeldWork:
+ * a late event of a session whose conversation moved on goes with its
+ * line). Null where neither holds one: the store cannot tell whose work it
+ * is, and the event acts on nothing of another session's (its caller reads
+ * the event's own session, where nothing is found).
+ */
+export function registrationHeldOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
+  if (!hasRegistry(db) || agentId === SELF_AGENT_ID) return null
+  const lanes = hasWorkflowLanes(db)
+  const placement = hasWorkflowPlacement(db)
+  const cols = `session_id${lanes ? ', workflow_run' : ', NULL AS workflow_run'}${placement ? ', workflow_wait, workflow_placed_by' : ''}`
+  type Raw = { session_id: string; workflow_run: string | null; workflow_wait?: number | null; workflow_placed_by?: string | null }
+  const state = (r: Raw): WorkflowLaneState => ({
+    sessionId: r.session_id, run: r.workflow_run, waiting: r.workflow_run === null && r.workflow_wait === 1, placedBy: r.workflow_run !== null ? (r.workflow_placed_by ?? null) : null,
+  })
+  const own = db.prepare(`SELECT ${cols} FROM session_registry WHERE session_id = ? AND agent_id = ?`).get(sessionId, agentId) as Raw | undefined
+  if (own) return state(own)
+  if (!registryHasColumn(db, CARRIER_COLUMN)) return null
+  const holder = lineHolderOf(db, sessionId) ?? sessionId
+  const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
+  const carried = db.prepare(
+    `SELECT ${cols} FROM session_registry WHERE ${CARRIER_COLUMN} IN (?, ?) AND agent_id = ? ORDER BY ${life} DESC, session_id LIMIT 1`,
+  ).get(sessionId, holder, agentId) as Raw | undefined
+  return carried ? state(carried) : null
+}
+
+/** A store below migration 050 keeps no holder: the lane is found along
+ *  the /clear chain, as before the holder was stored. Also the one walk a
+ *  resume makes (startOrResume): a workflow's lane that ended before a
+ *  /clear and is resumed after it is live again in its one lane (D608). */
+export function chainLaneStateOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
   if (!hasWorkflowLanes(db)) return null
   const placement = hasWorkflowPlacement(db)
   const q = db.prepare(`SELECT workflow_run${placement ? ', workflow_wait, workflow_placed_by' : ''} FROM session_registry WHERE session_id = ? AND agent_id = ?`)
@@ -653,7 +697,8 @@ export function workflowLaneStateOf(db: RegistryHandle, sessionId: string, agent
  * for what a subagent's reply, stop and start act on.
  */
 export function laneRegistrationOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
-  return workflowLaneStateOf(db, sessionId, agentId)
+  if (!registryHasColumn(db, CARRIER_COLUMN)) return chainLaneStateOf(db, sessionId, agentId)
+  return registrationHeldOf(db, sessionId, agentId)
 }
 
 /**
@@ -666,6 +711,10 @@ export function laneRegistrationOf(db: RegistryHandle, sessionId: string, agentI
  */
 export function workflowLaneOf(db: RegistryHandle, sessionId: string, agentId: string): { sessionId: string; run: string } | null {
   if (!hasWorkflowLanes(db)) return null
+  if (registryHasColumn(db, CARRIER_COLUMN)) {
+    const r = registrationHeldOf(db, sessionId, agentId)
+    return r !== null && r.run !== null ? { sessionId: r.sessionId, run: r.run } : null
+  }
   const q = db.prepare('SELECT workflow_run FROM session_registry WHERE session_id = ? AND agent_id = ? AND workflow_run IS NOT NULL')
   for (const s of registryChainOf(db, sessionId)) {
     const r = q.get(s, agentId) as { workflow_run: string } | undefined
