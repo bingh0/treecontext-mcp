@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, test } from 'vitest'
 import { writeAtomic } from '../../src/server/install-state.js'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
-import { markClaudeCodeInstalled } from '../helpers/home.js'
+import { markClaudeCodeInstalled, redirectHome } from '../helpers/home.js'
 import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordPath, writeRecord } from '../helpers/install-record.js'
 
 // Install's record as a small SQLite database (D976; the owner's rulings of
@@ -134,13 +134,12 @@ describe('a record that cannot be read', () => {
     const home = dir()
     corruptRecord(home)
     const { readInstallState, installStateUnreadable } = await import('../../src/server/install-state.js')
-    const prev = process.env['HOME']
-    process.env['HOME'] = home
+    const restore = redirectHome(home)
     try {
       expect(installStateUnreadable()).toBe(true)
       expect(Object.keys(readInstallState().toolApprovals?.unknown ?? {}).sort()).toEqual(['agy', 'claude', 'codex'])
     } finally {
-      if (prev === undefined) delete process.env['HOME']; else process.env['HOME'] = prev
+      restore()
     }
   })
 
@@ -164,9 +163,8 @@ describe('a record that cannot be read', () => {
 
 /** Run `fn` with this process's home at `home`: the record's paths read HOME per call. */
 function asHome<T>(home: string, fn: () => T): T {
-  const prev = process.env['HOME']
-  process.env['HOME'] = home
-  try { return fn() } finally { if (prev === undefined) delete process.env['HOME']; else process.env['HOME'] = prev }
+  const restore = redirectHome(home)
+  try { return fn() } finally { restore() }
 }
 const unknownClients = (rec: { toolApprovals?: { unknown?: object } }): string[] => Object.keys(rec.toolApprovals?.unknown ?? {}).sort()
 
