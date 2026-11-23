@@ -765,29 +765,27 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
   })
 }
 
-/**
- * An import is data, never authority over this store's own work (D165,
- * D310): an imported worker joins a run only where the run itself came by
- * import: where it has an open row here, an imported one, and only from
- * the sender whose file brought that row; where it has none, only by the
- * imported rows that name it. A run this store launched or holds lanes or
- * an open row of its own of (a hand-edited file naming it as a worker's
- * starter) takes none: the file's row stays as it landed, under its
- * handoff lane. The senders of the run's imported open rows, `any` where
- * the run has no open row here, or null where the run is this store's own.
- */
-function importedRunSenders(db: RegistryHandle, run: string, treeId: number | null): Set<string | null> | 'any' | null {
-  try {
-    if (db.prepare('SELECT 1 AS x FROM workflow_launches WHERE run = ? LIMIT 1').get(run) !== undefined) return null
-  } catch { /* no launches table: no launch of its own */ }
-  if (hasRegistry(db) && registryHasColumn(db, 'workflow_run') && db.prepare('SELECT 1 AS x FROM session_registry WHERE workflow_run = ? LIMIT 1').get(run) !== undefined) return null
-  const opens = db.prepare(
-    `SELECT json_extract(metadata_json, '$._handoff_file') AS file, json_extract(metadata_json, '$._handoff_sender') AS sender FROM nodes
-      WHERE ${treeId === null ? '' : 'tree_id = ? AND '}json_extract(metadata_json, '$.kind') = 'run-open' AND json_extract(metadata_json, '$.run') = ?`,
-  ).all(...(treeId === null ? [] : [treeId]), run) as Array<{ file: string | null; sender: string | null }>
-  if (opens.some((o) => o.file === null)) return null
-  return opens.length === 0 ? 'any' : new Set(opens.map((o) => o.sender))
+/** An import's own marks (handoff.ts handoffMetadata): the file as the
+ *  importer named it and the moment of the import, one value on every row
+ *  of one import, set by the importer and never copied from the file. The
+ *  file's claim of its exporter (`_handoff_sender`, its `exported_by`) is
+ *  not among them: a file chooses it (D165). */
+export interface ImportMark { file: string; at: number }
+
+export function importMarkOf(meta: Record<string, unknown> | null | undefined): ImportMark | null {
+  const file = meta?.['_handoff_file']
+  const at = meta?.['_handoff_imported_at']
+  return typeof file === 'string' && typeof at === 'number' ? { file, at } : null
 }
+
+export function sameImport(a: ImportMark | null, b: ImportMark | null): boolean {
+  return a !== null && b !== null && a.file === b.file && a.at === b.at
+}
+
+/** Whose a run is in one namespace (D957, workflow-run-census.ts
+ *  runProvenanceOf): this store's own, or brought by the import named (null
+ *  where no imported row names it). */
+export type RunProvenance = { local: true } | { local: false; import: ImportMark | null }
 
 /** The imported registration rows of a run's workers (importedWorkersOfRun
  *  reads its workers from them; FlatStore.runRows forwards them with the
@@ -795,7 +793,7 @@ function importedRunSenders(db: RegistryHandle, run: string, treeId: number | nu
  *  it in, and the leg its file claims, whose claimed starter names this
  *  run. A worker in `held` (this store's own registry holds it) is left
  *  out. */
-export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): Array<{ nodeId: string; lane: string | null; leg: LegRegistration }> {
+export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>, provenanceOf: () => RunProvenance): Array<{ nodeId: string; lane: string | null; leg: LegRegistration }> {
   let rows: Array<{ node_id: string; metadata_json: string }>
   try {
     rows = db.prepare(
@@ -805,12 +803,16 @@ export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId:
     ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ node_id: string; metadata_json: string }>
   } catch { return [] }
   if (rows.length === 0) return []
-  const senders = importedRunSenders(db, run, treeId)
-  if (senders === null) return []
+  // D957: a run of this store's own takes no imported worker; a run an
+  // import brought takes those of that import alone (read only where a
+  // file's row names the run, so a store with no import reads nothing more).
+  const provenance = provenanceOf()
+  if (provenance.local || provenance.import === null) return []
+  const mark = provenance.import
   return rows.flatMap((r) => {
     try {
       const m = JSON.parse(r.metadata_json) as Record<string, unknown>
-      if (senders !== 'any' && !senders.has(typeof m['_handoff_sender'] === 'string' ? m['_handoff_sender'] : null)) return []
+      if (!sameImport(importMarkOf(m), mark)) return []
       const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
       const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
       return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ nodeId: r.node_id, leg, lane }] : []
@@ -826,8 +828,8 @@ export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId:
  * imported summary row in the lane the import filed it in. A worker this
  * store's own registry holds is read from there, never twice.
  */
-export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): RunWorker[] {
-  const legs = importedWorkerRowsOfRun(db, run, treeId, held)
+export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>, provenanceOf: () => RunProvenance): RunWorker[] {
+  const legs = importedWorkerRowsOfRun(db, run, treeId, held, provenanceOf)
   const ids = new Set(legs.map((l) => l.leg.sessionId))
   const seen = new Set<string>()
   const out: RunWorker[] = []

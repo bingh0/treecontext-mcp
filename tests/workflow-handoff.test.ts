@@ -786,3 +786,190 @@ describe('an imported worker joins only a run that came by import (D165, D310, D
     expect(rowsOf(receiver, "SELECT session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'leg-registration'")).toEqual([{ session_key: `handoff:${outer.sessionId!}` }])
   }, 180_000)
 })
+
+// ── A run's membership by the importer's own marks (D957) ───────────────
+// The genuine file: a workflow run of the nested recording whose subagent
+// started one worker through this build's own door, exported as the run's
+// skeleton. Built once; every case below imports it, or a copy of it
+// edited as a hand-crafted file would be.
+interface Genuine { text: string; run: string; worker: string; summary: string }
+let genuineFile: Promise<Genuine> | undefined
+const genuine = (): Promise<Genuine> => (genuineFile ??= (async () => {
+  const w = world()
+  await openCaptureWorld(w)
+  const nested = recordedSession('2.1.330', 'workflow-worker-starts-a-worker.ndjson')
+  replayRecordedSession(w, nested, { sessionId: 'S1', lines: (l) => [0, 10, 11].includes(l) })
+  // COMPOSED: the worker is this build's own door, its ticket declaring the subagent its parent.
+  const outer = await spawnWorker({
+    store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
+    env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+    ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: String(nested[11]!['agent_id']) } },
+  })
+  const run = runOfLaunch(nested, 10)
+  const text = buildHandoff(w.store! as never, { run, form: 'skeleton', project: 'p', path: 'run.json' }).text
+  return { text, run, worker: outer.sessionId!, summary: outer.summaryId! }
+})())
+/** A copy of the genuine file: the run renamed, the worker renamed (its
+ *  rows then fresh ids, as a crafted file's would be), its open row kept
+ *  (same id), dropped, or forged anew under a fresh id, the worker's rows
+ *  left out, and the head's claim of its exporter set. */
+const variant = (g: Genuine, o: { run?: string; worker?: string; open?: 'keep' | 'drop' | 'forge'; withoutWorker?: boolean; exportedBy?: string }): string => {
+  const f = JSON.parse(g.text) as { exported_by?: string; nodes: Array<Node & { metadata: Record<string, unknown> }> }
+  const worker = o.worker ?? g.worker
+  f.nodes = f.nodes.flatMap((n) => {
+    const isOpen = n.metadata['kind'] === 'run-open'
+    if (isOpen && o.open === 'drop') return []
+    if (o.withoutWorker === true && JSON.stringify(n).includes(g.worker)) return []
+    if (isOpen) return [o.open === 'forge' ? { ...n, nodeId: `${n.nodeId}-forged` } : n]
+    return [worker !== g.worker ? { ...n, nodeId: `${n.nodeId}-${worker}` } : n]
+  })
+  if (o.exportedBy !== undefined) f.exported_by = o.exportedBy
+  let text = JSON.stringify(f)
+  if (worker !== g.worker) text = text.split(g.worker).join(worker)
+  if (o.run !== undefined) text = text.split(g.run).join(o.run)
+  return text
+}
+const importAs = async (store: { importJson: FlatStore['importJson'] }, text: string, file = 'run.json'): Promise<void> => {
+  await store.importJson(text, { handoff: { file, importer: 'R' }, fromFile: true })
+}
+const workerIds = (store: FlatStore, run: string): string[] => (store.runCensus(run)?.workers ?? []).map((x) => x.id).sort()
+const exportsHold = (store: FlatStore, run: string, id: string): boolean[] =>
+  (['skeleton', 'whole'] as const).flatMap((form) => [
+    buildHandoff(store as never, { run, form, project: 'p', path: 'run.json' }).text.includes(id),
+    store.runRows(run, form).nodes.some((n) => JSON.stringify(n).includes(id)),
+  ])
+const FAKE = 'w-crafted'
+const fakeStaysImported = (w: CaptureWorld): void => {
+  expect(rowsOf(w, "SELECT COUNT(*) AS n FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = 'leg-registration'", `handoff:${FAKE}`)).toEqual([{ n: 1 }])
+}
+
+describe('a run an import brought is the rows of the import that brought it (D957, D165)', () => {
+  it('a crafted file claiming the same sender, with no open row of its own, adds no worker to the run (point 4, spoof)', async () => {
+    const g = await genuine()
+    const w = world()
+    await openCaptureWorld(w)
+    await importAs(w.store!, g.text)
+    await importAs(w.store!, variant(g, { worker: FAKE, open: 'drop' }), 'later.json')
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
+    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([false, false, false, false])
+    expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
+    fakeStaysImported(w)
+  }, 180_000)
+
+  it('a crafted file bringing an open row of its own, under any sender, adds no worker to the run (point 4, forged open)', async () => {
+    const g = await genuine()
+    const w = world()
+    await openCaptureWorld(w)
+    await importAs(w.store!, g.text)
+    await importAs(w.store!, variant(g, { worker: FAKE, open: 'forge', exportedBy: 'someone@elsewhere' }), 'later.json')
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
+    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([false, false, false, false])
+    // Its forged open row is no row of the run's export either.
+    for (const form of ['skeleton', 'whole'] as const) expect(w.store!.runRows(g.run, form).nodes.map((n) => n.nodeId).filter((id) => String(id).endsWith('-forged'))).toEqual([])
+    fakeStaysImported(w)
+  }, 180_000)
+
+  it('a crafted file with no open row imported before the genuine one adds no worker either (point 4, the other order)', async () => {
+    const g = await genuine()
+    const w = world()
+    await openCaptureWorld(w)
+    await importAs(w.store!, variant(g, { worker: FAKE, open: 'drop' }), 'earlier.json')
+    await importAs(w.store!, g.text)
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
+    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([false, false, false, false])
+    fakeStaysImported(w)
+  }, 180_000)
+
+  it('a run assembled from two imports is the import that brought its open row: a later export of the run adds nothing (point 5, the stated limit)', async () => {
+    // The sender exported the run before its worker started, then again.
+    // The importer records nothing the file cannot choose that tells this
+    // second file from a crafted one, so the reading is the conservative one.
+    const g = await genuine()
+    const w = world()
+    await openCaptureWorld(w)
+    await importAs(w.store!, variant(g, { withoutWorker: true }))
+    await importAs(w.store!, g.text)
+    expect(workerIds(w.store!, g.run)).toEqual([])
+    expect(exportsHold(w.store!, g.run, g.worker)).toEqual([false, false, false, false])
+    // Nothing is lost: the worker's registration and summary are the store's rows, under their handoff lane.
+    expect(rowsOf(w, 'SELECT session_key FROM nodes WHERE node_id = ?', g.summary)).toEqual([{ session_key: `handoff:${g.worker}` }])
+  }, 180_000)
+
+  it('the genuine run in one file still lists its worker after the same file is imported again', async () => {
+    const g = await genuine()
+    const w = world()
+    await openCaptureWorld(w)
+    await importAs(w.store!, g.text)
+    await importAs(w.store!, g.text)
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
+    expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
+  }, 180_000)
+})
+
+describe('a run of this store\'s own takes no imported worker, each clause alone and bounded by its namespace (D957, point 2, 3, 6, 8)', () => {
+  const ownRun = 'wf-own'
+  const imported = async (setUp: (w: CaptureWorld) => Promise<void>): Promise<CaptureWorld> => {
+    const g = await genuine()
+    const w = world()
+    await openCaptureWorld(w)
+    await setUp(w)
+    await importAs(w.store!, variant(g, { run: ownRun, worker: FAKE }))
+    return w
+  }
+  const sql = (w: CaptureWorld, statement: string): void => {
+    const db = new DatabaseSync(w.dbPath!)
+    try { db.prepare(statement).run(ownRun) } finally { db.close() }
+  }
+  const takesNone = (w: CaptureWorld): void => {
+    expect(workerIds(w.store!, ownRun)).toEqual([])
+    expect(exportsHold(w.store!, ownRun, FAKE)).toEqual([false, false, false, false])
+    fakeStaysImported(w)
+  }
+
+  it('an ended run, by its launch alone', async () => {
+    // COMPOSED: the launch row the hooks door writes, its result had.
+    takesNone(await imported(async (w) => sql(w, "INSERT INTO workflow_launches (task_id, run, session_id, launched_at, ended_at) VALUES ('t1', ?, 'S1', 1, 2)")))
+  }, 180_000)
+
+  it('an archived run, by its registered lanes alone (retention evicted its launch)', async () => {
+    // COMPOSED: the lane the hooks door registers; no launch row and no open row.
+    takesNone(await imported(async (w) => sql(w, "INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, workflow_run) VALUES ('S1', 'lane-a', 'workflow-subagent', 1, ?)")))
+  }, 180_000)
+
+  it('a run with a leg registered here under it alone (its ticket\'s run)', async () => {
+    // COMPOSED: the registration a worker's ticket door writes; no launch, no lane, no open row.
+    takesNone(await imported(async (w) => sql(w, "INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, run) VALUES ('S9', 'leg-a', 'probe-worker', 1, ?)")))
+  }, 180_000)
+
+  it('a harness-opened run, by its open row alone', async () => {
+    takesNone(await imported(async (w) => { await w.store!.openRun({ run: ownRun, by: 'harness' }) }))
+  }, 180_000)
+
+  it('a crafted file imported before the run is launched here does not join it once it is (point 3)', async () => {
+    const g = await genuine()
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    const run = runOfLaunch(events, 4)
+    await importAs(w.store!, variant(g, { run, worker: FAKE }))
+    // Before the launch the run came by import, its worker with it.
+    expect(workerIds(w.store!, run)).toEqual([FAKE])
+    replayRecordedSession(w, events, { sessionId: 'S1', lines: (l) => PARALLEL_LINES.includes(l) })
+    await drainStaging(w)
+    expect(workerIds(w.store!, run)).toEqual([])
+    expect(exportsHold(w.store!, run, FAKE)).toEqual([false, false, false, false])
+    fakeStaysImported(w)
+  }, 180_000)
+
+  it('a run of this store\'s own in one namespace says nothing of an imported run of the same id in another (point 6)', async () => {
+    const g = await genuine()
+    const { w, run } = await parallelSender()
+    const other = await secondNamespace(w)
+    await importAs(other, variant(g, { run }))
+    expect(workerIds(other, run)).toEqual([g.worker])
+    expect(exportsHold(other, run, g.worker)).toEqual([true, true, true, true])
+    // The namespace that ran it reads none of the other's import.
+    expect(workerIds(w.store!, run)).toEqual([])
+    expect(exportsHold(w.store!, run, g.worker)).toEqual([false, false, false, false])
+  }, 180_000)
+})
