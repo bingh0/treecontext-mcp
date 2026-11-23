@@ -51,6 +51,7 @@ function reset(): void {
   rmSync(storesDir, { recursive: true, force: true })
   rmSync(logsDir, { recursive: true, force: true })
   rmSync(join(fakeHome, '.treecontext', 'bindings.json'), { force: true })
+  rmSync(join(fakeHome, '.treecontext', 'bindings.d'), { recursive: true, force: true })
   mkdirSync(storesDir, { recursive: true })
 }
 
@@ -108,6 +109,7 @@ describe('doctor: store schema', () => {
     rmSync(bindings, { force: true })
     await doctor()
     expect(existsSync(bindings)).toBe(false)
+    expect(existsSync(join(fakeHome, '.treecontext', 'bindings.d'))).toBe(false)
   })
 
   it('names the bound store only when that store is actually on disk', async () => {

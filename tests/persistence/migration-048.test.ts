@@ -68,7 +68,7 @@ describe('migration 048: recovery snapshots rank like tool output (D909)', () =>
     const all = await s.query('zorblat finding', { topK: 10 })
     await s.close()
     const db = new DatabaseSync(path)
-    try { expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(49) } finally { db.close() }
+    try { expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(50) } finally { db.close() }
     expect(existsSync(`${path}.pre-migration-v47.bak`)).toBe(true)
     const after = rowOf(snap)
     expect(after['index_col']).toBe(columnIndex('tool_text'))

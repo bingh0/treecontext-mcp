@@ -316,12 +316,21 @@ const WORKFLOW_SUBAGENT_TYPE_NAME = 'workflow-subagent'
  *  workflow run, and any subagent of the type a default workflow subagent
  *  reports, a lane or not (one that started while no run was joinable is
  *  still the workflow's). Only the Agent tool's are settled. */
-export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number } = {}): number {
+export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number; agents?: readonly string[]; held?: boolean } = {}): number {
   if (!hasRegistry(db)) return 0
+  if (opts.agents !== undefined && opts.agents.length === 0) return 0
+  // `held`: the subagents the session holds (D966, migration 050): its own
+  // that no /clear carried on, and those a /clear carried to it.
+  const carrier = opts.held === true && registryHasColumn(db, CARRIER_COLUMN)
+  const whose = carrier ? `((session_id = ? AND ${CARRIER_COLUMN} IS NULL) OR ${CARRIER_COLUMN} = ?)` : 'session_id = ?'
+  const ids = carrier ? [sessionId, sessionId] : [sessionId]
   // `startedBy`: only a subagent whose latest life began by then (a
   // session's end settles nothing started after it, session-ends.ts).
   const life = opts.startedBy === undefined ? ''
     : ` AND ${registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ${Number(opts.startedBy)}`
+  // `agents`: only these subagents (the work a session's end carries).
+  const only = opts.agents === undefined ? '' : ` AND agent_id IN (${opts.agents.map(() => '?').join(', ')})`
+  const bound = opts.agents ?? []
   const keep = opts.keepWorkflowLanes
     ? ` AND COALESCE(agent_type, '') != '${WORKFLOW_SUBAGENT_TYPE_NAME}'${hasWorkflowLanes(db) ? ' AND workflow_run IS NULL' : ''}${hasWorkflowPlacement(db) ? ' AND COALESCE(workflow_wait, 0) != 1' : ''}`
     : ''
@@ -333,15 +342,154 @@ export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: nu
     const release = registryHasColumn(db, 'reply') ? ', reply = NULL, reply_at = NULL' : ''
     const r = db.prepare(
       `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?${release}
-        WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}${life}`,
-    ).run(at, noticedBy, sessionId) as { changes?: number }
+        WHERE ${whose} AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}${life}${only}`,
+    ).run(at, noticedBy, ...ids, ...bound) as { changes?: number }
     return r.changes ?? 0
   }
   const r = db.prepare(
-    `UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}${life}`,
-  ).run(at, sessionId) as { changes?: number }
+    `UPDATE session_registry SET stopped_at = ? WHERE ${whose} AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${keep}${life}${only}`,
+  ).run(at, ...ids, ...bound) as { changes?: number }
   return r.changes ?? 0
 }
+
+// ── Who holds open work across a /clear (D966, migration 050) ───────
+
+/** The column, on `workflow_launches` and on `session_registry`'s subagent
+ *  rows, naming the session that holds the row's open work since a /clear
+ *  carried it there: NULL where the row's own session holds it. Written in
+ *  the transaction that records the /clear's link (carryHeldWork), never
+ *  computed; the row's own session id is never changed by it (D489: a lane
+ *  holds its rows from before and after the /clear in one lane). */
+export const CARRIER_COLUMN = 'carried_by'
+/** On a session's own row: the session whose recorded client process this
+ *  one took at its /clear (a /clear keeps the client's process), where its
+ *  own start recorded none; NULL where its own start recorded it. */
+export const PROC_FROM_COLUMN = 'proc_from'
+export const CARRIER_REGISTRY_COLUMNS: Array<[name: string, decl: string]> = [[CARRIER_COLUMN, 'TEXT'], [PROC_FROM_COLUMN, 'TEXT']]
+export const CARRIER_LAUNCH_COLUMNS: Array<[name: string, decl: string]> = [[CARRIER_COLUMN, 'TEXT']]
+/** The open work a start reads, and the sessions it may judge, each a seek
+ *  or a scan of a partial index holding only those rows, never of every
+ *  old session (D966): open launches, live subagents, the rows a /clear
+ *  carried, and the sessions with a process recorded and no end. */
+export const CARRIER_INDEX_DDL = [
+  'CREATE INDEX IF NOT EXISTS idx_workflow_launches_open ON workflow_launches (session_id) WHERE ended_at IS NULL AND unlisted_at IS NULL',
+  `CREATE INDEX IF NOT EXISTS idx_workflow_launches_carried ON workflow_launches (${CARRIER_COLUMN}) WHERE ${CARRIER_COLUMN} IS NOT NULL`,
+  "CREATE INDEX IF NOT EXISTS idx_session_registry_live ON session_registry (session_id) WHERE agent_id != '' AND stopped_at IS NULL AND ended IS NULL",
+  `CREATE INDEX IF NOT EXISTS idx_session_registry_carried ON session_registry (${CARRIER_COLUMN}) WHERE ${CARRIER_COLUMN} IS NOT NULL`,
+  "CREATE INDEX IF NOT EXISTS idx_session_registry_watched ON session_registry (session_id) WHERE agent_id = '' AND pid IS NOT NULL AND ended IS NULL",
+]
+
+function launchesHaveCarrier(db: RegistryHandle): boolean {
+  try { return (db.prepare('PRAGMA table_info(workflow_launches)').all() as Array<{ name: string }>).some((c) => c.name === CARRIER_COLUMN) } catch { return false }
+}
+
+/** Whether the store keeps who holds open work (migration 050). */
+export function hasCarrier(db: RegistryHandle): boolean {
+  return registryHasColumn(db, CARRIER_COLUMN) && launchesHaveCarrier(db)
+}
+
+/** The SQL that selects the rows `?` holds (its own not carried on, and
+ *  those carried to it), binding the session twice; `alias` prefixes the
+ *  columns. */
+export function heldBySql(alias = ''): string {
+  return `((${alias}session_id = ? AND ${alias}${CARRIER_COLUMN} IS NULL) OR ${alias}${CARRIER_COLUMN} = ?)`
+}
+
+/**
+ * A /clear carries what `from` holds open to `to` (D966): every launch with
+ * no result (one a list or a stop with its session marked too, since a list
+ * that names its run again reopens it), and every live subagent that a
+ * /clear leaves live (a workflow's: a lane of a run, a waiting or unplaced
+ * lane, the default workflow subagent's type; the Agent tool's are settled
+ * by the clear's start, hooks/session-start.ts retireLeftLive). With
+ * `bound`, only the work begun by then (a launch by its launch, a subagent
+ * by its first start): the earlier session was started again in another
+ * process before the link was written, and what it began after is its own.
+ * The caller holds the transaction that records the link. Returns how many
+ * rows it carried.
+ */
+export function carryHeldWork(db: RegistryHandle, from: string, to: string, bound: number | null): number {
+  if (from === to || !hasRegistry(db) || !hasCarrier(db)) return 0
+  let n = 0
+  const by = bound === null ? '' : ' AND launched_at <= ?'
+  n += (db.prepare(`UPDATE workflow_launches SET ${CARRIER_COLUMN} = ? WHERE ${heldBySql()} AND ended_at IS NULL${by}`)
+    .run(to, from, from, ...(bound === null ? [] : [bound])) as { changes?: number }).changes ?? 0
+  const lanes = hasWorkflowLanes(db) ? ' OR workflow_run IS NOT NULL' : ''
+  const waiting = hasWorkflowPlacement(db) ? ' OR COALESCE(workflow_wait, 0) = 1' : ''
+  const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
+  n += (db.prepare(
+    `UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE ${heldBySql()} AND agent_id != '' AND stopped_at IS NULL${ended}${notWorker(db)}
+       AND (COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}'${lanes}${waiting})${bound === null ? '' : ' AND started_at <= ?'}`,
+  ).run(to, from, from, ...(bound === null ? [] : [bound])) as { changes?: number }).changes ?? 0
+  // The earlier session's conversation has moved on (unbounded: it was not
+  // started again elsewhere): its own row, and those of the sessions whose
+  // lines it held, name the holder now, so work of theirs written later is
+  // carried at its write (CARRIER_TRIGGER_DDL) until its own start again
+  // clears it (session-ends.ts recordSessionProcess, markStartedAgain).
+  if (bound === null) {
+    db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE agent_id = '' AND ${heldBySql()}`).run(to, from, from)
+  }
+  return n
+}
+
+/** The session that holds `session`'s line now: the one its own row names
+ *  (its conversation moved on at a /clear and it has not started again
+ *  since), or null where it holds its own. */
+export function lineHolderOf(db: RegistryHandle, session: string): string | null {
+  if (!hasRegistry(db) || !registryHasColumn(db, CARRIER_COLUMN)) return null
+  return (db.prepare(`SELECT ${CARRIER_COLUMN} AS c FROM session_registry WHERE session_id = ? AND agent_id = ''`).get(session) as { c: string | null } | undefined)?.c ?? null
+}
+
+/** The mark gives way as soon as the earlier session shows life of its own
+ *  after its link (D969): any event of its main agent that reaches the
+ *  store, staged (a prompt, a reply, a tool call or result of its own agent,
+ *  every hook's and the server's rows pass there) or held beside it (a
+ *  session end other than the /clear's own, a failure, a door event), clears
+ *  it, as its own start does. A subagent's event (an agent id) does not.
+ *  When the store cannot tell whether the conversation moved on, its later
+ *  work is left with it, open, never stopped by another session's end.
+ *  Migration 050. */
+export const LIFE_CLEARS_MARK_DDL = [
+  `CREATE TRIGGER IF NOT EXISTS trg_staging_main_life AFTER INSERT ON staging
+     WHEN NEW.session_id IS NOT NULL AND COALESCE(NEW.agent_id, '') = ''
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = NEW.session_id AND agent_id = '' AND ${CARRIER_COLUMN} IS NOT NULL;
+     END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_held_events_main_life AFTER INSERT ON held_events
+     WHEN COALESCE(NEW.agent_id, '') = ''
+       AND NOT (NEW.kind = 'session-end' AND json_valid(NEW.payload) AND json_extract(NEW.payload, '$.reason') = 'clear')
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = NEW.session_id AND agent_id = '' AND ${CARRIER_COLUMN} IS NOT NULL;
+     END`,
+]
+
+/** A launch, or a subagent of a kind a /clear leaves live, written under a
+ *  session whose conversation has moved on (its own row names the holder of
+ *  its line, carryHeldWork) is carried to that holder at its write: a late
+ *  event of the earlier session ran in the process the /clear kept. Decided
+ *  when the row is written or placed, never at an end. Migration 050. */
+export const CARRIER_TRIGGER_DDL = [
+  `CREATE TRIGGER IF NOT EXISTS trg_workflow_launches_carried AFTER INSERT ON workflow_launches
+     WHEN NEW.${CARRIER_COLUMN} IS NULL AND NEW.ended_at IS NULL
+     BEGIN
+       UPDATE workflow_launches SET ${CARRIER_COLUMN} = (SELECT s.${CARRIER_COLUMN} FROM session_registry s WHERE s.session_id = NEW.session_id AND s.agent_id = '')
+        WHERE task_id = NEW.task_id AND ${CARRIER_COLUMN} IS NULL;
+     END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_session_registry_carried AFTER INSERT ON session_registry
+     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker'
+       AND (COALESCE(NEW.agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}' OR NEW.workflow_run IS NOT NULL OR COALESCE(NEW.workflow_wait, 0) = 1)
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = (SELECT s.${CARRIER_COLUMN} FROM session_registry s WHERE s.session_id = NEW.session_id AND s.agent_id = '')
+        WHERE session_id = NEW.session_id AND agent_id = NEW.agent_id AND ${CARRIER_COLUMN} IS NULL;
+     END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_session_registry_placed AFTER UPDATE OF workflow_run, workflow_wait ON session_registry
+     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker' AND NEW.stopped_at IS NULL AND NEW.ended IS NULL
+       AND (NEW.workflow_run IS NOT NULL OR COALESCE(NEW.workflow_wait, 0) = 1)
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = (SELECT s.${CARRIER_COLUMN} FROM session_registry s WHERE s.session_id = NEW.session_id AND s.agent_id = '')
+        WHERE session_id = NEW.session_id AND agent_id = NEW.agent_id AND ${CARRIER_COLUMN} IS NULL;
+     END`,
+]
 
 export function selfOf(db: RegistryHandle, sessionId: string): RegistryRow | null {
   if (!hasRegistry(db)) return null
@@ -395,7 +543,8 @@ export function workflowSubagentWriterOf(agentType: string | null | undefined, a
 }
 
 /** The store_config key a /clear's link is kept under (checkpoints.ts
- *  recordSessionLink): `session_chain:<session>` names its predecessor. */
+ *  session-ends.ts recordClearLink): `session_chain:<session>` names its
+ *  predecessor. */
 export const SESSION_LINK_PREFIX = 'session_chain:'
 const MAX_CHAIN = 64
 

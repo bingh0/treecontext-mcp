@@ -54,7 +54,7 @@ export interface MergeStoresOptions {
    *  `health` distinguishes a clean read (ok/absent) from a read that
    *  FAILED (corrupt/unreadable/symlink) so the CLI can warn instead of
    *  claiming there was nothing to repoint (B4). */
-  repointBindings?: (from: string, to: string) => { changed: number; persisted: boolean; health?: string }
+  repointBindings?: (from: string, to: string) => { changed: number; persisted: boolean; health?: string; unreadable?: number }
   /** Injected for the corpus; defaults to the shipped Online Backup path. */
   backupStore?: (srcDbPath: string, dstPath: string) => Promise<void>
   /** Counts bindings naming `src`, for the without-`--repoint` next step. */
@@ -546,7 +546,7 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
   if (opts.repoint) {
     const repoint = opts.repointBindings
       ?? (await import('../server/bindings.js')).repointBindings
-    const { changed, persisted, health } = repoint(src, dst)
+    const { changed, persisted, health, unreadable } = repoint(src, dst)
     repointed = persisted ? changed : 0
     // B4: a corrupt / unreadable / symlinked bindings file reads as an
     // EMPTY map, which used to be indistinguishable from "read fine, found
@@ -555,8 +555,9 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
     // must come first and warn, never claim success.
     if (health !== undefined && health !== 'ok' && health !== 'absent') {
       log(
-        `WARNING: bindings.json could not be read (${health}); the repoint could not be verified and no `
-        + `binding was moved. Any binding still naming ${src} keeps the split open. Fix the file (doctor `
+        `WARNING: ${unreadable ?? 1} binding file(s) could not be read (${health}); the repoint could not be verified`
+        + (changed > 0 ? ` (${changed} other binding(s) were moved)` : ' and no binding was moved')
+        + `. Any binding still naming ${src} keeps the split open. Fix the file (doctor `
         + 'diagnoses it) and re-run with --repoint. The merge itself is done.',
       )
     } else if (changed === 0) {
@@ -565,8 +566,8 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
       log(`Repointed ${changed} binding(s) from ${src} to ${dst}.`)
     } else {
       log(
-        `Could not write bindings.json, so ${changed} binding(s) still name ${src} — `
-        + 'fix the file (doctor diagnoses it) and re-run with --repoint. The merge itself is done.',
+        `Could not finish the repoint (${changed} binding(s) moved); a binding may still name ${src} — `
+        + 'run doctor, then re-run with --repoint, which finishes it. The merge itself is done.',
       )
     }
   } else {

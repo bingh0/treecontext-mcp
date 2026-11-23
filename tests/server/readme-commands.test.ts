@@ -108,8 +108,8 @@ describe('the README says what the code does (the final review of beta.4)', () =
     for (const n of named) expect(n).toBe('config.toml.treecontext-bak-<UTC timestamp>')
     expect(tomlBackupStem('/x/config.toml')).toBe('/x/config.toml.treecontext-bak-')
   })
-  test("the install-state.json row names everything install's record holds", () => {
-    const row = README.split('\n').find(l => l.startsWith('| `~/.treecontext/install-state.json` |'))
+  test("the install record's row names everything install's record holds", () => {
+    const row = README.split('\n').find(l => l.startsWith('| `~/.treecontext/install-state.db` |'))
     expect(row).toBeDefined()
     // InstallState's own keys, said in words: the idle-compaction key, the
     // approvals written, the off chosen, the files created.
