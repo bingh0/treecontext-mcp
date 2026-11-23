@@ -106,6 +106,7 @@ export class DoorReplayer {
       const ctx: ReplayContext = {
         at: e.receivedAt, dbPath: this.dbPath, handle: this.handle, store: unclosable(store), namespace: e.door.namespace,
         client: e.door.client, waitedAt: e.door.schema, outage: e.door.outage ?? null, gaps: [],
+        ...(e.door.extra ? { extra: e.door.extra } : {}),
       }
       // D904, Argon 7: the fork link this event shows, on this connection,
       // in this transaction, inside the replay (a Codex event passed over).

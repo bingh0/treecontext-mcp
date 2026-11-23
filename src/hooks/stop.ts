@@ -25,7 +25,7 @@
 import { noteBackgroundTasks } from './background-tasks.js'
 import { listedWorkflowTasksOf } from '../workflow-runs.js'
 import { doorWaitOf, outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite, type DoorWait } from './door-wait.js'
-import { admitByWrite, admissionRefusal, takeAdmissionRefusal } from './admission.js'
+import { admitByWrite, admissionRefusal, endAdmission, takeAdmissionRefusal } from './admission.js'
 import { eventNowSec } from './replay-context.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -384,6 +384,10 @@ async function workerStop(input: Record<string, unknown>, dbPath: string, sessio
     }
     if (!owed) return
     if (db === null) throw openError
+    // The send-back is no row a replay makes again (its moment passes with
+    // the stop): an outage refusing it from here is its gap, never the whole
+    // stop kept beside the store (admission.ts).
+    endAdmission()
     const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
     if (!opened || 'refused' in opened) {
       if (opened) recordHookGap(dbPath, { hook: 'stop', sessionId, at: Date.now() / 1000, error: opened.refused, lost: 'The worker was owed its one send-back and was not sent back here; its wrapper may send it back at its exit.' })

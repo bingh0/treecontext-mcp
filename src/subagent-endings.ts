@@ -839,7 +839,7 @@ export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: s
  * so the caller writes the mark of the point (FlatStore.markResumed).
  */
 export function startOrResume(
-  db: RegistryHandle, o: { sessionId: string; agentId: string; agentType: string | null; where: GitSelf; at: number; replay?: boolean },
+  db: RegistryHandle, o: { sessionId: string; agentId: string; agentType: string | null; where: GitSelf; at: number; own?: 'started' | 'resumed' },
 ): { began: 'started' | 'again' } | { began: 'resumed'; laneSession: string; run: string | null } {
   if (!hasEndingColumns(db)) {
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
@@ -847,8 +847,8 @@ export function startOrResume(
   }
   const lane = workflowLaneOf(db, o.sessionId, o.agentId)
   const s = lane?.sessionId ?? o.sessionId
-  const r = db.prepare('SELECT stopped_at, ended, kind, started_at, resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, o.agentId) as
-    { stopped_at: number | null; ended: string | null; kind: string | null; started_at: number | null; resumed_at: number | null } | undefined
+  const r = db.prepare('SELECT stopped_at, ended, kind, resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, o.agentId) as
+    { stopped_at: number | null; ended: string | null; kind: string | null; resumed_at: number | null } | undefined
   if (!r || r.kind === 'worker') {
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
     return { began: 'started' }
@@ -856,12 +856,11 @@ export function startOrResume(
   if (r.stopped_at === null && r.ended === null) {
     // A start replayed after an outage refused what followed its
     // registration (hooks/admission.ts: the registration is bookkeeping)
-    // finds the registration it made itself, at its own moment: it is that
-    // start, or that resume, carried on; never a second start (D608).
-    if (o.replay === true) {
-      if (r.resumed_at !== null && r.resumed_at === o.at) return { began: 'resumed', laneSession: s, run: lane?.run ?? null }
-      if (r.resumed_at === null && r.started_at === o.at && s === o.sessionId) return { began: 'started' }
-    }
+    // finds the registration it made itself: its held event says so (`own`,
+    // what landed), never a moment that happens to be equal. It is that
+    // start, or that resume, carried on; any other start is a repeat (D608).
+    if (o.own === 'resumed' && r.resumed_at !== null) return { began: 'resumed', laneSession: s, run: lane?.run ?? null }
+    if (o.own === 'started' && s === o.sessionId) return { began: 'started' }
     return { began: 'again' }
   }
   db.prepare(

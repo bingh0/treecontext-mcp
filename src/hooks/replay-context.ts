@@ -52,6 +52,9 @@ export interface ReplayContext {
   outage?: string | null
   /** Gap records the replayed code made, written by the replay. */
   gaps: HookGap[]
+  /** What the live hook recorded beside the held event (its door `extra`):
+   *  for a start, the registration that landed before the outage. */
+  extra?: Record<string, unknown>
   /** The first failure the replayed code met and would have recorded as a
    *  gap (recordHookGap): the replay rolls back and the event spends an
    *  attempt instead, its payload still kept (D912). */

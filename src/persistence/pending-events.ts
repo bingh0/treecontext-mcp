@@ -112,9 +112,10 @@ function tempSeqOf(name: string): number | null {
   return m ? Number(m[1]) : null
 }
 
-/** How old a temp name, or a final name that does not parse, must be before
- *  its writer is taken as gone: by its age alone, never its process id (a
- *  process in another PID namespace sees none of it). A hook's waits on
+/** How old a temp name, or a final name, that does not parse must be before
+ *  its writer is taken as gone and it is a gap: by its age alone, never its
+ *  process id (a process in another PID namespace sees none of it). A temp
+ *  whose text is whole is adopted sooner (PENDING_WHOLE_TEMP_MS). A hook's waits on
  *  the store end at its budget (HOOK_DB_TIMEOUT_MS, 7 s, against the clock,
  *  hooks/hook-deadline.ts) and the client ends a hook at its own timeout
  *  (Claude Code's default 60 s, VS Code's 15 s); a hook still writing two
@@ -123,15 +124,35 @@ function tempSeqOf(name: string): number | null {
  *  id. */
 export const PENDING_WRITER_GONE_MS = 120_000
 
+/** How old a temp whose text is whole must be before the drain adopts it: a
+ *  writer links its temp as soon as it is flushed (milliseconds), so a whole
+ *  temp this old is one whose writer died or was stopped between the two,
+ *  and its session's later events wait behind it no longer than this. A
+ *  writer still running that then finds it gone writes again, and the event
+ *  lands once by its ledger id. */
+export const PENDING_WHOLE_TEMP_MS = 10_000
+
 /** Test seams: a step of publication at which a test's child process dies
  *  (tests/held-events-publication.test.ts). Never set in production. */
-export const publicationSeams: { beforeTemp?: () => void; afterTemp?: () => void; afterLink?: () => void; beforeUnlink?: () => void } = {}
+export const publicationSeams: {
+  beforeTemp?: () => void; afterTemp?: () => void; afterLink?: () => void; beforeUnlink?: () => void
+  /** Between a file's write and its flush, with its path. */
+  midWrite?: (path: string) => void
+  /** Links refused, as on a filesystem with none. */
+  noLinks?: boolean
+} = {}
 
-/** Write a file whole and flush it to disk before returning. */
+/** Write a file whole and flush it to disk before returning, through the
+ *  one descriptor it was created with: a file the drain took away meanwhile
+ *  (a writer stopped past the age, its file a gap) is never written or
+ *  created again under its name. */
 function writeDurable(path: string, text: string, flag: 'wx' | 'w'): void {
-  writeFileSync(path, text, { mode: 0o600, flag })
-  const fd = openSync(path, 'r+')
-  try { fsyncSync(fd) } finally { closeSync(fd) }
+  const fd = openSync(path, flag, 0o600)
+  try {
+    writeFileSync(fd, text)
+    publicationSeams.midWrite?.(path)
+    fsyncSync(fd)
+  } finally { closeSync(fd) }
 }
 
 function syncDir(dir: string): void {
@@ -171,10 +192,11 @@ export function makeSessionDir(dbPath: string, sessionId: string): string | null
  *  (seq 0), whose link finding the name taken means it was moved already.
  *  Returns true once published, false when the temp vanished (the caller
  *  writes again), 'no-links' where the filesystem has none. */
-function linkPublished(seq: number, dir: string, temp: string, bytes: number, fixed?: PendingName): boolean | 'no-links' {
+function linkPublished(seq: number, dir: string, temp: string, bytes: number, fixed?: PendingName, us?: number): boolean | 'no-links' {
   for (let k = 0; k < 1000; k++) {
-    const name = fixed ?? { seq, sub: 0, us: publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes }
+    const name = fixed ?? { seq, sub: 0, us: us ?? publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes }
     try {
+      if (publicationSeams.noLinks === true) throw Object.assign(new Error('no links'), { code: 'ENOTSUP' })
       linkSync(temp, join(dir, formatPendingName(name)))
     } catch (err) {
       const code = codeOf(err)
@@ -194,9 +216,9 @@ function linkPublished(seq: number, dir: string, temp: string, bytes: number, fi
 
 /** Where links are refused: the final name created exclusively, written in
  *  place (a reader skips it until it parses). */
-function createPublished(seq: number, dir: string, text: string, fixed?: PendingName): boolean {
+function createPublished(seq: number, dir: string, text: string, fixed?: PendingName, us?: number): boolean {
   for (let k = 0; k < 1000; k++) {
-    const name = fixed ?? { seq, sub: 0, us: publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes: Buffer.byteLength(text) }
+    const name = fixed ?? { seq, sub: 0, us: us ?? publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes: Buffer.byteLength(text) }
     const path = join(dir, formatPendingName(name))
     try { writeDurable(path, text, 'wx') } catch (err) {
       const code = codeOf(err)
@@ -270,6 +292,11 @@ export interface PendingFile { root: number; dir: string; session: string; path:
  *  parse skipped (not yet published). */
 function sessionsOnDisk(dbPath: string): Map<string, PendingFile[]> {
   const out = new Map<string, PendingFile[]>()
+  // A session's lowest sequence a temp still holds (an event being written,
+  // or one a writer cut short that is not yet old enough to be a gap): its
+  // events from that place on wait behind it, so none is read ahead of an
+  // event its session received earlier.
+  const holdAt = new Map<string, number>()
   pendingRoots(dbPath).forEach((root, ri) => {
     let sessions: string[] = []
     try { sessions = readdirSync(root) } catch { return }
@@ -277,6 +304,10 @@ function sessionsOnDisk(dbPath: string): Map<string, PendingFile[]> {
       const dir = join(root, s)
       let names: string[] = []
       try { names = readdirSync(dir) } catch { continue }
+      for (const n of names) {
+        const t = tempSeqOf(n)
+        if (t !== null) holdAt.set(s, Math.min(holdAt.get(s) ?? Infinity, t))
+      }
       for (const n of names) {
         const name = parsePendingName(n)
         if (name === null) continue
@@ -289,6 +320,10 @@ function sessionsOnDisk(dbPath: string): Map<string, PendingFile[]> {
       }
     }
   })
+  for (const [s, list] of out) {
+    const at = holdAt.get(s)
+    if (at !== undefined) out.set(s, list.filter((f) => f.name.seq === 0 || f.name.seq < at))
+  }
   const key = (f: PendingFile): string => `${pad(f.name.seq, 10)}-${pad(f.name.us, 16)}-${pad(f.name.sub, 10)}-${f.root}-${f.name.pid}-${f.name.tag}`
   for (const list of out.values()) list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
   return out
@@ -415,8 +450,11 @@ export function sweepPendingTemps(dbPath: string, nowMs: number = Date.now()): C
         let st: ReturnType<typeof lstatSync>
         try { st = lstatSync(path) } catch { continue }
         if (final === null && st.nlink > 1) { tryUnlink(path); continue }
-        // Its writer gone by the file's age alone (PENDING_WRITER_GONE_MS).
-        if (nowMs - st.mtimeMs <= PENDING_WRITER_GONE_MS) continue
+        // Its writer gone by the file's age alone (PENDING_WRITER_GONE_MS),
+        // for a file that is not whole; a whole temp sooner.
+        const age = nowMs - st.mtimeMs
+        const old = age > PENDING_WRITER_GONE_MS
+        if (!old && (final !== null || n.startsWith(REWRITE_TEMP) || age <= PENDING_WHOLE_TEMP_MS)) continue
         let text = ''
         try { text = readFileSync(path, 'utf8') } catch { continue }
         let parses = true
@@ -427,15 +465,17 @@ export function sweepPendingTemps(dbPath: string, nowMs: number = Date.now()): C
           continue
         }
         if (n.startsWith(REWRITE_TEMP)) { tryUnlink(path); continue }
-        if (!parses) { cut.push({ path, text, at: st.mtimeMs / 1000 }); continue }
+        if (!parses) { if (old) cut.push({ path, text, at: st.mtimeMs / 1000 }); continue }
         let session = ''
         try { session = String((JSON.parse(text) as { sessionId?: unknown }).sessionId ?? '') } catch { /* parsed above */ }
         // Its own place, where its name carries one (an earlier build's
-        // temp has none: the next).
+        // temp has none: the next), and, among events of that place, the
+        // moment it was written, not the moment it was adopted.
         const seq = tempSeqOf(n) ?? nextSeq(dbPath, session)
+        const us = Math.round(st.mtimeMs * 1000)
         try {
-          const r = linkPublished(seq, dir, path, Buffer.byteLength(text))
-          if (r === 'no-links' && createPublished(seq, dir, text)) tryUnlink(path)
+          const r = linkPublished(seq, dir, path, Buffer.byteLength(text), undefined, us)
+          if (r === 'no-links' && createPublished(seq, dir, text, undefined, us)) tryUnlink(path)
         } catch { /* adopted at a later tick */ }
       }
     }

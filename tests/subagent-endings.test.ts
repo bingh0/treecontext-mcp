@@ -468,6 +468,24 @@ describe('the review\'s survivors, each pinned', () => {
     expect(endingOf(w.store!.store.database as never, 's1', 'a1')).toMatchObject({ outcome: OUTCOME_NO_STOP, settledAt: 30 })
   })
 
+  it('a replayed start carries on the registration only where its own held event says that registration landed (admission.ts), never by a moment that happens to be equal: a repeat start in the same moment is a repeat', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      registerSubagent(db as never, 's1', 'a1', 'limited', MAIN, 10)
+      db.prepare("UPDATE session_registry SET stopped_at = 20 WHERE agent_id = 'a1'").run()
+      const o = { sessionId: 's1', agentId: 'a1', agentType: 'limited', where: MAIN, at: 30 }
+      expect(startOrResume(db as never, o).began).toBe('resumed')
+      // Another start of it at the same moment, held and replayed: a repeat.
+      expect(startOrResume(db as never, { ...o }).began).toBe('again')
+      // The held start whose own resume landed before the outage: carried on.
+      expect(startOrResume(db as never, { ...o, own: 'resumed' }).began).toBe('resumed')
+      registerSubagent(db as never, 's1', 'a2', 'limited', MAIN, 40)
+      expect(startOrResume(db as never, { ...o, agentId: 'a2', at: 40 }).began).toBe('again')
+      expect(startOrResume(db as never, { ...o, agentId: 'a2', at: 40, own: 'started' }).began).toBe('started')
+    })
+  })
+
   it('M31: a lane\'s summary pointer is its latest ending\'s only: a summary from before a resume is no pointer of the live lane', async () => {
     const w = world()
     await openCaptureWorld(w)

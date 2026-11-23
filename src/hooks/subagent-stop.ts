@@ -68,7 +68,7 @@ import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
-import { eventNowSec, replaying, whyLate } from './replay-context.js'
+import { eventNowSec, replaying, replayGap } from './replay-context.js'
 import { outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite } from './door-wait.js'
 import { admitByWrite, bookkeeping, refusedAtAdmission, takeAdmissionRefusal } from './admission.js'
 import { stageNoResultCalls } from './codex-calls.js'
@@ -612,9 +612,14 @@ async function legStop(
     const refusal = owed ? storeRefusesWrites(dbPath) : null
     const replay = replaying()
     if (owed && replay !== null) {
-      // A stop replayed after the upgrade: the subagent has stopped, and the
-      // moment to send it back has passed. Retired with its return.
-      if (!lost.includes('sendBack')) { lost.push('sendBack'); errors.push(whyLate(replay)) }
+      // A stop replayed after the upgrade or an outage: the subagent has
+      // stopped, and the moment to send it back has passed. Retired with its
+      // return; the send-back not made is the replay's own gap (replayGap),
+      // never a failure of the replay (recordHookGap's D912 path rolls the
+      // replay back).
+      if (!lost.includes('sendBack')) {
+        replayGap({ hook: 'subagent-stop', sessionId: ref.sessionId, agentId: ref.agentId, agentType: o.agentType ?? null, lost: STOP_LOST.sendBack, text: o.content })
+      }
     } else if (owed && refusal !== null) {
       if (!lost.includes('sendBack')) { lost.push('sendBack'); errors.push(refusal) }
     } else if (owed) {

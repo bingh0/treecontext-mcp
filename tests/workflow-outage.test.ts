@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { nodeTsArgs } from './helpers/cli-spawn.js'
@@ -18,7 +18,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { resolveDbPath } from '../src/hooks/shared.js'
-import { gapLedgerPaths } from '../src/hooks/gap-ledger.js'
+import { claimHookGaps, gapLedgerPaths } from '../src/hooks/gap-ledger.js'
+import { readTicket, mintTicket } from '../src/ticket.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { recordedSession, replayRecordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
 import { DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, heldEventOfLine, markSessionOutage, markSessionWaiting, readPendingLines } from '../src/persistence/held-events.js'
@@ -226,7 +227,7 @@ function laneOutcome(w: WorkflowOutageWorld, agent: string): Record<string, unkn
       FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid`, agent).map((r) => ({ ...r, content: named(decodeContent(r['content'] as never)), created_at: named(r['created_at']) }))
   const outcome = {
     regs, registry, rows,
-    gaps: rowsOf(w.dbPath!, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'"),
+    gaps: rowsOf(w.dbPath!, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").map((r) => ({ content: decodeContent(r['content'] as never) })),
     pending: readPendingLines(w.dbPath!),
   }
   // The world's own directories, session and node ids named as such.
@@ -330,13 +331,20 @@ describe('admission counts only the event\'s own row: a hook\'s bookkeeping ahea
    *  through the real hook (its key inferred), a checkpoint under its key
    *  since, by it, whose insert's echo is staged as its PostToolUse stages
    *  one: its stop settles its key from that echo (D320) before its return. */
-  async function legWorld(): Promise<WorkflowOutageWorld> {
+  async function legWorld(shape: 'plain' | 'ambiguous' | 'owed' = 'plain'): Promise<WorkflowOutageWorld> {
     const w = world()
     await openCaptureWorld(w)
-    await w.store!.writeBrief('wire the submit', { run: 'r1', key: 'k', role: 'builder', checkpointer: 'builder', by: 'harness' })
+    // ambiguous: two briefs of its role on two runs, so it starts with no run
+    // of its own until its write settles one (D320); owed: its write under
+    // the key is no checkpoint, so its stop owes its one send-back (D279).
+    const [run, key] = shape === 'ambiguous' ? ['r2', 'k2'] : ['r1', 'k']
+    await w.store!.writeBrief('wire the submit', { run: shape === 'ambiguous' ? 'r1' : 'r1', key: shape === 'ambiguous' ? 'k1' : 'k', role: 'builder', checkpointer: 'builder', by: 'harness' })
+    if (shape === 'ambiguous') await w.store!.writeBrief('wire the search', { run: 'r2', key: 'k2', role: 'builder', checkpointer: 'builder', by: 'harness' })
     runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', agent_id: 'a-builder', agent_type: 'builder' })
-    expect(rowsOf(w.dbPath!, "SELECT key_src FROM session_registry WHERE agent_id = 'a-builder'")).toEqual([{ key_src: 'inferred' }])
-    const cp = await w.store!.writeCheckpoint('state: the submit is wired', { run: 'r1', key: 'k', declared: { role: 'builder' } })
+    expect(rowsOf(w.dbPath!, "SELECT key_src, run FROM session_registry WHERE agent_id = 'a-builder'")).toEqual([shape === 'ambiguous' ? { key_src: 'ambiguous', run: null } : { key_src: 'inferred', run: 'r1' }])
+    const cp = shape === 'owed'
+      ? await w.store!.insert('a note under the key, no checkpoint', { metadata: { run, key } })
+      : await w.store!.writeCheckpoint('state: the submit is wired', { run, key, declared: { role: 'builder' } })
     const reply = JSON.stringify([{ type: 'text', text: JSON.stringify({ node_id: cp.nodeId, deduplicated: false }, null, 2) }])
     w.store!.store.insertStaging({
       sessionId: w.sessionId!, role: 'assistant', toolName: 'mcp__treecontext__treecontext_insert', timestamp: Date.now() / 1000,
@@ -344,6 +352,7 @@ describe('admission counts only the event\'s own row: a hook\'s bookkeeping ahea
     })
     return w
   }
+  const runOpens = (w: WorkflowOutageWorld): unknown[] => rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$.run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open' ORDER BY run")
   const LEG_REPORT = `The submit is wired. ${'Each step of it checked against the brief. '.repeat(60)}`
 
   it('a leg\'s stop: its key settled from its staged echo lands, then a lock refuses its return: the whole stop waits, and the drain comes to what the unrefused stop came to, the report whole', async () => {
@@ -368,6 +377,55 @@ describe('admission counts only the event\'s own row: a hook\'s bookkeeping ahea
     expect(rowsOf(w.dbPath!, "SELECT stopped_at FROM session_registry WHERE agent_id = 'a-builder'")).toEqual([{ stopped_at: held.receivedAt }])
     const summaries = (got['rows'] as Array<{ kind: string; content: string }>).filter((r) => r.kind === 'subagent-summary')
     expect(summaries.map((r) => r.content)).toEqual([LEG_REPORT])
+  }, LONG)
+
+  it('a leg with no run of its own (its key ambiguous across runs) settles the run at its stop, then a lock refuses the run\'s open: the whole stop waits, and the drain opens the run (D302) as the unrefused stop did', async () => {
+    const stop = { hook_event_name: 'SubagentStop', agent_id: 'a-builder', agent_type: 'builder', stop_hook_active: false, last_assistant_message: LEG_REPORT }
+    const control = await legWorld('ambiguous')
+    expect(runHook(control, 'subagent-stop', stop).stdout).toBe('')
+    await drain(control.dbPath!)
+    expect(runOpens(control)).toEqual([{ run: 'r2' }])
+
+    const w = await legWorld('ambiguous')
+    const env = lockAfter(w, /^\s*UPDATE session_registry SET run = \?, run_key = \?, key_src = 'own'/)
+    expect(runHook(w, 'subagent-stop', stop, env).stdout).toBe('')
+    expect(lockTaken(env), 'the key was settled before the lock').toBe(true)
+    expect(runOpens(w)).toEqual([])
+    expect(waiting(w)).toEqual([{ hook: 'subagent-stop', outage: expect.stringMatching(/locked/i) }])
+    await drain(w.dbPath!)
+    expect(runOpens(w)).toEqual(runOpens(control))
+    expect(laneOutcome(w, 'a-builder')).toEqual(laneOutcome(control, 'a-builder'))
+  }, LONG)
+
+  it('a leg owed its send-back, its key settled, then a lock refuses the send-back: the whole stop waits; the replay retires it with its report whole and records one gap saying the send-back was owed and not made because the stop was replayed late', async () => {
+    const stop = { hook_event_name: 'SubagentStop', agent_id: 'a-builder', agent_type: 'builder', stop_hook_active: false, last_assistant_message: LEG_REPORT }
+    const w = await legWorld('owed')
+    const env = lockAfter(w, /^\s*UPDATE session_registry SET run = \?, run_key = \?, key_src = 'own'/)
+    expect(runHook(w, 'subagent-stop', stop, env).stdout).toBe('')
+    expect(lockTaken(env), 'the key was settled before the lock').toBe(true)
+    expect(waiting(w)).toEqual([{ hook: 'subagent-stop', outage: expect.stringMatching(/locked/i) }])
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(rowsOf(w.dbPath!, "SELECT stopped_at IS NOT NULL AS stopped, send_backs FROM session_registry WHERE agent_id = 'a-builder'")).toEqual([{ stopped: 1, send_backs: 0 }])
+    const got = laneOutcome(w, 'a-builder')
+    expect((got['rows'] as Array<{ kind: string; content: string }>).filter((r) => r.kind === 'subagent-summary').map((r) => r.content)).toEqual([LEG_REPORT])
+    const gaps = got['gaps'] as Array<{ content: string }>
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]!.content).toContain('owed its one send-back')
+    expect(gaps[0]!.content).toContain('waited beside the store')
+  }, LONG)
+
+  it('a worker\'s stop owed its send-back, with no turn text: a lock refusing the send-back after the journal\'s open is a gap of it, never a stop kept whole whose replay could not send it back', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.writeBrief('BRIEF', { run: 'r1', key: 'k', role: 'builder', checkpointer: 'builder', by: 'harness' })
+    w.store!.startWorker({ reading: readTicket(mintTicket({ run: 'r1', key: 'k', role: 'builder', parent: { id: 'p1' } })), prompt: 'go', sessionId: 'cc-worker', host: hostname() })
+    const env = lockAfter(w, /^\s*INSERT OR REPLACE INTO schema_meta/)
+    const r = runHook(w, 'stop', { hook_event_name: 'Stop', session_id: 'cc-worker', stop_hook_active: false, transcript_path: join(w.home!, 'none.jsonl') }, env)
+    expect(lockTaken(env), 'the journal was opened before the lock').toBe(true)
+    expect(r.stdout).toBe('')
+    expect(waiting(w)).toEqual([])
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => [g.hook, g.lost])).toEqual([['stop', expect.stringContaining('was owed its one send-back')]])
   }, LONG)
 })
 

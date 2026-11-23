@@ -66,6 +66,13 @@ export function noteWriteLanded(): void {
 /** A gap of the event was recorded: a later refusal is part of it, never a
  *  reason to keep the whole event beside the store as well. */
 export function noteGapRecorded(): void {
+  endAdmission()
+}
+
+/** What follows can no longer be kept whole: a write the replay would not
+ *  make again (a worker's send-back, whose moment a replay has passed), so
+ *  its refusal is a gap, as once a write of the event has landed. */
+export function endAdmission(): void {
   if (current !== null && current.refusal === null && replaying() === null) current.landed = true
 }
 

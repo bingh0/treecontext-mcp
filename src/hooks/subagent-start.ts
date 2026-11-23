@@ -98,6 +98,16 @@ export const DROPPED_START_LOST =
 export const DROPPED_LEG_START_LOST =
   'It was registered as a subagent, but no leg facts, brief or first-moment row were recorded for it, so it started cold.'
 
+/** The live start's registration that landed ('started' or 'resumed'), for
+ *  a start kept whole after it (admitted). */
+let registrationLanded: 'started' | 'resumed' | null = null
+
+/** The registration a replayed start's held event says landed. */
+function ownRegistration(): 'started' | 'resumed' | undefined {
+  const r = replaying()?.extra?.['registration']
+  return r === 'started' || r === 'resumed' ? r : undefined
+}
+
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   let input: Record<string, unknown> | null = null
   try { input = (preParsed ?? parseHookInput()) as Record<string, unknown> } catch { /* nothing to register */ }
@@ -115,13 +125,17 @@ async function admitted(input: Record<string, unknown>): Promise<void> {
   if (sessionId !== null && agentId && admitsByWrite()) admitByWrite()
   try {
     // The start's moment, read once: the registration and a held line carry
-    // the same one, so a replay knows its own registration (startOrResume).
+    // the same one, and its replay writes at the moment the registration holds.
     await handleSubagentStart(input, at)
   } finally {
     const refusal = takeAdmissionRefusal()
     if (refusal !== null && sessionId !== null) {
       try {
-        holdAtOutage(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, { hook: 'subagent-start', at, refusal })
+        // What of the start landed before the refusal, kept with it: its
+        // replay carries that registration on (startOrResume's `own`).
+        holdAtOutage(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, {
+          hook: 'subagent-start', at, refusal, ...(registrationLanded !== null ? { extra: { registration: registrationLanded } } : {}),
+        })
         // D564, D593: told its one line as at any outage (waited, below).
         if (agentType === WORKFLOW_SUBAGENT_TYPE && !isCodexHook()) process.stdout.write(subagentStartOutput(WORKFLOW_SUBAGENT_START_LINE))
       } catch { /* the exit code stays 0 */ }
@@ -204,9 +218,12 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>, a
       // The registration is the start's bookkeeping (admission.ts): an
       // outage that refuses what follows it (the mark of a resume, the
       // placement, the leg) keeps the whole start, and its replay finds this
-      // registration as its own (startOrResume's `replay`), never a second.
+      // registration as its own (startOrResume's `own`, kept with the held
+      // event), never a second.
       const db0 = db
-      const began = bookkeeping(() => startOrResume(db0, { sessionId: lane, agentId, agentType: agentType ?? null, where, at, replay: replaying() !== null }))
+      const own = ownRegistration()
+      const began = bookkeeping(() => startOrResume(db0, { sessionId: lane, agentId, agentType: agentType ?? null, where, at, ...(own !== undefined ? { own } : {}) }))
+      if (replaying() === null && began.began !== 'again') registrationLanded = began.began
       registered = true
       if (lane !== sessionId && began.began === 'started') noteRehomed(db, lane, sessionId, { agent: agentId })
       dbg('hook:subagent-start', began.began, { sessionId, agentId, agentType: agentType ?? null })
