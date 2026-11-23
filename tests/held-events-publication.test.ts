@@ -79,6 +79,11 @@ function age(dir: string, pastMs: number = PENDING_WRITER_GONE_MS): void {
 /** A process id this process cannot see running (one that has exited). */
 const deadPid = (): string => spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout
 
+/** A read on a handle of its own, closed when the read is done. */
+const peek = <T,>(path: string, read: (db: DatabaseSync) => T): T => {
+  const db = new DatabaseSync(path)
+  try { return read(db) } finally { db.close() }
+}
 const heldIds = (db: DatabaseSync): string[] => (db.prepare('SELECT ledger_id FROM held_events ORDER BY id').all() as Array<{ ledger_id: string }>).map((r) => r.ledger_id)
 
 /** Each writer's events, in the order given, are in their own order. */
@@ -374,11 +379,11 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
     return { resume: () => { writeFileSync(gate, '1'); return exited }, temp }
   }
   const gapRows = (path: string): Array<Record<string, unknown>> =>
-    (new DatabaseSync(path).prepare("SELECT metadata_json FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").all() as Array<{ metadata_json: string }>).map((r) => JSON.parse(r.metadata_json) as Record<string, unknown>)
+    peek(path, (db) => db.prepare("SELECT metadata_json FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").all() as Array<{ metadata_json: string }>).map((r) => JSON.parse(r.metadata_json) as Record<string, unknown>)
   const noteKeys = (path: string): string[] =>
-    (new DatabaseSync(path).prepare("SELECT key FROM store_config WHERE key LIKE 'gap\\_kept:%' ESCAPE '\\' OR key LIKE 'gap\\_counted:%' ESCAPE '\\' ORDER BY key").all() as Array<{ key: string }>).map((r) => r.key)
+    peek(path, (db) => db.prepare("SELECT key FROM store_config WHERE key LIKE 'gap\\_kept:%' ESCAPE '\\' OR key LIKE 'gap\\_counted:%' ESCAPE '\\' ORDER BY key").all() as Array<{ key: string }>).map((r) => r.key)
   const reportOf = (path: string): unknown => {
-    const r = new DatabaseSync(path).prepare("SELECT value FROM store_config WHERE key = 'door_replay_report'").get() as { value: string } | undefined
+    const r = peek(path, (db) => db.prepare("SELECT value FROM store_config WHERE key = 'door_replay_report'").get() as { value: string } | undefined)
     return r === undefined ? null : (JSON.parse(r.value) as { notKept: number }).notKept
   }
 
@@ -418,7 +423,7 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
     await drain(path)
     expect(gapRows(path)).toEqual([])
     expect(reportOf(path)).toBeNull()
-    expect(heldIds(new DatabaseSync(path))).toEqual(['w-0'])
+    expect(peek(path, heldIds)).toEqual(['w-0'])
   }, LONG)
 
   it('a whole temp the drain adopted, whose writer then publishes again, names no gap: no note, no row, nothing counted', async () => {
@@ -427,7 +432,7 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
     await drain(path)
     expect(await w.resume()).toBe(0)
     await drain(path)
-    expect(heldIds(new DatabaseSync(path))).toEqual(['w-0'])
+    expect(peek(path, heldIds)).toEqual(['w-0'])
     expect(gapRows(path)).toEqual([])
     expect(reportOf(path)).toBeNull()
     expect(noteKeys(path)).toEqual([])
@@ -640,8 +645,8 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
       expect(landedBetween).toBe(true)
     } finally { await flat.close() }
     expect(gapRows(path).map((m) => m['event_kept'])).toEqual([true])
-    expect(reportOf(path)).not.toBe(1)
-    expect(new DatabaseSync(path).prepare(DEAD_LETTER_SQL).get()).toEqual({ n: 0 })
+    expect(reportOf(path)).toBeNull()
+    expect(peek(path, (db) => db.prepare(DEAD_LETTER_SQL).get())).toEqual({ n: 0 })
     expect(noteKeys(path)).toEqual([])
   }, LONG)
 

@@ -672,5 +672,132 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
       expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'with-led'")).toEqual([])
     })
   })
-})
 
+  describe('a transaction opened by hand, and the lock the opening takes (notes 1 to 4 of the review of the notes pass of D928)', () => {
+    function checkedDb(prefix: string, timeoutMs?: number): { dbPath: string; db: ReturnType<typeof openNodeSqlite> } {
+      const { dbPath } = tempStorePath(prefix)
+      climbTo44(dbPath, maxSupportedVersion)
+      const db = openNodeSqlite(new DatabaseSync(dbPath), timeoutMs === undefined ? {} : { timeoutMs })
+      db.setWriteSchemaCeiling!(maxSupportedVersion)
+      cleanups.push(() => db.close())
+      return { dbPath, db }
+    }
+    const BEGINS = ['BEGIN', 'BEGIN DEFERRED', 'BEGIN IMMEDIATE', 'BEGIN EXCLUSIVE', 'begin transaction', 'BEGIN IMMEDIATE TRANSACTION', '-- a comment\nBEGIN IMMEDIATE'] as const
+
+    it.each(BEGINS)('P1: %s sent by prepare or by exec on a store upgraded before it is refused and leaves no transaction open', (begin) => {
+      const { dbPath, db } = checkedDb('tc-guard-begin-')
+      raiseSchemaVersion(dbPath)
+      expect(() => db.prepare(begin).run()).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+      expect(() => db.exec(begin)).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+      // The whole text led by the BEGIN: nothing after it runs.
+      expect(() => db.exec(`${begin}; INSERT INTO store_config (key, value) VALUES ('begin-exec', '1'); COMMIT`)).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'begin-exec'")).toEqual([])
+    })
+
+    it('P1, the review\'s probe: BEGIN, an INSERT, COMMIT through the connection write nothing on a newer store', () => {
+      const { dbPath, db } = checkedDb('tc-guard-begin-probe-')
+      raiseSchemaVersion(dbPath)
+      try { db.exec('BEGIN') } catch { /* refused */ }
+      try { db.prepare("INSERT INTO store_config (key, value) VALUES ('begin-probe', '1')").run() } catch { /* refused */ }
+      try { db.exec('COMMIT') } catch { /* no transaction */ }
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'begin-probe'")).toEqual([])
+    })
+
+    it.each(['BEGIN', 'BEGIN DEFERRED', 'BEGIN IMMEDIATE'])('P1: %s checks once the transaction holds the write lock: an upgrade tried at the check is refused', (begin) => {
+      const { dbPath } = tempStorePath('tc-guard-begin-race-')
+      climbTo44(dbPath, maxSupportedVersion)
+      const raw = new DatabaseSync(dbPath)
+      const watch = watchSchemaRead(raw, dbPath)
+      const db = openNodeSqlite(raw)
+      db.setWriteSchemaCeiling!(maxSupportedVersion)
+      cleanups.push(() => db.close())
+      watch.arm()
+      db.exec(begin)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('begin-race', '1')").run()
+      db.exec('COMMIT')
+      expect(watch.tried).toEqual(['refused'])
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'begin-race'")).toEqual([{ key: 'begin-race' }])
+      expect(queryRaw(dbPath, 'PRAGMA user_version')).toEqual([{ user_version: maxSupportedVersion }])
+    })
+
+    it('the ordinary case: a hand-written BEGIN at this build\'s schema is SQLite\'s own, alone or heading a text, and COMMIT / ROLLBACK end it', () => {
+      const { dbPath, db } = checkedDb('tc-guard-begin-ok-')
+      db.exec('BEGIN IMMEDIATE')
+      expect(db.inTransaction).toBe(true)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('b-1', '1')").run()
+      db.exec('ROLLBACK')
+      expect(db.inTransaction).toBe(false)
+      db.exec("BEGIN; INSERT INTO store_config (key, value) VALUES ('b-2', '1'); COMMIT")
+      expect(db.inTransaction).toBe(false)
+      db.prepare('BEGIN DEFERRED').run()
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('b-3', '1')").run()
+      db.exec('COMMIT')
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key LIKE 'b-%' ORDER BY key")).toEqual([{ key: 'b-2' }, { key: 'b-3' }])
+    })
+
+    it('a BEGIN while a transaction is open is SQLite\'s own refusal, untouched', () => {
+      const { db } = checkedDb('tc-guard-begin-nested-')
+      db.exec('BEGIN IMMEDIATE')
+      expect(() => db.exec('BEGIN')).toThrow(/within a transaction/)
+      expect(db.inTransaction).toBe(true)
+      db.exec('ROLLBACK')
+    })
+
+    it('note 1: a SAVEPOINT heading an exec text on an ordinary store runs the whole text (the rest after the SAVEPOINT is run, not dropped)', () => {
+      const { dbPath, db } = checkedDb('tc-guard-sp-text-')
+      db.exec("SAVEPOINT sp; INSERT INTO store_config (key, value) VALUES ('sp-text', '1'); RELEASE sp")
+      expect(db.inTransaction).toBe(false)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'sp-text'")).toEqual([{ key: 'sp-text' }])
+    })
+
+    it.each(['SAVEPOINT sp', 'BEGIN', 'BEGIN DEFERRED', 'BEGIN IMMEDIATE'])('note 2: %s while another connection holds the write lock fails as the lock does and leaves no transaction open', (open) => {
+      const { dbPath, db } = checkedDb('tc-guard-lock-held-', 50)
+      const other = new DatabaseSync(dbPath)
+      cleanups.push(() => { try { other.close() } catch { /* closed */ } })
+      other.exec('BEGIN IMMEDIATE')
+      expect(() => db.exec(open)).toThrow(/locked|busy/i)
+      expect(db.inTransaction).toBe(false)
+      expect(() => db.prepare(open).run()).toThrow(/locked|busy/i)
+      expect(db.inTransaction).toBe(false)
+      other.exec('ROLLBACK')
+      // Once the lock is free the same opening works.
+      db.exec(open)
+      expect(db.inTransaction).toBe(true)
+      db.exec('ROLLBACK')
+    })
+
+    it('note 4: the lock a SAVEPOINT or a BEGIN takes changes nothing in the store: an auto_vacuum=INCREMENTAL store keeps its freelist and its rows', () => {
+      const { dbPath } = tempStorePath('tc-guard-incr-')
+      climbTo44(dbPath, maxSupportedVersion)
+      const prep = new DatabaseSync(dbPath)
+      prep.exec('PRAGMA auto_vacuum = INCREMENTAL')
+      prep.exec('VACUUM')
+      const filler = 'x'.repeat(8000)
+      prep.exec('BEGIN')
+      for (let i = 0; i < 50; i += 1) prep.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(`fill-${i}`, filler)
+      prep.exec('COMMIT')
+      prep.exec("DELETE FROM store_config WHERE key LIKE 'fill-%'")
+      const stateOf = (raw: DatabaseSync): { free: number; rows: number } => ({
+        free: Number((raw.prepare('PRAGMA freelist_count').get() as { freelist_count: number }).freelist_count),
+        rows: Number((raw.prepare('SELECT count(*) AS n FROM store_config').get() as { n: number }).n),
+      })
+      const before = stateOf(prep)
+      prep.close()
+      expect(before.free).toBeGreaterThan(0)
+      const db = openNodeSqlite(new DatabaseSync(dbPath))
+      db.setWriteSchemaCeiling!(maxSupportedVersion)
+      cleanups.push(() => db.close())
+      for (const open of ['SAVEPOINT sp', 'BEGIN', 'BEGIN IMMEDIATE']) {
+        db.exec(open)
+        db.exec('ROLLBACK')
+      }
+      db.prepare('SAVEPOINT sp').run()
+      db.prepare('RELEASE sp').run()
+      const check = new DatabaseSync(dbPath, { readOnly: true })
+      try { expect(stateOf(check)).toEqual(before) } finally { check.close() }
+    })
+  })
+})

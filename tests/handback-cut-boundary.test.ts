@@ -100,22 +100,30 @@ it.each([
 // The second reading of #20: a briefed reviewer's stop goes through the
 // hooks door's leg path (retireHooksLeg), and a workflow lane's report is
 // never marked in its text; its summary says the reply was cut all the
-// same, as `reply_cut` beside the text, whatever the reply's tool.
+// same, as `reply_cut` beside the text, whatever the reply's tool. The
+// reviewer is started by the real SubagentStart hook, from the shape of a
+// reviewer's start the 2.1.330 recording `workflow-reviewers-under-a-brief`
+// holds (its session's brief for the role, then the start under it), so its
+// leg is registered as the hook registers it (note 1 of the review of
+// fx-stops, third pass).
 it.each([
   ['SubagentHandback', true],
   ['SubagentHandback', false],
   ['StructuredOutput', false],
 ] as const)('a briefed reviewer whose %s reply is held cut keeps the cut on its summary (a workflow lane: %s)', async (tool, workflow) => {
   const { handlePostToolUse } = await import('../src/hooks/post-tool-use.js')
+  const { handleSubagentStart } = await import('../src/hooks/subagent-start.js')
   const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
-  const { registerSubagent } = await import('../src/persistence/session-registry.js')
-  const { registerSubagentLeg } = await import('../src/persistence/leg-registry.js')
   const { joinWorkflowRun } = await import('../src/workflow-runs.js')
   const { REPLY_HOLD_CAP, replyCutMark } = await import('../src/subagent-endings.js')
   await sandbox('handback-leg-', async ({ root, path, db, s, ev }) => {
-    const where = { cwd: root, toplevel: root, commonDir: root, worktree: null, branch: 'main' }
-    registerSubagent(db, 'S1', 'A', 'reviewer', where, 2)
-    registerSubagentLeg(db, { sessionId: 'S1', agentId: 'A', role: 'reviewer' }, { run: 'brief-B', key: 'review' }, { at: 2 })
+    await s.writeBrief('review the one small item', { run: 'brief-B', key: 'review', role: 'reviewer', by: 'harness' })
+    const reviewers = recordedSession('2.1.330', 'workflow-reviewers-under-a-brief.ndjson')
+    const reviewerStart = reviewers.find(e => e.hook_event_name === 'SubagentStart' && e.agent_type === 'reviewer')!
+    await handleSubagentStart({ ...reviewerStart, session_id: 'S1', agent_id: 'A', cwd: root, transcript_path: join(root, 's.jsonl') })
+    // Started through the hook, a leg of the brief, as the hooks door registers one.
+    expect(db.prepare("SELECT session_id, agent_type, stopped_at FROM session_registry WHERE agent_id = 'A'").all()).toEqual([{ session_id: 'S1', agent_type: 'reviewer', stopped_at: null }])
+    expect(db.prepare("SELECT run, run_key AS key FROM session_registry WHERE agent_id = 'A'").all()).toEqual([{ run: 'brief-B', key: 'review' }])
     if (workflow) joinWorkflowRun(db as never, 'S1', 'A', 'wf-run', 'start', 2)
     const { call, stop } = shapes(ev)
     const fields = { session_id: 'S1', agent_id: 'A', agent_type: 'reviewer', cwd: root, transcript_path: join(root, 's.jsonl'), agent_transcript_path: join(root, 'a.jsonl') }
