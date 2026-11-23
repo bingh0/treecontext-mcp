@@ -303,6 +303,10 @@ export function namespaceOfRun(db: RegistryHandle, run: string, treeId: number |
   // A session continues the sessions it came from: the /clear line back
   // and the origin of a fork's link (a branch whose own rows are not yet
   // drained is its original's namespace's).
+  // The boundary follows a conversation line, not a namespace: a launch is
+  // read back along it only (an earlier namespace counts a later one's
+  // launch, never the other way); a lane both ways (its run's conversation
+  // forward, origins back), so a line crossing two namespaces is in both.
   const withOrigins = (sessions: readonly string[]): string[] => {
     const out = [...sessions]
     for (let i = 0; i < out.length && out.length < 64; i++) {

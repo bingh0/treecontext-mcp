@@ -695,3 +695,94 @@ describe('a leg\'s rows and registrations across hops (#32, #34 again; the coord
     }
   }, 120_000)
 })
+
+// ── The third round's notes: D956's two clauses lit apart, the boundary's
+// one side pinned, and an imported worker's claim on a run this store ran ──
+describe('an older file read by its claims, each clause alone (D956)', () => {
+  const olderFileInto = async (w: CaptureWorld, form: 'whole' | 'skeleton', run?: string): Promise<CaptureWorld> => {
+    const text = buildHandoff(w.store! as never, { form, ...(run !== undefined ? { run } : {}), project: 'p', path: 'x.json' }).text
+    return importInto(editFile(text, (n) => { delete n.metadata['_workflow_summary'] }), 'B')
+  }
+  it('a named agent type with no brief is told by its writer\'s run being the row\'s run alone', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = await replay(w, '2.1.328', 'workflow-named-agent-type.ndjson')
+    await drainStaging(w)
+    const [wf] = launchesOf(events)
+    const sums = rowsOf(w, "SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$._writer_run') AS wr FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")
+    expect(sums).toHaveLength(2)
+    for (const s of sums) expect([String(s['writer']).startsWith('workflow-subagent@'), s['run'], s['wr']]).toEqual([false, wf!.run, wf!.run])
+    const b = await olderFileInto(w, 'skeleton', wf!.run)
+    const h = parse(buildHandoff(b.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text)
+    expect([summaryRows(h).length, h.workflow_summaries_left_out?.count]).toEqual([0, 2])
+  }, 120_000)
+
+  it('a default workflow subagent never matched to a run is told by its writer\'s type alone', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    // Two launches open in one session, then a third recording's default
+    // workflow subagent started and stopped there: its run is not known (D669).
+    const two = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    const second = two.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow' ? [i] : []))[1]!
+    replayRecordedSession(w, two, { lines: (l) => l <= second })
+    const third = recordedSession('2.1.328', 'workflow-3-subagents-2-calls.ndjson')
+    const start = third.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const id = String(third[start]!['agent_id'])
+    const stop = third.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === id)
+    replayRecordedSession(w, third, { sessionId: String(two[0]!['session_id']), lines: (l) => l === start || l === stop })
+    await drainStaging(w)
+    expect(rowsOf(w, "SELECT json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$._writer_run') AS wr FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'"))
+      .toEqual([{ writer: `workflow-subagent@${id}`, run: null, wr: null }])
+    const b = await olderFileInto(w, 'whole')
+    const h = parse(buildHandoff(b.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text)
+    expect([summaryRows(h).length, h.workflow_summaries_left_out?.count]).toEqual([0, 1])
+  }, 180_000)
+})
+
+describe('the namespace boundary follows a conversation line (D196)', () => {
+  // Today's answer, pinned so a change is deliberate: a lane is read with
+  // its run's conversation forward from it and its sessions' origins back,
+  // so where a /clear line crosses two namespaces each counts the other's lane.
+  it('a lane in a later session of another namespace counts in both namespaces of the line, as the earlier lane does', async () => {
+    const { w, run, events } = await parallelSender()
+    const other = await secondNamespace(w)
+    const note = await other.insert('the other team\'s note in the later session', {})
+    const db = new DatabaseSync(w.dbPath!)
+    try {
+      // COMPOSED: a /clear from S1 to S2, S2's rows in the other namespace, a lane of the run there.
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S2', ?)").run(JSON.stringify('S1'))
+      db.prepare('UPDATE nodes SET session_key = ? WHERE node_id = ?').run('S2', note.nodeId!)
+      db.prepare("INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, workflow_run) VALUES ('S2', 'later-lane', 'workflow-subagent', 1, ?)").run(run)
+    } finally { db.close() }
+    const first = String(events[5]!['agent_id'])
+    expect(w.store!.runCensus(run)?.lanes.map((l) => l.agent_id).sort()).toEqual([first, 'later-lane'].sort())
+    expect(other.runCensus(run)?.lanes.map((l) => l.agent_id).sort()).toEqual([first, 'later-lane'].sort())
+  }, 120_000)
+})
+
+describe('an imported worker joins only a run that came by import (D165, D310, D507)', () => {
+  it('a file\'s worker claiming this store\'s own workflow run is not its worker, and stays as an imported row', async () => {
+    // The worker and its file come from a run of the nested recording.
+    const w = world()
+    await openCaptureWorld(w)
+    const nested = recordedSession('2.1.330', 'workflow-worker-starts-a-worker.ndjson')
+    replayRecordedSession(w, nested, { sessionId: 'S1', lines: (l) => [0, 10, 11].includes(l) })
+    const outer = await spawnWorker({
+      store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
+      env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+      ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: String(nested[11]!['agent_id']) } },
+    })
+    const file = buildHandoff(w.store! as never, { run: runOfLaunch(nested, 10), form: 'skeleton', project: 'p', path: 'run.json' }).text
+    // The receiver runs its own workflow; a hand-edited file names that run as the worker's.
+    const { w: receiver, run } = await parallelSender()
+    const crafted = editFile(file, (n) => {
+      const facts = n.metadata['_leg_registration'] as { started_by?: { workflow_run?: string } } | undefined
+      if (n.metadata['kind'] === 'leg-registration' && facts?.started_by) facts.started_by.workflow_run = run
+    })
+    expect(crafted).toContain(run)
+    await receiver.store!.importJson(crafted, { handoff: { file: 'run.json', importer: 'R' }, fromFile: true })
+    expect(receiver.store!.runCensus(run)?.workers ?? []).toEqual([])
+    for (const form of ['skeleton', 'whole'] as const) expect(buildHandoff(receiver.store! as never, { run, form, project: 'p', path: 'run.json' }).text).not.toContain(outer.sessionId!)
+    expect(rowsOf(receiver, "SELECT session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'leg-registration'")).toEqual([{ session_key: `handoff:${outer.sessionId!}` }])
+  }, 180_000)
+})

@@ -765,6 +765,30 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
   })
 }
 
+/**
+ * An import is data, never authority over this store's own work (D165,
+ * D310): an imported worker joins a run only where the run itself came by
+ * import: where it has an open row here, an imported one, and only from
+ * the sender whose file brought that row; where it has none, only by the
+ * imported rows that name it. A run this store launched or holds lanes or
+ * an open row of its own of (a hand-edited file naming it as a worker's
+ * starter) takes none: the file's row stays as it landed, under its
+ * handoff lane. The senders of the run's imported open rows, `any` where
+ * the run has no open row here, or null where the run is this store's own.
+ */
+function importedRunSenders(db: RegistryHandle, run: string, treeId: number | null): Set<string | null> | 'any' | null {
+  try {
+    if (db.prepare('SELECT 1 AS x FROM workflow_launches WHERE run = ? LIMIT 1').get(run) !== undefined) return null
+  } catch { /* no launches table: no launch of its own */ }
+  if (hasRegistry(db) && registryHasColumn(db, 'workflow_run') && db.prepare('SELECT 1 AS x FROM session_registry WHERE workflow_run = ? LIMIT 1').get(run) !== undefined) return null
+  const opens = db.prepare(
+    `SELECT json_extract(metadata_json, '$._handoff_file') AS file, json_extract(metadata_json, '$._handoff_sender') AS sender FROM nodes
+      WHERE ${treeId === null ? '' : 'tree_id = ? AND '}json_extract(metadata_json, '$.kind') = 'run-open' AND json_extract(metadata_json, '$.run') = ?`,
+  ).all(...(treeId === null ? [] : [treeId]), run) as Array<{ file: string | null; sender: string | null }>
+  if (opens.some((o) => o.file === null)) return null
+  return opens.length === 0 ? 'any' : new Set(opens.map((o) => o.sender))
+}
+
 /** The imported registration rows of a run's workers (importedWorkersOfRun
  *  reads its workers from them; FlatStore.runRows forwards them with the
  *  run, #34 of the beta.5 review): each row's id, the lane the import filed
@@ -780,9 +804,13 @@ export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId:
          AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?`,
     ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ node_id: string; metadata_json: string }>
   } catch { return [] }
+  if (rows.length === 0) return []
+  const senders = importedRunSenders(db, run, treeId)
+  if (senders === null) return []
   return rows.flatMap((r) => {
     try {
       const m = JSON.parse(r.metadata_json) as Record<string, unknown>
+      if (senders !== 'any' && !senders.has(typeof m['_handoff_sender'] === 'string' ? m['_handoff_sender'] : null)) return []
       const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
       const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
       return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ nodeId: r.node_id, leg, lane }] : []
