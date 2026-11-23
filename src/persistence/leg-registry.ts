@@ -183,7 +183,10 @@ export interface ClientSessionLink {
   at: number
 }
 
-/** The lane whose call started a worker, as the registry holds it. */
+/** The lane whose call started a worker, as the registry holds it, and
+ *  the workflow run that lane belongs to, read through it when the
+ *  registration is read (workflowRunOfStarter, D1004), never kept on the
+ *  worker's own row. */
 export interface StartedBy { lane: string; src: string | null; call: string | null; workflowRun: string | null }
 
 /** Who links a `claude -p` child's session to its worker (D295). */
@@ -268,7 +271,7 @@ interface RawLeg {
   noticed_at: number | null; noticed_by: string | null; opened_runs: string | null; cap_refused: string | null
   key_settled_from: string | null; client_sessions?: string | null; proc_ns?: string | null
   workflow_run?: string | null; workflow_wait?: number | null
-  started_by?: string | null; started_by_src?: string | null; started_by_call?: string | null; worker_of_run?: string | null
+  started_by?: string | null; started_by_src?: string | null; started_by_call?: string | null
 }
 
 function json<T>(text: string | null, fallback: T): T {
@@ -305,7 +308,7 @@ function capRefusalsIn(text: string | null): CapRefusal[] {
   })
 }
 
-function toLeg(r: RawLeg): LegRegistration {
+function toLeg(db: RegistryHandle, r: RawLeg): LegRegistration {
   return {
     sessionId: r.session_id, agentId: r.agent_id, role: r.agent_type,
     kind: r.kind as LegKind | null, door: r.door as LegDoor | null, identity: r.identity as LegIdentity | null,
@@ -325,11 +328,42 @@ function toLeg(r: RawLeg): LegRegistration {
     clientSessions: json<Array<{ id: string; linked_by: string; at: number }>>(r.client_sessions ?? null, [])
       .map((c) => ({ id: c.id, linkedBy: c.linked_by, at: c.at })),
     ...(r.started_by !== undefined
-      ? { startedBy: r.started_by !== null ? { lane: r.started_by, src: r.started_by_src ?? null, call: r.started_by_call ?? null, workflowRun: r.worker_of_run ?? null } : null }
+      ? { startedBy: r.started_by !== null ? { lane: r.started_by, src: r.started_by_src ?? null, call: r.started_by_call ?? null, workflowRun: workflowRunOfStarter(db, r.started_by) } : null }
       : {}),
     worktree: r.worktree, branch: r.branch, cwd: r.cwd, startedAt: r.started_at, stoppedAt: r.stopped_at,
     workflowRun: r.workflow_run ?? null, workflowWaiting: (r.workflow_run ?? null) === null && r.workflow_wait === 1,
   }
+}
+
+/**
+ * D507, D1004: the workflow run of the lane a worker's starting call was
+ * made in, read through the ties when asked, so it is never a second copy
+ * a later placement of the starter leaves stale (finding 51 of the beta.5
+ * review). A subagent's lane (its agent id): the run its registration
+ * names, or null while D669 holds it waiting. A worker's lane (its session,
+ * or a client session linked to it): its own starter's run, up the chain;
+ * a worker no call was tied to follows the parent its ticket declares, as
+ * the run's read places it (D531). Null where the chain reaches no
+ * workflow's subagent, or loops.
+ */
+export function workflowRunOfStarter(db: RegistryHandle, lane: string): string | null {
+  const worker = db.prepare("SELECT started_by, parent_session FROM session_registry WHERE session_id = ? AND agent_id = 'worker' AND kind = 'worker'")
+  const linked = hasColumn(db, 'client_sessions')
+    ? db.prepare(`SELECT started_by, parent_session FROM session_registry WHERE kind = 'worker' AND agent_id = 'worker' AND client_sessions IS NOT NULL
+        AND EXISTS (SELECT 1 FROM json_each(client_sessions) WHERE json_extract(value, '$.id') = ?) ORDER BY started_at DESC LIMIT 1`)
+    : null
+  const subagent = hasColumn(db, 'workflow_run')
+    ? db.prepare("SELECT workflow_run AS run FROM session_registry WHERE agent_id = ? AND agent_id != '' AND workflow_run IS NOT NULL LIMIT 1")
+    : null
+  const seen = new Set<string>()
+  let cur: string | null = lane
+  while (cur !== null && !seen.has(cur)) {
+    seen.add(cur)
+    const w = (worker.get(cur) ?? linked?.get(cur)) as { started_by: string | null; parent_session: string | null } | undefined
+    if (w) { cur = w.started_by ?? w.parent_session; continue }
+    return (subagent?.get(cur) as { run: string } | undefined)?.run ?? null
+  }
+  return null
 }
 
 /** Whether the registry carries the numbering column (migration 035). A
@@ -370,7 +404,7 @@ export function legWriterOf(leg: Pick<LegRegistration, 'role' | 'agentId'>): str
 export function legOf(db: RegistryHandle, ref: LegRef): LegRegistration | null {
   if (!hasLegColumns(db)) return null
   const r = db.prepare('SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ?').get(ref.sessionId, ref.agentId) as RawLeg | undefined
-  return r ? toLeg(r) : null
+  return r ? toLeg(db, r) : null
 }
 
 /** The worker registered for a session, if the session is a worker's lane. */
@@ -399,13 +433,13 @@ function hasColumn(db: RegistryHandle, column: string): boolean {
 export function workerLaneOf(db: RegistryHandle, sessionId: string): LegRegistration | null {
   if (!hasLegColumns(db)) return null
   const own = db.prepare("SELECT * FROM session_registry WHERE session_id = ? AND agent_id = 'worker' AND kind = 'worker'").get(sessionId) as RawLeg | undefined
-  if (own) return toLeg(own)
+  if (own) return toLeg(db, own)
   if (!hasColumn(db, 'client_sessions')) return null
   const linked = db.prepare(
     `SELECT * FROM session_registry WHERE kind = 'worker' AND agent_id = 'worker' AND client_sessions IS NOT NULL
         AND EXISTS (SELECT 1 FROM json_each(client_sessions) WHERE json_extract(value, '$.id') = ?) ORDER BY started_at DESC LIMIT 1`,
   ).get(sessionId) as RawLeg | undefined
-  return linked ? toLeg(linked) : null
+  return linked ? toLeg(db, linked) : null
 }
 
 /** D295: link a client session (a `claude -p` child's own Claude Code
@@ -427,7 +461,7 @@ export function linkClientSession(db: RegistryHandle, ref: LegRef, clientSession
 /** Every leg registered under a run, in the order they started. */
 export function legsOfRun(db: RegistryHandle, run: string): LegRegistration[] {
   if (!hasLegColumns(db)) return []
-  return (db.prepare('SELECT * FROM session_registry WHERE run = ? ORDER BY started_at, session_id, agent_id').all(run) as RawLeg[]).map(toLeg)
+  return (db.prepare('SELECT * FROM session_registry WHERE run = ? ORDER BY started_at, session_id, agent_id').all(run) as RawLeg[]).map((x) => toLeg(db, x))
 }
 
 /** Every worker whose ticket declared (or a hook linked) this parent. A
@@ -436,7 +470,7 @@ export function workersOfParent(db: RegistryHandle, parentId: string): LegRegist
   if (!hasLegColumns(db)) return []
   return (db.prepare(
     "SELECT * FROM session_registry WHERE kind = 'worker' AND parent_session = ? ORDER BY started_at, session_id",
-  ).all(parentId) as RawLeg[]).map(toLeg)
+  ).all(parentId) as RawLeg[]).map((x) => toLeg(db, x))
 }
 
 // ── Registration ───────────────────────────────────────────────────
@@ -840,7 +874,7 @@ export function retirePhantoms(db: RegistryHandle, opts: {
   const rows = (db.prepare(
     `SELECT * FROM session_registry WHERE kind = 'worker' AND ended IS NULL AND stopped_at IS NULL
        ${opts.run !== undefined ? 'AND run = ?' : ''} ORDER BY started_at`,
-  ).all(...(opts.run !== undefined ? [opts.run] : [])) as RawLeg[]).map(toLeg)
+  ).all(...(opts.run !== undefined ? [opts.run] : [])) as RawLeg[]).map((x) => toLeg(db, x))
   const retire = db.prepare(
     `UPDATE session_registry SET ended = 'phantom', noticed_at = ?, noticed_by = ?
       WHERE session_id = ? AND agent_id = ? AND ended IS NULL AND stopped_at IS NULL`,

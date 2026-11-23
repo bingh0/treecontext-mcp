@@ -7073,3 +7073,12 @@ D995 2026-11-23 [I]
   serves: N12
   touches: D59 D60 D61 D62 D256
 # builder ruling on the backup-safety review round (2026-11-23, item 4): exact patterns match `treecontext.db.pre-migration-v<N>.bak.suspect-<ms>-<8hex>` and `<db>.pre-migration-v<N>.bak.<pid>.<12hex>.tmp`; foreign files remain invisible to doctor and untouched by cleanup
+
+D1004 2026-11-23 [I] amends D507
+  pre:   a workflow subagent, or a worker of one, starts a headless worker, and the journal ties the worker to the call that started it [I]
+  trig:  the subagent is placed in its workflow's run, or moved to another, after the tie; or an agent reads the run [I]
+  resp:  the worker's registration names the lane that started it, and the run it belongs to is that lane's, read through the tie each time the run or the registration is read and never kept as a second copy on the worker's own row; so a subagent placed late (`D669`), or first counted into one open workflow and then placed in the other at its stop, takes every worker it started with it, at any depth; and a worker tied to a worker that its ticket alone placed in the run (`D531`) is listed under it; plain SQL reaches the run by following the tie to the subagent, whose registration names it; the column an earlier build of beta.5 kept the copy in is cleared [I]
+  sib:   none -- a worker left in the run its starter was first counted into, or dropped from the run because the worker that started it was placed by its ticket, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D507 D530 D531 D633 D669
+# builder clarification in the fix round's fourth pass on findings 51 and 54 of the beta.5 review: the run was written on the worker when it was tied and only filled where empty, so a correction of the starter's placement left it stale, and the read of a run followed only workers with that copy or with no starter at all; the fact is now the tie alone, and the run is read through it; recorded for the owner, since `D507` says the worker's lane names the workflow's run, which it now does through the lane that started it rather than on its own row

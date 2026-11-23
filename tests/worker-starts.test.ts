@@ -115,8 +115,14 @@ const worker = (r: Reg, id: string, t: { run: string; role: string; key?: string
 }
 const call = (id: string, at: number, inv: { run: string; role: string; noKey?: boolean; key?: string; parent?: string }, workers: string[] = [], began: number | null = at - 1): StartingCall =>
   ({ call: id, at, began, invocations: [{ run: inv.run, role: inv.role, key: inv.key ?? null, noKey: inv.noKey ?? false, parent: inv.parent ?? null, expanded: [] }], workers })
-const tieOf = (r: Reg, id: string): { started_by: string | null; started_by_src: string | null; started_by_call: string | null; worker_of_run: string | null } =>
-  r.db.prepare("SELECT started_by, started_by_src, started_by_call, worker_of_run FROM session_registry WHERE session_id = ? AND agent_id = 'worker'").get(id) as never
+// The tie as the registry holds it, and the run its registration reads
+// through the tie (D1004): never a copy on the worker's row, which stays null.
+const tieOf = (r: Reg, id: string): { started_by: string | null; started_by_src: string | null; started_by_call: string | null; run_of_starter: string | null } => {
+  const row = r.db.prepare("SELECT started_by, started_by_src, started_by_call, worker_of_run FROM session_registry WHERE session_id = ? AND agent_id = 'worker'").get(id) as { started_by: string | null; started_by_src: string | null; started_by_call: string | null; worker_of_run: string | null }
+  expect(row.worker_of_run, 'no copy of the run on the worker\'s row').toBeNull()
+  const { worker_of_run: _copy, ...tie } = row
+  return { ...tie, run_of_starter: legOf(r.db as never, { sessionId: id, agentId: 'worker' })?.startedBy?.workflowRun ?? null }
+}
 
 describe('the tie of a worker to the call that started it', () => {
   it('by the door line: the worker it names, of the run and role the command spells, started while the call ran; and the run of the subagent', async () => {
@@ -124,7 +130,7 @@ describe('the tie of a worker to the call that started it', () => {
     subagent(r, 's1', 'a1', 'wf_1')
     worker(r, 'worker-aaaaaaaaaaaaaaaa', { run: 'wfw', role: 'probe', parent: 's1' }, T + 1)
     expect(noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: call('toolu_1', T + 5, { run: 'wfw', role: 'probe' }, ['worker-aaaaaaaaaaaaaaaa'], T) })).toBe(true)
-    expect(tieOf(r, 'worker-aaaaaaaaaaaaaaaa')).toEqual({ started_by: 'a1', started_by_src: TIED_BY_DOOR_LINE, started_by_call: 'toolu_1', worker_of_run: 'wf_1' })
+    expect(tieOf(r, 'worker-aaaaaaaaaaaaaaaa')).toEqual({ started_by: 'a1', started_by_src: TIED_BY_DOOR_LINE, started_by_call: 'toolu_1', run_of_starter: 'wf_1' })
   })
 
   it('by the command, for a call whose output named nobody: the one worker its window and ticket allow, registered after the call returned', async () => {
@@ -136,7 +142,7 @@ describe('the tie of a worker to the call that started it', () => {
     worker(r, 'worker-cccccccccccccccc', { run: 'wfw1d', role: 'other', parent: 'p' }, T + 2)
     expect(tieOf(r, 'worker-bbbbbbbbbbbbbbbb').started_by).toBeNull()
     expect(tieWorkerStarts(r.db as never, T + 3)).toBe(1)
-    expect(tieOf(r, 'worker-bbbbbbbbbbbbbbbb')).toEqual({ started_by: 'a1', started_by_src: TIED_BY_COMMAND, started_by_call: 'toolu_1', worker_of_run: 'wf_1' })
+    expect(tieOf(r, 'worker-bbbbbbbbbbbbbbbb')).toEqual({ started_by: 'a1', started_by_src: TIED_BY_COMMAND, started_by_call: 'toolu_1', run_of_starter: 'wf_1' })
     expect(tieOf(r, 'worker-cccccccccccccccc').started_by).toBeNull()
     // Idempotent: a second pass ties nothing more and changes nothing.
     expect(tieWorkerStarts(r.db as never, T + 4)).toBe(0)
@@ -163,21 +169,31 @@ describe('the tie of a worker to the call that started it', () => {
     worker(r, 'worker-0000000000000002', { run: 'c', role: 'inner', parent: 'claude-outer' }, T + 2)
     // The inner call comes from the outer worker's own client session.
     expect(noteStartingCall(r.db as never, { sessionId: 'claude-outer', agentId: null, call: call('toolu_in', T + 3, { run: 'c', role: 'inner' }, ['worker-0000000000000002']) })).toBe(true)
-    expect(tieOf(r, 'worker-0000000000000002')).toEqual({ started_by: 'worker-0000000000000001', started_by_src: TIED_BY_DOOR_LINE, started_by_call: 'toolu_in', worker_of_run: null })
+    expect(tieOf(r, 'worker-0000000000000002')).toEqual({ started_by: 'worker-0000000000000001', started_by_src: TIED_BY_DOOR_LINE, started_by_call: 'toolu_in', run_of_starter: null })
     noteStartingCall(r.db as never, { sessionId: 's1', agentId: 'a1', call: call('toolu_out', T + 4, { run: 'c', role: 'outer' }, ['worker-0000000000000001']) })
-    expect(tieOf(r, 'worker-0000000000000001').worker_of_run).toBeNull()
-    // The subagent is placed in its run later (D669): the next pass gives
-    // both workers that run.
+    expect(tieOf(r, 'worker-0000000000000001').run_of_starter).toBeNull()
+    // The subagent is placed in its run later (D669): both workers read that
+    // run through their ties at once, no pass needed (D1004).
     r.db.prepare("UPDATE session_registry SET workflow_run = 'wf_9' WHERE agent_id = 'a1'").run()
-    tieWorkerStarts(r.db as never, T + 5)
-    expect(tieOf(r, 'worker-0000000000000001').worker_of_run).toBe('wf_9')
-    expect(tieOf(r, 'worker-0000000000000002').worker_of_run).toBe('wf_9')
+    expect(tieOf(r, 'worker-0000000000000001').run_of_starter).toBe('wf_9')
+    expect(tieOf(r, 'worker-0000000000000002').run_of_starter).toBe('wf_9')
     const ws = workersOfRun(r.db as never, 'wf_9', ['a1'])
     expect(ws.map((w) => [w.id, w.under, w.underKind, w.parentsDiffer])).toEqual([
       ['worker-0000000000000001', 'a1', 'subagent', true],
       // Its ticket declares the outer worker's client session: the same parent.
       ['worker-0000000000000002', 'worker-0000000000000001', 'worker', false],
     ])
+  })
+
+  it('D1004: a copy of the run an earlier build of beta.5 kept on a worker\'s row is cleared by the next pass, and was never what the run read', async () => {
+    const r = await registry()
+    subagent(r, 's1', 'a1', 'wf_new')
+    worker(r, 'worker-0000000000000009', { run: 'c', role: 'r', parent: 'x' }, T + 1)
+    r.db.prepare("UPDATE session_registry SET started_by = 'a1', started_by_src = ?, worker_of_run = 'wf_old' WHERE session_id = 'worker-0000000000000009'").run(TIED_BY_DOOR_LINE)
+    expect(workersOfRun(r.db as never, 'wf_old', []).map((w) => w.id)).toEqual([])
+    expect(workersOfRun(r.db as never, 'wf_new', ['a1']).map((w) => w.id)).toEqual(['worker-0000000000000009'])
+    expect(tieWorkerStarts(r.db as never, T + 2)).toBe(0)
+    expect(tieOf(r, 'worker-0000000000000009').run_of_starter).toBe('wf_new')
   })
 
   it('the field check of the door line: a foreground call that waited for its worker and reported no door line raises it; a door line clears it', async () => {
