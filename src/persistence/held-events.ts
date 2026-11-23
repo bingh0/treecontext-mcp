@@ -34,7 +34,8 @@ import { workflowLaneStateOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle 
 import { basename, dirname, join } from 'node:path'
 import { readTaskNotificationOf } from '../workflow-runs.js'
 import { OUTAGE_RE } from '../hooks/admission.js'
-import { metAfterBegin } from './node-sqlite.js'
+import { metAfterBegin, inCheckedWrite } from './node-sqlite.js'
+import { SchemaVersionError } from '../errors/index.js'
 
 export const SESSION_END_KIND = 'session-end'
 export const STOP_FAILURE_KIND = 'stop-failure'
@@ -390,7 +391,12 @@ export function settleCutGaps(db: Prepares, dbPath: string, ended: readonly stri
   let outstanding: string[] = []
   try { outstanding = cutGapsOutstanding(db, dbPath) } catch { /* tried next tick */ }
   for (const s of new Set([...ended, ...outstanding])) {
-    try { if (cutGapOfSession(db, dbPath, s)) addToReplayReport(db, { gaps: 1 }) } catch { /* written at a later tick */ }
+    // One checked write each (D928): on a store a newer build migrated,
+    // nothing is recorded or cleared, and the drain steps aside.
+    try { inCheckedWrite(db, () => { if (cutGapOfSession(db, dbPath, s)) addToReplayReport(db, { gaps: 1 }) }) } catch (err) {
+      if (err instanceof SchemaVersionError) throw err
+      /* written at a later tick */
+    }
   }
 }
 
@@ -854,6 +860,10 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
       if (e.kind === DOOR_EVENT_KIND) { if (await opts.replay(e)) out.replayed++ } else await opts.land(e)
       out.moved++
     } catch (err) {
+      // D928: a store a newer build migrated is no line's failure: the
+      // tick ends here, this line and every later one as they were, no
+      // attempt counted, and the drain steps aside.
+      if (err instanceof SchemaVersionError) throw err
       if (opts.stopping?.() === true || storeWide(err)) {
         // Failed under the shutdown (the store closing behind it), or the
         // store refusing every writer for now (#27: locked, read-only, full):
@@ -915,6 +925,9 @@ export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { gr
       else insertHeldEvent(db, e)
       moved++
     } catch (err) {
+      // D928: a store a newer build migrated is no line's failure: left as
+      // it was, no attempt counted, and the drain steps aside.
+      if (err instanceof SchemaVersionError) throw err
       // T2: one line that will not land never holds up the rest. Its file
       // is rewritten with its attempts counted, for the next tick; after
       // HELD_LAND_ATTEMPTS it is set aside whole beside the store (its own
@@ -1249,12 +1262,13 @@ export function addToReplayReport(db: Prepares, add: Partial<Pick<DoorReplayRepo
   const n = COUNTS.map((k) => add[k] ?? 0)
   const since = Date.now() / 1000 - 1
   const bump = COUNTS.map((k) => `'$.${k}', COALESCE(json_extract(value, '$.${k}'), 0) + ?`).join(', ')
-  db.prepare(
+  // Alone on the drain's raw handle, one checked write (D928).
+  inCheckedWrite(db, () => db.prepare(
     `INSERT INTO store_config (key, value) VALUES (?, json_object(${COUNTS.map((k) => `'${k}', ?`).join(', ')}, 'since', ?))
      ON CONFLICT (key) DO UPDATE SET value = CASE WHEN json_valid(value)
        THEN json_set(value, ${bump}, '$.since', COALESCE(json_extract(value, '$.since'), ?))
        ELSE excluded.value END`,
-  ).run(...([DOOR_REPLAY_REPORT_KEY, ...n, since, ...n, since] as never[]))
+  ).run(...([DOOR_REPLAY_REPORT_KEY, ...n, since, ...n, since] as never[])))
 }
 
 /** The report, taken (read and cleared in one statement, so it is told

@@ -16,10 +16,23 @@ export class TreecontextError extends Error {
   }
 }
 
+/** The one line a server built for `ceiling` says when the store it
+ *  serves has been migrated to `storeVersion` past it (D265, D928): the
+ *  tool reply, the drain's warning, and the write transaction's refusal. */
+export function newerSchemaLine(storeVersion: number, ceiling: number): string {
+  return `This store was migrated by a newer treecontext (schema ${storeVersion}; this build understands ${ceiling}). `
+    + 'Restart this session to use it.'
+}
+
 export class SchemaVersionError extends TreecontextError {
-  constructor(message: string, options?: ErrorOptions) {
+  readonly storeVersion?: number
+  readonly ceiling?: number
+
+  constructor(message: string, options?: ErrorOptions & { storeVersion?: number; ceiling?: number }) {
     super('SCHEMA_VERSION', message, options)
     this.name = 'SchemaVersionError'
+    if (options?.storeVersion !== undefined) this.storeVersion = options.storeVersion
+    if (options?.ceiling !== undefined) this.ceiling = options.ceiling
   }
 }
 

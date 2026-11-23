@@ -1528,7 +1528,7 @@ export class FlatStore implements MemoryStore {
         ...(parentLegRef ? { [PARENT_LEG_KEY]: { session_id: parentLegRef.sessionId, agent_id: parentLegRef.agentId, role: parentLeg?.role ?? null } } : {}),
       },
     })
-    if (parentLegRef) recordOpenedRun(this.db, parentLegRef, opts.run)
+    if (parentLegRef) this.db.transaction(() => recordOpenedRun(this.db, parentLegRef, opts.run))
     return { nodeId: r.nodeId, opened: true, createdAt: at, by }
   }
 
@@ -5233,7 +5233,9 @@ export class FlatStore implements MemoryStore {
         }
         dbg('retention', 'stranded held rows archived', { held: stranded.held.length, launches: stranded.launches.length, path })
       }
-      this.db.prepare("INSERT INTO store_config (key, value) VALUES ('held_stranded_swept_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(now))
+      this.db.transaction(() => {
+        this.db.prepare("INSERT INTO store_config (key, value) VALUES ('held_stranded_swept_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(now))
+      })
       return 'ran'
     } finally {
       try { lease.release('sweep:held') } catch { /* TTL expiry reclaims it */ }
