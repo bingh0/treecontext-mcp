@@ -1,0 +1,490 @@
+/**
+ * How a held event is published beside the store (persistence/
+ * pending-events.ts): written under a private name, linked to its final
+ * name, its session's directory the waiting signal the drain removes only
+ * while nothing is in it. A writer that dies at any step of it leaves its
+ * event drained exactly once; writers of one session publishing at once
+ * keep every event, each writer's in its order; a drain running while they
+ * publish loses none. Real processes: tests/helpers/pending-publisher.ts,
+ * a child that keeps events as a hook does, and the installed hook
+ * commands where a hook's own behaviour is the point.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, renameSync, rmdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
+import { climbTo44 } from './helpers/store-at-44.js'
+import { nodeTsArgs } from './helpers/cli-spawn.js'
+import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
+import { drain, rowsOf, lockWrites, unlock, type WorkflowOutageWorld } from './journal/steps/journal-workflow-outage.steps.js'
+import { claimHookGaps } from '../src/hooks/gap-ledger.js'
+import {
+  HELD_PENDING_FILE, anyWaiting, insertHeldEvent, markSessionOutage, pendHeldEvent, pendingLedgerExists, readPendingLines, sessionsWaiting, settlePendingEvents, settlePendingHeldEvents,
+  type HeldEvent,
+} from '../src/persistence/held-events.js'
+import { formatPendingName, parsePendingName, pendingRoots, publicationSeams, publishPending, sessionDirName, sweepPendingTemps, PENDING_WHOLE_TEMP_MS, PENDING_WRITER_GONE_MS } from '../src/persistence/pending-events.js'
+import { homeEnv } from './helpers/home.js'
+
+const cleanup: Array<() => unknown> = []
+afterEach(async () => { for (const f of cleanup.splice(0).reverse()) await f() })
+const LONG = 180_000
+const PUBLISHER = resolve('tests/helpers/pending-publisher.ts')
+
+function store(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'treecontext.db')
+  climbTo44(path, 50)
+  return path
+}
+
+const publisherArgs = (path: string, session: string, writer: string, count: number, crashAt = '', pauseMs = 0): string[] =>
+  nodeTsArgs(PUBLISHER, [path, session, writer, String(count), crashAt, String(pauseMs)])
+
+function publishInChild(path: string, session: string, writer: string, count: number, crashAt = ''): number | null {
+  const r = spawnSync(process.execPath, publisherArgs(path, session, writer, count, crashAt), { encoding: 'utf8', timeout: 60_000 })
+  return r.status
+}
+
+function publishersAtOnce(path: string, session: string, writers: string[], count: number, pauseMs = 0): Promise<number[]> {
+  return Promise.all(writers.map((w) => new Promise<number>((done) => {
+    const c = spawn(process.execPath, publisherArgs(path, session, w, count, '', pauseMs), { stdio: ['ignore', 'ignore', 'inherit'] })
+    c.once('exit', (code) => done(code ?? -1))
+  })))
+}
+
+/** One drain tick over the store, the order it landed events in kept. */
+async function tick(db: DatabaseSync, path: string, landed: string[]): Promise<void> {
+  await settlePendingEvents(db as never, path, {
+    // An earlier build's ledger file claimed and read in one tick.
+    graceMs: 0,
+    land: (e: HeldEvent) => { const fresh = insertHeldEvent(db as never, e); if (fresh) landed.push(String(e.ledgerId)); return fresh },
+    replay: async () => { throw new Error('no door event here') },
+  })
+}
+
+/** Every file in a session's directory made older than a writer can still
+ *  be writing (PENDING_WRITER_GONE_MS): its writer gone by its age. */
+function age(dir: string): void {
+  const then = (Date.now() - PENDING_WRITER_GONE_MS - 5_000) / 1000
+  for (const n of readdirSync(dir)) utimesSync(join(dir, n), then, then)
+}
+/** A process id this process cannot see running (one that has exited). */
+const deadPid = (): string => spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout
+
+const heldIds = (db: DatabaseSync): string[] => (db.prepare('SELECT ledger_id FROM held_events ORDER BY id').all() as Array<{ ledger_id: string }>).map((r) => r.ledger_id)
+
+/** Each writer's events, in the order given, are in their own order. */
+function inWriterOrder(ids: readonly string[]): boolean {
+  const last = new Map<string, number>()
+  for (const id of ids) {
+    const [writer, n] = [id.slice(0, id.lastIndexOf('-')), Number(id.slice(id.lastIndexOf('-') + 1))]
+    if ((last.get(writer) ?? -1) >= n) return false
+    last.set(writer, n)
+  }
+  return true
+}
+
+describe('a writer that dies at a step of publication leaves its event drained exactly once', () => {
+  for (const step of ['after-temp', 'after-link', 'before-unlink', ''] as const) {
+    it(step === '' ? 'the control: a writer that lives' : `dies ${step.replace('-', ' ')}`, async () => {
+      const path = store(`publish-${step || 'ok'}-`)
+      expect(publishInChild(path, 'S1', 'w', 1, step)).toBe(step === '' ? 0 : 9)
+      // A temp name, published or not, keeps the session waiting.
+      expect(sessionsWaiting(path, ['S1'])).toBe(true)
+      // Its writer gone by the file's age (never by its process id).
+      age(join(pendingRoots(path)[0]!, sessionDirName('S1')))
+      const db = new DatabaseSync(path)
+      try {
+        const landed: string[] = []
+        await tick(db, path, landed)
+        await tick(db, path, landed)
+        expect(landed).toEqual(['w-0'])
+        expect(heldIds(db)).toEqual(['w-0'])
+        expect(readPendingLines(path)).toEqual([])
+        expect(pendingLedgerExists(path)).toBe(false)
+        expect(sessionsWaiting(path, ['S1'])).toBe(false)
+      } finally { db.close() }
+    }, LONG)
+  }
+
+  it('a temp name younger than a writer can still be writing is left alone, whatever its process id says (one this process cannot see, as across PID namespaces), and keeps its session waiting', async () => {
+    const path = store('publish-live-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    mkdirSync(dir, { recursive: true })
+    const name = `.tmp-1-${deadPid()}-feedface`
+    writeFileSync(join(dir, name), '{"kind":"stop-fail')
+    const db = new DatabaseSync(path)
+    try {
+      await tick(db, path, [])
+      expect(readdirSync(dir)).toEqual([name])
+      expect(sessionsWaiting(path, ['S1'])).toBe(true)
+    } finally { db.close() }
+  })
+
+  it('a temp name a dead writer left half written is a gap record, and its session waits no more', async () => {
+    const path = store('publish-torn-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    mkdirSync(dir, { recursive: true })
+    // Its own process's id: the age alone says its writer is gone.
+    writeFileSync(join(dir, `.tmp-1-${process.pid}-0badc0de`), '{"kind":"stop-failure","sessionId":"S1","payl')
+    const db = new DatabaseSync(path)
+    try {
+      // Young: left alone, the session still waiting, no gap yet.
+      await tick(db, path, [])
+      expect(readdirSync(dir)).toEqual([`.tmp-1-${process.pid}-0badc0de`])
+      expect(sessionsWaiting(path, ['S1'])).toBe(true)
+      age(dir)
+      await tick(db, path, [])
+      expect(sessionsWaiting(path, ['S1'])).toBe(false)
+      const gaps = claimHookGaps(path, { graceMs: 0 }).gaps
+      expect(gaps.map((g) => [g.hook, g.notKept, g.text])).toEqual([['held-events', true, '{"kind":"stop-failure","sessionId":"S1","payl']])
+    } finally { db.close() }
+  })
+
+  it('where the filesystem has no hard links, a final name that does not parse yet is skipped, never deleted while its writer may still write it, whatever its process id says', async () => {
+    const path = store('publish-nolink-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    mkdirSync(dir, { recursive: true })
+    const name = formatPendingName({ seq: 1, sub: 0, us: Date.now() * 1000, pid: Number(deadPid()), tag: 'abcd', bytes: 40 })
+    writeFileSync(join(dir, name), '{"kind":"stop-failure","sessionId":"S1"')
+    expect(readPendingLines(path)).toEqual([])
+    const db = new DatabaseSync(path)
+    try {
+      await tick(db, path, [])
+      expect(readdirSync(dir)).toEqual([name])
+      // Its writer finishes it: published, and drained.
+      writeFileSync(join(dir, name), JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 1, ledgerId: 'late' }))
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual(['late'])
+      expect(sessionsWaiting(path, ['S1'])).toBe(false)
+    } finally { db.close() }
+  })
+})
+
+describe('a writer stopped past the age (the system suspended it between its temp and its link)', () => {
+  it('its temp is adopted by the drain, the writer then publishes again: two final names, one held row', async () => {
+    const path = store('publish-suspended-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    const text = JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 1, ledgerId: 'suspended' })
+    let adopted = false
+    publicationSeams.afterTemp = () => {
+      if (adopted) return
+      adopted = true
+      // The writer stopped here long enough: the drain's sweep adopts it.
+      age(dir)
+      expect(sweepPendingTemps(path)).toEqual([])
+    }
+    try { expect(publishPending(path, 'S1', text)).toBe(true) } finally { delete publicationSeams.afterTemp }
+    expect(adopted).toBe(true)
+    expect(readdirSync(dir).filter((n) => !n.startsWith('.tmp-'))).toHaveLength(2)
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(heldIds(db)).toEqual(['suspended'])
+      expect(readPendingLines(path)).toEqual([])
+      expect(sessionsWaiting(path, ['S1'])).toBe(false)
+    } finally { db.close() }
+  })
+})
+
+describe('an event adopted from a dead writer\'s temp keeps its place in its session', () => {
+  it('agent-tool-resumed-after-summary through an outage: its SubagentStart\'s writer dies after its temp, then the stop and the Agent tool\'s result are kept; the drain replays the start first: registered once, stopped once, its report in its lane', async () => {
+    const w: WorkflowOutageWorld = { defer: (f) => { cleanup.push(f) } }
+    await openCaptureWorld(w)
+    w.wo = { locker: null } as never
+    const events = recordedSession('2.1.328', 'agent-tool-resumed-after-summary.ndjson')
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const agent = String(events[start]!['agent_id'])
+    expect([events[start + 1]!['hook_event_name'], events[start + 2]!['hook_event_name'], events[start + 2]!['tool_name']]).toEqual(['SubagentStop', 'PostToolUse', 'Agent'])
+    replayRecordedSession(w, events, { lines: (l) => l < start })
+    await lockWrites(w)
+    replayRecordedSession(w, events, { lines: (l) => l === start })
+    // Its writer died after its temp: the published file put back as the
+    // temp it was, under the sequence it took, its writer's id unseen.
+    const kept = pendingRoots(w.dbPath!).flatMap((root) => (existsSync(root) ? readdirSync(root).flatMap((d) => readdirSync(join(root, d)).map((n) => join(root, d, n))) : []))
+    expect(kept).toHaveLength(1)
+    const final = parsePendingName(kept[0]!.slice(kept[0]!.lastIndexOf('/') + 1))!
+    const temp = join(kept[0]!, '..', `.tmp-${final.seq}-${deadPid()}-0dead0`)
+    renameSync(kept[0]!, temp)
+    replayRecordedSession(w, events, { lines: (l) => l === start + 1 || l === start + 2 })
+    await unlock(w)
+    age(join(temp, '..'))
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(rowsOf(w.dbPath!, 'SELECT stopped_at IS NOT NULL AS stopped, stopped_at >= started_at AS after FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ stopped: 1, after: 1 }])
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", agent)).toEqual([{ n: 1 }])
+  }, LONG)
+})
+
+describe('a session an outage marked waits, with no event kept yet', () => {
+  it('its outage mark alone (no pending directory) counts as waiting, for its own events and for the cheap check', () => {
+    const path = store('publish-outage-mark-')
+    expect([sessionsWaiting(path, ['S1']), anyWaiting(path)]).toEqual([false, false])
+    markSessionOutage(path, 'S1', 'database is locked', Date.now())
+    expect(pendingRoots(path).some((p) => existsSync(p))).toBe(false)
+    expect([sessionsWaiting(path, ['S1']), sessionsWaiting(path, ['S2']), anyWaiting(path)]).toEqual([true, false, true])
+  })
+})
+
+describe('a session\'s order behind a temp not yet published (its writer dead or still writing)', () => {
+  const ev = (id: string): string => JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 1, ledgerId: id })
+  it('a whole temp under a lower sequence holds the session\'s later event back, is adopted once it is older than a writer takes to link (long before a torn one is a gap), and lands ahead of it', async () => {
+    const path = store('publish-order-whole-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    mkdirSync(dir, { recursive: true })
+    const temp = join(dir, `.tmp-1-${deadPid()}-0a0a0a`)
+    writeFileSync(temp, ev('first'))
+    // The session's next event took the sequence after the temp's.
+    expect(publishPending(path, 'S1', ev('second'))).toBe(true)
+    expect(readdirSync(dir).filter((n) => parsePendingName(n) !== null).map((n) => parsePendingName(n)!.seq)).toEqual([2])
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual([])
+      const then = (Date.now() - PENDING_WHOLE_TEMP_MS - 2_000) / 1000
+      utimesSync(temp, then, then)
+      expect(PENDING_WHOLE_TEMP_MS).toBeLessThan(PENDING_WRITER_GONE_MS)
+      await tick(db, path, landed)
+      expect(landed).toEqual(['first', 'second'])
+    } finally { db.close() }
+  })
+
+  it('a temp cut short holds its session\'s later events back until it is old enough to be a gap; then they land, after its gap', async () => {
+    const path = store('publish-order-torn-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, `.tmp-1-${deadPid()}-0b0b0b`), '{"kind":"stop-failure","sessionId":"S1","pay')
+    expect(publishPending(path, 'S1', ev('second'))).toBe(true)
+    // Another session's event is not held back.
+    expect(publishPending(path, 'S2', JSON.stringify({ kind: 'stop-failure', sessionId: 'S2', payload: '{}', receivedAt: 1, ledgerId: 'other' }))).toBe(true)
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual(['other'])
+      expect(sessionsWaiting(path, ['S1'])).toBe(true)
+      age(dir)
+      await tick(db, path, landed)
+      expect(landed).toEqual(['other', 'second'])
+      expect(claimHookGaps(path, { graceMs: 0 }).gaps.map((g) => g.notKept)).toEqual([true])
+    } finally { db.close() }
+  })
+
+  it('a whole temp of the same sequence as a later-published event (two hooks took it at once) sorts by when it was written, not when it was adopted', async () => {
+    const path = store('publish-order-tie-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    mkdirSync(dir, { recursive: true })
+    const temp = join(dir, `.tmp-1-${deadPid()}-0c0c0c`)
+    writeFileSync(temp, ev('written-first'))
+    const then = (Date.now() - PENDING_WHOLE_TEMP_MS - 2_000) / 1000
+    utimesSync(temp, then, then)
+    // The other hook took the same sequence and published.
+    const name = formatPendingName({ seq: 1, sub: 0, us: Date.now() * 1000, pid: process.pid, tag: 'beef', bytes: ev('published').length })
+    writeFileSync(join(dir, name), ev('published'))
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual(['written-first', 'published'])
+    } finally { db.close() }
+  })
+})
+
+describe('a writer whose file the drain took as cut short while the writer still wrote it (a sleep past the age, no hard links)', () => {
+  it('finishes its write into the file it had open and publishes no second copy: the gap the drain recorded is the event\'s only trace', () => {
+    const path = store('publish-unlinked-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    let taken = false
+    publicationSeams.noLinks = true
+    publicationSeams.midWrite = (file: string) => { if (!taken && !file.includes('.tmp-')) { taken = true; rmSync(file) } }
+    try {
+      expect(publishPending(path, 'S1', JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 1, ledgerId: 'once' }))).toBe(true)
+    } finally { delete publicationSeams.noLinks; delete publicationSeams.midWrite }
+    expect(taken).toBe(true)
+    expect(readdirSync(dir)).toEqual([])
+  })
+})
+
+describe('a hook that finds its session\'s directory removed by the drain', () => {
+  it('makes it again and publishes there', () => {
+    const path = store('publish-regone-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    let removed = false
+    // The drain's rmdir lands between the hook's mkdir and its temp's write.
+    publicationSeams.beforeTemp = () => { if (!removed) { removed = true; rmdirSync(dir) } }
+    try {
+      expect(publishPending(path, 'S1', JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 1, ledgerId: 'again' }))).toBe(true)
+    } finally { delete publicationSeams.beforeTemp }
+    expect(removed).toBe(true)
+    // Beside the store, in the directory made again: not the temp directory's.
+    expect(readdirSync(dir).filter((n) => parsePendingName(n) !== null)).toHaveLength(1)
+    expect(readPendingLines(path).map((l) => (JSON.parse(l) as HeldEvent).ledgerId)).toEqual(['again'])
+    expect(sessionsWaiting(path, ['S1'])).toBe(true)
+  })
+})
+
+describe('writers of one session publishing at once', () => {
+  it('keep every event, each writer\'s in its order, and the drain lands them in that order, once each', async () => {
+    const path = store('publish-many-')
+    const writers = Array.from({ length: 6 }, (_, i) => `w${i}`)
+    expect(await publishersAtOnce(path, 'S1', writers, 8)).toEqual(writers.map(() => 0))
+    const lines = readPendingLines(path).map((l) => String((JSON.parse(l) as HeldEvent).ledgerId))
+    expect(new Set(lines).size).toBe(48)
+    expect(inWriterOrder(lines)).toBe(true)
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual(lines)
+      expect(heldIds(db)).toHaveLength(48)
+      expect(pendingLedgerExists(path)).toBe(false)
+    } finally { db.close() }
+  }, LONG)
+
+  it('the installed StopFailure hook, fired by six processes at once at a read-only store, keeps all six; the drain lands each once', async () => {
+    const w: CaptureWorld = { defer: (f) => { cleanup.push(f) } }
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    const failure = recordedSession('2.1.328', 'main-turn-refused.ndjson').find((e) => e['hook_event_name'] === 'StopFailure')!
+    const payload = { ...failure, cwd: w.proj, transcript_path: join(w.proj!, 'session.jsonl') }
+    const cmd = installedCommandsFor(payload).filter((c) => hookDispatchOf(c) !== null)[0]!
+    const input = join(w.home!, 'input.json')
+    writeFileSync(input, JSON.stringify(payload))
+    chmodSync(db, 0o444)
+    try {
+      const codes = await Promise.all(Array.from({ length: 6 }, () => new Promise<number>((done) => {
+        const fd = openSync(input, 'r')
+        const c = spawn(process.execPath, nodeTsArgs(resolve('src/server/cli.ts'), ['hook', hookDispatchOf(cmd)!, ...hookArgsOf(cmd)]), {
+          cwd: w.proj, env: { ...homeEnv(w.home!), TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] }, stdio: [fd, 'ignore', 'ignore'],
+        })
+        c.once('exit', (code) => { closeSync(fd); done(code ?? -1) })
+      })))
+      expect(codes).toEqual([0, 0, 0, 0, 0, 0])
+      expect(readPendingLines(db)).toHaveLength(6)
+    } finally { chmodSync(db, 0o600) }
+    await drain(db)
+    expect(rowsOf(db, "SELECT kind FROM held_events WHERE kind = 'stop-failure'")).toHaveLength(6)
+    expect(readPendingLines(db)).toEqual([])
+    expect(pendingLedgerExists(db)).toBe(false)
+  }, LONG)
+})
+
+describe('a drain running while writers publish', () => {
+  it('loses nothing and lands each writer\'s events in its order, once each', async () => {
+    const path = store('publish-drain-')
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      const writers = ['a', 'b', 'c', 'd']
+      let running = true
+      const publishing = publishersAtOnce(path, 'S1', writers, 12, 15).then((codes) => { running = false; return codes })
+      let ticks = 0
+      while (running) { await tick(db, path, landed); ticks++; await new Promise((r) => setTimeout(r, 5)) }
+      expect(await publishing).toEqual([0, 0, 0, 0])
+      await tick(db, path, landed)
+      await tick(db, path, landed)
+      expect(ticks).toBeGreaterThan(1)
+      expect(landed).toHaveLength(48)
+      expect(new Set(landed).size).toBe(48)
+      expect(inWriterOrder(landed)).toBe(true)
+      expect(heldIds(db)).toHaveLength(48)
+      expect(readPendingLines(path)).toEqual([])
+      expect(pendingLedgerExists(path)).toBe(false)
+    } finally { db.close() }
+  }, LONG)
+})
+
+describe('lines an earlier build left in its pending ledger file', () => {
+  it('drain first, ahead of every event published since, in the ledger\'s order', async () => {
+    const path = store('publish-legacy-')
+    const old = (id: string, at: number): string => JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: at, ledgerId: id })
+    writeFileSync(join(path, '..', HELD_PENDING_FILE), `${old('old-1', 300)}\n${old('old-2', 100)}\n`)
+    expect(pendHeldEvent(path, { kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 50, ledgerId: 'new-1' })).toBe('whole')
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual(['old-1', 'old-2', 'new-1'])
+      expect(pendingLedgerExists(path)).toBe(false)
+      expect(existsSync(join(path, '..', HELD_PENDING_FILE))).toBe(false)
+    } finally { db.close() }
+  })
+
+  it('a line that fails keeps its place ahead of the new events, its attempts counted in its own file', async () => {
+    const path = store('publish-legacy-fail-')
+    writeFileSync(join(path, '..', HELD_PENDING_FILE), `${JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 9, ledgerId: 'old' })}\n`)
+    pendHeldEvent(path, { kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 1, ledgerId: 'new' })
+    const db = new DatabaseSync(path)
+    try {
+      const order: string[] = []
+      let fail = true
+      const run = (): Promise<unknown> => settlePendingEvents(db as never, path, {
+        graceMs: 0,
+        land: (e) => { order.push(String(e.ledgerId)); if (fail && e.ledgerId === 'old') { fail = false; throw new Error('refused for the test') } return insertHeldEvent(db as never, e) },
+        replay: async () => false,
+      })
+      await run()
+      expect(readPendingLines(path).map((l) => [(JSON.parse(l) as HeldEvent).ledgerId, (JSON.parse(l) as HeldEvent).attempts])).toEqual([['old', 1], ['new', undefined]])
+      await run()
+      expect(order).toEqual(['old', 'old', 'new'])
+      expect(heldIds(db)).toEqual(['old', 'new'])
+    } finally { db.close() }
+  })
+
+  it('a line no place takes when it is moved keeps the old ledger\'s claim: nothing is lost, and it drains once a place takes it', async () => {
+    const path = store('publish-legacy-blocked-')
+    writeFileSync(join(path, '..', HELD_PENDING_FILE), `${JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 9, ledgerId: 'old' })}\n`)
+    // Neither place takes a pending directory: a file where each would be.
+    const blocked = pendingRoots(path).filter((p) => !existsSync(p))
+    expect(blocked).toHaveLength(pendingRoots(path).length)
+    for (const p of blocked) { mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, '') }
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual([])
+      expect(readPendingLines(path).map((l) => (JSON.parse(l) as HeldEvent).ledgerId)).toEqual(['old'])
+      for (const p of blocked) rmSync(p, { force: true })
+      await tick(db, path, landed)
+      expect(landed).toEqual(['old'])
+      expect(pendingLedgerExists(path)).toBe(false)
+    } finally { db.close(); for (const p of blocked) rmSync(p, { force: true, recursive: true }) }
+  })
+
+  it('the sync drain (no door replay) moves them too, a door event left waiting', () => {
+    const path = store('publish-legacy-sync-')
+    writeFileSync(join(path, '..', HELD_PENDING_FILE), `${JSON.stringify({ kind: 'session-end', sessionId: 'S1', payload: '{}', receivedAt: 9, ledgerId: 'old' })}\n`)
+    const db = new DatabaseSync(path)
+    try {
+      expect(settlePendingHeldEvents(db as never, path, { graceMs: 0 })).toBe(1)
+      expect(heldIds(db)).toEqual(['old'])
+      expect(pendingLedgerExists(path)).toBe(false)
+    } finally { db.close() }
+  })
+})
+
+describe('a hard link made by hand is one event', () => {
+  it('a temp name already linked (a writer that died before unlinking it) is unlinked, never published again', async () => {
+    const path = store('publish-linked-')
+    const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
+    mkdirSync(dir, { recursive: true })
+    const text = JSON.stringify({ kind: 'stop-failure', sessionId: 'S1', payload: '{}', receivedAt: 1, ledgerId: 'once' })
+    const name = formatPendingName({ seq: 1, sub: 0, us: Date.now() * 1000, pid: 999_999_999, tag: 'beef', bytes: text.length })
+    writeFileSync(join(dir, '.tmp-1-999999999-beef'), text)
+    linkSync(join(dir, '.tmp-1-999999999-beef'), join(dir, name))
+    const db = new DatabaseSync(path)
+    try {
+      const landed: string[] = []
+      await tick(db, path, landed)
+      expect(landed).toEqual(['once'])
+      expect(existsSync(dir)).toBe(false)
+    } finally { db.close() }
+  })
+})

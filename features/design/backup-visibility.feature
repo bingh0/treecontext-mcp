@@ -87,3 +87,26 @@ Feature: Migration-backup visibility in doctor
     When the user runs doctor
     Then the report contains no backup section
     And none of the hand-made files is mentioned anywhere in the report
+
+  @D995
+  Scenario: foreign temp files not matching the pre-migration temp pattern are invisible to doctor
+    Given store "notes" has a foreign temp file "scratch.tmp" beside its database
+    And no store has a pre-migration backup
+    When the user runs doctor
+    Then the report contains no backup section
+    And the foreign temp file is not mentioned anywhere in the report
+
+  @D995
+  Scenario: doctor reports a quarantined suspect backup with its size and age and leaves it on disk
+    Given store "notes" has a quarantined suspect backup of 308 KB from 3 days ago
+    When the user runs doctor
+    Then the report lists the suspect backup with its store name, size 308 KB, and age in days
+    And the suspect backup warning says it is safe to remove by hand
+    And the suspect backup file still exists on disk
+
+  @D995
+  Scenario: doctor reports a crashed pre-migration temp file with its size and age
+    Given store "notes" has an incomplete pre-migration backup temp file of 512 KB from 2 days ago
+    When the user runs doctor
+    Then the report lists the backup temp file with its store name, size 512 KB, and age in days
+    And the backup temp warning says it is safe to remove by hand

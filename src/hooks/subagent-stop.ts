@@ -68,8 +68,9 @@ import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
 import { isCodexHook } from './hook-client.js'
-import { eventNowSec, replaying, whyLate } from './replay-context.js'
-import { outageWaitOf, waitAtDoor } from './door-wait.js'
+import { eventNowSec, replaying, replayGap } from './replay-context.js'
+import { outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite } from './door-wait.js'
+import { admitByWrite, bookkeeping, refusedAtAdmission, takeAdmissionRefusal } from './admission.js'
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { tieWorkerStarts, startedWorkers } from '../worker-starts.js'
@@ -211,8 +212,32 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try { input = (preParsed ?? parseHookInput()) as Record<string, unknown> } catch (error) {
     if (error instanceof Error) console.error(`[treecontext-hook] subagent-stop error: ${error.message}`)
   }
-  if (input && !waited(input)) await handleSubagentStop(input)
+  if (input && !waited(input)) await admitted(input)
   process.exit(0)
+}
+
+/** The stop as the live hook handles it, admitted by its own write
+ *  (admission.ts): a store that refuses the stop's first write with an
+ *  outage's refusal keeps the stop whole, at its moment, as if it had
+ *  waited. A stop that names no agent type (perhaps the client's own
+ *  internal agent, D263) is not admitted so: its registry lookup meets the
+ *  store at its own moment, and a write it cannot make is its gap, as
+ *  before. */
+async function admitted(input: Record<string, unknown>): Promise<void> {
+  const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
+  const { agentId, agentType } = payloadWriter(input)
+  const at = eventNowSec()
+  if (sessionId !== null && agentId && agentType !== undefined && admitsByWrite()) admitByWrite()
+  try {
+    // The stop's moment, read once: its placement, its row and a held line
+    // carry the same one.
+    await handleSubagentStop(input, at)
+  } finally {
+    const refusal = takeAdmissionRefusal()
+    if (refusal !== null && sessionId !== null) {
+      try { holdAtOutage(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, { hook: 'subagent-stop', at, refusal }) } catch { /* the exit code stays 0 */ }
+    }
+  }
 }
 
 /** A subagent's stop at a store this build's door cannot act on yet
@@ -228,16 +253,12 @@ function waited(input: Record<string, unknown>): boolean {
     // nothing, so the client allows the stop at its first attempt.
     // The event's moment is its arrival, never after the store was tried.
     const at = eventNowSec()
-    // Every subagent's stop tries the store and waits out an outage (D564,
-    // as the owner ruled on 2026-11-20 over choice 6). Except a stop that
-    // names no agent type: that may be the client's own internal agent
-    // (D263), whose stop is never probed. Its registry lookup must meet the
-    // store at its own moment (a probe ahead of it once spent the lock's
-    // clearing and changed what the lookup found), so it waits only behind
-    // an event of its session that already waits, part of its outage if
-    // one marked it.
-    const { agentType } = payloadWriter(input)
-    const wait = outageWaitOf(dbPath, sessionId, [], { probe: agentType !== undefined })
+    // Every subagent's stop waits out an outage (D564, as the owner ruled on
+    // 2026-11-20 over choice 6): behind an event of its session that already
+    // waits, here, part of its outage if one marked it; else its own first
+    // write tells (admitted). A stop that names no agent type may be the
+    // client's own internal agent (D263): it waits only behind its session.
+    const wait = outageWaitOf(dbPath, sessionId, [])
     if (wait === null) return false
     waitAtDoor(dbPath, input, { hook: 'subagent-stop', shape: 'whole', at, wait })
     return true
@@ -246,26 +267,35 @@ function waited(input: Record<string, unknown>): boolean {
 
 /** The stop as the hook handles it, its client's list after it (and as
  *  this build's drain replays a stop that waited, replay-context.ts). */
-export async function handleSubagentStop(input: Record<string, unknown>): Promise<void> {
-  await run(input)
+export async function handleSubagentStop(input: Record<string, unknown>, atEntry?: number): Promise<void> {
+  await run(input, atEntry)
   try { noteListAtStop(input) } catch { /* best-effort */ }
 }
 
 /** The stop's placement (workflow-runs.ts placeAtStop), on its own short
  *  connection within the hook's budget; a store that cannot take it leaves
- *  the lane as it was, said in the debug log. */
+ *  the lane as it was, said in the debug log. It is the stop's bookkeeping
+ *  (admission.ts): a placement made writes nothing when made again, nor
+ *  does a tie, so a stop whose report an outage refuses after it is kept
+ *  whole and replays to the same store. */
 function placeAtStopOn(dbPath: string, ref: LegRef, transcript: string, at: number): void {
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
-    const run = placeAtStop(db, ref.sessionId, ref.agentId, transcript, at)
-    if (run !== null) dbg('hook:subagent-stop', 'placed in its run by its transcript path', { agent: ref.agentId, run })
-    // D507, D530: the workers this lane's calls started are tied at its stop
-    // too (a worker started detached registers after its call returned),
-    // and take the run the stop placed the lane in; only a lane that made
-    // such a call costs more than the one indexed read.
-    if (startedWorkers(db, ref)) dbg('hook:subagent-stop', 'workers tied at the stop', { agent: ref.agentId, tied: tieWorkerStarts(db, at) })
+    const w = db
+    bookkeeping(() => {
+      const run = placeAtStop(w, ref.sessionId, ref.agentId, transcript, at)
+      if (run !== null) dbg('hook:subagent-stop', 'placed in its run by its transcript path', { agent: ref.agentId, run })
+      // D507, D530: the workers this lane's calls started are tied at its stop
+      // too (a worker started detached registers after its call returned),
+      // and take the run the stop placed the lane in; only a lane that made
+      // such a call costs more than the one indexed read.
+      if (startedWorkers(w, ref)) dbg('hook:subagent-stop', 'workers tied at the stop', { agent: ref.agentId, tied: tieWorkerStarts(w, at) })
+    })
   } catch (err) {
+    // The stop's first write refused by an outage (admission.ts): the whole
+    // stop waits, its placement with it.
+    if (refusedAtAdmission(err instanceof Error ? err.message : String(err))) return
     dbg('hook:subagent-stop', 'placement by the transcript path FAILED — the lane stays as it was', { error: err instanceof Error ? err.message : String(err) })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
@@ -315,7 +345,7 @@ const STOP_LOST = {
   open: 'Nothing of its stop was recorded: the store could not be opened for writing.',
 } as const
 
-async function run(preParsed?: Record<string, unknown>): Promise<void> {
+async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promise<void> {
   try {
     const input = (preParsed ?? parseHookInput()) as Record<string, unknown>
     const sessionId = typeof input['session_id'] === 'string' ? input['session_id'] : undefined
@@ -335,7 +365,7 @@ async function run(preParsed?: Record<string, unknown>): Promise<void> {
     const transcript = !codex && typeof input['agent_transcript_path'] === 'string' && input['agent_transcript_path'] !== '' ? input['agent_transcript_path'] : null
 
     const dbPath = resolveDbPath(cwd)
-    const at = eventNowSec()
+    const at = atEntry ?? eventNowSec()
     const ref = sessionId && agentId ? { sessionId, agentId } : null
     // D904, round seven: the lane this stop settles is read at its present
     // owner where a fork's link moved it (a late stop under the original's
@@ -507,6 +537,9 @@ async function workflowLaneStop(dbPath: string, ref: LaneRef, content: string | 
       await opened.store.close()
     }
   } catch (err) {
+    // Refused by an outage before anything of the stop landed (admission.ts):
+    // the whole stop waits beside the store; nothing is staged in its place.
+    if (refusedAtAdmission(err instanceof Error ? err.message : String(err))) return true
     dbg('hook:subagent-stop', 'workflow lane stop FAILED — the report is staged', { error: err instanceof Error ? err.message : String(err) })
     return false
   } finally {
@@ -562,19 +595,31 @@ async function legStop(
     // until a call's echo names the writer; the leg's own staged echoes
     // (and the session's) are read here as the drain would, so a leg refused
     // at the cap is known to be, and its key is its own, before the ask.
-    const capMoved = resolveStagedCapRefusals(db, ref.sessionId)
-    if (settleFromStagedEchoes(db, lane) > 0 || capMoved > 0) {
-      leg = legOf(db, lane) ?? leg
-      // D302: a settle that named the run opens it, as a registration does.
-      store.openRunOfLeg(lane)
-    }
+    // The stop's bookkeeping (admission.ts): a refusal moved, a key settled
+    // and the run it names opened each find their effect there when the stop
+    // is replayed, and do nothing again; an outage refusing the send-back or
+    // the return after them keeps the whole stop.
+    const door = store
+    bookkeeping(() => {
+      const capMoved = resolveStagedCapRefusals(db, ref.sessionId)
+      if (settleFromStagedEchoes(db, lane) > 0 || capMoved > 0) {
+        leg = legOf(db, lane) ?? leg
+        // D302: a settle that named the run opens it, as a registration does.
+        door.openRunOfLeg(lane)
+      }
+    })
     const owed = owesSendBack(leg, checkpointSinceStart) && o.input['stop_hook_active'] !== true
     const refusal = owed ? storeRefusesWrites(dbPath) : null
     const replay = replaying()
     if (owed && replay !== null) {
-      // A stop replayed after the upgrade: the subagent has stopped, and the
-      // moment to send it back has passed. Retired with its return.
-      if (!lost.includes('sendBack')) { lost.push('sendBack'); errors.push(whyLate(replay)) }
+      // A stop replayed after the upgrade or an outage: the subagent has
+      // stopped, and the moment to send it back has passed. Retired with its
+      // return; the send-back not made is the replay's own gap (replayGap),
+      // never a failure of the replay (recordHookGap's D912 path rolls the
+      // replay back).
+      if (!lost.includes('sendBack')) {
+        replayGap({ hook: 'subagent-stop', sessionId: ref.sessionId, agentId: ref.agentId, agentType: o.agentType ?? null, lost: STOP_LOST.sendBack, text: o.content })
+      }
     } else if (owed && refusal !== null) {
       if (!lost.includes('sendBack')) { lost.push('sendBack'); errors.push(refusal) }
     } else if (owed) {

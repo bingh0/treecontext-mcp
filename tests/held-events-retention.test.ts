@@ -18,7 +18,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import {
-  HELD_EVENTS_TABLE, HELD_PENDING_FILE, insertHeldEvent, pendHeldEvent, pendingBytes, settlePendingHeldEvents, heldEventOfLine,
+  HELD_EVENTS_TABLE, HELD_PENDING_DIR, HELD_PENDING_FILE, pendingLedgerExists, insertHeldEvent, pendHeldEvent, pendingBytes, settlePendingHeldEvents, heldEventOfLine,
   readPendingLines, newHeldLedgerId, HELD_LAND_ATTEMPTS, HELD_SET_ASIDE_FILE, type HeldEvent,
 } from '../src/persistence/held-events.js'
 import { claimHookGaps } from '../src/hooks/gap-ledger.js'
@@ -158,7 +158,7 @@ describe('the pending ledger is bounded (S1 b)', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b))
     // the file stays under the ceiling plus one cut line
     expect(pendingBytes(dbPath)).toBeLessThan(bounds.hard + 1_000)
-    const lines = readFileSync(join(dirname(dbPath), HELD_PENDING_FILE), 'utf8').split('\n').filter(Boolean).map((l) => heldEventOfLine(l))
+    const lines = readPendingLines(dbPath).map((l) => heldEventOfLine(l))
     const cut = lines.find((l) => l.cut != null)!
     expect(JSON.parse(cut.payload)).toEqual({ hook_event_name: 'StopFailure', session_id: 's1', agent_id: cut.agentId, agent_type: 'workflow-subagent', error: 'rate_limit' })
     expect(JSON.parse(cut.cut!)).toEqual({ '*': event(0).payload.length, pending_over: bounds.soft })
@@ -178,7 +178,8 @@ describe('settling the pending ledger', () => {
     try {
       pendHeldEvent(dbOf('settle'), { kind: 'session-end', sessionId: 's1', payload: '{"reason":"other"}', receivedAt: 1 })
       expect(settlePendingHeldEvents(s.store.database, dbOf('settle'), { graceMs: 0 })).toBe(1)
-      expect(readdirSync(dirname(dbOf('settle'))).filter((f) => f.startsWith(HELD_PENDING_FILE))).toEqual([])
+      expect(readdirSync(dirname(dbOf('settle'))).filter((f) => f.startsWith(HELD_PENDING_FILE) || f === HELD_PENDING_DIR)).toEqual([])
+      expect(pendingLedgerExists(dbOf('settle'))).toBe(false)
     } finally { await s.close() }
   })
   it('two torn lines of the same length and prefix are two events (S8)', async () => {
@@ -204,7 +205,8 @@ describe('stores merge carries the source\'s held events, each once (S2)', () =>
       launch(src, 'task-1', 'a', 100, false)
     } finally { await src.close() }
     expect(pendHeldEvent(dbOf('src'), { kind: 'stop-failure', sessionId: 'a', agentId: 'ag1', payload: '{"error":"rate_limit"}', receivedAt: 103 })).toBe('whole')
-    const pendingBefore = readFileSync(join(dirname(dbOf('src')), HELD_PENDING_FILE), 'utf8')
+    const pendingBefore = readPendingLines(dbOf('src'))
+    expect(pendingBefore).toHaveLength(1)
     const dst = await open('dst')
     await dst.close()
     const log: string[] = []
@@ -223,7 +225,7 @@ describe('stores merge carries the source\'s held events, each once (S2)', () =>
     expect(raw<{ task_id: string; run: string }>('dst', 'SELECT task_id, run FROM workflow_launches')).toEqual([{ task_id: 'task-1', run: 'run-task-1' }])
     // the source as it was: its table and its pending ledger
     expect(raw('src', `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(2)
-    expect(readFileSync(join(dirname(dbOf('src')), HELD_PENDING_FILE), 'utf8')).toBe(pendingBefore)
+    expect(readPendingLines(dbOf('src'))).toEqual(pendingBefore)
     expect(existsSync(dbOf('src'))).toBe(true)
   })
 })
@@ -646,5 +648,57 @@ describe('a failed turn lands in the lane of the agent whose turn it was (T4)', 
       })
       expect(lanes).toEqual([['nobody', UNKNOWN_LANE], ['s1', MAIN_LANE], ['w1', 'reviewer']])
     } finally { db.close() }
+  })
+})
+
+describe('a merged or restored launch keeps the /clear carrier of its source, never the destination\'s mark (D969)', () => {
+  const marked = (s: FlatStore): void => {
+    registerSelf(s.store.database as never, 'S1', MAIN, 1)
+    s.store.database.prepare("UPDATE session_registry SET carried_by = 'DST2' WHERE session_id = 'S1' AND agent_id = ''").run()
+  }
+  const mergeTwo = async (name: string, carrierHeld: boolean): Promise<unknown> => {
+    const { mergeHeldEvents } = await import('../src/persistence/held-events.js')
+    const src = await open(`${name}-src`)
+    try {
+      for (const [task, carried] of [['m_own', null], ['m_car', 'SRC2']] as const) {
+        src.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, carried_by) VALUES (?, ?, ?, ?, ?)').run(task, `run-${task}`, 'S1', 5, carried)
+      }
+    } finally { await src.close() }
+    const dst = await open(`${name}-dst`)
+    try {
+      marked(dst)
+      if (carrierHeld) registerSelf(dst.store.database as never, 'SRC2', MAIN, 1)
+      const db = dst.store.database
+      db.prepare('ATTACH DATABASE ? AS src').run(dbOf(`${name}-src`))
+      try { expect(mergeHeldEvents(db as never, 'src', `${name}-src`, dbOf(`${name}-src`)).launches).toBe(2) } finally { db.prepare('DETACH DATABASE src').run() }
+    } finally { await dst.close() }
+    return raw(`${name}-dst`, 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')
+  }
+  it('a merge copies each launch\'s carrier as its source had it, where the destination holds the carrier\'s own session', async () => {
+    expect(await mergeTwo('m1', true)).toEqual([{ task_id: 'm_car', carried_by: 'SRC2' }, { task_id: 'm_own', carried_by: null }])
+  })
+  it('a merged launch whose carrier\'s session is absent from the destination is its own session\'s again (NULL)', async () => {
+    expect(await mergeTwo('m2', false)).toEqual([{ task_id: 'm_car', carried_by: null }, { task_id: 'm_own', carried_by: null }])
+  })
+  const restoreTwo = async (name: string, carrierHeld: boolean): Promise<unknown> => {
+    const { restoreArchivedHeldRows } = await import('../src/persistence/held-events.js')
+    const s = await open(name)
+    try {
+      marked(s)
+      if (carrierHeld) registerSelf(s.store.database as never, 'SRC2', MAIN, 1)
+      await prose(s, 'S1', 100)
+      const r = restoreArchivedHeldRows(s.store.database as never, [], [
+        { task_id: 'r_own', run: 'run-r_own', session_id: 'S1', launched_at: 5, carried_by: null },
+        { task_id: 'r_car', run: 'run-r_car', session_id: 'S1', launched_at: 5, carried_by: 'SRC2' },
+      ])
+      expect(r.launches).toBe(2)
+    } finally { await s.close() }
+    return raw(name, 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')
+  }
+  it('a restore from an archive keeps the carrier the archive recorded, where the store holds the carrier\'s own session', async () => {
+    expect(await restoreTwo('r1-dst', true)).toEqual([{ task_id: 'r_car', carried_by: 'SRC2' }, { task_id: 'r_own', carried_by: null }])
+  })
+  it('a restored launch whose carrier\'s session is absent from the store is NULL', async () => {
+    expect(await restoreTwo('r2-dst', false)).toEqual([{ task_id: 'r_car', carried_by: null }, { task_id: 'r_own', carried_by: null }])
   })
 })

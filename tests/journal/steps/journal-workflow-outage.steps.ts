@@ -26,7 +26,7 @@
  * reads the wall clock, so a test cannot set it, and each is read back
  * within the window of the hook process that received it.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
@@ -42,7 +42,7 @@ import { FlatStore } from '../../../src/flat-store.js'
 import { IngestionLoop } from '../../../src/server/ingestion.js'
 import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
 import { ledgerPaths } from '../../../src/hooks/gap-ledger.js'
-import { HELD_PENDING_FILE, DOOR_EVENT_KIND } from '../../../src/persistence/held-events.js'
+import { HELD_PENDING_DIR, DOOR_EVENT_KIND } from '../../../src/persistence/held-events.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { WORKFLOW_SUBAGENT_START_LINE } from '../../../src/hooks/subagent-start.js'
 import { UNAVAILABLE_RESULT_LINE } from '../../../src/hooks/workflow-result.js'
@@ -136,7 +136,7 @@ export async function openWorkflow(w: WorkflowOutageWorld, subagents: number): P
 }
 
 /** Fire recorded lines, one hook process each, recording each one's window. */
-export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: number) => boolean; sessionId?: string; clock?: (line: number) => number | null } = {}): Fired[] {
+export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: number) => boolean; sessionId?: string; clock?: (line: number) => number | null; env?: Record<string, string> } = {}): Fired[] {
   const wo = w.wo!
   const out: Fired[] = []
   for (const line of lines) {
@@ -149,7 +149,7 @@ export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (li
     const clock = opts.clock?.(line) ?? null
     const r: ReplayedEvent[] = replayRecordedSession(w, wo.events, {
       lines: (l) => l === line, ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
-      ...(clock !== null ? { env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(clock) } } : {}),
+      ...(clock !== null ? { env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(clock), ...opts.env } } : opts.env ? { env: opts.env } : {}),
     })
     const to = Date.now() / 1000
     if (lost) blockWaitingLedger(w, false)
@@ -160,19 +160,24 @@ export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (li
   return out
 }
 
-/** The ledger a hook keeps a waiting event in made unwritable, in both
- *  places a hook tries it, or let go: a ledger already holding the events
- *  that waited before is made read-only (its lines kept), and a place with
- *  no ledger yet gets a directory where its file would be. */
+/** The places a hook keeps a waiting event in made unwritable, in both
+ *  places a hook tries, or let go: a pending directory already holding the
+ *  events that waited before is made read-only, each session's directory
+ *  in it too (their files kept), and a place with no pending directory yet
+ *  gets a file where the directory would be. */
 export function blockWaitingLedger(w: WorkflowOutageWorld, block: boolean): void {
-  for (const p of ledgerPaths(w.dbPath!, HELD_PENDING_FILE)) {
+  for (const p of ledgerPaths(w.dbPath!, HELD_PENDING_DIR)) {
     if (block) {
-      if (existsSync(p)) chmodSync(p, 0o400)
-      else mkdirSync(p, { recursive: true })
-    } else if (isDir(p)) rmSync(p, { recursive: true, force: true })
-    else if (existsSync(p)) chmodSync(p, 0o600)
+      if (isDir(p)) {
+        for (const s of readdirSync(p)) { try { chmodSync(join(p, s), 0o500) } catch { /* gone */ } }
+        chmodSync(p, 0o500)
+      } else writeFileSync(p, '')
+    } else if (isDir(p)) {
+      chmodSync(p, 0o700)
+      for (const s of readdirSync(p)) { try { chmodSync(join(p, s), 0o700) } catch { /* gone */ } }
+    } else if (existsSync(p)) rmSync(p, { force: true })
   }
-  if (block) w.defer(() => { for (const p of ledgerPaths(w.dbPath!, HELD_PENDING_FILE)) { try { if (isDir(p)) rmSync(p, { recursive: true, force: true }) } catch { /* gone */ } } })
+  if (block) w.defer(() => { for (const p of ledgerPaths(w.dbPath!, HELD_PENDING_DIR)) { try { if (isDir(p)) blockWaitingLedger(w, false); else rmSync(p, { force: true }) } catch { /* gone */ } } })
 }
 const isDir = (p: string): boolean => { try { return statSync(p).isDirectory() } catch { return false } }
 

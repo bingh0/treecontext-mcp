@@ -28,6 +28,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node
 import { join } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { dbg } from '../debug.js'
+import { forkPendingPath, forkTellPath } from './fork-quick.js'
 import { openHookDb, resolveDbPath } from './shared.js'
 import { isCodexHook } from './hook-client.js'
 import { ticketTextIn, trustedWorkerLane } from '../ticket.js'
@@ -50,10 +51,8 @@ const FORK_EVENT_TIMEOUT_MS = 400
 
 const safeName = (s: string): string => s.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128)
 
-/** The marker beside the store that a fork is not linked for good yet. */
-export function forkPendingPath(dbPath: string, sessionId: string): string {
-  return join(sessionsDir(dbPath), `fork-pending-${safeName(sessionId)}`)
-}
+// The markers the dispatcher's cheap look reads too (fork-quick.ts).
+export { forkPendingPath }
 
 /**
  * What the marker holds: why the fork's later events look again (`unknown`:
@@ -168,9 +167,6 @@ export function forgetAwaitsPrompt(dbPath: string, sessionId: string): void {
  * linked at another, it waits for the next prompt). The marker holds nothing:
  * the line is composed from the link when it is told.
  */
-function forkTellPath(dbPath: string, sessionId: string): string {
-  return join(sessionsDir(dbPath), `fork-tell-${safeName(sessionId)}`)
-}
 export function markForkTell(dbPath: string, sessionId: string): void {
   try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(forkTellPath(dbPath, sessionId), '', { mode: 0o600 }) } catch { /* not told */ }
 }
@@ -431,7 +427,10 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // no fork of an unseen start; nor is a session a /clear started (Argon
   // 15A: its link, or its start still waiting beside the store after an
   // outage, says so).
-  if (link === null && !o.pending && (registered() || clearStarted(db, dbPath, sessionId))) { writeChecked(dbPath, sessionId, 'known'); return }
+  // The marker spares a live event's hook the store; a replay, in the
+  // drain's process, writes none: a replayed outage leaves beside the store
+  // what a healthy session leaves.
+  if (link === null && !o.pending && (registered() || clearStarted(db, dbPath, sessionId))) { if (o.replay !== true) writeChecked(dbPath, sessionId, 'known'); return }
   if (link === null && isWorkerSession(db, sessionId)) return
   // The transcript, read again at its event under the bound (D887, F7): only
   // for a fork whose start the journal saw (an unseen start is linked by its

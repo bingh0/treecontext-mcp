@@ -11,7 +11,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, writeFileSync, appendFileSync, symlinkSync } from 'node:fs'
+import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
@@ -24,9 +24,9 @@ import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
-import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine, HELD_PENDING_FILE } from '../src/persistence/held-events.js'
+import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine, pendHeldEvent } from '../src/persistence/held-events.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../src/workflow-runs.js'
-import { recordSessionLink } from '../src/checkpoints.js'
+import { recordClearLink } from '../src/session-ends.js'
 import { recordHookGap } from '../src/hooks/gap-ledger.js'
 import {
   noteSighting, noteWorking, stopKeepsItsRun, stopLosesItsRun, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
@@ -475,9 +475,10 @@ describe('the upgrade\'s window: a store below this build\'s schema, events wait
     expect(found[0]!.at).toBeGreaterThanOrEqual(arrived - 1)
     expect(found[0]!.at).toBeLessThan(drainStarted - 1)
     // the same lines delivered again are known by their ledger ids and raise nothing
-    appendFileSync(join(dirname(w.dbPath!), HELD_PENDING_FILE), lines.map((l) => `${l}\n`).join(''))
+    for (const l of lines) expect(pendHeldEvent(w.dbPath!, heldEventOfLine(l))).toBe('whole')
     for (let i = 0; i < 4; i++) await loop.ingestBatch()
     expect(findingsOf(w)).toEqual(found)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
   }, 300_000)
 
   it('a launch with no run id at a store below the schema is raised at once, at its moment, and the replay of the rest changes nothing', async () => {
@@ -1095,7 +1096,7 @@ describe('the ties and the replays of the clearing, and the stop that proves the
   it('the lane is found along the /clear chain: a lane registered before the clear, stopping in the session after it', () => {
     const db = registry('start')
     expect(stopKeepsItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: path })).toBeNull()
-    recordSessionLink(db as never, 'S2', 'S1')
+    recordClearLink(db as never, 'S2', 'S1')
     expect(stopKeepsItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: path })).toBe('wf_r')
     expect(stopLosesItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: '/c/projects/p/S2/subagents/agent-a1.jsonl' })).toBe('wf_r')
     db.close()

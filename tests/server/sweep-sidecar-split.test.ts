@@ -13,7 +13,7 @@
  */
 import { setPragma } from '../../src/persistence/node-sqlite.js'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, existsSync, copyFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -23,6 +23,7 @@ vi.mock('node:fs', async (importOriginal) => {
   return {
     ...real,
     rmSync: ((path: Parameters<typeof real.rmSync>[0], opts?: Parameters<typeof real.rmSync>[1]) => {
+      if (onRmSync) onRmSync(String(path))
       if (failSidecarRm && String(path).endsWith('.verdict.json')) {
         throw Object.assign(new Error('EPERM: sidecar pinned (mock)'), { code: 'EPERM' })
       }
@@ -32,9 +33,10 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 let failSidecarRm = false
+let onRmSync: ((path: string) => void) | null = null
 
 const { sweepMigrationBackups } = await import('../../src/tools/stores.js')
-const { writeVerdict } = await import('../../src/persistence/backup-verdict.js')
+const { backupIdentityOf, writeVerdict } = await import('../../src/persistence/backup-verdict.js')
 const { maxSupportedVersion } = await import('../../src/persistence/migrations/index.js')
 const { SCHEMA_SQL } = await import('../../src/persistence/schema.js')
 
@@ -51,9 +53,11 @@ function seedEligible(name: string): { bakPath: string; sidecarPath: string } {
   const bak = new DatabaseSync(bakPath)
   bak.exec('CREATE TABLE pad (x BLOB)')
   bak.close()
+  const id = backupIdentityOf(bakPath)
   writeVerdict(bakPath, {
     version: 1, verdict: 'success', backupEntries: 1, migratedEntries: 1,
     from: 12, to: maxSupportedVersion, recordedAt: 0,
+    backupSizeBytes: id.sizeBytes, backupSha256: id.sha256,
   })
   return { bakPath, sidecarPath: `${bakPath}.verdict.json` }
 }
@@ -61,10 +65,12 @@ function seedEligible(name: string): { bakPath: string; sidecarPath: string } {
 beforeEach(() => {
   storesDir = mkdtempSync(join(tmpdir(), 'tc-sidecar-split-'))
   failSidecarRm = false
+  onRmSync = null
 })
 
 afterEach(() => {
   failSidecarRm = false
+  onRmSync = null
   rmSync(storesDir, { recursive: true, force: true })
 })
 
@@ -101,5 +107,37 @@ describe('sweep sidecar split failure (R9)', () => {
       { store: 'notes', fileName: 'treecontext.db.pre-migration-v12.bak.verdict.json', removed: true },
     ])
     expect(existsSync(sidecarPath)).toBe(false)
+  })
+
+  it('refuses to delete a backup swapped for a different file between listing and unlink (item 2)', () => {
+    const alpha = seedEligible('alpha')
+    const beta = seedEligible('beta')
+
+    // Build a distinct valid SQLite file to swap into beta mid-sweep.
+    const replacement = join(storesDir, 'replacement.sqlite')
+    const rdb = new DatabaseSync(replacement)
+    rdb.exec('CREATE TABLE pad (x BLOB)')
+    rdb.prepare('INSERT INTO pad VALUES (zeroblob(16384))').run()
+    rdb.close()
+    const replacementBytes = readFileSync(replacement)
+
+    // Both alpha and beta are listed and marked eligible before the delete loop
+    // starts. When alpha's backup is unlinked, swap beta's backup before the
+    // loop reaches beta.
+    let swapped = false
+    onRmSync = (p: string) => {
+      if (!swapped && p === alpha.bakPath) {
+        swapped = true
+        copyFileSync(replacement, beta.bakPath)
+      }
+    }
+
+    const result = sweepMigrationBackups(storesDir, { dryRun: false })
+    expect(swapped).toBe(true)
+    expect(result.deleted.map((i) => i.store)).toEqual(['alpha'])
+    expect(result.failed.map((f) => f.item.store)).toEqual(['beta'])
+    expect(existsSync(alpha.bakPath)).toBe(false)
+    expect(existsSync(beta.bakPath)).toBe(true)
+    expect(readFileSync(beta.bakPath).equals(replacementBytes)).toBe(true)
   })
 })

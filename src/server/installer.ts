@@ -46,7 +46,7 @@ import {
   codexToolsOnlyLine, codexHooksPath, codexHookReport, codexHooksPresent, writeTarget, unwritableFile, otherWiredCodexLine, CODEX_INSTALL_PROBE_TIMEOUT_MS, type CodexHooksOutcome,
 } from './codex-hooks.js'
 import { codexHome, codexHomeNote } from './codex-home.js'
-import { forgetCreatedFile, installCreated, installStateUnreadable, recordCreatedFile, repairInstallState } from './install-state.js'
+import { forgetCreatedFile, installCreated, installStateLocked, installStateMarkPath, installStateUnreadable, recordCreatedFile, repairInstallState } from './install-state.js'
 import {
   type AgentDefinition, type Platform,
   AGENTS, claudeCodePresent, detectAgents, geminiSettingsPath, getAgent, getConfigPath,
@@ -3417,8 +3417,9 @@ function grantWhere(slug: ApprovalClient, files: readonly string[]): string {
 }
 
 /** The words for an unknown choice. */
-function unknownChoiceNote(backup: string | null): string {
-  return `whether you turned tool approvals off is not known (install's record ${backup ? `could not be read and was moved to ${backup}` : 'could not be read'}); choose with ${TOOL_APPROVALS_ON_COMMAND}, or off`
+function unknownChoiceNote(backup: string | null, why?: 'locked'): string {
+  if (why === 'locked') return 'whether you turned tool approvals off is not known (install\'s record could not be locked or written: another treecontext command holds it, or this filesystem does not lock files)'
+  return `whether you turned tool approvals off is not known (install's record could not be read${backup ? `; it is kept at ${backup}` : ''}); choose with ${TOOL_APPROVALS_ON_COMMAND}, or off`
 }
 
 /** The install message for tool approvals (D390): per client what install approved and where, what the developer's rules decide, what still asks; and the way back. */
@@ -3438,7 +3439,7 @@ export function approvalsMessage(summaries: readonly ApprovalSummary[], dryRun: 
   if (off.length > 0) {
     lines.push(`  tool approvals are off by your choice for ${andList(off.map(s => APPROVAL_CLIENT_NAMES[s.slug]))}; to turn them on: ${TOOL_APPROVALS_ON_COMMAND}`)
   }
-  if (statePath) lines.push(`  install state: ${statePath} [${dryRun ? 'dry-run' : 'recorded'}]`)
+  if (statePath) lines.push(`  install state: ${statePath} [${dryRun ? 'dry-run' : 'recorded'}]`, `  install state's mark: ${installStateMarkPath()} [${dryRun ? 'dry-run' : 'recorded'}]`)
   return lines
 }
 
@@ -3863,7 +3864,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           // What the summary says is what the file says now (D390).
           const view = currentView('codex', platform, configPath)
           if (choice.state === 'unknown') {
-            approvalSummaries.push({ slug: 'codex', state: 'unknown', where, view, note: unknownChoiceNote(choice.backup) })
+            approvalSummaries.push({ slug: 'codex', state: 'unknown', where, view, note: unknownChoiceNote(choice.backup, choice.why) })
           } else if (plan.mode === 'leave') {
             const why = codexSupport?.state === 'below-floor'
               ? `Codex ${codexSupport.version} cannot read per-tool approvals`
@@ -4000,7 +4001,10 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           const idle = applyIdleCompaction(settingsPath, await readClaudeVersion(), opts.dryRun, idleBefore)
           if (idle.written) agentResult.actions.push({ type: 'hook-settings', path: settingsPath, status: 'updated', detail: `${IDLE_COMPACTION_KEY} off` })
           if (idle.line) console.log(idle.line)
-          if (idle.statePath) console.log(`  install state: ${idle.statePath} [${opts.dryRun ? 'dry-run' : 'recorded'}]`)
+          if (idle.statePath) {
+            console.log(`  install state: ${idle.statePath} [${opts.dryRun ? 'dry-run' : 'recorded'}]`)
+            console.log(`  install state's mark: ${installStateMarkPath()} [${opts.dryRun ? 'dry-run' : 'recorded'}]`)
+          }
         }
       }
     } else if (agent.slug === 'opencode') {
@@ -4044,7 +4048,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
       const files = claudeApprovalFiles(platform)
       const where = grantWhere('claude', files)
       if (choice.state === 'unknown') {
-        approvalSummaries.push({ slug: 'claude', state: 'unknown', where, view: currentView('claude', platform, null), note: unknownChoiceNote(choice.backup) })
+        approvalSummaries.push({ slug: 'claude', state: 'unknown', where, view: currentView('claude', platform, null), note: unknownChoiceNote(choice.backup, choice.why) })
       } else {
         const off = choice.state === 'off'
         const outcomes = files.map(f => off ? removeClaudeApprovals(f, opts.dryRun) : writeClaudeApprovals(f, opts.dryRun))
@@ -4069,7 +4073,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
       const file = agySettingsPath()
       const where = grantWhere('agy', [file])
       if (choice.state === 'unknown') {
-        approvalSummaries.push({ slug: 'agy', state: 'unknown', where, view: currentView('agy', platform, null), note: unknownChoiceNote(choice.backup) })
+        approvalSummaries.push({ slug: 'agy', state: 'unknown', where, view: currentView('agy', platform, null), note: unknownChoiceNote(choice.backup, choice.why) })
       } else {
         const off = choice.state === 'off'
         const o = off ? removeAllowRules('agy', file, opts.dryRun) : writeAllowRules('agy', file, opts.dryRun)
@@ -4228,12 +4232,13 @@ export async function uninstall(opts: {
   // moves the record aside as install does, and names what it left, file by
   // file and in the shapes install writes, for the developer to remove by
   // hand. It still exits 0, as install does over the same record.
-  const lostRecord = !opts.hooksOnly && installStateUnreadable()
+  // A record that cannot be locked is not lost: the first write below says so (D976).
+  const lostRecord = !opts.hooksOnly && installStateUnreadable() && !installStateLocked()
     ? lostRecordLeftovers(platform, (slug) => fullScope || agents.some(a => a.slug === slug))
     : null
   if (lostRecord) {
     // The repair says where the record went; a dry run moves nothing.
-    if (opts.dryRun) console.error(`[warn] treecontext's install record ${installStatePath()} could not be read (a real run moves it aside, as install does).`)
+    if (opts.dryRun) console.error(`[warn] treecontext's install record ${installStatePath()} could not be read (a real run settles it, as install does).`)
     else repairInstallState()
     console.error('[warn] Without install\'s record uninstall cannot tell what install wrote from what you wrote, so it removes none of the following; '
       + 'remove them by hand where install wrote them:')
@@ -5512,14 +5517,18 @@ function clientHookReportBase(agent: AgentDefinition, platform: Platform): Clien
 
 // ── The ccr join, reported link by link ────────────────────────────
 
+/** Format an elapsed millisecond duration in doctor's compact units. */
+function formatAgeMs(ms: number): string {
+  if (ms < 90_000) return `${Math.max(0, Math.round(ms / 1000))}s`
+  if (ms < 90 * 60_000) return `${Math.round(ms / 60_000)}m`
+  if (ms < 48 * 3_600_000) return `${Math.round(ms / 3_600_000)}h`
+  return `${Math.round(ms / 86_400_000)}d`
+}
+
 /** How long ago a file was last written, in the pane's own vocabulary. */
 function ageOf(path: string): string {
   try {
-    const ms = Date.now() - statSync(path).mtimeMs
-    if (ms < 90_000) return `${Math.max(0, Math.round(ms / 1000))}s ago`
-    if (ms < 90 * 60_000) return `${Math.round(ms / 60_000)}m ago`
-    if (ms < 48 * 3_600_000) return `${Math.round(ms / 3_600_000)}h ago`
-    return `${Math.round(ms / 86_400_000)}d ago`
+    return `${formatAgeMs(Date.now() - statSync(path).mtimeMs)} ago`
   } catch {
     return 'unknown'
   }
@@ -6297,6 +6306,60 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   // opens each store through describeStore — readonly, mustExist, no
   // migration — the same idiom the schema section above uses, so a store
   // that is missing or unopenable costs a "?" and never a crash.
+  // The two files older builds wrote, frozen since this build first read them
+  // (D975), and the bindings directory's own mode (D972). An older
+  // treecontext still open keeps writing bindings.json and install-state.json,
+  // and this build reads neither again once it holds a file or a record of
+  // its own: said, file by file, never merged. Read only.
+  await (async () => {
+    const { frozenBindingsChange, looseBindingsDirMode, bindingsDirPath, healthySideFiles } = await import('./bindings.js')
+    const { isCliAddressableStoreName } = await import('../tools/store-name.js')
+    // D972's disclosed bound: writers of one project, a damaged binding and a
+    // sticky or a derivation all meeting in one instant, can leave the
+    // project's first binding in a side-file. Each is named, and how to choose.
+    for (const side of healthySideFiles()) {
+      if (side.store === side.liveStore) continue
+      const live = side.liveStore
+      const addressable = isCliAddressableStoreName(side.store) && (live === null || isCliAddressableStoreName(live))
+      results.push({
+        check: 'Binding kept aside', status: 'warn',
+        detail: `${side.file} reads as a healthy binding: project ${side.fingerprint} named ${side.store} there, and its binding now names ${live ?? 'nothing'};`
+          + ' writers of this project met a damaged binding in the same instant, and one of their bindings was kept aside rather than lost',
+        fix: live === null
+          ? `rename ${side.file} to ${join(bindingsDirPath(), `${side.fingerprint}.json`)} to restore it`
+          : addressable
+            ? `to keep ${side.store}: treecontext stores merge ${live} ${side.store} --repoint --yes, then remove ${side.file}; to keep ${live}: remove ${side.file}`
+            : `the CLI cannot address these store names; to keep ${live}, remove ${side.file}`,
+      })
+    }
+    const { frozenInstallStateChange, legacyInstallStatePath } = await import('./install-state.js')
+    const loose = looseBindingsDirMode()
+    if (loose) {
+      results.push({
+        check: 'Bindings directory', status: 'warn',
+        detail: `${loose.dir} has mode ${loose.mode.toString(8).padStart(4, '0')}: another user can write a binding there and point a project at a store of theirs`,
+        fix: `chmod 700 ${loose.dir} (treecontext changes no mode itself)`,
+      })
+    }
+    const bindings = frozenBindingsChange()
+    if (bindings && bindings.changed.length > 0) {
+      const said = bindings.changed.map((c) => `${c.fingerprint} ${c.store === null ? 'removed' : `now naming ${c.store}`}${c.shadowed ? ' (this build reads its binding file instead)' : ''}`)
+      results.push({
+        check: 'Older build still writing', status: 'warn',
+        detail: `bindings.json has changed since this build first read it as frozen${bindings.since > 0 ? ` (${new Date(bindings.since).toISOString().slice(0, 10)})` : ''}: an older treecontext is still writing here: ${said.join('; ')}. This build does not read those changes where it holds a binding file of its own (${bindingsDirPath()})`,
+        fix: 'restart every open session, so every process is this build; nothing is merged for you',
+      })
+    }
+    const record = frozenInstallStateChange()
+    if (record && (record.keys.length > 0 || record.present !== record.recorded)) {
+      results.push({
+        check: 'Older build still writing', status: 'warn',
+        detail: `${legacyInstallStatePath()} has changed since this build imported it${record.keys.length > 0 ? ` (${record.keys.join(', ')})` : ''}: an older treecontext is still writing here, and what it records (approvals it wrote, files it created) this build's record does not hold, so uninstall and config tool-approvals do not take it back`,
+        fix: 'restart every open session, so every process is this build; nothing is merged for you',
+      })
+    }
+  })()
+
   await (async () => {
     let projects: import('./split-candidates.js').BoundProjects
     try {
@@ -6398,6 +6461,40 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           + ' changed under it; no byte was copied or moved (§3)',
       })
     }
+
+    // A carried-forward binding a repoint went past (D973): its
+    // predecessors all name one other store now, so the repoint that moved
+    // them ran while this binding was being carried forward from them. The
+    // resolver follows them itself; this names what is left (a resolver
+    // killed between its link and that check, or a machine upgraded from a
+    // build without it). Read only.
+    for (const [key, entry] of Object.entries(projects)) {
+      if (entry.source !== 'carried-forward' || !entry.from || entry.from.length === 0) continue
+      const now = entry.from.map((p) => projects[p]?.store ?? null)
+      if (now.some((st) => st === null || st === entry.store)) continue
+      const moved = [...new Set(now as string[])].sort()
+      if (moved.length > 1) {
+        // Two repoints moved its predecessors to two stores: no one command is the fix.
+        results.push({
+          check: 'Bindings a repoint went past', status: 'warn',
+          detail: `a binding (${key}) carried forward onto ${entry.store} names it still, while the bindings it was carried from now name ${moved.join(' and ')}:`
+            + ' two repoints moved them while this one was being made',
+          fix: `merge ${entry.store} into the store that holds the project's journal, with --repoint: treecontext stores merge ${entry.store} <one of ${moved.join(', ')}> --repoint --yes`,
+        })
+        continue
+      }
+      const target = moved[0]!
+      const addressable = isCliAddressableStoreName(entry.store) && isCliAddressableStoreName(target)
+      results.push({
+        check: 'Bindings a repoint went past', status: 'warn',
+        detail: `a binding (${key}) carried forward onto ${entry.store} names it still, while the binding`
+          + `${entry.from.length > 1 ? 's' : ''} it was carried from now name${entry.from.length > 1 ? '' : 's'} ${target}:`
+          + ' a repoint moved them while this one was being made',
+        fix: addressable
+          ? `treecontext stores merge ${entry.store} ${target} --repoint --yes (the merge itself is idempotent)`
+          : `the CLI cannot address these store names; the binding is ${join((await import('./bindings.js')).bindingsDirPath(), `${key}.json`)}`,
+      })
+    }
   })()
 
   // Fingerprint collisions and bound-but-empty stores (§11a checks 2-3).
@@ -6487,6 +6584,21 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       } finally {
         try { db?.close() } catch { /* nothing was written to lose */ }
       }
+    }
+
+    // Bindings naming a store not on disk (D973): the ordinary state of a
+    // project bound and never captured, and the state a store removed after
+    // a merge leaves, which the next capture would start again empty under
+    // the old name. Nothing tells the two apart; the age is worth reading.
+    const missing = stores.filter((b) => !existsSync(join(storesDir, b.store, 'treecontext.db')))
+    if (missing.length > 0) {
+      results.push({
+        check: 'Bindings to a store not on disk', status: 'ok',
+        detail: missing.map((b) => `${b.store} (${bindingStamp(b.updatedAt, now)})`).join('; ')
+          + ' — a project bound and not yet captured looks exactly like one whose store was removed after a'
+          + ' merge; a binding left on a removed store starts it again, empty, at the next capture. If it was'
+          + ` merged into another store, the binding is one a repoint missed (the bindings are in ${(await import('./bindings.js')).bindingsDirPath()})`,
+      })
     }
 
     const coverage = `${scanned} bound store${scanned !== 1 ? 's' : ''}`
@@ -6792,7 +6904,9 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   // section ends with the one line naming the command that reclaims them.
   await (async () => {
     if (!existsSync(storesDir)) return
-    const { listMigrationBackups, listOrphanVerdictSidecars } = await import('../persistence/backup-verdict.js')
+    const {
+      listMigrationBackups, listMigrationLeftovers, listOrphanVerdictSidecars,
+    } = await import('../persistence/backup-verdict.js')
     // listStoreDirs is THE stores-directory walk — doctor enumerating a
     // different set of directories than the sweep it advises would send
     // users to a command that sees different backups than this report.
@@ -6802,6 +6916,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     } = await import('../tools/stores.js')
     const found: Array<{ store: string; backup: import('../persistence/backup-verdict.js').MigrationBackup; liveGone: boolean }> = []
     const orphanSidecars: Array<{ store: string; fileName: string }> = []
+    const leftovers: Array<{ store: string; leftover: import('../persistence/backup-verdict.js').MigrationLeftover }> = []
     for (const { name, path: dir } of listStoreDirs(storesDir)) {
       // Orphaned sidecars are migration residue like the backups
       // themselves — doctor is the visibility surface, and a leftover
@@ -6810,12 +6925,15 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       for (const fileName of listOrphanVerdictSidecars(dir)) {
         orphanSidecars.push({ store: name, fileName })
       }
+      for (const leftover of listMigrationLeftovers(dir)) {
+        leftovers.push({ store: name, leftover })
+      }
       const backups = listMigrationBackups(dir)
       if (backups.length === 0) continue
       const liveGone = !existsSync(join(dir, 'treecontext.db'))
       for (const backup of backups) found.push({ store: name, backup, liveGone })
     }
-    if (found.length === 0 && orphanSidecars.length === 0) return
+    if (found.length === 0 && orphanSidecars.length === 0 && leftovers.length === 0) return
 
     // detail says what a row IS; every warn row's way out goes in fix —
     // the channel journal-install's universal clause enumerates. Full
@@ -6873,6 +6991,22 @@ export async function doctor(): Promise<DiagnosticResult[]> {
         // advises, it does not remediate.
         fix: `${SWEEP_COMMAND} --yes`,
       })
+    }
+    for (const { store, leftover } of leftovers) {
+      const age = formatAgeMs(Date.now() - leftover.mtimeMs)
+      if (leftover.kind === 'suspect') {
+        results.push({
+          check: 'Migration backups', status: 'warn',
+          detail: `${store}: ${leftover.fileName} (${formatBytes(leftover.sizeBytes)}, ${age} old) — suspect backup remnant quarantined before migration`,
+          fix: `Safe to remove by hand after checking you do not need it: ${leftover.path}`,
+        })
+      } else {
+        results.push({
+          check: 'Migration backups', status: 'warn',
+          detail: `${store}: ${leftover.fileName} (${formatBytes(leftover.sizeBytes)}, ${age} old) — incomplete pre-migration backup temp file`,
+          fix: `Safe to remove by hand (stale temp files older than 1 day are also removed before the next migration backup): ${leftover.path}`,
+        })
+      }
     }
     if (found.length > 0) {
       results.push({

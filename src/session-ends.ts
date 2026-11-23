@@ -18,11 +18,11 @@
  *
  * What either settles, by the reason:
  *  - an exit (`prompt_input_exit`, D519): the client stops the session's
- *    workflows with it. Every open launch of the session and the sessions
- *    it continues across a /clear is stopped with its session at that
- *    moment (stopWithSession), every live lane of a run left with no live
- *    launch is settled as ended without a stop event, and so is every other
- *    subagent still live under those sessions: an Agent-tool subagent, and
+ *    workflows with it. Every open launch the session holds (its own, and
+ *    what a /clear carried to it, D966: carriedWork) is stopped with its
+ *    session at that moment (stopWithSession), every live lane of a run left
+ *    with no live launch is settled as ended without a stop event, and so is
+ *    every other subagent still live that it holds: an Agent-tool subagent, and
  *    a lane whose run is not yet known (D669: settled as what it is, its run
  *    still not known, never put in a guessed run);
  *  - a /clear (D489, D519, D637): its end only; the workflow runs on into
@@ -70,7 +70,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readlinkSync } from 'node:fs'
 import { hostProbe, processReadings, sameProcessStart, type ProcessProbe } from './persistence/process-probe.js'
-import { hasRegistry, registryChainOf, registryHasColumn, retireAllSubagents, type RegistryHandle } from './persistence/session-registry.js'
+import { hasRegistry, hasCarrier, heldBySql, carryHeldWork, registryChainOf, registryHasColumn, retireAllSubagents, CARRIER_COLUMN, PROC_FROM_COLUMN, SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-endings.js'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { neverIdentifiedRunRowsOfSession, releaseRunByPassReportOf } from './persistence/run-by-names.js'
@@ -113,22 +113,153 @@ function hasLaunches(db: RegistryHandle): boolean {
   try { return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get() !== undefined } catch { return false }
 }
 
+/** The work a session's end settles (D966): open launches (task and run)
+ *  and live subagents (session and agent) that it holds. */
+export interface CarriedWork {
+  launches: Array<{ task: string; run: string; session: string }>
+  lanes: Array<{ session: string; agent: string }>
+}
+
+/**
+ * The work `ender` holds, and nothing else (D966): the open launches and
+ * live subagents of its own that no /clear carried on, and those a /clear
+ * carried to it (`carried_by`, written at the link, recordClearLink). Work
+ * an earlier session of its line started after the /clear is that session's
+ * own; work a fork took is the fork's row (D904). `at` bounds it to what had
+ * begun by then (a session's end settles nothing started after it). One
+ * selection for an exit and for a session found gone. Reads only.
+ */
+export function carriedWork(db: RegistryHandle, ender: string, at = Infinity): CarriedWork {
+  const out: CarriedWork = { launches: [], lanes: [] }
+  const carrier = hasCarrier(db)
+  const whose = carrier ? heldBySql() : 'session_id = ?'
+  const ids = carrier ? [ender, ender] : [ender]
+  const by = Number.isFinite(at) ? at : Number.MAX_VALUE
+  if (hasLaunches(db)) {
+    for (const r of db.prepare(`SELECT task_id, run, session_id FROM workflow_launches WHERE ${whose} AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ?`).all(...ids, by) as Array<{ task_id: string; run: string; session_id: string }>) {
+      out.launches.push({ task: r.task_id, run: r.run, session: r.session_id })
+    }
+  }
+  if (hasRegistry(db)) {
+    const kind = registryHasColumn(db, 'kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
+    const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
+    for (const r of db.prepare(`SELECT session_id, agent_id FROM session_registry WHERE ${whose} AND agent_id != '' AND stopped_at IS NULL${ended}${kind} AND ${lifeOf(db)} <= ?`).all(...ids, by) as Array<{ session_id: string; agent_id: string }>) {
+      out.lanes.push({ session: r.session_id, agent: r.agent_id })
+    }
+  }
+  return out
+}
+
+/** The sessions that hold some open work in a store, read from the open
+ *  rows alone (partial indexes, migration 050), whatever the number of old
+ *  sessions. */
+function holdersOfOpenWork(db: RegistryHandle): string[] {
+  const out = new Set<string>()
+  const holder = hasCarrier(db) ? `COALESCE(${CARRIER_COLUMN}, session_id)` : 'session_id'
+  if (hasLaunches(db)) {
+    for (const r of db.prepare(`SELECT DISTINCT ${holder} AS s FROM workflow_launches WHERE ended_at IS NULL AND unlisted_at IS NULL`).all() as Array<{ s: string }>) out.add(r.s)
+  }
+  const kind = registryHasColumn(db, 'kind') ? " AND COALESCE(kind, '') != 'worker'" : ''
+  for (const r of db.prepare(`SELECT DISTINCT ${holder} AS s FROM session_registry WHERE agent_id != '' AND stopped_at IS NULL AND ended IS NULL${kind}`).all() as Array<{ s: string }>) out.add(r.s)
+  return [...out]
+}
+
+/**
+ * Record that `successor` continues `predecessor` across a /clear, and in
+ * the same transaction (a savepoint: the caller's transaction holds it where
+ * there is one) carry to it what the predecessor holds open (D966,
+ * session-registry.ts carryHeldWork). `met` is the client process the
+ * successor's start met (its pid, and its start as read then): a /clear
+ * keeps the client's process, so
+ *  - where the predecessor's recorded process is that one, nothing started
+ *    it again elsewhere: all it holds is carried, also what its conversation
+ *    began between the /clear and a link written late (a start held through
+ *    an outage); and where the successor's own start recorded no process,
+ *    it takes that one, marked as taken at the /clear (`proc_from`, D967),
+ *    so it is found gone by the ordinary path (D528);
+ *  - where the predecessor's recorded process is another (it was started
+ *    again in another process before the link was written), or, with no
+ *    process to compare, it was recorded as started again after the
+ *    successor's start, only the work begun by the successor's start is
+ *    carried: what it began after is its own.
+ * A link already recorded with the same predecessor carries nothing again.
+ */
+export function recordClearLink(db: RegistryHandle, successor: string, predecessor: string, o: { met?: { pid: number; start: number | null; token: string | null } | null; probe?: ProcessProbe } = {}): void {
+  if (successor === predecessor) return
+  const exec = (sql: string): void => { db.prepare(sql).run() }
+  exec('SAVEPOINT clear_link')
+  try {
+    const key = SESSION_LINK_PREFIX + successor
+    const value = JSON.stringify(predecessor)
+    const prior = db.prepare('SELECT value FROM store_config WHERE key = ?').get(key) as { value: string } | undefined
+    db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(key, value)
+    if (prior?.value !== value && hasRegistry(db) && hasCarrier(db) && registryHasColumn(db, 'pid')) {
+      const probe = o.probe ?? hostProbe
+      const ns = registryHasColumn(db, 'proc_ns')
+      const selfRow = db.prepare(`SELECT started_at, host, pid, proc_start, proc_start_token${ns ? ', proc_ns' : ''}, ${registryHasColumn(db, 'resumed_at') ? 'resumed_at' : 'NULL AS resumed_at'} FROM session_registry WHERE session_id = ? AND agent_id = ''`)
+      type Self = { started_at: number; host: string | null; pid: number | null; proc_start: number | null; proc_start_token: string | null; proc_ns?: string | null; resumed_at: number | null }
+      const p = selfRow.get(predecessor) as Self | undefined
+      const s = selfRow.get(successor) as Self | undefined
+      const at = s?.started_at ?? Date.now() / 1000
+      const met = o.met ?? null
+      // Whether the predecessor's recorded process is the one met: null
+      // where that cannot be told (no process recorded, none met, a start
+      // that cannot be read).
+      let same: boolean | null = null
+      if (p !== undefined && p.pid !== null && met !== null) {
+        same = p.host !== probe.host() || p.pid !== met.pid ? false
+          : sameProcessStart({ start: p.proc_start, token: p.proc_start_token }, { start: met.start, token: met.token })
+      }
+      const startedElsewhere = same === false || (same === null && p?.resumed_at != null && p.resumed_at > at)
+      carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)
+      if (same === true && p !== undefined && s !== undefined && s.pid === null && registryHasColumn(db, PROC_FROM_COLUMN)) {
+        db.prepare(
+          `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''}, ${PROC_FROM_COLUMN} = ?
+            WHERE session_id = ? AND agent_id = '' AND pid IS NULL`,
+        ).run(p.host, p.pid, p.proc_start, p.proc_start_token, ...(ns ? [p.proc_ns ?? null] : []), predecessor, successor)
+      }
+    }
+    exec('RELEASE clear_link')
+  } catch (err) {
+    try { exec('ROLLBACK TO clear_link'); exec('RELEASE clear_link') } catch { /* rolled back */ }
+    throw err
+  }
+}
+
+/**
+ * Stop what `ender` holds at `at` (carriedWork): its open launches with
+ * its session (one guarded statement per launch: a launch whose result or
+ * whose drop by a list landed first is left as that made it), then the live
+ * lanes of each run left with no live launch, and the other subagents it
+ * holds (an Agent-tool subagent, a lane whose run is not yet known, D669:
+ * settled as what it is, never put in a guessed run), as ended without a
+ * stop event, by `noticer`. Returns the runs stopped. The caller holds the
+ * transaction. Both ways a session ends, an exit and a found-gone, settle
+ * through this one.
+ */
+export function stopCarriedBy(db: RegistryHandle, ender: string, at: number, noticer: string): string[] {
+  return stopWithSession(db, [], at, noticer, carriedWork(db, ender, at))
+}
+
 /**
  * Stop every open launch of `sessions` with its session at `at` (one
  * guarded statement: a launch whose result or whose drop by a list landed
  * first is left as that made it), then settle the live lanes of each run
  * left with no live launch, and every other subagent still live under those
- * sessions, as ended without a stop event, by `noticer`. Returns the runs
- * stopped. The caller holds the transaction.
+ * sessions, as ended without a stop event, by `noticer`. With `only`, just
+ * the work it names. Returns the runs stopped. The caller holds the
+ * transaction.
  */
-export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string): string[] {
+export function stopWithSession(db: RegistryHandle, sessions: readonly string[], at: number, noticer: string, only?: CarriedWork): string[] {
   const runs: string[] = []
-  if (sessions.length === 0) return runs
+  const owners = only === undefined ? [...sessions] : [...new Set([...only.launches.map((l) => l.session), ...only.lanes.map((l) => l.session)])]
+  if (owners.length === 0) return runs
   if (hasLaunches(db)) {
-    const stopped = db.prepare(
+    const tasks = only?.launches.map((l) => l.task)
+    const stopped = tasks !== undefined && tasks.length === 0 ? [] : db.prepare(
       `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?
-        WHERE session_id IN (${inList(sessions.length)}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ? RETURNING run`,
-    ).all(at, unlistedByOfSessionStop(noticer), ...sessions, at) as Array<{ run: string }>
+        WHERE session_id IN (${inList(owners.length)}) AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at <= ?${tasks !== undefined ? ` AND task_id IN (${inList(tasks.length)})` : ''} RETURNING run`,
+    ).all(at, unlistedByOfSessionStop(noticer), ...owners, at, ...(tasks ?? [])) as Array<{ run: string }>
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1')
     for (const run of new Set(stopped.map((s) => s.run))) {
       if (live.get(run) !== undefined) continue
@@ -141,7 +272,7 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[],
   // end with the session too, as what they are: no run is guessed for them.
   // Only a subagent of a life the stop ends: one started (or started
   // again) after `at` is not settled by it.
-  for (const s of sessions) retireAllSubagents(db, s, at, noticer, { startedBy: at })
+  for (const s of owners) retireAllSubagents(db, s, at, noticer, { startedBy: at, ...(only !== undefined ? { agents: only.lanes.filter((l) => l.session === s).map((l) => l.agent) } : {}) })
   return runs
 }
 
@@ -187,7 +318,7 @@ export function actOnSessionEnd(db: RegistryHandle, e: { sessionId: string; payl
     `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?
       WHERE session_id = ? AND agent_id = '' AND (ended IS NULL OR ended = ?) AND ${life} <= ?`,
   ).run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, e.sessionId, SESSION_GONE, e.receivedAt)
-  if (reason === EXIT_REASON) stopWithSession(db, registryChainOf(db, e.sessionId), e.receivedAt, noticer)
+  if (reason === EXIT_REASON) stopCarriedBy(db, e.sessionId, e.receivedAt, noticer)
   // F7: a /branch whose fork's start ran before this end landed is known
   // now, by the prompt id both carry: the fork is upgraded to a branch (or a
   // branch its provenance row made is corroborated).
@@ -377,8 +508,15 @@ export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid:
   // at this start, kept as a subagent's is (`resumed_at`, migration 041:
   // "started again under the same id ... its latest life begins there").
   const again = o.at !== undefined && o.source !== 'compact' && registryHasColumn(db, 'resumed_at')
+  // A process taken at a /clear (recordClearLink, D967) gives way to the
+  // one this start records, or to none where this start's is not a client.
+  const own = registryHasColumn(db, PROC_FROM_COLUMN) ? `, ${PROC_FROM_COLUMN} = NULL` : ''
+  // A start again of its own (never a compaction, the same life going on):
+  // its conversation is its own again, no longer moved on to the holder its
+  // /clear named (D969); work it writes from now is its own.
+  const ownLine = o.source !== 'compact' && registryHasColumn(db, CARRIER_COLUMN) ? `, ${CARRIER_COLUMN} = NULL` : ''
   db.prepare(
-    `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''}${again ? ', resumed_at = CASE WHEN started_at < ? THEN ? ELSE resumed_at END' : ''},
+    `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''}${own}${ownLine}${again ? ', resumed_at = CASE WHEN started_at < ? THEN ? ELSE resumed_at END' : ''},
         ended = CASE WHEN ended IN (?, ?) THEN NULL ELSE ended END,
         noticed_at = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_at END,
         noticed_by = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_by END
@@ -398,6 +536,8 @@ export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid:
 export function markStartedAgain(db: RegistryHandle, sessionId: string, at: number, source: string): void {
   if (source === 'compact' || !hasRegistry(db) || !registryHasColumn(db, 'resumed_at')) return
   db.prepare("UPDATE session_registry SET resumed_at = ? WHERE session_id = ? AND agent_id = '' AND started_at < ? AND COALESCE(resumed_at, 0) < ?").run(at, sessionId, at, at)
+  // Its conversation is its own again (D969, recordSessionProcess).
+  if (registryHasColumn(db, CARRIER_COLUMN)) db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = ? AND agent_id = ''`).run(sessionId)
 }
 
 // ── A later start finds a session gone (D528) ──────────────────────
@@ -456,14 +596,22 @@ export function judgeOtherSessions(db: RegistryHandle, self: string, o: { probe?
   if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return out
   const probe = o.probe ?? hostProbe
   const ns = registryHasColumn(db, 'proc_ns')
-  const open = hasLaunches(db) ? ' OR EXISTS (SELECT 1 FROM workflow_launches l WHERE l.session_id = s.session_id AND l.ended_at IS NULL AND l.unlisted_at IS NULL)' : ''
-  const rows = db.prepare(
-    `SELECT s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''}, ${lifeOf(db, 's.')} AS life FROM session_registry s
-      WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.session_id != ? AND COALESCE(s.kind, '') != 'worker' AND COALESCE(s.ended, '') != ?
-        AND (s.ended IS NULL${open}
-          OR EXISTS (SELECT 1 FROM session_registry a WHERE a.session_id = s.session_id AND a.agent_id != '' AND a.stopped_at IS NULL AND a.ended IS NULL AND COALESCE(a.kind, '') != 'worker'))
-      ORDER BY s.started_at, s.session_id`,
-  ).all(self, SESSION_GONE) as SelfRow[]
+  // A session is read where it has no end recorded, or holds open work
+  // (holdersOfOpenWork): its own, or what a /clear carried to it, also one
+  // whose end the client's word recorded (D966). Each read is a seek or a
+  // scan of a partial index (migration 050): never every old session.
+  const holding = holdersOfOpenWork(db).filter((c) => c !== self)
+  const columns = `s.session_id, s.host, s.pid, s.proc_start, s.proc_start_token${ns ? ', s.proc_ns' : ''}, ${lifeOf(db, 's.')} AS life, s.started_at`
+  const kind = registryHasColumn(db, 'kind') ? " AND COALESCE(s.kind, '') != 'worker'" : ''
+  const unended = db.prepare(
+    `SELECT ${columns} FROM session_registry s WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.ended IS NULL AND s.session_id != ?${kind}`,
+  ).all(self) as Array<SelfRow & { started_at: number }>
+  const held = holding.length === 0 ? [] : db.prepare(
+    `SELECT ${columns} FROM session_registry s WHERE s.session_id IN (${inList(holding.length)}) AND s.agent_id = '' AND s.pid IS NOT NULL AND COALESCE(s.ended, '') != ?${kind}`,
+  ).all(...holding, SESSION_GONE) as Array<SelfRow & { started_at: number }>
+  const seen = new Set<string>()
+  const rows = [...unended, ...held].filter((r) => (seen.has(r.session_id) ? false : (seen.add(r.session_id), true)))
+    .sort((a, b) => a.started_at - b.started_at || (a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0))
   // The sessions the starting one continues (its /clear chain as the store
   // links it, and the predecessor its start names, with that one's chain):
   // the same conversation going on, never judged by its own start (D603).
@@ -501,7 +649,7 @@ export function settleGoneSession(db: RegistryHandle, judged: SessionJudged, o: 
   db.prepare(
     "UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ? WHERE session_id = ? AND agent_id = '' AND ended IS NULL",
   ).run(SESSION_GONE, o.at, noticer, judged.session)
-  stopWithSession(db, [judged.session], o.at, noticer)
+  stopCarriedBy(db, judged.session, o.at, noticer)
   // Settled only where this transaction changed something (D951): a second
   // start that judged the same session finds it already settled.
   return (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n > before
@@ -574,12 +722,15 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   const hasEnd = registryHasColumn(db, 'ended')
   const hasPid = registryHasColumn(db, 'pid')
   const ns = registryHasColumn(db, 'proc_ns')
+  const from = registryHasColumn(db, PROC_FROM_COLUMN)
   const row = db.prepare(
-    `SELECT started_at${hasEnd ? ', ended, noticed_at, noticed_by' : ''}${hasPid ? ', host, pid, proc_start, proc_start_token' : ''}${ns ? ', proc_ns' : ''}
+    `SELECT started_at${hasEnd ? ', ended, noticed_at, noticed_by' : ''}${hasPid ? ', host, pid, proc_start, proc_start_token' : ''}${ns ? ', proc_ns' : ''}${from ? `, ${PROC_FROM_COLUMN} AS proc_from` : ''}
        FROM session_registry WHERE session_id = ? AND agent_id = ''`,
-  ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null } | undefined
+  ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null; proc_from?: string | null } | undefined
   if (!row) return workerClientReadOf(db, sessionId)
   const base = { session_id: sessionId, started_at: isoOf(row.started_at), ...forkFactsOf(db, sessionId) }
+  // D967: the process it is judged by was taken at its /clear.
+  const taken = row.proc_from != null ? { client_process: processTakenLine(row.proc_from) } : {}
   if (row.ended === SESSION_ENDED_BY_EVENT && row.noticed_at != null) {
     const reason = heldEndReasonOf(db, sessionId)
     return {
@@ -590,7 +741,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   }
   if (row.ended === SESSION_GONE && row.noticed_at != null) {
     return {
-      ...base, state: SESSION_STATE_GONE, noticed_at: isoOf(row.noticed_at), noticed_by: row.noticed_by ?? null,
+      ...base, ...taken, state: SESSION_STATE_GONE, noticed_at: isoOf(row.noticed_at), noticed_by: row.noticed_by ?? null,
       ended_at: 'not known: the journal records only the moment it found the session gone',
     }
   }
@@ -601,15 +752,20 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
     }
   }
   const v = judgeSessionProcess({ host: row.host ?? null, pid: row.pid, start: row.proc_start ?? null, token: row.proc_start_token ?? null, ns: row.proc_ns ?? null }, o.probe ?? hostProbe)
-  if (v === 'live') return { ...base, state: SESSION_STATE_LIVE, checked: `its client's process ${row.pid} runs on this machine` }
-  if (v === 'gone') return { ...base, state: SESSION_STATE_NO_END, checked: `its client's process ${row.pid} no longer runs on this machine; the next session start in this store records it gone and settles what it left open` }
+  if (v === 'live') return { ...base, ...taken, state: SESSION_STATE_LIVE, checked: `its client's process ${row.pid} runs on this machine` }
+  if (v === 'gone') return { ...base, ...taken, state: SESSION_STATE_NO_END, checked: `its client's process ${row.pid} no longer runs on this machine; the next session start in this store records it gone and settles what it left open` }
   const why: Record<Exclude<Undecided, 'waiting'>, string> = {
     'other-host': `it was registered on another machine (${JSON.stringify(row.host ?? 'unknown')})`,
     'other-numbering': 'its process was numbered apart from this reader\'s (a sandbox\'s numbering of processes)',
     'start-unreadable': `the start of process ${row.pid} cannot be read here, so it cannot be told from a successor that took its number`,
     unknown: `this machine cannot say whether process ${row.pid} exists`,
   }
-  return { ...base, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+  return { ...base, ...taken, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+}
+
+/** What a session read says of a client process taken at a /clear (D967). */
+export function processTakenLine(from: string): string {
+  return `its own start recorded no client process, so it is judged by the one its /clear kept, taken from the session it continued, ${from}`
 }
 
 /** A client session that is a worker's (D295, D888): no self of its own,

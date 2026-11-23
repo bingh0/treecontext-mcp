@@ -113,9 +113,10 @@ export function parseForkLink(value: string | undefined | null): ForkLink | null
  *  moved from, the moment of the move, and where the move was undone. */
 export interface MovedSet {
   at: number
-  tasks: Array<{ task: string; from: string }>
+  /** `carried`: the session a /clear had carried the row to (D966), put back with it. */
+  tasks: Array<{ task: string; from: string; carried?: string }>
   /** `merged`: the fork held a row of that agent id already; the two are one row now. */
-  lanes: Array<{ agent: string; from: string; merged?: true }>
+  lanes: Array<{ agent: string; from: string; merged?: true; carried?: string }>
   back?: { at: number; why: string }
 }
 
@@ -126,9 +127,9 @@ function movedOf(v: unknown): MovedSet | null {
   const back = o['back'] as Record<string, unknown> | undefined
   return {
     at: typeof o['at'] === 'number' ? o['at'] : 0,
-    tasks: objs(o['tasks']).flatMap((y) => (typeof y['task'] === 'string' && typeof y['from'] === 'string' ? [{ task: y['task'], from: y['from'] }] : [])),
+    tasks: objs(o['tasks']).flatMap((y) => (typeof y['task'] === 'string' && typeof y['from'] === 'string' ? [{ task: y['task'], from: y['from'], ...(typeof y['carried'] === 'string' ? { carried: y['carried'] } : {}) }] : [])),
     lanes: objs(o['lanes']).flatMap((y) => (typeof y['agent'] === 'string' && typeof y['from'] === 'string'
-      ? [{ agent: y['agent'], from: y['from'], ...(y['merged'] === true ? { merged: true as const } : {}) }]
+      ? [{ agent: y['agent'], from: y['from'], ...(y['merged'] === true ? { merged: true as const } : {}), ...(typeof y['carried'] === 'string' ? { carried: y['carried'] } : {}) }]
       : [])),
     ...(back && typeof back['at'] === 'number' && typeof back['why'] === 'string' ? { back: { at: back['at'], why: back['why'] } } : {}),
   }
@@ -157,6 +158,27 @@ export function forkLinkOf(db: Handle, sessionId: string): ForkLink | null {
     const r = db.prepare('SELECT value FROM store_config WHERE key = ?').get(FORK_LINK_PREFIX + sessionId) as { value: string } | undefined
     return parseForkLink(r?.value)
   } catch { return null }
+}
+
+/** Fork links for a set of sessions in one batched read per 500 sessions,
+ *  so per-session callers never prepare a statement per row. */
+export function forkLinksOf(db: Handle, sessionIds: Iterable<string>): Map<string, ForkLink | null> {
+  const unique = [...new Set(sessionIds)]
+  const out = new Map<string, ForkLink | null>()
+  if (unique.length === 0) return out
+  try {
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500)
+      for (const s of chunk) out.set(s, null)
+      const rows = db.prepare(
+        `SELECT key, value FROM store_config WHERE key IN (${chunk.map(() => '?').join(', ')})`,
+      ).all(...chunk.map((s) => FORK_LINK_PREFIX + s)) as Array<{ key: string; value: string }>
+      for (const r of rows) out.set(r.key.slice(FORK_LINK_PREFIX.length), parseForkLink(r.value))
+    }
+  } catch {
+    for (const s of unique) if (!out.has(s)) out.set(s, null)
+  }
+  return out
 }
 
 /** The key that lists, per origin, the sessions forked from it (F9: a

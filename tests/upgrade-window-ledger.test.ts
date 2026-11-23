@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
@@ -19,7 +19,7 @@ import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import {
-  DOOR_EVENT_KIND, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, HELD_LAND_ATTEMPTS, SET_ASIDE_MAX_BYTES, DOOR_PENDING_CUT_CAP, WAITING_SESSIONS_DIR,
+  DOOR_EVENT_KIND, HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, HELD_LAND_ATTEMPTS, SET_ASIDE_MAX_BYTES, DOOR_PENDING_CUT_CAP,
   readPendingLines, heldEventOfLine, pendHeldEvent, eventLedgerId, takeReplayReport, doorReplayLine, addToReplayReport, setAsideLines,
 } from '../src/persistence/held-events.js'
 import { agentStampOf, registerSubagent } from '../src/persistence/session-registry.js'
@@ -28,6 +28,7 @@ import { mergeStores } from '../src/tools/store-merge.js'
 import { spawnCli } from './helpers/cli-spawn.js'
 import { settlePendingEvents, PUTBACK_TEMP_STALE_MS, clearWaitingMarks, markSessionWaiting, sessionsWaiting, type HeldEvent } from '../src/persistence/held-events.js'
 import { doorWaitOf } from '../src/hooks/door-wait.js'
+import { publicationSeams } from '../src/persistence/pending-events.js'
 import { isStaleRecapture } from '../src/hooks/stop.js'
 
 const defers: Array<() => unknown> = []
@@ -92,13 +93,32 @@ describe('exactly once (a crash mid-replay, a line read twice)', () => {
     const rows = laneRows(w)
     expect(rows).toBe(2) // its Bash call and its summary
     expect(gapTexts(w)).toEqual([])
-    // The same lines read again (a crash after the commit, before the
-    // ledger was let go): every one is known by its ledger id.
-    appendFileSync(join(dirname(w.dbPath!), HELD_PENDING_FILE), lines.map((l) => `${l}\n`).join(''))
+    // The same events read again (a crash after the commit, before their
+    // files were let go): every one is known by its ledger id.
+    for (const l of lines) expect(pendHeldEvent(w.dbPath!, heldEventOfLine(l))).toBe('whole')
+    expect(readPendingLines(w.dbPath!)).toHaveLength(lines.length)
     await ticks(w, 4)
     expect(laneRows(w)).toBe(rows)
     expect(q(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', AGENT)).toHaveLength(1)
     expect(q(w, 'SELECT 1 FROM workflow_launches')).toHaveLength(1)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+})
+
+describe('a replayed event whose other write fails (D912)', () => {
+  it('a subagent\'s registration refused at replay rolls the start back and spends an attempt: no gap while it is still kept, registered once the write is taken', async () => {
+    const w = await windowWorld()
+    await adoptCaptureStore(w)
+    w.store!.store.database.exec("CREATE TRIGGER no_lane BEFORE INSERT ON session_registry WHEN NEW.agent_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused for the test'); END")
+    await ticks(w, 1)
+    const start = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).find((e) => e.door?.hook === 'subagent-start' && e.agentId === AGENT)
+    expect(start?.attempts).toBe(1)
+    expect(q(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', AGENT)).toEqual([])
+    expect(gapTexts(w)).toEqual([])
+    w.store!.store.database.exec('DROP TRIGGER no_lane')
+    await ticks(w, 6)
+    expect(q(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', AGENT)).toHaveLength(1)
+    expect(gapTexts(w)).toEqual([])
     expect(readPendingLines(w.dbPath!)).toEqual([])
   }, 300_000)
 })
@@ -244,7 +264,11 @@ describe('stores merge refuses a source whose waiting events are not yet replaye
     const r = await mergeStores({ src: dirname(w.dbPath!).split('/').at(-1)!, dst: 'merge-dst', storesDir, backup: false, yes: true, repoint: false, log: () => {} })
     expect(r).toMatchObject({ status: 'refused' })
     expect((r as { message: string }).message).toContain(`${waiting} event(s) that arrived while it waited for an upgrade are still waiting`)
-    expect(existsSync(join(dirname(w.dbPath!), WAITING_SESSIONS_DIR))).toBe(true)
+    // The waiting sessions' marks stay: each one's directory of pending events.
+    const waitingSessions = [...new Set(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l).sessionId))]
+    expect(waitingSessions.length).toBeGreaterThan(0)
+    expect(waitingSessions.every((s) => sessionsWaiting(w.dbPath!, [s]))).toBe(true)
+    expect(existsSync(join(dirname(w.dbPath!), HELD_PENDING_DIR))).toBe(true)
   }, 300_000)
 })
 
@@ -315,6 +339,23 @@ describe('the waiting marks (D9, D10, unit)', () => {
     markSessionWaiting(w.dbPath!, 'S')
     clearWaitingMarks(w.dbPath!, { beforeUnlink: () => { markSessionWaiting(w.dbPath!, 'S'); pendHeldEvent(w.dbPath!, line('S', 1, 'SubagentStop')) } })
     expect(sessionsWaiting(w.dbPath!, ['S'])).toBe(true)
+  })
+
+  it('the drain\'s cleanup between a hook\'s mark and its event leaves the session waiting once the event is published (#6)', async () => {
+    const w = await unitStore()
+    markSessionWaiting(w.dbPath!, 'S')
+    clearWaitingMarks(w.dbPath!)
+    pendHeldEvent(w.dbPath!, line('S', 1, 'SubagentStart'))
+    expect(readPendingLines(w.dbPath!)).toHaveLength(1)
+    expect(sessionsWaiting(w.dbPath!, ['S'])).toBe(true)
+  })
+
+  it('the drain\'s cleanup while a hook is publishing (its event written, not yet linked) leaves the session marked (#6)', async () => {
+    const w = await unitStore()
+    publicationSeams.afterTemp = () => { clearWaitingMarks(w.dbPath!); expect(sessionsWaiting(w.dbPath!, ['S'])).toBe(true) }
+    try { expect(pendHeldEvent(w.dbPath!, line('S', 1, 'SubagentStart'))).toBe('whole') } finally { delete publicationSeams.afterTemp }
+    expect(sessionsWaiting(w.dbPath!, ['S'])).toBe(true)
+    expect(doorWaitOf(w.dbPath!, 'S')).toEqual({ schema: null, namespace: null })
   })
 
   it('an event of the session a /clear began waits behind its predecessor\'s waiting events (D10)', async () => {
@@ -513,9 +554,8 @@ describe('what the developer is told while events wait, and of events cut to fit
     const w = await windowWorld()
     // The window past its soft bound: every waiting door event as the hook
     // pends it there.
-    const path = join(dirname(w.dbPath!), HELD_PENDING_FILE)
     const lines = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l))
-    writeFileSync(path, '')
+    rmSync(join(dirname(w.dbPath!), HELD_PENDING_DIR), { recursive: true })
     let cut = 0
     for (const e of lines) {
       const p = JSON.parse(e.payload) as Record<string, unknown>

@@ -53,7 +53,8 @@ import { actingSessionOf } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
-import { outageWaitOf, waitAtDoor } from './door-wait.js'
+import { outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite } from './door-wait.js'
+import { admitByWrite, bookkeeping, takeAdmissionRefusal } from './admission.js'
 import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, placeAtStart } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
@@ -97,11 +98,49 @@ export const DROPPED_START_LOST =
 export const DROPPED_LEG_START_LOST =
   'It was registered as a subagent, but no leg facts, brief or first-moment row were recorded for it, so it started cold.'
 
+/** The live start's registration that landed ('started' or 'resumed'), for
+ *  a start kept whole after it (admitted). */
+let registrationLanded: 'started' | 'resumed' | null = null
+
+/** The registration a replayed start's held event says landed. */
+function ownRegistration(): 'started' | 'resumed' | undefined {
+  const r = replaying()?.extra?.['registration']
+  return r === 'started' || r === 'resumed' ? r : undefined
+}
+
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   let input: Record<string, unknown> | null = null
   try { input = (preParsed ?? parseHookInput()) as Record<string, unknown> } catch { /* nothing to register */ }
-  if (input !== null && !(await waited(input))) await handleSubagentStart(input)
+  if (input !== null && !(await waited(input))) await admitted(input)
   process.exit(0)
+}
+
+/** The start as the live hook handles it, admitted by its own write
+ *  (admission.ts): a store that refuses its registration with an outage's
+ *  refusal keeps the start whole, at its moment, as if it had waited. */
+async function admitted(input: Record<string, unknown>): Promise<void> {
+  const sessionId = typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null
+  const { agentId, agentType } = payloadWriter(input)
+  const at = hookNowSec()
+  if (sessionId !== null && agentId && admitsByWrite()) admitByWrite()
+  try {
+    // The start's moment, read once: the registration and a held line carry
+    // the same one, and its replay writes at the moment the registration holds.
+    await handleSubagentStart(input, at)
+  } finally {
+    const refusal = takeAdmissionRefusal()
+    if (refusal !== null && sessionId !== null) {
+      try {
+        // What of the start landed before the refusal, kept with it: its
+        // replay carries that registration on (startOrResume's `own`).
+        holdAtOutage(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), input, {
+          hook: 'subagent-start', at, refusal, ...(registrationLanded !== null ? { extra: { registration: registrationLanded } } : {}),
+        })
+        // D564, D593: told its one line as at any outage (waited, below).
+        if (agentType === WORKFLOW_SUBAGENT_TYPE && !isCodexHook()) process.stdout.write(subagentStartOutput(WORKFLOW_SUBAGENT_START_LINE))
+      } catch { /* the exit code stays 0 */ }
+    }
+  }
 }
 
 /** A subagent's start at a store this build's door cannot act on yet
@@ -118,8 +157,9 @@ async function waited(input: Record<string, unknown>): Promise<boolean> {
     // store that cannot be written now is kept whole beside it, in arrival
     // order, and this build's drain replays it once the store can be
     // written. Behind an event of its session that already waits, it waits
-    // whole too, part of that outage. Only a write that fails inside the
-    // hook itself is still a dropped start (D314, below).
+    // whole too, part of that outage. The store is not tried here: the
+    // start's own registration tells an outage (admitted). Only a write that
+    // fails once part of the start landed is still a dropped start (D314).
     const { agentType } = payloadWriter(input)
     const workflow = agentType === WORKFLOW_SUBAGENT_TYPE
     const wait = outageWaitOf(dbPath, sessionId)
@@ -140,7 +180,7 @@ async function waited(input: Record<string, unknown>): Promise<boolean> {
 
 /** The start as the hook handles it (and as this build's drain replays a
  *  start that waited, replay-context.ts). */
-export async function handleSubagentStart(preParsed?: Record<string, unknown>): Promise<void> {
+export async function handleSubagentStart(preParsed?: Record<string, unknown>, atEntry?: number): Promise<void> {
   let db: DatabaseType | null = null
   try {
     const input = (preParsed ?? parseHookInput()) as Record<string, unknown>
@@ -153,7 +193,7 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       return
     }
     const dbPath = resolveDbPath(cwd)
-    const at = hookNowSec()
+    const at = atEntry ?? hookNowSec()
     let registered = false
     try {
       db = openHookDb(dbPath)
@@ -175,7 +215,15 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // lane is the fork's. With no link that took work, `lane` is the
       // event's session.
       const lane = actingSessionOf(db, dbPath, { sessionId, agentId, start: true })
-      const began = startOrResume(db, { sessionId: lane, agentId, agentType: agentType ?? null, where, at })
+      // The registration is the start's bookkeeping (admission.ts): an
+      // outage that refuses what follows it (the mark of a resume, the
+      // placement, the leg) keeps the whole start, and its replay finds this
+      // registration as its own (startOrResume's `own`, kept with the held
+      // event), never a second.
+      const db0 = db
+      const own = ownRegistration()
+      const began = bookkeeping(() => startOrResume(db0, { sessionId: lane, agentId, agentType: agentType ?? null, where, at, ...(own !== undefined ? { own } : {}) }))
+      if (replaying() === null && began.began !== 'again') registrationLanded = began.began
       registered = true
       if (lane !== sessionId && began.began === 'started') noteRehomed(db, lane, sessionId, { agent: agentId })
       dbg('hook:subagent-start', began.began, { sessionId, agentId, agentType: agentType ?? null })

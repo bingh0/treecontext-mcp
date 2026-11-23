@@ -14,6 +14,7 @@ import { openHookDb, hookDeadlineLeft, HOOK_STARTED_AT } from './shared.js'
 import { listedWorkflowTasksOf, noteListedTasks } from '../workflow-runs.js'
 import { dbg } from '../debug.js'
 import { replaying } from './replay-context.js'
+import { refusedAtAdmission } from './admission.js'
 
 export function noteBackgroundTasks(dbPath: string, input: Record<string, unknown>, at: number = replaying()?.at ?? HOOK_STARTED_AT / 1000): void {
   const sessionId = typeof input['session_id'] === 'string' ? input['session_id'] : null
@@ -25,7 +26,13 @@ export function noteBackgroundTasks(dbPath: string, input: Record<string, unknow
     const n = noteListedTasks(db, sessionId, listed, at, String(input['hook_event_name'] ?? 'unknown'))
     if (n > 0) dbg('hook:background-tasks', 'launches the client no longer lists', { unlisted: n })
   } catch (err) {
-    dbg('hook:background-tasks', 'the list could not be noted', { error: err instanceof Error ? err.message : String(err) })
+    const error = err instanceof Error ? err.message : String(err)
+    // The event's first write refused by an outage (admission.ts): the hook
+    // keeps the whole event, its list with it, for the drain to replay.
+    if (refusedAtAdmission(error)) return
+    // #2: a replayed list is its replay's to land or roll back.
+    if (replaying() !== null) throw err
+    dbg('hook:background-tasks', 'the list could not be noted', { error })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
   }

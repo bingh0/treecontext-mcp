@@ -24,9 +24,12 @@ client's event as it was sent, the payload whole under its kind
 fields), in the store's `held_events` table (migration 038), never in
 staging: no drain, of this build or an earlier one, journals it, and no
 purge removes it. On a store below 038 (an earlier build's server has not
-yet opened it) or one that refuses the write, the event waits whole in
-`held-events-pending.jsonl` beside the store until this build's drain
-moves it in. What the journal does with a session's end or a failure
+yet opened it) or one that refuses the write, the event waits whole
+beside the store, one file per event under
+`held-events-pending.d/<session>/`, until this build's drain moves it in.
+A file is written under a private name and linked to its final name only
+once whole, numbered in its session's order; the session's directory is
+its waiting mark, removed by the drain only while nothing is in it. What the journal does with a session's end or a failure
 (D519, D607, D637, D647) is not built yet.
 
 `subagent-start` (`SubagentStart`) stages nothing: it registers the

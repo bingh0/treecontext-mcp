@@ -24,9 +24,9 @@
  */
 import type { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../flat-store.js'
-import { openNodeSqlite } from '../persistence/node-sqlite.js'
+import { openNodeSqlite, markAfterBegin } from '../persistence/node-sqlite.js'
 import {
-  DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, countCutEvent, cutGapOfSession, type HeldEvent, type PendingSettled,
+  DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, countCutEvent, settleCutGaps, type HeldEvent, type PendingSettled,
 } from '../persistence/held-events.js'
 import { recordHookGap } from './gap-ledger.js'
 import { replayHandle, withReplay, unclosable, whyLate, type ReplayContext } from './replay-context.js'
@@ -56,7 +56,7 @@ async function dispatch(e: HeldEvent, input: Record<string, unknown>, ctx: Repla
       await promptDoor(input, ctx.at)
       return
     case 'stop':
-      if (door.shape === 'whole') stageStopText(input, ctx.at)
+      if (door.shape === 'whole') stageStopText(input, ctx.at, door.extra)
       noteBackgroundTasks(ctx.dbPath, input, ctx.at)
       return
     // A start an outage held waited whole (the owner's ruling of 2026-11-21).
@@ -106,6 +106,7 @@ export class DoorReplayer {
       const ctx: ReplayContext = {
         at: e.receivedAt, dbPath: this.dbPath, handle: this.handle, store: unclosable(store), namespace: e.door.namespace,
         client: e.door.client, waitedAt: e.door.schema, outage: e.door.outage ?? null, gaps: [],
+        ...(e.door.extra ? { extra: e.door.extra } : {}),
       }
       // D904, Argon 7: the fork link this event shows, on this connection,
       // in this transaction, inside the replay (a Codex event passed over).
@@ -114,6 +115,9 @@ export class DoorReplayer {
         await dispatch(e, input, ctx)
       })
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
+      // D912: a write of the event the hook's code met failing is the
+      // event's: rolled back whole, an attempt spent.
+      if (ctx.failed !== undefined) throw new Error(ctx.failed)
       if (e.cut) {
         // Counted for the session's one gap row, written when its window
         // ends (cutGapOfSession); the marks are on the rows themselves.
@@ -158,7 +162,8 @@ export class DoorReplayer {
       return true
     } catch (err) {
       if (raw.isTransaction) { try { raw.exec('ROLLBACK') } catch { /* rolled back */ } }
-      throw err
+      // Met after the BEGIN above took the write lock: the replay's own.
+      throw markAfterBegin(err)
     } finally {
       clearImmediate(tripwire)
     }
@@ -173,15 +178,13 @@ export class DoorReplayer {
 /** The drain's step: every pending line, held events landed and door events
  *  replayed, in order (persistence/held-events.ts settlePendingEvents). */
 export async function settleWaitingEvents(raw: DatabaseSync, db: Parameters<typeof settlePendingEvents>[0], dbPath: string, opts: {
-  graceMs?: number; land: (e: HeldEvent) => boolean; stopping?: () => boolean
+  graceMs?: number; land: (e: HeldEvent) => boolean | Promise<boolean>; stopping?: () => boolean
 }): Promise<PendingSettled> {
   const replayer = new DoorReplayer(raw, dbPath)
   try {
     const out = await settlePendingEvents(db, dbPath, {
       ...opts, replay: (e) => replayer.replay(e),
-      onSessionsDone: (sessions) => {
-        for (const s of sessions) { try { if (cutGapOfSession(raw, dbPath, s)) addToReplayReport(raw, { gaps: 1 }) } catch { /* written when the next window of it ends */ } }
-      },
+      onSessionsDone: (sessions) => { settleCutGaps(raw, dbPath, sessions) },
     })
     if (out.setAside > 0) { try { addToReplayReport(raw, { setAside: out.setAside }) } catch { /* counted next time */ } }
     return out

@@ -23,10 +23,12 @@
  * is it a gap record (D314), naming the event and carrying none of its
  * payload.
  */
-import { resolveDbPath, openHookDb, payloadWriter, HOOK_STARTED_AT } from './shared.js'
-import { hookStoreOn } from './hook-store.js'
+import { resolveDbPath, openHookDb, payloadWriter, HOOK_STARTED_AT, HOOK_BUSY_SLICE_MS } from './shared.js'
+import { hookStoreOn, hookNamespaceOf } from './hook-store.js'
+import { readSessionNamespaceAnnotation } from '../session-beacon.js'
 import { recordHookGap } from './gap-ledger.js'
-import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, eventLedgerId, markSessionWaiting, sessionsWaiting, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
+import { hasHeldEvents, insertHeldEvent, pendHeldEvent, pendingBytes, eventLedgerId, markSessionWaiting, markSessionOutage, sessionsWaiting, PENDING_HARD_BYTES, type HeldEvent } from '../persistence/held-events.js'
+import { OUTAGE_RE } from './admission.js'
 import { dbg } from '../debug.js'
 import { inImmediate } from '../session-ends.js'
 import type { DatabaseSync } from 'node:sqlite'
@@ -94,7 +96,14 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
       // Its session marked as waiting first (door-wait.ts): nothing of it is
       // acted on ahead of this event.
       if (dbPath !== null) markSessionWaiting(dbPath, sessionId)
+      // #28: the namespace this hook would have landed it in, kept with it.
+      if (dbPath !== null) event.namespace = namespaceOf(dbPath, sessionId)
       const kept = dbPath !== null ? pendHeldEvent(dbPath, event) : 'not-kept'
+      // #23: a store that refused the event with an outage's refusal marks
+      // its session with the outage too, as any event an outage meets first
+      // (door-wait.ts holdAtOutage): its later events wait behind it as part
+      // of that outage, and a waiting mark never stands without its cause.
+      if (kept !== 'not-kept' && dbPath !== null && OUTAGE_RE.test(error)) markSessionOutage(dbPath, sessionId, error, Date.now())
       if (kept !== 'not-kept') {
         dbg(`hook:${hook}`, `event pending beside the store (${kept})`, { kind, error })
         return false
@@ -112,6 +121,18 @@ export async function holdEvent(input: Record<string, unknown>, kind: string, ho
     } catch { /* the exit code stays 0 */ }
   }
   return false
+}
+
+/** The namespace the hooks door resolves for a session (hook-store.ts
+ *  hookNamespaceOf), on a short read-only connection; the session's
+ *  annotation alone where the store cannot be read now. */
+function namespaceOf(dbPath: string, sessionId: string): string | null {
+  try {
+    const db = openHookDb(dbPath, { readonly: true, timeoutMs: HOOK_BUSY_SLICE_MS })
+    try { return hookNamespaceOf(db, dbPath, sessionId) } finally { db.close() }
+  } catch {
+    try { return readSessionNamespaceAnnotation(dbPath, sessionId)?.namespace ?? null } catch { return null }
+  }
 }
 
 /** Close each handle, in order, swallowing what a close throws. */

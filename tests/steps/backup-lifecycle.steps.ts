@@ -45,7 +45,7 @@ import { countNodesIn as countNodes, freshHomeDir, storesDirIn } from '../helper
 import { runMigrations, recordCompletionVerdict } from '../../src/persistence/migrations.js'
 import { migrations, maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import { openNodeSqlite, pragmaRows, setPragma } from '../../src/persistence/node-sqlite.js'
-import { writeVerdict, verdictPathFor, readVerdict } from '../../src/persistence/backup-verdict.js'
+import { backupIdentityOf, writeVerdict, verdictPathFor, readVerdict } from '../../src/persistence/backup-verdict.js'
 import { SCHEMA_SQL } from '../../src/persistence/schema.js'
 
 const DOCTOR_CHILD_TS = fileURLToPath(new URL('../helpers/doctor-backup-child.ts', import.meta.url))
@@ -123,9 +123,11 @@ export const backupLifecycleDefiner = (reg: Registry<World>): void => {
     const bakPath = `${dbPath}.pre-migration-v${version}.bak`
     copyFileSync(dbPath, bakPath)
     if (verdict !== 'missing') {
+      const id = backupIdentityOf(bakPath)
       writeVerdict(bakPath, {
         version: 1, verdict, backupEntries: 36, migratedEntries: verdict === 'success' ? 36 : 35,
         from: version, to: maxSupportedVersion, recordedAt: 0,
+        backupSizeBytes: id.sizeBytes, backupSha256: id.sha256,
       })
     }
     return bakPath

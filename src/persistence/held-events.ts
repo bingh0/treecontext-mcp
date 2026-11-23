@@ -15,19 +15,26 @@
  * A hook that cannot write the table (a store an earlier build's server has
  * not yet taken to schema 038, which hooks never do themselves, or a store
  * that refuses the write past the hook's budget) keeps the event pending,
- * whole, in a ledger beside the store (HELD_PENDING_FILE), which no earlier
- * build reads; this build's drain moves each pending event into the table,
- * once (by its ledger id), when the store has it. So no event is lost to an
+ * whole, beside the store, one file per event in a directory of its session
+ * (persistence/pending-events.ts, HELD_PENDING_DIR), which no earlier build
+ * reads; this build's drain moves each pending event into the table, once
+ * (by its ledger id), when the store has it. So no event is lost to an
  * upgrade, and no drain journals one.
  */
-import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap, GAP_CLAIM_GRACE_MS } from '../hooks/gap-ledger.js'
+import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap, GAP_CLAIM_GRACE_MS, GAP_TEXT_PREFIX } from '../hooks/gap-ledger.js'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  listPendingFiles, makeSessionDir, pendingDirExists, pendingFileBytes, publishMovedLine, publishPending, releasePending, removeEmptySessionDirs,
+  rewritePending, sessionDirExists, sessionDirName, sweepPendingTemps,
+} from './pending-events.js'
 import { heldEventContent } from './json-cut.js'
-import { dbg } from '../debug.js'
 import { conversationChainWith } from '../fork-history-read.js'
 import { workflowLaneStateOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './session-registry.js'
 import { basename, dirname, join } from 'node:path'
+import { readTaskNotificationOf } from '../workflow-runs.js'
+import { OUTAGE_RE } from '../hooks/admission.js'
+import { metAfterBegin } from './node-sqlite.js'
 
 export const SESSION_END_KIND = 'session-end'
 export const STOP_FAILURE_KIND = 'stop-failure'
@@ -66,8 +73,13 @@ CREATE INDEX IF NOT EXISTS idx_held_events_session ON ${HELD_EVENTS_TABLE} (sess
 CREATE UNIQUE INDEX IF NOT EXISTS idx_held_events_ledger ON ${HELD_EVENTS_TABLE} (ledger_id) WHERE ledger_id IS NOT NULL;
 `
 
-/** The ledger beside the store a held event waits in while the table cannot
- *  take it (hooks/gap-ledger.ts ledgerPaths). */
+export { HELD_PENDING_DIR } from './pending-events.js'
+
+/** The ledger file earlier builds of beta.5 appended a held event to (one
+ *  JSON line each, claimed by rename after a grace). This build never
+ *  writes it: a line still in it is moved, at the drain's tick, into the
+ *  pending directory ahead of every event published there since, in the
+ *  ledger's order (moveLedgerLines), and drained from there. */
 export const HELD_PENDING_FILE = 'held-events-pending.jsonl'
 
 export interface HeldEvent {
@@ -92,6 +104,10 @@ export interface HeldEvent {
   /** A door event's own facts (DOOR_EVENT_KIND): what the replay needs that
    *  the payload does not say. */
   door?: DoorFacts
+  /** The namespace the live hook resolved for a held session end or
+   *  failure (#28), so the drain lands it there; absent on a line kept
+   *  before it was kept (the drain reads the session's annotation). */
+  namespace?: string | null
 }
 
 /** What a door event's replay reads beside its payload. */
@@ -141,7 +157,8 @@ const DERIVED_ID = 'ev:'
  *  - a call's PostToolUse or PostToolUseFailure: its `tool_use_id` (one call
  *    ends once);
  *  - a batch's account: the ids of the calls it accounts for;
- *  - a prompt carrying a task notification: its text, which names the task
+ *  - a prompt: the client's `prompt_id` for it where it carries one; else,
+ *    a prompt that is a task notification: its text, which names the task
  *    and how it ended (a task ends once).
  * Those get an id derived from that identity, so a copy is held and acted
  * on once, however late. Every other event keeps a receipt's own id: a
@@ -173,8 +190,15 @@ function occurrenceOf(input: Record<string, unknown>): unknown[] | null {
     if (ids.length > 0 && ids.every((i) => typeof i === 'string' && i !== '')) return [event, session, input['agent_id'] ?? null, ...ids]
   }
   if (event === 'UserPromptSubmit') {
+    // #5: the client's id for the prompt, where it sends one (every recorded
+    // Claude Code prompt does): one occurrence, whatever its words. Without
+    // one, only a prompt that IS a task notification (read as one, not one
+    // that merely mentions the element) is named by its text; any other
+    // prompt keeps a receipt's own id, two asked alike being two moments.
+    const promptId = input['prompt_id']
+    if (typeof promptId === 'string' && promptId !== '') return [event, session, 'prompt', promptId]
     const text = input['prompt'] ?? input['user_message']
-    if (typeof text === 'string' && /<task-notification>/.test(text)) return [event, session, text]
+    if (typeof text === 'string' && readTaskNotificationOf(text) !== null) return [event, session, text]
   }
   return null
 }
@@ -216,9 +240,11 @@ export function insertHeldEvent(db: Prepares, e: HeldEvent): boolean {
 export const PENDING_SOFT_BYTES = 8 * 1024 * 1024
 export const PENDING_HARD_BYTES = 32 * 1024 * 1024
 
-/** The bytes a store's pending ledgers hold now, live and claimed. */
+/** The bytes a store's pending events hold now: the files of the pending
+ *  directory (read from their names) and an earlier build's ledger, live
+ *  and claimed. */
 export function pendingBytes(dbPath: string): number {
-  let total = 0
+  let total = pendingFileBytes(dbPath)
   for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
     let names: string[] = []
     try { names = readdirSync(dirname(path)) } catch { continue }
@@ -230,9 +256,15 @@ export function pendingBytes(dbPath: string): number {
   return total
 }
 
-/** Whether a pending ledger, live or claimed, is there at all: one
- *  directory read per place, so a tick with nothing pending costs no more. */
+/** Whether a pending event may be there at all (the pending directory, or
+ *  an earlier build's ledger, live or claimed): a stat and a directory read
+ *  per place, so a tick with nothing pending costs no more. */
 export function pendingLedgerExists(dbPath: string): boolean {
+  return pendingDirExists(dbPath) || legacyLedgerExists(dbPath)
+}
+
+/** Whether an earlier build's pending ledger, live or claimed, is there. */
+function legacyLedgerExists(dbPath: string): boolean {
   for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
     let names: string[] = []
     try { names = readdirSync(dirname(path)) } catch { continue }
@@ -267,12 +299,12 @@ export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: num
   const ledgerId = e.ledgerId ?? newHeldLedgerId(e.receivedAt)
   const now = pendingBytes(dbPath)
   const whole = JSON.stringify({ ...e, ledgerId })
-  if (now + Buffer.byteLength(whole) <= soft) return appendLedgerLine(dbPath, HELD_PENDING_FILE, whole) ? 'whole' : 'not-kept'
+  if (now + Buffer.byteLength(whole) <= soft) return publishPending(dbPath, e.sessionId, whole) ? 'whole' : 'not-kept'
   if (now >= hard) return 'not-kept'
   const cut = JSON.stringify(e.kind === DOOR_EVENT_KIND
     ? { ...e, ...doorCutOf(e.payload, soft), ledgerId }
     : { ...e, payload: pendingCutPayload(e.payload), cut: JSON.stringify({ '*': e.payload.length, pending_over: soft }), ledgerId })
-  return appendLedgerLine(dbPath, HELD_PENDING_FILE, cut) ? 'cut' : 'not-kept'
+  return publishPending(dbPath, e.sessionId, cut) ? 'cut' : 'not-kept'
 }
 
 /** How long a door event's payload is kept once the pending ledger is past
@@ -329,35 +361,62 @@ export function cutGapOfSession(db: Prepares, dbPath: string, sessionId: string)
   let c: { n: number; fields: Record<string, number>; first: number; last: number }
   try { c = JSON.parse(row.value) as typeof c } catch { db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[])); return false }
   const fields = Object.entries(c.fields).map(([f, n]) => `${f === '*' ? 'the whole payload' : f} in ${n}`).join(', ')
-  recordHookGap(dbPath, {
+  // #30: the count stays until its gap record is durable beside the store;
+  // a record no ledger took leaves it for a later tick (cutGapsOutstanding).
+  const recorded = recordHookGap(dbPath, {
     id: `door-cut-${createHash('sha1').update(`${sessionId}\n${c.first}`).digest('hex').slice(0, 16)}`,
     hook: 'upgrade-window', sessionId, at: c.first, error: `the waiting ledger was past its soft bound`,
     cause: `${c.n} of its events waited through the upgrade cut to fit the ledger beside the store`,
     lost: `They were replayed as kept: their ids, names and every short field whole, each cut field (${fields}) kept to its first characters and marked as cut on its row, between ${new Date(c.first * 1000).toISOString()} and ${new Date(c.last * 1000).toISOString()}.`,
   })
+  if (!recorded) return false
   db.prepare('DELETE FROM store_config WHERE key = ?').run(...([key] as never[]))
   return true
 }
 
-/** The directory beside the store whose files name the sessions that have
- *  an event waiting in the pending ledger (hooks/door-wait.ts): an event of
- *  such a session waits too, behind it, whatever the store's schema, so no
- *  event is acted on ahead of one its session received earlier. */
+/** The sessions whose cut-field count still waits for its gap record while
+ *  the session no longer waits (#30: a record no ledger took then): the
+ *  drain tries them again each tick. */
+export function cutGapsOutstanding(db: Prepares, dbPath: string): string[] {
+  const rows = db.prepare("SELECT key FROM store_config WHERE key >= ? AND key < ?").all(...([DOOR_CUT_KEY_PREFIX, 'door_cut;'] as never[])) as Array<{ key: string }>
+  return rows.map((r) => r.key.slice(DOOR_CUT_KEY_PREFIX.length)).filter((s) => !sessionsWaiting(dbPath, [s]))
+}
+
+/** Each session's one gap row for its events cut to fit, for the sessions
+ *  whose window just ended and every one whose record a ledger did not
+ *  take before (#30), counted in the window's report once recorded. Each
+ *  drain tick, pending events or not. */
+export function settleCutGaps(db: Prepares, dbPath: string, ended: readonly string[] = []): void {
+  let outstanding: string[] = []
+  try { outstanding = cutGapsOutstanding(db, dbPath) } catch { /* tried next tick */ }
+  for (const s of new Set([...ended, ...outstanding])) {
+    try { if (cutGapOfSession(db, dbPath, s)) addToReplayReport(db, { gaps: 1 }) } catch { /* written at a later tick */ }
+  }
+}
+
+/** The directory beside the store whose files named, in earlier builds of
+ *  beta.5, the sessions that had an event waiting. This build's waiting
+ *  signal is a session's own directory of pending events
+ *  (pending-events.ts): an event of such a session waits too, behind it,
+ *  whatever the store's schema, so no event is acted on ahead of one its
+ *  session received earlier (hooks/door-wait.ts). A mark an earlier build
+ *  left is still read, and let go once no pending event names its session. */
 export const WAITING_SESSIONS_DIR = 'held-events-waiting'
 
-const waitingNameOf = (sessionId: string): string => createHash('sha1').update(sessionId).digest('hex').slice(0, 20)
+const waitingNameOf = sessionDirName
 
-/** Mark a session as having an event waiting. Best-effort: a mark that
- *  cannot be written leaves only the order across the window to the drain's
- *  sort by moment. */
+/** Mark a session as having an event waiting: its pending directory made,
+ *  before its event is published there (the drain lets an empty one go).
+ *  Best-effort: a mark that cannot be made leaves only the order across the
+ *  window to the drain's sort by moment. */
 export function markSessionWaiting(dbPath: string, sessionId: string): void {
-  for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) {
-    try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
-      writeFileSync(join(dir, waitingNameOf(sessionId)), sessionId, { mode: 0o600 })
-      return
-    } catch { /* the next place */ }
-  }
+  makeSessionDir(dbPath, sessionId)
+}
+
+/** Whether any event waits beside the store at all: the cheap check a hook
+ *  makes before it reads its session's chain. */
+export function anyWaiting(dbPath: string): boolean {
+  return pendingDirExists(dbPath) || [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)].some((p) => existsSync(p))
 }
 
 /** Beside the store: the sessions an outage marked (D564), each with the
@@ -397,25 +456,41 @@ export function sessionOutageOf(dbPath: string, sessionIds: readonly string[]): 
   return null
 }
 
-/** A session's outage mark let go (its waiting mark went). */
-function clearSessionOutage(dbPath: string, sessionId: string): void {
-  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) { try { unlinkSync(join(dir, waitingNameOf(sessionId))) } catch { /* not here */ } }
+/** A session's outage mark let go (its waiting mark went), by the name its
+ *  marks share. */
+function clearSessionOutage(dbPath: string, name: string): void {
+  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) { try { unlinkSync(join(dir, name)) } catch { /* not here */ } }
 }
 
 /** Whether any of these sessions (a session and the ones it continues
- *  across a /clear) has an event waiting. One stat per session and place. */
+ *  across a /clear) has an event waiting: its pending directory, or an
+ *  earlier build's mark. A few stats per session and place. */
 export function sessionsWaiting(dbPath: string, sessionIds: readonly string[]): boolean {
-  for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) {
+  if (sessionDirExists(dbPath, sessionIds)) return true
+  // A session an outage marked waits behind it too, until the drain lets
+  // the mark go: its first event may have been one no place could keep,
+  // whose pending directory could not be made either.
+  for (const dir of [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)]) {
     for (const s of sessionIds) if (existsSync(join(dir, waitingNameOf(s)))) return true
   }
   return false
 }
 
-/** The drain's last step each tick: a session no pending line names any
- *  more loses its mark. The ledger is read again after each unlink, and a
- *  mark whose session a line names again (a hook that appended meanwhile)
- *  is put back. Returns the sessions still marked. */
-export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => void } = {}): { remaining: number; freed: string[] } {
+/** The drain's last step each tick: a session with nothing pending any
+ *  more loses its mark. Its directory is removed by rmdir, which fails
+ *  while any file of it, published or being published, is inside (#6): a
+ *  hook that meets its directory removed makes it again before its event
+ *  is published (pending-events.ts). An earlier build's mark goes once no
+ *  pending event names its session. `known`: the sessions the tick read,
+ *  by their directory's name, so the sessions freed are named. Returns how
+ *  many sessions still wait and those freed. */
+export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => void; known?: ReadonlyMap<string, string> } = {}): { remaining: number; freed: string[] } {
+  const { removed, remaining } = removeEmptySessionDirs(dbPath, seam.beforeUnlink ? { beforeRemove: seam.beforeUnlink } : {})
+  const waiting = new Set(remaining)
+  const freedNames = new Set(removed)
+  const freed: string[] = []
+  for (const name of removed) { const s = seam.known?.get(name); if (s !== undefined) freed.push(s) }
+  // An earlier build's marks.
   const marked: Array<{ path: string; session: string }> = []
   for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) {
     let names: string[] = []
@@ -424,31 +499,31 @@ export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => v
       try { marked.push({ path: join(dir, name), session: readFileSync(join(dir, name), 'utf8') }) } catch { /* gone meanwhile */ }
     }
   }
-  const windowEnded = (): void => {
-    for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } }
-    for (const dir of [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...ledgerPaths(dbPath, WAITING_TOLD_DIR)]) {
-      if (dir.endsWith(WAITING_TOLD_DIR)) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } } else { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
+  if (marked.length > 0) {
+    const named = new Set(readPendingLines(dbPath).map((l) => heldEventOfLine(l).sessionId))
+    for (const m of marked) {
+      const name = waitingNameOf(m.session)
+      if (named.has(m.session) || waiting.has(name)) { waiting.add(name); freedNames.delete(name); continue }
+      try { unlinkSync(m.path) } catch { waiting.add(name); continue }
+      freedNames.add(name)
+      if (!freed.includes(m.session)) freed.push(m.session)
     }
   }
-  if (marked.length === 0) { windowEnded(); return { remaining: 0, freed: [] } }
-  const named = (): Set<string> => new Set(readPendingLines(dbPath).map((l) => heldEventOfLine(l).sessionId))
-  const before = named()
-  const freed = marked.filter((m) => !before.has(m.session))
-  // A test's seam: a hook marking and appending between the read and the
-  // unlink (D9), which the read below must see.
-  seam.beforeUnlink?.()
-  for (const m of freed) { try { unlinkSync(m.path) } catch { /* read again next tick */ } }
-  let remaining = marked.length - freed.length
-  const stillFreed: string[] = []
-  if (freed.length > 0) {
-    const after = named()
-    for (const m of freed) {
-      if (after.has(m.session)) { markSessionWaiting(dbPath, m.session); remaining++ } else { stillFreed.push(m.session); clearSessionOutage(dbPath, m.session) }
-    }
+  for (const name of freedNames) if (!waiting.has(name)) clearSessionOutage(dbPath, name)
+  // An outage's mark with nothing of its session pending (an event no place
+  // could keep) goes at the drain's tick, as a waiting mark with no line did.
+  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) {
+    let names: string[] = []
+    try { names = readdirSync(dir) } catch { continue }
+    for (const name of names) if (!waiting.has(name)) clearSessionOutage(dbPath, name)
   }
-  // An empty directory goes too, so a hook's cheap check finds nothing.
-  if (remaining === 0) windowEnded()
-  return { remaining, freed: stillFreed }
+  if (waiting.size === 0) {
+    // The window ended: its outage marks and the told marks go, and an
+    // earlier build's empty mark directory.
+    for (const dir of [...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR), ...ledgerPaths(dbPath, WAITING_TOLD_DIR)]) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } }
+    for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
+  }
+  return { remaining: waiting.size, freed }
 }
 
 /** Beside the store: the sessions already told at their start that events
@@ -468,61 +543,23 @@ export function tellOnce(dbPath: string, sessionId: string): boolean {
   return true
 }
 
-/** Where a line the drain puts back goes: by default appended to the live
- *  pending ledger; settlePendingEvents gathers its tick's put-back lines
- *  instead (putBackClaim). */
-type PutBack = (line: string) => void
-const appendPutBack = (dbPath: string): PutBack => (line) => { appendLedgerLine(dbPath, HELD_PENDING_FILE, line) }
+/** Where a line the drain puts back goes: its own file, rewritten in place
+ *  (pending-events.ts rewritePending). Returns whether it holds the line. */
+type PutBack = (line: string) => boolean
 
-/** A line the drain puts back into the pending ledger, marked so (X2): a
- *  hook may have appended a line of its family meanwhile, and the mark,
- *  not the ledger's position, keeps the put-back line ahead of it when the
- *  two are claimed together (putBackClaim keeps it ahead when they are not). */
-function putBackLine(back: PutBack, e: HeldEvent, extra: Record<string, unknown> = {}): void {
-  back(JSON.stringify({ ...e, ...extra, putBack: true }))
-}
-
-/**
- * A tick's put-back lines, written as one claimed file of the pending
- * ledger (X2) dated before every claim not yet read: a claim is read only
- * once the grace has passed since its rename (claimLedgerLines, oldest
- * claim first), so a claim still within it, holding a line a hook appended
- * after the put-back line, is dated after `now - grace`. A put-back line
- * appended to the live ledger would be claimed after that claim and acted
- * on behind it; dated `now - grace - 1`, it is read at the next tick, ahead
- * of it. Written whole under another name, then renamed, so no claim reads
- * it half written. Where it cannot be written, the lines are appended to
- * the live ledger, as before.
- */
-function putBackClaim(dbPath: string, lines: readonly string[], now: number, graceMs: number): void {
-  if (lines.length === 0) return
-  const text = lines.map((l) => `${l}\n`).join('')
-  const tag = `${process.pid}-b${createHash('sha1').update(`${now}:${Math.random()}`).digest('hex').slice(0, 8)}`
-  const stamp = Math.floor(now - graceMs - 1)
-  for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
-    const temp = `${path}.putback-${tag}`
-    try {
-      writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
-      renameSync(temp, `${path}.claimed-${stamp}-${tag}`)
-      return
-    } catch {
-      try { unlinkSync(temp) } catch { /* not there */ }
-    }
-  }
-  // Appended to the live ledger, the lines are claimed after any claim
-  // still within its grace: a later line of their session may be acted on
-  // ahead of them.
-  dbg('held-events', 'put-back claim file not written; lines appended to the live ledger, where their order ahead of later lines may not hold', { lines: lines.length })
-  for (const l of lines) appendLedgerLine(dbPath, HELD_PENDING_FILE, l)
+/** A line the drain puts back, marked so: it keeps its place, its file's
+ *  name unchanged. */
+function putBackLine(back: PutBack, e: HeldEvent, extra: Record<string, unknown> = {}): boolean {
+  return back(JSON.stringify({ ...e, ...extra, putBack: true }))
 }
 
 /** How old a put-back temp file must be before it is taken for a crash's
  *  leftover: far past the moment between its write and its rename. */
 export const PUTBACK_TEMP_STALE_MS = 60_000
 
-/** Remove put-back temp files (`<pending>.putback-*`) a crash left between
- *  their write and their rename (putBackClaim): no claim reads them, and
- *  their lines are still in the claimed file that was not let go. Only
+/** Remove put-back temp files (`<pending>.putback-*`) a crash of an earlier
+ *  build's drain left between their write and their rename: no claim reads
+ *  them, and their lines are still in the claimed file that was not let go. Only
  *  those older than PUTBACK_TEMP_STALE_MS, so a tick writing one now keeps
  *  it. Returns how many were removed. */
 export function sweepStrayPutBacks(dbPath: string, nowMs: number = Date.now()): number {
@@ -546,17 +583,21 @@ export function sweepStrayPutBacks(dbPath: string, nowMs: number = Date.now()): 
 /** One pending line that would not land: put back with its attempts
  *  counted, or, after HELD_LAND_ATTEMPTS, set aside whole beside the store
  *  with a gap record saying what and why. Returns true when set aside. */
-function failPendingLine(db: Prepares, dbPath: string, e: HeldEvent, err: unknown, back: PutBack = appendPutBack(dbPath)): boolean {
+function failPendingLine(db: Prepares, dbPath: string, e: HeldEvent, err: unknown, back: PutBack): boolean | 'unkept' {
   const error = err instanceof Error ? err.message : String(err)
   const attempts = (e.attempts ?? 0) + 1
   if (attempts < HELD_LAND_ATTEMPTS) {
-    putBackLine(back, e, { attempts, last_error: error })
-    return false
+    // #1: a put-back no place took leaves the line where it was.
+    return putBackLine(back, e, { attempts, last_error: error }) ? false : 'unkept'
   }
   // Bounded (setAsideBytes): past SET_ASIDE_MAX_BYTES the event is not
   // kept, and its gap row says so.
   const line = JSON.stringify({ ...e, attempts, last_error: error, set_aside_at: Date.now() / 1000 })
-  const kept = setAsideBytes(dbPath) + Buffer.byteLength(line) <= SET_ASIDE_MAX_BYTES && appendLedgerLine(dbPath, HELD_SET_ASIDE_FILE, line)
+  const room = setAsideBytes(dbPath) + Buffer.byteLength(line) <= SET_ASIDE_MAX_BYTES
+  const kept = room && appendLedgerLine(dbPath, HELD_SET_ASIDE_FILE, line)
+  // #1: room in the set-aside file but no place to write it: the line stays
+  // pending (its claim kept), never dropped for a disk that refused it.
+  if (room && !kept) return 'unkept'
   const where = kept
     ? `it is set aside whole beside the store in ${HELD_SET_ASIDE_FILE}`
     : `it was not kept: the set-aside file beside the store already holds ${setAsideBytes(dbPath)} bytes, past its ${SET_ASIDE_MAX_BYTES}-byte ceiling`
@@ -564,7 +605,7 @@ function failPendingLine(db: Prepares, dbPath: string, e: HeldEvent, err: unknow
   // settled (unsettledLine).
   const settles = e.agentId && (e.kind === STOP_FAILURE_KIND || (e.kind === DOOR_EVENT_KIND && e.door?.hook === 'subagent-stop'))
     ? ` ${unsettledLine(db, e.sessionId, e.agentId, e.agentType ?? null)}` : ''
-  recordHookGap(dbPath, {
+  if (!recordHookGap(dbPath, {
     hook: e.door?.hook ?? 'held-events', sessionId: e.sessionId, ...(e.agentId ? { agentId: e.agentId } : {}), ...(e.agentType ? { agentType: e.agentType } : {}),
     at: e.receivedAt, error,
     cause: `it was set aside after ${attempts} attempts to ${e.kind === DOOR_EVENT_KIND ? 'replay' : 'land'} it failed (${error})`,
@@ -573,7 +614,7 @@ function failPendingLine(db: Prepares, dbPath: string, e: HeldEvent, err: unknow
         + `${e.door?.shape === 'door' ? 'its captured row was kept, but nothing the journal does with the event was done' : 'nothing it carried was journaled and nothing the journal does with it was done'}; `
       : `The ${e.kind === STOP_FAILURE_KIND ? 'failure' : e.kind === SESSION_END_KIND ? 'session end' : e.kind} event Claude Code reported was not held and not acted on; `)
       + `${where}.${settles}`,
-  })
+  })) return 'unkept'
   return true
 }
 
@@ -647,19 +688,18 @@ const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmedi
 
 /**
  * The lines in the order they are acted on (W1, W2): grouped into families
- * that must keep their order, each in ledger order (the order the hooks
- * appended them, whatever their clocks said); families interleaved by their
- * next line's recorded moment. A family is every session linked by a /clear
+ * that must keep their order, each in the order the drain read them
+ * (pending-events.ts listPendingFiles: each session's in its own sequence,
+ * whatever its clock said, and a line an earlier build's ledger held ahead
+ * of every event published since); families interleaved by their next
+ * line's recorded moment. A family is every session linked by a /clear
  * (store_config's `session_chain:` links, either way) and every session a
  * subagent's events arrived under (its agent id), so a subagent's stop
- * after a /clear is its start's family. A line an earlier tick put back
- * (`putBack`) comes ahead of every line not put back, each kind in ledger
- * order (X2): it was in the ledger when that tick claimed it, so every line
- * not put back was appended after it, though put back after them. Returns
- * the lines in order, each with its family.
+ * after a /clear is its start's family. A line put back keeps its file and
+ * so its place (X2). Returns the lines in order, each with its family and
+ * its index in `events`.
  */
-function inFamilyOrder(db: Prepares, claimed: HeldEvent[]): Array<{ e: HeldEvent; family: string }> {
-  const events = [...claimed.filter((e) => e.putBack === true), ...claimed.filter((e) => e.putBack !== true)]
+function inFamilyOrder(db: Prepares, events: HeldEvent[]): Array<{ e: HeldEvent; family: string; i: number }> {
   const parent = new Map<string, string>()
   const find = (k: string): string => {
     let r = k
@@ -700,103 +740,158 @@ function inFamilyOrder(db: Prepares, claimed: HeldEvent[]): Array<{ e: HeldEvent
     return { e, family, key, i }
   })
   placed.sort((a, b) => (a.key - b.key) || (a.i - b.i))
-  return placed.map(({ e, family }) => ({ e, family }))
+  return placed.map(({ e, family, i }) => ({ e, family, i }))
+}
+
+/**
+ * What a tick does before it reads the pending events: the lines an
+ * earlier build's ledger still holds moved into the pending directory
+ * (moveLedgerLines), and what a crashed writer left swept
+ * (pending-events.ts sweepPendingTemps), an event a hook's end cut short
+ * recorded as a gap before its file goes.
+ */
+function beforeTick(dbPath: string, graceMs: number, now: number): void {
+  moveLedgerLines(dbPath, graceMs, now)
+  for (const c of sweepPendingTemps(dbPath)) {
+    if (recordHookGap(dbPath, {
+      id: `held-cut-short-${createHash('sha1').update(`${c.path}\n${c.text}`).digest('hex').slice(0, 16)}`,
+      hook: 'held-events', sessionId: null, at: c.at, error: 'its hook ended before the event was written whole', notKept: true,
+      cause: 'its hook ended while it was keeping the event beside the store, before the event was written whole',
+      lost: 'An event that waited for the store was cut short and was not kept: nothing it carried was journaled and nothing the journal does with it was done.',
+      text: c.text.slice(0, GAP_TEXT_PREFIX),
+    })) releasePending(c.path)
+  }
+}
+
+/**
+ * The lines an earlier build of beta.5 left in its pending ledger file
+ * (HELD_PENDING_FILE), claimed as it claimed them (renamed aside, read once
+ * the grace has passed), each moved into the pending directory under its
+ * own name ahead of every event published there since (sequence 0), in the
+ * ledger's order (a put-back line first, X2). The claimed file goes only
+ * once every line of it is published; a tick that moved some and crashed
+ * moves them again under the same names, found taken.
+ */
+function moveLedgerLines(dbPath: string, graceMs: number, now: number): void {
+  if (!legacyLedgerExists(dbPath)) return
+  const { claims, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, { graceMs, now })
+  if (claims.length === 0) return
+  const all = claims.flatMap((c) => c.lines).map((line) => heldEventOfLine(line))
+  const ordered = [...all.filter((e) => e.putBack === true), ...all.filter((e) => e.putBack !== true)]
+  let kept = true
+  ordered.forEach((e, i) => { if (!publishMovedLine(dbPath, e.sessionId, JSON.stringify(e), claims[0]!.at, i)) kept = false })
+  if (kept) done()
+}
+
+/** The pending events as the tick reads them, each with its file, and the
+ *  sessions they are of, by their directory's name. */
+function readTick(dbPath: string): { files: Array<{ path: string; e: HeldEvent }>; known: Map<string, string> } {
+  const known = new Map<string, string>()
+  const files = listPendingFiles(dbPath).map((f) => {
+    const e = heldEventOfLine(f.text)
+    known.set(f.session, e.sessionId)
+    return { path: f.path, e }
+  })
+  return { files, known }
 }
 
 /**
  * This build's drain, each tick (hooks/door-replay.ts gives `replay`): the
- * pending ledger's lines in their families' order (inFamilyOrder), each
- * acted on once:
+ * pending events in their families' order (inFamilyOrder), each acted on
+ * once:
  *  - a held event (a session's end, a failure) is held and acted on in one
  *    transaction (`land`, FlatStore.landHeldEvent), as settlePendingHeldEvents;
  *  - a door event is replayed through its hook's own code in one
  *    transaction with its mark in the table (`replay`), skipped when its
  *    ledger id is already held.
- * Between two lines the event loop runs (W3). A line that throws rolled
- * back whole; it is put back with its attempts counted (HELD_LAND_ATTEMPTS,
- * then set aside whole with a gap record), and every later line of its
- * family is put back untried, in order, so nothing of a session, the
- * sessions it continues or a subagent of it is acted on ahead of an earlier
- * event. The claimed ledger is let go once every line was landed, put back
- * or set aside; a session no line names any more loses its waiting mark,
- * and `onSessionDone` hears of it (the window's one gap per session for
- * events cut to fit).
+ * Each event's file is let go once its transaction committed. Between two
+ * lines the event loop runs (W3). A line that throws rolled back whole; its
+ * file is rewritten in place with its attempts counted (HELD_LAND_ATTEMPTS,
+ * then set aside whole with a gap record, and only then let go), and every
+ * later line of its family is left as it is, untried, so nothing of a
+ * session, the sessions it continues or a subagent of it is acted on ahead
+ * of an earlier event. A line no place took a replacement for (#1) keeps
+ * its file as it was. A session with nothing pending any more loses its
+ * waiting mark, and `onSessionsDone` hears of it (the window's one gap per
+ * session for events cut to fit). `graceMs` is an earlier build's ledger's
+ * claim grace (moveLedgerLines); events published by this build wait none.
  */
 export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   graceMs?: number
   /** The tick's moment, ms (tests); now by default. */
   now?: number
-  land: (e: HeldEvent) => boolean
+  land: (e: HeldEvent) => boolean | Promise<boolean>
   replay: (e: HeldEvent) => Promise<boolean>
   onSessionsDone?: (sessions: string[]) => void
   /** True once the drain is stopping (a server shutting down): every line
-   *  not yet tried is put back untried, its attempts not counted, and a
-   *  line whose replay failed after the stop began is put back uncounted
-   *  too, the failure being the shutdown's, not the line's (X2). */
+   *  not yet tried is left untried, its attempts not counted, and a line
+   *  whose replay failed after the stop began is left uncounted too, the
+   *  failure being the shutdown's, not the line's (X2). */
   stopping?: () => boolean
 }): Promise<PendingSettled> {
   const out: PendingSettled = { moved: 0, replayed: 0, setAside: 0, putBack: 0 }
   if (!hasHeldEvents(db)) return out
   const now = opts.now ?? Date.now()
-  const graceMs = opts.graceMs ?? GAP_CLAIM_GRACE_MS
-  const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, { graceMs, now })
-  const ordered = inFamilyOrder(db, lines.map((line) => heldEventOfLine(line)))
+  beforeTick(dbPath, opts.graceMs ?? GAP_CLAIM_GRACE_MS, now)
+  const { files, known } = readTick(dbPath)
+  const ordered = inFamilyOrder(db, files.map((f) => f.e))
   const blocked = new Set<string>()
-  // The tick's put-back lines, written together once every line was tried
-  // (putBackClaim), before the claimed ledger is let go.
-  const putBack: string[] = []
-  const back: PutBack = (line) => { putBack.push(line) }
   let first = true
-  for (const { e, family } of ordered) {
-    if (blocked.has(family)) {
-      putBackLine(back, e)
-      out.putBack++
-      continue
-    }
+  let storeDown = false
+  for (const { e, family, i } of ordered) {
+    const file = files[i]!.path
+    if (blocked.has(family)) { out.putBack++; continue }
     if (!first) await yieldToEventLoop()
     first = false
     // X2: a shutdown met between two lines leaves every line not yet tried
-    // as it was: put back untried, no attempt counted against it.
-    if (opts.stopping?.() === true) {
-      putBackLine(back, e)
+    // as it was: untried, no attempt counted against it.
+    if (opts.stopping?.() === true || storeDown) {
       out.putBack++
       blocked.add(family)
       continue
     }
     try {
-      if (e.kind === DOOR_EVENT_KIND) { if (await opts.replay(e)) out.replayed++ } else opts.land(e)
+      if (e.kind === DOOR_EVENT_KIND) { if (await opts.replay(e)) out.replayed++ } else await opts.land(e)
       out.moved++
     } catch (err) {
-      if (opts.stopping?.() === true) {
-        // Failed under the shutdown (the store closing behind it): the
-        // shutdown's failure, not the line's; put back uncounted.
-        putBackLine(back, e)
-        out.putBack++
-        blocked.add(family)
-      } else if (failPendingLine(db, dbPath, e, err, back)) out.setAside++
-      else { out.putBack++; blocked.add(family) }
+      if (opts.stopping?.() === true || storeWide(err)) {
+        // Failed under the shutdown (the store closing behind it), or the
+        // store refusing every writer for now (#27: locked, read-only, full):
+        // not the line's failure; left uncounted, and the tick's other
+        // lines with it, untried.
+        if (storeWide(err)) storeDown = true
+      } else {
+        const failed = failPendingLine(db, dbPath, e, err, (line) => rewritePending(file, line))
+        if (failed === true) { out.setAside++; releasePending(file); continue }
+      }
+      out.putBack++
+      blocked.add(family)
+      continue
     }
+    // Landed and committed: its file goes (a file that stays is read again
+    // and skipped by its ledger id).
+    releasePending(file)
   }
-  putBackClaim(dbPath, putBack, now, graceMs)
-  done()
   sweepStrayPutBacks(dbPath)
-  const freed = clearWaitingMarks(dbPath)
-  if (opts.onSessionsDone && freed.freed.length > 0) opts.onSessionsDone(freed.freed)
+  const freed = clearWaitingMarks(dbPath, { known })
+  // Every tick: a session's cut-field gap a ledger did not take is tried again (#30).
+  if (opts.onSessionsDone) opts.onSessionsDone(freed.freed)
   return out
 }
 
 /** Move the store's pending held events into the table (this build's
- *  drain, each tick): each once, by its ledger id; the claimed ledger is let
- *  go only once every line of it landed, else read again next tick. A line
- *  that does not parse is kept in the table as it was read, under its own
- *  kind `unreadable`, never dropped. `land` holds one event and acts on it
- *  in one transaction (FlatStore.landHeldEvent: a failure event settles the
- *  subagent it names, or leaves the main agent's failed turn its row, D607,
- *  D647); when it throws (a crash, a refused act) its transaction rolled
- *  back, nothing of that event landed, and the error goes up with the
- *  ledger kept, so the next drain lands and acts on it then. A line whose
- *  ledger id is already held is skipped, never acted on twice. Without
- *  `land` an event is only held. Returns how many were moved.
+ *  drain, each tick, where it replays no door event): each once, by its
+ *  ledger id, its file let go once it landed, and a session with nothing
+ *  pending any more loses its waiting mark. A line that does not parse is
+ *  kept in the table as it was read, under its own kind `unreadable`, never
+ *  dropped. `land` holds one event and acts on it in one transaction
+ *  (FlatStore.landHeldEvent: a failure event settles the subagent it
+ *  names, or leaves the main agent's failed turn its row, D607, D647); when
+ *  it throws (a crash, a refused act) its transaction rolled back, nothing
+ *  of that event landed, and its file stays, its attempts counted, so a
+ *  later drain lands and acts on it then. A line whose ledger id is already
+ *  held is skipped, never acted on twice. Without `land` an event is only
+ *  held. Returns how many were moved.
  *
  *  Merge and archive import, by design, copy or restore failure events and
  *  act in neither store (mergeHeldEvents, restoreArchivedHeldRows). That
@@ -808,28 +903,47 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
  *  is an ordinary row that travels with its session's rows. */
 export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number; land?: (e: HeldEvent) => boolean } = {}): number {
   if (!hasHeldEvents(db)) return 0
-  const { lines, done } = claimLedgerLines(dbPath, HELD_PENDING_FILE, opts)
+  beforeTick(dbPath, opts.graceMs ?? GAP_CLAIM_GRACE_MS, Date.now())
   let moved = 0
-  for (const line of lines) {
-    const e = heldEventOfLine(line)
+  const { files, known } = readTick(dbPath)
+  for (const { path, e } of files) {
     // A door event is replayed only by settlePendingEvents (this build's
-    // drain): here it is put back as it was, never held unreplayed.
-    if (e.kind === DOOR_EVENT_KIND) { appendLedgerLine(dbPath, HELD_PENDING_FILE, line); continue }
+    // drain): here it is left as it is, never held unreplayed.
+    if (e.kind === DOOR_EVENT_KIND) continue
     try {
       if (opts.land) opts.land(e)
       else insertHeldEvent(db, e)
       moved++
     } catch (err) {
-      // T2: one line that will not land never holds up the rest. It is put
-      // back, its attempts counted, for the next tick; after
+      // T2: one line that will not land never holds up the rest. Its file
+      // is rewritten with its attempts counted, for the next tick; after
       // HELD_LAND_ATTEMPTS it is set aside whole beside the store (its own
       // file, HELD_SET_ASIDE_FILE) and a gap record says what and why, so a
       // reader finds it: never retried forever, never silently dropped.
-      failPendingLine(db, dbPath, e, err)
+      // #27: a refusal of every writer (locked, read-only, full) is the
+      // store's, not the line's: left with its attempts as they were.
+      // #1: a replacement no place took leaves the file as it was.
+      if (!storeWide(err) && failPendingLine(db, dbPath, e, err, (line) => rewritePending(path, line)) === true) releasePending(path)
+      continue
     }
+    releasePending(path)
   }
-  done()
+  // A session with nothing pending any more loses its mark.
+  clearWaitingMarks(dbPath, { known })
   return moved
+}
+
+/** A failure that is the store's for now, not one event's (#27): every
+ *  writer meets it (hooks/admission.ts OUTAGE_RE), so it spends no event's
+ *  attempts. */
+function storeWide(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  if (!OUTAGE_RE.test(message)) return false
+  // A lock refusal met after the event's transaction took the write lock is
+  // the event's own (another connection its work wrote through): it spends
+  // an attempt, so it is set aside after its budget, never stalling every
+  // session's events for ever. Met at the BEGIN, it is the store's.
+  return !(metAfterBegin(err) && /locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(message))
 }
 
 /** How many times the drain tries to land one pending event before setting
@@ -851,8 +965,10 @@ export function heldEventOfLine(line: string): HeldEvent {
   }
 }
 
-/** A store's pending ledger lines, live and claimed, read without claiming
- *  them (stores merge reads a source it never writes). */
+/** A store's pending events as lines, read without claiming them (stores
+ *  merge reads a source it never writes): an earlier build's ledger, live
+ *  and claimed, then the pending directory's published events in the order
+ *  the drain reads them. */
 export function readPendingLines(dbPath: string): string[] {
   const lines: string[] = []
   for (const path of ledgerPaths(dbPath, HELD_PENDING_FILE)) {
@@ -863,6 +979,7 @@ export function readPendingLines(dbPath: string): string[] {
       try { lines.push(...readFileSync(join(dirname(path), name), 'utf8').split('\n').filter((l) => l.trim() !== '')) } catch { /* gone meanwhile */ }
     }
   }
+  for (const f of listPendingFiles(dbPath)) lines.push(f.text)
   return lines
 }
 
@@ -891,10 +1008,26 @@ export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string
   const srcLaunches = db.prepare(`SELECT 1 FROM ${alias}.sqlite_master WHERE type = 'table' AND name = 'workflow_launches'`).get(...([] as never[])) !== undefined
   const dstLaunches = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined
   if (srcLaunches && dstLaunches) {
-    const cols = 'task_id, run, session_id, launched_at, launch_tool_use_id, ended_at, client_status, unlisted_at, unlisted_by'
-    const r = db.prepare(`INSERT INTO workflow_launches (${cols}) SELECT ${cols} FROM ${alias}.workflow_launches WHERE true ON CONFLICT (task_id) DO NOTHING`)
-      .run(...([] as never[])) as { changes?: number | bigint }
-    launches = Number(r.changes ?? 0)
+    // D969: a merged launch keeps the /clear carrier it had in its source
+    // (NULL where its source has none), never the destination's stamp of a
+    // late write (migration 050's trigger): set again after the insert,
+    // and only where the destination holds the carrier's own session row
+    // (a carrier no session of this store holds would leave the launch
+    // settled by no session's end: NULL, its own session's again).
+    const carrierIn = (schema: string): boolean => (db.prepare(`PRAGMA ${schema}.table_info(workflow_launches)`).all(...([] as never[])) as Array<{ name: string }>).some((c) => c.name === 'carried_by')
+    const dstCarrier = carrierIn('main')
+    const srcCarrier = dstCarrier && carrierIn(alias)
+    const cols = `task_id, run, session_id, launched_at, launch_tool_use_id, ended_at, client_status, unlisted_at, unlisted_by${srcCarrier ? ', carried_by' : ''}`
+    const inserted = db.prepare(`INSERT INTO workflow_launches (${cols}) SELECT ${cols} FROM ${alias}.workflow_launches WHERE true ON CONFLICT (task_id) DO NOTHING RETURNING task_id`)
+      .all(...([] as never[])) as Array<{ task_id: string }>
+    launches = inserted.length
+    if (dstCarrier) {
+      const keep = db.prepare(srcCarrier
+        ? `UPDATE workflow_launches SET carried_by = (SELECT s.carried_by FROM ${alias}.workflow_launches s WHERE s.task_id = workflow_launches.task_id
+              AND EXISTS (SELECT 1 FROM session_registry r WHERE r.session_id = s.carried_by AND r.agent_id = '')) WHERE task_id = ?`
+        : 'UPDATE workflow_launches SET carried_by = NULL WHERE task_id = ?')
+      for (const r of inserted) keep.run(...([r.task_id] as never[]))
+    }
   }
   for (const line of readPendingLines(sourceDbPath)) {
     const e = heldEventOfLine(line)
@@ -1055,7 +1188,12 @@ export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: u
   }
   const hasLaunches = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get(...([] as never[])) !== undefined
   if (Array.isArray(launches) && hasLaunches) {
+    // D969: a restored launch keeps the /clear carrier its archive recorded
+    // (NULL where none), never the store's stamp of a late write.
+    const carrier = (db.prepare('PRAGMA table_info(workflow_launches)').all(...([] as never[])) as Array<{ name: string }>).some((c) => c.name === 'carried_by')
     const cols = ['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by']
+    // Kept only where this store holds the carrier session's own registry row.
+    const keep = carrier ? db.prepare("UPDATE workflow_launches SET carried_by = CASE WHEN EXISTS (SELECT 1 FROM session_registry r WHERE r.session_id = ?1 AND r.agent_id = '') THEN ?1 END WHERE task_id = ?2") : null
     for (const raw of launches) {
       if (raw === null || typeof raw !== 'object') continue
       const r = raw as Record<string, unknown>
@@ -1063,8 +1201,10 @@ export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: u
       if (!placed.has(r['session_id'])) { unplaced++; continue }
       const res = db.prepare(`INSERT INTO workflow_launches (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT (task_id) DO NOTHING`)
         .run(...(cols.map((c) => r[c] ?? null) as never[])) as { changes?: number | bigint }
-      if (Number(res.changes ?? 0) > 0) launched++
-      else present++
+      if (Number(res.changes ?? 0) > 0) {
+        launched++
+        keep?.run(...([typeof r['carried_by'] === 'string' ? r['carried_by'] : null, r['task_id']] as never[]))
+      } else present++
     }
   }
   return { held: restored, launches: launched, present, unplaced }
@@ -1103,23 +1243,27 @@ export interface DoorReplayReport {
 
 const COUNTS = ['replayed', 'gaps', 'setAside', 'notKept'] as const
 
-/** Add to the report, in the caller's transaction or alone. */
+/** Add to the report, in the caller's transaction or alone: one statement,
+ *  so an increment never overwrites another connection's (#67). */
 export function addToReplayReport(db: Prepares, add: Partial<Pick<DoorReplayReport, (typeof COUNTS)[number]>>): void {
-  const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
-  let r: DoorReplayReport = { replayed: 0, gaps: 0, setAside: 0, notKept: 0 }
-  try { if (row) r = { ...r, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) } } catch { /* counted afresh */ }
-  for (const k of COUNTS) r[k] += add[k] ?? 0
-  r.since ??= Date.now() / 1000 - 1
-  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(...([DOOR_REPLAY_REPORT_KEY, JSON.stringify(r)] as never[]))
+  const n = COUNTS.map((k) => add[k] ?? 0)
+  const since = Date.now() / 1000 - 1
+  const bump = COUNTS.map((k) => `'$.${k}', COALESCE(json_extract(value, '$.${k}'), 0) + ?`).join(', ')
+  db.prepare(
+    `INSERT INTO store_config (key, value) VALUES (?, json_object(${COUNTS.map((k) => `'${k}', ?`).join(', ')}, 'since', ?))
+     ON CONFLICT (key) DO UPDATE SET value = CASE WHEN json_valid(value)
+       THEN json_set(value, ${bump}, '$.since', COALESCE(json_extract(value, '$.since'), ?))
+       ELSE excluded.value END`,
+  ).run(...([DOOR_REPLAY_REPORT_KEY, ...n, since, ...n, since] as never[]))
 }
 
-/** The report, taken (read and cleared) so it is told once, with the
- *  sessions its replayed events were of; null when the window left nothing
- *  to tell. `sessionId`: the session being told. */
+/** The report, taken (read and cleared in one statement, so it is told
+ *  once and no increment between a read and a delete is lost, #67), with
+ *  the sessions its replayed events were of; null when the window left
+ *  nothing to tell. `sessionId`: the session being told. */
 export function takeReplayReport(db: Prepares, sessionId?: string): DoorReplayReport | null {
-  const row = db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
+  const row = db.prepare('DELETE FROM store_config WHERE key = ? RETURNING value').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
   if (!row) return null
-  db.prepare('DELETE FROM store_config WHERE key = ?').run(...([DOOR_REPLAY_REPORT_KEY] as never[]))
   try {
     const r: DoorReplayReport = { replayed: 0, gaps: 0, setAside: 0, notKept: 0, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) }
     if (r.replayed + r.gaps + r.setAside + r.notKept === 0) return null

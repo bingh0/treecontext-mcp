@@ -24,7 +24,9 @@
  */
 import { noteBackgroundTasks } from './background-tasks.js'
 import { listedWorkflowTasksOf } from '../workflow-runs.js'
-import { doorWaitOf, outageWaitOf, waitAtDoor } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite, type DoorWait } from './door-wait.js'
+import { admitByWrite, admissionRefusal, endAdmission, takeAdmissionRefusal } from './admission.js'
+import { eventNowSec } from './replay-context.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -333,7 +335,7 @@ export function invalidStopLine(leg: LegRegistration): string {
  * nothing, and the wrapper's send-back is then the leg's one. A worker is
  * never a self: no bookmark is asked of it.
  */
-async function workerStop(input: Record<string, unknown>, dbPath: string, sessionId: string, w: WorkerAtStop, capped: string | null): Promise<void> {
+async function workerStop(input: Record<string, unknown>, dbPath: string, sessionId: string, w: WorkerAtStop, capped: string | null, at: number): Promise<void> {
   const ref: LegRef = { sessionId: w.leg.sessionId, agentId: w.leg.agentId }
   // No wrapper watches a worker its own hook claimed (no lane in the
   // environment): its stop says how it ended when that is invalid
@@ -368,9 +370,13 @@ async function workerStop(input: Record<string, unknown>, dbPath: string, sessio
       // staging write waits what is left of the hook's budget, never a
       // fresh 7 s behind a failed 7 s (re-check of 2364fdf, s5: 14.0 s).
       writeStaging(dbPath, {
-        sessionId, role: 'assistant', content: capped, timestamp: Date.now() / 1000, priority: 2,
+        sessionId, role: 'assistant', content: capped, timestamp: at, priority: 2,
         indexLen: Math.min(activeIndexCap('assistant'), capped.length),
       }, undefined, openError !== null ? { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) } : undefined)
+      // Refused by an outage before anything of it landed (admission.ts):
+      // the whole stop waits; a worker owed its send-back is not sent back
+      // into a store that cannot record it (its wrapper's is then its one).
+      if (admissionRefusal() !== null) return
     }
     if (invalid) {
       process.stdout.write(JSON.stringify({ systemMessage: invalidStopLine(w.leg) }) + '\n')
@@ -378,6 +384,10 @@ async function workerStop(input: Record<string, unknown>, dbPath: string, sessio
     }
     if (!owed) return
     if (db === null) throw openError
+    // The send-back is no row a replay makes again (its moment passes with
+    // the stop): an outage refusing it from here is its gap, never the whole
+    // stop kept beside the store (admission.ts).
+    endAdmission()
     const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
     if (!opened || 'refused' in opened) {
       if (opened) recordHookGap(dbPath, { hook: 'stop', sessionId, at: Date.now() / 1000, error: opened.refused, lost: 'The worker was owed its one send-back and was not sent back here; its wrapper may send it back at its exit.' })
@@ -452,8 +462,14 @@ export function codexTurnEnd(input: Record<string, unknown>): void {
 /** A stop that waited out an outage whole (D564), replayed by the drain at
  *  its moment: its turn's text staged as the stop would have staged it. The
  *  bookmark the stop might have asked for is not asked: its moment passed. */
-export function stageStopText(input: Record<string, unknown>, at: number): void {
-  const text = turnText(input)
+export function stageStopText(input: Record<string, unknown>, at: number, extra?: Record<string, unknown>): void {
+  // The turn's text as the hook read it at receipt (D653): the transcript
+  // goes on past the turn, so a stop held before that text was kept with it
+  // reads it again only where it was kept without (an older ledger line).
+  // A stop kept with `text: null` read none at receipt: none is staged now.
+  if (extra !== undefined && extra['text'] === null) return
+  const kept = typeof extra?.['text'] === 'string' ? extra['text'] : null
+  const text = kept !== null ? { text: kept } : turnText(input)
   if (!text) return
   const capped = text.text.substring(0, STORE_SAFETY_CAP)
   writeStaging(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), {
@@ -478,29 +494,63 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     if (!text) dbg('hook:stop', 'no assistant text in the payload or the transcript — nothing to capture')
 
     const dbPath = resolveDbPath(cwd)
+    // D653: the stop's moment is its arrival, read once, before the store is
+    // met; its row carries it whether it is written now or waits.
+    const at = eventNowSec()
+    const capped = text ? text.text.substring(0, STORE_SAFETY_CAP) : null
     // D564: a store that cannot be written now keeps the stop whole beside
-    // it, its turn's text included, for the drain to write when it can; the
-    // agent stops as usual. D163 still holds: a bookmark due then cannot be
-    // written, and the developer is told so once per session (read from the
-    // store where it can still be read), the agent never asked.
-    if (typeof session_id === 'string' && session_id !== '') {
-      // Its moment is its arrival, read before the store is tried.
-      const arrivedAt = Date.now() / 1000
-      const wait = outageWaitOf(dbPath, session_id)
+    // it for the drain to write when it can, with the turn's text the hook
+    // read now (the transcript goes on past this turn); the agent stops as
+    // usual. D163 still holds: a bookmark due then cannot be written, and the
+    // developer is told so once per session (read from the store where it
+    // can still be read), the agent never asked. The store is not tried
+    // ahead of the stop's own row: that write tells an outage (admission.ts).
+    const live = typeof session_id === 'string' && session_id !== ''
+    const kept = (refusal: string, wait: DoorWait | null): void => {
+      // No text read at receipt is kept as such (`text: null`), so the replay
+      // tells it from an older line kept without the field.
+      const extra = capped !== null ? { text: capped, source: text!.source } : { text: null }
+      if (wait?.outage !== undefined) waitAtDoor(dbPath, input, { hook: 'stop', shape: 'whole', at, wait, ...(extra ? { extra } : {}) })
+      else holdAtOutage(dbPath, input, { hook: 'stop', at, refusal, wait, ...(extra ? { extra } : {}) })
+      let due = false
+      try { due = guardRead(dbPath, session_id as string, null, input.stop_hook_active !== true).due?.due === true } catch { /* unreadable: nothing said */ }
+      if (due && firstReport(session_id as string)) {
+        process.stdout.write(JSON.stringify({
+          systemMessage: `treecontext: a bookmark was due but could not be written — ${storeRefusesWrites(dbPath) ?? refusal}. The agent stops as usual; this is reported once per session. Run \`treecontext doctor\`.`,
+        }) + '\n')
+      }
+    }
+    let wait: DoorWait | null = null
+    if (live) {
+      wait = outageWaitOf(dbPath, session_id)
       if (wait?.outage !== undefined) {
-        waitAtDoor(dbPath, input, { hook: 'stop', shape: 'whole', at: arrivedAt, wait })
-        let due = false
-        try { due = guardRead(dbPath, session_id, null, input.stop_hook_active !== true).due?.due === true } catch { /* unreadable: nothing said */ }
-        if (due && firstReport(session_id)) {
-          process.stdout.write(JSON.stringify({
-            systemMessage: `treecontext: a bookmark was due but could not be written — ${storeRefusesWrites(dbPath) ?? wait.outage}. The agent stops as usual; this is reported once per session. Run \`treecontext doctor\`.`,
-          }) + '\n')
-        }
+        kept(wait.outage, wait)
         process.exit(0)
         return
       }
+      if (admitsByWrite()) admitByWrite()
     }
-    const capped = text ? text.text.substring(0, STORE_SAFETY_CAP) : null
+    try {
+      await stopAt(input, dbPath, at, capped, text)
+    } finally {
+      const refusal = takeAdmissionRefusal()
+      if (refusal !== null && live) kept(refusal, wait)
+    }
+  } catch (error) {
+    if (error instanceof Error) {
+      console.error(error.message)
+    }
+  }
+  process.exit(0)
+}
+
+/** The stop as the live hook handles it, once the store is met. Returns as
+ *  soon as the store refuses the stop's own row (admission.ts): the caller
+ *  then keeps the stop whole. */
+async function stopAt(input: Record<string, unknown>, dbPath: string, at: number, capped: string | null, text: ReturnType<typeof turnText>): Promise<void> {
+  {
+    const session_id = typeof input['session_id'] === 'string' ? input['session_id'] : null
+    void text
     // Never block twice (D163): a stop the platform marks as already
     // continuing because of this hook is never asked again.
     const askable = input.stop_hook_active !== true
@@ -508,8 +558,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       ? guardRead(dbPath, session_id, capped, askable)
       : { stale: false, due: null, worker: null }
     if (guard.worker && typeof session_id === 'string') {
-      await workerStop(input, dbPath, session_id, guard.worker, guard.stale ? null : capped)
-      process.exit(0)
+      await workerStop(input, dbPath, session_id, guard.worker, guard.stale ? null : capped, at)
       return
     }
 
@@ -531,10 +580,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         sessionId: session_id,
         role: 'assistant',
         content: capped,
-        timestamp: Date.now() / 1000,
+        timestamp: at,
         priority: 2,
         indexLen: Math.min(activeIndexCap('assistant'), capped.length),
       }, recordAsk ? (db) => { recordAsk(db); asked = true } : undefined)
+      // Refused by an outage before anything of it landed (admission.ts):
+      // the whole stop waits beside the store; no bookmark is asked.
+      if (admissionRefusal() !== null) return
     }
     if (recordAsk && !asked) {
       // Nothing was captured this stop, so no write connection is open:
@@ -554,9 +606,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // list waits, the turn's text staged above.
     if (listedWorkflowTasksOf(input) !== null && typeof session_id === 'string' && session_id !== '') {
       const wait = doorWaitOf(dbPath, session_id)
-      if (wait !== null) waitAtDoor(dbPath, input, { hook: 'stop', shape: 'door', at: HOOK_STARTED_AT / 1000, wait })
-      else noteBackgroundTasks(dbPath, input)
-    } else noteBackgroundTasks(dbPath, input)
+      if (wait !== null) waitAtDoor(dbPath, input, { hook: 'stop', shape: 'door', at, wait })
+      else noteBackgroundTasks(dbPath, input, at)
+    } else noteBackgroundTasks(dbPath, input, at)
+    if (admissionRefusal() !== null) return
 
     if (due && refusal === null) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: bookmarkRequest(due) }) + '\n')
@@ -568,12 +621,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         systemMessage: `treecontext: a bookmark was due but could not be written — ${refusal}. The agent stops as usual; this is reported once per session. Run \`treecontext doctor\`.`,
       }) + '\n')
     }
-  } catch (error) {
-    if (error instanceof Error) {
-      console.error(error.message)
-    }
   }
-  process.exit(0)
 }
 
 const isMain = isDirectInvocation(import.meta.url)

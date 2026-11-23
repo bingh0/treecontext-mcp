@@ -23,7 +23,7 @@
  * "notes copy", and 'notes:' does not match 'notes copy:').
  */
 import { setPragma } from '../../src/persistence/node-sqlite.js'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { expect } from 'vitest'
 import type { Registry } from 'gherkin-node-test/vitest'
@@ -48,6 +48,9 @@ interface World {
   rowNeedle?: string
   orphanVerified?: boolean
   sidecarName?: string
+  suspectPath?: string
+  tmpPath?: string
+  foreignTmpPath?: string
   rows?: Row[]
 }
 
@@ -186,6 +189,34 @@ export const backupVisibilityDefiner = (reg: Registry<World>): void => {
     writeFileSync(join(storesDir(w), 'notes', 'pre-migration-v12.bak'), Buffer.alloc(1024, 1))
   })
 
+  reg.define(/^store "notes" has a foreign temp file "scratch.tmp" beside its database$/, (w) => {
+    freshHome(w)
+    seedStore(w, 'notes')
+    const p = join(storesDir(w), 'notes', 'scratch.tmp')
+    writeFileSync(p, Buffer.alloc(1024, 1))
+    w.foreignTmpPath = p
+  })
+
+  reg.define(/^store "notes" has a quarantined suspect backup of 308 KB from 3 days ago$/, (w) => {
+    freshHome(w)
+    seedStore(w, 'notes')
+    const p = join(storesDir(w), 'notes', 'treecontext.db.pre-migration-v37.bak.suspect-1700000000000-deadbeef')
+    writeFileSync(p, Buffer.alloc(308 * 1024, 2))
+    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000)
+    utimesSync(p, threeDaysAgo, threeDaysAgo)
+    w.suspectPath = p
+  })
+
+  reg.define(/^store "notes" has an incomplete pre-migration backup temp file of 512 KB from 2 days ago$/, (w) => {
+    freshHome(w)
+    seedStore(w, 'notes')
+    const p = join(storesDir(w), 'notes', 'treecontext.db.pre-migration-v37.bak.42424.aabbccddeeff.tmp')
+    writeFileSync(p, Buffer.alloc(512 * 1024, 3))
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    utimesSync(p, twoDaysAgo, twoDaysAgo)
+    w.tmpPath = p
+  })
+
   reg.define(/^no store has a pre-migration backup$/, () => {
     // only the hand-made files exist
   })
@@ -306,5 +337,50 @@ export const backupVisibilityDefiner = (reg: Registry<World>): void => {
         expect(row.fix ?? '', `${row.check} fix must not mention ${name}`).not.toContain(name)
       }
     }
+  })
+
+  reg.define(/^the foreign temp file is not mentioned anywhere in the report$/, (w) => {
+    const name = basename(w.foreignTmpPath!)
+    expect(w.rows!.length).toBeGreaterThan(0)
+    for (const row of w.rows!) {
+      expect(row.detail, `${row.check} must not mention ${name}`).not.toContain(name)
+      expect(row.fix ?? '', `${row.check} fix must not mention ${name}`).not.toContain(name)
+    }
+  })
+
+  reg.define(/^the report lists the suspect backup with its store name, size 308 KB, and age in days$/, (w) => {
+    const name = basename(w.suspectPath!)
+    const row = backupRows(w.rows!).find((r) => r.detail.includes('notes:') && r.detail.includes(name))
+    expect(row, `doctor must report suspect backup ${name}`).toBeDefined()
+    expect(row!.status).toBe('warn')
+    expect(row!.detail).toContain(formatBytes(308 * 1024))
+    expect(row!.detail).toMatch(/\b3d\b/)
+  })
+
+  reg.define(/^the suspect backup warning says it is safe to remove by hand$/, (w) => {
+    const name = basename(w.suspectPath!)
+    const row = backupRows(w.rows!).find((r) => r.detail.includes(name))
+    expect(row!.fix).toMatch(/safe to remove by hand/i)
+    expect(row!.fix).toContain(w.suspectPath!)
+  })
+
+  reg.define(/^the suspect backup file still exists on disk$/, (w) => {
+    expect(existsSync(w.suspectPath!)).toBe(true)
+  })
+
+  reg.define(/^the report lists the backup temp file with its store name, size 512 KB, and age in days$/, (w) => {
+    const name = basename(w.tmpPath!)
+    const row = backupRows(w.rows!).find((r) => r.detail.includes('notes:') && r.detail.includes(name))
+    expect(row, `doctor must report backup temp file ${name}`).toBeDefined()
+    expect(row!.status).toBe('warn')
+    expect(row!.detail).toContain(formatBytes(512 * 1024))
+    expect(row!.detail).toMatch(/\b2d\b/)
+  })
+
+  reg.define(/^the backup temp warning says it is safe to remove by hand$/, (w) => {
+    const name = basename(w.tmpPath!)
+    const row = backupRows(w.rows!).find((r) => r.detail.includes(name))
+    expect(row!.fix).toMatch(/safe to remove by hand/i)
+    expect(row!.fix).toContain(w.tmpPath!)
   })
 }

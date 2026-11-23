@@ -55,11 +55,11 @@ import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js
 import { freshHomeDir, seedAuditStore, storesDirIn, COLLIDING_A, COLLIDING_B } from '../helpers/store-fixtures.js'
 import { SAFE_STORE_RE } from '../../src/tools/store-name.js'
 import { SCHEMA_SQL } from '../../src/persistence/schema.js'
-import { resolveStoreName, lookupStoreName } from '../../src/server/bindings.js'
-import type { Bindings, SuccessionEvent } from '../../src/server/bindings.js'
+import { resolveStoreName, lookupStoreName, publishFirstBinding, repointBindings } from '../../src/server/bindings.js'
+import type { SuccessionEvent } from '../../src/server/bindings.js'
+import { allBindings, bindingFiles, bindingsBytes, bindingsDirOf, writeBindingFile, type DiskBinding } from '../helpers/bindings-dir.js'
 
-const readBindings = (path: string): Bindings =>
-  JSON.parse(readFileSync(path, 'utf8')) as Bindings
+const PUBLISH_DRIVER = fileURLToPath(new URL('../helpers/bindings-driver.ts', import.meta.url))
 
 /** The concurrency scenario's real-process machinery: six drivers, one
  *  bindings file, a filesystem barrier so the overlap is genuine. The
@@ -69,13 +69,19 @@ const RESOLVE_DRIVER = fileURLToPath(new URL('../helpers/resolve-driver.ts', imp
 const execFileAsync = promisify(execFile)
 
 type Resolved = { storeName: string; source: string }
-type Entry = Bindings['projects'][string]
+type Entry = DiskBinding
 
 interface World {
   defer: (fn: () => void | Promise<void>) => void
   dir?: string
   bindingsPath?: string
+  bindingsDir?: string
   corruptPath?: string
+  fp?: string
+  bindingFile?: string
+  elapsed?: number
+  partial?: string
+  answers?: string[]
   proj?: string
   resolvedName?: string
   resolved?: Resolved
@@ -95,13 +101,14 @@ interface World {
   pkgB?: string
   storeA?: string
   storeB?: string
-  beforeEntries?: Bindings['projects']
+  beforeEntries?: Record<string, DiskBinding>
   victimStore?: string
   victimEntry?: Entry
   resolvedList?: Resolved[]
   projectStore?: string
   worktree?: string
   stores?: string[]
+  agedStore?: string
   linkA?: string
   linkB?: string
   status?: number | null
@@ -129,6 +136,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     const dir = freshHomeDir(w, 'tc-bindings-')
     w.dir = dir
     w.bindingsPath = join(dir, 'bindings.json')
+    w.bindingsDir = bindingsDirOf(w.bindingsPath)
     w.corruptPath = `${w.bindingsPath}.corrupt`
     w.proj = join(dir, 'proj')
     mkdirSync(w.proj)
@@ -174,7 +182,20 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     git(path, 'commit -qm seed')
   }
 
-  const bindingEntries = (w: World): Bindings['projects'] => readBindings(w.bindingsPath!).projects
+  /** What a reader sees: each binding file, bindings.json for a fingerprint with none. */
+  const bindingEntries = (w: World): Record<string, DiskBinding> => allBindings(w.bindingsPath!)
+
+  /** Resolve proj once, so its binding file exists; returns its fingerprint and path. */
+  const bindProj = (w: World): void => {
+    resolveStoreName(w.proj!)
+    const fps = Object.keys(bindingFiles(w.bindingsPath!))
+    expect(fps).toHaveLength(1)
+    w.fp = fps[0]!
+    w.bindingFile = join(w.bindingsDir!, `${w.fp}.json`)
+  }
+
+  const sideFiles = (w: World): string[] =>
+    existsSync(w.bindingsDir!) ? readdirSync(w.bindingsDir!).filter((n) => n.includes('.corrupt')) : []
 
   const entryNaming = (w: World, store: string): Entry | undefined =>
     Object.values(bindingEntries(w)).find((e) => e.store === store)
@@ -183,68 +204,75 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
    *  fingerprints two distinguishable stores without hand-computing a
    *  fingerprint the resolver would have to agree with. */
   const renameBoundStore = (w: World, from: string, to: string): void => {
-    const b = readBindings(w.bindingsPath!)
-    const fp = Object.entries(b.projects).find(([, e]) => e.store === from)![0]
-    b.projects[fp]!.store = to
-    writeFileSync(w.bindingsPath!, JSON.stringify(b, null, 2))
+    const [fp, entry] = Object.entries(bindingFiles(w.bindingsPath!)).find(([, e]) => e.store === from)!
+    writeBindingFile(w.bindingsPath!, fp, { ...entry, store: to })
   }
 
   /** Seed a real binding for proj, then vandalize its store value and
    *  plant a valid neighbor. Returns the neighbor's fingerprint key. */
   const seedUnsafeBesideNeighbor = (w: World): string => {
-    resolveStoreName(w.proj!)
-    const seeded = readBindings(w.bindingsPath!)
-    const fp = Object.keys(seeded.projects)[0]!
-    seeded.projects[fp]!.store = '../evil'
+    bindProj(w)
+    const [, own] = Object.entries(bindingFiles(w.bindingsPath!))[0]!
+    writeBindingFile(w.bindingsPath!, w.fp!, { ...own, store: '../evil' })
     const neighborFp = 'feedfacecafef00d'
-    seeded.projects[neighborFp] = { store: 'neighbor-store', updatedAt: 1, source: 'path' }
-    writeFileSync(w.bindingsPath!, JSON.stringify(seeded, null, 2))
+    writeBindingFile(w.bindingsPath!, neighborFp, { store: 'neighbor-store', updatedAt: 1, source: 'path' })
     return neighborFp
   }
 
   // ── Preserve, never clobber ────────────────────────────────────────
 
-  reg.define(/^a bindings file holding unparseable bytes$/, (w) => {
+  reg.define(/^a project's binding file holding unparseable bytes, written long ago$/, (w) => {
     freshWorld(w)
-    writeFileSync(w.bindingsPath!, '{ these bytes are not JSON')
+    bindProj(w)
+    writeFileSync(w.bindingFile!, '{ these bytes are not JSON')
+    // Past the grace a file that does not parse may still be a writer's.
+    const past = (Date.now() - 60_000) / 1000
+    utimesSync(w.bindingFile!, past, past)
   })
 
   reg.define(/^a project resolves its store name$/, (w) => {
+    const t0 = Date.now()
     w.resolvedName = resolveStoreName(w.proj!).storeName
+    w.elapsed = Date.now() - t0
   })
 
   reg.define(/^the original bytes survive in a corrupt side-file$/, (w) => {
-    expect(readFileSync(w.corruptPath!, 'utf8')).toBe('{ these bytes are not JSON')
+    const aside = sideFiles(w)
+    expect(aside).toHaveLength(1)
+    expect(aside[0]).toMatch(new RegExp(`^${w.fp}\\.json\\.corrupt-`))
+    expect(readFileSync(join(w.bindingsDir!, aside[0]!), 'utf8')).toBe('{ these bytes are not JSON')
   })
 
-  // Merged: the corrupt-file and dead-lock scenarios pin the identical
+  // Merged: the corrupt-file and dead-writer scenarios pin the identical
   // observable.
-  reg.define(/^the bindings file holds the fresh binding$/, (w) => {
-    const entries = Object.values(readBindings(w.bindingsPath!).projects)
-    expect(entries).toHaveLength(1)
-    expect(entries[0]!.store).toBe(w.resolvedName)
+  reg.define(/^the project's binding file holds the fresh binding$/, (w) => {
+    const files = bindingFiles(w.bindingsPath!)
+    expect(Object.values(files).map((e) => e.store)).toEqual([w.resolvedName])
+    expect(existsSync(w.bindingsPath!)).toBe(false)
   })
 
-  reg.define(/^a bindings file marked with a future version and holding another project's binding$/, (w) => {
+  reg.define(/^a project's binding file marked with a future version$/, (w) => {
     freshWorld(w)
-    w.futureFile = JSON.stringify({
-      version: 2,
-      projects: { cafecafecafecafe: { store: 'someone-elses-store', updatedAt: 1, source: 'git' } },
-    })
-    writeFileSync(w.bindingsPath!, w.futureFile)
+    bindProj(w)
+    w.futureFile = JSON.stringify({ version: 2, store: 'someone-elses-store', updatedAt: 1, source: 'git' })
+    writeFileSync(w.bindingFile!, w.futureFile)
   })
 
-  reg.define(/^the original file survives in the corrupt side-file with the other binding intact$/, (w) => {
-    expect(readFileSync(w.corruptPath!, 'utf8')).toBe(w.futureFile)
-    const sideFiled = readBindings(w.corruptPath!)
-    expect(sideFiled.projects['cafecafecafecafe']!.store).toBe('someone-elses-store')
+  reg.define(/^the original file survives in a corrupt side-file with its store intact$/, (w) => {
+    const aside = sideFiles(w)
+    expect(aside).toHaveLength(1)
+    expect(readFileSync(join(w.bindingsDir!, aside[0]!), 'utf8')).toBe(w.futureFile)
+    expect(JSON.parse(w.futureFile!).store).toBe('someone-elses-store')
+    expect(bindingFiles(w.bindingsPath!)[w.fp!]!.store).toBe(w.resolvedName)
   })
 
-  reg.define(/^a bindings path that is a symlink to a foreign file$/, (w) => {
+  reg.define(/^a project's binding file that is a symlink to a foreign file$/, (w) => {
     freshWorld(w)
+    bindProj(w)
+    rmSync(w.bindingFile!)
     w.target = join(w.dir!, 'foreign.json')
-    writeFileSync(w.target, '{"foreign":true}')
-    symlinkSync(w.target, w.bindingsPath!)
+    writeFileSync(w.target, '{"version":1,"store":"foreign-store","updatedAt":1,"source":"git"}')
+    symlinkSync(w.target, w.bindingFile!)
   })
 
   reg.define(/^a safe store name is still derived$/, (w) => {
@@ -252,9 +280,28 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
   })
 
   reg.define(/^the symlink and its target are untouched$/, (w) => {
-    expect(lstatSync(w.bindingsPath!).isSymbolicLink()).toBe(true)
-    expect(readFileSync(w.target!, 'utf8')).toBe('{"foreign":true}')
-    expect(existsSync(w.corruptPath!)).toBe(false)
+    expect(w.resolvedName).not.toBe('foreign-store')
+    expect(lstatSync(w.bindingFile!).isSymbolicLink()).toBe(true)
+    expect(readFileSync(w.target!, 'utf8')).toBe('{"version":1,"store":"foreign-store","updatedAt":1,"source":"git"}')
+    expect(sideFiles(w)).toEqual([])
+  })
+
+  reg.define(/^a bindings directory that is a symlink to a foreign directory holding this project's binding$/, (w) => {
+    freshWorld(w)
+    bindProj(w)
+    rmSync(w.bindingsDir!, { recursive: true })
+    w.target = join(w.dir!, 'foreign-dir')
+    mkdirSync(w.target)
+    writeFileSync(join(w.target, `${w.fp}.json`), '{"version":1,"store":"foreign-store","updatedAt":1,"source":"git"}')
+    symlinkSync(w.target, w.bindingsDir!)
+    w.before = readdirSync(w.target).join(',')
+  })
+
+  reg.define(/^the foreign directory is untouched$/, (w) => {
+    expect(w.resolvedName).not.toBe('foreign-store')
+    expect(lstatSync(w.bindingsDir!).isSymbolicLink()).toBe(true)
+    expect(readdirSync(w.target!).join(',')).toBe(w.before)
+    expect(readFileSync(join(w.target!, `${w.fp}.json`), 'utf8')).toBe('{"version":1,"store":"foreign-store","updatedAt":1,"source":"git"}')
   })
 
   // ── Concurrency (§3.6) ─────────────────────────────────────────────
@@ -297,45 +344,166 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     }
   })
 
-  reg.define(/^the bindings file holds all six bindings$/, (w) => {
-    expect(Object.keys(readBindings(w.bindingsPath!).projects)).toHaveLength(6)
-  })
-
-  reg.define(/^another writer holds the bindings lock$/, (w) => {
-    freshWorld(w)
-    // A FRESH lock file: below the stale bound, so the resolver waits
-    // its bounded deadline and then defers — this scenario pays those
-    // ~2 seconds on purpose.
-    // A live holder's pid: a lock whose pid is gone is broken at once.
-    writeFileSync(`${w.bindingsPath!}.lock`, String(process.pid))
-  })
-
-  reg.define(/^no binding is persisted while the lock is held$/, (w) => {
+  reg.define(/^each of the six projects has its own binding file holding its binding$/, (w) => {
+    const files = bindingFiles(w.bindingsPath!)
+    expect(Object.keys(files)).toHaveLength(6)
+    expect(new Set(Object.values(files).map((e) => e.store)).size).toBe(6)
     expect(existsSync(w.bindingsPath!)).toBe(false)
   })
 
-  reg.define(/^the resolution after the lock is released persists the binding$/, (w) => {
-    rmSync(`${w.bindingsPath!}.lock`)
-    // Derived names are deterministic per directory, so the deferred
-    // and the persisted resolution agree without coordination.
-    expect(resolveStoreName(w.proj!).storeName).toBe(w.resolvedName)
-    const entries = Object.values(readBindings(w.bindingsPath!).projects)
-    expect(entries).toHaveLength(1)
-    expect(entries[0]!.store).toBe(w.resolvedName)
-  })
-
-  reg.define(/^a bindings lock file left behind by a writer that died$/, (w) => {
+  reg.define(/^one unbound project$/, (w) => {
     freshWorld(w)
-    const lockPath = `${w.bindingsPath!}.lock`
-    writeFileSync(lockPath, '424242')
-    // utimesSync takes epoch SECONDS — ms would stamp the lock into
-    // the far future and make it unbreakable forever.
-    const past = (Date.now() - 60_000) / 1000
-    utimesSync(lockPath, past, past)
+    w.fp = createHash('sha256').update('one unbound project').digest('hex').slice(0, 16)
   })
 
-  reg.define(/^the stale lock file is gone$/, (w) => {
-    expect(existsSync(`${w.bindingsPath!}.lock`)).toBe(false)
+  reg.define(/^six processes each publish a first binding for it at the same moment, each naming a different store$/, async (w) => {
+    const barrier = join(w.dir!, 'barrier')
+    mkdirSync(barrier)
+    const childEnv = sandboxedSpawnEnv(w.dir!, { TREECONTEXT_BINDINGS_FILE: w.bindingsPath! })
+    const children = Array.from({ length: 6 }, (_, i) => execFileAsync(
+      process.execPath, nodeTsArgs(PUBLISH_DRIVER, [barrier, 'publish', `${w.fp}=proposed-${i}`]),
+      { env: childEnv, timeout: 60_000 },
+    ))
+    const deadline = Date.now() + 30_000
+    while (readdirSync(barrier).filter((f) => f.startsWith('ready-')).length < 6) {
+      if (Date.now() > deadline) throw new Error('drivers never reached the barrier')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    writeFileSync(join(barrier, 'go'), '')
+    w.answers = (await Promise.all(children)).map((r) => (JSON.parse(r.stdout) as string[])[0]!)
+  })
+
+  reg.define(/^the project has one binding file, naming one of the six stores$/, (w) => {
+    const files = bindingFiles(w.bindingsPath!)
+    expect(Object.keys(files)).toEqual([w.fp])
+    expect(files[w.fp!]!.store).toMatch(/^proposed-[0-5]$/)
+  })
+
+  reg.define(/^every process answered with the store that file names$/, (w) => {
+    expect(w.answers).toEqual(Array(6).fill(bindingFiles(w.bindingsPath!)[w.fp!]!.store))
+  })
+
+  reg.define(/^a project's binding file still being written, its bytes incomplete$/, (w) => {
+    freshWorld(w)
+    bindProj(w)
+    w.partial = '{"version":1,"store":"slow-wri'
+    writeFileSync(w.bindingFile!, w.partial)
+  })
+
+  reg.define(/^the file being written is left exactly as it was$/, (w) => {
+    expect(readFileSync(w.bindingFile!, 'utf8')).toBe(w.partial)
+    expect(sideFiles(w)).toEqual([])
+  })
+
+  reg.define(/^once its writer has finished, the next resolution answers with the store it wrote$/, (w) => {
+    expect(w.resolvedName).not.toBe('slow-writer')
+    writeFileSync(w.bindingFile!, JSON.stringify({ version: 1, store: 'slow-writer', updatedAt: 1, source: 'path' }) + '\n')
+    expect(resolveStoreName(w.proj!).storeName).toBe('slow-writer')
+  })
+
+  reg.define(/^a temporary file left in the bindings directory by a writer that died before publishing$/, (w) => {
+    freshWorld(w)
+    // A dead writer's temporary file: its process is gone, and its bytes
+    // are the binding it never linked.
+    mkdirSync(w.bindingsDir!, { recursive: true })
+    const dead = execSync(`"${process.execPath}" -e "process.stdout.write(String(process.pid))"`, { encoding: 'utf8' })
+    writeFileSync(join(w.bindingsDir!, `.tmp-${dead}-abcdef012345`), '{"version":1,"store":"never-publi')
+  })
+
+  reg.define(/^the resolution waited for nothing$/, (w) => {
+    // A first resolution pays two git probes and a few file operations; the
+    // lock this replaced waited out a dead holder's 30 seconds.
+    expect(w.elapsed!).toBeLessThan(5_000)
+    expect(readdirSync(w.bindingsDir!).filter((n) => n.startsWith('.tmp-'))).toHaveLength(1)
+  })
+
+  reg.define(/^a bindings\.json an older build wrote, holding this project's binding and another project's$/, (w) => {
+    freshWorld(w)
+    bindProj(w)
+    const own = bindingFiles(w.bindingsPath!)[w.fp!]!
+    rmSync(w.bindingsDir!, { recursive: true })
+    w.before = JSON.stringify({
+      version: 1,
+      projects: {
+        [w.fp!]: { ...own, store: 'older-build-store' },
+        cafecafecafecafe: { store: 'other-project-store', updatedAt: 1, source: 'git' },
+      },
+    }, null, 2) + '\n'
+    writeFileSync(w.bindingsPath!, w.before)
+  })
+
+  reg.define(/^the resolved name is the one bindings\.json names for it$/, (w) => {
+    expect(w.resolvedName).toBe('older-build-store')
+  })
+
+  reg.define(/^the project's binding file now holds that binding$/, (w) => {
+    expect(Object.keys(bindingFiles(w.bindingsPath!))).toEqual([w.fp])
+    expect(bindingFiles(w.bindingsPath!)[w.fp!]!.store).toBe('older-build-store')
+  })
+
+  reg.define(/^bindings\.json is byte-identical afterwards$/, (w) => {
+    expect(readFileSync(w.bindingsPath!, 'utf8')).toBe(w.before)
+  })
+
+  reg.define(/^the other project's binding is still read from bindings\.json$/, (w) => {
+    expect(existsSync(join(w.bindingsDir!, 'cafecafecafecafe.json'))).toBe(false)
+    expect(bindingEntries(w)['cafecafecafecafe']!.store).toBe('other-project-store')
+  })
+
+  reg.define(/^ten bindings naming one store and a repoint to another that stopped after moving three$/, (w) => {
+    freshWorld(w)
+    w.stores = []
+    // The tenth is only in an older build's bindings.json, so no file holds it yet.
+    for (let i = 0; i < 9; i++) {
+      const fp = `00000000000001${i.toString(16).padStart(2, '0')}`
+      writeBindingFile(w.bindingsPath!, fp, { store: i < 3 ? 'merged-into' : 'merged-from', updatedAt: 1000 + i, source: i % 2 ? 'git' : 'path' })
+    }
+    writeFileSync(w.bindingsPath!, JSON.stringify({ version: 1, projects: { '0000000000000109': { store: 'merged-from', updatedAt: 1009, source: 'git' } } }))
+  })
+
+  reg.define(/^the repoint runs again while a hook publishes one of them from bindings\.json$/, async (w) => {
+    // A real repoint process, paused after its first listing of the bindings:
+    // the hook's file lands where that pass has already looked, so only a
+    // second pass can move it.
+    const pause = join(w.dir!, 'pause')
+    mkdirSync(pause)
+    const run = execFileAsync(process.execPath, nodeTsArgs(PUBLISH_DRIVER, ['-', 'repoint', 'merged-from', 'merged-into']), {
+      env: sandboxedSpawnEnv(w.dir!, { TREECONTEXT_BINDINGS_FILE: w.bindingsPath!, PAUSE_DIR: pause, PAUSE_AT: 'readdir' }), timeout: 60_000,
+    })
+    const deadline = Date.now() + 30_000
+    while (!existsSync(join(pause, 'paused'))) {
+      if (Date.now() > deadline) throw new Error('the repoint never listed the bindings')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    // What the resolver writes on its hit of bindings.json's entry: the entry, as its file.
+    writeBindingFile(w.bindingsPath!, '0000000000000109', { store: 'merged-from', updatedAt: 1009, source: 'git' })
+    writeFileSync(join(pause, 'resume'), '')
+    expect((JSON.parse((await run).stdout) as unknown[])[0]).toEqual({ changed: 7, persisted: true, health: 'ok' })
+  })
+
+  reg.define(/^all ten bindings name the store it points at, each keeping its source and its age$/, (w) => {
+    const files = bindingFiles(w.bindingsPath!)
+    expect(Object.keys(files)).toHaveLength(10)
+    for (let i = 0; i < 10; i++) {
+      expect(files[`00000000000001${i.toString(16).padStart(2, '0')}`]).toEqual({
+        version: 1, store: 'merged-into', updatedAt: 1000 + i, source: i % 2 ? 'git' : 'path',
+      })
+    }
+  })
+
+  reg.define(/^a predecessor's binding that a repoint has just moved to a new store$/, (w) => {
+    freshWorld(w)
+    writeBindingFile(w.bindingsPath!, '0000000000000a01', { store: 'before-merge', updatedAt: 1, source: 'path' })
+    expect(repointBindings('before-merge', 'after-merge')).toEqual({ changed: 1, persisted: true, health: 'ok' })
+  })
+
+  reg.define(/^a successor that read the predecessor before the move publishes its carried-forward binding$/, (w) => {
+    w.answers = [publishFirstBinding('0000000000000a02', 'before-merge', ['0000000000000a01']).store]
+  })
+
+  reg.define(/^the successor's binding names the new store$/, (w) => {
+    expect(w.answers).toEqual(['after-merge'])
+    expect(bindingFiles(w.bindingsPath!)['0000000000000a02']).toMatchObject({ store: 'after-merge', source: 'carried-forward' })
   })
 
   // ── Unsafe values ──────────────────────────────────────────────────
@@ -343,7 +511,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
   reg.define(/^a bindings file where this project's entry names an unsafe store beside a valid neighbor$/, (w) => {
     freshWorld(w)
     w.neighborFp = seedUnsafeBesideNeighbor(w)
-    w.before = readFileSync(w.bindingsPath!, 'utf8')
+    w.before = bindingsBytes(w.bindingsPath!)
   })
 
   reg.define(/^the project resolves its store name$/, (w) => {
@@ -356,9 +524,9 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
   })
 
   reg.define(/^the neighbor's binding survives the rewrite$/, (w) => {
-    const after = readBindings(w.bindingsPath!)
-    expect(after.projects[w.neighborFp!]!.store).toBe('neighbor-store')
-    expect(Object.values(after.projects).map((p) => p.store)).toContain(w.resolvedName)
+    const after = bindingFiles(w.bindingsPath!)
+    expect(after[w.neighborFp!]!.store).toBe('neighbor-store')
+    expect(after[w.fp!]!.store).toBe(w.resolvedName)
   })
 
   reg.define(/^the binding is looked up read-only$/, (w) => {
@@ -369,8 +537,8 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     expect(w.looked).toBeNull()
   })
 
-  reg.define(/^the bindings file is unchanged$/, (w) => {
-    expect(readFileSync(w.bindingsPath!, 'utf8')).toBe(w.before)
+  reg.define(/^the bindings are unchanged$/, (w) => {
+    expect(bindingsBytes(w.bindingsPath!)).toBe(w.before)
   })
 
   // ── Backup refusal / legacy sticky ─────────────────────────────────
@@ -378,6 +546,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
   reg.define(/^a project directory with no binding$/, (w) => {
     freshWorld(w)
     expect(existsSync(w.bindingsPath!)).toBe(false)
+    expect(existsSync(w.bindingsDir!)).toBe(false)
   })
 
   reg.define(/^backup runs from that directory$/, (w) => {
@@ -396,6 +565,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
 
   reg.define(/^no binding was created$/, (w) => {
     expect(existsSync(w.bindingsPath!)).toBe(false)
+    expect(existsSync(w.bindingsDir!)).toBe(false)
     expect(existsSync(join(w.dir!, 'out.db'))).toBe(false)
   })
 
@@ -413,6 +583,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
 
   reg.define(/^no binding was created and the sticky survives$/, (w) => {
     expect(existsSync(w.bindingsPath!)).toBe(false)
+    expect(existsSync(w.bindingsDir!)).toBe(false)
     expect(readFileSync(join(w.proj!, '.treecontext-store'), 'utf8')).toBe('legacy-notes\n')
   })
 
@@ -599,10 +770,8 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     // The scp spelling's own binding is then pointed at a second
     // store: the shape a project acquires when its two URL forms were
     // bound separately over its life, before succession existed.
-    const b = readBindings(w.bindingsPath!)
-    const scpFp = Object.entries(b.projects).find(([, e]) => e.source === 'carried-forward')![0]
-    b.projects[scpFp]!.store = 'repo-late'
-    writeFileSync(w.bindingsPath!, JSON.stringify(b, null, 2))
+    const [scpFp, scp] = Object.entries(bindingFiles(w.bindingsPath!)).find(([, e]) => e.source === 'carried-forward')!
+    writeBindingFile(w.bindingsPath!, scpFp, { ...scp, store: 'repo-late' })
   })
 
   reg.define(/^the remote is respelled a third way and the store is resolved$/, (w) => {
@@ -811,10 +980,14 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     w: World,
     entries: Array<{ store: string; source: string; updatedAt?: number }>,
   ): void => {
+    // Half as binding files, half in an older build's bindings.json: doctor
+    // reads both, and may write neither.
     const projects: Record<string, unknown> = {}
     entries.forEach((e, i) => {
-      projects[`${i}`.repeat(16).slice(0, 16)] =
-        { store: e.store, updatedAt: e.updatedAt ?? 1755000000000, source: e.source }
+      const fp = `${i}`.repeat(16).slice(0, 16)
+      const entry = { store: e.store, updatedAt: e.updatedAt ?? 1755000000000, source: e.source }
+      if (i % 2 === 0) writeBindingFile(w.bindingsPath!, fp, entry)
+      else projects[fp] = entry
     })
     writeFileSync(w.bindingsPath!, JSON.stringify({ version: 1, projects }, null, 2) + '\n')
   }
@@ -853,7 +1026,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
       { store: 'proj-ab12cd', source: 'path' },
       { store: 'proj', source: 'git' },
     ])
-    w.before = readFileSync(w.bindingsPath!, 'utf8')
+    w.before = bindingsBytes(w.bindingsPath!)
   })
 
   reg.define(/^doctor runs from an unrelated directory$/, (w) => {
@@ -884,8 +1057,8 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     expect(w.out).toMatch(/renamed before/)
   })
 
-  reg.define(/^bindings\.json is byte-identical afterwards$/, (w) => {
-    expect(readFileSync(w.bindingsPath!, 'utf8')).toBe(w.before)
+  reg.define(/^the bindings are byte-identical afterwards$/, (w) => {
+    expect(bindingsBytes(w.bindingsPath!)).toBe(w.before)
   })
 
   reg.define(/^neither store gained a write-ahead sidecar$/, (w) => {
@@ -898,6 +1071,9 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
 
   reg.define(/^a path binding to "my-app-abc123" with no git binding holding "my-app"$/, (w) => {
     freshWorld(w)
+    // Each decoy holds a store with an entry, so no other check (a store
+    // not on disk, an empty store) has cause to name it.
+    for (const name of ['my-app-abc123', 'unrelated-project', 'workbench-notes', 'workbench']) seedAuditStore(storesDir(w), name, { nodes: [{ content: 'an entry' }] })
     writeBindingsByHand(w, [
       { store: 'my-app-abc123', source: 'path' },
       { store: 'unrelated-project', source: 'git' },
@@ -973,7 +1149,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
       { store: 'colliding-store', source: 'path' },
       { store: 'deduped-store', source: 'git' },
     ])
-    w.before = readFileSync(w.bindingsPath!, 'utf8')
+    w.before = bindingsBytes(w.bindingsPath!)
     w.stamps = storeStamps(w, 'colliding-store', 'deduped-store')
   })
 
@@ -997,8 +1173,8 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     expect(w.out).toMatch(/Phase 3 digest migration retires the class/)
   })
 
-  reg.define(/^bindings\.json is byte-identical and neither store file changed$/, (w) => {
-    expect(readFileSync(w.bindingsPath!, 'utf8')).toBe(w.before)
+  reg.define(/^the bindings are byte-identical and neither store file changed$/, (w) => {
+    expect(bindingsBytes(w.bindingsPath!)).toBe(w.before)
     // Size, mtime, and directory contents: a read-only open cannot
     // leave a -wal behind, and a migration would leave all three.
     expect(storeStamps(w, 'colliding-store', 'deduped-store')).toBe(w.stamps)
@@ -1010,14 +1186,58 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
     seedAuditStore(storesDir(w), 'empty-store', {})
   })
 
+  // Serves the empty-store and the store-not-on-disk scenarios: the aged
+  // binding names the store the first Given staged.
   reg.define(/^a second bound store holding entries$/, (w) => {
     seedAuditStore(storesDir(w), 'lived-in-store', { nodes: [{ content: 'a note' }] })
+    const aged = w.agedStore ?? 'empty-store'
     writeBindingsByHand(w, [
-      { store: 'empty-store', source: 'path', updatedAt: w.boundAt! },
+      { store: aged, source: 'path', updatedAt: w.boundAt! },
       { store: 'lived-in-store', source: 'git' },
     ])
-    w.before = readFileSync(w.bindingsPath!, 'utf8')
-    w.stamps = storeStamps(w, 'empty-store', 'lived-in-store')
+    w.before = bindingsBytes(w.bindingsPath!)
+    w.stamps = storeStamps(w, ...[aged, 'lived-in-store'].filter((n) => existsSync(join(storesDir(w), n))))
+  })
+
+  reg.define(/^a binding written long ago to a store that is not on disk$/, (w) => {
+    freshWorld(w)
+    w.boundAt = Date.now() - 90 * 86400_000
+    w.agedStore = 'gone-store'
+  })
+
+  reg.define(/^the binding is reported as naming a store not on disk, with the age of its binding$/, (w) => {
+    const day = new Date(w.boundAt!).toISOString().slice(0, 10)
+    expect(w.out).toMatch(new RegExp(`Bindings to a store not on disk: gone-store \\(bound ${day}, 90 days ago\\) — `))
+    expect(w.out).toMatch(/one a repoint missed/)
+  })
+
+  reg.define(/^the store holding entries is not named among them$/, (w) => {
+    const row = w.out!.split('\n').find((l) => l.includes('Bindings to a store not on disk:'))
+    expect(row, w.out).toBeDefined()
+    // The stores the row lists, each before its age: exactly the one not on disk.
+    const listed = row!.slice(row!.indexOf(': ') + 2).split(' — ')[0]!.split('; ').map((x) => x.split(' (')[0])
+    expect(listed).toEqual(['gone-store'])
+    expect(storeStamps(w, 'lived-in-store')).toBe(w.stamps)
+  })
+
+  reg.define(/^a carried-forward binding naming a store while the binding it was carried from names another$/, (w) => {
+    freshWorld(w)
+    seedStore(w, 'went-past', 2)
+    seedStore(w, 'moved-to', 5)
+    writeBindingFile(w.bindingsPath!, 'aaaaaaaaaaaaaaaa', { store: 'moved-to', updatedAt: 1755000000000, source: 'path' })
+    writeBindingFile(w.bindingsPath!, 'bbbbbbbbbbbbbbbb', { store: 'went-past', updatedAt: 1755000000001, source: 'carried-forward', from: ['aaaaaaaaaaaaaaaa'] })
+    // A carried-forward binding that still agrees with its predecessor is no finding.
+    writeBindingFile(w.bindingsPath!, 'cccccccccccccccc', { store: 'moved-to', updatedAt: 1755000000002, source: 'carried-forward', from: ['aaaaaaaaaaaaaaaa'] })
+    w.before = bindingsBytes(w.bindingsPath!)
+  })
+
+  reg.define(/^the binding is reported as a warning with the repoint command that moves it$/, (w) => {
+    const lines = w.out!.split('\n')
+    const rows = lines.filter((l) => l.startsWith('[warn] Bindings a repoint went past:'))
+    expect(rows, w.out).toHaveLength(1)
+    expect(rows[0]).toMatch(/bbbbbbbbbbbbbbbb\) carried forward onto went-past names it still, while the binding it was carried from now names moved-to/)
+    const idx = lines.indexOf(rows[0]!)
+    expect(lines[idx + 1]).toBe('       fix: treecontext stores merge went-past moved-to --repoint --yes (the merge itself is idempotent)')
   })
 
   reg.define(/^the empty store is reported with the age of its binding$/, (w) => {
@@ -1030,7 +1250,7 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
   reg.define(/^the store holding entries is not named$/, (w) => {
     // step-lint: allow unearned-absence -- guarded: the Givens seed lived-in-store and bind it but assert nothing; the first positive is the previous Then's empty-store regex (store-bindings.steps.ts:1025), whose 'among 2 bound stores' shows doctor read lived-in-store's binding
     expect(w.out).not.toMatch(/lived-in-store/)
-    expect(readFileSync(w.bindingsPath!, 'utf8')).toBe(w.before)
+    expect(bindingsBytes(w.bindingsPath!)).toBe(w.before)
     expect(storeStamps(w, 'empty-store', 'lived-in-store')).toBe(w.stamps)
   })
 

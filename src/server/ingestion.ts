@@ -24,6 +24,7 @@ import { StoreLockedError } from '../errors/index.js'
 import { extractInsertEcho, extractRefusalId, isInsertEchoTool, extractStatusNamespace, isStatusEchoTool } from './echo-correlation.js'
 import {
   writeSessionNamespaceAnnotation,
+  readSessionNamespaceAnnotation,
   sweepSessionNamespaceAnnotations,
   type SessionNamespaceAnnotation,
 } from '../session-beacon.js'
@@ -46,7 +47,7 @@ import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText, outageGapsByLane, outageGapText } from '../hooks/gap-ledger.js'
 import { noteOutage } from '../persistence/outage.js'
-import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, SESSION_END_KIND, type HeldEvent } from '../persistence/held-events.js'
+import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, settleCutGaps, SESSION_END_KIND, type HeldEvent } from '../persistence/held-events.js'
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
@@ -131,6 +132,10 @@ export interface IngestionOptions {
  *  the loop that writes it stops, and nothing in this process drains the
  *  store again, so a second line would only repeat the first. */
 let staleDrainWarned = false
+
+/** The store_config key an outage's lost event is marked counted under, by
+ *  its gap record's id (#29). */
+export const GAP_MEMBER_KEY_PREFIX = 'gap_member:'
 
 export class IngestionLoop {
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -477,14 +482,40 @@ export class IngestionLoop {
     try { claim = claimHookGaps(storePath, this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}) } catch { return }
     if (claim.gaps.length === 0) { claim.done(); return }
     let all = true
-    for (const { g, span } of outageGapsByLane(claim.gaps)) {
+    // #29: an outage's lost event is counted once by its own id, whatever
+    // claim it is read in again: one already counted (its member mark) is
+    // passed over before the lane's events are grouped, so a claim read
+    // again never hides a later event of the same lane behind the first.
+    const member = (id: string): string => `${GAP_MEMBER_KEY_PREFIX}${id}`
+    const counted = (id: string | undefined): boolean => {
+      if (id === undefined) return false
+      try { return this.ctx.store.database.prepare('SELECT 1 FROM store_config WHERE key = ?').get(member(id)) !== undefined } catch { return false }
+    }
+    const fresh = claim.gaps.filter((g) => g.outage !== true || !counted(g.id))
+    for (const { g, span } of outageGapsByLane(fresh)) {
       try {
         const db = this.ctx.store.database
+        const members = span !== null ? fresh.filter((x) => x.outage === true && `${x.sessionId ?? ''}\n${x.agentId ?? ''}\n${x.outageId ?? ''}` === `${g.sessionId ?? ''}\n${g.agentId ?? ''}\n${g.outageId ?? ''}`) : []
+        // The members' marks and the lane's loss count commit together, after
+        // the row: a crash between the two leaves the row, and the next read
+        // counts what its marks do not yet say was counted.
+        const countLost = (): void => {
+          if (span === null || !g.sessionId) return
+          db.transaction(() => {
+            let n = 0
+            for (const m of members) {
+              if (m.id === undefined || counted(m.id)) continue
+              db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(member(m.id), String(g.id ?? ''))
+              n++
+            }
+            if (n > 0) noteOutage(db, g.sessionId!, g.outageId, { from: span.from, to: span.to, lost: n })
+          }, { mode: 'immediate' })
+        }
         // Only the drain's own capture-gap row answers: its label, which the
         // insert tool never lets a caller set, and the ledger record's id,
         // which it drops from every caller's row (server.ts).
         const seen = db.prepare(`SELECT 1 FROM nodes n WHERE COALESCE(n.source_label, '') = 'capture-gap' AND json_extract(n.metadata_json, '$.source') = 'capture-gap' AND json_extract(n.metadata_json, '$.gap_id') = ? AND ${ownLaneRowSql('n')} LIMIT 1`).get(g.id ?? '')
-        if (seen) continue
+        if (seen) { countLost(); continue }
         // D421: a gap of a client whose hooks register no self is filed as
         // that client's captured rows are: in its worker's lane, else
         // writer unknown, never main's by the pre-stamp rule.
@@ -514,7 +545,7 @@ export class IngestionLoop {
         })
         // D564: the events an outage lost, counted for the line beside the
         // result of a run of their session, with their span.
-        if (span !== null && g.sessionId) { try { noteOutage(db, g.sessionId, g.outageId, { from: span.from, to: span.to, lost: span.events }) } catch { /* the gap row says it */ } }
+        countLost()
         // D408: a call whose result was dropped here and whose no-result or
         // no-turn-end entry landed first is one call: that entry is marked
         // resolved by this gap row, never deleted.
@@ -614,6 +645,18 @@ export class IngestionLoop {
           if (e.kind === SESSION_END_KIND) resumeEnds.push(e)
           return held
         } : undefined
+        // #28: an event lands in the namespace its live hook would have used:
+        // the one the hook resolved and kept with it, else (a line kept
+        // before it kept one) its session's namespace annotation; the
+        // serving namespace where neither names one.
+        const landIn = land ? async (e: HeldEvent): Promise<boolean> => {
+          const ns = e.namespace !== undefined ? e.namespace : (readSessionNamespaceAnnotation(storePath, e.sessionId)?.namespace ?? null)
+          const target = ns === null ? null : (await this.handleFor(ns)) as Partial<{ landHeldEvent(e: HeldEvent): boolean }>
+          if (target === null || target === (this.ctx as unknown) || typeof target.landHeldEvent !== 'function') return land(e)
+          const held = target.landHeldEvent(e)
+          if (e.kind === SESSION_END_KIND) resumeEnds.push(e)
+          return held
+        } : undefined
         // Neon 4 (second reading): a "resume" end that waited beside the
         // store and upgraded a fork as it landed writes the link's markers
         // as the live end hook would (hooks/fork-event.ts markResumeEndLinks);
@@ -646,7 +689,7 @@ export class IngestionLoop {
           // when a ledger is there: the hooks' modules are no server's
           // until then.
           const { settleWaitingEvents } = await import('../hooks/door-replay.js')
-          const r = await settleWaitingEvents(raw, this.ctx.store.database, this.storePath, { ...grace, land, stopping: () => this.isStopped })
+          const r = await settleWaitingEvents(raw, this.ctx.store.database, this.storePath, { ...grace, land: landIn!, stopping: () => this.isStopped })
           await afterLanding()
           if (r.moved + r.setAside + r.putBack > 0) dbg('ingest', 'pending events landed and replayed', { ...r })
         } else {
@@ -656,6 +699,8 @@ export class IngestionLoop {
           // A waiting mark no pending line names (an event that could not
           // be kept) is let go here too.
           clearWaitingMarks(this.storePath)
+          // #30: a cut-field gap no ledger took when its window ended.
+          if (raw) settleCutGaps(raw, this.storePath)
         }
       } catch (err) {
         dbg('ingest', 'pending held events not moved (read again next tick)', { error: err instanceof Error ? err.message : String(err) })

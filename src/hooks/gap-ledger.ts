@@ -37,6 +37,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { replaying } from './replay-context.js'
+import { noteGapRecorded, refusedAtAdmission } from './admission.js'
 
 /** The ledger's file name beside the store. */
 export const GAP_LEDGER_FILE = 'hook-gaps.jsonl'
@@ -123,10 +124,11 @@ export function appendLedgerLine(dbPath: string, file: string, line: string): bo
  *  (the module comment): the live file renamed aside, every claimed file
  *  older than the grace read; its lines, and `done` to unlink what was read
  *  once the lines have landed. */
-export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?: number; now?: number } = {}): { lines: string[]; done: () => void } {
+export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?: number; now?: number } = {}): { lines: string[]; claims: Array<{ at: number; lines: string[] }>; done: () => void } {
   const grace = opts.graceMs ?? GAP_CLAIM_GRACE_MS
   const now = opts.now ?? Date.now()
   const lines: string[] = []
+  const claims: Array<{ at: number; lines: string[] }> = []
   const read: string[] = []
   for (const path of ledgerPaths(dbPath, file)) {
     if (existsSync(path)) {
@@ -145,19 +147,29 @@ export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?:
       let text: string
       try { text = readFileSync(f, 'utf8') } catch { continue }
       read.push(f)
-      for (const line of text.split('\n')) if (line.trim() !== '') lines.push(line)
+      const of = text.split('\n').filter((line) => line.trim() !== '')
+      lines.push(...of)
+      claims.push({ at, lines: of })
     }
   }
-  return { lines, done: () => { for (const f of read) { try { unlinkSync(f) } catch { /* read again next tick */ } } } }
+  return { lines, claims, done: () => { for (const f of read) { try { unlinkSync(f) } catch { /* read again next tick */ } } } }
 }
 
 /** Record a dropped event. Best-effort: a ledger nobody can write leaves
  *  the debug log's line as the only trace, and the hook still exits 0. */
 export function recordHookGap(dbPath: string, gap: HookGap): boolean {
-  // A replayed event's gaps are written by the replay, once, under ids made
-  // from its ledger id (hooks/door-replay.ts).
   const replay = replaying()
-  if (replay !== null) { replay.gaps.push(gap); return true }
+  // D912: a write of a replayed event that failed is no gap while the event
+  // can still be kept: the replay rolls back (door-replay.ts) and the event
+  // spends an attempt, set aside whole after its budget. What a replay
+  // could no longer do in time is a gap of its own (replayGap).
+  if (replay !== null) { replay.failed ??= gap.error || 'a write of the replayed event failed'; return true }
+  // Admission by the event's own write (admission.ts): a write of the
+  // event refused by an outage before any of it landed is no gap; the hook
+  // keeps the whole event beside the store. A record of an event that could
+  // not even be kept says so itself (`notKept`) and is always written.
+  if (gap.notKept !== true && refusedAtAdmission(gap.error)) return true
+  noteGapRecorded()
   const id = gap.id ?? `${Math.round(gap.at * 1000).toString(36)}-${process.pid.toString(36)}-${randomBytes(4).toString('hex')}`
   return appendLedgerLine(dbPath, GAP_LEDGER_FILE, JSON.stringify({ ...gap, id, ...(gap.text ? { text: gap.text.slice(0, GAP_TEXT_PREFIX) } : {}) }))
 }

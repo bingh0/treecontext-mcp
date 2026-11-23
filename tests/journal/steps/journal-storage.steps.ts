@@ -34,6 +34,7 @@ import { readVerdict } from '../../../src/persistence/backup-verdict.js'
 import { type RunWorld, openRunWorld } from '../run-world.js'
 import { runWorker } from '../standins.js'
 import { TS_ROOT } from '../proc.js'
+import { allBindings, bindingsBytes } from '../../helpers/bindings-dir.js'
 
 // ── journal-storage ─────────────────────────────────────────────────────
 
@@ -1777,9 +1778,9 @@ export const storageBudgetDefiner = (reg: Registry<StorageWorld>): void => {
   const fingerprintOf = (identity: string): string => createHash('sha256').update(identity).digest('hex').slice(0, 16)
   function boundTo(w: StorageWorld, dir: string): void {
     const file = join(w.budgetHome!, '.treecontext', 'bindings.json')
-    expect(existsSync(file), 'the server wrote no binding').toBe(true)
-    const projects = (JSON.parse(readFileSync(file, 'utf8')) as { projects: Record<string, { store: string }> }).projects
+    const projects = allBindings(file)
     const keys = Object.keys(projects)
+    expect(keys.length, 'the server wrote no binding').toBeGreaterThan(0)
     expect(keys, `the server bound ${keys.length} identities`).toHaveLength(1)
     const expected = fingerprintOf(`path:${realpathSync.native(dir)}`)
     expect(keys[0], `the binding is not keyed by ${dir}`).toBe(expected)
@@ -1899,7 +1900,7 @@ export const storageBudgetDefiner = (reg: Registry<StorageWorld>): void => {
   reg.define(/^the server is started from the project and doctor runs from it$/, async (w: StorageWorld) => {
     await serveFromProject(w)
     await statusOver(w)
-    w.earlier!.bindings = readFileSync(join(w.budgetHome!, '.treecontext', 'bindings.json'), 'utf8')
+    w.earlier!.bindings = bindingsBytes(join(w.budgetHome!, '.treecontext', 'bindings.json'))
     w.earlier!.rows = storeRows(w.budgetHome!, w.earlier!.store)
     w.doctorOut = spawnCli(['doctor'], { home: w.budgetHome!, cwd: w.budgetProject! }).out
   })
@@ -1911,9 +1912,9 @@ export const storageBudgetDefiner = (reg: Registry<StorageWorld>): void => {
     expect(row).toContain(`treecontext stores merge ${w.earlier!.store} ${now}`)
   })
   reg.define(/^no store or binding was moved or merged$/, (w: StorageWorld) => {
-    const bindings = readFileSync(join(w.budgetHome!, '.treecontext', 'bindings.json'), 'utf8')
-    expect(bindings).toBe(w.earlier!.bindings)
-    const projects = (JSON.parse(bindings) as { projects: Record<string, { store: string }> }).projects
+    const file = join(w.budgetHome!, '.treecontext', 'bindings.json')
+    expect(bindingsBytes(file)).toBe(w.earlier!.bindings)
+    const projects = allBindings(file)
     expect(projects[fingerprintOf(`path:${realpathSync.native(w.stubDir!)}`)]?.store).toBe(w.earlier!.store)
     expect(storeRows(w.budgetHome!, w.earlier!.store)).toEqual(w.earlier!.rows)
     expect(w.earlier!.rows!.some((r) => r.includes('the journal an earlier treecontext kept'))).toBe(true)
@@ -2521,7 +2522,11 @@ export const storageWorkerRowsDefiner = (reg: Registry<StorageWorld>): void => {
     evidence.sweep = w.store!.retentionSweep()
   })
 
-  const samePath = (a: string, b: string): boolean => fs.realpathSync(a) === fs.realpathSync(b)
+  // The archive is written whole under a private temp name, fsynced, and only
+  // then given its final name (D953), so the path that was fsynced is the
+  // temp's: its final name is that path without the temp suffix.
+  const publishedNameOf = (p: string): string => p.replace(/\.tmp-\d+-[0-9a-f]+$/, '')
+  const samePath = (a: string, b: string): boolean => fs.realpathSync(a) === fs.realpathSync(publishedNameOf(b))
 
   reg.define(/^the worker's capture rows, the first-moment row among them, are archived whole and fsynced before any row moves$/, (w: StorageWorld) => {
     const v = w.workerValve!
@@ -2550,7 +2555,7 @@ export const storageWorkerRowsDefiner = (reg: Registry<StorageWorld>): void => {
     expect(samePath(tomb['_archive_path'] as string, first.path), 'the tombstone names the archive that was fsynced').toBe(true)
     expect(tomb['_archive_entries']).toBe(v.captureIds.length)
     expect(v.sweep!.evicted).toBe(v.captureIds.length)
-    const onDisk = JSON.parse(readFileSync(first.path, 'utf8')) as { version: number; nodes: Array<{ nodeId: string; content: string }> }
+    const onDisk = JSON.parse(readFileSync(publishedNameOf(first.path), 'utf8')) as { version: number; nodes: Array<{ nodeId: string; content: string }> }
     expect(onDisk.version).toBe(1)
     expect(onDisk.nodes.find((n) => n.nodeId === v.firstMomentId)?.content).toBe(v.prompt)
     for (const id of v.captureIds) expect(onDisk.nodes.find((n) => n.nodeId === id)?.content, `the archive holds ${id} whole`).toBe(v.captureTexts.get(id))

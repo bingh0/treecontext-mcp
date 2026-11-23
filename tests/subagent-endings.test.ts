@@ -422,7 +422,7 @@ describe('a store an earlier build left below 041 still opens and climbs (R11 a)
       db.exec('PRAGMA user_version = 40')
       expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).not.toContain('resumed_at')
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [50, 'additive']])
       expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).toEqual(expect.arrayContaining(['client_error', 'reply', 'reply_at', 'resumed_at']))
       expect(db.prepare("SELECT agent_type, client_error, reply, resumed_at FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ agent_type: 'Explore', client_error: null, reply: null, resumed_at: null })
     })
@@ -466,6 +466,24 @@ describe('the review\'s survivors, each pinned', () => {
     expect(endingOf(w.store!.store.database as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
     w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't2', status: 'completed', at: 30 })
     expect(endingOf(w.store!.store.database as never, 's1', 'a1')).toMatchObject({ outcome: OUTCOME_NO_STOP, settledAt: 30 })
+  })
+
+  it('a replayed start carries on the registration only where its own held event says that registration landed (admission.ts), never by a moment that happens to be equal: a repeat start in the same moment is a repeat', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      registerSubagent(db as never, 's1', 'a1', 'limited', MAIN, 10)
+      db.prepare("UPDATE session_registry SET stopped_at = 20 WHERE agent_id = 'a1'").run()
+      const o = { sessionId: 's1', agentId: 'a1', agentType: 'limited', where: MAIN, at: 30 }
+      expect(startOrResume(db as never, o).began).toBe('resumed')
+      // Another start of it at the same moment, held and replayed: a repeat.
+      expect(startOrResume(db as never, { ...o }).began).toBe('again')
+      // The held start whose own resume landed before the outage: carried on.
+      expect(startOrResume(db as never, { ...o, own: 'resumed' }).began).toBe('resumed')
+      registerSubagent(db as never, 's1', 'a2', 'limited', MAIN, 40)
+      expect(startOrResume(db as never, { ...o, agentId: 'a2', at: 40 }).began).toBe('again')
+      expect(startOrResume(db as never, { ...o, agentId: 'a2', at: 40, own: 'started' }).began).toBe('started')
+    })
   })
 
   it('M31: a lane\'s summary pointer is its latest ending\'s only: a summary from before a resume is no pointer of the live lane', async () => {

@@ -454,7 +454,17 @@ export function createServer(
    * them never fails the search; the line says it could not be read.
    */
   const searchAsideOf = (
-    store: Stamping, text: string, lane: string | null, sessionId: string | null, timeRange: { after?: number; before?: number } | undefined, hits: number,
+    store: Stamping,
+    text: string,
+    lane: string | null,
+    sessionId: string | null,
+    filters: {
+      timeRange?: { after?: number; before?: number }
+      metadataFilter?: Record<string, unknown>
+      mediaFilter?: MediaFilter
+      excludeNamespaces?: string[]
+    },
+    hits: number,
   ): Record<string, unknown> => {
     if (typeof store.subagentLanes !== 'function' || typeof store.searchAside !== 'function' || typeof store.runLabels !== 'function'
       || typeof store.hasSubagentLanes !== 'function' || typeof store.laneHasHelpers !== 'function') return {}
@@ -473,7 +483,7 @@ export function createServer(
       // in whose sessions a subagent lane is registered.
       const cut = lane !== null && lanes && store.laneHasHelpers(lane)
       if (cut || hits === 0) {
-        const found = store.searchAside(text, cut ? lane : null, { ...(timeRange ? { timeRange } : {}), anywhere: hits === 0 })
+        const found = store.searchAside(text, cut ? lane : null, { ...filters, anywhere: hits === 0 })
         const crumbs = composeBreadcrumbs(found.trails, (r) => store.runLabels!(r), SEARCH_ASIDE_LIMIT - emittedSize(COUNT_LINE_KEY, line))
         if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs
         else if (found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE
@@ -1430,7 +1440,15 @@ export function createServer(
         if (adaptiveMeta) response._adaptive = adaptiveMeta
         if (scopeNote) response.scope = scopeNote
         const asideSession = cc.ccSessionId !== null && !cc.ambiguous ? cc.ccSessionId : null
-        if (aside !== null) Object.assign(response, searchAsideOf(scoping, query, aside.lane, asideSession, timeRange, results.length))
+        if (aside !== null) {
+          const asideFilters = {
+            ...(timeRange ? { timeRange } : {}),
+            ...(queryOpts.metadataFilter ? { metadataFilter: queryOpts.metadataFilter } : {}),
+            ...(queryOpts.mediaFilter ? { mediaFilter: queryOpts.mediaFilter } : {}),
+            ...(queryOpts.excludeNamespaces ? { excludeNamespaces: queryOpts.excludeNamespaces } : {}),
+          }
+          Object.assign(response, searchAsideOf(scoping, query, aside.lane, asideSession, asideFilters, results.length))
+        }
 
         // D287: the reply ceiling, the last defence under the client's 16 MB
         // stdio message guard; the bounded preview (D4) is the first.

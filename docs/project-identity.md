@@ -354,7 +354,7 @@ The stored identity stays the canonical `realpathOr` form —
 normalizing stored identities would re-key every existing binding,
 the same reasoning as §3.2.
 
-### 3.6 The bindings write lock (added 2026-08-24)
+### 3.6 One file per binding (added 2026-08-24, without a lock since beta.5)
 
 `bindings.json` was rewritten whole by whichever process next
 resolved a miss: read at call start, mutate in memory, atomic
@@ -362,30 +362,44 @@ tmp+rename at the end. Atomicity protected the BYTES; nothing
 protected the interval — two hooks minting first bindings for two
 different projects both read the same map, and the second rename
 silently dropped the first's entry (the lost-update race, tracked
-since rc.2).
+since rc.2). The lock file that followed (until beta.5) was patched
+for races twice and still had two more: a holder in another numbering
+of processes read as dead, and the guard's takeover.
 
-Now every writer — `persistBindings` and `repointBindings` — holds
-`bindings.json.lock` (O_CREAT|O_EXCL, 0600) across a re-read of the
-file and writes only its own delta over what is on disk at that
-moment. The lock is bounded, not load-bearing: a waiter gives up
-after ~2s and skips the write — unpersisted degradation, the same
-posture as the symlink and unreadable refusals, and the next
-resolution retries. The lock names its holder's pid: one whose holder
-died is broken at once, a live holder's only past ~30s (a reused pid;
-until beta.5 any lock older than ~5s was broken, which let a merely
-slow holder and the waiter that broke it both hold it). Every removal,
-a break's and a holder's own release, re-reads and unlinks the lock
-under a guard file, so it removes only the lock it judged, never a
-fresh one another took in between (src/server/lock-file.ts, shared
-with the install record). The under-lock re-read
-also subsumes the corrupt-recheck rule (F review 2026-08-15): a
-concurrent repair can no longer be renamed away, because the verdict
-and the rename now happen under the same exclusion.
+Since beta.5 (D970 to D975; the owner's rulings of 2026-11-22 and
+2026-11-23) each binding is its own file, `bindings.d/<fingerprint>.json`
+beside where `bindings.json` is (for a `TREECONTEXT_BINDINGS_FILE` of
+`x.json`, `x.d`). Nothing is locked:
+
+- a first binding is written whole under a temporary name in that
+  directory, fsynced, hard-linked to its name (the link fails if the
+  name exists), the temporary name unlinked and the directory fsynced.
+  The first writer wins; a loser reads the winner's file and answers
+  with its store. Two projects never write the same file.
+- a repoint (`stores merge --repoint`) replaces each binding naming
+  the source by a temporary file renamed over it, and repeats its pass
+  until a pass changes nothing, so a binding published while it ran
+  is caught; one that stopped is finished by running it again. A
+  carried-forward binding re-reads the predecessors it adopted from
+  after its link and follows them if a repoint moved them, which
+  closes the window between its read and a repoint's last pass; doctor
+  names any left behind.
+- without hard links (FAT, exFAT, some FUSE mounts) a binding is
+  created in place, exclusively, and a reader that meets one it cannot
+  parse re-reads it briefly, then takes it as absent for that call:
+  never deleted, never side-filed by a reader. A writer side-files a
+  damaged file only once it has stood past two seconds.
+- `bindings.json` is frozen: never written, read for a fingerprint
+  with no file, whose entry the resolver then publishes as its file.
+
+A hit on the hook path reads the directory's state and the one file:
+no listing, no other project's binding. A writer that dies leaves at
+most a temporary file no reader reads, swept after an hour.
 
 ## 4. Part 2 — the detector
 
-A `doctor` check that reads `bindings.json` and the stores directory
-and reports split candidates. It **moves no bytes and writes no
+A `doctor` check that reads the bindings (`bindings.d/` and the frozen
+`bindings.json`) and the stores directory and reports split candidates. It **moves no bytes and writes no
 binding** — `doctor` already learned that lesson once
 (`lookupStoreName`, never `resolveStoreName`; `bindings.ts:295`).
 
@@ -442,7 +456,7 @@ missing). Disclosure (§5.3) reports per-namespace counts.
 **Held client events (beta.5, D519, D607).** A store from schema 038 on
 also holds the session ends and failures Claude Code reported
 (`held_events`), and may have more waiting beside it
-(`held-events-pending.jsonl`). The merge copies both into the
+(`held-events-pending.d/`, one file per event). The merge copies both into the
 destination after the entries: a table row keeps its ledger id or is
 identified by the source store and its id there, and a pending line by
 its own ledger id, so a re-run copies none twice. The source's pending

@@ -5,8 +5,8 @@ import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
-import { hookNowSec, buildClearPacket, localDateOf, markNudged, recordSessionLink, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
-import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, type GitSelf } from '../persistence/session-registry.js'
+import { hookNowSec, buildClearPacket, localDateOf, markNudged, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
+import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, selfOf, type GitSelf } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf } from './git-self.js'
 import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
@@ -17,11 +17,12 @@ import { hasLegColumns, legOf, linkClientSession, workerOfSession, recordWorkerP
 import { hostProbe, processReadings, sameProcessStart } from '../persistence/process-probe.js'
 import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomentFactsOf } from '../first-moment.js'
 import { isCodexHook } from './hook-client.js'
-import { doorWaitOf, outageWaitOf, waitAtDoor, waitingLine } from './door-wait.js'
+import { doorWaitOf, outageWaitOf, waitAtDoor, waitingLine, holdAtOutage, admitsByWrite, type DoorWait } from './door-wait.js'
+import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal } from './admission.js'
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { markMovedFromLink, pruneMovedFrom } from '../fork-owner.js'
@@ -194,7 +195,10 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
  *  subagents not yet ended; they work on into the new session. */
 export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
   for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
+    // D966: only what the session holds: a resume of a session that a /clear
+    // continued never retires what the /clear carried to its continuation
+    // (`carried_by`), and retires what a /clear carried to it.
+    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', held: true })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }
@@ -254,6 +258,9 @@ export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId:
 function processStartOf(pid: number): { start: number | null; token: string | null } | null {
   try { const r = processReadings(hostProbe, pid); return { start: r.start, token: r.token } } catch { return null }
 }
+function processStartOrNull(pid: number): { start: number | null; token: string | null } {
+  return processStartOf(pid) ?? { start: null, token: null }
+}
 
 /** A start that waited out an outage (the owner's ruling of 2026-11-21),
  *  replayed by this build's drain at the start's own moment: what the live
@@ -291,7 +298,14 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
       dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
     }
   }
-  if (source === 'clear' && predecessor !== null) recordSessionLink(db, sessionId, predecessor)
+  // D966: the link carries what the predecessor holds open, in one write;
+  // the process the start met (its pid and its start as read then) tells
+  // whether the predecessor was started again elsewhere before this replay.
+  if (source === 'clear' && predecessor !== null) {
+    const then = extra?.['proc'] as { start?: number | null; token?: string | null } | null | undefined
+    const met = typeof pid === 'number' && then !== undefined && then !== null && typeof then === 'object' ? { pid, start: then.start ?? null, token: then.token ?? null } : null
+    recordClearLink(db as never, sessionId, predecessor, { met })
+  }
   if (source !== 'compact') {
     retireLeftLive(db, sessionId, predecessor, source, at)
     // A fork's start held through an outage is linked at its replay as it
@@ -490,36 +504,63 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // The start met an outage and could not even be kept beside the store
     // (its waiting ledger at its ceiling): still read-only, said so.
     let heldLost = false
-    try {
-      const at = hookNowSec()
-      const wait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [], clearDeadline !== null ? { deadlineAt: clearDeadline } : {})
-      if (wait?.outage !== undefined) {
+    const at = hookNowSec()
+    let doorWait: DoorWait | null = null
+    // Keep the start whole beside the store, at its moment: behind its
+    // session's outage (`wait`), or because the store refused its own first
+    // write (admission.ts, `refusal`).
+    const holdStart = (refusal: string, wait: DoorWait | null): void => {
+      try {
         const self = gitSelfOf(cwd ?? process.cwd())
-        const kept = waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra: { predecessor, source, pid: process.ppid, proc: processStartOf(process.ppid), self } })
-        held = wait.outage
+        const extra = { predecessor, source, pid: process.ppid, proc: processStartOf(process.ppid), self }
+        const kept = wait?.outage !== undefined
+          ? waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra })
+          : holdAtOutage(dbPath, input, { hook: 'session-start', at, refusal, wait, extra })
+        held = refusal
         heldLost = kept === 'not-kept'
         // The session carries the outage itself, so its own later events (its
         // prompts, its tool calls and their echoes, a further /clear of it) wait
         // whole behind its start as part of the same outage, though the outage
         // was met first by the session this one continues.
-        if (kept !== 'not-kept') markSessionOutage(dbPath, sessionId, wait.outage, Date.now(), wait.outageId ?? undefined)
-        dbg('hook:session-start', 'the store cannot be written: the start waits beside it', { outage: wait.outage, kept })
+        if (kept !== 'not-kept' && wait?.outageId !== undefined) markSessionOutage(dbPath, sessionId, refusal, Date.now(), wait.outageId)
+        dbg('hook:session-start', 'the store cannot be written: the start waits beside it', { outage: refusal, kept })
+      } catch (err) {
+        dbg('hook:session-start', 'the start could not be kept beside the store', { error: messageOf(err) })
       }
+    }
+    try {
+      doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])
+      if (doorWait?.outage !== undefined) holdStart(doorWait.outage, doorWait)
     } catch (err) {
       dbg('hook:session-start', 'the outage check FAILED — the start meets the store as before', { error: messageOf(err) })
     }
+    // Admission by the start's own write (admission.ts): its open for
+    // writing and its registration; a store that refuses them with an
+    // outage's refusal keeps the start whole, and the packet is read as a
+    // held start's. A /clear meets the store only for its packet's budget.
+    if (held === null && admitsByWrite()) admitByWrite()
 
     let db: DatabaseType
     try {
       // A held start is served what can be read now, on a read-only
       // connection (WAL readers are not held up by a writer's lock), within
       // what is left of its budget; it writes nothing.
-      db = held !== null
-        ? openHookDb(dbPath, { readonly: true, deadlineAt: clearDeadline !== null ? Math.max(clearDeadline, Date.now() + HOOK_BUSY_SLICE_MS) : hookDeadlineLeft(HOOK_STARTED_AT) })
-        : openHookDb(dbPath, source === 'clear' ? { timeoutMs: CLEAR_READ_TIMEOUT_MS } : undefined)
-      // A lock that keeps readers out too is met here, not inside the packet.
-      if (held !== null) {
-        try { db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get() } catch (err) { try { db.close() } catch { /* closed */ } throw err }
+      const readOnly = (): DatabaseType => {
+        const r = openHookDb(dbPath, { readonly: true, deadlineAt: clearDeadline !== null ? Math.max(clearDeadline, Date.now() + HOOK_BUSY_SLICE_MS) : hookDeadlineLeft(HOOK_STARTED_AT) })
+        // A lock that keeps readers out too is met here, not inside the packet.
+        try { r.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get() } catch (err) { try { r.close() } catch { /* closed */ } throw err }
+        return r
+      }
+      if (held !== null) db = readOnly()
+      else {
+        try {
+          db = openHookDb(dbPath, source === 'clear' ? { timeoutMs: CLEAR_READ_TIMEOUT_MS } : undefined)
+        } catch (err) {
+          if (!refusedAtAdmission(messageOf(err))) throw err
+          holdStart(takeAdmissionRefusal()!, doorWait)
+          if (held === null) throw err
+          db = readOnly()
+        }
       }
     } catch (err) {
       // D171 and D175: the sign says so when the session is not being
@@ -562,7 +603,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       self = gitSelfOf(cwd ?? process.cwd())
       if (hasRegistry(db)) {
         const at = Date.now() / 1000
-        self = { ...self, worktree: registerSelf(db, sessionId, self, at, maxSupportedVersion) }
+        let worktree: string | null
+        try { worktree = registerSelf(db, sessionId, self, at, maxSupportedVersion) } catch (err) {
+          // The start's first write refused by an outage (admission.ts):
+          // nothing of it landed; it is kept whole and read as held below.
+          if (refusedAtAdmission(messageOf(err))) holdStart(takeAdmissionRefusal()!, doorWait)
+          throw err
+        }
+        self = { ...self, worktree }
         placed = true
         // D515: the journal now knows this session; a run its agent opened
         // or closed before it was identified is named where the records show
@@ -649,6 +697,22 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     } catch (err) {
       dbg('hook:session-start', 'self registration FAILED', { error: messageOf(err) })
     }
+    // The start's writes are done: a later failure is the packet's own. A
+    // refusal met by none of the writes above but recorded on the way (a
+    // gap of the start's, admission.ts) keeps the start whole as well.
+    const lateRefusal = takeAdmissionRefusal()
+    if (lateRefusal !== null && held === null) holdStart(lateRefusal, doorWait)
+    // A start held behind an outage still reads the placement its session
+    // already has (a resume, a compact): the registry holds it, and its lane's
+    // chapter and bookmark are read as at any start (D373, D908).
+    if (held !== null && !placed) {
+      try {
+        const known = selfOf(db, sessionId)
+        if (known !== null) { self = { worktree: known.worktree, branch: known.branch, cwd: known.cwd ?? cwd ?? process.cwd(), toplevel: known.toplevel, commonDir: known.commonDir }; placed = true }
+      } catch (err) {
+        dbg('hook:session-start', 'the held start\'s placement could not be read — its packet reads as unplaced', { error: messageOf(err) })
+      }
+    }
 
     // D297: the session-start hook reads the registry, so it is one of the
     // readers that retires a gone worker of this host as a phantom, with
@@ -734,8 +798,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         try {
           const now = new Date()
           const localDate = localDateOf(now)
-          if (predecessor) {
-            try { recordSessionLink(db, sessionId, predecessor) } catch (err) {
+          if (predecessor && held === null) {
+            // D966: the link carries what the predecessor holds open, in one
+            // write, judged against the client process this start met.
+            try { recordClearLink(db as never, sessionId, predecessor, { met: { pid: process.ppid, ...processStartOrNull(process.ppid) } }) } catch (err) {
               dbg('hook:session-start', 'session link write FAILED — chain read from the beacon alone', { error: messageOf(err) })
             }
           }
