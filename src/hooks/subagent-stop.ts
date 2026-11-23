@@ -49,7 +49,7 @@
 import { noteBackgroundTasks } from './background-tasks.js'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { parseHookInput, resolveDbPath, writeStaging, openHookDb, isDirectInvocation, payloadWriter, storeRefusesWrites, blockOutput, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
-import { actingSessionAt } from './fork-acting.js'
+import { actingSessionAt, actingSessionOf } from './fork-acting.js'
 import { movedFromOf, type LaneRef } from '../fork-owner.js'
 import { extractLastAssistantText, extractHandbackReport } from './stop.js'
 import { hookStoreOn, hookTreeOf } from './hook-store.js'
@@ -384,7 +384,27 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // owner where a fork's link moved it (a late stop under the original's
     // id); the stop's own rows and its list keep the session the client
     // sent. With no link that moved this subagent, `lane` is `ref`.
-    const laneSession = ref ? actingSessionAt(dbPath, { sessionId: ref.sessionId, agentId: ref.agentId }, (p) => openHookDb(p, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })) : null
+    // Read on the guard's own connection and inside its one budget (a
+    // Claude Code stop), never on a connection of its own before it: under
+    // a lock that would be a second guard wait stacked on the first (D163's
+    // sum), and the guard would then read a store the lock had just left.
+    // A guard that cannot open or read moves nothing: the event's session.
+    let guard: DatabaseType | null = null
+    let guardError: unknown = null
+    let laneSession: string | null = ref ? ref.sessionId : null
+    if (ref && !codex) {
+      try {
+        guard = openHookDb(dbPath, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })
+        guard.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()
+        try { laneSession = actingSessionOf(guard as never, dbPath, { sessionId: ref.sessionId, agentId: ref.agentId }) } catch { /* the event's own session */ }
+      } catch (err) {
+        guardError = err ?? new Error('the store could not be read')
+        if (guard) { try { guard.close() } catch { /* nothing held */ } }
+        guard = null
+      }
+    } else if (ref) {
+      laneSession = actingSessionAt(dbPath, { sessionId: ref.sessionId, agentId: ref.agentId }, (p) => openHookDb(p, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS }))
+    }
     const lane = ref && laneSession !== null ? { sessionId: laneSession, agentId: ref.agentId } : null
 
     // The guard read, once, on its own budget (STOP_GUARD_TIMEOUT_MS, by
@@ -407,10 +427,8 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     let lostRun: string | null = null
     let keptRun = false
     if (ref && !codex) {
-      let guard: DatabaseType | null = null
       try {
-        guard = openHookDb(dbPath, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })
-        guard.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()
+        if (guardError !== null || guard === null) throw guardError ?? new Error('the store could not be read')
         stop = atStopOn(guard, lane, agentType)
         if (transcript !== null && workflowRunOfTranscriptPath(transcript) === null) lostRun = stopLosesItsRun(guard, { sessionId: lane!.sessionId, agentId: ref.agentId, agentTranscriptPath: transcript })
         // The sign working again, only where a finding of it is held.

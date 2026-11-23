@@ -16,7 +16,7 @@ import {
   activeIndexCap,
 } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
-import { actingSessionOf, actingSessionAt } from './fork-acting.js'
+import { actingSessionOf } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
 import { laneSessionsWithMoved } from '../fork-owner.js'
 import { eventNowSec, replaying, replayGap } from './replay-context.js'
@@ -92,11 +92,19 @@ export function agentToolNamed(toolName: unknown, response: unknown): string | n
  * `agentId` and `content`). A subagent with no leg facts gets no line
  * (D305: exactly as today). Read-only, on the guard budget.
  */
-export function legPointerFor(dbPath: string, sessionId: string, agentId: string): string | null {
+export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agentId: string, opts?: { resolveOwner?: boolean }): string | null {
   let db: DatabaseType | null = null
   try {
     db = openHookDb(dbPath, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })
     if (!hasLegColumns(db)) return null
+    // The lane's present owner (D904), read on this same connection where
+    // the caller passes the event's session: one wait under a lock, never
+    // an owner read on a connection of its own stacked before this one. An
+    // owner read that fails moves nothing: the event's own session.
+    let sessionId = eventOrOwnerSession
+    if (opts?.resolveOwner) {
+      try { sessionId = actingSessionOf(db as never, dbPath, { sessionId: eventOrOwnerSession, agentId }) } catch { /* the event's own session */ }
+    }
     const leg = legOf(db, { sessionId, agentId })
     if (!leg || leg.kind !== 'subagent' || (leg.run === null && leg.keyCandidates.length === 0)) return null
     // D904: a leg a fork's link moved keeps a late stop's return row under
@@ -677,7 +685,7 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
     noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: spawned }), agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
   }
   if (spawned && typeof session_id === 'string') {
-    const line = legPointerFor(dbPath, actingSessionAt(dbPath, { sessionId: session_id, agentId: spawned }, (p) => openHookDb(p, { readonly: true })), spawned)
+    const line = legPointerFor(dbPath, session_id, spawned, { resolveOwner: true })
     if (line && replaying() !== null) {
       // The moment to add a line beside the tool's result has passed.
       replayGap({

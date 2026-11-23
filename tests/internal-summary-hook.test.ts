@@ -89,6 +89,15 @@ describe('SubagentStop: internal only on evidence (D263)', () => {
       expect(code, err).toBe(0)
       expect(Date.now() - t0).toBeGreaterThanOrEqual(2500)
       expect(err).toMatch(/kept as a subagent summary/)
+      // One guard wait under the lock, never two (D163's sum): the lookup
+      // gives up one guard budget (1 s) after the hook is invoked. An owner
+      // read on a connection of its own before the guard (the fork unit's
+      // first form) put a second budget in front of it: 2 s here.
+      const offsetOf = (re: RegExp): number => Number(re.exec(err)?.[1] ?? Number.NaN)
+      const invoked = offsetOf(/\+(\d+)ms\] \[hook:subagent-stop\] invoked/)
+      const gaveUp = offsetOf(/\+(\d+)ms\] \[hook:subagent-stop\] registration lookup FAILED/)
+      expect(gaveUp - invoked, err).toBeGreaterThanOrEqual(900)
+      expect(gaveUp - invoked, err).toBeLessThan(1600)
       const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true })
       w.defer(() => store.close())
       w.store = store
