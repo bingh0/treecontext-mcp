@@ -22,7 +22,6 @@ import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
 import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
 import { forkLinkOf, recordForkLink, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
-import { markMovedFrom, markMovedFromLink, movedFromPath } from '../src/fork-owner.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
 import { DOOR_EVENT_KIND } from '../src/persistence/held-events.js'
@@ -103,17 +102,14 @@ function branched(w: CaptureWorld): ForkLink {
     launch(db, 't1', 'r1', 'S1', T0 + 10); lane(db, 'S1', 'a2', 'r1', T0 + 11)
     end(db, 'S1', 'resume', T0 + 20)
     registerSelf(db as never, 'S2', self, T0 + 21)
-    const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' })
-    markMovedFromLink(w.dbPath!, link)
-    return link
+    return recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' })
   })
 }
 
 describe('K1: an ordinary session, no fork, at every entry path', () => {
-  it('a held notification of an ordinary /clear line, replayed, closes the run in the session that received it; a stale moved-from marker changes nothing', async () => {
+  it('a held notification of an ordinary /clear line, replayed, closes the run in the session that received it', async () => {
     const w = await world()
     clearLine(w)
-    markMovedFrom(w.dbPath!, 'S1')
     await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('t1') }, T0 + 30, 'k1-replay')
     expect(stagedSessions(w, '<task-id>t1</task-id>')).toEqual(['S1'])
     expect(sql(w, 'SELECT session_id, ended_at IS NOT NULL AS ended FROM workflow_launches')).toEqual([{ session_id: 'S0', ended: 1 }])
@@ -124,8 +120,6 @@ describe('K1: an ordinary session, no fork, at every entry path', () => {
     clearLine(w)
     onStore(w, (db) => { end(db, 'S1', 'resume', T0 + 20); db.prepare("UPDATE session_registry SET resumed_at = ?, ended = NULL WHERE session_id = 'S1' AND agent_id = ''").run(T0 + 25) })
     dispatch(w, 'session-end', { session_id: 'S1', hook_event_name: 'SessionEnd', reason: 'resume' })
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1')), 'no link took work: no marker').toBe(false)
-    markMovedFrom(w.dbPath!, 'S1')
     dispatch(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('t1') })
     expect(stagedSessions(w, '<task-id>t1</task-id>')).toEqual(['S1'])
     expect(closeRows(w, 'r1')).toEqual(['S1'])
@@ -134,7 +128,6 @@ describe('K1: an ordinary session, no fork, at every entry path', () => {
     const w = await world()
     clearLine(w)
     onStore(w, (db) => registerSelf(db as never, 'S7', self, T0 + 40))
-    markMovedFrom(w.dbPath!, 'S7')
     dispatch(w, 'user-prompt-submit', { session_id: 'S7', hook_event_name: 'UserPromptSubmit', prompt: note('t1') })
     expect(stagedSessions(w, '<task-id>t1</task-id>')).toEqual(['S7'])
     expect(sql(w, 'SELECT ended_at FROM workflow_launches')).toEqual([{ ended_at: null }])
@@ -201,13 +194,15 @@ describe('K2 and Neon 3: after a move, an event under the original\'s id keeps i
 })
 
 describe('N1: a notification held under the original before the /branch and replayed after the move', () => {
-  it('a workflow\'s result closes the one run at its owner; the prompt\'s row stays with the original', async () => {
+  it('a workflow\'s result closes the one run at its owner; the prompt\'s row and the run\'s close row stay with the original', async () => {
     const w = await world()
     branched(w)
     await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('t1') }, T0 + 15, 'n1-result')
     expect(stagedSessions(w, '<task-id>t1</task-id>')).toEqual(['S1'])
     expect(sql(w, "SELECT session_id, ended_at IS NOT NULL AS ended FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2', ended: 1 }])
-    expect(closeRows(w, 'r1')).toEqual(['S2'])
+    // D910, finding 56 of the beta.5 review: the close row is a journal row
+    // the event writes, under the session it came in (this row said 'S2').
+    expect(closeRows(w, 'r1')).toEqual(['S1'])
   }, 120_000)
   it('an Agent-tool subagent\'s notification settles its moved lane at the owner', async () => {
     const w = await world()
@@ -216,7 +211,7 @@ describe('N1: a notification held under the original before the /branch and repl
       registerSubagent(db as never, 'S1', 'g1', 'Explore', self, T0 + 5)
       end(db, 'S1', 'resume', T0 + 20)
       registerSelf(db as never, 'S2', self, T0 + 21)
-      markMovedFromLink(w.dbPath!, recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' }))
+      recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' })
     })
     expect(sql(w, "SELECT session_id FROM session_registry WHERE agent_id = 'g1'")).toEqual([{ session_id: 'S2' }])
     await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('g1') }, T0 + 15, 'n1-agent')
@@ -234,7 +229,7 @@ describe('5a: the echo heal of a note a moved subagent wrote before the branch, 
       const stage = (): void => { w.store!.store.insertStaging({ sessionId: 'S1', role: 'assistant', content: echo(note.nodeId), toolName: 'mcp__treecontext__treecontext_insert', timestamp: T0 + 15.1, priority: 3, agentId: 'a2', agentType: 'workflow-subagent' } as never) }
       const move = (): void => onStore(w, (db) => {
         end(db, 'S1', 'resume', T0 + 20); registerSelf(db as never, 'S2', self, T0 + 21)
-        markMovedFromLink(w.dbPath!, recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' }))
+        recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' })
       })
       if (order === 'staged before the branch, drained after') { stage(); move() } else { move(); stage() }
       await drainStaging(w)
@@ -267,17 +262,21 @@ describe('K5: a fork\'s link whose write fails at its start is linked at its nex
   }, 120_000)
 })
 
-describe('K6: the moved-from marker\'s life', () => {
-  it('a /resume end with nothing moved writes none; a link that took work writes it for its origin; a start with the moved work all ended removes it', async () => {
+// K6 kept a moved-from marker beside the store and pruned it at a start;
+// finding 41 of the beta.5 review retired it (the owner is read from the
+// link the move committed). What stays: no file beside the store stands
+// for the move, at a link through the dispatcher or at a start again.
+describe('K6, finding 41: no marker beside the store stands for a move', () => {
+  it('a branch linked at its start through the dispatcher writes none, and an event under the original reads the move from the link', async () => {
     const w = await world()
-    onStore(w, (db) => registerSelf(db as never, 'Q1', self, T0))
-    dispatch(w, 'session-end', { session_id: 'Q1', hook_event_name: 'SessionEnd', reason: 'resume' })
-    expect(existsSync(movedFromPath(w.dbPath!, 'Q1'))).toBe(false)
-    branched(w)
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(true)
-    onStore(w, (db) => { db.prepare("UPDATE workflow_launches SET ended_at = ? WHERE task_id = 't1'").run(T0 + 50); db.prepare("UPDATE session_registry SET stopped_at = ? WHERE agent_id = 'a2'").run(T0 + 50) })
-    dispatch(w, 'session-start', { session_id: 'S1', hook_event_name: 'SessionStart', source: 'resume' })
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(false)
+    onStore(w, (db) => { registerSelf(db as never, 'S1', self, T0); launch(db, 't1', 'r1', 'S1', T0 + 10); lane(db, 'S1', 'a2', 'r1', T0 + 11); end(db, 'S1', 'resume', T0 + 20) })
+    const t = join(w.proj!, 'S2.jsonl')
+    writeFileSync(t, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: 'S2', sessions: [{ type: 'claude_code_session', id: 'S1', via: 'branch' }] })}\n`)
+    dispatch(w, 'session-start', { session_id: 'S2', hook_event_name: 'SessionStart', source: 'fork', transcript_path: t })
+    expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2' }])
+    expect(readdirSync(sessionsDir(w.dbPath!)).filter((f) => f.startsWith('fork-moved-from-'))).toEqual([])
+    dispatch(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: note('t1') })
+    expect(sql(w, "SELECT session_id, ended_at IS NOT NULL AS ended FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2', ended: 1 }])
   }, 120_000)
 })
 

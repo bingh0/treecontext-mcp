@@ -51,7 +51,7 @@ import { settlePendingHeldEvents, pendingLedgerExists, clearWaitingMarks, settle
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
-import { ownerOf, movedFromPath } from '../fork-owner.js'
+import { ownerOf } from '../fork-owner.js'
 
 /**
  * What the IngestionLoop needs from a backend: the MemoryStore surface
@@ -172,10 +172,10 @@ export class IngestionLoop {
   private readonly laneSessions = new WeakMap<object, string | null>()
   private laneSessionOf(row: { sessionId: string | null; agentId: string | null }): string | null {
     if (this.laneSessions.has(row)) return this.laneSessions.get(row)!
-    // The hooks' gate (fork-owner.ts): a session no link moved work from
-    // has no marker beside the store, and its rows are their own.
-    const gated = this.storePath !== null && row.sessionId ? !existsSync(movedFromPath(this.storePath, row.sessionId)) : false
-    const s = gated ? row.sessionId : laneSessionOfRow(this.ctx.store.database, row)
+    // Read from the links the store holds (fork-owner.ts ownerOf; finding
+    // 41: no marker beside the store gates it): a store with no fork link
+    // resolves each row to its own session in one indexed read.
+    const s = laneSessionOfRow(this.ctx.store.database, row)
     this.laneSessions.set(row, s)
     return s
   }
@@ -702,8 +702,9 @@ export class IngestionLoop {
           return held
         } : undefined
         // Neon 4 (second reading): a "resume" end that waited beside the
-        // store and upgraded a fork as it landed writes the link's markers
-        // as the live end hook would (hooks/fork-event.ts markResumeEndLinks);
+        // store and upgraded a fork as it landed keeps the fork's line to be
+        // told, as the live end hook would (hooks/fork-event.ts
+        // markResumeEndLinks);
         // every session end landed lets its fork's prompt marker go after.
         const afterLanding = async (): Promise<void> => {
           const ends = resumeEnds.splice(0)

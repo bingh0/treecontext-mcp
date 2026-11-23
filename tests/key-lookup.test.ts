@@ -459,6 +459,43 @@ describe('a leg whose registration a /clear carried (finding 53, D966)', () => {
   })
 })
 
+// Finding 50 of the beta.5 review, the order constructed (the fork
+// recordings hold no briefed reviewer's checkpoint): a briefed reviewer of a
+// workflow writes C1 in S1; a /branch into S2 moves its registration (D904)
+// and C1 stays under S1; its next checkpoint, written in S2, supersedes C1
+// (D331: its own newest under the key), and both are counted as its own.
+describe('a leg a fork\'s link moved (finding 50, D904, D331)', () => {
+  it('its checkpoint written before the move is its own: counted, and superseded by its next one', async () => {
+    const { recordForkLinkMoving } = await import('../src/fork-move.js')
+    const s = await open()
+    await s.close()
+    withRaw((db) => {
+      registerSelf(db, 'S1', MAIN, 1)
+      db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t1', 'wf-run', 'S1', 2)").run()
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 3)
+      registerSubagentLeg(db, { sessionId: 'S1', agentId: 'A', role: 'reviewer' }, { run: 'brief-B', key: 'review' }, { at: 3 })
+      joinWorkflowRun(db as never, 'S1', 'A', 'wf-run', 'start', 3)
+    })
+    const s1 = await open()
+    const c1 = await s1.writeCheckpoint('reviewed: first pass', { run: 'brief-B', key: 'review', leg: { sessionId: 'S1', agentId: 'A' }, at: 4 })
+    await s1.close()
+    withRaw((db) => {
+      registerSelf(db, 'S2', MAIN, 10)
+      recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: 10, startedAt: 10, start: 'seen', sign: 'test' })
+      expect(db.prepare("SELECT session_id FROM session_registry WHERE agent_id = 'A'").all()).toEqual([{ session_id: 'S2' }])
+    })
+    expect(row(c1.nodeId)['session_key']).toBe('S1')
+    const s2 = await open()
+    try {
+      expect(s2.lookupKey({ run: 'brief-B', key: 'review' }).legs.find((g) => g.agentId === 'A')?.checkpointsWritten).toBe(1)
+      const c2 = await s2.writeCheckpoint('reviewed: second pass, in the branch', { run: 'brief-B', key: 'review', leg: { sessionId: 'S2', agentId: 'A' }, at: 11 })
+      expect(meta(c2.nodeId)['supersedes']).toEqual([c1.nodeId])
+      expect(s2.checkpointsInEffect('brief-B', 'review').map((c) => c.nodeId)).toEqual([c2.nodeId])
+      expect(s2.lookupKey({ run: 'brief-B', key: 'review' }).legs.find((g) => g.agentId === 'A')?.checkpointsWritten).toBe(2)
+    } finally { await s2.close() }
+  })
+})
+
 /** The reviewer's replay (unit 13's confirmation): a workflow running in a
  *  session (workflow-main-agent-works-alongside, 2.1.328, through line 8,
  *  its three subagents started), then an Agent-tool subagent started in the

@@ -321,8 +321,8 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
     if (await keptClientWordsOfStopped(db, dbPath, sessionId, done, prompt, at)) return null
     // D904 (N1): a notification under the original's id for a task a fork's
     // link moved (one held before the /branch and replayed after) closes
-    // the run at its owner; the prompt's row and the line's printing stay
-    // with the event's session. With no link that moved it, `owner` is the
+    // the run at its owner; the prompt's row, the run's close row (D910,
+    // finding 56) and the line's printing stay with the event's session. With no link that moved it, `owner` is the
     // event's session.
     const owner = actingSessionOf(db, dbPath, { sessionId, taskId: done.taskId })
     // The cheap read first: a task no workflow run names costs no journal
@@ -366,7 +366,7 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
       return { line: UNAVAILABLE_RESULT_LINE, workflow }
     }
     try {
-      const r = opened.store.closeWorkflowRun({ sessionId: owner, taskId: done.taskId, status: done.status, at })
+      const r = opened.store.closeWorkflowRun({ sessionId: owner, eventSessionId: sessionId, taskId: done.taskId, status: done.status, at })
       dbg('hook:user-prompt', r ? 'workflow run closed' : 'a task notification no workflow run names', { task: done.taskId, run: r?.run ?? null })
     } finally {
       await opened.store.close()

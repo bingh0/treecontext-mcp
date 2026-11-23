@@ -48,9 +48,9 @@ describe('no import cycle reads a module before it has initialised', () => {
     }
   }), 120_000)
 
-  it('the owner resolution is a leaf: it imports node, fork-links, session-registry and session-beacon only', () => {
+  it('the owner resolution is a leaf: it imports fork-links and session-registry only', () => {
     const src = readFileSync(join(ROOT, 'src', 'fork-owner.ts'), 'utf8')
     const from = [...src.matchAll(/^import [^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1])
-    expect(from.filter((s): s is string => s !== undefined && !s.startsWith("node:"))).toEqual(['./persistence/fork-links.js', './persistence/session-registry.js', './session-beacon.js'])
+    expect(from.filter((s): s is string => s !== undefined && !s.startsWith("node:"))).toEqual(['./persistence/fork-links.js', './persistence/session-registry.js'])
   })
 })

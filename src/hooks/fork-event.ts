@@ -38,7 +38,6 @@ import { readPendingLines, heldEventOfLine } from '../persistence/held-events.js
 import { forkLinkOf, forksOf, type ForkLink } from '../persistence/fork-links.js'
 import { recordForkLinkMoving } from '../fork-move.js'
 import { sessionsContinuing } from '../subagent-endings.js'
-import { markMovedFromLink } from '../fork-owner.js'
 import { originFromTranscript, isWorkerSession, transcriptSign, forkStartLine, linkForkAtStart } from '../forks.js'
 import { hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
 import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
@@ -201,16 +200,14 @@ export function markAwaitsPrompt(dbPath: string, sessionId: string, link: ForkLi
 
 /** F7, D905, K6: after a "resume" end carrying a prompt id a fork's start
  *  left waiting has acted (live, or landed by the drain from beside the
- *  store), the branch it matches has its link's moved-from markers written
- *  and, upgraded by that end, its line kept to be told; the waiting marker
- *  goes once an end matched. Returns whether one matched. */
+ *  store), the branch it matches, upgraded by that end, has its line kept
+ *  to be told; the waiting marker goes once an end matched. Returns whether one matched. */
 export function markResumeEndLinks(db: DatabaseType, dbPath: string, sessionId: string, promptId: string): boolean {
   let matched = false
   for (const f of forksOf(db as never, sessionId)) {
     if (f.link.promptId !== promptId || f.link.kind !== 'branch') continue
     matched = true
     rmSync(awaitsPromptOfPath(dbPath, f.session), { force: true })
-    markMovedFromLink(dbPath, f.link)
     if (f.link.upgraded?.includes('when that end landed after the fork\'s start') === true) markForkTell(dbPath, f.session)
   }
   if (matched) rmSync(awaitsPromptPath(dbPath, promptId), { force: true })
@@ -399,9 +396,6 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
     more?.()
     return true
   })
-  // K6: the moved-from markers, for the origin and each session the link
-  // moved work from, only where the link took work.
-  const tookWork = (_next: ForkLink): void => { markMovedFromLink(dbPath, forkLinkOf(db, sessionId)) }
   // K5: a fork whose start was seen (its registration landed) but whose
   // link's write failed there is linked now as its start would have linked
   // it, from the moment its start was registered.
@@ -410,7 +404,6 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
     // Neon 7 (second reading): with the prompt id its start carried, kept
     // beside the store where the start's write failed.
     const l = inWrite(db, () => linkForkAtStart(db, { session_id: sessionId, transcript_path: input['transcript_path'], ...(o.promptId !== undefined ? { prompt_id: o.promptId } : {}) }, { at: started, clientPid: -1, recordable: false }))
-    markMovedFromLink(dbPath, l)
     if (l.kind !== 'unknown') { rmSync(forkPendingPath(dbPath, sessionId), { force: true }); markForkTell(dbPath, sessionId); return }
     // Still not known: this event's work, where it names its origin's, links
     // it as it would any fork whose origin is not known (below).
@@ -447,7 +440,6 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
         ...(branch ? { upgraded: `at ${new Date(at * 1000).toISOString()}, from a fork whose origin was not known, when its transcript's provenance row named it a branch at its event ${event}` } : {}),
       })
       if (record(next)) {
-        tookWork(next)
         rmSync(forkPendingPath(dbPath, sessionId), { force: true })
         // D905: the line its start would have told it, told once at the
         // first event that can add it (UserPromptSubmit).
@@ -470,7 +462,7 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
     if (work.follow && same) {
       const newer = registryChainOf(db, origin).includes(link.origin!) ? origin : link.origin!
       const next: ForkLink = { ...link, origin: newer, followed: true }
-      if (record(next)) { tookWork(next); rmSync(forkPendingPath(dbPath, sessionId), { force: true }) }
+      if (record(next)) rmSync(forkPendingPath(dbPath, sessionId), { force: true })
     }
     return
   }
@@ -495,7 +487,6 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // seen land together, or neither does; the marker and the process marker
   // change only after they have.
   if (!record(next, () => { if (!startSeen && hasRegistry(db)) registerSelf(db, sessionId, gitSelfOf(o.cwd ?? process.cwd()), at, maxSupportedVersion) })) return
-  tookWork(next)
   // Linked by a list alone (evidence of the origin only): its later events
   // still look for work of the origin they name, to follow it then.
   if (work.follow) rmSync(forkPendingPath(dbPath, sessionId), { force: true })

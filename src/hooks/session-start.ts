@@ -25,7 +25,6 @@ import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markS
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
-import { markMovedFromLink, pruneMovedFrom } from '../fork-owner.js'
 import { inImmediate } from '../session-ends.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
 import { clearPacketHistoryOf } from '../fork-history-read.js'
@@ -342,7 +341,6 @@ function linkHeldForkStart(db: DatabaseType, input: Record<string, unknown>, at:
     // F10: its later events look again, as a live start's would.
     if (link.kind === 'unknown') markForkPending(dbPath, String(input['session_id']))
     else markForkTell(dbPath, String(input['session_id']))
-    markMovedFromLink(dbPath, link)
     markAwaitsPrompt(dbPath, String(input['session_id']), link)
   } catch (err) {
     // K5: its next event links it.
@@ -647,7 +645,6 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             fork = inImmediate(db, () => linkForkAtStart(db, input as Record<string, unknown>, { at, clientPid: process.ppid, recordable: recordableClientProcess(process.ppid) }))
             // D887, D888: its later events look again, while it is not known.
             if (fork.kind === 'unknown') markForkPending(dbPath, sessionId)
-            markMovedFromLink(dbPath, fork)
             markAwaitsPrompt(dbPath, sessionId, fork)
             dbg('hook:session-start', 'fork linked at its start', { kind: fork.kind, origin: fork.origin })
           } catch (err) {
@@ -674,9 +671,6 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           else {
             retireLeftLive(db, sessionId, predecessor, source, at)
             linkFork()
-            // K6: a session started again whose moved work has all ended
-            // drops its moved-from marker (one stat, for every session).
-            if (source !== 'fork') pruneMovedFrom(db, dbPath, sessionId)
             // D528: a start run live notices every other session of this
             // store whose process is gone and settles it, at this moment;
             // one that waits notices nothing (its moment would be a guess

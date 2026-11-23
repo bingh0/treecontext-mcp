@@ -973,6 +973,25 @@ describe('round seven: the mover, the late link and the readers', () => {
     recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: 140, startedAt: 121, start: 'seen', sign: 'upgrade' })
     expect(ownerOfLane(db, 'a_new')).toEqual(['S1'])
   })
+  // Finding 37 of the beta.5 review, the order constructed (no recording
+  // resumes a workflow's subagent under its own id across a /branch): the
+  // lane had stopped before the fork started; the resumed original started
+  // it again after; the link lands late. Its latest life began after the
+  // fork's start, so it is the original's (the bound every other move and
+  // carry reads: COALESCE(resumed_at, started_at)), while the launch, open
+  // by the fork's start, moves.
+  it('finding 37: a late link leaves with the original a lane of a moved run that the resumed original started again after the fork started', async () => {
+    const { startOrResume } = await import('../src/subagent-endings.js')
+    const { db } = await fresh()
+    registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a1', 'r1', 112)
+    db.prepare("UPDATE session_registry SET stopped_at = 115 WHERE agent_id = 'a1'").run()
+    end(db, 'S1', 'resume', 120)
+    expect(startOrResume(db as never, { sessionId: 'S1', agentId: 'a1', agentType: 'workflow-subagent', where: self, at: 135 })).toMatchObject({ began: 'resumed' })
+    const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: 140, startedAt: 121, start: 'seen', sign: 'late' })
+    expect(movedTasks(link)).toEqual(['t1'])
+    expect(link.moved!.lanes).toEqual([])
+    expect(db.prepare("SELECT session_id, resumed_at, stopped_at FROM session_registry WHERE agent_id = 'a1'").all()).toEqual([{ session_id: 'S1', resumed_at: 135, stopped_at: null }])
+  })
   it('Neon 6C: a merged row keeps the fork\'s life, waits no more once placed, and is restamped', async () => {
     const { db } = await fresh()
     registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105); lane(db, 'S1', 'a2', 'r1', 106)

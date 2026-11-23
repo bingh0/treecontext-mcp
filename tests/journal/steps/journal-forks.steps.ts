@@ -1002,21 +1002,29 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
   // Test-made: the note, written through the tools as the named agent (its
   // client's process resolving its session); no recording holds a tool
   // call in a fork.
+  // Finding 47 of the beta.5 review: a /branch keeps the client's process,
+  // so its MCP server (one connection, warm) goes on serving the branch.
+  // The original writes a note over that connection before the /branch (its
+  // session matched by the client's pid, and kept), and the branch's note
+  // goes over the same connection: a hollow binding before, which gave each
+  // session its own new connection.
   reg.define(/^the agent writes a note through the tools in the branch, after a \/branch$/, async (w: ForksWorld) => {
     expect(w.fk?.given).toBe('a fork as each row says')
     await branchUpToEnd(w)
+    const fk = fkOf(w)
+    const client = fk.clients[fk.sessions['S1']!]!
+    expect(fk.clients[fk.sessions['S2']!]).toBe(client)
+    const tools = await toolsOf(w, client)
+    const before = 'Note: written in the original before the /branch.'
+    expect(await callAt(tools, lastFired(fk) + 30, 'treecontext_insert', { content: before })).not.toMatchObject({ stored: false })
+    expect(sql<{ s: string; src: string }>(w, "SELECT session_key AS s, json_extract(metadata_json, '$._cc_session_src') AS src FROM nodes WHERE content = ?", before))
+      .toEqual([{ s: fk.sessions['S1'], src: 'pid' }])
     await branchFires(w)
-    const fk = fkOf(w)
-    await noteAs(w, fk.clients[fk.sessions['S2']!]!, 'Note: written in the branch after the /branch.')
-  })
-
-  const noteAs = async (w: ForksWorld, c: SessionClient, text: string): Promise<void> => {
-    const fk = fkOf(w)
-    const tools = await toolsOf(w, c)
+    const text = 'Note: written in the branch after the /branch.'
     const r = await callAt(tools, lastFired(fk) + 30, 'treecontext_insert', { content: text })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     fk.notes = { ...fk.notes, note: text }
-  }
+  })
 
   reg.define(/^a reader of the store by plain SQL finds the note stamped with the session "(S1|S2)"$/, (w: ForksWorld, name: unknown) => {
     const fk = fkOf(w)

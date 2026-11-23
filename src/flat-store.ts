@@ -2277,7 +2277,12 @@ export class FlatStore implements MemoryStore {
    * second notification), an earlier launch's result after a relaunch, or
    * a launch whose close is written records no close.
    */
-  closeWorkflowRun(o: { sessionId: string; taskId: string; status: string | null; at: number }): { nodeId: string; run: string } | null {
+  /** `sessionId` is the session whose launch the result closes (the
+   *  launch's present owner, D904); `eventSessionId`, where the result came
+   *  under another session's id (a late result under the original after a
+   *  fork's link moved its launch), is the session the new journal row is
+   *  filed under (D910: an event keeps its own id for what it writes). */
+  closeWorkflowRun(o: { sessionId: string; eventSessionId?: string; taskId: string; status: string | null; at: number }): { nodeId: string; run: string } | null {
     this.ensureOpen()
     // R6: the client's run files this result may place lanes by are read
     // before the write lock is taken, within RUN_FILES_TOTAL_MAX_BYTES.
@@ -2336,7 +2341,7 @@ export class FlatStore implements MemoryStore {
           [CLOSED_VIA_KEY]: completed ? CLOSED_BY_WORKFLOW_FINISHING : CLOSED_BY_WORKFLOW_RESULT,
           [WORKFLOW_TASK_KEY]: o.taskId, ...(o.status !== null ? { [CLIENT_STATUS_KEY]: o.status } : {}),
           ...(open ? { refs: [open.nodeId] } : {}),
-          _cc_session_id: o.sessionId, created_at: o.at,
+          _cc_session_id: o.eventSessionId ?? o.sessionId, created_at: o.at,
           _writer: STORE_WRITER, _writer_src: 'store', [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
         },
       })

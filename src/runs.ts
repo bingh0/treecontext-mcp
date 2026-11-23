@@ -25,7 +25,9 @@
 import { charactersOf } from './characters.js'
 export { charactersOf }
 import { decodeContent } from './persistence/content-codec.js'
-import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
+import { WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { sessionsContinuing } from './subagent-endings.js'
+import { laneSessionsWithMoved } from './fork-owner.js'
 import { writerOf } from './references.js'
 import { parseMeta } from './dedup-identity.js'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
@@ -479,13 +481,27 @@ export function nextCheckpointNumber(db: RunReadHandle, treeId: number | null, r
   return Number(r?.n ?? 0) + 1
 }
 
+/** The sessions a subagent leg's rows sit in: its registration's session
+ *  and every session that continues it across a /clear (a reviewer briefed
+ *  under one session writes and stops under the one a /clear made, D489,
+ *  D966), then every session a fork's link moved the lane from (D904). */
+export function legSessionsOf(db: RunReadHandle, leg: { agentId: string; sessionId: string }): string[] {
+  const h = db as unknown as RegistryHandle
+  return [...new Set([...sessionsContinuing(h, leg.sessionId), ...laneSessionsWithMoved(h, leg.sessionId, leg.agentId)])]
+}
+
 /** The newest checkpoint a leg itself wrote under a run's key: a row of
- *  the leg's lane (its session and its writer agent), by number. */
+ *  the leg's lane (its sessions, legSessionsOf, and its writer agent), by
+ *  number. Finding 50: a leg a fork's link moved wrote its earlier
+ *  checkpoints under the session it was moved from, which stay there
+ *  (D904); they are the leg's own, so its next one supersedes them, as the
+ *  key lookup counts them (key-lookup.ts checkpointsWrittenBy). */
 export function legNewestCheckpoint(
   db: RunReadHandle, treeId: number | null, leg: { sessionId: string; agentId: string }, run: string, key: string, exceptNodeId?: string,
 ): string | null {
+  const sessions = new Set(legSessionsOf(db, leg))
   const own = checkpointsUnder(db, treeId, run, key)
-    .filter((c) => c.sessionKey === leg.sessionId && c.writerAgentId === leg.agentId && c.nodeId !== exceptNodeId)
+    .filter((c) => c.sessionKey !== null && sessions.has(c.sessionKey) && c.writerAgentId === leg.agentId && c.nodeId !== exceptNodeId)
   return own.at(-1)?.nodeId ?? null
 }
 
