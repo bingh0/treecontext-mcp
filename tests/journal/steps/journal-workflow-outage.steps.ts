@@ -136,7 +136,7 @@ export async function openWorkflow(w: WorkflowOutageWorld, subagents: number): P
 }
 
 /** Fire recorded lines, one hook process each, recording each one's window. */
-export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: number) => boolean; sessionId?: string; clock?: (line: number) => number | null } = {}): Fired[] {
+export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (line: number) => boolean; sessionId?: string; clock?: (line: number) => number | null; env?: Record<string, string> } = {}): Fired[] {
   const wo = w.wo!
   const out: Fired[] = []
   for (const line of lines) {
@@ -149,7 +149,7 @@ export function fire(w: WorkflowOutageWorld, lines: number[], opts: { lost?: (li
     const clock = opts.clock?.(line) ?? null
     const r: ReplayedEvent[] = replayRecordedSession(w, wo.events, {
       lines: (l) => l === line, ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
-      ...(clock !== null ? { env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(clock) } } : {}),
+      ...(clock !== null ? { env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(clock), ...opts.env } } : opts.env ? { env: opts.env } : {}),
     })
     const to = Date.now() / 1000
     if (lost) blockWaitingLedger(w, false)

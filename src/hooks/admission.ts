@@ -26,6 +26,19 @@
  * or a transaction in which a statement changed a row committed (the hook
  * handle reports both, hook-deadline.ts). Never under a replay, never for a
  * hook that did not ask (Codex's hooks, a library caller of a handler).
+ *
+ * Only the event's own rows count (D912, the coordinator's decision under
+ * D564): a hook's bookkeeping ahead of them (a subagent's placement by its
+ * stop's transcript path, D669; a leg's key settled from its staged
+ * echoes; a subagent's registration at its start; the journal's open over
+ * the hook's connection, which notes when the store was last opened) runs
+ * as `bookkeeping`,
+ * and what it lands does not count. Each such write is one whose replay
+ * finds its effect already there and does nothing again, so an event
+ * whose bookkeeping landed and whose own row an outage then refused is
+ * kept whole and replays to the store it would have made unrefused.
+ * Once a gap of the event is recorded, the event is never kept whole
+ * after it (the gap and a replay would both tell it).
  * Its own leaf: the hook handle and the gap ledger both read it.
  */
 import { replaying } from './replay-context.js'
@@ -36,15 +49,41 @@ export const OUTAGE_RE = /database is locked|database table is locked|SQLITE_BUS
 interface Admission { landed: boolean; refusal: string | null }
 
 let current: Admission | null = null
+let bookkeepingDepth = 0
 
 /** A live hook's event: its first write decides whether it waits. */
 export function admitByWrite(): void {
   current = { landed: false, refusal: null }
 }
 
-/** A write of the event landed: a later refusal is a gap, as before. */
+/** A write of the event landed: a later refusal is a gap, as before. A
+ *  write made as bookkeeping is not the event's own and does not count. */
 export function noteWriteLanded(): void {
+  if (bookkeepingDepth > 0) return
   if (current !== null && current.refusal === null && replaying() === null) current.landed = true
+}
+
+/** A gap of the event was recorded: a later refusal is part of it, never a
+ *  reason to keep the whole event beside the store as well. */
+export function noteGapRecorded(): void {
+  if (current !== null && current.refusal === null && replaying() === null) current.landed = true
+}
+
+/**
+ * Run `fn`, a hook's bookkeeping ahead of its event's own row: what it
+ * lands is not the event's landed write. Only for a write whose replay
+ * finds its effect there and changes nothing (see the module comment); its
+ * refusal by an outage is still the event's refusal (refusedAtAdmission).
+ * A `fn` that returns a promise is bookkeeping until it settles (a hook
+ * runs one event, so nothing else writes meanwhile).
+ */
+export function bookkeeping<T>(fn: () => T): T {
+  bookkeepingDepth++
+  let r: T
+  try { r = fn() } catch (err) { bookkeepingDepth--; throw err }
+  if (r instanceof Promise) return r.finally(() => { bookkeepingDepth-- }) as T
+  bookkeepingDepth--
+  return r
 }
 
 /**

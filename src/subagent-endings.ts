@@ -839,7 +839,7 @@ export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: s
  * so the caller writes the mark of the point (FlatStore.markResumed).
  */
 export function startOrResume(
-  db: RegistryHandle, o: { sessionId: string; agentId: string; agentType: string | null; where: GitSelf; at: number },
+  db: RegistryHandle, o: { sessionId: string; agentId: string; agentType: string | null; where: GitSelf; at: number; replay?: boolean },
 ): { began: 'started' | 'again' } | { began: 'resumed'; laneSession: string; run: string | null } {
   if (!hasEndingColumns(db)) {
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
@@ -847,13 +847,23 @@ export function startOrResume(
   }
   const lane = workflowLaneOf(db, o.sessionId, o.agentId)
   const s = lane?.sessionId ?? o.sessionId
-  const r = db.prepare('SELECT stopped_at, ended, kind FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, o.agentId) as
-    { stopped_at: number | null; ended: string | null; kind: string | null } | undefined
+  const r = db.prepare('SELECT stopped_at, ended, kind, started_at, resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, o.agentId) as
+    { stopped_at: number | null; ended: string | null; kind: string | null; started_at: number | null; resumed_at: number | null } | undefined
   if (!r || r.kind === 'worker') {
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
     return { began: 'started' }
   }
-  if (r.stopped_at === null && r.ended === null) return { began: 'again' }
+  if (r.stopped_at === null && r.ended === null) {
+    // A start replayed after an outage refused what followed its
+    // registration (hooks/admission.ts: the registration is bookkeeping)
+    // finds the registration it made itself, at its own moment: it is that
+    // start, or that resume, carried on; never a second start (D608).
+    if (o.replay === true) {
+      if (r.resumed_at !== null && r.resumed_at === o.at) return { began: 'resumed', laneSession: s, run: lane?.run ?? null }
+      if (r.resumed_at === null && r.started_at === o.at && s === o.sessionId) return { began: 'started' }
+    }
+    return { began: 'again' }
+  }
   db.prepare(
     `UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL, noticed_by = NULL, client_error = NULL, resumed_at = ?,
         agent_type = COALESCE(?, agent_type) WHERE session_id = ? AND agent_id = ?`,

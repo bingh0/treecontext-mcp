@@ -54,7 +54,7 @@ import { noteRehomed } from '../fork-move.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
 import { outageWaitOf, waitAtDoor, holdAtOutage, admitsByWrite } from './door-wait.js'
-import { admitByWrite, takeAdmissionRefusal } from './admission.js'
+import { admitByWrite, bookkeeping, takeAdmissionRefusal } from './admission.js'
 import { WORKFLOW_SUBAGENT_TYPE, hasWorkflowLanes, placeAtStart } from '../workflow-runs.js'
 
 /** The SubagentStart hook's output: its context, injected into the
@@ -114,7 +114,9 @@ async function admitted(input: Record<string, unknown>): Promise<void> {
   const at = hookNowSec()
   if (sessionId !== null && agentId && admitsByWrite()) admitByWrite()
   try {
-    await handleSubagentStart(input)
+    // The start's moment, read once: the registration and a held line carry
+    // the same one, so a replay knows its own registration (startOrResume).
+    await handleSubagentStart(input, at)
   } finally {
     const refusal = takeAdmissionRefusal()
     if (refusal !== null && sessionId !== null) {
@@ -164,7 +166,7 @@ async function waited(input: Record<string, unknown>): Promise<boolean> {
 
 /** The start as the hook handles it (and as this build's drain replays a
  *  start that waited, replay-context.ts). */
-export async function handleSubagentStart(preParsed?: Record<string, unknown>): Promise<void> {
+export async function handleSubagentStart(preParsed?: Record<string, unknown>, atEntry?: number): Promise<void> {
   let db: DatabaseType | null = null
   try {
     const input = (preParsed ?? parseHookInput()) as Record<string, unknown>
@@ -177,7 +179,7 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       return
     }
     const dbPath = resolveDbPath(cwd)
-    const at = hookNowSec()
+    const at = atEntry ?? hookNowSec()
     let registered = false
     try {
       db = openHookDb(dbPath)
@@ -199,7 +201,12 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>): 
       // lane is the fork's. With no link that took work, `lane` is the
       // event's session.
       const lane = actingSessionOf(db, dbPath, { sessionId, agentId, start: true })
-      const began = startOrResume(db, { sessionId: lane, agentId, agentType: agentType ?? null, where, at })
+      // The registration is the start's bookkeeping (admission.ts): an
+      // outage that refuses what follows it (the mark of a resume, the
+      // placement, the leg) keeps the whole start, and its replay finds this
+      // registration as its own (startOrResume's `replay`), never a second.
+      const db0 = db
+      const began = bookkeeping(() => startOrResume(db0, { sessionId: lane, agentId, agentType: agentType ?? null, where, at, replay: replaying() !== null }))
       registered = true
       if (lane !== sessionId && began.began === 'started') noteRehomed(db, lane, sessionId, { agent: agentId })
       dbg('hook:subagent-start', began.began, { sessionId, agentId, agentType: agentType ?? null })

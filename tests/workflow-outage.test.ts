@@ -19,7 +19,8 @@ import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { resolveDbPath } from '../src/hooks/shared.js'
 import { gapLedgerPaths } from '../src/hooks/gap-ledger.js'
-import { recordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
+import { decodeContent } from '../src/persistence/content-codec.js'
+import { recordedSession, replayRecordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
 import { DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, heldEventOfLine, markSessionOutage, markSessionWaiting, readPendingLines } from '../src/persistence/held-events.js'
 import { noteOutage, downDuring, LATE_RUN_KEY_PREFIX } from '../src/persistence/outage.js'
 import { UNAVAILABLE_RESULT_LINE } from '../src/hooks/workflow-result.js'
@@ -192,6 +193,182 @@ describe('what tells an outage from a store that takes writes (D564: "locked or 
       expect(Number(rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM staging')[0]!['n'])).toBe(staged)
     }, LONG)
   }
+})
+
+/** A preload that lets a hook's first statement matching a pattern land
+ *  and then takes the store's write lock on a second connection, held till
+ *  the hook exits (tests/helpers/lock-after-sql.mjs). */
+const LOCK_AFTER_SQL = new URL('./helpers/lock-after-sql.mjs', import.meta.url).href
+const lockAfter = (w: WorkflowOutageWorld, sql: RegExp): Record<string, string> => {
+  const mark = join(w.home!, `lock-mark-${Math.random().toString(36).slice(2)}`)
+  return { NODE_OPTIONS: `--import=${LOCK_AFTER_SQL}`, TC_LOCK_AFTER_SQL: sql.source, TC_LOCK_DB: w.dbPath!, TC_LOCK_MARK: mark }
+}
+const lockTaken = (env: Record<string, string>): boolean => existsSync(env['TC_LOCK_MARK']!)
+
+/** What a subagent's events came to in the store, its moments named by
+ *  which of its own they equal (its start, its stop), so two worlds fired
+ *  at different times compare: its registration, its lane's rows, the
+ *  store's gaps, the events still waiting. */
+function laneOutcome(w: WorkflowOutageWorld, agent: string): Record<string, unknown> {
+  const [reg] = rowsOf(w.dbPath!, 'SELECT * FROM session_registry WHERE agent_id = ?', agent)
+  expect(reg, `a registration of ${agent}`).toBeDefined()
+  const regs = rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM session_registry WHERE agent_id = ?', agent)[0]!['n']
+  const moments: Array<[string, unknown]> = [['start', reg!['started_at']], ['stop', reg!['stopped_at']], ['resume', reg!['resumed_at']]]
+  const named = (v: unknown): unknown => {
+    // A moment a row's text names (the mark of a resume says when).
+    if (typeof v === 'string') return moments.reduce((t, [name, m]) => (typeof m === 'number' ? t.split(new Date(m * 1000).toISOString()).join(`<${name}>`) : t), v)
+    if (typeof v !== 'number') return v
+    return moments.find(([, m]) => typeof m === 'number' && Math.abs(m - v) < 1e-6)?.[0] ?? 'another moment'
+  }
+  const registry = Object.fromEntries(Object.entries(reg!).map(([k, v]) => [k, /_at$|restamp/.test(k) ? named(v) : v]))
+  const rows = rowsOf(w.dbPath!, `SELECT content, created_at, json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$.role') AS role,
+      json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.run') AS run, source_label AS label
+      FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid`, agent).map((r) => ({ ...r, content: named(decodeContent(r['content'] as never)), created_at: named(r['created_at']) }))
+  const outcome = {
+    regs, registry, rows,
+    gaps: rowsOf(w.dbPath!, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'"),
+    pending: readPendingLines(w.dbPath!),
+  }
+  // The world's own directories, session and node ids named as such.
+  return JSON.parse(JSON.stringify(outcome).split(w.proj!).join('<project>').split(w.home!).join('<home>').split(w.sessionId!).join('<session>')
+    .replace(/\b[0-9a-f]{32}\b/g, '<node>')) as Record<string, unknown>
+}
+
+describe('admission counts only the event\'s own row: a hook\'s bookkeeping ahead of it that landed is replayed to the same store (D912, the coordinator\'s decision under D564)', () => {
+  it('a named-type subagent\'s stop (line 20): its placement by its transcript path lands (D669), then a lock refuses its summary: the whole stop waits, and the drain comes to what the unrefused stop came to', async () => {
+    const control = world()
+    const wc = await openWorkflow(control, 2)
+    const agent = wc.agents[0]!
+    expect(wc.events[20]!['hook_event_name']).toBe('SubagentStop')
+    fire(control, wiredLines(wc, 0, 21))
+    await drain(control.dbPath!)
+
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 20))
+    const env = lockAfter(w, /^\s*UPDATE session_registry SET workflow_run = \?, workflow_wait = NULL, workflow_placed_by/)
+    fire(w, [20], { env })
+    expect(lockTaken(env), 'the placement landed before the lock').toBe(true)
+    // the placement is in the store; the stop is not, and waits whole
+    expect(rowsOf(w.dbPath!, 'SELECT workflow_run, stopped_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ workflow_run: wo.run, stopped_at: null }])
+    expect(waiting(w)).toEqual([{ hook: 'subagent-stop', outage: expect.stringMatching(/locked/i) }])
+    expect(gapLedgerPaths(w.dbPath!).some((p) => existsSync(p))).toBe(false)
+    const held = readPendingLines(w.dbPath!).map(heldEventOfLine)[0]!
+    // placed at the stop's one moment, the one its held line keeps
+    expect(rowsOf(w.dbPath!, 'SELECT workflow_restamp FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ workflow_restamp: held.receivedAt }])
+    await drain(w.dbPath!)
+
+    const got = laneOutcome(w, agent)
+    expect(got).toEqual(laneOutcome(control, agent))
+    // placed once, stopped once, at the stop's one moment
+    expect(rowsOf(w.dbPath!, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ stopped_at: held.receivedAt }])
+    const summaries = (got['rows'] as Array<{ kind: string; content: string }>).filter((r) => r.kind === 'subagent-summary')
+    expect(summaries).toHaveLength(1)
+  }, LONG)
+
+  it('a default workflow subagent\'s start (line 11): its registration lands, then a lock refuses its placement in the run: the whole start waits, is told its one line, and the drain and the rest of the session come to what the unrefused start came to', async () => {
+    const control = world()
+    const wc = await openWorkflow(control, 1)
+    const agent = wc.agents[0]!
+    expect(wc.events[11]!['hook_event_name']).toBe('SubagentStart')
+    const said = fire(control, wiredLines(wc, 0, 12)).at(-1)!.stdout
+    await drain(control.dbPath!)
+    fire(control, wiredLines(wc, 12, 19))
+    await drain(control.dbPath!)
+
+    const w = world()
+    const wo = await openWorkflow(w, 1)
+    fire(w, wiredLines(wo, 0, 11))
+    const env = lockAfter(w, /^\s*INSERT INTO session_registry/)
+    const [start] = fire(w, [11], { env })
+    expect(lockTaken(env), 'the registration landed before the lock').toBe(true)
+    expect(rowsOf(w.dbPath!, 'SELECT workflow_run FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ workflow_run: null }])
+    expect(waiting(w)).toEqual([{ hook: 'subagent-start', outage: expect.stringMatching(/locked/i) }])
+    expect(gapLedgerPaths(w.dbPath!).some((p) => existsSync(p))).toBe(false)
+    expect(start!.stdout).toBe(said)
+    const held = readPendingLines(w.dbPath!).map(heldEventOfLine)[0]!
+    expect(rowsOf(w.dbPath!, 'SELECT started_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ started_at: held.receivedAt }])
+    await drain(w.dbPath!)
+    expect(rowsOf(w.dbPath!, 'SELECT workflow_run FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ workflow_run: wo.run }])
+    fire(w, wiredLines(wo, 12, 19))
+    await drain(w.dbPath!)
+    expect(laneOutcome(w, agent)).toEqual(laneOutcome(control, agent))
+  }, LONG)
+
+  it('a subagent started again under its id (agent-tool-resumed-subagent, its second start): the resume lands on its registration, then a lock refuses the mark of the point: the whole start waits, and the drain writes the one mark at the start\'s moment', async () => {
+    const events = recordedSession('2.1.327', 'agent-tool-resumed-subagent.ndjson')
+    const starts = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' ? [i] : []))
+    expect(starts).toHaveLength(2)
+    const agent = String(events[starts[1]!]!['agent_id'])
+    const control = world()
+    await openCaptureWorld(control)
+    replayRecordedSession(control, events, { lines: (l) => l <= starts[1]! })
+    await drain(control.dbPath!)
+    replayRecordedSession(control, events, { lines: (l) => l > starts[1]! })
+    await drain(control.dbPath!)
+
+    const w = world()
+    await openCaptureWorld(w)
+    replayRecordedSession(w, events, { lines: (l) => l < starts[1]! })
+    const env = lockAfter(w, /^\s*UPDATE session_registry SET stopped_at = NULL, ended = NULL/)
+    replayRecordedSession(w, events, { lines: (l) => l === starts[1]!, env })
+    expect(lockTaken(env), 'the resume landed before the lock').toBe(true)
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-resumed'")).toEqual([{ n: 0 }])
+    const pending = readPendingLines(w.dbPath!).map(heldEventOfLine)
+    expect(pending.map((e) => e.door?.hook)).toEqual(['subagent-start'])
+    expect(gapLedgerPaths(w.dbPath!).some((p) => existsSync(p))).toBe(false)
+    expect(rowsOf(w.dbPath!, 'SELECT resumed_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ resumed_at: pending[0]!.receivedAt }])
+    await drain(w.dbPath!)
+    replayRecordedSession(w, events, { lines: (l) => l > starts[1]! })
+    await drain(w.dbPath!)
+    const got = laneOutcome(w, agent)
+    expect(got).toEqual(laneOutcome(control, agent))
+    expect((got['rows'] as Array<{ created_at: unknown; content: string }>).filter((r) => r.created_at === 'resume')).toHaveLength(1)
+  }, LONG)
+
+  /** A leg of the hooks door (D305): its role's brief in effect, its start
+   *  through the real hook (its key inferred), a checkpoint under its key
+   *  since, by it, whose insert's echo is staged as its PostToolUse stages
+   *  one: its stop settles its key from that echo (D320) before its return. */
+  async function legWorld(): Promise<WorkflowOutageWorld> {
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.writeBrief('wire the submit', { run: 'r1', key: 'k', role: 'builder', checkpointer: 'builder', by: 'harness' })
+    runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', agent_id: 'a-builder', agent_type: 'builder' })
+    expect(rowsOf(w.dbPath!, "SELECT key_src FROM session_registry WHERE agent_id = 'a-builder'")).toEqual([{ key_src: 'inferred' }])
+    const cp = await w.store!.writeCheckpoint('state: the submit is wired', { run: 'r1', key: 'k', declared: { role: 'builder' } })
+    const reply = JSON.stringify([{ type: 'text', text: JSON.stringify({ node_id: cp.nodeId, deduplicated: false }, null, 2) }])
+    w.store!.store.insertStaging({
+      sessionId: w.sessionId!, role: 'assistant', toolName: 'mcp__treecontext__treecontext_insert', timestamp: Date.now() / 1000,
+      content: `Tool: mcp__treecontext__treecontext_insert\nInput:\n{}\nOutput:\n${reply}`, agentId: 'a-builder', agentType: 'builder',
+    })
+    return w
+  }
+  const LEG_REPORT = `The submit is wired. ${'Each step of it checked against the brief. '.repeat(60)}`
+
+  it('a leg\'s stop: its key settled from its staged echo lands, then a lock refuses its return: the whole stop waits, and the drain comes to what the unrefused stop came to, the report whole', async () => {
+    expect(LEG_REPORT.length).toBeGreaterThan(2000)
+    const stop = { hook_event_name: 'SubagentStop', agent_id: 'a-builder', agent_type: 'builder', stop_hook_active: false, last_assistant_message: LEG_REPORT }
+    const control = await legWorld()
+    expect(runHook(control, 'subagent-stop', stop).stdout).toBe('')
+    await drain(control.dbPath!)
+
+    const w = await legWorld()
+    const env = lockAfter(w, /^\s*UPDATE session_registry SET run = \?, run_key = \?, key_src = 'own'/)
+    expect(runHook(w, 'subagent-stop', stop, env).stdout).toBe('')
+    expect(lockTaken(env), 'the key was settled before the lock').toBe(true)
+    expect(rowsOf(w.dbPath!, "SELECT key_src, stopped_at FROM session_registry WHERE agent_id = 'a-builder'")).toEqual([{ key_src: 'own', stopped_at: null }])
+    expect(waiting(w)).toEqual([{ hook: 'subagent-stop', outage: expect.stringMatching(/locked/i) }])
+    expect(gapLedgerPaths(w.dbPath!).some((p) => existsSync(p))).toBe(false)
+    const held = readPendingLines(w.dbPath!).map(heldEventOfLine)[0]!
+    await drain(w.dbPath!)
+
+    const got = laneOutcome(w, 'a-builder')
+    expect(got).toEqual(laneOutcome(control, 'a-builder'))
+    expect(rowsOf(w.dbPath!, "SELECT stopped_at FROM session_registry WHERE agent_id = 'a-builder'")).toEqual([{ stopped_at: held.receivedAt }])
+    const summaries = (got['rows'] as Array<{ kind: string; content: string }>).filter((r) => r.kind === 'subagent-summary')
+    expect(summaries.map((r) => r.content)).toEqual([LEG_REPORT])
+  }, LONG)
 })
 
 describe('a named-type subagent\'s start and stop wait out an outage like a default subagent\'s, and nothing is lost (2.1.328 workflow-named-agent-type; the owner\'s ruling of 2026-11-20 over choice 6)', () => {

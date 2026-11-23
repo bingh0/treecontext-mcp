@@ -27,6 +27,7 @@ import { nsLeaseLiveFor } from '../persistence/leases.js'
 import { hookDeadlineLeft } from './shared.js'
 import { narrowHookDeadline, busySliceUntil, hookDeadlineOf } from './hook-deadline.js'
 import { replaying, unclosable } from './replay-context.js'
+import { bookkeeping } from './admission.js'
 
 /** The hooks door's journal, or why the hook may not write one. */
 export type HookStore =
@@ -79,14 +80,16 @@ export async function hookStoreOn(
   // writes a committed row twice.
   narrowHookDeadline(db, hookDeadlineLeft(since))
   try {
-    const store = await FlatStore.open({
+    // The open notes when the store was last opened: no row of the event,
+    // and a replay opens nothing (admission.ts: bookkeeping).
+    const store = await bookkeeping(() => FlatStore.open({
       // The wrapper's pragmas run at a slice, not the wrapper's 10 s default.
       database: openNodeSqlite(db, { timeoutMs: busySliceUntil(hookDeadlineOf(db) ?? hookDeadlineLeft(since)) }),
       ownsDatabase: false,
       migrate: false,
       retentionInterval: Number.MAX_SAFE_INTEGER,
       ...(namespace ? { namespace } : {}),
-    })
+    }))
     return { store, namespace }
   } finally {
     // A hook's connection settings, whatever the wrapper set (D278).

@@ -37,7 +37,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { replaying } from './replay-context.js'
-import { refusedAtAdmission } from './admission.js'
+import { noteGapRecorded, refusedAtAdmission } from './admission.js'
 
 /** The ledger's file name beside the store. */
 export const GAP_LEDGER_FILE = 'hook-gaps.jsonl'
@@ -169,6 +169,7 @@ export function recordHookGap(dbPath: string, gap: HookGap): boolean {
   // keeps the whole event beside the store. A record of an event that could
   // not even be kept says so itself (`notKept`) and is always written.
   if (gap.notKept !== true && refusedAtAdmission(gap.error)) return true
+  noteGapRecorded()
   const id = gap.id ?? `${Math.round(gap.at * 1000).toString(36)}-${process.pid.toString(36)}-${randomBytes(4).toString('hex')}`
   return appendLedgerLine(dbPath, GAP_LEDGER_FILE, JSON.stringify({ ...gap, id, ...(gap.text ? { text: gap.text.slice(0, GAP_TEXT_PREFIX) } : {}) }))
 }

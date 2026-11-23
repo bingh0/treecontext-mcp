@@ -21,7 +21,8 @@ import { openHookDb, writeStaging, writeSnapshot, buildRehydrationPayload, HOOK_
 import { registerSelf } from '../../src/persistence/session-registry.js'
 import { gitSelfOf } from '../../src/hooks/git-self.js'
 import { pragmaValue } from '../../src/persistence/node-sqlite.js'
-import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal } from '../../src/hooks/admission.js'
+import { admitByWrite, bookkeeping, refusedAtAdmission, takeAdmissionRefusal } from '../../src/hooks/admission.js'
+import { recordHookGap, gapLedgerPaths } from '../../src/hooks/gap-ledger.js'
 import { TS_ROOT } from '../journal/proc.js'
 
 function sleepMs(ms: number): void {
@@ -189,6 +190,39 @@ describe('a hook connection\'s rules', () => {
         expect(landedAfter(() => db.prepare("UPDATE t SET v = '4' WHERE k = 'a' RETURNING v").run())).toBe(true)
       } finally { db.close(); takeAdmissionRefusal() }
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('a write made as bookkeeping (admission.ts) is not the event\'s landed write, a transaction\'s or a promise\'s either; the event\'s own write after it is', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-deadline-'))
+    try {
+      const db = openHookDb(join(dir, 'treecontext.db'))
+      try {
+        db.exec('CREATE TABLE IF NOT EXISTS t (k TEXT PRIMARY KEY, v TEXT)')
+        admitByWrite()
+        bookkeeping(() => db.prepare("INSERT INTO t VALUES ('a', '1')").run())
+        bookkeeping(() => { db.exec('BEGIN IMMEDIATE'); db.prepare("INSERT INTO t VALUES ('b', '1')").run(); db.exec('COMMIT') })
+        await bookkeeping(async () => { await Promise.resolve(); db.prepare("INSERT INTO t VALUES ('c', '1')").run() })
+        expect(() => bookkeeping(() => { throw new Error('its own failure') })).toThrow('its own failure')
+        // Refused now, the whole event is kept: nothing of its own landed.
+        expect(refusedAtAdmission('database is locked')).toBe(true)
+        takeAdmissionRefusal()
+        admitByWrite()
+        bookkeeping(() => db.prepare("UPDATE t SET v = '2' WHERE k = 'a'").run())
+        db.prepare("UPDATE t SET v = '3' WHERE k = 'a'").run()
+        expect(refusedAtAdmission('database is locked')).toBe(false)
+      } finally { db.close(); takeAdmissionRefusal() }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('once a gap of the event is recorded (its own write failed for a reason that is not an outage), a later outage is part of that gap, never a reason to keep the whole event as well', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-deadline-'))
+    const dbPath = join(dir, 'treecontext.db')
+    try {
+      admitByWrite()
+      expect(recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: 'S1', agentId: 'a1', agentType: 'builder', at: 1, error: 'CHECK constraint failed', lost: 'its return' })).toBe(true)
+      expect(gapLedgerPaths(dbPath).some((p) => existsSync(p))).toBe(true)
+      expect(refusedAtAdmission('database is locked')).toBe(false)
+    } finally { takeAdmissionRefusal(); rmSync(dir, { recursive: true, force: true }) }
   })
 
   it('refuses a deferred BEGIN, whose wait would fall inside the transaction, and takes an immediate one', () => {
