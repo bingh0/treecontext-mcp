@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile, spawnSync } from 'node:child_process'
@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { writeAtomic } from '../../src/server/install-state.js'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
 import { markClaudeCodeInstalled } from '../helpers/home.js'
-import { corruptRecord, legacyRecordPath, readRecord, recordPath, writeRecord } from '../helpers/install-record.js'
+import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordPath, writeRecord } from '../helpers/install-record.js'
 
 // Install's record as a small SQLite database (D976; the owner's rulings of
 // 2026-11-22 and 2026-11-23 on findings 46 and 66 of the beta.5 gate review,
@@ -93,7 +93,7 @@ describe(`${N} processes by ${M} coupled updates`, () => {
     const logs = await fleet(home, N, M)
     holdsSerialOutcome(readRecord<Rec>(home)!, logs)
     // The record's journal mode leaves nothing beside it.
-    expect(readdirSync(join(home, '.treecontext')).filter((f) => f.startsWith('install-state'))).toEqual(['install-state.db'])
+    expect(readdirSync(join(home, '.treecontext')).filter((f) => f.startsWith('install-state'))).toEqual(['install-state.db', 'install-state.made'])
   }, 240_000)
 
   test('two processes meeting an older build\'s install-state.json import it once, and leave it as it was', async () => {
@@ -162,16 +162,143 @@ describe('a record that cannot be read', () => {
   })
 })
 
+/** Run `fn` with this process's home at `home`: the record's paths read HOME per call. */
+function asHome<T>(home: string, fn: () => T): T {
+  const prev = process.env['HOME']
+  process.env['HOME'] = home
+  try { return fn() } finally { if (prev === undefined) delete process.env['HOME']; else process.env['HOME'] = prev }
+}
+const unknownClients = (rec: { toolApprovals?: { unknown?: object } }): string[] => Object.keys(rec.toolApprovals?.unknown ?? {}).sort()
+
+describe('an off, or an unknown, never reads as on (D976)', () => {
+  test('while a corrupt database is replaced, a reader never finds it missing and never reads the older record', async () => {
+    const home = dir()
+    const { readInstallState } = await import('../../src/server/install-state.js')
+    // The record said off; install-state.json, frozen since its import, says nothing (on).
+    writeRecord(home, { toolApprovals: { off: { claude: { at: 'x', how: 'config' } } } })
+    writeFileSync(legacyRecordPath(home), '{}\n')
+    corruptRecord(home)
+    const pause = join(home, 'pause')
+    mkdirSync(pause)
+    const repair = driver(home, ['-', 'repair', '0'], { PAUSE_DIR: pause })
+    const deadline = Date.now() + 30_000
+    while (!existsSync(join(pause, 'paused'))) {
+      if (Date.now() > deadline) throw new Error('the repair never reached its rename')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    // The moment between the corrupt database's move and its replacement's.
+    const mid = asHome(home, () => readInstallState())
+    writeFileSync(join(pause, 'resume'), '')
+    expect((await repair).code).toBe(0)
+    expect(mid.toolApprovals?.off?.['claude'] ?? mid.toolApprovals?.unknown?.['claude']).toBeDefined()
+    expect(unknownClients(readRecord(home)!)).toEqual(['agy', 'claude', 'codex'])
+  }, 60_000)
+
+  test('a database lost after one existed reads as unknown for every client, and install-state.json is never imported again', async () => {
+    const home = dir()
+    const { readInstallState, updateInstallState } = await import('../../src/server/install-state.js')
+    mkdirSync(join(home, '.treecontext'), { recursive: true })
+    writeFileSync(legacyRecordPath(home), '{}\n')
+    asHome(home, () => updateInstallState((s) => { s.toolApprovals = { off: { claude: { at: 'x', how: 'config' } } }; return s }))
+    rmSync(recordPath(home))
+    expect(unknownClients(asHome(home, () => readInstallState()))).toEqual(['agy', 'claude', 'codex'])
+    asHome(home, () => updateInstallState(() => false))
+    expect(unknownClients(readRecord(home)!)).toEqual(['agy', 'claude', 'codex'])
+  })
+
+  test('an empty database file is not an absent one', async () => {
+    const home = dir()
+    const { readInstallState } = await import('../../src/server/install-state.js')
+    corruptRecord(home, '')
+    expect(unknownClients(asHome(home, () => readInstallState()))).toEqual(['agy', 'claude', 'codex'])
+  })
+
+  test('a record row that does not parse gives every client unknown, its text kept beside the database', async () => {
+    const home = dir()
+    const { readInstallState, updateInstallState } = await import('../../src/server/install-state.js')
+    corruptRecordRow(home, '{"toolApprovals": {"off": {"claude"')
+    expect(unknownClients(asHome(home, () => readInstallState()))).toEqual(['agy', 'claude', 'codex'])
+    asHome(home, () => updateInstallState(() => false))
+    const rec = readRecord<{ toolApprovals: { unknown: Record<string, { backup: string }> } }>(home)!
+    expect(unknownClients(rec)).toEqual(['agy', 'claude', 'codex'])
+    expect(readFileSync(rec.toolApprovals.unknown['claude']!.backup, 'utf8')).toBe('{"toolApprovals": {"off": {"claude"')
+  })
+
+  test('two databases that are not one, replaced in the same second, keep both backups', async () => {
+    const home = dir()
+    const { updateInstallState } = await import('../../src/server/install-state.js')
+    for (const bytes of ['first damaged bytes', 'second damaged bytes']) {
+      corruptRecord(home, bytes)
+      asHome(home, () => updateInstallState(() => false))
+    }
+    const kept = readdirSync(join(home, '.treecontext')).filter((f) => f.startsWith('install-state.db.corrupt-'))
+    expect(kept.map((f) => readFileSync(join(home, '.treecontext', f), 'utf8')).sort()).toEqual(['first damaged bytes', 'second damaged bytes'])
+  })
+
+  test('a record that is a link is refused for reading and writing', async () => {
+    const home = dir()
+    const { readInstallState, updateInstallState } = await import('../../src/server/install-state.js')
+    const elsewhere = join(home, 'elsewhere.db')
+    writeRecord(home, { toolApprovals: {} })
+    renameSync(recordPath(home), elsewhere)
+    symlinkSync(elsewhere, recordPath(home))
+    expect(unknownClients(asHome(home, () => readInstallState()))).toEqual(['agy', 'claude', 'codex'])
+    expect(() => asHome(home, () => updateInstallState(() => false))).toThrow(/not a regular file/)
+  })
+
+  test('the database is made 0600', async () => {
+    const home = dir()
+    const { updateInstallState } = await import('../../src/server/install-state.js')
+    asHome(home, () => updateInstallState(() => false))
+    if (process.platform !== 'win32') expect(statSync(recordPath(home)).mode & 0o777).toBe(0o600)
+  })
+})
+
+describe('a writer killed with its pages already in the database (a hot journal)', () => {
+  test('a read-only reader reads the committed record, never unknown, and the next writer goes on', async () => {
+    const home = dir()
+    writeRecord(home, { createdFiles: { '/committed': { at: 'x' } } })
+    const killed = await driver(home, ['-', '0', '2'], { KILL_AT: 'spill' })
+    expect(killed.signal).toBe('SIGKILL')
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(true)
+    const { readInstallState } = await import('../../src/server/install-state.js')
+    const rec = asHome(home, () => readInstallState())
+    expect(rec.toolApprovals?.unknown).toBeUndefined()
+    expect(Object.keys(rec.createdFiles ?? {})).toEqual(['/committed'])
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(false)
+  }, 60_000)
+})
+
+describe('an older build writing install-state.json after its import (D975)', () => {
+  test('is named, key by key; an unchanged one is not', async () => {
+    const home = dir()
+    const { frozenInstallStateChange, updateInstallState } = await import('../../src/server/install-state.js')
+    mkdirSync(join(home, '.treecontext'), { recursive: true })
+    writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/a': { at: 'x' } } }))
+    asHome(home, () => updateInstallState(() => false))
+    expect(asHome(home, () => frozenInstallStateChange())).toBeNull()
+    writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/a': { at: 'x' } }, toolApprovals: { written: { claude: {} } } }))
+    expect(asHome(home, () => frozenInstallStateChange())).toEqual({ recorded: true, present: true, keys: ['toolApprovals'] })
+  })
+})
+
 describe('the client files\' temporary files', () => {
-  test('a write removes the leftovers of a process that is gone, and keeps a live one\'s', () => {
+  test('a write removes leftovers by their age alone: a fresh one is kept whatever its pid, an old one goes whatever its pid', () => {
     const d = dir()
     const file = join(d, 'hooks.json')
     const dead = spawnSync(process.execPath, ['-e', '0']).pid!
-    writeFileSync(`${file}.tmp.${dead}`, 'half')
-    writeFileSync(`${file}.tmp.${process.ppid}`, 'alive')
-    writeFileSync(join(d, 'other.json.tmp.' + dead), 'not ours')
+    // A writer whose pid this process cannot see (another numbering of processes) reads as dead: its fresh temp stays.
+    writeFileSync(`${file}.tmp.${dead}`, 'in flight')
+    writeFileSync(`${file}.tmp-0123456789ab`, 'in flight too')
+    const old = [`${file}.tmp.${process.ppid}`, `${file}.tmp-ba9876543210`]
+    for (const f of old) {
+      writeFileSync(f, 'left long ago')
+      const past = (Date.now() - 2 * 3600_000) / 1000
+      utimesSync(f, past, past)
+    }
+    writeFileSync(join(d, 'other.json.tmp-aaaa'), 'not ours')
     writeAtomic(file, '{}\n', 0o600)
-    expect(readdirSync(d).sort()).toEqual(['hooks.json', `hooks.json.tmp.${process.ppid}`, `other.json.tmp.${dead}`].sort())
+    expect(readdirSync(d).sort()).toEqual(['hooks.json', `hooks.json.tmp-0123456789ab`, `hooks.json.tmp.${dead}`, 'other.json.tmp-aaaa'].sort())
   })
 })
 

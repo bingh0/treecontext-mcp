@@ -453,15 +453,32 @@ export const storeBindingsDefiner = (reg: Registry<World>): void => {
   reg.define(/^ten bindings naming one store and a repoint to another that stopped after moving three$/, (w) => {
     freshWorld(w)
     w.stores = []
-    for (let i = 0; i < 10; i++) {
+    // The tenth is only in an older build's bindings.json, so no file holds it yet.
+    for (let i = 0; i < 9; i++) {
       const fp = `00000000000001${i.toString(16).padStart(2, '0')}`
       writeBindingFile(w.bindingsPath!, fp, { store: i < 3 ? 'merged-into' : 'merged-from', updatedAt: 1000 + i, source: i % 2 ? 'git' : 'path' })
     }
+    writeFileSync(w.bindingsPath!, JSON.stringify({ version: 1, projects: { '0000000000000109': { store: 'merged-from', updatedAt: 1009, source: 'git' } } }))
   })
 
-  reg.define(/^the repoint runs again$/, () => {
-    const r = repointBindings('merged-from', 'merged-into')
-    expect(r).toEqual({ changed: 7, persisted: true, health: 'ok' })
+  reg.define(/^the repoint runs again while a hook publishes one of them from bindings\.json$/, async (w) => {
+    // A real repoint process, paused after its first listing of the bindings:
+    // the hook's file lands where that pass has already looked, so only a
+    // second pass can move it.
+    const pause = join(w.dir!, 'pause')
+    mkdirSync(pause)
+    const run = execFileAsync(process.execPath, nodeTsArgs(PUBLISH_DRIVER, ['-', 'repoint', 'merged-from', 'merged-into']), {
+      env: sandboxedSpawnEnv(w.dir!, { TREECONTEXT_BINDINGS_FILE: w.bindingsPath!, PAUSE_DIR: pause, PAUSE_AT: 'readdir' }), timeout: 60_000,
+    })
+    const deadline = Date.now() + 30_000
+    while (!existsSync(join(pause, 'paused'))) {
+      if (Date.now() > deadline) throw new Error('the repoint never listed the bindings')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    // What the resolver writes on its hit of bindings.json's entry: the entry, as its file.
+    writeBindingFile(w.bindingsPath!, '0000000000000109', { store: 'merged-from', updatedAt: 1009, source: 'git' })
+    writeFileSync(join(pause, 'resume'), '')
+    expect((JSON.parse((await run).stdout) as unknown[])[0]).toEqual({ changed: 7, persisted: true, health: 'ok' })
   })
 
   reg.define(/^all ten bindings name the store it points at, each keeping its source and its age$/, (w) => {

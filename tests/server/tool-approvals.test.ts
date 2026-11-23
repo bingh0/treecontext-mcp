@@ -349,7 +349,7 @@ describe.skipIf(process.platform === 'win32')('every echo reads what the files l
     expect(doctor.stdout).toMatch(/tool approvals: not known — install's record could not be read/)
     const run = spawnCli(['install', '--yes'], { home: h, env })
     expect(run.status, run.out).toBe(0)
-    expect(run.stderr).toMatch(/install record .*install-state\.db could not be read; it was moved to .*install-state\.db\.corrupt-\d{8}T\d{6}Z/)
+    expect(run.stderr).toMatch(/install record .*install-state\.db could not be read; it was kept as .*install-state\.db\.corrupt-\d{8}T\d{6}Z-\d+-[0-9a-f]{12}/)
     const moved = readdirSync(join(h, '.treecontext')).filter(f => f.startsWith('install-state.db.corrupt-'))
     expect(moved).toHaveLength(1)
     expect(readFileSync(join(h, '.treecontext', moved[0]!), 'utf8')).toBe('these bytes are not a database, not even its header')

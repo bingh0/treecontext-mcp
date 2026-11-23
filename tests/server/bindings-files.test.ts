@@ -7,16 +7,17 @@
  * never through the code under test.
  */
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import { nodeTsArgs, sandboxedSpawnEnv } from '../helpers/cli-spawn.js'
-import { lookupStoreName, resolveStoreName } from '../../src/server/bindings.js'
-import { allBindings, bindingFiles, bindingsBytes, bindingsDirOf, legacyBindings, writeBindingFile } from '../helpers/bindings-dir.js'
+import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
+import { lookupStoreName, repointBindings, resolveStoreName } from '../../src/server/bindings.js'
+import { allBindings, bindingFiles, bindingsBytes, bindingsDirOf, legacyBindings, writeBindingFile, type DiskBinding } from '../helpers/bindings-dir.js'
 
 const DRIVER = fileURLToPath(new URL('../helpers/bindings-driver.ts', import.meta.url))
 const execFileAsync = promisify(execFile)
@@ -135,6 +136,85 @@ describe('A1: a carried-forward binding linked after the repoint\'s last pass', 
   }, 60_000)
 })
 
+describe('A1 through the resolver: its carried-forward branch paused before its link while a repoint runs to the end', () => {
+  /** A project reached through a symlinked spelling, whose predecessor binding is keyed by that spelling. */
+  function spelled(): { home: string; file: string; link: string; pred: string } {
+    const { home, file } = sandbox()
+    mkdirSync(join(home, 'real'))
+    const link = join(home, 'link')
+    symlinkSync(join(home, 'real'), link)
+    const pred = createHash('sha256').update(`path:${link}`).digest('hex').slice(0, 16)
+    return { home, file, link, pred }
+  }
+  async function pausedResolve(home: string, file: string, link: string, during: () => void | Promise<void>): Promise<string> {
+    const pause = join(home, 'pause')
+    mkdirSync(pause)
+    const run = one(home, file, ['resolve', link], { PAUSE_DIR: pause })
+    const deadline = Date.now() + 30_000
+    while (!existsSync(join(pause, 'paused'))) {
+      if (Date.now() > deadline) throw new Error('the resolver never reached its link')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    await during()
+    writeFileSync(join(pause, 'resume'), '')
+    return (parsed(await run) as string[])[0]!
+  }
+  const asFile = (file: string, fn: () => void): void => {
+    const prev = process.env['TREECONTEXT_BINDINGS_FILE']
+    process.env['TREECONTEXT_BINDINGS_FILE'] = file
+    try { fn() } finally { if (prev === undefined) delete process.env['TREECONTEXT_BINDINGS_FILE']; else process.env['TREECONTEXT_BINDINGS_FILE'] = prev }
+  }
+  const carried = (file: string): DiskBinding => Object.values(bindingFiles(file)).find((e) => e.source === 'carried-forward')!
+
+  test('its predecessor a binding file: the binding follows the repoint', async () => {
+    const { home, file, link, pred } = spelled()
+    writeBindingFile(file, pred, { store: 'old-store', updatedAt: 1, source: 'path' })
+    const answer = await pausedResolve(home, file, link, () => asFile(file, () => {
+      expect(repointBindings('old-store', 'new-store')).toMatchObject({ changed: 1, persisted: true })
+    }))
+    expect(answer).toBe('new-store')
+    expect(carried(file)).toMatchObject({ store: 'new-store', from: [pred] })
+  }, 60_000)
+
+  test('its predecessor only in bindings.json, the directory made by the repoint: the binding follows it all the same', async () => {
+    const { home, file, link, pred } = spelled()
+    writeFileSync(file, JSON.stringify({ version: 1, projects: { [pred]: { store: 'old-store', updatedAt: 1, source: 'path' } } }))
+    expect(existsSync(bindingsDirOf(file))).toBe(false)
+    const answer = await pausedResolve(home, file, link, () => asFile(file, () => {
+      expect(repointBindings('old-store', 'new-store')).toMatchObject({ changed: 1, persisted: true })
+    }))
+    expect(answer).toBe('new-store')
+    expect(carried(file).store).toBe('new-store')
+    expect(Object.values(allBindings(file)).filter((e) => e.store === 'old-store')).toEqual([])
+  }, 60_000)
+
+  test('a winner carried it forward first and died before its own check: the loser follows the repoint for it', async () => {
+    const { home, file, link, pred } = spelled()
+    writeBindingFile(file, pred, { store: 'old-store', updatedAt: 1, source: 'path' })
+    const answer = await pausedResolve(home, file, link, () => {
+      asFile(file, () => { repointBindings('old-store', 'new-store') })
+      // The winner's link, then its kill: a carried-forward binding on the old store.
+      const own = createHash('sha256').update(`path:${realpathSync.native(join(home, 'real'))}`).digest('hex').slice(0, 16)
+      writeBindingFile(file, own, { store: 'old-store', updatedAt: 2, source: 'carried-forward', from: [pred] })
+    })
+    expect(answer).toBe('new-store')
+    expect(carried(file).store).toBe('new-store')
+  }, 60_000)
+})
+
+describe('doctor and a carried-forward binding whose predecessors two repoints moved apart', () => {
+  test('names it, and both stores', () => {
+    const { home, file } = sandbox()
+    writeBindingFile(file, fp(0x41), { store: 'store-b', updatedAt: 1, source: 'path' })
+    writeBindingFile(file, fp(0x42), { store: 'store-c', updatedAt: 1, source: 'git' })
+    writeBindingFile(file, fp(0x43), { store: 'store-a', updatedAt: 1, source: 'carried-forward', from: [fp(0x41), fp(0x42)] })
+    const before = bindingsBytes(file)
+    const out = spawnCli(['doctor'], { home, cwd: home, env: { TREECONTEXT_BINDINGS_FILE: file } }).out
+    expect(out).toMatch(new RegExp(`\\[warn\\] Bindings a repoint went past: a binding \\(${fp(0x43)}\\) carried forward onto store-a names it still, while the bindings it was carried from now name store-b and store-c`))
+    expect(bindingsBytes(file)).toBe(before)
+  }, 60_000)
+})
+
 describe('a writer killed at each step', () => {
   for (const step of ['after-temp', 'after-link', 'before-unlink'] as const) {
     test(`${step}: the next reader sees a valid state and the next writer succeeds at once`, async () => {
@@ -143,7 +223,7 @@ describe('a writer killed at each step', () => {
       expect(killed.signal).toBe('SIGKILL')
       // Whatever is published is complete; a leftover is only a temporary name.
       for (const name of readdirSync(dir)) {
-        if (name.startsWith('.tmp-')) continue
+        if (name.startsWith('.')) continue // a temporary name, or the frozen copy of bindings.json
         expect(name).toBe(`${fp(7)}.json`)
         expect(JSON.parse(readFileSync(join(dir, name), 'utf8'))).toMatchObject({ version: 1, store: 'first' })
       }

@@ -238,6 +238,7 @@ export function bindingsDirPath(): string {
 }
 
 const FINGERPRINT_FILE_RE = /^[0-9a-f]{16}\.json$/
+const FINGERPRINT_RE = /^[0-9a-f]{16}$/
 const TEMP_PREFIX = '.tmp-'
 /** How long a file that does not parse is re-read before it counts as absent for the call. */
 const UNPUBLISHED_RETRIES = 5
@@ -315,14 +316,17 @@ function dirHealth(dir: string): BindingsHealth {
 type FileRead =
   | { state: 'ok'; entry: BindingEntry; raw: Record<string, unknown> }
   /** Parsed, but a store name out of the safe class: dropped, the project re-derives. */
-  | { state: 'unsafe'; raw: Record<string, unknown> }
+  | { state: 'unsafe'; raw: Record<string, unknown>; judged: Judged }
   /** Parsed, but not a version-1 binding: somebody else's data, side-filed, never eaten. */
-  | { state: 'corrupt'; raw: Record<string, unknown> | null }
+  | { state: 'corrupt'; raw: Record<string, unknown> | null; judged: Judged }
   /** Does not parse: maybe a writer still writing it (no hard links). */
-  | { state: 'unpublished'; mtimeMs: number }
+  | { state: 'unpublished'; mtimeMs: number; judged: Judged }
   | { state: 'absent' }
   | { state: 'symlink' }
   | { state: 'unreadable' }
+
+/** The file a read judged damaged: its inode and its bytes, so only that file is ever moved aside. */
+interface Judged { ino: number; text: string }
 
 function readEntryOnce(path: string): FileRead {
   let fd: number
@@ -342,12 +346,14 @@ function readEntryOnce(path: string): FileRead {
   }
   let text: string
   let mtimeMs: number
+  let ino: number
   try {
     const st = fstatSync(fd)
     // A FIFO or a device at the name is never read (D419).
     if (!st.isFile()) return { state: 'symlink' }
-    if (st.size > ENTRY_MAX_BYTES) return { state: 'corrupt', raw: null }
+    if (st.size > ENTRY_MAX_BYTES) return { state: 'corrupt', raw: null, judged: { ino: st.ino, text: `<${st.size} bytes>` } }
     mtimeMs = st.mtimeMs
+    ino = st.ino
     const buf = Buffer.alloc(Math.max(1, st.size))
     let n = 0
     while (n < buf.length) {
@@ -362,14 +368,15 @@ function readEntryOnce(path: string): FileRead {
   } finally {
     try { closeSync(fd) } catch { /* already closed */ }
   }
+  const judged: Judged = { ino, text }
   let parsed: unknown
-  try { parsed = JSON.parse(text) } catch { return { state: 'unpublished', mtimeMs } }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { state: 'corrupt', raw: null }
+  try { parsed = JSON.parse(text) } catch { return { state: 'unpublished', mtimeMs, judged } }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { state: 'corrupt', raw: null, judged }
   const raw = parsed as Record<string, unknown>
-  if (raw['version'] !== 1 || typeof raw['store'] !== 'string') return { state: 'corrupt', raw }
+  if (raw['version'] !== 1 || typeof raw['store'] !== 'string') return { state: 'corrupt', raw, judged }
   if (!SAFE_STORE_RE.test(raw['store'])) {
     dbg('bindings', 'dropping binding with unsafe store value', { path })
-    return { state: 'unsafe', raw }
+    return { state: 'unsafe', raw, judged }
   }
   return { state: 'ok', entry: entryOf(raw), raw }
 }
@@ -438,58 +445,84 @@ const NO_LINK_CODES = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'])
 /**
  * Publish `body` at `final` only if nothing is there: 'published', or
  * 'exists' when another writer's file holds the name. The temporary file is
- * always removed. Throws on any other failure.
+ * always removed; a temporary file swept from under this writer (it stood
+ * past TEMP_SWEEP_MS, a machine asleep) is written again, once. Throws on
+ * any other failure.
  */
 function publishExclusive(dir: string, final: string, body: string): 'published' | 'exists' {
-  const tmp = writeTemp(dir, body)
-  try {
+  for (let attempt = 0; ; attempt++) {
+    const tmp = writeTemp(dir, body)
     try {
-      linkSync(tmp, final)
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code ?? ''
-      if (code === 'EEXIST') return 'exists'
-      if (!NO_LINK_CODES.has(code)) throw err
-      // No hard links here: an exclusive create of the final name. A reader
-      // meeting it before the write lands reads it as not yet published.
-      dbg('bindings', 'no hard links on this filesystem; exclusive create of the binding', { final, code })
-      let fd: number
       try {
-        fd = openSync(final, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NOFOLLOW, 0o600)
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'exists'
-        throw e
+        linkSync(tmp, final)
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code ?? ''
+        if (code === 'EEXIST') return 'exists'
+        if (code === 'ENOENT' && attempt === 0 && !existsSync(tmp)) continue
+        if (!NO_LINK_CODES.has(code)) throw err
+        return createInPlace(dir, final, body)
       }
-      try {
-        writeSync(fd, body)
-        fsyncSync(fd)
-      } finally {
-        closeSync(fd)
-      }
+      fsyncDir(dir)
+      return 'published'
+    } finally {
+      try { unlinkSync(tmp) } catch { /* gone */ }
     }
-    fsyncDir(dir)
-    return 'published'
-  } finally {
-    try { unlinkSync(tmp) } catch { /* gone */ }
   }
 }
 
-/** Replace `final` with `body`: a temporary file, fsynced, renamed over it. */
-function replaceEntry(dir: string, final: string, body: string): void {
-  const tmp = writeTemp(dir, body)
+/**
+ * No hard links here: an exclusive create of the final name. A reader
+ * meeting it before the write lands reads it as not yet published. A writer
+ * slower than a side-filer's grace (or a clock step) may find its file moved
+ * aside and another published: it then reports the name taken, never a win
+ * the name does not hold.
+ */
+function createInPlace(dir: string, final: string, body: string): 'published' | 'exists' {
+  dbg('bindings', 'no hard links on this filesystem; exclusive create of the binding', { final })
+  let fd: number
   try {
-    if (process.platform === 'win32') {
-      // Windows rename refuses an existing destination held open by a reader
-      // only transiently; a retry or two rides it out.
-      for (let i = 0; ; i++) {
-        try { renameSync(tmp, final); break } catch (e) { if (i >= 3) throw e; sleepMs(20) }
+    fd = openSync(final, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NOFOLLOW, 0o600)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'exists'
+    throw e
+  }
+  let mine: number
+  try {
+    writeSync(fd, body)
+    fsyncSync(fd)
+    mine = fstatSync(fd).ino
+  } finally {
+    closeSync(fd)
+  }
+  fsyncDir(dir)
+  try {
+    if (lstatSync(final).ino === mine) return 'published'
+  } catch { /* moved and nothing there */ }
+  dbg('bindings', 'the binding this writer created was moved aside before it was whole', { final })
+  return 'exists'
+}
+
+/** Replace `final` with `body`: a temporary file, fsynced, renamed over it (written again once if swept). */
+function replaceEntry(dir: string, final: string, body: string): void {
+  for (let attempt = 0; ; attempt++) {
+    const tmp = writeTemp(dir, body)
+    try {
+      if (process.platform === 'win32') {
+        // Windows rename refuses an existing destination held open by a reader
+        // only transiently; a retry or two rides it out.
+        for (let i = 0; ; i++) {
+          try { renameSync(tmp, final); break } catch (e) { if (i >= 3) throw e; sleepMs(20) }
+        }
+      } else {
+        renameSync(tmp, final)
       }
-    } else {
-      renameSync(tmp, final)
+      fsyncDir(dir)
+      return
+    } catch (err) {
+      try { unlinkSync(tmp) } catch { /* gone */ }
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT' && attempt === 0 && existsSync(final)) continue
+      throw err
     }
-    fsyncDir(dir)
-  } catch (err) {
-    try { unlinkSync(tmp) } catch { /* gone */ }
-    throw err
   }
 }
 
@@ -513,30 +546,62 @@ function stamp(): string {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
+/** The bytes and inode at a path now, never through a link; null when nothing readable is there. */
+function judgeNow(path: string): Judged | null {
+  const r = readEntryOnce(path)
+  if (r.state === 'corrupt' || r.state === 'unsafe' || r.state === 'unpublished') return r.judged
+  if (r.state === 'ok') {
+    try { return { ino: lstatSync(path).ino, text: entryBody(r.raw) } } catch { return null }
+  }
+  return null
+}
+
 /**
- * Move a damaged binding file aside to `<fp>.json.corrupt-<moment>-<pid>`, a
- * name no other side-file can take, so no bytes are ever overwritten. A
- * file that reads healthy once moved (another writer replaced the damaged
- * one in between) is linked back under its name, exclusively. Returns
- * whether the name is free to publish at.
+ * Move the damaged binding file a read judged aside, to
+ * `<fp>.json.corrupt-<moment>-<pid>-<random>`, a name no other side-file
+ * takes, so no bytes are ever overwritten. Only the file judged is moved: its
+ * inode and bytes are checked again first ('changed' when they differ: a
+ * writer finished it, or another side-filer replaced it); and when the file
+ * moved is still not the one judged (replaced in the instant between), it
+ * is linked back under its name, or kept aside where the name is taken
+ * again. 'freed' when the name is free to publish at; 'refused' when the
+ * move failed. The caller re-reads the name after anything but 'freed'.
  */
-function sideFile(dir: string, fp: string): boolean {
+function sideFile(dir: string, fp: string, judged: Judged): 'freed' | 'changed' | 'refused' {
   const final = entryPath(dir, fp)
+  const now = judgeNow(final)
+  if (now === null || now.ino !== judged.ino || now.text !== judged.text) return 'changed'
   const aside = `${final}.corrupt-${stamp()}-${process.pid}-${randomBytes(3).toString('hex')}`
   try {
     renameSync(final, aside)
   } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'changed'
     dbg('bindings', 'could not side-file a damaged binding; skipping write', { error: String(err) })
-    return false
+    return 'refused'
   }
   fsyncDir(dir)
-  dbg('bindings', 'side-filed a damaged binding', { path: aside })
-  const moved = readEntryOnce(aside)
-  if (moved.state === 'ok') {
-    // Not the file judged damaged: put it back, unless a binding is there now.
-    try { publishExclusive(dir, final, entryBody(moved.raw)) } catch { /* the side-file keeps it */ }
+  let movedIno: number | null = null
+  try { movedIno = lstatSync(aside).ino } catch { /* gone */ }
+  if (movedIno === judged.ino) {
+    dbg('bindings', 'side-filed a damaged binding', { path: aside })
+    return 'freed'
   }
-  return true
+  // Not the file judged: it goes back under its name, unless a binding is there now.
+  try {
+    linkSync(aside, final)
+    try { unlinkSync(aside) } catch { /* gone */ }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? ''
+    if (NO_LINK_CODES.has(code)) {
+      const moved = readEntryOnce(aside)
+      if (moved.state === 'ok') {
+        try { if (publishExclusive(dir, final, entryBody(moved.raw)) === 'published') unlinkSync(aside) } catch { /* the side-file keeps it */ }
+      }
+    }
+    // EEXIST: another binding holds the name now; the moved file is kept aside, whole.
+  }
+  fsyncDir(dir)
+  return 'changed'
 }
 
 // ── bindings.json, frozen (D975) ──────────────────────────────────────
@@ -549,42 +614,155 @@ interface Legacy {
   raw: Record<string, Record<string, unknown>>
 }
 
-/** bindings.json as an older build left it. Read only: no build from this one writes it. */
-function readLegacy(): Legacy {
+/** bindings.json is a few kilobytes per hundred projects; past this it is not one. */
+const LEGACY_MAX_BYTES = 16 * 1024 * 1024
+
+/**
+ * bindings.json's bytes, never through a link and never a FIFO or device:
+ * undefined when absent, 'symlink' when refused, 'unreadable' when the read failed.
+ */
+function legacyText(): string | 'symlink' | 'unreadable' | undefined {
   const path = bindingsFilePath()
-  const none = (health: BindingsHealth): Legacy => ({ health, projects: {}, raw: {} })
-  let text: string
+  let fd: number
   try {
-    // Refuse to read through a symlink — same threat model as S3.
-    const st = lstatSync(path)
-    if (st.isSymbolicLink() || !st.isFile()) {
-      dbg('bindings', 'bindings file is a symlink; refusing to read', { path })
-      return none('symlink')
-    }
-    text = readFileSync(path, 'utf8')
+    if (NOFOLLOW === 0 && lstatSync(path).isSymbolicLink()) return 'symlink'
+    fd = openSync(path, fsConstants.O_RDONLY | NOFOLLOW | NONBLOCK)
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return none('absent')
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') return undefined
+    if (code === 'ELOOP' || code === 'EMLINK') return 'symlink'
     dbg('bindings', 'bindings file unreadable', { error: String(err) })
-    return none('unreadable')
+    return 'unreadable'
   }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile()) return 'symlink'
+    if (st.size > LEGACY_MAX_BYTES) return 'unreadable'
+    const buf = Buffer.alloc(st.size)
+    let n = 0
+    while (n < buf.length) {
+      const got = readSync(fd, buf, n, buf.length - n, n)
+      if (got === 0) break
+      n += got
+    }
+    return buf.subarray(0, n).toString('utf8')
+  } catch (err) {
+    dbg('bindings', 'bindings file unreadable', { error: String(err) })
+    return 'unreadable'
+  } finally {
+    try { closeSync(fd) } catch { /* closed */ }
+  }
+}
+
+/** bindings.json's entries parsed from its text; null when it is not a version-1 bindings file. */
+function parseLegacy(text: string): Pick<Legacy, 'projects' | 'raw'> | null {
   try {
     const parsed = JSON.parse(text) as { version?: unknown; projects?: unknown }
-    if (parsed && parsed.version === 1 && parsed.projects && typeof parsed.projects === 'object' && !Array.isArray(parsed.projects)) {
-      const raw: Legacy['raw'] = {}
-      const projects: Legacy['projects'] = {}
-      for (const [fp, entry] of Object.entries(parsed.projects as Record<string, unknown>)) {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
-        raw[fp] = entry as Record<string, unknown>
-        const store = (entry as { store?: unknown }).store
-        if (typeof store === 'string' && SAFE_STORE_RE.test(store)) projects[fp] = entryOf(entry as Record<string, unknown>)
-        else dbg('bindings', 'dropping binding with unsafe store value', { fingerprint: fp })
-      }
-      return { health: 'ok', projects, raw }
+    if (!(parsed && parsed.version === 1 && parsed.projects && typeof parsed.projects === 'object' && !Array.isArray(parsed.projects))) return null
+    const raw: Legacy['raw'] = {}
+    const projects: Legacy['projects'] = {}
+    for (const [fp, entry] of Object.entries(parsed.projects as Record<string, unknown>)) {
+      // A key that is no fingerprint never becomes a file name (D972).
+      if (!FINGERPRINT_RE.test(fp)) continue
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+      raw[fp] = entry as Record<string, unknown>
+      const store = (entry as { store?: unknown }).store
+      if (typeof store === 'string' && SAFE_STORE_RE.test(store)) projects[fp] = entryOf(entry as Record<string, unknown>)
+      else dbg('bindings', 'dropping binding with unsafe store value', { fingerprint: fp })
     }
-    return none('corrupt')
+    return { projects, raw }
   } catch {
-    return none('corrupt')
+    return null
   }
+}
+
+/** bindings.json as an older build left it. Read only: no build from this one writes it. */
+function readLegacy(): Legacy {
+  const none = (health: BindingsHealth): Legacy => ({ health, projects: {}, raw: {} })
+  const text = legacyText()
+  if (text === undefined) return none('absent')
+  if (text === 'symlink') {
+    dbg('bindings', 'bindings file is a symlink; refusing to read', { path: bindingsFilePath() })
+    return none('symlink')
+  }
+  if (text === 'unreadable') return none('unreadable')
+  const parsed = parseLegacy(text)
+  return parsed === null ? none('corrupt') : { health: 'ok', ...parsed }
+}
+
+/** Where this build keeps bindings.json as it first read it, frozen (D975): inside the bindings directory, no fingerprint's name. */
+function frozenCopyPath(dir: string): string {
+  return join(dir, '.frozen-bindings.json')
+}
+
+/**
+ * Keep bindings.json as this build first read it, once, beside the bindings
+ * (its bytes, or that it was absent): doctor compares the file with it to
+ * say when an older treecontext still writes the file (D975).
+ */
+function keepFrozenCopy(dir: string): void {
+  const copy = frozenCopyPath(dir)
+  if (existsSync(copy)) return
+  const text = legacyText()
+  if (text === 'symlink' || text === 'unreadable') return
+  try {
+    publishExclusive(dir, copy, JSON.stringify({ version: 1, at: Date.now(), present: text !== undefined, bytes: text ?? null }) + '\n')
+  } catch (err) {
+    dbg('bindings', 'could not keep the frozen copy of bindings.json', { error: String(err) })
+  }
+}
+
+/**
+ * bindings.json beside what this build kept of it (D975): null when it has
+ * not changed, or nothing was kept; else the fingerprints whose entries
+ * differ, each with the store bindings.json names now (null where it no
+ * longer names one) and whether a binding file shadows it. Read only.
+ */
+export function frozenBindingsChange(): { since: number; changed: Array<{ fingerprint: string; store: string | null; shadowed: boolean }> } | null {
+  const dir = bindingsDirPath()
+  if (dirHealth(dir) !== 'ok') return null
+  const kept = readEntryOnceText(frozenCopyPath(dir))
+  if (kept === null) return null
+  let was: { at?: number; bytes?: string | null }
+  try { was = JSON.parse(kept) as typeof was } catch { return null }
+  const nowText = legacyText()
+  const now = typeof nowText === 'string' ? nowText : null
+  if ((was.bytes ?? null) === now) return null
+  const a = was.bytes ? parseLegacy(was.bytes)?.raw ?? {} : {}
+  const b = now ? parseLegacy(now)?.raw ?? {} : {}
+  const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((fp) => JSON.stringify(a[fp]) !== JSON.stringify(b[fp])).sort()
+    .map((fp) => ({
+      fingerprint: fp,
+      store: typeof b[fp]?.['store'] === 'string' ? b[fp]!['store'] as string : null,
+      shadowed: existsSync(entryPath(dir, fp)),
+    }))
+  return { since: typeof was.at === 'number' ? was.at : 0, changed }
+}
+
+/** A small regular file's text, never through a link; null when absent or refused. */
+function readEntryOnceText(path: string): string | null {
+  let fd: number
+  try { fd = openSync(path, fsConstants.O_RDONLY | NOFOLLOW | NONBLOCK) } catch { return null }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.size > LEGACY_MAX_BYTES * 2) return null
+    const buf = Buffer.alloc(st.size)
+    let n = 0
+    while (n < buf.length) { const got = readSync(fd, buf, n, buf.length - n, n); if (got === 0) break; n += got }
+    return buf.subarray(0, n).toString('utf8')
+  } catch { return null } finally { try { closeSync(fd) } catch { /* closed */ } }
+}
+
+/** The bindings directory's mode where it lets another user write it (a group- or world-writable directory), else null. POSIX only. */
+export function looseBindingsDirMode(): { dir: string; mode: number } | null {
+  if (process.platform === 'win32') return null
+  const dir = bindingsDirPath()
+  try {
+    const st = lstatSync(dir)
+    if (!st.isDirectory()) return null
+    return (st.mode & 0o022) !== 0 ? { dir, mode: st.mode & 0o7777 } : null
+  } catch { return null }
 }
 
 // ── Reading a binding ─────────────────────────────────────────────────
@@ -618,9 +796,10 @@ class BindingsView {
   lookup(fp: string): { entry: BindingEntry | null; from: 'file' | 'legacy' | null; file: FileRead } {
     const file = this.file(fp)
     if (file.state === 'ok') return { entry: file.entry, from: 'file', file }
-    // bindings.json answers for a fingerprint with no file, and where the
-    // directory itself is refused (the answer then unpersisted).
-    if (file.state === 'absent' || this.dirState !== 'ok') {
+    // bindings.json answers for a fingerprint with no file, for one whose
+    // file is damaged or not yet whole (before a fresh store is derived), and
+    // where the directory itself is refused (the answer then unpersisted).
+    if (file.state === 'absent' || file.state === 'corrupt' || file.state === 'unsafe' || file.state === 'unpublished' || this.dirState !== 'ok') {
       const legacy = this.legacy().projects[fp]
       if (legacy) return { entry: legacy, from: 'legacy', file }
     }
@@ -639,17 +818,18 @@ function publishBinding(view: BindingsView, fp: string, raw: Record<string, unkn
   { outcome: 'won' } | { outcome: 'lost'; winner: BindingEntry } | { outcome: 'refused' } {
   const dir = view.dir
   if (view.dirState === 'symlink' || view.dirState === 'unreadable') return { outcome: 'refused' }
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    // Made or found: it must be a directory, not a link planted in between.
-    if (dirHealth(dir) !== 'ok') return { outcome: 'refused' }
-  } catch (err) {
-    dbg('bindings', 'could not make the bindings directory; resolution continues unpersisted', { error: String(err) })
-    return { outcome: 'refused' }
-  }
+  if (!ensureDir(dir)) return { outcome: 'refused' }
   sweepTemps(dir)
+  const r = publishInto(dir, fp, raw)
+  // After the binding, so the binding is never the one held up.
+  keepFrozenCopy(dir)
+  return r
+}
+
+function publishInto(dir: string, fp: string, raw: Record<string, unknown>):
+  { outcome: 'won' } | { outcome: 'lost'; winner: BindingEntry } | { outcome: 'refused' } {
   const final = entryPath(dir, fp)
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     let outcome: 'published' | 'exists'
     try {
       outcome = publishExclusive(dir, final, entryBody(raw))
@@ -663,10 +843,23 @@ function publishBinding(view: BindingsView, fp: string, raw: Record<string, unkn
     if (there.state === 'absent') continue // side-filed in between: try again
     if (there.state === 'symlink' || there.state === 'unreadable') return { outcome: 'refused' }
     if (there.state === 'unpublished' && Date.now() - there.mtimeMs < PUBLISH_GRACE_MS) return { outcome: 'refused' }
-    // Damaged and no writer's: side-filed, then the name is free.
-    if (!sideFile(dir, fp)) return { outcome: 'refused' }
+    // Damaged and no writer's: side-filed (only the file judged), then the name is read again.
+    if (sideFile(dir, fp, there.judged) === 'refused') return { outcome: 'refused' }
   }
   return { outcome: 'refused' }
+}
+
+/** Make the bindings directory 0700 if it is not there, fsyncing its parent so the new name survives a power loss; false when it is refused. */
+function ensureDir(dir: string): boolean {
+  try {
+    const made = mkdirSync(dir, { recursive: true, mode: 0o700 })
+    if (made !== undefined) fsyncDir(dirname(dir))
+    // Made or found: it must be a directory, not a link planted in between.
+    return dirHealth(dir) === 'ok'
+  } catch (err) {
+    dbg('bindings', 'could not make the bindings directory; resolution continues unpersisted', { error: String(err) })
+    return false
+  }
 }
 
 /**
@@ -722,8 +915,10 @@ export function repointBindings(
       if (r.state === 'absent') continue
       withFile.add(name.slice(0, 16))
       if (r.state === 'symlink' || r.state === 'unreadable') { bad.push(r.state); continue }
-      if (r.state === 'unpublished') { bad.push('corrupt'); continue }
-      if (r.raw === null || r.raw['store'] !== from) continue
+      // Not yet whole, or not a version-1 binding (a future build's, say): never
+      // rewritten as one; it may name the source, so the repoint cannot claim it.
+      if (r.state === 'unpublished' || r.state === 'corrupt') { bad.push('corrupt'); continue }
+      if (r.raw['store'] !== from) continue
       try {
         replaceEntry(dir, path, entryBody({ ...r.raw, store: to }))
         changed++
@@ -737,8 +932,7 @@ export function repointBindings(
     for (const [fp, raw] of Object.entries(legacy.raw)) {
       if (raw['store'] !== from || withFile.has(fp) || !/^[0-9a-f]{16}$/.test(fp)) continue
       try {
-        mkdirSync(dir, { recursive: true, mode: 0o700 })
-        if (dirHealth(dir) !== 'ok') return { changed, persisted: false, health: 'symlink' }
+        if (!ensureDir(dir)) return { changed, persisted: false, health: 'symlink' }
         if (publishExclusive(dir, entryPath(dir, fp), entryBody({ ...raw, store: to })) === 'published') changed++
         again = true
       } catch (err) {
@@ -1347,13 +1541,17 @@ export function readBindingsSnapshot(): Bindings {
  * link, so it moves this binding with them. Returns the store the binding
  * names.
  */
-function followRepointedPredecessors(view: BindingsView, fp: string, adopted: string, predecessors: string[]): string {
+function followRepointedPredecessors(fp: string, adopted: string, predecessors: string[]): string {
   if (predecessors.length === 0) return adopted
+  // Read fresh: the bindings directory may have been made since this
+  // resolution first looked (a repoint publishing bindings.json's entries).
+  const view = new BindingsView()
   const now = predecessors.map((p) => view.lookup(p).entry?.store ?? null)
   if (now.some((st) => st === adopted || st === null)) return adopted
   const moved = [...new Set(now as string[])]
-  if (moved.length !== 1) return adopted // two repoints at once: doctor names it
+  if (moved.length !== 1) return adopted // moved to two stores: doctor names it
   const target = moved[0]!
+  if (view.dirState !== 'ok') return adopted
   const path = entryPath(view.dir, fp)
   const mine = readEntry(path)
   if (mine.state !== 'ok' || mine.entry.store !== adopted) return mine.state === 'ok' ? mine.entry.store : adopted
@@ -1412,7 +1610,7 @@ export function resolveStoreName(cwd: string, opts?: ResolveOptions): ResolveRes
   const mayPersist = !(found.file.state === 'symlink' || found.file.state === 'unreadable'
     || view.dirState === 'symlink' || view.dirState === 'unreadable' || legacyHealth === 'unreadable')
   /** Publish this resolution's binding: the store the binding names afterwards, and whether this call wrote it. */
-  const persist = (entry: BindingEntry): { store: string; won: boolean } => {
+  const persist = (entry: BindingEntry): { store: string; won: boolean; winner?: BindingEntry } => {
     if (!mayPersist) {
       dbg('bindings', 'bindings unreadable or refused here; resolution continues unpersisted', { fingerprint: fp })
       return { store: entry.store, won: false }
@@ -1421,7 +1619,7 @@ export function resolveStoreName(cwd: string, opts?: ResolveOptions): ResolveRes
     if (r.outcome === 'won') return { store: entry.store, won: true }
     if (r.outcome === 'lost') {
       dbg('bindings', 'another writer bound this project first; its store is the answer', { store: r.winner.store })
-      return { store: r.winner.store, won: false }
+      return { store: r.winner.store, won: false, winner: r.winner }
     }
     return { store: entry.store, won: false }
   }
@@ -1484,12 +1682,21 @@ export function resolveStoreName(cwd: string, opts?: ResolveOptions): ResolveRes
     // returns the adopted store — unpersisted degradation, as
     // everywhere else in this file.
     const p = persist({ store: decision.store, updatedAt: Date.now(), source: 'carried-forward', from: predecessors })
-    if (!p.won) return { storeName: p.store, fingerprint: fp, source: p.store === decision.store ? 'carried-forward' : 'binding' }
+    if (!p.won) {
+      // Another writer carried it forward first: its binding is checked
+      // against its predecessors as this one's would be (it may have been
+      // killed before its own check).
+      const w = p.winner
+      const store = w && w.source === 'carried-forward' && w.from ? followRepointedPredecessors(fp, w.store, w.from) : p.store
+      return { storeName: store, fingerprint: fp, source: store === decision.store ? 'carried-forward' : 'binding' }
+    }
+    // Checked against its predecessors before it is announced: a repoint may
+    // have moved them between this resolution's read and its link (A1).
+    const store = followRepointedPredecessors(fp, decision.store, predecessors)
     opts?.onSuccession?.({
-      kind: 'adopted', store: decision.store, fromIdentitySource: decision.fromIdentitySource,
+      kind: 'adopted', store, fromIdentitySource: decision.fromIdentitySource,
     })
-    opts?.onNewBinding?.({ fingerprint: fp, store: decision.store, source: 'carried-forward' })
-    const store = followRepointedPredecessors(view, fp, decision.store, predecessors)
+    opts?.onNewBinding?.({ fingerprint: fp, store, source: 'carried-forward' })
     return { storeName: store, fingerprint: fp, source: 'carried-forward' }
   }
   if (decision.conflict) {
@@ -1525,9 +1732,12 @@ export function publishFirstBinding(fp: string, store: string, from?: string[]):
   if (found.entry && found.from === 'file') return { store: found.entry.store, won: false }
   const entry: BindingEntry = { store, updatedAt: Date.now(), source: from ? 'carried-forward' : 'path', ...(from ? { from } : {}) }
   const r = publishBinding(view, fp, { version: 1, ...entry })
-  if (r.outcome === 'lost') return { store: r.winner.store, won: false }
+  if (r.outcome === 'lost') {
+    const w = r.winner
+    return { store: w.source === 'carried-forward' && w.from ? followRepointedPredecessors(fp, w.store, w.from) : w.store, won: false }
+  }
   if (r.outcome !== 'won') return { store, won: false }
-  return { store: from ? followRepointedPredecessors(view, fp, store, from) : store, won: true }
+  return { store: from ? followRepointedPredecessors(fp, store, from) : store, won: true }
 }
 
 /** `projectRoot` is passed in rather than re-derived: it costs a

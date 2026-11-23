@@ -9,14 +9,14 @@
  * reads it per call, so no import-order dance is needed.
  */
 import {
-  mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, chmodSync, symlinkSync,
+  mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, chmodSync, symlinkSync, statSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, describe, it } from 'vitest'
 
 import { SAFE_STORE_RE } from '../../src/tools/store-name.js'
-import { resolveStoreName, repointBindings, identityEnv } from '../../src/server/bindings.js'
+import { resolveStoreName, repointBindings, identityEnv, frozenBindingsChange, looseBindingsDirMode } from '../../src/server/bindings.js'
 import { itPosix } from '../helpers/platform.js'
 import { allBindings, bindingFiles, bindingsDirOf, writeBindingFile } from '../helpers/bindings-dir.js'
 
@@ -143,6 +143,67 @@ describe('repointBindings', () => {
       symlinkSync(elsewhere, bindingsDirOf(bindingsPath))
       expect(repointBindings('src', 'dst')).toEqual({ changed: 0, persisted: false, health: 'symlink' })
       expect(JSON.parse(readFileSync(join(elsewhere, 'eeeeeeeeeeeeeeee.json'), 'utf8')).store).toBe('src')
+    })
+  })
+
+  it('a binding file of a future version is never rewritten as version 1: counted as one the repoint could not read', () => {
+    use(() => {
+      const future = writeBindingFile(bindingsPath, 'ffffffffffffff01', { store: 'src', updatedAt: 1, source: 'path' })
+      writeFileSync(future, JSON.stringify({ version: 2, store: 'src', shape: 'newer' }))
+      writeBindingFile(bindingsPath, 'ffffffffffffff02', { store: 'src', updatedAt: 1, source: 'path' })
+      expect(repointBindings('src', 'dst')).toEqual({ changed: 1, persisted: false, health: 'corrupt', unreadable: 1 })
+      expect(JSON.parse(readFileSync(future, 'utf8'))).toEqual({ version: 2, store: 'src', shape: 'newer' })
+    })
+  })
+
+  it('a key of bindings.json that is no fingerprint never becomes a file name', () => {
+    use(() => {
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: { '../../escape': { store: 'src', updatedAt: 1, source: 'path' }, aaaaaaaaaaaaaaab: { store: 'src', updatedAt: 1, source: 'path' } } }))
+      expect(repointBindings('src', 'dst')).toEqual({ changed: 1, persisted: true, health: 'ok' })
+      expect(Object.keys(bindingFiles(bindingsPath))).toEqual(['aaaaaaaaaaaaaaab'])
+      expect(existsSync(join(dir, '..', 'escape.json'))).toBe(false)
+    })
+  })
+
+  it('a damaged binding file answers from bindings.json before a fresh store is derived, and the entry is published over it', () => {
+    use(() => {
+      const proj = join(dir, 'proj')
+      mkdirSync(proj)
+      const derived = resolveStoreName(proj).storeName
+      const fp = Object.keys(bindingFiles(bindingsPath))[0]!
+      const path = writeBindingFile(bindingsPath, fp, { store: 'x', updatedAt: 1, source: 'path' })
+      writeFileSync(path, JSON.stringify({ version: 1, store: 'has a space' }))
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: { [fp]: { store: 'older-store', updatedAt: 1, source: 'path' } } }))
+      expect(resolveStoreName(proj).storeName).toBe('older-store')
+      expect(bindingFiles(bindingsPath)[fp]!.store).toBe('older-store')
+      expect(derived).not.toBe('older-store')
+    })
+  })
+
+  it('bindings.json written again after this build first read it is named, fingerprint by fingerprint (D975)', () => {
+    use(() => {
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: { aaaaaaaaaaaaaaa1: { store: 'one', updatedAt: 1, source: 'path' } } }))
+      const proj = join(dir, 'proj')
+      mkdirSync(proj)
+      resolveStoreName(proj)
+      expect(frozenBindingsChange()).toBeNull()
+      // An older treecontext binds a project and repoints the first.
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: { aaaaaaaaaaaaaaa1: { store: 'two', updatedAt: 2, source: 'path' }, aaaaaaaaaaaaaaa2: { store: 'three', updatedAt: 2, source: 'git' } } }))
+      expect(frozenBindingsChange()?.changed).toEqual([
+        { fingerprint: 'aaaaaaaaaaaaaaa1', store: 'two', shadowed: false },
+        { fingerprint: 'aaaaaaaaaaaaaaa2', store: 'three', shadowed: false },
+      ])
+    })
+  })
+
+  itPosix('a bindings directory another user can write is named with its mode, and left as it is', () => {
+    use(() => {
+      writeBindingFile(bindingsPath, 'aaaaaaaaaaaaaaa3', { store: 'x', updatedAt: 1, source: 'path' })
+      expect(looseBindingsDirMode()).toBeNull()
+      chmodSync(bindingsDirOf(bindingsPath), 0o777)
+      expect(looseBindingsDirMode()).toEqual({ dir: bindingsDirOf(bindingsPath), mode: 0o777 })
+      resolveStoreName(dir)
+      expect(statSync(bindingsDirOf(bindingsPath)).mode & 0o777).toBe(0o777)
     })
   })
 

@@ -18,6 +18,11 @@ const require = createRequire(import.meta.url)
 const fs = require('node:fs') as typeof import('node:fs')
 const die = (): never => { process.kill(process.pid, 'SIGKILL'); throw new Error('unreachable') }
 const killAt = process.env['KILL_AT']
+// LINK_FAIL=<code>: this filesystem has no hard links (link fails with that code).
+if (process.env['LINK_FAIL']) {
+  const code = process.env['LINK_FAIL']
+  fs.linkSync = (() => { throw Object.assign(new Error(`${code}: link`), { code }) }) as typeof fs.linkSync
+}
 if (killAt === 'after-temp') {
   const link = fs.linkSync
   fs.linkSync = ((a: string, b: string) => { die(); link(a, b) }) as typeof fs.linkSync
@@ -31,6 +36,56 @@ if (killAt === 'after-temp') {
   const rename = fs.renameSync
   let n = 0
   fs.renameSync = ((a: string, b: string) => { rename(a, b); if (++n === 3) die() }) as typeof fs.renameSync
+}
+// PAUSE_DIR: before the first link (or, with no hard links, the exclusive
+// create) of a binding file, say so (<dir>/paused) and wait for
+// <dir>/resume: the moment between a resolver's read and its publish.
+// PAUSE_AT=readdir pauses after a repoint's first listing of the directory instead.
+const pauseDir = process.env['PAUSE_DIR']
+const waitHere = (): void => {
+  writeFileSync(join(pauseDir!, 'paused'), '')
+  const deadline = Date.now() + 30_000
+  while (!existsSync(join(pauseDir!, 'resume')) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
+}
+if (pauseDir && process.env['PAUSE_AT'] === 'readdir') {
+  const readdir = fs.readdirSync
+  let paused = false
+  fs.readdirSync = ((p: string, ...rest: unknown[]) => {
+    const out = (readdir as (...a: unknown[]) => unknown)(p, ...rest)
+    if (!paused && String(p).endsWith('.d') && new Error().stack?.includes('repointBindings')) { paused = true; waitHere() }
+    return out
+  }) as typeof fs.readdirSync
+} else if (pauseDir && process.env['PAUSE_AT'] === 'open3') {
+  // Before the third open of a binding file (the lookup, the read after the link, then the side-file's own look): between a writer's read that
+  // judged it damaged and its side-file's own look.
+  const open = fs.openSync
+  let opens = 0
+  fs.openSync = ((p: string, ...rest: unknown[]) => {
+    if (/[0-9a-f]{16}\.json$/.test(String(p)) && ++opens === 3) waitHere()
+    return (open as (...a: unknown[]) => number)(p, ...rest)
+  }) as typeof fs.openSync
+} else if (pauseDir && process.env['PAUSE_AT'] === 'write') {
+  // Before the first write into a binding file created in place (no hard links).
+  const open = fs.openSync
+  const write = fs.writeSync
+  const watched = new Set<number>()
+  let paused = false
+  fs.openSync = ((p: string, ...rest: unknown[]) => {
+    const fd = (open as (...a: unknown[]) => number)(p, ...rest)
+    if (/[0-9a-f]{16}\.json$/.test(String(p))) watched.add(fd)
+    return fd
+  }) as typeof fs.openSync
+  fs.writeSync = ((fd: number, ...rest: unknown[]) => {
+    if (!paused && watched.has(fd)) { paused = true; waitHere() }
+    return (write as (...a: unknown[]) => number)(fd, ...rest)
+  }) as typeof fs.writeSync
+} else if (pauseDir) {
+  const link = fs.linkSync
+  let paused = false
+  fs.linkSync = ((a: string, b: string) => {
+    if (!paused && /[0-9a-f]{16}\.json$/.test(String(b))) { paused = true; waitHere() }
+    link(a, b)
+  }) as typeof fs.linkSync
 }
 syncBuiltinESMExports()
 

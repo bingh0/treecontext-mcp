@@ -23,7 +23,7 @@ import { codexHooksBlock } from '../../../src/server/codex-hooks.js'
 import { type CodexListedHook } from '../../../src/server/codex-client.js'
 import { documentedCommands, runLineRefusal } from '../../helpers/readme-commands.js'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
-import { readRecord, recordPath } from '../../helpers/install-record.js'
+import { forgetRecord, readRecord } from '../../helpers/install-record.js'
 
 // ── journal-clients ─────────────────────────────────────────────────────
 //
@@ -768,7 +768,7 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
       delete e['tools']
       e['args'] = ['serve', '--transport', 'stdio', '--capture', '--debug', '--lexical']
     })
-    rmSync(recordPath(w.ihome!), { force: true })
+    forgetRecord(w.ihome!)
     const before = approvalRow(w, 'Codex CLI')
     expect(before.status).toBe('warn')
     expect(before.clause).toMatch(/would land in no lane.*refused every treecontext call/)

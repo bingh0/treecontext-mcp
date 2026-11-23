@@ -13,16 +13,42 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 
-if (process.env['KILL_AT'] === 'commit') {
+if (process.env['KILL_AT'] === 'commit' || process.env['KILL_AT'] === 'spill') {
   const exec = DatabaseSync.prototype.exec
+  const spill = process.env['KILL_AT'] === 'spill'
   DatabaseSync.prototype.exec = function (this: DatabaseSync, sql: string) {
-    if (sql === 'COMMIT') process.kill(process.pid, 'SIGKILL')
+    if (sql === 'COMMIT') {
+      // spill: enough pages written past a one-page cache that the database
+      // file itself holds them, so the journal left behind is a hot one.
+      if (spill) exec.call(this, 'PRAGMA cache_size = 1; CREATE TABLE spill (x); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 5000) INSERT INTO spill SELECT randomblob(200) FROM c')
+      process.kill(process.pid, 'SIGKILL')
+    }
     return exec.call(this, sql)
   }
 }
+// PAUSE_DIR: after a rename onto or away from install-state.db lands, say so
+// (<dir>/paused) and wait for <dir>/resume: the moment a reader may come.
+if (process.env['PAUSE_DIR']) {
+  const pause = process.env['PAUSE_DIR']
+  const require = createRequire(import.meta.url)
+  const fs = require('node:fs') as typeof import('node:fs')
+  const rename = fs.renameSync
+  let done = false
+  fs.renameSync = ((a: string, b: string) => {
+    rename(a, b)
+    if (!done && (String(a).endsWith('install-state.db') || String(b).endsWith('install-state.db'))) {
+      done = true
+      writeFileSync(join(pause, 'paused'), '')
+      const deadline = Date.now() + 30_000
+      while (!existsSync(join(pause, 'resume')) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
+    }
+  }) as typeof fs.renameSync
+  syncBuiltinESMExports()
+}
 
-const { updateInstallState, recordCreatedFile, forgetCreatedFile } = await import('../../src/server/install-state.js')
+const { updateInstallState, recordCreatedFile, forgetCreatedFile, repairInstallState } = await import('../../src/server/install-state.js')
 const { recordApprovalsChoice } = await import('../../src/server/tool-approvals.js')
 
 const [barrierDir, workerArg, countArg] = process.argv.slice(2)
@@ -38,6 +64,10 @@ if (barrierDir && barrierDir !== '-') {
   }
 }
 
+if (workerArg === 'repair') {
+  process.stdout.write(JSON.stringify([repairInstallState()]))
+  process.exit(0)
+}
 const clients = ['claude', 'codex', 'agy'] as const
 const done: string[] = []
 for (let i = 0; i < count; i++) {

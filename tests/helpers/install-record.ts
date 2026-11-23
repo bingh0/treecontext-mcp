@@ -4,12 +4,19 @@
  * Read and written here directly, never through install-state.ts, so a
  * test's view of the record does not depend on the code it tests.
  */
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 export const recordPath = (home: string): string => join(home, '.treecontext', 'install-state.db')
 export const legacyRecordPath = (home: string): string => join(home, '.treecontext', 'install-state.json')
+export const recordMarkPath = (home: string): string => join(home, '.treecontext', 'install-state.made')
+
+/** A home with no record at all, as before any install: the database and its mark gone. */
+export function forgetRecord(home: string): void {
+  rmSync(recordPath(home), { force: true })
+  rmSync(recordMarkPath(home), { force: true })
+}
 
 /** The record's JSON, or null when there is no record yet. */
 export function readRecord<T = Record<string, unknown>>(home: string): T | null {
@@ -30,7 +37,7 @@ export function writeRecord(home: string, state: unknown): void {
   const db = new DatabaseSync(recordPath(home))
   try {
     db.exec('PRAGMA journal_mode = DELETE')
-    db.exec('CREATE TABLE IF NOT EXISTS record (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL, imported_from TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS record (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL, imported_from TEXT, legacy TEXT)')
     db.prepare('INSERT INTO record (id, doc) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc').run(JSON.stringify(state))
   } finally {
     db.close()

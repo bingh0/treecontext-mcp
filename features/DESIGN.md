@@ -809,7 +809,10 @@ selected (D613, D614).
   binding is a file of its own made by exclusive creation, and the
   install record a small SQLite database changed one transaction at a
   time; readers of many bindings read them file by file, with no
-  moment that holds for all. [ruled: D970, D972, D974, D976]
+  moment that holds for all. [ruled: D970, D972, D974, D976] Doctor says
+  when the record cannot be locked, when the bindings directory is
+  writable by others, and when an older build still writes a frozen
+  file; no process id is judged anywhere. [ruled: D977, D978, D979, D980]
 - **Ruled by the visionary on 2026-11-20, each the option he chose in
   the interviewer's wording.** Of two results in one message the first
   is read, and the doctor notes a message that seems to hold more; a

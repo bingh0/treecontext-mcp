@@ -1,4 +1,5 @@
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants as fsConstants, copyFileSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -48,7 +49,7 @@ export interface ToolApprovalsState {
   /** A client whose approvals the developer turned off: by `config tool-approvals off` or `install --no-tool-approvals`. */
   off?: Record<string, { at: string; how: 'config' | 'install' }>
   /** A client whose choice is not known: the record did not parse, and was moved to `backup` (null when it has not been moved yet). */
-  unknown?: Record<string, { at: string; backup: string | null }>
+  unknown?: Record<string, { at: string; backup: string | null; why?: 'locked' }>
   /** What install wrote, per client slug and file. */
   written?: Record<string, Record<string, WrittenApprovals>>
 }
@@ -89,61 +90,99 @@ export function legacyInstallStatePath(): string {
   return join(homedir(), '.treecontext', 'install-state.json')
 }
 
+/**
+ * The record's durable mark that a database has existed for this home
+ * (D976): written, exclusively, before the first import commits, and kept
+ * beside the database so it outlives the database's own loss. Once it is
+ * there an absent or empty database reads as unknown for every client and
+ * install-state.json is never imported again: an off, or an unknown, is
+ * never read back as on.
+ */
+export function installStateMarkPath(): string {
+  return join(homedir(), '.treecontext', 'install-state.made')
+}
+
 /** How long an update waits for another writer's transaction: the lock file's wait it replaces. */
 const RECORD_BUSY_MS = 10_000
 
-/** SQLite's extended result codes this module tells apart. */
+/** SQLite's result codes this module tells apart. */
+const SQLITE_BUSY = 5
+const SQLITE_LOCKED = 6
 const SQLITE_CORRUPT = 11
 const SQLITE_NOTADB = 26
 const SQLITE_READONLY_ROLLBACK = 776
+/** SQLITE_IOERR_RDLOCK, _UNLOCK, _CHECKRESERVEDLOCK, _LOCK: the file's lock itself failed. */
+const SQLITE_IOERR_LOCKS = new Set([2314, 2058, 3594, 3850])
 
-const SCHEMA = 'CREATE TABLE IF NOT EXISTS record (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL, imported_from TEXT)'
+const SCHEMA = 'CREATE TABLE IF NOT EXISTS record (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL, imported_from TEXT, legacy TEXT)'
+
+const NOFOLLOW = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0
+const NONBLOCK = typeof fsConstants.O_NONBLOCK === 'number' ? fsConstants.O_NONBLOCK : 0
+/** install-state.json is a few kilobytes; past this it is not one. */
+const LEGACY_MAX_BYTES = 16 * 1024 * 1024
+/** A temporary file older than this is a dead writer's, whoever wrote it: no pid is judged. */
+const TEMP_SWEEP_MS = 60 * 60 * 1000
+
+const rand = (): string => randomBytes(6).toString('hex')
+
+/** Fsync a directory, so a name just made or renamed survives a power loss. Windows cannot open one: skipped. */
+function fsyncDir(dir: string): void {
+  let fd: number | null = null
+  try { fd = openSync(dir, fsConstants.O_RDONLY); fsyncSync(fd) } catch { /* not supported here */ } finally {
+    if (fd !== null) { try { closeSync(fd) } catch { /* closed */ } }
+  }
+}
 
 /**
- * Write a file whole or not at all: a temporary file beside it, then a
- * rename over it, so a reader never sees it missing or half written. On
- * Windows a rename onto an existing file can fail, so there the old file
- * goes first, as atomicWrite in installer.ts does. (The client files
- * install writes: Codex's and Antigravity CLI's hooks files, Claude Code's
- * settings.)
+ * Write a file whole or not at all: a temporary file beside it, created
+ * exclusively under a random name and fsynced, then a rename over it, so a
+ * reader never sees it missing or half written. On Windows a rename onto an
+ * existing file can fail, so there the old file goes first, as atomicWrite
+ * in installer.ts does. (The client files install writes: Codex's and
+ * Antigravity CLI's hooks files, Claude Code's settings.)
  */
 export function writeAtomic(file: string, content: string, mode: number): void {
   mkdirSync(dirname(file), { recursive: true })
   sweepTemps(file)
-  const tmp = `${file}.tmp.${process.pid}`
-  writeFileSync(tmp, content, { mode })
+  const tmp = `${file}.tmp-${rand()}`
+  const fd = openSync(tmp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NOFOLLOW, mode)
+  try {
+    writeSync(fd, content)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
   if (process.platform === 'win32') {
     try { unlinkSync(file) } catch { /* may not exist yet */ }
   }
   renameSync(tmp, file)
+  fsyncDir(dirname(file))
 }
 
-/** Whether a process of this id is running here (EPERM: running, another user's). */
-export function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
-/** Leftover `<file>.tmp.<pid>` files of a process that died between its write and its rename. */
+/**
+ * Leftover temporary files of a writer that died between its write and its
+ * rename (`<file>.tmp-<random>`, and an older build's `<file>.tmp.<pid>`),
+ * swept by their age alone: a writer's pid may belong to another numbering
+ * of processes, where it reads as gone while the writer runs (finding 46).
+ */
 function sweepTemps(file: string): void {
-  const prefix = `${basename(file)}.tmp.`
+  const prefixes = [`${basename(file)}.tmp-`, `${basename(file)}.tmp.`]
   let names: string[] = []
   try { names = readdirSync(dirname(file)) } catch { return }
+  const now = Date.now()
   for (const name of names) {
-    if (!name.startsWith(prefix)) continue
-    const pid = Number(name.slice(prefix.length))
-    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || processAlive(pid)) continue
-    try { unlinkSync(join(dirname(file), name)) } catch { /* gone */ }
+    if (!prefixes.some((p) => name.startsWith(p))) continue
+    const path = join(dirname(file), name)
+    try {
+      const st = lstatSync(path)
+      if (st.isFile() && now - st.mtimeMs > TEMP_SWEEP_MS) unlinkSync(path)
+    } catch { /* gone */ }
   }
 }
 
-function unknownFor(backup: string | null): InstallState {
+function unknownFor(backup: string | null, why?: 'locked'): InstallState {
   const at = new Date().toISOString()
-  return { toolApprovals: { unknown: Object.fromEntries(RECORDED_CLIENTS.map(c => [c, { at, backup }])) } }
+  return { toolApprovals: { unknown: Object.fromEntries(RECORDED_CLIENTS.map(c => [c, { at, backup, ...(why ? { why } : {}) }])) } }
 }
 
 /** A record's text parsed, or null when it is not a record. */
@@ -156,35 +195,110 @@ function parseDoc(text: string): InstallState | null {
   }
 }
 
-/** install-state.json parsed: {} when absent, null when it is there and is not a record. */
+/** What is at a path: nothing, a regular file, or something refused (a link, a FIFO, a directory: never followed, S3). */
+function pathKind(path: string): 'absent' | 'file' | 'refused' {
+  try {
+    const st = lstatSync(path)
+    return st.isFile() ? 'file' : 'refused'
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'refused'
+  }
+}
+
+/** A small regular file's text, never through a link and never a FIFO: undefined when absent, null when refused or unreadable. */
+function readRegular(path: string, max: number): string | null | undefined {
+  let fd: number
+  try {
+    if (NOFOLLOW === 0 && pathKind(path) === 'refused') return null
+    fd = openSync(path, fsConstants.O_RDONLY | NOFOLLOW | NONBLOCK)
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : null
+  }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.size > max) return null
+    const buf = Buffer.alloc(st.size)
+    let n = 0
+    while (n < buf.length) {
+      const got = readSync(fd, buf, n, buf.length - n, n)
+      if (got === 0) break
+      n += got
+    }
+    return buf.subarray(0, n).toString('utf8')
+  } catch { return null } finally { try { closeSync(fd) } catch { /* closed */ } }
+}
+
+/** install-state.json's bytes: undefined when absent, null when refused or unreadable. */
+function legacyBytes(): string | null | undefined {
+  return readRegular(legacyInstallStatePath(), LEGACY_MAX_BYTES)
+}
+
+/** install-state.json parsed: {} when absent, null when it is there and is not a record (or is refused). */
 function parseLegacy(): InstallState | null {
-  const file = legacyInstallStatePath()
-  if (!existsSync(file)) return {}
-  let text: string
-  try { text = readFileSync(file, 'utf8') } catch { return null }
-  return parseDoc(text)
+  const text = legacyBytes()
+  if (text === undefined) return {}
+  return text === null ? null : parseDoc(text)
+}
+
+/** Whether a database has ever existed for this home (its mark; anything at the mark's name counts). */
+function madeBefore(): boolean {
+  return pathKind(installStateMarkPath()) !== 'absent'
+}
+
+/** Leave the durable mark that a database exists for this home, once. */
+function markMade(): void {
+  const mark = installStateMarkPath()
+  let fd: number
+  try {
+    fd = openSync(mark, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NOFOLLOW, 0o600)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return
+    throw e
+  }
+  try {
+    writeSync(fd, `a database of install's record has existed here since ${new Date().toISOString()}; while this file is here, a missing install-state.db reads as unknown, never as install-state.json\n`)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  fsyncDir(dirname(mark))
 }
 
 const errcode = (e: unknown): number | undefined => (e as { errcode?: number }).errcode
 
+/** Whether an error is the file's lock failing or held past the wait (some network mounts lock nothing). */
+function lockFailed(e: unknown): boolean {
+  const code = errcode(e)
+  if (code === undefined) return false
+  return (code & 0xff) === SQLITE_BUSY || (code & 0xff) === SQLITE_LOCKED || SQLITE_IOERR_LOCKS.has(code)
+}
+
+type DbRead = { state: InstallState } | { unknown: 'unreadable' | 'locked' } | 'absent'
+
 /**
- * The record as the database holds it: 'absent' when there is no database
- * or no record in it yet (an older build's install-state.json then
- * answers), null when the database or its record cannot be read as one.
- * Read only: opened read-only, no file is made beside it. A transaction a
- * killed writer left (a hot journal) is rolled back by a read-write open,
- * which SQLite does on any open that may write; nothing else is written.
+ * The record as the database holds it: 'absent' only where no database
+ * has ever existed for this home (an older build's install-state.json
+ * then answers); unknown when the database is missing after one existed,
+ * is empty, is no database, is refused (a link), cannot be locked, or its
+ * record does not parse. Read only: opened read-only, no file is made
+ * beside it. A transaction a killed writer left (a hot journal) is rolled
+ * back by a read-write open, as SQLite does on any open that may write:
+ * that rewrites the database to its committed state, the only way any
+ * reader can read it (D976).
  */
-function readDb(): InstallState | null | 'absent' {
+function readDb(): DbRead {
   const file = installStatePath()
-  if (!existsSync(file)) return 'absent'
-  const select = (db: DatabaseSync): InstallState | null | 'absent' => {
+  const kind = pathKind(file)
+  if (kind === 'absent') return madeBefore() ? { unknown: 'unreadable' } : 'absent'
+  if (kind === 'refused') return { unknown: 'unreadable' }
+  const select = (db: DatabaseSync): DbRead => {
     const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'record'").get()
-    if (table === undefined) return 'absent'
+    if (table === undefined) return { unknown: 'unreadable' }
     const row = db.prepare('SELECT doc FROM record WHERE id = 1').get() as { doc: string } | undefined
-    return row === undefined ? 'absent' : parseDoc(row.doc)
+    const state = row === undefined ? null : parseDoc(row.doc)
+    return state === null ? { unknown: 'unreadable' } : { state }
   }
-  const open = (readOnly: boolean): InstallState | null | 'absent' => {
+  const open = (readOnly: boolean): DbRead => {
     const db = new DatabaseSync(file, { readOnly, timeout: RECORD_BUSY_MS })
     try { return select(db) } finally { db.close() }
   }
@@ -192,21 +306,21 @@ function readDb(): InstallState | null | 'absent' {
     return open(true)
   } catch (e) {
     if (errcode(e) === SQLITE_READONLY_ROLLBACK) {
-      try { return open(false) } catch { return null }
+      try { return open(false) } catch (e2) { return { unknown: lockFailed(e2) ? 'locked' : 'unreadable' } }
     }
-    return null
+    return { unknown: lockFailed(e) ? 'locked' : 'unreadable' }
   }
 }
 
 /**
  * The record as it stands. A record that cannot be read reads as one whose
- * tool approvals are unknown for every client (never as empty); nothing is
- * moved by a read, so doctor can read it without changing it.
+ * tool approvals are unknown for every client (never as empty, never as
+ * on); nothing is moved by a read, so doctor can read it without changing it.
  */
 export function readInstallState(): InstallState {
   const db = readDb()
-  if (db !== 'absent') return db ?? unknownFor(null)
-  return parseLegacy() ?? unknownFor(null)
+  if (db === 'absent') return parseLegacy() ?? unknownFor(null)
+  return 'state' in db ? db.state : unknownFor(null, db.unknown === 'locked' ? 'locked' : undefined)
 }
 
 /** The UTC moment a backup is named by: YYYYMMDDTHHMMSSZ. */
@@ -214,46 +328,109 @@ function stamp(): string {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
+/** A backup name no other process can take: the moment, this pid and a random part. */
+const backupName = (file: string): string => `${file}.corrupt-${stamp()}-${process.pid}-${rand()}`
+
 const warnUnknown = (file: string, backup: string, moved: boolean): void => {
-  console.error(`[warn] treecontext's install record ${file} could not be read; ${moved ? `it was moved to ${backup}` : `it is left where it is`}. `
+  console.error(`[warn] treecontext's install record ${file} could not be read; ${moved ? `it was kept as ${backup}` : 'it is left where it is'}. `
     + 'Whether you turned tool approvals off is no longer known, so install writes none until you choose: '
     + 'treecontext config tool-approvals on, or off.')
 }
 
-/** The inode of a file, or null: what a corrupt database is judged by, so another process's fresh one is never moved. */
+/** The record could not be locked, or written: said plainly (D976). */
+function lockedError(file: string, e: unknown): Error {
+  return new Error(`treecontext's install record ${file} could not be locked or written (${e instanceof Error ? e.message : String(e)}): `
+    + 'another treecontext command held it past 10 seconds, or this filesystem does not lock files. Nothing was recorded; run the command again.')
+}
+
+/** The inode of a file, never through a link, or null. */
 function inodeOf(file: string): number | null {
-  let fd: number | null = null
   try {
-    fd = openSync(file, 'r')
-    return fstatSync(fd).ino
-  } catch { return null } finally { if (fd !== null) closeSync(fd) }
+    const st = lstatSync(file)
+    return st.isFile() ? st.ino : null
+  } catch { return null }
 }
 
 /** Whether `file`'s first bytes are SQLite's header: an empty file is a database not yet written. */
 function looksLikeDatabase(file: string): boolean {
   let fd: number | null = null
   try {
-    fd = openSync(file, 'r')
+    fd = openSync(file, fsConstants.O_RDONLY | NOFOLLOW | NONBLOCK)
     const buf = Buffer.alloc(16)
     const n = readSync(fd, buf, 0, 16, 0)
     return n === 0 || buf.subarray(0, n).toString('latin1') === 'SQLite format 3\u0000'
   } catch { return true } finally { if (fd !== null) closeSync(fd) }
 }
 
+/** Create a database file 0600, exclusively, never through a link. False when one is there already. */
+function createDbFile(file: string): boolean {
+  try {
+    closeSync(openSync(file, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NOFOLLOW, 0o600))
+    return true
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw e
+  }
+}
+
+/**
+ * Replace a database that is not one, in one step (D976): its bytes kept
+ * under a name no other process takes, a complete record whose approvals
+ * are unknown built under a temporary name, then renamed over it, so no
+ * reader ever finds the record missing. Only the file judged is replaced:
+ * when another process replaced it first, nothing is done.
+ */
+function replaceCorrupt(file: string, judged: number | null): void {
+  if (judged === null || inodeOf(file) !== judged) return
+  const backup = backupName(file)
+  try {
+    linkSync(file, backup)
+    if (inodeOf(backup) !== judged) { try { unlinkSync(backup) } catch { /* gone */ } return }
+  } catch {
+    // No hard links here: a copy, exclusive.
+    copyFileSync(file, backup, fsConstants.COPYFILE_EXCL)
+  }
+  const fresh = `${file}.fresh-${process.pid}-${rand()}`
+  createDbFile(fresh)
+  try {
+    const db = new DatabaseSync(fresh, { timeout: RECORD_BUSY_MS })
+    try {
+      db.exec('PRAGMA journal_mode = DELETE')
+      db.exec(SCHEMA)
+      db.prepare('INSERT INTO record (id, doc, imported_from, legacy) VALUES (1, ?, NULL, NULL)').run(JSON.stringify(unknownFor(backup)))
+    } finally {
+      db.close()
+    }
+    markMade()
+    if (inodeOf(file) !== judged) return // replaced by another process meanwhile
+    // A journal beside a database that was not one would be played onto the
+    // fresh one: it goes with the backup.
+    try { renameSync(`${file}-journal`, `${backup}-journal`) } catch { /* none */ }
+    renameSync(fresh, file)
+    fsyncDir(dirname(file))
+  } finally {
+    try { unlinkSync(fresh) } catch { /* renamed */ }
+  }
+  warnUnknown(file, backup, true)
+}
+
 /**
  * Run `fn` inside one write transaction on the record: the table made and
- * install-state.json imported first where there is no record yet, a record
- * that does not parse replaced by one whose approvals are unknown. `fn`
- * returns what the record becomes, or false for no change. Returns `fn`'s
- * result and where a record that could not be read went (null if none).
+ * install-state.json imported first where no database ever existed for
+ * this home, a record that is missing after one did, or does not parse,
+ * replaced by one whose approvals are unknown. `fn` returns what the
+ * record becomes, or false for no change.
  */
-function transact(fn: (state: InstallState) => InstallState | false | void): { backup: string | null } {
+function transact(fn: (state: InstallState) => InstallState | false | void): void {
   const file = installStatePath()
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  if (pathKind(file) === 'refused') {
+    throw new Error(`treecontext's install record ${file} is not a regular file (a link?); refusing to write through it`)
+  }
+  createDbFile(file)
   for (let attempt = 0; ; attempt++) {
-    const ino = existsSync(file) ? inodeOf(file) : null
+    const ino = inodeOf(file)
     let db: DatabaseSync | null = null
-    let backup: string | null = null
     try {
       db = new DatabaseSync(file, { timeout: RECORD_BUSY_MS })
       db.exec('PRAGMA journal_mode = DELETE')
@@ -264,101 +441,122 @@ function transact(fn: (state: InstallState) => InstallState | false | void): { b
         let state: InstallState
         let stored: string | null
         if (row === undefined) {
-          // The one import of an older build's record, in the transaction
-          // that makes the table: a second process waits on BEGIN IMMEDIATE
-          // and then finds the row.
-          const legacy = parseLegacy()
-          if (legacy === null) {
-            backup = legacyInstallStatePath()
-            warnUnknown(backup, backup, false)
-            state = unknownFor(backup)
+          if (madeBefore()) {
+            // A database existed here and its record is gone: never the old file again.
+            warnUnknown(file, file, false)
+            state = unknownFor(null)
+            db.prepare('INSERT INTO record (id, doc, imported_from, legacy) VALUES (1, ?, NULL, NULL)').run(JSON.stringify(state))
           } else {
-            state = legacy
+            // The one import of an older build's record, in the transaction
+            // that makes the table: a second process waits on BEGIN IMMEDIATE
+            // and then finds the row. Its bytes are kept, so doctor can say
+            // when an older build writes the file again (D975).
+            const bytes = legacyBytes()
+            const legacy = bytes === undefined ? {} : bytes === null ? null : parseDoc(bytes)
+            if (legacy === null) {
+              const where = legacyInstallStatePath()
+              warnUnknown(where, where, false)
+              state = unknownFor(where)
+            } else {
+              state = legacy
+            }
+            db.prepare('INSERT INTO record (id, doc, imported_from, legacy) VALUES (1, ?, ?, ?)')
+              .run(JSON.stringify(state), bytes === undefined ? null : 'install-state.json', typeof bytes === 'string' ? bytes : null)
           }
           stored = null
-          db.prepare('INSERT INTO record (id, doc, imported_from) VALUES (1, ?, ?)')
-            .run(JSON.stringify(state), existsSync(legacyInstallStatePath()) ? 'install-state.json' : null)
         } else {
           const parsed = parseDoc(row.doc)
           if (parsed === null) {
             // A record row that is not a record: kept beside the database, loudly.
-            backup = `${file}.corrupt-${stamp()}`
-            writeFileSync(backup, row.doc, { mode: 0o600 })
+            const backup = backupName(file)
+            const fd = openSync(backup, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NOFOLLOW, 0o600)
+            try { writeSync(fd, row.doc); fsyncSync(fd) } finally { closeSync(fd) }
             warnUnknown(file, backup, true)
             state = unknownFor(backup)
-            stored = null
+            db.prepare('UPDATE record SET doc = ? WHERE id = 1').run(JSON.stringify(state))
           } else {
             state = parsed
-            stored = row.doc
           }
+          stored = parsed === null ? JSON.stringify(state) : row.doc
         }
+        // Before the commit: from here on a missing database is never "first run".
+        markMade()
         const next = fn(state)
-        const out = next === false ? state : (next ?? state)
-        const text = JSON.stringify(out)
-        if (text !== stored && (next !== false || stored === null)) {
-          db.prepare('UPDATE record SET doc = ? WHERE id = 1').run(text)
+        if (next !== false) {
+          const text = JSON.stringify(next ?? state)
+          if (text !== stored) db.prepare('UPDATE record SET doc = ? WHERE id = 1').run(text)
         }
         db.exec('COMMIT')
       } catch (e) {
         try { db.exec('ROLLBACK') } catch { /* not in a transaction */ }
         throw e
       }
-      return { backup }
+      return
     } catch (e) {
-      const code = errcode(e)
       try { db?.close() } catch { /* closed */ }
       db = null
-      const notADatabase = code === SQLITE_NOTADB || code === SQLITE_CORRUPT || !looksLikeDatabase(file)
-      if (!notADatabase || attempt > 0) throw e
-      // Not a database: moved aside, unless it is no longer the file judged
-      // (another process moved it and made a fresh one in between).
-      if (inodeOf(file) !== ino) continue
-      const moved = `${file}.corrupt-${stamp()}`
-      try { renameSync(file, moved) } catch { continue }
-      try { renameSync(`${file}-journal`, `${moved}-journal`) } catch { /* none */ }
-      warnUnknown(file, moved, true)
-      transactFresh(moved)
-      continue
+      if (lockFailed(e)) throw lockedError(file, e)
+      const code = errcode(e)
+      const notADatabase = code === SQLITE_NOTADB || code === SQLITE_CORRUPT || (code !== undefined && !looksLikeDatabase(file))
+      if (!notADatabase || attempt >= 2) throw e
+      replaceCorrupt(file, ino)
     } finally {
       try { db?.close() } catch { /* closed */ }
     }
   }
 }
 
-/** A fresh record after a database that was not one: approvals unknown, the older record never imported over it. */
-function transactFresh(backup: string): void {
-  const file = installStatePath()
-  const db = new DatabaseSync(file, { timeout: RECORD_BUSY_MS })
-  try {
-    db.exec('PRAGMA journal_mode = DELETE')
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      db.exec(SCHEMA)
-      db.prepare('INSERT OR IGNORE INTO record (id, doc, imported_from) VALUES (1, ?, NULL)').run(JSON.stringify(unknownFor(backup)))
-      db.exec('COMMIT')
-    } catch (e) {
-      try { db.exec('ROLLBACK') } catch { /* none */ }
-      throw e
-    }
-  } finally {
-    db.close()
-  }
-}
-
 /** Whether the record cannot be read: what install wrote can no longer be told from the developer's own. */
 export function installStateUnreadable(): boolean {
   const db = readDb()
-  return db === null || (db === 'absent' && parseLegacy() === null)
+  return db === 'absent' ? parseLegacy() === null : !('state' in db)
+}
+
+/** Whether the record's database could not be locked (doctor's wording, D976). */
+export function installStateLocked(): boolean {
+  const db = readDb()
+  return db !== 'absent' && 'unknown' in db && db.unknown === 'locked'
+}
+
+/**
+ * install-state.json as it is now beside what this build imported when it
+ * first read it (D975): null when it has not changed, or no database has
+ * imported it yet; else the record's top-level keys that differ (an older
+ * treecontext still writing here). Read only.
+ */
+export function frozenInstallStateChange(): { recorded: boolean; present: boolean; keys: string[] } | null {
+  const file = installStatePath()
+  if (pathKind(file) !== 'file') return null
+  let recorded: string | null
+  let imported: string | null
+  try {
+    const db = new DatabaseSync(file, { readOnly: true, timeout: RECORD_BUSY_MS })
+    try {
+      const row = db.prepare('SELECT legacy, imported_from FROM record WHERE id = 1').get() as { legacy: string | null; imported_from: string | null } | undefined
+      if (row === undefined) return null
+      recorded = row.legacy
+      imported = row.imported_from
+    } finally { db.close() }
+  } catch { return null }
+  const now = legacyBytes()
+  const nowText = typeof now === 'string' ? now : null
+  if (nowText === recorded && (imported !== null) === (now !== undefined)) return null
+  if (recorded === null && now === undefined) return null
+  const a = (recorded === null ? {} : parseDoc(recorded) ?? {}) as Record<string, unknown>
+  const b = (nowText === null ? {} : parseDoc(nowText) ?? {}) as Record<string, unknown>
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort()
+  return { recorded: recorded !== null, present: now !== undefined, keys }
 }
 
 /**
  * Settle a record that cannot be read (install, uninstall and the config
- * command do this first): a database that is not one moved aside, a record
- * that does not parse replaced, each by a record whose approvals are
- * unknown. Returns where the unreadable record is, or null when it read.
+ * command do this first): a database that is not one replaced, a record
+ * that does not parse or is missing replaced, each by a record whose
+ * approvals are unknown. Returns where the unreadable record is kept, or
+ * null when it read.
  */
 export function repairInstallState(): string | null {
-  if (!installStateUnreadable()) return null
+  if (!installStateUnreadable() || installStateLocked()) return null
   let backup: string | null = null
   transact((state) => {
     backup = Object.values(state.toolApprovals?.unknown ?? {})[0]?.backup ?? null

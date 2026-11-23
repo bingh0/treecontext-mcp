@@ -5,30 +5,37 @@
  * its bytes land reads it as not yet published: a short bounded re-read,
  * then absent for that call, never deleted, never side-filed by a reader.
  */
-import { spawn } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFile, spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { bindingFiles, bindingsDirOf } from '../helpers/bindings-dir.js'
 
-const links = vi.hoisted(() => ({ fail: false, tried: 0 }))
+const links = vi.hoisted(() => ({ fail: false, code: 'EPERM', tried: 0, sweepFirst: false }))
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>()
   const linkSync = ((...args: Parameters<typeof real.linkSync>) => {
     links.tried++
-    if (links.fail) throw Object.assign(new Error('EPERM: operation not permitted, link'), { code: 'EPERM' })
+    if (links.fail) throw Object.assign(new Error(`${links.code}: link`), { code: links.code })
+    // A sweep removing this writer's temporary file just before its link (a machine asleep past the hour).
+    if (links.sweepFirst) { links.sweepFirst = false; real.unlinkSync(args[0] as string) }
     return real.linkSync(...args)
   }) as typeof real.linkSync
   return { ...real, linkSync }
 })
 
 const { lookupStoreName, publishFirstBinding, resolveStoreName } = await import('../../src/server/bindings.js')
+const { nodeTsArgs, sandboxedSpawnEnv } = await import('../helpers/cli-spawn.js')
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
   links.fail = false
+  links.code = 'EPERM'
+  links.sweepFirst = false
   links.tried = 0
   for (const undo of cleanup.splice(0).reverse()) undo()
 })
@@ -44,13 +51,15 @@ function sandbox(): { home: string; file: string; dir: string } {
 }
 
 describe('no hard links', () => {
-  test('the binding is published by an exclusive create of its name, whole, with no temporary file left', () => {
+  test.each(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'])('%s: the binding is published by an exclusive create of its name, whole, with no temporary file left', (code) => {
     const { home, file, dir } = sandbox()
     links.fail = true
+    links.code = code
     const proj = join(home, 'proj')
     mkdirSync(proj)
     const r = resolveStoreName(proj)
-    expect(links.tried).toBe(1)
+    // The binding's link, then the frozen copy of bindings.json's (D975), both created in place.
+    expect(links.tried).toBe(2)
     const files = bindingFiles(file)
     expect(Object.values(files).map((e) => e.store)).toEqual([r.storeName])
     expect(readdirSync(dir).filter((n) => n.startsWith('.tmp-'))).toEqual([])
@@ -90,6 +99,63 @@ describe('no hard links', () => {
     await new Promise<void>((res) => child.stdout.once('data', () => res()))
     expect(lookupStoreName(proj)).toBe('slow-writer')
     await new Promise((res) => child.once('exit', res))
+  })
+})
+
+const DRIVER = fileURLToPath(new URL('../helpers/bindings-driver.ts', import.meta.url))
+/** A driver child, paused at PAUSE_AT, `during` run in the pause; its answer. */
+async function pausedChild(home: string, file: string, args: string[], env: Record<string, string>, during: () => void): Promise<string> {
+  const pause = join(home, `pause-${Math.random().toString(16).slice(2)}`)
+  mkdirSync(pause)
+  const run = promisify(execFile)(process.execPath, nodeTsArgs(DRIVER, ['-', ...args]),
+    { env: sandboxedSpawnEnv(home, { TREECONTEXT_BINDINGS_FILE: file, PAUSE_DIR: pause, ...env }), timeout: 60_000 })
+  const deadline = Date.now() + 30_000
+  while (!existsSync(join(pause, 'paused'))) {
+    if (Date.now() > deadline) throw new Error('the child never paused')
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  during()
+  writeFileSync(join(pause, 'resume'), '')
+  return (JSON.parse((await run).stdout) as string[])[0]!
+}
+
+describe('one project is never split across two stores by a side-file', () => {
+  test('a writer slower than the grace, created in place, never reports a win its name does not hold', async () => {
+    const { home, file, dir } = sandbox()
+    const fp = '00000000000000b1'
+    const answer = await pausedChild(home, file, ['publish', `${fp}=slow-store`], { LINK_FAIL: 'EPERM', PAUSE_AT: 'write' }, () => {
+      // Its name is made and still empty; past the grace another writer side-files it and publishes its own.
+      const past = (Date.now() - 60_000) / 1000
+      utimesSync(join(dir, `${fp}.json`), past, past)
+      expect(publishFirstBinding(fp, 'fast-store')).toEqual({ store: 'fast-store', won: true })
+    })
+    expect(answer).toBe('fast-store')
+    expect(bindingFiles(file)[fp]!.store).toBe('fast-store')
+  }, 60_000)
+
+  test('a side-filer whose judgment is stale (the damaged file was replaced since) moves nothing aside', async () => {
+    const { home, file, dir } = sandbox()
+    const fp = '00000000000000b2'
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, `${fp}.json`), JSON.stringify({ version: 2, store: 'future-store' }))
+    const answer = await pausedChild(home, file, ['publish', `${fp}=second-store`], { PAUSE_AT: 'open3' }, () => {
+      // Between the child's read that judged the file and its side-file: this writer side-files it and publishes.
+      expect(publishFirstBinding(fp, 'first-store')).toEqual({ store: 'first-store', won: true })
+    })
+    expect(answer).toBe('first-store')
+    expect(bindingFiles(file)[fp]!.store).toBe('first-store')
+    // One side-file, the damaged one: no healthy binding was ever moved aside.
+    const aside = readdirSync(dir).filter((n) => n.includes('.corrupt-'))
+    expect(aside.map((n) => JSON.parse(readFileSync(join(dir, n), 'utf8')).version)).toEqual([2])
+  }, 60_000)
+
+  test('a writer whose temporary file was swept before its link writes it again, once', () => {
+    const { home, file } = sandbox()
+    const proj = join(home, 'proj')
+    mkdirSync(proj)
+    links.sweepFirst = true
+    const r = resolveStoreName(proj)
+    expect(Object.values(bindingFiles(file)).map((e) => e.store)).toEqual([r.storeName])
   })
 })
 

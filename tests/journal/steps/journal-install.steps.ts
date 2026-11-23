@@ -28,7 +28,7 @@ import { parseCodexRollout, classify, storeViewOf, CODEX_INFER_WHY, type CensusR
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { type EventList, readEventList, provenanceProblems, dispositionProblems, unlistedWiredProblems, recordingProblems, readClientEventList, recordedEventNames, CODEX_LIST, CLAUDE_CODE_LIST, AGY_LIST } from '../event-list.js'
 import { allBindings } from '../../helpers/bindings-dir.js'
-import { readRecord, recordPath } from '../../helpers/install-record.js'
+import { forgetRecord, readRecord } from '../../helpers/install-record.js'
 
 export const installDefiner = (reg: Registry<InstallWorld>): void => {
   // ── install wires only the agents that are present ──────────────────
@@ -3006,7 +3006,7 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
     w.irun = tcCli(w, ['install', '--yes', '--agent', 'agy'])
     expect(w.irun.status, w.irun.out).toBe(0)
     expect(readRecord(w.ihome!)!['agyHooks']).toBeDefined()
-    rmSync(recordPath(w.ihome!))
+    forgetRecord(w.ihome!)
   })
   reg.define(/^the hooks file holds nothing of treecontext's$/, (w: InstallWorld) => {
     const text = readFileSync(agyHooksFile(w), 'utf8')

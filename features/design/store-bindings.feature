@@ -122,7 +122,7 @@ Feature: Project-store bindings preserve, never clobber
   @D973
   Scenario: a repoint stopped part way is finished by running it again
     Given ten bindings naming one store and a repoint to another that stopped after moving three
-    When the repoint runs again
+    When the repoint runs again while a hook publishes one of them from bindings.json
     Then all ten bindings name the store it points at, each keeping its source and its age
 
   @D973

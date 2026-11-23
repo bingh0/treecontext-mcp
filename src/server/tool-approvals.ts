@@ -65,12 +65,12 @@ const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typ
 export type ApprovalsChoice =
   | { state: 'on' }
   | { state: 'off'; at: string; how: 'config' | 'install' }
-  | { state: 'unknown'; backup: string | null }
+  | { state: 'unknown'; backup: string | null; why?: 'locked' }
 
 export function approvalsChoice(slug: ApprovalClient): ApprovalsChoice {
   const t = readInstallState().toolApprovals
   const unknown = t?.unknown?.[slug]
-  if (unknown) return { state: 'unknown', backup: unknown.backup }
+  if (unknown) return { state: 'unknown', backup: unknown.backup, ...(unknown.why ? { why: unknown.why } : {}) }
   const off = t?.off?.[slug]
   return off ? { state: 'off', ...off } : { state: 'on' }
 }
@@ -698,7 +698,8 @@ function offWords(w: ViewWords, refusedBy: string): string {
   return [head, ...w.developer, ...(w.byInstall.length > 0 ? [`install's own approval of ${toolWords(w.byInstall)} is still there`] : [])].join('; ')
 }
 
-function unknownWords(backup: string | null): string {
+function unknownWords(backup: string | null, why?: 'locked'): string {
+  if (why === 'locked') return `not known — install's record could not be locked (another treecontext command holds it, or this filesystem does not lock files), so nothing can be read or written there now`
   return `not known — install's record could not be read${backup ? ` (it is kept at ${backup})` : ''}, so install writes none until you choose: ${TOOL_APPROVALS_ON_COMMAND}, or off`
 }
 
@@ -707,7 +708,7 @@ export function claudeApprovalClause(view: ClientView, unreadable: readonly stri
   const label = 'tool approvals'
   const w = viewWords(view)
   const install = 'treecontext install --agent claude'
-  if (choice.state === 'unknown') return { text: `${label}: ${unknownWords(choice.backup)}`, warn: true, remedy: TOOL_APPROVALS_ON_COMMAND, fix: TOOL_APPROVALS_ON_COMMAND }
+  if (choice.state === 'unknown') return { text: `${label}: ${unknownWords(choice.backup, choice.why)}`, warn: true, remedy: TOOL_APPROVALS_ON_COMMAND, fix: TOOL_APPROVALS_ON_COMMAND }
   if (choice.state === 'off') {
     return { text: `${label}: ${offWords(w, 'Claude Code asks before each and a `claude -p` worker cannot be asked')}`, warn: false, remedy: TOOL_APPROVALS_ON_COMMAND }
   }
@@ -758,7 +759,7 @@ export function codexHeadlessClause(args: {
   }
 
   if (choice.state === 'unknown') {
-    problems.push(`tool approvals are ${unknownWords(choice.backup)}`)
+    problems.push(`tool approvals are ${unknownWords(choice.backup, choice.why)}`)
     return { text: `${label}: ${problems.join('; ')}${note}`, warn: true, remedy: TOOL_APPROVALS_ON_COMMAND, fix: TOOL_APPROVALS_ON_COMMAND }
   }
   if (choice.state === 'off') {
@@ -888,7 +889,7 @@ export function agyHeadlessClause(args: {
     return { text: `${label}: ${settingsFile} does not parse (${args.settingsError}), and install adds no rule to it; doctor cannot read agy's permission preset from it, and does not guess it${refused}${uncertain}${tail}`, warn: true, remedy, fix: remedy }
   }
   if (choice.state === 'unknown') {
-    return { text: `${label}: tool approvals are ${unknownWords(choice.backup)}${uncertain}${tail}`, warn: true, remedy: TOOL_APPROVALS_ON_COMMAND, fix: TOOL_APPROVALS_ON_COMMAND }
+    return { text: `${label}: tool approvals are ${unknownWords(choice.backup, choice.why)}${uncertain}${tail}`, warn: true, remedy: TOOL_APPROVALS_ON_COMMAND, fix: TOOL_APPROVALS_ON_COMMAND }
   }
   if (choice.state === 'off') {
     const text = `${label}: tool approvals are ${offWords(w, "agy's default preset asks before each and an `agy -p` worker cannot be asked")}${uncertain}${tail}`
