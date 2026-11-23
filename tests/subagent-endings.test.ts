@@ -641,3 +641,184 @@ describe('a held reply is released wherever the subagent ends, and none is held 
     expect(rows(w.dbPath!, 'SELECT reply, reply_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ reply: null, reply_at: null }])
   }, 60_000)
 })
+
+// Fix round, second pass (findings 35 and 53): who holds a subagent across a
+// /clear is read from the store (`carried_by`, D966, D969), never by walking
+// the /clear chain past what the event's own session holds.
+describe('the registration an event acts on across a /clear is the one the store holds', () => {
+  const at = { s1: 1, s2: 10 }
+  const fresh = async (fn: (db: DatabaseSync) => void | Promise<void>): Promise<void> => {
+    const w = world()
+    await openCaptureWorld(w)
+    const db = new DatabaseSync(w.dbPath!)
+    try { await fn(db) } finally { db.close() }
+  }
+  const clear = async (db: DatabaseSync, from: string, to: string, when: number): Promise<void> => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { recordClearLink } = await import('../src/session-ends.js')
+    registerSelf(db, to, MAIN, when)
+    recordClearLink(db as never, to, from, { met: null })
+  }
+  const withDbA = async (path: string, fn: (db: DatabaseSync) => Promise<void>): Promise<void> => {
+    const db = new DatabaseSync(path)
+    try { await fn(db) } finally { db.close() }
+  }
+  const reg = (db: DatabaseSync, agent: string): Array<Record<string, unknown>> =>
+    db.prepare('SELECT session_id, workflow_run, workflow_wait, stopped_at IS NOT NULL AS stopped, ended, carried_by FROM session_registry WHERE agent_id = ? ORDER BY session_id').all(agent) as Array<Record<string, unknown>>
+
+  it('a registration of the event\'s own session that is no workflow\'s lane is that subagent\'s, never passed over for an earlier session\'s lane', async () => {
+    const { registerSelf, laneRegistrationOf, workflowLaneStateOf } = await import('../src/persistence/session-registry.js')
+    await fresh(async (db) => {
+      registerSelf(db, 'S1', MAIN, at.s1)
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 2)
+      db.prepare("UPDATE session_registry SET workflow_run = 'R', stopped_at = 3 WHERE session_id = 'S1' AND agent_id = 'A'").run()
+      await clear(db, 'S1', 'S2', at.s2)
+      registerSubagent(db, 'S2', 'A', 'reviewer', MAIN, 11)
+      expect(laneRegistrationOf(db as never, 'S2', 'A')?.sessionId).toBe('S2')
+      expect(workflowLaneStateOf(db as never, 'S2', 'A')).toBeNull()
+      expect(settleSubagent(db as never, { sessionId: 'S2', agentId: 'A' }, { at: 12, by: 'test' })).toBe(true)
+      expect(reg(db, 'A')).toEqual([
+        { session_id: 'S1', workflow_run: 'R', workflow_wait: null, stopped: 1, ended: null, carried_by: null },
+        { session_id: 'S2', workflow_run: null, workflow_wait: null, stopped: 0, ended: ENDED_NO_STOP, carried_by: null },
+      ])
+    })
+  })
+
+  it('a lane of an earlier session that only waited for its run and has ended is not revived by a start under the continuing session (D637); a workflow run\'s lane is, and is held there from then (D608)', async () => {
+    const { registerSelf, laneRegistrationOf } = await import('../src/persistence/session-registry.js')
+    const { markWaiting } = await import('../src/workflow-runs.js')
+    await fresh(async (db) => {
+      registerSelf(db, 'S1', MAIN, at.s1)
+      registerSubagent(db, 'S1', 'W', 'reviewer', MAIN, 2)
+      markWaiting(db as never, 'S1', 'W', 2, ['R'])
+      registerSubagent(db, 'S1', 'L', 'workflow-subagent', MAIN, 2)
+      db.prepare("UPDATE session_registry SET workflow_run = 'R' WHERE session_id = 'S1' AND agent_id = 'L'").run()
+      db.prepare("UPDATE session_registry SET stopped_at = 3 WHERE session_id = 'S1' AND agent_id IN ('W', 'L')").run()
+      await clear(db, 'S1', 'S2', at.s2)
+      expect(startOrResume(db as never, { sessionId: 'S2', agentId: 'W', agentType: 'reviewer', where: MAIN, at: 11 })).toEqual({ began: 'started' })
+      expect(reg(db, 'W').map((r) => [r['session_id'], r['stopped']])).toEqual([['S1', 1], ['S2', 0]])
+      expect(startOrResume(db as never, { sessionId: 'S2', agentId: 'L', agentType: 'workflow-subagent', where: MAIN, at: 12 })).toEqual({ began: 'resumed', laneSession: 'S1', run: 'R' })
+      expect(reg(db, 'L')).toEqual([{ session_id: 'S1', workflow_run: 'R', workflow_wait: null, stopped: 0, ended: null, carried_by: 'S2' }])
+      expect(laneRegistrationOf(db as never, 'S2', 'L')?.sessionId).toBe('S1')
+    })
+  })
+
+  it('the Agent tool naming a waiting lane the /clear carried, under the continuing session, unwaits and then settles that one registration', async () => {
+    const { registerSelf, laneRegistrationOf } = await import('../src/persistence/session-registry.js')
+    const { markWaiting, unwaitAgentToolSubagent } = await import('../src/workflow-runs.js')
+    await fresh(async (db) => {
+      registerSelf(db, 'S1', MAIN, at.s1)
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 2)
+      markWaiting(db as never, 'S1', 'A', 2, ['R'])
+      await clear(db, 'S1', 'S2', at.s2)
+      expect(reg(db, 'A')).toEqual([{ session_id: 'S1', workflow_run: null, workflow_wait: 1, stopped: 0, ended: null, carried_by: 'S2' }])
+      expect(unwaitAgentToolSubagent(db as never, 'S2', 'A', 11)).toBe(true)
+      // Unwaited, it is still the registration the /clear carried.
+      expect(laneRegistrationOf(db as never, 'S2', 'A')?.sessionId).toBe('S1')
+      expect(settleSubagent(db as never, { sessionId: 'S2', agentId: 'A' }, { at: 12, by: 'test' })).toBe(true)
+      expect(reg(db, 'A')).toEqual([{ session_id: 'S1', workflow_run: null, workflow_wait: null, stopped: 0, ended: ENDED_NO_STOP, carried_by: 'S2' }])
+    })
+  })
+
+  it('a resumed lane\'s own event under the middle session of a /clear line shows its latest life acted, read from the last', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { latestLifeActed } = await import('../src/subagent-endings.js')
+    const { writeStaging } = await import('../src/hooks/shared.js')
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      registerSelf(db, 'S1', MAIN, at.s1)
+      registerSubagent(db, 'S1', 'L', 'workflow-subagent', MAIN, 2)
+      db.prepare("UPDATE session_registry SET workflow_run = 'R', resumed_at = 5 WHERE session_id = 'S1' AND agent_id = 'L'").run()
+    })
+    await withDbA(w.dbPath!, async (db) => { await clear(db, 'S1', 'S2', at.s2) })
+    writeStaging(w.dbPath!, { sessionId: 'S2', role: 'assistant', content: 'its own words', timestamp: 11, priority: 1, indexLen: 13, agentId: 'L', agentType: 'workflow-subagent' })
+    await drainStaging(w)
+    await withDbA(w.dbPath!, async (db) => {
+      db.exec('DELETE FROM staging')
+      await clear(db, 'S2', 'S3', 20)
+      expect(db.prepare("SELECT session_key FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'L'").all()).toEqual([{ session_key: 'S2' }])
+      expect(latestLifeActed(db as never, { sessionId: 'S3', agentId: 'L' })).toBe(true)
+    })
+  })
+
+  // The review's item 4 (fix round 1, third pass): a lane with no run that
+  // a /clear carried (waiting for its run) stops under the continuing
+  // session; its report, staged and drained there, is its summary. Its
+  // ending and the store's lane list read its whole line (continuesAcrossClear).
+  it('a waiting lane the /clear carried, stopped under the continuing session with its summary there and no transcript, reads as stopped with that summary', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { markWaiting } = await import('../src/workflow-runs.js')
+    const { subagentLanesOfStore } = await import('../src/subagent-endings.js')
+    const w = world()
+    await openCaptureWorld(w)
+    await withDbA(w.dbPath!, async (db) => {
+      registerSelf(db, 'S1', MAIN, at.s1)
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 2)
+      markWaiting(db as never, 'S1', 'A', 2, ['R'])
+      await clear(db, 'S1', 'S2', at.s2)
+      expect(reg(db, 'A')).toEqual([{ session_id: 'S1', workflow_run: null, workflow_wait: 1, stopped: 0, ended: null, carried_by: 'S2' }])
+    })
+    // The recorded stop's shape (2.1.327), under the continuing session,
+    // with no transcript: its report is the payload's text.
+    const recorded = recordedSession(VERSION, 'workflow-subagent-endings.ndjson').find((e) => e.hook_event_name === 'SubagentStop' && typeof e.agent_type === 'string' && e.agent_type !== '')!
+    const { transcript_path: _t, agent_transcript_path: _a, ...stop } = recorded
+    runHook(w, 'subagent-stop', { ...stop, session_id: 'S2', cwd: w.proj, agent_id: 'A', agent_type: 'reviewer', last_assistant_message: 'the waiting lane\'s report', stop_hook_active: false })
+    await drainStaging(w)
+    expect(rows(w.dbPath!, "SELECT session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = 'A'")).toEqual([{ session_key: 'S2' }])
+    withDb(w.dbPath!, (db) => {
+      expect(reg(db, 'A').map((r) => [r['session_id'], r['workflow_run'], r['stopped']])).toEqual([['S1', null, 1]])
+      expect(endingOf(db as never, 'S2', 'A')?.outcome).toBe(OUTCOME_WITH_SUMMARY)
+      expect(endingOf(db as never, 'S1', 'A')?.outcome).toBe(OUTCOME_WITH_SUMMARY)
+      const lane = subagentLanesOfStore(db as never).find((l) => l.agent_id === 'A')
+      expect(lane).toMatchObject({ session_id: 'S1', sessions: ['S1', 'S2'], run: null, outcome: OUTCOME_WITH_SUMMARY })
+    })
+  }, 60_000)
+
+  // The review's item 5: a lane waiting for its run is its own writer
+  // (D669), and the mark of its resume (FlatStore.markResumed, written by
+  // the start hook) says so, never its type's writer.
+  it('a lane waiting for its run, started again after its stop, is marked resumed under its own writer', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { markWaiting } = await import('../src/workflow-runs.js')
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      registerSelf(db, 'S1', MAIN, at.s1)
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 2)
+      markWaiting(db as never, 'S1', 'A', 2, ['R'])
+      db.prepare("UPDATE session_registry SET stopped_at = 3 WHERE session_id = 'S1' AND agent_id = 'A'").run()
+    })
+    const recorded = recordedSession(VERSION, 'workflow-subagent-endings.ndjson').find((e) => e.hook_event_name === 'SubagentStart')!
+    runHook(w, 'subagent-start', { ...recorded, session_id: 'S1', cwd: w.proj, agent_id: 'A', agent_type: 'reviewer' })
+    expect(rows(w.dbPath!, 'SELECT session_id, workflow_wait, resumed_at IS NOT NULL AS resumed FROM session_registry WHERE agent_id = ?', 'A')).toEqual([{ session_id: 'S1', workflow_wait: 1, resumed: 1 }])
+    expect(rows(w.dbPath!, "SELECT json_extract(metadata_json, '$._writer') AS writer FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?", RESUMED_KIND)).toEqual([{ writer: 'reviewer@A' }])
+  }, 60_000)
+
+  // The review's item 7: the Agent tool's word on its own plain subagent
+  // (S2, A) unwaits only the registration the store holds for that event,
+  // the event's own; a lane of the same id waiting in S1 that no /clear
+  // carried (S1 was started again elsewhere before the link was written,
+  // and began it after) is S1's own and keeps waiting.
+  it('the Agent tool naming its own plain subagent under the continuing session leaves an uncarried waiting lane of the same id in the earlier session waiting', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { markWaiting, unwaitAgentToolSubagent } = await import('../src/workflow-runs.js')
+    await fresh(async (db) => {
+      registerSelf(db, 'S1', MAIN, at.s1)
+      registerSelf(db, 'S2', MAIN, at.s2)
+      // S1 recorded as started again after S2's start: the link bounds what
+      // it carries to the work begun by then (recordClearLink).
+      db.prepare("UPDATE session_registry SET resumed_at = 11 WHERE session_id = 'S1' AND agent_id = ''").run()
+      await clear(db, 'S1', 'S2', at.s2)
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 12)
+      markWaiting(db as never, 'S1', 'A', 12, ['R'])
+      registerSubagent(db, 'S2', 'A', 'reviewer', MAIN, 13)
+      expect(reg(db, 'A')).toEqual([
+        { session_id: 'S1', workflow_run: null, workflow_wait: 1, stopped: 0, ended: null, carried_by: null },
+        { session_id: 'S2', workflow_run: null, workflow_wait: null, stopped: 0, ended: null, carried_by: null },
+      ])
+      expect(unwaitAgentToolSubagent(db as never, 'S2', 'A', 14)).toBe(false)
+      expect(reg(db, 'A').map((r) => [r['session_id'], r['workflow_wait']])).toEqual([['S1', 1], ['S2', null]])
+    })
+  })
+})

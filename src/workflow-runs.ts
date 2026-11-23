@@ -47,7 +47,7 @@ import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { movedFromOf } from './fork-owner.js'
 import { forkLinkOf, movedNow } from './persistence/fork-links.js'
-import { registryChainOf, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, registrationHeldOf, hasCarrier, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
@@ -953,7 +953,13 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
  *  anew (D669, D671's other side). Returns whether it was waiting. */
 export function unwaitAgentToolSubagent(db: RegistryHandle, sessionId: string, agentId: string, at: number): boolean {
   if (!hasWorkflowPlacement(db)) return false
-  const chain = registryChainOf(db, sessionId)
+  // The registration the store holds for this event (registrationHeldOf:
+  // its own session's, or the one a /clear carried to it); the chain only
+  // on a store that keeps no holder. Unwaiting it leaves its holder, so a
+  // settlement after this reads the same registration.
+  const held = hasCarrier(db) ? registrationHeldOf(db, sessionId, agentId) : null
+  const chain = hasCarrier(db) ? (held !== null ? [held.sessionId] : []) : registryChainOf(db, sessionId)
+  if (chain.length === 0) return false
   const r = db.prepare(
     `UPDATE session_registry SET workflow_wait = NULL, workflow_restamp = ? WHERE session_id IN (${inList(chain.length)}) AND agent_id = ?
         AND workflow_wait = 1 AND workflow_run IS NULL`,

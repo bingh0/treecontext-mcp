@@ -63,7 +63,8 @@ import {
 } from '../first-moment.js'
 import { FIRST_MOMENT_KIND } from '../run-kinds.js'
 import type { FlatStore } from '../flat-store.js'
-import { hasRegistry, retireSubagent, subagentOf, INTERNAL_SUMMARY_KIND } from '../persistence/session-registry.js'
+import { prefixWithin } from '../persistence/json-cut.js'
+import { hasRegistry, retireSubagent, subagentOf, laneRegistrationOf, INTERNAL_SUMMARY_KIND } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
@@ -75,7 +76,7 @@ import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { tieWorkerStarts, startedWorkers } from '../worker-starts.js'
 import { stopLosesItsRun, stopKeepsItsRun, raiseStopPath, clearStopPath, FIELD_FINDING_PREFIX } from '../field-check.js'
-import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply } from '../subagent-endings.js'
+import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply, sessionsContinuing } from '../subagent-endings.js'
 
 /**
  * What this stop is, read once on the connection the hook writes with
@@ -91,17 +92,25 @@ import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply
  */
 export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string | undefined): {
   leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null; reply: HeldReply | null
+  /** The session the registration sits in (laneRegistrationOf): the event's
+   *  own, or, for a workflow's lane stopping across a /clear, the earlier
+   *  session that registered it. */
+  registeredAt: string | null
 } {
   let leg: LegRegistration | null = null
   let checkpointSinceStart = false
   let internal = false
   let workflowRun: string | null = null
   let reply: HeldReply | null = null
+  let registeredAt: string | null = null
   try {
+    if (ref) registeredAt = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId
     if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
     if (ref) reply = replyOf(db, ref)
     if (ref && hasLegColumns(db)) {
-      const l = legOf(db, ref)
+      // The leg's registration sits where the lane's does (a reviewer
+      // briefed under one session stops under the one a /clear made).
+      const l = legOf(db, { sessionId: registeredAt!, agentId: ref.agentId })
       if (l && l.kind === 'subagent' && isLiveLeg(l)) {
         leg = l
         const since = l.startedAt
@@ -109,15 +118,17 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
           && checkpointsUnder(db, null, l.run, l.key).some((c) => !c.imported && c.createdAt >= since)
       }
     }
-    if (!leg && ref && !agentType && hasRegistry(db)) internal = subagentOf(db, ref.sessionId, ref.agentId) === null
+    if (!leg && ref && !agentType && hasRegistry(db)) internal = subagentOf(db, registeredAt!, ref.agentId) === null
   } catch (err) {
     dbg('hook:subagent-stop', 'registration read FAILED — stops as a subagent, its report kept a subagent summary', { error: err instanceof Error ? err.message : String(err) })
   }
-  return { leg, checkpointSinceStart, internal, workflowRun, reply }
+  return { leg, checkpointSinceStart, internal, workflowRun, reply, registeredAt }
 }
 
-function retire(db: DatabaseType, sessionId: string, agentId: string, at: number): void {
+function retire(db: DatabaseType, actingSession: string, agentId: string, at: number): void {
   if (!hasRegistry(db)) return
+  // The registration's own session (a workflow lane stopping across a /clear).
+  const sessionId = laneRegistrationOf(db, actingSession, agentId)?.sessionId ?? actingSession
   // A leg falls here only when the door could not write its stop: it is
   // retired as finished all the same.
   if (hasLegColumns(db) && legOf(db, { sessionId, agentId })?.kind === 'subagent') {
@@ -143,9 +154,11 @@ function retire(db: DatabaseType, sessionId: string, agentId: string, at: number
 export function settleFromStagedEchoes(db: DatabaseType, ref: LegRef): number {
   // D904: a leg a fork's link moved keeps its echoes staged under the
   // session the client sent them in; they are read under its present
-  // session and every session its lane was moved from. With no fork link
-  // the list is the leg's own session alone, as before forks.
-  const sessions = [ref.sessionId, ...movedFromOf(db as never, [ref.sessionId], ref.agentId)]
+  // session and every session its lane was moved from. D489, D966: a leg
+  // whose registration sits in an earlier session writes, after a /clear,
+  // under the sessions that continue it, whose ids its echoes carry. With
+  // no link the list is the leg's own session alone.
+  const sessions = [...new Set([...sessionsContinuing(db as never, ref.sessionId), ...movedFromOf(db as never, [ref.sessionId], ref.agentId)])]
   const rows = db.prepare(
     // A failed call's row and the batch's account of a call are not the
     // call's own reply (D400, D401): only the own event of a call that
@@ -380,7 +393,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // costs one guard wait and then the write's, never more (D163's sum).
     // A lookup that cannot read the store in that budget is no evidence:
     // the stop is a subagent's and the report a subagent summary (D263).
-    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null }
+    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null, registeredAt: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
     // D669: a workflow's subagent whose run its start could not name is
@@ -443,10 +456,21 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // door writes, and, for a reply that is not JSON, in the text a staged
     // report carries (a structured reply stays valid JSON there).
     const replyCut = reportSrc === 'reply' ? stop.reply!.cut : null
-    const content = report
-      ? (replyCut !== null && stop.workflowRun === null && stop.reply!.tool !== 'StructuredOutput'
-        ? `${report}\n${replyCutMark(replyCut)}` : report).substring(0, STORE_SAFETY_CAP)
+    // The mark has its room before the prefix is taken: appended after a
+    // full-size prefix and cut back to the cap, it was cut off again, and a
+    // reader could not tell a report at the cap from one that lost its end.
+    // The text carries the mark wherever the reply is not JSON and the row
+    // has no field to carry it: an ordinary subagent's report, and any
+    // report the door could not write and staged (a workflow lane's, a
+    // leg's). The door's summary rows carry it as `reply_cut` beside the
+    // text (retireWorkflowLane, retireHooksLeg); a structured reply staged
+    // keeps none, staging having no field for it (a gate note).
+    const textMark = replyCut !== null && stop.reply!.tool !== 'StructuredOutput'
+    const cutNote = textMark ? `\n${replyCutMark(replyCut!)}` : ''
+    const marked = report
+      ? `${textMark ? prefixWithin(report, Math.max(0, STORE_SAFETY_CAP - cutNote.length)) : report}${cutNote}`.substring(0, STORE_SAFETY_CAP)
       : null
+    const content = report ? (stop.workflowRun === null ? marked : report.substring(0, STORE_SAFETY_CAP)) : null
     // D690: a workflow subagent that replied through its own call wrote
     // remarks before the reply only in its transcript: read there now, as
     // extra detail (a regular file within its cap, never followed or
@@ -465,7 +489,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
         return
       }
       try {
-        legStopped = await legStop(db, dbPath, { ...ref, ...(lane!.sessionId !== ref.sessionId ? { laneSessionId: lane!.sessionId } : {}) }, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType })
+        legStopped = await legStop(db, dbPath, { ...ref, ...(stop.leg.sessionId !== ref.sessionId ? { laneSessionId: stop.leg.sessionId } : {}) }, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType, replyCut })
       } finally {
         db.close()
       }
@@ -492,10 +516,10 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
       writeStaging(dbPath, {
         sessionId: sessionId ?? null,
         role: 'assistant',
-        content,
+        content: marked ?? content,
         timestamp: at,
         priority: 1,
-        indexLen: Math.min(activeIndexCap('assistant'), content.length),
+        indexLen: Math.min(activeIndexCap('assistant'), (marked ?? content).length),
         ...(agentId ? { agentId } : {}),
         ...(agentType ? { agentType } : {}),
         kind: internal ? INTERNAL_SUMMARY_KIND : SUBAGENT_SUMMARY_KIND,
@@ -557,7 +581,7 @@ async function workflowLaneStop(dbPath: string, ref: LaneRef, content: string | 
  */
 async function legStop(
   db: DatabaseType, dbPath: string, ref: LaneRef, legAtStart: LegRegistration, checkpointSinceStart: boolean,
-  o: { input: Record<string, unknown>; content: string | null; at: number; agentType: string | undefined },
+  o: { input: Record<string, unknown>; content: string | null; at: number; agentType: string | undefined; replyCut?: Record<string, number> | null },
 ): Promise<boolean> {
   // D904: the leg's registry acts read its row at its present owner (a
   // late stop under the original's id); its journal rows (the turn kept at
@@ -601,7 +625,10 @@ async function legStop(
     // the return after them keeps the whole stop.
     const door = store
     bookkeeping(() => {
-      const capMoved = resolveStagedCapRefusals(db, ref.sessionId)
+      // The stop's own session and every session the leg's lane runs
+      // through across a /clear: a refusal pending on its registration in
+      // the earlier session, met by an echo staged under the later one.
+      const capMoved = resolveStagedCapRefusals(db, [...new Set([ref.sessionId, ...sessionsContinuing(db as never, lane.sessionId)])])
       if (settleFromStagedEchoes(db, lane) > 0 || capMoved > 0) {
         leg = legOf(db, lane) ?? leg
         // D302: a settle that named the run opens it, as a registration does.
@@ -646,7 +673,7 @@ async function legStop(
       return false
     }
     stage = 'retire'
-    const r = store.retireHooksLeg(ref, { report: o.content, at: o.at })
+    const r = store.retireHooksLeg(ref, { report: o.content, at: o.at, replyCut: o.replyCut ?? null })
     dbg('hook:subagent-stop', 'leg retired with its return', { summary: r.summaryId })
     if (lost.length > 0) gap()
     return true

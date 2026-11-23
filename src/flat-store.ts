@@ -60,7 +60,7 @@ import { readFindings, type FieldFinding } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, CURATED_TEXT_CLASSES_SQL, isCuratedNoteClass } from './persistence/curated-index.js'
-import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, laneWriterOfAgent, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
+import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
   retireLeg, retirePhantoms, settleLegKey, legWriterOf, workerLaneOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
@@ -1952,7 +1952,7 @@ export class FlatStore implements MemoryStore {
    * transaction: both land or neither does, so a refused stop never leaves
    * a retired leg without its return, nor a return beside a live leg.
    */
-  retireHooksLeg(ref: LegRef, o: { report: string | null; at?: number }): { summaryId: string | null } {
+  retireHooksLeg(ref: LegRef, o: { report: string | null; at?: number; replyCut?: Record<string, number> | null }): { summaryId: string | null } {
     this.ensureOpen()
     const at = o.at ?? Date.now() / 1000
     return this.db.transaction(() => {
@@ -1963,7 +1963,12 @@ export class FlatStore implements MemoryStore {
       const lane = { sessionId: (ref as LaneRef).laneSessionId ?? ref.sessionId, agentId: ref.agentId }
       if (o.report !== null) {
         summaryId = this.insertDoorRowSync(o.report,
-          { kind: SUBAGENT_SUMMARY_KIND, ...legReturnStamp(this.db, lane), ...this.hooksDoorStamp(lane, 'hooks'), _cc_session_id: ref.sessionId }, at)
+          {
+            kind: SUBAGENT_SUMMARY_KIND, ...legReturnStamp(this.db, lane), ...this.hooksDoorStamp(lane, 'hooks'), _cc_session_id: ref.sessionId,
+            // A reply held cut to its cap (R8) says so on its summary, as a
+            // workflow lane's does (retireWorkflowLane), whatever its shape.
+            ...(o.replyCut ? { reply_cut: o.replyCut, reply_cut_mark: replyCutMark(o.replyCut) } : {}),
+          }, at)
       }
       retireLeg(this.db, lane, 'retired', at)
       releaseReply(this.db, lane)
@@ -2252,7 +2257,9 @@ export class FlatStore implements MemoryStore {
    */
   markResumed(o: { sessionId: string; agentId: string; agentType: string | null; run: string | null; at: number }): string {
     this.ensureOpen()
-    const writer = o.run !== null ? workflowSubagentWriterOf(o.agentType, o.agentId) : laneWriterOfAgent(o.agentType, o.agentId)
+    // The lane's own writer, as every row of it is stamped (agentStampOf): a
+    // lane waiting for its run is its own writer too (D669), never its type's.
+    const writer = o.run !== null ? workflowSubagentWriterOf(o.agentType, o.agentId) : agentStampOf(this.db, o.sessionId, o.agentType, o.agentId).writer
     return this.db.transaction(() => this.insertDoorRowSync(resumedLine(writer, o.at), {
       kind: RESUMED_KIND, source: 'auto-capture', session_id: o.sessionId, created_at: o.at,
       _writer: writer, _writer_agent_id: o.agentId, _writer_src: 'store', ...(o.run !== null ? { run: o.run, [WRITER_RUN_KEY]: o.run } : {}),
