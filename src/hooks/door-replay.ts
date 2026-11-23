@@ -24,7 +24,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../flat-store.js'
-import { openNodeSqlite } from '../persistence/node-sqlite.js'
+import { openNodeSqlite, markAfterBegin } from '../persistence/node-sqlite.js'
 import {
   DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, countCutEvent, settleCutGaps, type HeldEvent, type PendingSettled,
 } from '../persistence/held-events.js'
@@ -114,6 +114,9 @@ export class DoorReplayer {
         await dispatch(e, input, ctx)
       })
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
+      // D912: a write of the event the hook's code met failing is the
+      // event's: rolled back whole, an attempt spent.
+      if (ctx.failed !== undefined) throw new Error(ctx.failed)
       if (e.cut) {
         // Counted for the session's one gap row, written when its window
         // ends (cutGapOfSession); the marks are on the rows themselves.
@@ -158,7 +161,8 @@ export class DoorReplayer {
       return true
     } catch (err) {
       if (raw.isTransaction) { try { raw.exec('ROLLBACK') } catch { /* rolled back */ } }
-      throw err
+      // Met after the BEGIN above took the write lock: the replay's own.
+      throw markAfterBegin(err)
     } finally {
       clearImmediate(tripwire)
     }

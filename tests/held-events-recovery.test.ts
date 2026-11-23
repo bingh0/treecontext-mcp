@@ -21,7 +21,7 @@ import { drain, openWorkflow, rowsOf } from './journal/steps/journal-workflow-ou
 import { gapLedgerPaths, ledgerPaths, recordHookGap, claimHookGaps } from '../src/hooks/gap-ledger.js'
 import {
   DOOR_EVENT_KIND, HELD_LAND_ATTEMPTS, HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, eventLedgerId, insertHeldEvent, pendHeldEvent, readPendingLines,
-  settlePendingEvents, settlePendingHeldEvents, addToReplayReport, takeReplayReport, countCutEvent, cutGapOfSession, settleCutGaps,
+  settlePendingEvents, settlePendingHeldEvents, sessionOutageOf, type HeldEvent, addToReplayReport, takeReplayReport, countCutEvent, cutGapOfSession, settleCutGaps,
 } from '../src/persistence/held-events.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
 import { writeSessionNamespaceAnnotation } from '../src/session-beacon.js'
@@ -68,6 +68,19 @@ describe('a held event\'s identity (#5)', () => {
         const input = { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'Explain the <task-notification> element.', prompt_id: promptId }
         insertHeldEvent(db, { kind: DOOR_EVENT_KIND, sessionId: 'S1', payload: JSON.stringify(input), receivedAt: at, cut: null, ledgerId: eventLedgerId(DOOR_EVENT_KIND, input, at) })
       }
+      expect(db.prepare('SELECT received_at FROM held_events ORDER BY received_at').all()).toEqual([{ received_at: 100 }, { received_at: 200 }])
+    } finally { db.close() }
+  })
+
+  it('two copies of one prompt (one prompt id), received apart and pended each, are held once; two prompt ids of the same words, twice', () => {
+    const { path } = store('held-id-copy-')
+    const db = openNodeSqlite(path)
+    try {
+      const prompt = (promptId: string) => ({ session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'Run the tests again.', prompt_id: promptId })
+      const held = (input: Record<string, unknown>, at: number): boolean =>
+        insertHeldEvent(db, { kind: DOOR_EVENT_KIND, sessionId: 'S1', payload: JSON.stringify(input), receivedAt: at, cut: null, ledgerId: eventLedgerId(DOOR_EVENT_KIND, input, at) })
+      expect([held(prompt('p1'), 100), held(prompt('p1'), 105)]).toEqual([true, false])
+      expect(held(prompt('p2'), 200)).toBe(true)
       expect(db.prepare('SELECT received_at FROM held_events ORDER BY received_at').all()).toEqual([{ received_at: 100 }, { received_at: 200 }])
     } finally { db.close() }
   })
@@ -164,6 +177,34 @@ describe('a store refusing every writer for a while (#27)', () => {
   })
 })
 
+describe('a lock refusal met after the event\'s own transaction began (#27, the review of 2a)', () => {
+  it('is the event\'s own failure: it spends its attempts and is set aside whole, and the other sessions\' events land meanwhile', async () => {
+    const { path } = store('held-own-busy-')
+    const db = openNodeSqlite(path)
+    const other = new DatabaseSync(path)
+    try {
+      other.exec('PRAGMA busy_timeout = 0')
+      for (const [s, id] of [['S1', 'stuck'], ['S2', 'fine']] as const) {
+        expect(pendHeldEvent(path, { kind: 'stop-failure', sessionId: s, receivedAt: 100, payload: JSON.stringify(ofKind('StopFailure')), ledgerId: id })).toBe('whole')
+      }
+      // The event's work writes through a second connection while its own
+      // transaction holds the write lock: a real SQLITE_BUSY, after the BEGIN.
+      const land = (e: HeldEvent): boolean => db.transaction(() => {
+        const fresh = insertHeldEvent(db, e)
+        if (e.ledgerId === 'stuck') other.exec("INSERT INTO store_config (key, value) VALUES ('x', 'y')")
+        return fresh
+      })
+      for (let n = 0; n < HELD_LAND_ATTEMPTS; n++) {
+        await settlePendingEvents(db, path, { graceMs: 0, land, replay: async () => false })
+      }
+      expect(db.prepare('SELECT ledger_id FROM held_events').all()).toEqual([{ ledger_id: 'fine' }])
+      expect(readPendingLines(path)).toEqual([])
+      const aside = readFileSync(ledgerPaths(path, HELD_SET_ASIDE_FILE).find((p) => existsSync(p))!, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as HeldEvent & { attempts: number })
+      expect(aside.map((a) => [a.ledgerId, a.attempts, a.payload])).toEqual([['stuck', HELD_LAND_ATTEMPTS, JSON.stringify(ofKind('StopFailure'))]])
+    } finally { other.close(); db.close() }
+  })
+})
+
 describe('an outage\'s lost events, counted (#29)', () => {
   it('a claim read again after a crash does not hide the next lost event of the same lane: both are counted', async () => {
     const w = world()
@@ -181,6 +222,42 @@ describe('an outage\'s lost events, counted (#29)', () => {
     expect(rowsOf(db, "SELECT json_extract(value, '$.lost') AS n FROM store_config WHERE key = 'journal_outage:S1:O'")).toEqual([{ n: 2 }])
     expect(rowsOf(db, "SELECT json_extract(metadata_json, '$.gap_id') AS id FROM nodes WHERE source_label = 'capture-gap' ORDER BY created_at")).toEqual([{ id: 'first' }, { id: 'second' }])
     expect(existsSync(`${live!}.claimed-1-42`)).toBe(false)
+  }, LONG)
+})
+
+describe('an outage\'s lost event whose gap row landed before a crash (#29)', () => {
+  it('the loss is counted once, at the next drain, from the row already there', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    expect(recordHookGap(db, { sessionId: 'S1', hook: 'stop', outage: true, outageId: 'O', error: 'readonly', lost: 'turn', at: 100, id: 'only' })).toBe(true)
+    // The crash: the row commits, the count's transaction does not.
+    const raw = new DatabaseSync(db)
+    try { raw.exec("CREATE TRIGGER no_count BEFORE INSERT ON store_config WHEN NEW.key LIKE 'gap_member:%' BEGIN SELECT RAISE(ABORT, 'killed before the count'); END") } finally { raw.close() }
+    await drain(db)
+    expect(rowsOf(db, "SELECT json_extract(metadata_json, '$.gap_id') AS id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([{ id: 'only' }])
+    expect(rowsOf(db, "SELECT 1 FROM store_config WHERE key = 'journal_outage:S1:O'")).toEqual([])
+    const again = new DatabaseSync(db)
+    try { again.exec('DROP TRIGGER no_count') } finally { again.close() }
+    await drain(db)
+    await drain(db)
+    expect(rowsOf(db, "SELECT json_extract(value, '$.lost') AS n FROM store_config WHERE key = 'journal_outage:S1:O'")).toEqual([{ n: 1 }])
+    expect(rowsOf(db, "SELECT 1 FROM nodes WHERE source_label = 'capture-gap'")).toHaveLength(1)
+  }, LONG)
+})
+
+describe('a failure that meets an outage first (#23)', () => {
+  it('marks its session with the outage, the store\'s refusal its cause, beside the event it keeps', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    chmodSync(db, 0o444)
+    try {
+      fire(w, { ...ofKind('StopFailure'), session_id: 'S-first' })
+    } finally { chmodSync(db, 0o600) }
+    expect(readPendingLines(db)).toHaveLength(1)
+    expect(sessionOutageOf(db, ['S-first'])).toMatchObject({ refusal: expect.stringMatching(/readonly/) })
+    expect(sessionOutageOf(db, ['S-other'])).toBeNull()
   }, LONG)
 })
 

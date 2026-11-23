@@ -62,6 +62,20 @@ export const DEFAULT_PRAGMAS: Array<[string, string]> = [
 ]
 
 // ── SQLite result codes this adapter names ──────────────────────────────
+/** Marks an error a statement met inside a transaction whose BEGIN had
+ *  already taken the write lock (#27 of the beta.5 review): a lock refusal
+ *  then is the work's own (another connection the work wrote through, a
+ *  table lock), never the store refusing every writer. */
+const AFTER_BEGIN = Symbol.for('treecontext.afterBegin')
+export function markAfterBegin(err: unknown): unknown {
+  if (err !== null && typeof err === 'object') { try { Object.defineProperty(err, AFTER_BEGIN, { value: true }) } catch { /* frozen */ } }
+  return err
+}
+/** Whether `err` was met after its transaction's BEGIN took the lock. */
+export function metAfterBegin(err: unknown): boolean {
+  return err !== null && typeof err === 'object' && (err as Record<symbol, unknown>)[AFTER_BEGIN] === true
+}
+
 export const SQLITE_BUSY = 5
 export const SQLITE_LOCKED = 6
 export const SQLITE_CANTOPEN = 14
@@ -309,7 +323,7 @@ export class NodeSqliteDatabase implements Database {
       if (this.db.isTransaction) {
         try { this.db.exec('ROLLBACK') } catch { /* already gone */ }
       }
-      throw err
+      throw markAfterBegin(err)
     }
   }
 

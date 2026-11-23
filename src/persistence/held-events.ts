@@ -34,6 +34,7 @@ import { workflowLaneStateOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle 
 import { basename, dirname, join } from 'node:path'
 import { readTaskNotificationOf } from '../workflow-runs.js'
 import { OUTAGE_RE } from '../hooks/admission.js'
+import { metAfterBegin } from './node-sqlite.js'
 
 export const SESSION_END_KIND = 'session-end'
 export const STOP_FAILURE_KIND = 'stop-failure'
@@ -936,7 +937,13 @@ export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { gr
  *  writer meets it (hooks/admission.ts OUTAGE_RE), so it spends no event's
  *  attempts. */
 function storeWide(err: unknown): boolean {
-  return OUTAGE_RE.test(err instanceof Error ? err.message : String(err))
+  const message = err instanceof Error ? err.message : String(err)
+  if (!OUTAGE_RE.test(message)) return false
+  // A lock refusal met after the event's transaction took the write lock is
+  // the event's own (another connection its work wrote through): it spends
+  // an attempt, so it is set aside after its budget, never stalling every
+  // session's events for ever. Met at the BEGIN, it is the store's.
+  return !(metAfterBegin(err) && /locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(message))
 }
 
 /** How many times the drain tries to land one pending event before setting

@@ -105,6 +105,24 @@ describe('exactly once (a crash mid-replay, a line read twice)', () => {
   }, 300_000)
 })
 
+describe('a replayed event whose other write fails (D912)', () => {
+  it('a subagent\'s registration refused at replay rolls the start back and spends an attempt: no gap while it is still kept, registered once the write is taken', async () => {
+    const w = await windowWorld()
+    await adoptCaptureStore(w)
+    w.store!.store.database.exec("CREATE TRIGGER no_lane BEFORE INSERT ON session_registry WHEN NEW.agent_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused for the test'); END")
+    await ticks(w, 1)
+    const start = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).find((e) => e.door?.hook === 'subagent-start' && e.agentId === AGENT)
+    expect(start?.attempts).toBe(1)
+    expect(q(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', AGENT)).toEqual([])
+    expect(gapTexts(w)).toEqual([])
+    w.store!.store.database.exec('DROP TRIGGER no_lane')
+    await ticks(w, 6)
+    expect(q(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', AGENT)).toHaveLength(1)
+    expect(gapTexts(w)).toEqual([])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+})
+
 describe('one event delivered twice: a copy is told apart only by the client\'s own id for its occurrence (W4)', () => {
   it('a failure event fired twice, which nothing tells from a second failure, is acted on twice: two turn-failed rows, the visible side (recorded payload, installed hooks)', async () => {
     const w = world()

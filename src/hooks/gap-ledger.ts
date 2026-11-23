@@ -158,10 +158,12 @@ export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?:
 /** Record a dropped event. Best-effort: a ledger nobody can write leaves
  *  the debug log's line as the only trace, and the hook still exits 0. */
 export function recordHookGap(dbPath: string, gap: HookGap): boolean {
-  // A replayed event's gaps are written by the replay, once, under ids made
-  // from its ledger id (hooks/door-replay.ts).
   const replay = replaying()
-  if (replay !== null) { replay.gaps.push(gap); return true }
+  // D912: a write of a replayed event that failed is no gap while the event
+  // can still be kept: the replay rolls back (door-replay.ts) and the event
+  // spends an attempt, set aside whole after its budget. What a replay
+  // could no longer do in time is a gap of its own (replayGap).
+  if (replay !== null) { replay.failed ??= gap.error || 'a write of the replayed event failed'; return true }
   // Admission by the event's own write (admission.ts): a write of the
   // event refused by an outage before any of it landed is no gap; the hook
   // keeps the whole event beside the store. A record of an event that could

@@ -52,6 +52,10 @@ export interface ReplayContext {
   outage?: string | null
   /** Gap records the replayed code made, written by the replay. */
   gaps: HookGap[]
+  /** The first failure the replayed code met and would have recorded as a
+   *  gap (recordHookGap): the replay rolls back and the event spends an
+   *  attempt instead, its payload still kept (D912). */
+  failed?: string
 }
 
 let current: ReplayContext | null = null
