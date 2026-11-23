@@ -427,7 +427,10 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // no fork of an unseen start; nor is a session a /clear started (Argon
   // 15A: its link, or its start still waiting beside the store after an
   // outage, says so).
-  if (link === null && !o.pending && (registered() || clearStarted(db, dbPath, sessionId))) { writeChecked(dbPath, sessionId, 'known'); return }
+  // The marker spares a live event's hook the store; a replay, in the
+  // drain's process, writes none: a replayed outage leaves beside the store
+  // what a healthy session leaves.
+  if (link === null && !o.pending && (registered() || clearStarted(db, dbPath, sessionId))) { if (o.replay !== true) writeChecked(dbPath, sessionId, 'known'); return }
   if (link === null && isWorkerSession(db, sessionId)) return
   // The transcript, read again at its event under the bound (D887, F7): only
   // for a fork whose start the journal saw (an unseen start is linked by its

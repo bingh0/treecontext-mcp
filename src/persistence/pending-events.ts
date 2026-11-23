@@ -33,10 +33,15 @@
  * waited.
  *
  * A crash. A temp name left by a hook that died after writing is adopted by
- * the drain (linked to a final name as the hook would have); one already
- * linked (its link count above one) is only unlinked; one cut short, never
- * published, is a gap record. An event is landed by its ledger id, so one
- * adopted twice lands once.
+ * the drain (linked to a final name as the hook would have, under the
+ * sequence the hook took when it made the temp, so the event keeps its place
+ * ahead of those its session published since); one already linked (its link
+ * count above one) is only unlinked; one cut short, never published, is a
+ * gap record. A writer is taken as gone by its file's age alone
+ * (PENDING_WRITER_GONE_MS), never by its process id, which a process in
+ * another PID namespace cannot see. An event is landed by its ledger id, so
+ * one adopted twice (a writer suspended past that age, publishing after the
+ * drain adopted its temp) lands once.
  */
 import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
@@ -92,18 +97,35 @@ export function formatPendingName(n: PendingName): string {
   return `${pad(n.seq, 10)}-${pad(n.sub, 10)}-${pad(n.us, 16)}-${n.pid}-${n.tag}-${n.bytes}.json`
 }
 
-/** The private name an event is written under before it is published. A
- *  drain's rewrite of a published file uses `.tmp-rw-`, never adopted. */
+/** The private name an event is written under before it is published:
+ *  `.tmp-<seq>-<pid>-<random>`, the sequence taken when it was made (the
+ *  process id only keeps two writers' names apart). A drain's rewrite of a
+ *  published file uses `.tmp-rw-`, never adopted. */
 const TEMP = '.tmp-'
 const REWRITE_TEMP = '.tmp-rw-'
+const TEMP_RE = /^\.tmp-(\d+)-(\d+)-[0-9a-f]+$/
 
-/** How long a temp name of a writer that still seems to run is left alone
- *  (a reused process id): far past any hook's budget. */
-export const PENDING_TEMP_STALE_MS = 10 * 60_000
+/** The sequence a temp name carries, or null (a rewrite's, or a name an
+ *  earlier build wrote with none). */
+function tempSeqOf(name: string): number | null {
+  const m = TEMP_RE.exec(name)
+  return m ? Number(m[1]) : null
+}
+
+/** How old a temp name, or a final name that does not parse, must be before
+ *  its writer is taken as gone: by its age alone, never its process id (a
+ *  process in another PID namespace sees none of it). A hook's waits on
+ *  the store end at its budget (HOOK_DB_TIMEOUT_MS, 7 s, against the clock,
+ *  hooks/hook-deadline.ts) and the client ends a hook at its own timeout
+ *  (Claude Code's default 60 s, VS Code's 15 s); a hook still writing two
+ *  minutes after its file was last written is one stopped by the system,
+ *  and an adopted event it publishes after all lands once, by its ledger
+ *  id. */
+export const PENDING_WRITER_GONE_MS = 120_000
 
 /** Test seams: a step of publication at which a test's child process dies
  *  (tests/held-events-publication.test.ts). Never set in production. */
-export const publicationSeams: { afterTemp?: () => void; afterLink?: () => void; beforeUnlink?: () => void } = {}
+export const publicationSeams: { beforeTemp?: () => void; afterTemp?: () => void; afterLink?: () => void; beforeUnlink?: () => void } = {}
 
 /** Write a file whole and flush it to disk before returning. */
 function writeDurable(path: string, text: string, flag: 'wx' | 'w'): void {
@@ -122,14 +144,15 @@ const codeOf = (err: unknown): string | undefined => (err as NodeJS.ErrnoExcepti
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EXDEV'])
 
 /** The next sequence for a session: one more than the highest it has in
- *  either place. */
+ *  either place, a temp name's included (an event being published, or one
+ *  a crashed writer left for the drain to adopt, keeps its place). */
 function nextSeq(dbPath: string, sessionId: string): number {
   let max = 0
   const dir = sessionDirName(sessionId)
   for (const root of pendingRoots(dbPath)) {
     let names: string[] = []
     try { names = readdirSync(join(root, dir)) } catch { continue }
-    for (const n of names) { const p = parsePendingName(n); if (p !== null && p.seq > max) max = p.seq }
+    for (const n of names) { const seq = parsePendingName(n)?.seq ?? tempSeqOf(n); if (seq !== null && seq > max) max = seq }
   }
   return max + 1
 }
@@ -143,21 +166,14 @@ export function makeSessionDir(dbPath: string, sessionId: string): string | null
   return null
 }
 
-/** Whether `pid` names a process that still runs. */
-function alive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  if (pid === process.pid) return true
-  try { process.kill(pid, 0); return true } catch (err) { return codeOf(err) === 'EPERM' }
-}
-
-/** Link `temp` (whole on disk) to a final name in `dir`, the sequence
- *  decided at the link. `fixed`: a moved line's own name (seq 0), whose
- *  link finding the name taken means it was moved already. Returns true
- *  once published, false when the temp vanished (the caller writes again),
- *  'no-links' where the filesystem has none. */
-function linkPublished(dbPath: string, sessionId: string, dir: string, temp: string, bytes: number, fixed?: PendingName): boolean | 'no-links' {
+/** Link `temp` (whole on disk) to a final name in `dir` under `seq`, the
+ *  sequence taken when the temp was made. `fixed`: a moved line's own name
+ *  (seq 0), whose link finding the name taken means it was moved already.
+ *  Returns true once published, false when the temp vanished (the caller
+ *  writes again), 'no-links' where the filesystem has none. */
+function linkPublished(seq: number, dir: string, temp: string, bytes: number, fixed?: PendingName): boolean | 'no-links' {
   for (let k = 0; k < 1000; k++) {
-    const name = fixed ?? { seq: nextSeq(dbPath, sessionId), sub: 0, us: publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes }
+    const name = fixed ?? { seq, sub: 0, us: publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes }
     try {
       linkSync(temp, join(dir, formatPendingName(name)))
     } catch (err) {
@@ -178,9 +194,9 @@ function linkPublished(dbPath: string, sessionId: string, dir: string, temp: str
 
 /** Where links are refused: the final name created exclusively, written in
  *  place (a reader skips it until it parses). */
-function createPublished(dbPath: string, sessionId: string, dir: string, text: string, fixed?: PendingName): boolean {
+function createPublished(seq: number, dir: string, text: string, fixed?: PendingName): boolean {
   for (let k = 0; k < 1000; k++) {
-    const name = fixed ?? { seq: nextSeq(dbPath, sessionId), sub: 0, us: publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes: Buffer.byteLength(text) }
+    const name = fixed ?? { seq, sub: 0, us: publicationMoment(), pid: process.pid, tag: randomBytes(4).toString('hex'), bytes: Buffer.byteLength(text) }
     const path = join(dir, formatPendingName(name))
     try { writeDurable(path, text, 'wx') } catch (err) {
       const code = codeOf(err)
@@ -202,7 +218,11 @@ function publishIn(root: string, dbPath: string, sessionId: string, text: string
   const bytes = Buffer.byteLength(text)
   for (let tries = 0; tries < 100; tries++) {
     try { mkdirSync(dir, { recursive: true, mode: 0o700 }) } catch { return false }
-    const temp = join(dir, `${TEMP}${process.pid}-${randomBytes(6).toString('hex')}`)
+    publicationSeams.beforeTemp?.()
+    // The event's place in its session, taken as its temp is made (a temp
+    // counts in nextSeq): adopted after a crash, it keeps that place.
+    const seq = fixed?.seq ?? nextSeq(dbPath, sessionId)
+    const temp = join(dir, `${TEMP}${seq}-${process.pid}-${randomBytes(6).toString('hex')}`)
     try {
       writeDurable(temp, text, 'wx')
     } catch (err) {
@@ -213,11 +233,11 @@ function publishIn(root: string, dbPath: string, sessionId: string, text: string
     }
     publicationSeams.afterTemp?.()
     try {
-      const r = linkPublished(dbPath, sessionId, dir, temp, bytes, fixed)
+      const r = linkPublished(seq, dir, temp, bytes, fixed)
       if (r === true) return true
       if (r === 'no-links') {
         tryUnlink(temp)
-        if (createPublished(dbPath, sessionId, dir, text, fixed)) return true
+        if (createPublished(seq, dir, text, fixed)) return true
       }
     } catch {
       tryUnlink(temp)
@@ -369,8 +389,9 @@ export interface CutShort { path: string; text: string; at: number }
 /**
  * The drain's sweep of what a crash left (before it reads the events):
  *  - a temp name already linked (its link count above one): unlinked;
- *  - a temp name of a writer gone (or past PENDING_TEMP_STALE_MS) whose
- *    text parses: published as its hook would have;
+ *  - a temp name of a writer gone (older than PENDING_WRITER_GONE_MS) whose
+ *    text parses: published as its hook would have, under the sequence its
+ *    name carries;
  *  - one that does not parse, or a final name that never came to parse,
  *    of a writer gone: returned, for the drain to record its gap and then
  *    remove it (releasePending);
@@ -393,10 +414,9 @@ export function sweepPendingTemps(dbPath: string, nowMs: number = Date.now()): C
         if (final === null && !n.startsWith(TEMP)) continue
         let st: ReturnType<typeof lstatSync>
         try { st = lstatSync(path) } catch { continue }
-        const pid = final !== null ? final.pid : Number(n.slice(n.startsWith(REWRITE_TEMP) ? REWRITE_TEMP.length : TEMP.length).split('-')[0])
         if (final === null && st.nlink > 1) { tryUnlink(path); continue }
-        const gone = (final !== null && final.pid === 0) || !alive(pid) || nowMs - st.mtimeMs > PENDING_TEMP_STALE_MS
-        if (!gone) continue
+        // Its writer gone by the file's age alone (PENDING_WRITER_GONE_MS).
+        if (nowMs - st.mtimeMs <= PENDING_WRITER_GONE_MS) continue
         let text = ''
         try { text = readFileSync(path, 'utf8') } catch { continue }
         let parses = true
@@ -410,9 +430,12 @@ export function sweepPendingTemps(dbPath: string, nowMs: number = Date.now()): C
         if (!parses) { cut.push({ path, text, at: st.mtimeMs / 1000 }); continue }
         let session = ''
         try { session = String((JSON.parse(text) as { sessionId?: unknown }).sessionId ?? '') } catch { /* parsed above */ }
+        // Its own place, where its name carries one (an earlier build's
+        // temp has none: the next).
+        const seq = tempSeqOf(n) ?? nextSeq(dbPath, session)
         try {
-          const r = linkPublished(dbPath, session, dir, path, Buffer.byteLength(text))
-          if (r === 'no-links' && createPublished(dbPath, session, dir, text)) tryUnlink(path)
+          const r = linkPublished(seq, dir, path, Buffer.byteLength(text))
+          if (r === 'no-links' && createPublished(seq, dir, text)) tryUnlink(path)
         } catch { /* adopted at a later tick */ }
       }
     }

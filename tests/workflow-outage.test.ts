@@ -8,7 +8,7 @@
  * made by the test as the comment of each says.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -484,6 +484,25 @@ describe('after an outage', () => {
     await unlock(w)
     return wo
   }
+
+  it('leaves beside the store, once drained, the files a healthy run of the same session leaves: no marker of the replay\'s fork pre-step', async () => {
+    const files = (w: WorkflowOutageWorld): string[] => {
+      const root = dirname(w.dbPath!)
+      const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name).slice(root.length + 1)]))
+      return walk(root).filter((f) => !/^treecontext\.db(-wal|-shm)?$/.test(f)).sort()
+    }
+    const healthy = world()
+    const wh = await openWorkflow(healthy, 1)
+    fire(healthy, wiredLines(wh, 0, wh.resultLine + 1))
+    await drain(healthy.dbPath!)
+    const w = world()
+    const wo = await outage(w)
+    await drain(w.dbPath!)
+    fire(w, [wo.resultLine])
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(files(w)).toEqual(files(healthy))
+  }, LONG)
 
   it('the next session is told nothing of an upgrade, and the upgrade\'s report holds nothing', async () => {
     const w = world()
