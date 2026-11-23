@@ -18,11 +18,13 @@ import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './
 import { mcpOver, parseTool } from './journal/world.js'
 import { workflowLaunchOf } from '../src/workflow-runs.js'
 import { buildHandoff } from '../src/handoff.js'
+import { runReadOf } from '../src/run-read.js'
 import { leftOutSentence, repliesSentence } from '../src/workflow-handoff.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { spawnWorker } from '../src/ticket-door.js'
 import { spawnCli } from './helpers/cli-spawn.js'
+import { homeEnv } from './helpers/home.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -435,7 +437,7 @@ describe('a workflow\'s run export selects what its census names (D289, D300, D4
     // COMPOSED: the worker is this build's own door, its ticket declaring the subagent its parent.
     const outer = await spawnWorker({
       store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
-      env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+      env: { ...homeEnv(w.home!), PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
       ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: agent } },
     })
     expect(outer.exitCode).toBe(0)
@@ -512,7 +514,7 @@ describe('another namespace\'s workflow reaches a run read by none of its other 
     // COMPOSED: the worker is this build's own door; the recorded call that started it names it.
     const worker = await spawnWorker({
       store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
-      env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+      env: { ...homeEnv(w.home!), PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
       ticket: { run: 'wfw1a', role: 'probe-worker', noKey: true, parent: { id: 'probe-parent' } },
     })
     replayRecordedSession(w, waited, { sessionId: 'S1', lines: (l) => l === 18, doorWorkerSessions: { 'worker-d56b769f19d04e12': worker.sessionId! } })
@@ -682,7 +684,7 @@ describe('a leg\'s rows and registrations across hops (#32, #34 again; the coord
     const run = runOfLaunch(nested, 10)
     const worker = await spawnWorker({
       store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
-      env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+      env: { ...homeEnv(w.home!), PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
       ticket: { run, role: 'probe-worker', noKey: true, parent: { id: String(nested[11]!['agent_id']) } },
     })
     expect(worker.exitCode).toBe(0)
@@ -760,8 +762,8 @@ describe('the namespace boundary follows a conversation line (D196)', () => {
   }, 120_000)
 })
 
-describe('an imported worker joins only a run that came by import (D165, D310, D507)', () => {
-  it('a file\'s worker claiming this store\'s own workflow run is not its worker, and stays as an imported row', async () => {
+describe('an imported worker claiming a run of this store\'s own is believed and flagged (D165, D310, D343, D507)', () => {
+  it('a file\'s worker claiming this store\'s own workflow run is listed in it, flagged as imported, its rows kept under the handoff lane', async () => {
     // The worker and its file come from a run of the nested recording.
     const w = world()
     await openCaptureWorld(w)
@@ -769,7 +771,7 @@ describe('an imported worker joins only a run that came by import (D165, D310, D
     replayRecordedSession(w, nested, { sessionId: 'S1', lines: (l) => [0, 10, 11].includes(l) })
     const outer = await spawnWorker({
       store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
-      env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+      env: { ...homeEnv(w.home!), PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
       ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: String(nested[11]!['agent_id']) } },
     })
     const file = buildHandoff(w.store! as never, { run: runOfLaunch(nested, 10), form: 'skeleton', project: 'p', path: 'run.json' }).text
@@ -781,8 +783,11 @@ describe('an imported worker joins only a run that came by import (D165, D310, D
     })
     expect(crafted).toContain(run)
     await receiver.store!.importJson(crafted, { handoff: { file: 'run.json', importer: 'R' }, fromFile: true })
-    expect(receiver.store!.runCensus(run)?.workers ?? []).toEqual([])
-    for (const form of ['skeleton', 'whole'] as const) expect(buildHandoff(receiver.store! as never, { run, form, project: 'p', path: 'run.json' }).text).not.toContain(outer.sessionId!)
+    expect((receiver.store!.runCensus(run)?.workers ?? []).map((x) => x.id)).toEqual([outer.sessionId!])
+    expect(receiver.store!.runCensus(run)!.workers![0]!.imported?.file).toBe('run.json')
+    const entry = readEntries(receiver.store!, run).find((e) => e['lane'] === outer.sessionId!)
+    expect(entry?.['imported']).toMatchObject({ file: 'run.json' })
+    for (const form of ['skeleton', 'whole'] as const) expect(buildHandoff(receiver.store! as never, { run, form, project: 'p', path: 'run.json' }).text).toContain(outer.sessionId!)
     expect(rowsOf(receiver, "SELECT session_key FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'leg-registration'")).toEqual([{ session_key: `handoff:${outer.sessionId!}` }])
   }, 180_000)
 })
@@ -802,7 +807,7 @@ const genuine = (): Promise<Genuine> => (genuineFile ??= (async () => {
   // COMPOSED: the worker is this build's own door, its ticket declaring the subagent its parent.
   const outer = await spawnWorker({
     store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
-    env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+    env: { ...homeEnv(w.home!), PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
     ticket: { run: 'wfw1f', role: 'probe-worker', noKey: true, parent: { id: String(nested[11]!['agent_id']) } },
   })
   const run = runOfLaunch(nested, 10)
@@ -838,59 +843,87 @@ const exportsHold = (store: FlatStore, run: string, id: string): boolean[] =>
     buildHandoff(store as never, { run, form, project: 'p', path: 'run.json' }).text.includes(id),
     store.runRows(run, form).nodes.some((n) => JSON.stringify(n).includes(id)),
   ])
+/** Every worker entry of a run's read, at any depth, as the read lists it. */
+const readEntries = (store: FlatStore, run: string): Array<Record<string, unknown>> => {
+  const out: Array<Record<string, unknown>> = []
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) { v.forEach(walk); return }
+    if (v === null || typeof v !== 'object') return
+    const o = v as Record<string, unknown>
+    if ('started_by' in o && 'reading' in o) out.push(o)
+    Object.values(o).forEach(walk)
+  }
+  walk(runReadOf(store.runCensus(run)!).runRead['workers'])
+  return out
+}
+/** The entry the read lists for a worker, found by its lane id. */
+const entryOf = (store: FlatStore, run: string, id: string): Record<string, unknown> | undefined => readEntries(store, run).find((e) => e['lane'] === id)
 const FAKE = 'w-crafted'
 const fakeStaysImported = (w: CaptureWorld): void => {
   expect(rowsOf(w, "SELECT COUNT(*) AS n FROM nodes WHERE session_key = ? AND json_extract(metadata_json, '$.kind') = 'leg-registration'", `handoff:${FAKE}`)).toEqual([{ n: 1 }])
 }
-
-describe('a run an import brought is the rows of the import that brought it (D957, D165)', () => {
-  it('a crafted file claiming the same sender, with no open row of its own, adds no worker to the run (point 4, spoof)', async () => {
+/** D957, D343: the worker is listed and flagged as imported, by the file the importer recorded. */
+const listedAndFlagged = (store: FlatStore, run: string, id: string, file: string): void => {
+  expect(workerIds(store, run)).toContain(id)
+  const w = (store.runCensus(run)?.workers ?? []).find((x) => x.id === id)
+  expect(w?.imported?.file).toBe(file)
+  const e = entryOf(store, run, id)
+  expect(e).toBeDefined()
+  expect(e!['imported']).toEqual({ file, node_id: w!.imported!.nodeId })
+  // Its summary row, where the read points at one, says it arrived by import, and from which file.
+  if (e!['summary_pointer'] !== undefined) expect(e!['summary_arrived_by_import']).toEqual({ file })
+}
+describe('an imported worker is believed and flagged in a run an import brought, whichever file brought it (D957, D343, D165)', () => {
+  it('a second file claiming the same sender, with no open row of its own, lists its worker too, flagged by its own file', async () => {
     const g = await genuine()
     const w = world()
     await openCaptureWorld(w)
     await importAs(w.store!, g.text)
     await importAs(w.store!, variant(g, { worker: FAKE, open: 'drop' }), 'later.json')
-    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
-    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([false, false, false, false])
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker, FAKE].sort())
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
+    listedAndFlagged(w.store!, g.run, FAKE, 'later.json')
+    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([true, true, true, true])
     expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }, 180_000)
 
-  it('a crafted file bringing an open row of its own, under any sender, adds no worker to the run (point 4, forged open)', async () => {
+  it('a file bringing an open row of its own, under any sender, lists its worker too, flagged by its own file', async () => {
     const g = await genuine()
     const w = world()
     await openCaptureWorld(w)
     await importAs(w.store!, g.text)
     await importAs(w.store!, variant(g, { worker: FAKE, open: 'forge', exportedBy: 'someone@elsewhere' }), 'later.json')
-    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
-    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([false, false, false, false])
-    // Its forged open row is no row of the run's export either.
-    for (const form of ['skeleton', 'whole'] as const) expect(w.store!.runRows(g.run, form).nodes.map((n) => n.nodeId).filter((id) => String(id).endsWith('-forged'))).toEqual([])
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker, FAKE].sort())
+    listedAndFlagged(w.store!, g.run, FAKE, 'later.json')
+    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }, 180_000)
 
-  it('a crafted file with no open row imported before the genuine one adds no worker either (point 4, the other order)', async () => {
+  it('a file with no open row imported before the genuine one lists its worker too, the other order', async () => {
     const g = await genuine()
     const w = world()
     await openCaptureWorld(w)
     await importAs(w.store!, variant(g, { worker: FAKE, open: 'drop' }), 'earlier.json')
     await importAs(w.store!, g.text)
-    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
-    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([false, false, false, false])
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker, FAKE].sort())
+    listedAndFlagged(w.store!, g.run, FAKE, 'earlier.json')
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
+    expect(exportsHold(w.store!, g.run, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }, 180_000)
 
-  it('a run assembled from two imports is the import that brought its open row: a later export of the run adds nothing (point 5, the stated limit)', async () => {
+  it('a run assembled from two imports lists the worker of the later export, flagged by the file that brought it (point 5)', async () => {
     // The sender exported the run before its worker started, then again.
-    // The importer records nothing the file cannot choose that tells this
-    // second file from a crafted one, so the reading is the conservative one.
+    // The importer believes the second file's claim and flags it (D343).
     const g = await genuine()
     const w = world()
     await openCaptureWorld(w)
     await importAs(w.store!, variant(g, { withoutWorker: true }))
     await importAs(w.store!, g.text)
-    expect(workerIds(w.store!, g.run)).toEqual([])
-    expect(exportsHold(w.store!, g.run, g.worker)).toEqual([false, false, false, false])
+    expect(workerIds(w.store!, g.run)).toEqual([g.worker])
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
+    expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
     // Nothing is lost: the worker's registration and summary are the store's rows, under their handoff lane.
     expect(rowsOf(w, 'SELECT session_key FROM nodes WHERE node_id = ?', g.summary)).toEqual([{ session_key: `handoff:${g.worker}` }])
   }, 180_000)
@@ -902,11 +935,12 @@ describe('a run an import brought is the rows of the import that brought it (D95
     await importAs(w.store!, g.text)
     await importAs(w.store!, g.text)
     expect(workerIds(w.store!, g.run)).toEqual([g.worker])
+    listedAndFlagged(w.store!, g.run, g.worker, 'run.json')
     expect(exportsHold(w.store!, g.run, g.worker)).toEqual([true, true, true, true])
   }, 180_000)
 })
 
-describe('a run of this store\'s own takes no imported worker, each clause alone and bounded by its namespace (D957, point 2, 3, 6, 8)', () => {
+describe('a run of this store\'s own lists an imported worker, flagged, each clause alone and bounded by its namespace (D957, D343, D196)', () => {
   const ownRun = 'wf-own'
   const imported = async (setUp: (w: CaptureWorld) => Promise<void>): Promise<CaptureWorld> => {
     const g = await genuine()
@@ -920,55 +954,57 @@ describe('a run of this store\'s own takes no imported worker, each clause alone
     const db = new DatabaseSync(w.dbPath!)
     try { db.prepare(statement).run(ownRun) } finally { db.close() }
   }
-  const takesNone = (w: CaptureWorld): void => {
-    expect(workerIds(w.store!, ownRun)).toEqual([])
-    expect(exportsHold(w.store!, ownRun, FAKE)).toEqual([false, false, false, false])
+  const listsIt = (w: CaptureWorld): void => {
+    expect(workerIds(w.store!, ownRun)).toEqual([FAKE])
+    listedAndFlagged(w.store!, ownRun, FAKE, 'run.json')
+    expect(exportsHold(w.store!, ownRun, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }
 
   it('an ended run, by its launch alone', async () => {
     // COMPOSED: the launch row the hooks door writes, its result had.
-    takesNone(await imported(async (w) => sql(w, "INSERT INTO workflow_launches (task_id, run, session_id, launched_at, ended_at) VALUES ('t1', ?, 'S1', 1, 2)")))
+    listsIt(await imported(async (w) => sql(w, "INSERT INTO workflow_launches (task_id, run, session_id, launched_at, ended_at) VALUES ('t1', ?, 'S1', 1, 2)")))
   }, 180_000)
 
   it('an archived run, by its registered lanes alone (retention evicted its launch)', async () => {
     // COMPOSED: the lane the hooks door registers; no launch row and no open row.
-    takesNone(await imported(async (w) => sql(w, "INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, workflow_run) VALUES ('S1', 'lane-a', 'workflow-subagent', 1, ?)")))
+    listsIt(await imported(async (w) => sql(w, "INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, workflow_run) VALUES ('S1', 'lane-a', 'workflow-subagent', 1, ?)")))
   }, 180_000)
 
   it('a run with a leg registered here under it alone (its ticket\'s run)', async () => {
     // COMPOSED: the registration a worker's ticket door writes; no launch, no lane, no open row.
-    takesNone(await imported(async (w) => sql(w, "INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, run) VALUES ('S9', 'leg-a', 'probe-worker', 1, ?)")))
+    listsIt(await imported(async (w) => sql(w, "INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, run) VALUES ('S9', 'leg-a', 'probe-worker', 1, ?)")))
   }, 180_000)
 
   it('a harness-opened run, by its open row alone', async () => {
-    takesNone(await imported(async (w) => { await w.store!.openRun({ run: ownRun, by: 'harness' }) }))
+    listsIt(await imported(async (w) => { await w.store!.openRun({ run: ownRun, by: 'harness' }) }))
   }, 180_000)
 
-  it('a crafted file imported before the run is launched here does not join it once it is (point 3)', async () => {
+  it('a file imported before the run is launched here: its worker stays listed and flagged once it is', async () => {
     const g = await genuine()
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
     const run = runOfLaunch(events, 4)
     await importAs(w.store!, variant(g, { run, worker: FAKE }))
-    // Before the launch the run came by import, its worker with it.
     expect(workerIds(w.store!, run)).toEqual([FAKE])
     replayRecordedSession(w, events, { sessionId: 'S1', lines: (l) => PARALLEL_LINES.includes(l) })
     await drainStaging(w)
-    expect(workerIds(w.store!, run)).toEqual([])
-    expect(exportsHold(w.store!, run, FAKE)).toEqual([false, false, false, false])
+    // The launch here changes nothing: the worker stays listed, and flagged.
+    expect(workerIds(w.store!, run)).toEqual([FAKE])
+    listedAndFlagged(w.store!, run, FAKE, 'run.json')
+    expect(exportsHold(w.store!, run, FAKE)).toEqual([true, true, true, true])
     fakeStaysImported(w)
   }, 180_000)
 
-  it('a run of this store\'s own in one namespace says nothing of an imported run of the same id in another (point 6)', async () => {
+  it('a run of this store\'s own in one namespace takes none of an imported run\'s workers of the same id in another (D196)', async () => {
     const g = await genuine()
     const { w, run } = await parallelSender()
     const other = await secondNamespace(w)
     await importAs(other, variant(g, { run }))
     expect(workerIds(other, run)).toEqual([g.worker])
     expect(exportsHold(other, run, g.worker)).toEqual([true, true, true, true])
-    // The namespace that ran it reads none of the other's import.
+    // The namespace that ran it reads none of the other's import (D196 bounds it).
     expect(workerIds(w.store!, run)).toEqual([])
     expect(exportsHold(w.store!, run, g.worker)).toEqual([false, false, false, false])
   }, 180_000)
