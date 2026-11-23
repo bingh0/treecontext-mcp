@@ -916,7 +916,7 @@ describe('migration 47: the note classes\' index (D802, F3 of its review)', () =
     expect(read(path, "SELECT 1 FROM sqlite_master WHERE name = 'idx_nodes_note_fp'")).toEqual([])
     let s = await open(path)
     await s.close()
-    expect(read<{ user_version: number }>(path, 'PRAGMA user_version')[0]).toEqual({ user_version: 49 })
+    expect(read<{ user_version: number }>(path, 'PRAGMA user_version')[0]).toEqual({ user_version: 51 })
     expect(existsSync(`${path}.pre-migration-v46.bak`)).toBe(true)
     expect(read(path, "SELECT 1 FROM sqlite_master WHERE name = 'idx_nodes_note_fp'")).toHaveLength(1)
     expect(read<{ n: number }>(path, 'SELECT COUNT(*) AS n FROM nodes')).toEqual(before)

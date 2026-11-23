@@ -24,7 +24,7 @@ import {
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
 import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS } from './run-kinds.js'
-import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, WORKFLOW_LABEL_KEY, waitingLanesOf } from './workflow-runs.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, waitingLanesOf } from './workflow-runs.js'
 import { hasLegColumns } from './persistence/leg-registry.js'
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { downDuring } from './persistence/outage.js'
@@ -290,9 +290,12 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   // earlier build's) is closed when it has a close row, and otherwise the
   // journal cannot say whether it is open: not known.
   const launched = db.prepare(`SELECT COUNT(*) AS n FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).get(run) as { n: number }
-  const newest = db.prepare(`SELECT ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null } | undefined
+  const newest = db.prepare(`SELECT task_id, ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`).get(run) as { task_id: string; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null } | undefined
   const launches = launched.n
   const closes = runClosesOf(db as unknown as RunsHandle, o.treeId, run)
+  // D524: the close is the newest launch's, by the task it names, where one
+  // does; else (an earlier build's rows, naming no task) the newest close.
+  const governingClose = (newest !== undefined ? closes.filter((c) => c.metadata[WORKFLOW_TASK_KEY] === newest.task_id).at(-1) : undefined) ?? closes.at(-1)
   const moved = runMovedOf(db, run)
   return {
     run,
@@ -315,7 +318,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
       brief: briefs.get(l.agent_id) ?? null,
     })),
     gaps: gapsByAgent(db, sessions, agents),
-    closedAt: closes.length > 0 ? closes[closes.length - 1]!.createdAt : null,
+    closedAt: governingClose?.createdAt ?? null,
     closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0 ? true : null,
     launches,
     notYetKnown: waitingLanesOf(db, run),

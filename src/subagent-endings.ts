@@ -682,7 +682,8 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
 // ── Writes (evidence only) ─────────────────────────────────────────
 
 /** The reply column cleared with a settlement: once a subagent is settled
- *  without a stop, nothing will ever read its held reply (R8). */
+ *  without a stop, nothing will ever read its held reply (R8), but for a
+ *  settling a later list may undo, which keeps it (D914). */
 const releaseClause = (db: RegistryHandle): string => (hasEndingColumns(db) ? ', reply = NULL, reply_at = NULL' : '')
 
 /** Settle one subagent whose end something other than its stop event
@@ -722,12 +723,28 @@ export function settleSubagent(db: RegistryHandle, ref: { sessionId: string; age
  *  and then relaunched under the same run is settled at the relaunch's
  *  result, since the run still has a live launch when the Stop's list
  *  drops the first; its reading is right and the moment recorded is late. */
-export function settleLiveLanesOfRun(db: RegistryHandle, run: string, o: { at: number; by: string }): number {
+export function settleLiveLanesOfRun(db: RegistryHandle, run: string, o: { at: number; by: string; keepReply?: boolean }): number {
   if (!hasRegistry(db) || !hasLegEnded(db) || !registryHasColumn(db, 'workflow_run')) return 0
+  // D914: a settling a later list may undo (the client's list no longer
+  // naming the run, workflow-runs.ts noteListedTasks) keeps the reply a
+  // lane holds, so the agent live again, or its late stop, still has it.
   const r = db.prepare(
-    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${releaseClause(db)}
+    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${o.keepReply === true ? '' : releaseClause(db)}
       WHERE workflow_run = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,
   ).run(ENDED_NO_STOP, o.at, o.by, run, o.at) as { changes?: number }
+  return r.changes ?? 0
+}
+
+/** Release the replies the lanes of a run still hold once nothing can
+ *  undo their settling (D914): the run's result has arrived, so no list
+ *  names it again, and a lane settled without its stop by a list keeps no
+ *  reply past it (D703). Returns how many. */
+export function releaseSettledRepliesOfRun(db: RegistryHandle, run: string): number {
+  if (!hasRegistry(db) || !hasEndingColumns(db) || !registryHasColumn(db, 'workflow_run')) return 0
+  const r = db.prepare(
+    `UPDATE session_registry SET reply = NULL, reply_at = NULL
+      WHERE workflow_run = ? AND agent_id != '' AND reply IS NOT NULL AND stopped_at IS NULL AND ended IS NOT NULL`,
+  ).run(run) as { changes?: number }
   return r.changes ?? 0
 }
 
@@ -791,8 +808,10 @@ export function replyCutMark(cut: Record<string, number>, cap: number = REPLY_HO
 /** Hold a subagent's reply on its registration until its stop reads it
  *  (D492, D493): a holding place, not a second copy. Its newest replaces an
  *  earlier one; it is released once the stop has written the summary row
- *  or the subagent is settled without one (releaseReply, the settles), so
- *  it is bounded by one reply per live subagent, each at most the cap. */
+ *  or the subagent is settled without one (releaseReply, the settles; a
+ *  list's settling, which a later list may undo, keeps it until the run's
+ *  result, D914), so it is bounded by one reply per subagent, each at most
+ *  the cap. */
 export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }, reply: HeldReply, at: number): boolean {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return false
   const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)

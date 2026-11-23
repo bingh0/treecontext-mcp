@@ -60,7 +60,7 @@ describe('migration 044 on damaged or unusual stores', () => {
         FROM nodes WHERE dedup_class='auto' LIMIT 1`)
       const total = (db.prepare('SELECT count(*) AS n FROM nodes').get() as { n: number }).n
       expect(() => runMigrations(db)).not.toThrow()
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 49 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 51 })
       // The receipt is kept as it lay; the runs are named from the others.
       expect((db.prepare('SELECT count(*) AS n FROM nodes').get() as { n: number }).n).toBe(total)
       expect(db.prepare("SELECT count(*) AS n FROM nodes WHERE node_id IN ('damaged-receipt', 'damaged-zstd-receipt')").get()).toEqual({ n: 2 })
@@ -189,7 +189,7 @@ describe('migration 049: guessed notes leave the curated slot where the first 04
     store = await FlatStore.open({ database: openNodeSqlite(path) })
     try {
       const db = store.store.database
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 49 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 51 })
       expect(db.prepare('SELECT node_id, dedup_class FROM nodes WHERE content IN (?, ?) ORDER BY content').all('same text', 'healed text'))
         .toEqual([{ node_id: healed.nodeId, dedup_class: 'curated' }, { node_id: guessed.nodeId, dedup_class: 'curated_guessed' }])
       const later = await store.insert('same text', { createdAt: 5000, metadata: { _cc_session_id: 'S2', _writer: 'main', _writer_src: 'self' } })

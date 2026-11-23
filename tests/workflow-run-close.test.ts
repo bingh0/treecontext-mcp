@@ -174,6 +174,15 @@ describe('the library\'s insert is a door too (D542, D543)', () => {
     expect(closesOf(w, run)).toBe(1)
     expect(openRuns(w)).toEqual([])
   })
+
+  it('#55: a close row naming an earlier launch\'s task, written after the relaunch (as the build before the fix wrote a late result\'s), leaves the relaunch open (D524)', async () => {
+    const { w, run } = await replayed(ALONGSIDE, 33)
+    await w.store!.openRun({ run: 'tmp', by: 'harness' })
+    await w.store!.closeRun({ run: 'tmp', by: 'harness', reason: 'an earlier launch' })
+    rawDb(w, (db) => { db.prepare("UPDATE nodes SET created_at = 9e9, metadata_json = json_set(metadata_json, '$.run', ?, '$.task_id', 'an-earlier-task') WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = 'tmp'").run(run) })
+    expect(closesOf(w, run)).toBe(1)
+    expect(openRuns(w)).toEqual([run])
+  })
 })
 
 describe('the two signals that a run is a workflow\'s, each alone', () => {

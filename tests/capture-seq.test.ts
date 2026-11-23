@@ -91,7 +91,7 @@ describe('migration 45 on a store at 44 (ruling 15)', () => {
     expect(read(path, 'SELECT insert_generation AS g FROM nodes WHERE insert_generation IS NOT NULL')).toEqual([])
     const store = await open(path)
     try {
-      expect(version(path)).toBe(49)
+      expect(version(path)).toBe(51)
       const backup = `${path}.pre-migration-v44.bak`
       expect(existsSync(backup)).toBe(true)
       expect(version(backup)).toBe(44)
@@ -126,7 +126,7 @@ describe('migration 45 on a store at 44 (ruling 15)', () => {
     const bak = sha(backup)
     const again = spawnNodeTs(OPENER, [path], { home: dir })
     expect(again.status, again.stderr).toBe(0)
-    expect(version(path)).toBe(49)
+    expect(version(path)).toBe(51)
     expect(sha(backup)).toBe(bak)
     expect(inOrder(path)).toEqual(['an earlier call', 'first', 'second', 'third', 'a note at the same instant', 'a later call'])
   }, 120_000)

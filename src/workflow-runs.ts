@@ -396,6 +396,36 @@ export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[
   return list.flatMap((t) => (t !== null && typeof t === 'object' && typeof (t as Record<string, unknown>)['id'] === 'string' ? [String((t as Record<string, unknown>)['id'])] : []))
 }
 
+/** The moment of the newest list of the client's background tasks that
+ *  applied to a launch (D913, migration 051): one naming it, listed
+ *  already or not, or one dropping it. Null on a launch no list has
+ *  applied to since the column was added. */
+export const WORKFLOW_LAUNCH_LIST_SEEN_COLUMN = 'list_seen_at'
+
+/** One write transaction on a raw handle (inside a replay its BEGIN and
+ *  COMMIT run as a savepoint, hooks/replay-context.ts), or the store's own
+ *  where the handle is a Database; session-ends.ts inImmediate's shape,
+ *  kept here: session-ends.ts reaches this module through subagent-endings.ts,
+ *  and an import of it from here reads it before it has initialised. */
+function inWriteTransaction<T>(db: RegistryHandle, fn: () => T): T {
+  const store = db as { transaction?: (f: () => T, o: { mode: 'immediate' }) => T }
+  if (typeof store.transaction === 'function') return store.transaction(fn, { mode: 'immediate' })
+  const raw = db as unknown as { exec(sql: string): unknown }
+  raw.exec('BEGIN IMMEDIATE')
+  try {
+    const out = fn()
+    raw.exec('COMMIT')
+    return out
+  } catch (err) {
+    try { raw.exec('ROLLBACK') } catch { /* already rolled back */ }
+    throw err
+  }
+}
+
+const hasListSeen = (db: ReadHandle): boolean => {
+  try { return (db.prepare(`PRAGMA table_info(${WORKFLOW_LAUNCHES_TABLE})`).all() as Array<{ name: string }>).some((c) => c.name === WORKFLOW_LAUNCH_LIST_SEEN_COLUMN) } catch { return false }
+}
+
 /**
  * A list of the client's background tasks seen at a Stop or a SubagentStop
  * of a session, `at` the moment its event happened (its hook's start, never
@@ -405,12 +435,23 @@ export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[
  *    recorded as unlisted, by that event, once. A launch written after the
  *    event happened is not judged by it: the list may have been taken before
  *    the task existed (a subagent's stop handled after a launch it raced);
- *  - each launch the list names that an EARLIER event recorded as unlisted
- *    is listed again: the client still runs it, so a stale list never
- *    unlists a live workflow for good. `unlisted_at` is cleared and
- *    `unlisted_by` keeps the trace, `<event> at <moment>, named again by
- *    <event> at <moment>`: a launch with an `unlisted_by` and no
- *    `unlisted_at` was once dropped from a list and named again.
+ *  - each launch the list names that an EARLIER event recorded as unlisted,
+ *    and whose result has not arrived, is listed again: the client still
+ *    runs it, so a stale list never unlists a live workflow for good.
+ *    `unlisted_at` is cleared and `unlisted_by` keeps the trace, `<event> at
+ *    <moment>, named again by <event> at <moment>`: a launch with an
+ *    `unlisted_by` and no `unlisted_at` was once dropped from a list and
+ *    named again. A launch whose result arrived is the result's (D615);
+ *  - D913: a list applies to a launch only where it is newer than the
+ *    newest list that applied to it before (`list_seen_at`), a list naming
+ *    a launch already listed among them, and its moment is kept there. Two
+ *    hooks may reach the store in either order: an older list that omits a
+ *    workflow, landing after a newer one that named it, changes nothing.
+ * One write transaction (a savepoint inside a replay): a launch's change
+ * and its run's lanes' change land together or not at all, so a failure
+ * between them never leaves a run unlisted with a lane live for good; the
+ * client's run files are read before the write lock is taken, and what the
+ * launches are is read again under it.
  * No close row and no reading of the run (D610 is the continuity unit's);
  * the lanes of a run none of whose launches is live any more are settled
  * (below). Returns how many launches the list dropped.
@@ -418,46 +459,66 @@ export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[
 export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: readonly string[], at: number, by: string): number {
   if (!hasLaunches(db)) return 0
   const chain = registryChainOf(db, sessionId)
-  if (listed.length > 0) {
-    // A run whose lanes an earlier list settled (below) gets them back: the
-    // client still runs it (no settlement is final, D608's rule).
-    const relisted = db.prepare(
-      `SELECT run, unlisted_at, unlisted_by FROM workflow_launches WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL
-          AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
-    ).all(...chain, at, ...listed) as Array<{ run: string; unlisted_at: number; unlisted_by: string }>
-    db.prepare(
-      `UPDATE workflow_launches SET unlisted_by = unlisted_by || ' at ' || unlisted_at || ', named again by ' || ? || ' at ' || ?, unlisted_at = NULL
-        WHERE session_id IN (${inList(chain.length)}) AND unlisted_at IS NOT NULL AND unlisted_at < ? AND task_id IN (${inList(listed.length)})`,
-    ).run(by, at, ...chain, at, ...listed)
-    for (const l of relisted) unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: laneNoticerOfUnlisted(l.unlisted_by) })
-  }
-  const dropped = db.prepare(
-    `SELECT task_id, run, session_id FROM workflow_launches WHERE session_id IN (${inList(chain.length)})
-        AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
-  ).all(...chain, at, ...listed) as Array<{ task_id: string; run: string; session_id: string }>
-  const r = db.prepare(
-    `UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ? WHERE session_id IN (${inList(chain.length)})
-        AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''}`,
-  ).run(at, by, ...chain, at, ...listed) as { changes?: number }
-  // D610's settling, the part of it this unit needs (D536: none left
-  // running): a run none of whose launches is live any more stopped
-  // before finishing, and its lanes still live sent no stop event; they
-  // are settled at the moment the list showed it, by the list. Only where
-  // the list is the launching session's own: a session that began after a
-  // /clear may not list a workflow its predecessor launched (D610, not
-  // probed), and its lanes stay as they were.
-  const runs = new Set(dropped.filter((d) => d.session_id === sessionId).map((d) => d.run))
-  for (const run of runs) {
-    const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1').get(run)
-    if (live !== undefined) continue
-    // D669: a subagent its run file names is placed before the settling.
-    placeFromRunFile(db, sessionId, at, readRunFilesFor(db, run, sessionId))
-    settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by) })
-    // The field check's mark of the run's launch has no result to wait for
-    // (a run the client stopped listing is stopped unfinished): forgotten.
-    forgetDefaultAgents(db, run)
-  }
-  return r.changes ?? 0
+  const ofChain = `session_id IN (${inList(chain.length)})`
+  const named = `task_id IN (${inList(listed.length)})`
+  const notNamed = listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''
+  const seen = hasListSeen(db)
+  // D913: only a list newer than the one the launch last answered to.
+  const newer = seen ? ` AND COALESCE(${WORKFLOW_LAUNCH_LIST_SEEN_COLUMN}, -1) < ?` : ''
+  const newerArgs = seen ? [at] : []
+  const setSeen = seen ? `, ${WORKFLOW_LAUNCH_LIST_SEEN_COLUMN} = ?` : ''
+  const relistable = `${ofChain} AND ended_at IS NULL AND unlisted_at IS NOT NULL AND unlisted_at < ? AND ${named}${newer}`
+  const relistArgs = [...chain, at, ...listed, ...newerArgs]
+  const droppable = `${ofChain} AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${notNamed}${newer}`
+  const dropArgs = [...chain, at, ...listed, ...newerArgs]
+  // The run files a settling below may place lanes by, read before the
+  // write lock (R6): of each run of this session's own launches this list
+  // would drop.
+  const files = new Map<string, RunFilesRead>()
+  const candidates = db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE ${droppable} AND session_id = ?`).all(...dropArgs, sessionId) as Array<{ run: string }>
+  for (const c of candidates) files.set(c.run, readRunFilesFor(db, c.run, sessionId))
+  return inWriteTransaction(db, () => {
+    if (listed.length > 0) {
+      // A run whose lanes an earlier list settled (below) gets them back: the
+      // client still runs it (no settlement is final, D608's rule).
+      const relisted = db.prepare(`SELECT run, unlisted_at, unlisted_by FROM workflow_launches WHERE ${relistable}`)
+        .all(...relistArgs) as Array<{ run: string; unlisted_at: number; unlisted_by: string }>
+      db.prepare(
+        `UPDATE workflow_launches SET unlisted_by = unlisted_by || ' at ' || unlisted_at || ', named again by ' || ? || ' at ' || ?, unlisted_at = NULL${setSeen}
+          WHERE ${relistable}`,
+      ).run(by, at, ...newerArgs, ...relistArgs)
+      for (const l of relisted) unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: laneNoticerOfUnlisted(l.unlisted_by) })
+      // A launch the list names that was listed already: its moment kept,
+      // so an older list landing later does not drop it (D913).
+      if (seen) {
+        db.prepare(`UPDATE workflow_launches SET ${WORKFLOW_LAUNCH_LIST_SEEN_COLUMN} = ? WHERE ${ofChain} AND ${named}${newer}`)
+          .run(at, ...chain, ...listed, at)
+      }
+    }
+    const dropped = db.prepare(`UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?${setSeen} WHERE ${droppable} RETURNING run, session_id`)
+      .all(at, by, ...newerArgs, ...dropArgs) as Array<{ run: string; session_id: string }>
+    // D610's settling, the part of it this unit needs (D536: none left
+    // running): a run none of whose launches is live any more stopped
+    // before finishing, and its lanes still live sent no stop event; they
+    // are settled at the moment the list showed it, by the list. Only where
+    // the list is the launching session's own: a session that began after a
+    // /clear may not list a workflow its predecessor launched (D610, not
+    // probed), and its lanes stay as they were.
+    const runs = new Set(dropped.filter((d) => d.session_id === sessionId).map((d) => d.run))
+    for (const run of runs) {
+      const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1').get(run)
+      if (live !== undefined) continue
+      // D669: a subagent its run file names is placed before the settling.
+      placeFromRunFile(db, sessionId, at, files.get(run) ?? { files: new Map() })
+      // D914: a later list naming the run may undo this settling, so a
+      // reply a lane holds is kept for its stop (released at the result).
+      settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by), keepReply: true })
+      // The field check's mark of the run's launch has no result to wait for
+      // (a run the client stopped listing is stopped unfinished): forgotten.
+      forgetDefaultAgents(db, run)
+    }
+    return dropped.length
+  })
 }
 
 /** Name the run a subagent is a lane of, on its registration, and what

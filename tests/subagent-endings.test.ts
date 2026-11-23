@@ -422,7 +422,7 @@ describe('a store an earlier build left below 041 still opens and climbs (R11 a)
       db.exec('PRAGMA user_version = 40')
       expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).not.toContain('resumed_at')
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [51, 'additive']])
       expect(db.prepare('PRAGMA table_info(session_registry)').all().map((c) => (c as { name: string }).name)).toEqual(expect.arrayContaining(['client_error', 'reply', 'reply_at', 'resumed_at']))
       expect(db.prepare("SELECT agent_type, client_error, reply, resumed_at FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ agent_type: 'Explore', client_error: null, reply: null, resumed_at: null })
     })
@@ -640,4 +640,128 @@ describe('a held reply is released wherever the subagent ends, and none is held 
     expect(rows(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", agent)).toHaveLength(1)
     expect(rows(w.dbPath!, 'SELECT reply, reply_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ reply: null, reply_at: null }])
   }, 60_000)
+})
+
+describe('the client\'s lists of background tasks in either order, each applied in one transaction, a reply kept through a settlement a list may undo (#42, #43, #36; D615, D608, D913, D914)', () => {
+  const launch = (db: DatabaseSync, task: string, run: string, session: string, at: number): void => {
+    db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(task, run, session, at)
+  }
+  const lane = (db: DatabaseSync, session: string, agent: string, run: string, at: number): void => {
+    registerSubagent(db, session, agent, 'workflow-subagent', MAIN, at)
+    db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, session, agent)
+  }
+  const state = (db: DatabaseSync) => ({
+    launch: db.prepare('SELECT unlisted_at, list_seen_at FROM workflow_launches').get(),
+    lane: db.prepare("SELECT ended, noticed_at FROM session_registry WHERE agent_id = 'a1'").get(),
+  })
+
+  it('#42: a newer list naming a listed run, then an older list without it landing last, leaves the run listed and its lane live', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      expect(noteListedTasks(db, 's1', ['t1'], 20, 'SubagentStop')).toBe(0)
+      expect(noteListedTasks(db, 's1', [], 15, 'Stop')).toBe(0)
+      expect(state(db)).toEqual({ launch: { unlisted_at: null, list_seen_at: 20 }, lane: { ended: null, noticed_at: null } })
+      // A list newer than both still drops it, and settles its lane then.
+      expect(noteListedTasks(db, 's1', [], 25, 'Stop')).toBe(1)
+      expect(state(db)).toEqual({ launch: { unlisted_at: 25, list_seen_at: 25 }, lane: { ended: ENDED_NO_STOP, noticed_at: 25 } })
+      // An older list naming it, landing after, changes nothing (as before).
+      noteListedTasks(db, 's1', ['t1'], 22, 'SubagentStop')
+      expect(state(db)).toEqual({ launch: { unlisted_at: 25, list_seen_at: 25 }, lane: { ended: ENDED_NO_STOP, noticed_at: 25 } })
+    })
+  })
+
+  it('#42: a list newer than a relisting, naming the run, then the older dropping list landing last: still listed', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      expect(noteListedTasks(db, 's1', [], 20, 'Stop')).toBe(1)
+      noteListedTasks(db, 's1', ['t1'], 30, 'Stop')
+      expect(state(db)).toEqual({ launch: { unlisted_at: null, list_seen_at: 30 }, lane: { ended: null, noticed_at: null } })
+      expect(noteListedTasks(db, 's1', [], 25, 'SubagentStop')).toBe(0)
+      expect(state(db)).toEqual({ launch: { unlisted_at: null, list_seen_at: 30 }, lane: { ended: null, noticed_at: null } })
+    })
+  })
+
+  it('#43: a failure while a dropped run\'s lanes are settled leaves the launch listed, and the next list drops it and settles them', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      db.exec("CREATE TRIGGER refuse_settle BEFORE UPDATE OF ended ON session_registry BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+      expect(() => noteListedTasks(db, 's1', [], 20, 'Stop')).toThrow(/injected failure/)
+      expect(db.isTransaction).toBe(false)
+      expect(state(db)).toEqual({ launch: { unlisted_at: null, list_seen_at: null }, lane: { ended: null, noticed_at: null } })
+      db.exec('DROP TRIGGER refuse_settle')
+      expect(noteListedTasks(db, 's1', [], 21, 'Stop')).toBe(1)
+      expect(state(db)).toEqual({ launch: { unlisted_at: 21, list_seen_at: 21 }, lane: { ended: ENDED_NO_STOP, noticed_at: 21 } })
+    })
+  })
+
+  it('#43: a failure while a relisted run\'s lanes are made live again leaves it unlisted, and the next list naming it relists it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      expect(noteListedTasks(db, 's1', [], 20, 'Stop')).toBe(1)
+      db.exec("CREATE TRIGGER refuse_unsettle BEFORE UPDATE OF ended ON session_registry BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+      expect(() => noteListedTasks(db, 's1', ['t1'], 30, 'Stop')).toThrow(/injected failure/)
+      expect(state(db)).toEqual({ launch: { unlisted_at: 20, list_seen_at: 20 }, lane: { ended: ENDED_NO_STOP, noticed_at: 20 } })
+      db.exec('DROP TRIGGER refuse_unsettle')
+      noteListedTasks(db, 's1', ['t1'], 31, 'Stop')
+      expect(state(db)).toEqual({ launch: { unlisted_at: null, list_seen_at: 31 }, lane: { ended: null, noticed_at: null } })
+    })
+  })
+
+  it('#36: a reply held through a list\'s settlement is the agent\'s again when a list names its run again; the run\'s result releases it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 12)).toBe(true)
+      expect(noteListedTasks(db, 's1', [], 20, 'Stop')).toBe(1)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+      noteListedTasks(db, 's1', ['t1'], 30, 'Stop')
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+      // Dropped again, then its result: the settlement is the result's to
+      // keep, and the reply nothing will read is released.
+      expect(noteListedTasks(db, 's1', [], 40, 'Stop')).toBe(1)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't1', status: 'completed', at: 50 })
+    expect(rows(w.dbPath!, "SELECT reply, reply_at, ended FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ reply: null, reply_at: null, ended: ENDED_NO_STOP }])
+    // A list naming the task after its result brings back nothing (D615).
+    withDb(w.dbPath!, (db) => { noteListedTasks(db, 's1', ['t1'], 60, 'Stop') })
+    expect(rows(w.dbPath!, "SELECT ended, noticed_at FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ ended: ENDED_NO_STOP, noticed_at: 40 }])
+  })
+
+  it('#36, recorded (workflow-subagent-endings, 2.1.327): the structured reply, a list without the run then one naming it again, then the stop: the summary is the reply', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(VERSION, 'workflow-subagent-endings.ndjson')
+    const agent = String(events[5]!['agent_id'])
+    replayRecordedSession(w, events, { lines: (l) => [1, 2, 4, 5, 20].includes(l) })
+    expect(rows(w.dbPath!, 'SELECT reply IS NOT NULL AS held, ended FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ held: 1, ended: null }])
+    // Constructed order: the empty list the recording ends with, then a
+    // list from before naming the run, each at its own (later) moment.
+    replayRecordedSession(w, events, { lines: (l) => l === 46 })
+    expect(rows(w.dbPath!, 'SELECT reply IS NOT NULL AS held, ended FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ held: 1, ended: ENDED_NO_STOP }])
+    replayRecordedSession(w, events, { lines: (l) => l === 38 })
+    expect(rows(w.dbPath!, 'SELECT reply IS NOT NULL AS held, ended FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ held: 1, ended: null }])
+    replayRecordedSession(w, events, { lines: (l) => l === 22 })
+    await drainStaging(w)
+    const run = (events[4]!['tool_response'] as { runId: string }).runId
+    const summary = w.store!.runCensus(run)?.lanes.find((l) => l.agent_id === agent)?.summary ?? null
+    expect(summary).not.toBeNull()
+    expect(rows(w.dbPath!, 'SELECT reply, reply_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ reply: null, reply_at: null }])
+  }, 120_000)
 })

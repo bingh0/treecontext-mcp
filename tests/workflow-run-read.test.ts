@@ -316,6 +316,57 @@ describe('the states earlier units brought in', () => {
     expect(between.run_read.facts).not.toHaveProperty('closed_at')
   }, 120_000)
 
+  it('#55: a finished run relaunched, in its own order: closed at the relaunch\'s result, one close row for each launch\'s result (D524)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'workflow-relaunch-of-finished-run.ndjson')
+    const [wf] = launchesOf(events)
+    replayRecordedSession(w, events)
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const newest = db.prepare('SELECT task_id, ended_at FROM workflow_launches ORDER BY launched_at DESC LIMIT 1').get() as { task_id: string; ended_at: number }
+      expect(w.store!.runCensus(wf!.run)).toMatchObject({ closed: true, closedAt: newest.ended_at })
+      expect(db.prepare("SELECT json_extract(metadata_json, '$.task_id') AS task FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' ORDER BY created_at").all().map((r) => (r as { task: string }).task))
+        .toEqual(launchesOf(events).map((l) => l.taskId))
+    } finally { db.close() }
+  }, 120_000)
+
+  it('#55: the earlier launch\'s result arriving after the relaunch (constructed order): the run stays open in status, and closes at the relaunch\'s own result', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'workflow-relaunch-of-finished-run.ndjson')
+    const [wf] = launchesOf(events)
+    const results = resultLines(events)
+    const launchLines = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null ? [i] : []))
+    expect([launchLines.length, results.length]).toEqual([2, 2])
+    replayRecordedSession(w, events, { lines: (l) => l <= launchLines[1]! && !results.includes(l) })
+    expect(w.store!.workflowRunsForStatus(undefined)).not.toBeNull()
+    replayRecordedSession(w, events, { lines: (l) => l === results[0] })
+    expect(w.store!.runCensus(wf!.run)?.closed).toBe(false)
+    expect(w.store!.workflowRunsForStatus(undefined)).not.toBeNull()
+    replayRecordedSession(w, events, { lines: (l) => l === results[1] })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const newest = db.prepare('SELECT ended_at FROM workflow_launches ORDER BY launched_at DESC LIMIT 1').get() as { ended_at: number }
+      expect(w.store!.runCensus(wf!.run)).toMatchObject({ closed: true, closedAt: newest.ended_at })
+      // A repeat of the relaunch's result closes nothing again.
+      expect(w.store!.closeWorkflowRun({ sessionId: String(events[launchLines[1]!]!['session_id']), taskId: launchesOf(events)[1]!.taskId, status: 'completed', at: newest.ended_at + 5 })).toBeNull()
+    } finally { db.close() }
+    // A close of the earlier launch the build before the fix wrote, later
+    // than the relaunch's: the run's close is still the relaunch's.
+    const rw = new DatabaseSync(w.dbPath!)
+    try {
+      rw.prepare(`INSERT INTO nodes (node_id, tree_id, parent_id, depth, is_leaf, content, summary, created_at, updated_at, metadata_json, session_key)
+        SELECT 'an-earlier-close', tree_id, parent_id, depth, is_leaf, content, summary, created_at + 100, updated_at, json_set(metadata_json, '$.task_id', ?), session_key
+          FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'`).run(launchesOf(events)[0]!.taskId)
+    } finally { rw.close() }
+    const ro = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const ended = ro.prepare('SELECT MAX(ended_at) AS at FROM workflow_launches').get() as { at: number }
+      expect(w.store!.runCensus(wf!.run)?.closedAt).toBe(ended.at)
+    } finally { ro.close() }
+  }, 120_000)
+
   it('a relaunch that replayed none: nine lanes of three launches, six without a stop event, named', async () => {
     const { w, events, fired } = await replayedWhole('2.1.328', 'workflow-relaunched-twice-none-replayed.ndjson')
     const [wf] = launchesOf(events)

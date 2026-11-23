@@ -76,7 +76,7 @@ import { dirname } from 'node:path'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
 import { hasWorkflowCandidates, hasWorkflowLanes, hasWorkflowPlacement, registryChainOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { readClientFile, sessionStopNoticerOf } from './subagent-endings.js'
-import { runFileMissingBesideSubagents, runFileFound, workflowRunOfTranscriptPath, readTaskNotificationOf, type NotificationUsage } from './workflow-runs.js'
+import { runFileMissingBesideSubagents, runFileFound, workflowRunOfTranscriptPath, readTaskNotificationOf, WORKFLOW_TASK_KEY, type NotificationUsage } from './workflow-runs.js'
 import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
 
 export { FIELD_SCRIPT_PREFIX }
@@ -574,10 +574,10 @@ export interface WorkflowRunsReading {
 export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { session?: (sessionId: string | null) => boolean; treeId?: number | null }): WorkflowRunsReading {
   const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }
   out.any = out.findings.length > 0
-  let launches: Array<{ run: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }> = []
+  let launches: Array<{ run: string; task_id: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }> = []
   try {
     launches = db.prepare(
-      `SELECT l.run AS run, ${only?.session !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at, l.unlisted_by AS unlisted_by FROM workflow_launches l
+      `SELECT l.run AS run, l.task_id AS task_id, ${only?.session !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at, l.unlisted_by AS unlisted_by FROM workflow_launches l
         WHERE l.launched_at = (SELECT MAX(launched_at) FROM workflow_launches WHERE run = l.run) ORDER BY l.launched_at, l.run`,
     ).all() as typeof launches
   } catch { return out }
@@ -589,29 +589,39 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { ses
   // from another namespace ends nothing here. The newest close row of each
   // run, read once for all of them (a read per launch scanned every node
   // each time), in this tree where the caller names one. Only where a
-  // launch is open.
+  // launch is open. D524: a close row is its own launch's, by the task it
+  // names: an earlier launch's close, whenever it arrived, never ends a
+  // relaunch; a close naming no task (an earlier build's) ends a launch it
+  // was written after.
   const tree = only?.treeId
-  let closedAt: Map<string, number> | null = null
-  const newestCloses = (): Map<string, number> => {
-    if (closedAt !== null) return closedAt
-    closedAt = new Map()
-    try {
-      const rows = db.prepare(
-        `SELECT json_extract(metadata_json, '$.run') AS run, MAX(created_at) AS at FROM nodes
-          WHERE metadata_json LIKE '%"run-close"%' AND json_extract(metadata_json, '$.kind') = 'run-close'
-            AND substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) <> '${HANDOFF_LANE_PREFIX}'
-            ${tree === null || tree === undefined ? '' : 'AND tree_id = ?'} GROUP BY run`,
-      ).all(...(tree === null || tree === undefined ? [] : [tree])) as Array<{ run: string | null; at: number }>
-      for (const r of rows) if (typeof r.run === 'string') closedAt.set(r.run, r.at)
-    } catch { /* a store with no nodes to read has no closes */ }
-    return closedAt
+  let closes: Map<string, { tasks: Set<string>; untasked: number | null }> | null = null
+  const closesOf = (run: string): { tasks: Set<string>; untasked: number | null } | undefined => {
+    if (closes === null) {
+      closes = new Map()
+      try {
+        const rows = db.prepare(
+          `SELECT json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$.${WORKFLOW_TASK_KEY}') AS task, MAX(created_at) AS at FROM nodes
+            WHERE metadata_json LIKE '%"run-close"%' AND json_extract(metadata_json, '$.kind') = 'run-close'
+              AND substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) <> '${HANDOFF_LANE_PREFIX}'
+              ${tree === null || tree === undefined ? '' : 'AND tree_id = ?'} GROUP BY run, task`,
+        ).all(...(tree === null || tree === undefined ? [] : [tree])) as Array<{ run: string | null; task: unknown; at: number }>
+        for (const r of rows) {
+          if (typeof r.run !== 'string') continue
+          const c = closes.get(r.run) ?? { tasks: new Set<string>(), untasked: null }
+          if (typeof r.task === 'string') c.tasks.add(r.task)
+          else c.untasked = Math.max(c.untasked ?? r.at, r.at)
+          closes.set(r.run, c)
+        }
+      } catch { /* a store with no nodes to read has no closes */ }
+    }
+    return closes.get(run)
   }
   for (const l of launches) {
     if (l.ended_at !== null) continue
     // The packet and the status read the runs of one /clear chain or one lane (packet-runs.ts).
     if (only?.session !== undefined && !only.session(l.session_id)) continue
-    const closed = newestCloses().get(l.run)
-    if (closed !== undefined && closed > l.launched_at) continue
+    const closed = closesOf(l.run)
+    if (closed !== undefined && (closed.tasks.has(l.task_id) || (closed.untasked !== null && closed.untasked > l.launched_at))) continue
     if (l.unlisted_at !== null) {
       const withSession = sessionStopNoticerOf(l.unlisted_by)
       out.stopped.push({ run: l.run, at: l.unlisted_at, ...(withSession !== null ? { withSession } : {}) })
