@@ -2521,7 +2521,11 @@ export const storageWorkerRowsDefiner = (reg: Registry<StorageWorld>): void => {
     evidence.sweep = w.store!.retentionSweep()
   })
 
-  const samePath = (a: string, b: string): boolean => fs.realpathSync(a) === fs.realpathSync(b)
+  // The archive is written whole under a private temp name, fsynced, and only
+  // then given its final name (D953), so the path that was fsynced is the
+  // temp's: its final name is that path without the temp suffix.
+  const publishedNameOf = (p: string): string => p.replace(/\.tmp-\d+-[0-9a-f]+$/, '')
+  const samePath = (a: string, b: string): boolean => fs.realpathSync(a) === fs.realpathSync(publishedNameOf(b))
 
   reg.define(/^the worker's capture rows, the first-moment row among them, are archived whole and fsynced before any row moves$/, (w: StorageWorld) => {
     const v = w.workerValve!
@@ -2550,7 +2554,7 @@ export const storageWorkerRowsDefiner = (reg: Registry<StorageWorld>): void => {
     expect(samePath(tomb['_archive_path'] as string, first.path), 'the tombstone names the archive that was fsynced').toBe(true)
     expect(tomb['_archive_entries']).toBe(v.captureIds.length)
     expect(v.sweep!.evicted).toBe(v.captureIds.length)
-    const onDisk = JSON.parse(readFileSync(first.path, 'utf8')) as { version: number; nodes: Array<{ nodeId: string; content: string }> }
+    const onDisk = JSON.parse(readFileSync(publishedNameOf(first.path), 'utf8')) as { version: number; nodes: Array<{ nodeId: string; content: string }> }
     expect(onDisk.version).toBe(1)
     expect(onDisk.nodes.find((n) => n.nodeId === v.firstMomentId)?.content).toBe(v.prompt)
     for (const id of v.captureIds) expect(onDisk.nodes.find((n) => n.nodeId === id)?.content, `the archive holds ${id} whole`).toBe(v.captureTexts.get(id))
