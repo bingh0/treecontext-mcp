@@ -47,7 +47,7 @@ import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { movedFromOf } from './fork-owner.js'
 import { forkLinkOf, movedNow } from './persistence/fork-links.js'
-import { registryChainOf, registrationHeldOf, hasCarrier, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, registrationHeldOf, hasCarrier, heldBySql, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
@@ -458,8 +458,15 @@ const hasListSeen = (db: ReadHandle): boolean => {
  */
 export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: readonly string[], at: number, by: string): number {
   if (!hasLaunches(db)) return 0
-  const chain = registryChainOf(db, sessionId)
-  const ofChain = `session_id IN (${inList(chain.length)})`
+  // The launches this session's list judges: those it holds, as the /clear
+  // link stored it (D966, migration 050: its own not carried on, and those
+  // carried to it), never one another session holds (a launch its /clear
+  // carried on, judged by its holder's list; one an earlier session of its
+  // line began after the link, started again elsewhere, judged by that
+  // session's). A store from before the carrier: its /clear chain.
+  const held = hasCarrier(db)
+  const scopeArgs = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
+  const ofChain = held ? heldBySql() : `session_id IN (${inList(scopeArgs.length)})`
   const named = `task_id IN (${inList(listed.length)})`
   const notNamed = listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''
   const seen = hasListSeen(db)
@@ -468,9 +475,9 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
   const newerArgs = seen ? [at] : []
   const setSeen = seen ? `, ${WORKFLOW_LAUNCH_LIST_SEEN_COLUMN} = ?` : ''
   const relistable = `${ofChain} AND ended_at IS NULL AND unlisted_at IS NOT NULL AND unlisted_at < ? AND ${named}${newer}`
-  const relistArgs = [...chain, at, ...listed, ...newerArgs]
+  const relistArgs = [...scopeArgs, at, ...listed, ...newerArgs]
   const droppable = `${ofChain} AND ended_at IS NULL AND unlisted_at IS NULL AND launched_at < ?${notNamed}${newer}`
-  const dropArgs = [...chain, at, ...listed, ...newerArgs]
+  const dropArgs = [...scopeArgs, at, ...listed, ...newerArgs]
   // The run files a settling below may place lanes by, read before the
   // write lock (R6): of each run of this session's own launches this list
   // would drop.
@@ -498,7 +505,7 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
       // so an older list landing later does not drop it (D913).
       if (seen) {
         db.prepare(`UPDATE workflow_launches SET ${WORKFLOW_LAUNCH_LIST_SEEN_COLUMN} = ? WHERE ${ofChain} AND ${named}${newer}`)
-          .run(at, ...chain, ...listed, at)
+          .run(at, ...scopeArgs, ...listed, at)
       }
     }
     const dropped = db.prepare(`UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?${setSeen} WHERE ${droppable} RETURNING run, session_id`)
