@@ -6902,6 +6902,89 @@ D969 2026-11-23 [V] amends D904
   touches: D966 D904 D490 D637 D967
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, in the redesign of finding 45 and its review (the reviewer's cases vi and viii-1): the stored holder read by the start's retirement and by the fork's move, as by a session's end, and written for a row when the row is written or moved (migration 050's triggers), never by comparing moments
 
+D970 2026-11-23 [V] reverses D729
+  resp:  the install record and the store bindings are kept with no lock file beside them: no writer judges another's lock stale, takes it over or waits on it, and a writer that dies leaves nothing another must wait out or take over [V]
+  ->     structural
+  serves: N9 N23
+  touches: D729 D361 D419
+# the owner's rulings of 2026-11-22 and 2026-11-23, on findings 46 and 66 of the beta.5 gate review (46: a lock's holder in another numbering of processes read as dead and its lock broken; 66: the guard's own takeover race), his words "I am not in favor of locks due to race conditions"; entered in his sense, the wording the builder's; the lock of `D729` had been patched for races twice. `src/server/lock-file.ts` is removed. Road not taken, refuted by an adversarial review: numbered generations of the whole record published by compare-and-swap (its check after publishing cannot tell a pruned generation from a successor's, and loses updates)
+
+D971 2026-11-23 [V] reverses D784
+  resp:  the ratification of the one lock mechanism falls with it: there is no lock beside the install record or the bindings (`D970`) [V]
+  touches: D784 D729 D970
+# as `D970`
+
+D972 2026-11-23 [V]
+  trig:  a project's store is resolved and no binding of its fingerprint is written yet, by one process or by several at once [V]
+  resp:  each project's binding is a file of its own, named by the project's fingerprint, in a directory beside where the bindings file is; a first binding is created whole and only where no binding holds the name, written under a temporary name, made durable and linked to its name, so the first writer's binding stands and every other writer of that project answers with its store; a binding is changed by a whole file renamed over it; where the filesystem has no hard links the name is created exclusively, and a reader that cannot parse a binding reads it again for a short while and then takes it as absent for that resolution, never deleting or moving it; a writer moves a damaged binding aside, to a name no other takes, only once a file that does not parse has stood past `2 seconds`, and only the file it judged, its inode and bytes checked again before the move and the file moved checked after it, a file moved by mistake linked back or kept whole; a writer that creates in place reports its binding written only while the name still holds its file, else answers with the binding there; a writer whose temporary file was swept from under it writes it again, once; a binding file whose bytes are damaged answers from the older bindings file's entry, where it holds one, before a fresh store is derived; the bound, disclosed and not closed by a lock: where a project's binding file is damaged and has stood past the `2 seconds`, and two or more writers of that project (one migrating its sticky file, another deriving a fresh name, say) reach it within the same instant, one writer's binding can end in a side-file while another's is the binding, the project then split between the two stores, and doctor names every side-file that reads as a healthy binding, with its fingerprint, the store it names and the store the binding names, and the command that keeps either; a link, or anything not a regular file, at the directory or at a binding's name is refused for reading and writing; a hit reads the directory's state and the one file, and no other project's binding [V]
+  sib:   none -- two projects binding at once and one of them losing its binding to the other's write, or a lock left by a dead or unseen writer deciding whose binding stands, is what this prevents, not a behaviour
+  serves: N9 N23
+  touches: D970 D419
+# the owner's ruling 1 of 2026-11-22 and 2026-11-23 (as `D970`); `src/server/bindings.ts`, `features/design/store-bindings.feature` reworded for his reading (`D785`); a temporary file a dead writer left is swept after an hour by the next writer; the disclosed bound is the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, after the review staged it with real resolvers and a sticky file: visible and recoverable, not closed with a lock
+
+D973 2026-11-23 [V]
+  trig:  `treecontext stores merge --repoint` moves the bindings that name a store while hooks bind projects; or doctor runs [V]
+  resp:  a repoint moves each binding that names its source by its own file, carrying every other field, and repeats its pass over the bindings until a pass moves none, at most `8` passes, so a binding made while it ran is moved too and running it again finishes one that stopped; a binding carried forward to a new identity records the bindings it was carried from, reads them again, fresh, once it is written, before it is announced, and follows them where a repoint moved them all to one other store; a writer that finds the name taken by another's carried-forward binding checks that binding the same way; a repoint never rewrites a binding file of another version, and counts it as one it could not read; doctor names a binding whose store is not on disk, with the age of its binding, a carried-forward binding whose predecessors all name one other store, with the repoint command that moves it, and one whose predecessors name two or more stores, naming them, and writes nothing [V]
+  sib:   none -- a binding left on the store a merge emptied, so the project's next session journals into a store no one reads, is what this prevents, not a behaviour
+  serves: N9 N23
+  touches: D970 D972
+# the owner's ruling 2 (as `D970`); attack A1 of the redesign's review (a hook carrying a binding forward from a predecessor while a repoint runs) is closed by the re-read after the link, since a repoint's last pass lists the bindings after its last move; the fix round of 2026-11-23 made that re-read fresh (it read through the resolution's first look, which could still say no bindings directory existed when the repoint made it) and added it on the losing side of the publish; two repoints at once, or a repoint's rename over a concurrent one, leave each binding on one of the two destinations, both holding the merged journal, and doctor names a carried-forward binding split between them
+
+D974 2026-11-23 [I]
+  resp:  doctor's split, empty-store and dedup audits, the merge's count of bindings naming its source, and succession's probe read the bindings one file at a time, with no moment that holds for all of them: a reading taken while a repoint runs may show some bindings moved and some not, which doctor reports as a candidate, never a verdict, and succession, finding its predecessors naming two stores, derives fresh and says so, as `R4` has it [I]
+  ->     structural
+  serves: N23
+  touches: D972 D973
+# the build's reading of ruling 1, recorded for the owner: each answer is true of the files as read; the narrow case is a project's first resolution, with two predecessors, during a repoint of one of their stores
+
+D975 2026-11-23 [V]
+  trig:  this build runs where an older build left `bindings.json` or `install-state.json`, or beside an older build still open [V]
+  resp:  `bindings.json` is never written again: it is read for a fingerprint that has no binding file, and the resolver then writes that entry as its file, by the same exclusive creation, while a read-only lookup writes nothing; `install-state.json` is imported once into the install record, inside the transaction that creates it, so two processes meeting it import it once, and is then left as it was; one that does not parse is imported as unknown for every client; an older build still open keeps reading the old files, and the release note says to restart open sessions after upgrading [V]
+  sib:   none -- an upgrade that drops a project's binding or a choice of off, or a record imported twice over a change made between, is what this prevents, not a behaviour
+  serves: N9 N23
+  touches: D970 D972
+# the owner's ruling 4 (as `D970`); the release note is the beta.5 section of `CHANGELOG.md`
+
+D976 2026-11-23 [V]
+  trig:  install, uninstall or a `treecontext config` command changes install's record, or doctor reads it [V]
+  resp:  install's record is a small SQLite database beside where `install-state.json` is; every change is one transaction that waits up to `10 seconds` for another writer's, and each coupled change is one: an approvals choice clearing unknown and setting or clearing off, Codex's hooks with the list of files wired, the idle-compaction clear, and the repair that sets unknown for every recorded client; a record that cannot be read gives every client's approvals choice as unknown, never on, and a database that is not one is moved aside, said loudly, and replaced by such a record; the journal mode leaves no file beside the database on a read-only open, and a transaction a killed writer left is rolled back by the first open that may write, a read-only command's too, which rewrites the database to its committed state, the only way any reader can read it; a database that is not one is replaced in one step, its bytes kept under a name no other takes and a complete record built under a temporary name renamed over it, so no reader finds the record missing; once a database has existed for a home a durable mark beside it says so, and from then a missing or empty database reads as unknown for every client and the older file is never imported again; the database is made `0600`, and a link or anything not a regular file at its name is refused for reading and writing; deleting both the database and its mark resets install's record: the next command reads `install-state.json` again as on a first run, so an off chosen since the upgrade is forgotten where the older file said on; only install, uninstall and the config commands write it, and no hook reads or writes it [V]
+  sib:   none -- an off the developer chose forgotten, or an approval install wrote that uninstall cannot find, because two commands changed the record at once, is what this prevents, not a behaviour
+  serves: N9
+  touches: D970 D361 D390
+# the owner's ruling 3 (as `D970`); he accepted that SQLite locks internally: the system holds that lock and drops it when its process dies, so there is no holder to judge and nothing to take over; `src/server/install-state.ts`; the reset by deleting both the database and its mark, and the rollback by a read-only command, are the coordinator's decisions under the owner's delegation (`D878`), 2026-11-23
+
+D977 2026-11-23 [I] amends D976
+  trig:  install's record cannot be locked: a filesystem that locks no file (some network mounts), or another command holding it past the wait [I]
+  resp:  the record reads as unknown for every client, and doctor, install, uninstall and the config commands say it could not be locked or written, never that it could not be read; nothing is moved aside on a lock's account; a write that fails so says so plainly and records nothing [I]
+  sib:   none -- a record that is healthy but unlockable called unreadable, and moved aside as if damaged, is what this prevents, not a behaviour
+  serves: N9
+  touches: D976 D970
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the review of the bindings unit: the journal's own database does not work where file locks fail either, so this is no new limit; with fcntl's locks failing (`ENOLCK`) node 24's SQLite answers "database is locked" (`SQLITE_BUSY`)
+
+D978 2026-11-23 [I] amends D972
+  trig:  doctor runs where the bindings directory already exists with a mode that lets another user write it [I]
+  resp:  doctor warns, naming the directory and its mode, that another user can write a binding there; nothing changes the mode itself [I]
+  sib:   none -- a group- or world-writable bindings directory used in silence, where another user can point a project at a store of theirs, is what this prevents, not a behaviour
+  serves: N9 N23
+  touches: D972
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the review of the bindings unit
+
+D979 2026-11-23 [I] amends D975
+  trig:  an older build, still open after the upgrade, writes `bindings.json` or `install-state.json` [I]
+  resp:  this build keeps each file as it first read it (bindings.json's bytes beside the bindings, install-state.json's in the record at its import), and doctor warns when either file has changed since, saying an older treecontext is still writing here and naming what differs: each fingerprint and the store it names now, and whether a binding file of this build's shadows it; each top-level key of the install record; nothing is merged; what an older build writes only into a client's own settings (approvals its `config tool-approvals on` writes, say, with no change to install-state.json) is not noticed: this build then reads those approvals as the developer's own, and uninstall leaves them [I]
+  sib:   none -- a project repointed since the upgrade resolving to its old store in an older build, or approvals an older build wrote that this build then takes for the developer's, with nothing saying so, is what this prevents, not a behaviour
+  serves: N9 N23
+  touches: D975 D976
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the review of the bindings unit, which staged an older build run after the upgrade; the owner accepted that older builds see a frozen file, with a restart note: this makes the case visible and nothing more
+
+D980 2026-11-23 [I] amends D970
+  trig:  install writes a client's file (Claude Code's settings, Codex's or Antigravity CLI's hooks file) beside a temporary file another writer left [I]
+  resp:  each writer's temporary file is created exclusively under a random name, and a leftover is removed by its age alone, past an hour; no process id is judged alive or dead anywhere in the install record, the bindings or the client files [I]
+  sib:   none -- a live writer's temporary file removed because its process id belongs to another numbering of processes and reads as gone, its rename then failing, is what this prevents, not a behaviour
+  serves: N9
+  touches: D970 D976
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the review of the bindings unit: `sweepTemps` kept finding 46's weakness (confirmed by a staged run)
+
 D995 2026-11-23 [I]
   resp:  a pre-migration backup remnant quarantined beside a store under its `*.suspect-*` name, or a crashed `VACUUM INTO` snapshot left as a `*.tmp` file matching the runner's own temporary pattern, is reported by `treecontext doctor` in its migration-backups section with its size and age and a fix line stating it is safe to remove by hand; nothing deletes a suspect file automatically because it may be the only copy of something; a temporary file older than `1 day` whose name matches the runner's own pattern is removed at the start of the next pre-migration backup, while recent temporary files and foreign `.tmp` files are left alone [I]
   ->     structural
