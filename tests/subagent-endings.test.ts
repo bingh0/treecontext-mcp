@@ -1015,6 +1015,28 @@ describe('the client\'s lists of background tasks in either order, each applied 
     })
   })
 
+  it('#36 (D991): a session\'s stop releases the reply of a subagent with no run, however it keeps those of a run\'s lanes: no list can undo the stop of a subagent no run names', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      launch(db, 't2', 'r1', 's2', 15)
+      lane(db, 's1', 'a1', 'r1', 16)
+      // An Agent-tool subagent of s1 (no run), holding a reply of its own.
+      registerSubagent(db, 's1', 'a2', 'Explore', MAIN, 16)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 17)).toBe(true)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a2' }, reply, 17)).toBe(true)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a2' })).toEqual(reply)
+      // s2's launch keeps the run live; s1's stop settles both of s1's.
+      expect(stopCarriedBy(db as never, 's1', 20, sessionEndNoticer(EXIT_REASON))).toEqual([])
+    })
+    expect(rows(w.dbPath!, "SELECT agent_id, ended, reply IS NOT NULL AS held, reply_at IS NOT NULL AS held_at FROM session_registry WHERE agent_id IN ('a1', 'a2') ORDER BY agent_id")).toEqual([
+      { agent_id: 'a1', ended: ENDED_NO_STOP, held: 1, held_at: 1 },
+      { agent_id: 'a2', ended: ENDED_NO_STOP, held: 0, held_at: 0 },
+    ])
+  })
+
   it('#36: the relaunch\'s result settles the run; a list naming the earlier launch after it brings no lane back, and the earlier launch\'s own result releases the reply (D524, D913, D914)', async () => {
     const w = world()
     await openCaptureWorld(w)
