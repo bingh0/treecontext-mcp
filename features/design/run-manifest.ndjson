@@ -46,9 +46,12 @@
 {"file":"backup-visibility.feature","title":"doctor points out an orphaned spared backup","status":"passed"}
 {"file":"backup-visibility.feature","title":"doctor points out an orphaned verified backup and names the reclaim command","status":"passed"}
 {"file":"backup-visibility.feature","title":"doctor prints no backup section when no backups exist","status":"passed"}
+{"file":"backup-visibility.feature","title":"doctor reports a crashed pre-migration temp file with its size and age","status":"passed"}
+{"file":"backup-visibility.feature","title":"doctor reports a quarantined suspect backup with its size and age and leaves it on disk","status":"passed"}
 {"file":"backup-visibility.feature","title":"doctor reports each pre-migration backup and the total","status":"passed"}
 {"file":"backup-visibility.feature","title":"every backup warning carries its remediation in the fix channel","status":"passed"}
 {"file":"backup-visibility.feature","title":"files not matching the pre-migration pattern are invisible to doctor","status":"passed"}
+{"file":"backup-visibility.feature","title":"foreign temp files not matching the pre-migration temp pattern are invisible to doctor","status":"passed"}
 {"file":"config-file.feature","title":"a config flag with no path is a parse error","status":"passed"}
 {"file":"config-file.feature","title":"a corrupt config file does not block doctor","status":"passed"}
 {"file":"config-file.feature","title":"a corrupt config file does not block install","status":"passed"}
@@ -179,27 +182,34 @@
 {"file":"store-as-arbiter.feature","title":"the doctor's view of role holders is one read-only SELECT","status":"passed"}
 {"file":"store-as-arbiter.feature","title":"two drains claim disjoint batches","status":"passed"}
 {"file":"store-as-arbiter.feature","title":"two same-namespace library writers cannot double a curated entry","status":"passed"}
-{"file":"store-bindings.feature","title":"a corrupt bindings file is side-filed, never overwritten","status":"passed"}
+{"file":"store-bindings.feature","title":"a binding carried forward after a repoint went past follows its predecessor","status":"passed"}
+{"file":"store-bindings.feature","title":"a binding file still being written defers the write, never the answer","status":"passed"}
+{"file":"store-bindings.feature","title":"a corrupt binding file is side-filed, never overwritten","status":"passed"}
 {"file":"store-bindings.feature","title":"a deep backlog with no capture gaps warns that nothing is draining","status":"passed"}
 {"file":"store-bindings.feature","title":"a directory bound under another spelling of its own path keeps its journal","status":"passed"}
 {"file":"store-bindings.feature","title":"a hand-written .git file cannot steal a path-bound project's journal","status":"passed"}
-{"file":"store-bindings.feature","title":"a held bindings lock defers the write, never the answer","status":"passed"}
 {"file":"store-bindings.feature","title":"a legacy sticky answers a read-only lookup","status":"passed"}
 {"file":"store-bindings.feature","title":"a linked worktree resolves to the project it was cut from","status":"passed"}
-{"file":"store-bindings.feature","title":"a lock left by a dead writer cannot block persistence","status":"passed"}
 {"file":"store-bindings.feature","title":"a monorepo sibling can never be handed the other sibling's journal","status":"passed"}
 {"file":"store-bindings.feature","title":"a pair whose git store never landed on disk is a dangling binding, not a split","status":"passed"}
 {"file":"store-bindings.feature","title":"a project that gains a remote keeps its journal","status":"passed"}
 {"file":"store-bindings.feature","title":"a repo-local core.worktree cannot point identity at another project","status":"passed"}
+{"file":"store-bindings.feature","title":"a repoint stopped part way is finished by running it again","status":"passed"}
 {"file":"store-bindings.feature","title":"a store merely named like a derived split is not reported","status":"passed"}
-{"file":"store-bindings.feature","title":"a symlinked bindings file is refused for reading and writing","status":"passed"}
+{"file":"store-bindings.feature","title":"a symlinked binding file is refused for reading and writing","status":"passed"}
+{"file":"store-bindings.feature","title":"a symlinked bindings directory is refused for reading and writing","status":"passed"}
+{"file":"store-bindings.feature","title":"a writer that died mid-write cannot block persistence","status":"passed"}
 {"file":"store-bindings.feature","title":"an already-bound project is never re-pointed by succession","status":"passed"}
-{"file":"store-bindings.feature","title":"an unrecognized bindings version is preserved the same way","status":"passed"}
+{"file":"store-bindings.feature","title":"an older build's bindings.json is honoured entry by entry and never written","status":"passed"}
+{"file":"store-bindings.feature","title":"an unrecognized binding version is preserved the same way","status":"passed"}
 {"file":"store-bindings.feature","title":"an unsafe stored value is dropped and re-derived while its neighbors survive","status":"passed"}
 {"file":"store-bindings.feature","title":"backup never mints a binding for an unbound directory","status":"passed"}
+{"file":"store-bindings.feature","title":"concurrent first bindings of one project agree on one store","status":"passed"}
 {"file":"store-bindings.feature","title":"concurrent first resolutions all keep their bindings","status":"passed"}
 {"file":"store-bindings.feature","title":"doctor counts the dedup keys that cover more than one content","status":"passed"}
+{"file":"store-bindings.feature","title":"doctor names a binding whose store is not on disk","status":"passed"}
 {"file":"store-bindings.feature","title":"doctor names a bound store that has never held anything","status":"passed"}
+{"file":"store-bindings.feature","title":"doctor names a carried-forward binding a repoint went past","status":"passed"}
 {"file":"store-bindings.feature","title":"doctor names a split without writing a binding","status":"passed"}
 {"file":"store-bindings.feature","title":"doctor reports the capture debt of the store this directory is bound to","status":"passed"}
 {"file":"store-bindings.feature","title":"git init above a bound subdirectory discloses, never adopts","status":"passed"}

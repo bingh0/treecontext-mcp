@@ -86,5 +86,183 @@
   "test": "tests/session-ends.test.ts",
   "filter": "rows it reads",
   "note": "finding 45: the same rows, read without the partial index (a scan of every old session). The review's own form of this mutant kept `s.ended IS NULL` and so kept the index: an equivalent mutant, found as a survivor on the table's first run, 2026-11-24"
+ },
+ {
+  "name": "notes2: successor chosen by key, not by start",
+  "file": "src/persistence/session-registry.ts",
+  "find": "if (s && s.started_at >= at && (s.started_at < start || (s.started_at === start && id < (to ?? id)))) { to = id; start = s.started_at }",
+  "replace": "if (s && s.started_at >= at && to === null) { to = id; start = s.started_at }",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "chooses the successor by its start",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: a subagent bounded by its first start",
+  "file": "src/persistence/session-registry.ts",
+  "find": "${bound === null ? '' : ` AND ${life} <= ?`}",
+  "replace": "${bound === null ? '' : ` AND started_at <= ?`}",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "latest life",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: no schema check when the lock fails",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "if (refused instanceof SchemaVersionError) throw markAfterBegin(refused)",
+  "replace": "void refused",
+  "test": "tests/server/schema-write-guard.test.ts",
+  "filter": "note 1",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: the lock may go on a virtual table",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": " AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY rootpage LIMIT 1",
+  "replace": " ORDER BY rootpage LIMIT 1",
+  "test": "tests/server/schema-write-guard.test.ts",
+  "filter": "never a virtual one",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: leftover fork markers are not swept",
+  "file": "src/session-beacon.ts",
+  "find": "if (name.startsWith('fork-moved-from-')) {",
+  "replace": "if (name.startsWith('fork-moved-from-') && name === '') {",
+  "test": "tests/fork-moved-from-sweep.test.ts",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: a list relists a launch another session holds",
+  "file": "src/workflow-runs.ts",
+  "find": "const relistable = `${ofChain} AND ended_at IS NULL",
+  "replace": "const relistable = `${held ? '(? IS NOT NULL AND ? IS NOT NULL)' : ofChain} AND ended_at IS NULL",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "#42, held",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: a worker with no tie has no parent to walk to",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "if (w) { cur = w.started_by ?? w.parent_session; continue }",
+  "replace": "if (w) { cur = w.started_by; continue }",
+  "test": "tests/worker-tie-reads.test.ts",
+  "filter": "declares as its parent",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: a linked client session is not its worker's",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "const w = (worker.get(cur) ?? linked?.get(cur)) as",
+  "replace": "const w = (worker.get(cur)) as",
+  "test": "tests/worker-tie-reads.test.ts",
+  "filter": "linked to a worker",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: a run's starters leave out its workers",
+  "file": "src/worker-starts.ts",
+  "find": ".filter((r) => r.workflow_run === run || (r.kind === 'worker' && r.agent_id === WORKER_AGENT_ID && workflowRunOfStarter(db, r.session_id) === run))",
+  "replace": ".filter((r) => r.workflow_run === run)",
+  "test": "tests/worker-tie-reads.test.ts",
+  "filter": "placed by its ticket alone",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: the tie walk has no loop guard",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "while (cur !== null && !seen.has(cur)) {",
+  "replace": "while (cur !== null) {",
+  "test": "tests/worker-tie-reads.test.ts",
+  "filter": "tie cycle",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "notes2: a leg's sessions leave out the /clear continuation",
+  "file": "src/runs.ts",
+  "find": "return [...new Set([...sessionsContinuing(h, leg.sessionId), ...laneSessionsWithMoved(h, leg.sessionId, leg.agentId)])]",
+  "replace": "return [...new Set([leg.sessionId, ...laneSessionsWithMoved(h, leg.sessionId, leg.agentId)])]",
+  "test": "tests/key-lookup.test.ts",
+  "filter": "under the continuing session",
+  "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"
+ },
+ {
+  "name": "diet: the prompt test misses a notification after whitespace",
+  "file": "src/door-tools.ts",
+  "find": "prompt.trimStart().startsWith(TASK_NOTIFICATION_OPEN)",
+  "replace": "prompt.startsWith(TASK_NOTIFICATION_OPEN)",
+  "test": "tests/door-tools.test.ts",
+  "note": "hook import diet (#65), review M5: unlit until tests/door-tools.test.ts"
+ },
+ {
+  "name": "diet: a stop first refused by the store is not kept",
+  "file": "src/hooks/stop.ts",
+  "find": "else holdAtOutage(dbPath, input, { hook: 'stop', at, refusal, wait, ...(extra ? { extra } : {}) })",
+  "replace": "else void holdAtOutage",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "first event to meet a locked store",
+  "note": "hook import diet (#65), review M11: unlit until this row's test"
+ },
+ {
+  "name": "f45b: no triggers",
+  "file": "src/persistence/migrations/050_clear_carrier.ts",
+  "find": "    if (placed) for (const ddl of CARRIER_TRIGGER_DDL) db.exec(ddl)",
+  "replace": "    void placed",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45, the second review script (2026-11-23)"
+ },
+ {
+  "name": "f45b: move back old carrier",
+  "file": "src/fork-move.ts",
+  "find": "    const now = lineHolderOf(db, held) ?? held",
+  "replace": "    const now = held",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45, the second review script (2026-11-23)"
+ },
+ {
+  "name": "f45b: own start keeps line",
+  "file": "src/session-ends.ts",
+  "find": "  const ownLine = o.source !== 'compact' && registryHasColumn(db, CARRIER_COLUMN) ? `, ${CARRIER_COLUMN} = NULL` : ''",
+  "replace": "  const ownLine = ''",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45, the second review script (2026-11-23)"
+ },
+ {
+  "name": "f45b: started again keeps line",
+  "file": "src/session-ends.ts",
+  "find": "  if (registryHasColumn(db, CARRIER_COLUMN)) db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = ? AND agent_id = ''`).run(sessionId)",
+  "replace": "  void 0",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45, the second review script (2026-11-23)"
+ },
+ {
+  "name": "f45b: second link carries again",
+  "file": "src/session-ends.ts",
+  "find": "if (prior?.value !== value && hasRegistry(db)",
+  "replace": "if (hasRegistry(db)",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45, the second review script (2026-11-23)"
+ },
+ {
+  "name": "f45b: proc_from kept",
+  "file": "src/session-ends.ts",
+  "find": "  const own = registryHasColumn(db, PROC_FROM_COLUMN) ? `, ${PROC_FROM_COLUMN} = NULL` : ''",
+  "replace": "  const own = ''",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45, the second review script (2026-11-23)"
+ },
+ {
+  "name": "f45b: no self carry",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  if (bound === null) {\n    db.prepare(",
+  "replace": "  if (false) {\n    db.prepare(",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45, the second review script (2026-11-23)"
  }
 ]

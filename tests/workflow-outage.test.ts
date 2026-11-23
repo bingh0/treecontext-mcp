@@ -776,6 +776,28 @@ describe('what a held event keeps of its receipt (D653)', () => {
     } finally { h.done() }
   }, LONG)
 
+  it('a main agent\'s stop that is the first event to meet a locked store waits whole beside it with its turn text, marked with the outage, and the drain lands it', async () => {
+    const h = await home('first-held-stop-')
+    const other = new DatabaseSync(h.path)
+    try {
+      other.exec('BEGIN IMMEDIATE')
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const { main: stop } = await import('../src/hooks/stop.js')
+      await stop({ hook_event_name: 'Stop', session_id: 'S1', cwd: h.root, last_assistant_message: 'done', stop_hook_active: true })
+      vi.restoreAllMocks()
+      other.exec('ROLLBACK')
+      const held = readPendingLines(h.path).map(heldEventOfLine)
+      expect(held.map((e) => ({ hook: e.door?.hook, outage: e.door?.outage, extra: e.door?.extra }))).toEqual([
+        { hook: 'stop', outage: expect.stringMatching(/locked/i), extra: expect.objectContaining({ text: 'done' }) },
+      ])
+      expect(rowsOf(h.path, "SELECT 1 FROM staging WHERE role = 'assistant'")).toEqual([])
+      await drain(h.path)
+      expect(rowsOf(h.path, "SELECT CAST(content AS TEXT) AS text FROM nodes WHERE session_key = 'S1' AND json_extract(metadata_json, '$.role') = 'assistant'"))
+        .toEqual([{ text: 'done' }])
+      expect(readPendingLines(h.path)).toEqual([])
+    } finally { try { other.close() } catch { /* closed */ } h.done() }
+  }, LONG)
+
   it('#17: a held stop keeps the turn text its hook read from the transcript; the next turn written there meanwhile is not taken for it', async () => {
     const h = await home('held-stop-')
     try {
