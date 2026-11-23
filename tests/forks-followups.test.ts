@@ -15,9 +15,7 @@ import { FlatStore } from '../src/flat-store.js'
 import { registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
 import { registerSubagentLeg, legOf, type LegRef } from '../src/persistence/leg-registry.js'
 import { recordForkLinkMoving, moveRow } from '../src/fork-move.js'
-import { markMovedFromLink, movedFromPath, pruneMovedFrom } from '../src/fork-owner.js'
-import { forkLinkOf } from '../src/persistence/fork-links.js'
-import { existsSync } from 'node:fs'
+import { ownerOf } from '../src/fork-owner.js'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { createServer } from '../src/server/server.js'
 import { resolveStagedCapRefusals } from '../src/persistence/cap-refusals.js'
@@ -188,13 +186,18 @@ describe('Neon 1 (second reading): a briefed leg moved to a branch, its late sto
   }
 })
 
-describe('Neon 3 (second reading): a session\'s moved-from marker stays while work moved from its line is open or its rows wait to be drained', () => {
+// Neon 3 (second reading) asked that a session's moved-from marker stay
+// while work moved from its /clear line was open or its rows waited for the
+// drain. Finding 41 of the beta.5 review retired the marker: the owner is
+// read from the link's moved set alone, which the move committed, so there
+// is no marker whose life could end too soon.
+describe('Neon 3 (second reading), finding 41: an event under a session of the origin\'s /clear line reads the moved work at the branch from the link alone', () => {
   const lanes = (db: DatabaseSync, session: string, at: number): void => {
     db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run('t1', 'r1', session, at)
     registerSubagent(db as never, session, 'a2', 'Explore', MAIN, at + 1)
     db.prepare("UPDATE session_registry SET workflow_run = 'r1' WHERE session_id = ? AND agent_id = 'a2'").run(session)
   }
-  it('A: /clear, then /branch: the origin\'s marker stays while the work moved from its /clear line is live', async () => {
+  it('A: /clear, then /branch: the earlier session and the origin both resolve the moved launch and lane to the branch, before and after they end', async () => {
     const { s, path } = await fresh()
     await s.close()
     onDb(path, (db) => {
@@ -204,34 +207,15 @@ describe('Neon 3 (second reading): a session\'s moved-from marker stays while wo
       registerSelf(db as never, 'S1', MAIN, 111)
       db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
       end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
-      markMovedFromLink(path, forkLinkOf(db as never, 'S2'))
-      expect(existsSync(movedFromPath(path, 'S1'))).toBe(true)
-      // S1 resumed while t1 and a2 are still live at the branch.
-      pruneMovedFrom(db as never, path, 'S1')
-      expect(existsSync(movedFromPath(path, 'S1'))).toBe(true)
-      // Once the moved work has ended, the marker goes.
+      for (const from of ['S0', 'S1']) {
+        expect(ownerOf(db as never, { sessionId: from, taskId: 't1' }), from).toBe('S2')
+        expect(ownerOf(db as never, { sessionId: from, agentId: 'a2' }), from).toBe('S2')
+      }
       db.prepare("UPDATE workflow_launches SET ended_at = 200 WHERE task_id = 't1'").run()
       db.prepare("UPDATE session_registry SET stopped_at = 199 WHERE agent_id = 'a2'").run()
-      pruneMovedFrom(db as never, path, 'S1')
-      expect(existsSync(movedFromPath(path, 'S1'))).toBe(false)
-    })
-  })
-  it('B: the moved work ended, the origin\'s marker stays while rows staged under it wait for the drain', async () => {
-    const { s, path } = await fresh()
-    s.store.insertStaging({ sessionId: 'S1', role: 'assistant', toolName: 'Bash', timestamp: 112, content: 'Tool: Bash\nInput:\n{}\nOutput:\nok', agentId: 'a2', agentType: 'Explore' })
-    await s.close()
-    onDb(path, (db) => {
-      registerSelf(db as never, 'S1', MAIN, 100)
-      lanes(db, 'S1', 101)
-      end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
-      markMovedFromLink(path, forkLinkOf(db as never, 'S2'))
-      db.prepare("UPDATE workflow_launches SET ended_at = 200 WHERE task_id = 't1'").run()
-      db.prepare("UPDATE session_registry SET stopped_at = 199 WHERE agent_id = 'a2'").run()
-      pruneMovedFrom(db as never, path, 'S1')
-      expect(existsSync(movedFromPath(path, 'S1'))).toBe(true)
-      db.prepare('UPDATE staging SET processed = 1').run()
-      pruneMovedFrom(db as never, path, 'S1')
-      expect(existsSync(movedFromPath(path, 'S1'))).toBe(false)
+      expect(ownerOf(db as never, { sessionId: 'S1', taskId: 't1' })).toBe('S2')
+      // Control: another session, no link reaching it, is its own owner.
+      expect(ownerOf(db as never, { sessionId: 'S9', taskId: 't1' })).toBe('S9')
     })
   })
 })

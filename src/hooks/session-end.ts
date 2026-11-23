@@ -26,14 +26,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // fork's own end, which dropped its prompt row (N-C), once that end has
     // acted: an end held beside the store has not, and the drain lets the
     // marker go when it lands it (ingestion.ts), after any "resume" end of
-    // the original landed before it has written the link's markers.
+    // the original landed before it has upgraded the link.
     if (acted) forgetAwaitsPrompt(dbPath, sessionId)
-    // F7, D905, K6: a /branch's original ends with the reason "resume"; a
-    // fork its end upgraded to a branch (the fork's start ran first, its
-    // prompt id waiting) is told its line at its next prompt, and the
-    // link's moved-from markers are written. Only an end whose prompt id a
-    // fork's start left waiting beside the store opens the store for it,
-    // once, after the end's own hold: every other end costs one stat.
+    // F7, D905: a /branch's original ends with the reason "resume"; a fork
+    // its end upgraded to a branch (the fork's start ran first, its prompt
+    // id waiting) is told its line at its next prompt. Only an end whose
+    // prompt id a fork's start left waiting beside the store opens the
+    // store for it, once, after the end's own hold: every other end costs
+    // one stat.
     const promptId = input['prompt_id']
     if (input['reason'] === 'resume' && typeof promptId === 'string' && promptId !== '' && existsSync(awaitsPromptPath(dbPath, promptId))) {
       try {

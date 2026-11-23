@@ -677,7 +677,7 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
     noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: spawned }), agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
   }
   if (spawned && typeof session_id === 'string') {
-    const line = legPointerFor(dbPath, actingSessionAt(dbPath, { sessionId: session_id, agentId: spawned }, (p) => openHookDb(p)), spawned)
+    const line = legPointerFor(dbPath, actingSessionAt(dbPath, { sessionId: session_id, agentId: spawned }, (p) => openHookDb(p, { readonly: true })), spawned)
     if (line && replaying() !== null) {
       // The moment to add a line beside the tool's result has passed.
       replayGap({

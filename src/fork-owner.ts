@@ -24,22 +24,23 @@
  *     since (K4).
  * Otherwise the session itself.
  *
- * The hooks reach it through hooks/fork-acting.ts actingSessionOf, behind
- * the marker beside the store that a session's work was moved
- * (fork-moved-from-<id>): a session no link moved work from costs one stat
- * and resolves to itself. The drain calls ownerOf behind the same marker.
+ * The hooks reach it through hooks/fork-acting.ts actingSessionOf, the
+ * drain directly. It reads only what the move committed (finding 41 of the
+ * beta.5 review): the link's moved set, written in the transaction that
+ * moved the rows, never a marker written beside the store after it, which a
+ * crash or a refused write between the two left missing, so that an event
+ * under the original's id acted on nothing. A store where no fork was ever
+ * linked costs one read of its index and resolves every event to its own
+ * session; an agent registered in the event's own session, one more.
  *
  * A LEAF of the persistence layer (round three of the re-key's reviews):
- * it imports node, fork-links, session-registry and session-beacon only,
+ * it imports fork-links and session-registry only,
  * never the server, runs, hooks or session-ends layers, so the drain,
  * workflow-runs and flat-store can read it without an import cycle
  * (tests/import-cycles.test.ts).
  */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { FORK_LINK_PREFIX, FORKS_OF_PREFIX, forkLinkOf, forksOf, movedNow, type ForkLink } from './persistence/fork-links.js'
 import { SESSION_LINK_PREFIX, hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
-import { sessionsDir } from './session-beacon.js'
 
 export interface OwnerQuery {
   sessionId: string
@@ -59,61 +60,13 @@ export interface OwnerQuery {
 
 const MAX_HOPS = 64
 
-const safeName = (s: string): string => s.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128)
-
-/** The marker beside the store that a link moved work from this session. */
-export function movedFromPath(dbPath: string, sessionId: string): string {
-  return join(sessionsDir(dbPath), `fork-moved-from-${safeName(sessionId)}`)
-}
-/** Written where a link that took work is recorded, for its origin and
- *  every session its moved set names as `from`. */
-export function markMovedFrom(dbPath: string, sessionId: string): void {
-  try { mkdirSync(sessionsDir(dbPath), { recursive: true, mode: 0o700 }); writeFileSync(movedFromPath(dbPath, sessionId), '', { mode: 0o600 }) } catch { /* its late events act under its own id */ }
-}
-/** The marker for a link's origin and each session it moved work from. */
-export function markMovedFromLink(dbPath: string, link: ForkLink | null): void {
-  const m = movedNow(link)
-  if (link === null || link.origin === null || m === null) return
-  for (const s of new Set([link.origin, ...m.tasks.map((t) => t.from), ...m.lanes.map((l) => l.from)])) markMovedFrom(dbPath, s)
-}
-/** A session's marker goes once no work moved from it is still open (its
- *  moved launches all ended, its moved lanes all stopped or settled):
- *  read at its start. */
-export function pruneMovedFrom(db: RegistryHandle, dbPath: string, sessionId: string): void {
-  const p = movedFromPath(dbPath, sessionId)
-  if (!existsSync(p)) return
-  try {
-    if (!movedWorkOpen(db, sessionId)) rmSync(p, { force: true })
-  } catch { /* kept: costs a read at its agent events */ }
-}
-
-/** Whether work a link moved from `sessionId` is still open where it went. */
-function movedWorkOpen(db: RegistryHandle, sessionId: string): boolean {
-  const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
-  // Neon 3 (second reading): work moved from any session of this /clear
-  // line (a /branch after a /clear moves what the line's first session
-  // opened), and rows of the line still waiting for the drain, which reads
-  // the marker to stamp them at their owner.
-  const line = new Set(registryChainOf(db, sessionId))
-  try {
-    const ids = [...line]
-    if (db.prepare(`SELECT 1 FROM staging WHERE processed = 0 AND session_id IN (${ids.map(() => '?').join(', ')}) LIMIT 1`).get(...ids) !== undefined) return true
-  } catch { /* no staging table: nothing waits */ }
-  for (const c of candidateOrigins(db, sessionId)) {
-    for (const f of forksOf(db, c)) {
-      const m = movedNow(f.link)
-      if (m === null) continue
-      for (const t of m.tasks.filter((x) => line.has(x.from))) {
-        const r = db.prepare('SELECT 1 FROM workflow_launches WHERE task_id = ? AND ended_at IS NULL').get(t.task)
-        if (r !== undefined) return true
-      }
-      for (const l of m.lanes.filter((x) => line.has(x.from))) {
-        const r = db.prepare(`SELECT 1 FROM session_registry WHERE agent_id = ? AND stopped_at IS NULL${ended}`).get(l.agent)
-        if (r !== undefined) return true
-      }
-    }
-  }
-  return false
+/** Whether the store holds any fork link naming its origin: none, and no
+ *  link can have moved work (one read of the store_config index, the
+ *  ordinary case of every event). */
+function anyForkLinked(db: RegistryHandle): boolean {
+  // The prefix's range: every key that starts with it, by the index.
+  const hi = FORKS_OF_PREFIX.slice(0, -1) + String.fromCharCode(FORKS_OF_PREFIX.charCodeAt(FORKS_OF_PREFIX.length - 1) + 1)
+  return cachedHandle(db).prepare('SELECT 1 FROM store_config WHERE key >= ? AND key < ? LIMIT 1').get(FORKS_OF_PREFIX, hi) !== undefined
 }
 
 /** The sessions a link that moved work of `s`'s /clear line can have as
@@ -173,8 +126,9 @@ export function ownerOf(db: RegistryHandle, q: OwnerQuery): string {
   const task = typeof q.taskId === 'string' && q.taskId !== '' ? q.taskId : null
   if (agent === null && task === null && q.start !== true) return s
   try {
+    if (agent !== null && hasRegistry(db) && cachedHandle(db).prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, agent) !== undefined) return s
+    if (!anyForkLinked(db)) return s
     if (agent !== null && hasRegistry(db)) {
-      if (db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, agent) !== undefined) return s
       const moved = movedHolder(db, s, 'lane', agent)
       if (moved !== null) return moved
     }

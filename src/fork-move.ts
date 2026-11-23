@@ -156,8 +156,11 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
   const notWorker = kind ? " AND COALESCE(kind, '') != 'worker'" : ''
   const runList = [...runs]
   // Neon 6B: a lane of a moved run started after the fork's start is the
-  // original's (a relaunch of the run after it was resumed).
-  const ofRuns = lanesCol && runList.length > 0 ? `workflow_run IN (${inList(runList.length)}) AND stopped_at IS NULL AND started_at <= ?` : '0'
+  // original's (a relaunch of the run after it was resumed). Finding 37:
+  // so is one started again after it (its latest life, the bound the
+  // Agent tool's lanes below are read by): it had stopped by the fork's
+  // start, and its life now is the resumed original's.
+  const ofRuns = lanesCol && runList.length > 0 ? `workflow_run IN (${inList(runList.length)}) AND stopped_at IS NULL AND ${life} <= ?` : '0'
   const liveTool = `${lanesCol ? 'workflow_run IS NULL AND ' : ''}stopped_at IS NULL${ended ? ' AND ended IS NULL' : ''} AND ${life} <= ?`
   const lanes = db.prepare(
     `SELECT session_id, agent_id${carrier ? `, ${CARRIER_COLUMN} AS carried` : ', NULL AS carried'} FROM session_registry

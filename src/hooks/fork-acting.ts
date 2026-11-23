@@ -1,32 +1,30 @@
 /**
  * The hooks' entry to owner resolution (D904, fork-owner.ts): the session
- * whose rows an event's registry or launch act reads, behind the marker
- * beside the store that a link moved work from the event's session. A
- * session no link moved work from costs one stat and resolves to itself.
+ * whose rows an event's registry or launch act reads, from what the store
+ * holds (the moved sets the links committed; finding 41 of the beta.5
+ * review: never a marker beside the store, which could be missing while
+ * the move it stood for had committed). A store where no fork was ever
+ * linked resolves every event to its own session in one indexed read.
  * The hook layer supplies what the leaf cannot import: a replay's recorded
  * moment, and the words a "resume" end is recorded with.
  */
-import { existsSync } from 'node:fs'
-import { movedFromPath, ownerOf, type OwnerQuery } from '../fork-owner.js'
+import { ownerOf, type OwnerQuery } from '../fork-owner.js'
 import type { RegistryHandle } from '../persistence/session-registry.js'
 import { replaying } from './replay-context.js'
 import { sessionEndNoticer } from '../session-ends.js'
 
 /** The session whose rows an event's registry or launch act reads (the
- *  rule of fork-owner.ts), behind the marker: a hook's entry point. */
-export function actingSessionOf(db: RegistryHandle, dbPath: string, q: OwnerQuery): string {
-  try {
-    if (!existsSync(movedFromPath(dbPath, q.sessionId))) return q.sessionId
-  } catch { return q.sessionId }
+ *  rule of fork-owner.ts): a hook's entry point. */
+export function actingSessionOf(db: RegistryHandle, _dbPath: string, q: OwnerQuery): string {
   const at = q.at ?? replaying()?.at
   return ownerOf(db, { ...q, ...(at !== undefined ? { at } : {}), resumeEndNoticer: sessionEndNoticer('resume') })
 }
 
-/** actingSessionOf on its own short connection, opened only behind the
- *  marker: a hook with no connection open yet. */
+/** actingSessionOf on its own short connection: a hook with no connection
+ *  open yet. A store that cannot be opened is read as having moved
+ *  nothing: the event's own session. */
 export function actingSessionAt(dbPath: string, q: OwnerQuery, open: (path: string) => { close(): void } & RegistryHandle): string {
   try {
-    if (!existsSync(movedFromPath(dbPath, q.sessionId))) return q.sessionId
     const db = open(dbPath)
     try { return actingSessionOf(db, dbPath, q) } finally { db.close() }
   } catch { return q.sessionId }

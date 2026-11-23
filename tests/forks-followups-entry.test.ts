@@ -17,7 +17,7 @@ import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
 import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
 import { recordForkLink, forkLinkOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
-import { markMovedFromLink, movedFromPath } from '../src/fork-owner.js'
+import { ownerOf } from '../src/fork-owner.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { awaitsPromptPath, markAwaitsPrompt, takeForkTell } from '../src/hooks/fork-event.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
@@ -58,9 +58,7 @@ function branched(w: CaptureWorld): ForkLink {
     launch(db, 't1', 'r1', 'S1', T0 + 10); lane(db, 'S1', 'a2', 'r1', T0 + 11)
     end(db, 'S1', 'resume', T0 + 20)
     registerSelf(db as never, 'S2', self, T0 + 21)
-    const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' })
-    markMovedFromLink(w.dbPath!, link)
-    return link
+    return recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' })
   })
 }
 
@@ -133,10 +131,10 @@ describe('3(c): a fork\'s prompt-id marker goes at the fork\'s own end', () => {
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(true)
     dispatch(w, 'session-end', { session_id: 'S1', hook_event_name: 'SessionEnd', reason: 'resume', prompt_id: 'P7' })
     // The fork's end dropped its prompt row: no upgrade, no work moved, so
-    // no moved-from marker or tell was owed.
+    // no owner but the original's or tell was owed.
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ origin: null, kind: 'unknown' })
     expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S1' }])
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(false)
+    expect(onStore(w, (db) => ownerOf(db as never, { sessionId: 'S1', taskId: 't1' }))).toBe('S1')
   }, 120_000)
   it('control: another session\'s end leaves it', async () => {
     const w = await world()
@@ -161,7 +159,7 @@ describe('the review\'s held-end gap: a fork\'s prompt-id marker stays while its
       }
     })
   }
-  it('the original\'s "resume" end and then the fork\'s exit, both held, landed by the drain in that order: the fork is a branch, the markers written, the fork to be told', async () => {
+  it('the original\'s "resume" end and then the fork\'s exit, both held, landed by the drain in that order: the fork is a branch, the work read there, the fork to be told', async () => {
     const w = await world()
     waiting(w)
     // The door is closed for both sessions (an outage, an upgrade window):
@@ -175,16 +173,16 @@ describe('the review\'s held-end gap: a fork\'s prompt-id marker stays while its
     await drainStaging(w)
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
     expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2' }])
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(true)
+    expect(onStore(w, (db) => ownerOf(db as never, { sessionId: 'S1', taskId: 't1' }))).toBe('S2')
     expect(takeForkTell(w.dbPath!, 'S2')).toBe(true)
     // Its own end landed after: the marker went then.
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
   }, 120_000)
-  it('the same two ends live, in that order: the markers written at the original\'s end, the marker gone at the fork\'s', async () => {
+  it('the same two ends live, in that order: the work moved at the original\'s end, the prompt-id marker gone at the fork\'s', async () => {
     const w = await world()
     waiting(w)
     dispatch(w, 'session-end', { session_id: 'S1', hook_event_name: 'SessionEnd', reason: 'resume', prompt_id: 'P7' })
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(true)
+    expect(onStore(w, (db) => ownerOf(db as never, { sessionId: 'S1', taskId: 't1' }))).toBe('S2')
     dispatch(w, 'session-end', { session_id: 'S2', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
@@ -198,7 +196,7 @@ describe('the review\'s held-end gap: a fork\'s prompt-id marker stays while its
     await drainStaging(w)
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toBeNull()
     expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S1' }])
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(false)
+    expect(onStore(w, (db) => ownerOf(db as never, { sessionId: 'S1', taskId: 't1' }))).toBe('S1')
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
   }, 120_000)
 })
@@ -226,8 +224,8 @@ describe('3(b): a run whose result waited out an outage under the original, move
   }, 120_000)
 })
 
-describe('Neon 4 (second reading): a held "resume" end that upgrades a fork when the drain lands it writes the link\'s markers', () => {
-  it('the drain lands the original\'s end: the fork is a branch with the work, the moved-from marker is written, the fork is to be told, the prompt id no longer waits', async () => {
+describe('Neon 4 (second reading): a held "resume" end that upgrades a fork when the drain lands it moves the work to it', () => {
+  it('the drain lands the original\'s end: the fork is a branch with the work, an event under the original reads it there, the fork is to be told, the prompt id no longer waits', async () => {
     const w = await world()
     onStore(w, (db) => {
       registerSelf(db as never, 'S1', self, T0)
@@ -243,7 +241,7 @@ describe('Neon 4 (second reading): a held "resume" end that upgrades a fork when
     await drainStaging(w)
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
     expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2' }])
-    expect(existsSync(movedFromPath(w.dbPath!, 'S1'))).toBe(true)
+    expect(onStore(w, (db) => ownerOf(db as never, { sessionId: 'S1', taskId: 't1' }))).toBe('S2')
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'p1'))).toBe(false)
     expect(takeForkTell(w.dbPath!, 'S2')).toBe(true)
   }, 120_000)

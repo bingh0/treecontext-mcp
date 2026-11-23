@@ -15,7 +15,7 @@ import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
 import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
 import { recordForkLink, forkLinkOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
-import { markMovedFromLink, ownerOf } from '../src/fork-owner.js'
+import { ownerOf } from '../src/fork-owner.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
 import { markForkPending } from '../src/hooks/fork-event.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
@@ -168,8 +168,7 @@ describe('Neon 10 (second reading): a start of the original made before its firs
       if (fork) {
         end(db, 'S1', 'resume', T0 + 20)
         registerSelf(db as never, 'S2', self, T0 + 21)
-        const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' } as ForkLink)
-        markMovedFromLink(w.dbPath!, link)
+        recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 21, startedAt: T0 + 21, start: 'seen', sign: 'test' } as ForkLink)
       }
     })
     await replay(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 's4', agent_type: 'workflow-subagent' }, T0 + 12, 'n10-start')

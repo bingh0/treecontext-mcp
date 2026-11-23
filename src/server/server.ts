@@ -35,7 +35,7 @@ import { shieldResponse, defaultShieldConfig, cleanShieldDir, cleanLegacyShieldD
 import { serializeUnderCeiling, exceedsCeiling, exportOverCeilingMessage } from './reply-ceiling.js'
 import { SessionStats } from './session-stats.js'
 import { activeIndexCap, envIndexCapOverride, INDEX_CAP_ENV_FLOOR, STORE_BUDGET_CONFIG_KEY } from '../persistence/capture-constants.js'
-import { resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
+import { readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
 import { dbg, warn } from '../debug.js'
 import type { FlatStore } from '../flat-store.js'
 import { MAIN_WRITER, stampMetadata, WRITER_STAMP_KEYS, type WriterStamp } from '../persistence/session-registry.js'
@@ -422,9 +422,20 @@ export function createServer(
   // + a small directory listing) since a beacon can appear shortly after the
   // server starts (SessionStart hook racing the first tool call) and a
   // unanimous read can turn ambiguous when a second session comes up.
+  // Finding 47 (D893): the cached match stands only while the client's pid
+  // beacon still names its session. A /branch keeps the client's process
+  // (and this server) and its start rewrites that beacon to the branch:
+  // the beacon is the fact, read again (one small file) before the cache
+  // is used; one that names another session drops the cache. A beacon
+  // gone or unreadable leaves the cached match as it was.
   let cachedPidResolution: CcSessionResolution | null = null
   const resolveCcSession = (): CcSessionResolution => {
-    if (cachedPidResolution) return cachedPidResolution
+    if (cachedPidResolution) {
+      const dbPath = getInfo().storePath
+      const now = dbPath ? readSessionBeacon(dbPath, serverOpts.claudePid ?? process.ppid) : null
+      if (now === null || now.cc_session_id === cachedPidResolution.ccSessionId) return cachedPidResolution
+      cachedPidResolution = null
+    }
     const explicit = typeof serverOpts.ccSessionId === 'function'
       ? serverOpts.ccSessionId()
       : (serverOpts.ccSessionId ?? null)

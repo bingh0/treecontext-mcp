@@ -384,7 +384,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // owner where a fork's link moved it (a late stop under the original's
     // id); the stop's own rows and its list keep the session the client
     // sent. With no link that moved this subagent, `lane` is `ref`.
-    const laneSession = ref ? actingSessionAt(dbPath, { sessionId: ref.sessionId, agentId: ref.agentId }, (p) => openHookDb(p, { timeoutMs: STOP_GUARD_TIMEOUT_MS })) : null
+    const laneSession = ref ? actingSessionAt(dbPath, { sessionId: ref.sessionId, agentId: ref.agentId }, (p) => openHookDb(p, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })) : null
     const lane = ref && laneSession !== null ? { sessionId: laneSession, agentId: ref.agentId } : null
 
     // The guard read, once, on its own budget (STOP_GUARD_TIMEOUT_MS, by

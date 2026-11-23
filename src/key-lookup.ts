@@ -31,8 +31,8 @@ import {
   type LegRegistration, type PhantomPass,
 } from './persistence/leg-registry.js'
 import { agentWriterOf, workflowLaneStateOf, laneRegistrationOf, ENDED_NO_STOP, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
-import { laneSessionsWithMoved, ownerOf } from './fork-owner.js'
-import { OUTCOME_NO_STOP, sessionsContinuing } from './subagent-endings.js'
+import { ownerOf } from './fork-owner.js'
+import { OUTCOME_NO_STOP } from './subagent-endings.js'
 import type { ProcessProbe } from './persistence/process-probe.js'
 import { SUBAGENT_SUMMARY_KIND } from './handoff.js'
 import { parseMeta } from './dedup-identity.js'
@@ -41,7 +41,7 @@ import { writerOf } from './references.js'
 import { RUN_META_KEY, KEY_META_KEY } from './run-kinds.js'
 import {
   checkpointsUnder, inEffectAmong, inEffectLine, briefsOfKey, runOpenOf, importedLegsOf, importedRunRowsOf, importedBriefsCount,
-  numberWords, HANDOFF_CLAIMS_KEY,
+  numberWords, legSessionsOf, HANDOFF_CLAIMS_KEY,
   type CheckpointRecord, type RunReadHandle, type ImportedLeg,
 } from './runs.js'
 
@@ -149,15 +149,6 @@ export function importedLegsNotRegistered(
 ): ImportedLeg[] {
   const here = new Set(registrations.map((l) => `${l.sessionId}\0${l.agentId}`))
   return importedLegsOf(db, treeId, run).filter((i) => !here.has(`${i.leg.sessionId}\0${i.leg.agentId}`))
-}
-
-/** The sessions a subagent leg's rows sit in: its registration's session
- *  and every session that continues it across a /clear (a reviewer briefed
- *  under one session writes and stops under the one a /clear made, D489,
- *  D966), then every session a fork's link moved the lane from (D904). */
-function legSessionsOf(db: RunReadHandle, leg: Pick<LegRegistration, 'agentId' | 'sessionId'>): string[] {
-  const h = db as unknown as RegistryHandle
-  return [...new Set([...sessionsContinuing(h, leg.sessionId), ...laneSessionsWithMoved(h, leg.sessionId, leg.agentId)])]
 }
 
 /** The SQL that picks a leg's lane (D289's recipe): a worker's lane is its
