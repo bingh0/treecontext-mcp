@@ -401,7 +401,7 @@ describe('the registry around legs and workers', () => {
       for (const c of ['proc_start_token', 'client_sessions']) db.exec(`ALTER TABLE session_registry DROP COLUMN ${c}`)
       setPragma(db, 'user_version = 31')
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[32, 'additive'], [33, 'additive'], [34, 'additive'], [35, 'additive'], [36, 'additive'], [37, 'additive'], [38, 'additive'], [39, 'additive'], [40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [51, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[32, 'additive'], [33, 'additive'], [34, 'additive'], [35, 'additive'], [36, 'additive'], [37, 'additive'], [38, 'additive'], [39, 'additive'], [40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [50, 'additive'], [51, 'additive']])
       const cols = (db.prepare('PRAGMA table_info(session_registry)').all() as Array<{ name: string }>).map((c) => c.name)
       for (const [name] of LEG_REGISTRY_COLUMNS) expect(cols, name).toContain(name)
       // A second run of the reconcile adds nothing and fails on nothing.
@@ -418,10 +418,10 @@ describe('the registry around legs and workers', () => {
       registerSelf(db, 's1', MAIN, 1)
       registerSubagent(db, 's1', 'a1', 'tester', MAIN, 2)
       // Back to the shape 030 left: no leg columns, no run indexes.
-      db.exec('DROP INDEX idx_session_registry_run; DROP INDEX idx_nodes_checkpoint_number; DROP INDEX idx_nodes_run; DROP INDEX IF EXISTS idx_session_registry_untied_workers')
+      db.exec('DROP INDEX idx_session_registry_run; DROP INDEX idx_nodes_checkpoint_number; DROP INDEX idx_nodes_run; DROP INDEX IF EXISTS idx_session_registry_untied_workers; DROP INDEX idx_session_registry_live; DROP INDEX idx_session_registry_carried; DROP INDEX idx_session_registry_watched; DROP TRIGGER trg_session_registry_carried; DROP TRIGGER trg_session_registry_placed; DROP TRIGGER trg_workflow_launches_carried; DROP TRIGGER trg_staging_main_life; DROP TRIGGER trg_held_events_main_life')
       for (const c of ['kind', 'door', 'identity', 'run', 'run_key', 'key_src', 'key_candidates', 'brief_id', 'checkpointer', 'checkpointed_by',
         'start_checkpoints', 'parent_session', 'parent_src', 'parent_declared', 'ticket_minted_at', 'ticket_raw', 'ticket_absent', 'can_write',
-        'host', 'pid', 'proc_start', 'proc_start_token', 'processes', 'send_backs', 'ended', 'noticed_at', 'noticed_by', 'opened_runs', 'cap_refused', 'key_settled_from', 'client_sessions']) {
+        'host', 'pid', 'proc_start', 'proc_start_token', 'processes', 'send_backs', 'ended', 'noticed_at', 'noticed_by', 'opened_runs', 'cap_refused', 'key_settled_from', 'client_sessions', 'carried_by', 'proc_from']) {
         db.exec(`ALTER TABLE session_registry DROP COLUMN ${c}`)
       }
       setPragma(db, 'user_version = 30')
@@ -431,12 +431,15 @@ describe('the registry around legs and workers', () => {
       expect(retirePhantoms(db, { noticedBy: 'session-start hook', probe: probe({}) }).retired).toEqual([])
       expect(retireAllSubagents(db, 's1', 3)).toBe(1)
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[31, 'additive'], [32, 'additive'], [33, 'additive'], [34, 'additive'], [35, 'additive'], [36, 'additive'], [37, 'additive'], [38, 'additive'], [39, 'additive'], [40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [51, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[31, 'additive'], [32, 'additive'], [33, 'additive'], [34, 'additive'], [35, 'additive'], [36, 'additive'], [37, 'additive'], [38, 'additive'], [39, 'additive'], [40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [50, 'additive'], [51, 'additive']])
       expect(hasLegColumns(db)).toBe(true)
     } finally { db.close() }
     expect(registration('s1', 'a1')).toMatchObject({ agent_type: 'tester', stopped_at: 3, run: null, send_backs: 0 })
     expect(raw<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_session_registry_run', 'idx_nodes_checkpoint_number', 'idx_nodes_run') ORDER BY name").map((r) => r.name))
       .toEqual(['idx_nodes_checkpoint_number', 'idx_nodes_run', 'idx_session_registry_run'])
+    // Migration 050's triggers (D969), dropped above, are back after the climb.
+    expect(raw<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_%' AND tbl_name IN ('workflow_launches', 'session_registry', 'staging', 'held_events') ORDER BY name").map((r) => r.name))
+      .toEqual(['trg_held_events_main_life', 'trg_session_registry_carried', 'trg_session_registry_placed', 'trg_staging_main_life', 'trg_workflow_launches_carried'])
   })
 })
 

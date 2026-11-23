@@ -113,9 +113,10 @@ export function parseForkLink(value: string | undefined | null): ForkLink | null
  *  moved from, the moment of the move, and where the move was undone. */
 export interface MovedSet {
   at: number
-  tasks: Array<{ task: string; from: string }>
+  /** `carried`: the session a /clear had carried the row to (D966), put back with it. */
+  tasks: Array<{ task: string; from: string; carried?: string }>
   /** `merged`: the fork held a row of that agent id already; the two are one row now. */
-  lanes: Array<{ agent: string; from: string; merged?: true }>
+  lanes: Array<{ agent: string; from: string; merged?: true; carried?: string }>
   back?: { at: number; why: string }
 }
 
@@ -126,9 +127,9 @@ function movedOf(v: unknown): MovedSet | null {
   const back = o['back'] as Record<string, unknown> | undefined
   return {
     at: typeof o['at'] === 'number' ? o['at'] : 0,
-    tasks: objs(o['tasks']).flatMap((y) => (typeof y['task'] === 'string' && typeof y['from'] === 'string' ? [{ task: y['task'], from: y['from'] }] : [])),
+    tasks: objs(o['tasks']).flatMap((y) => (typeof y['task'] === 'string' && typeof y['from'] === 'string' ? [{ task: y['task'], from: y['from'], ...(typeof y['carried'] === 'string' ? { carried: y['carried'] } : {}) }] : [])),
     lanes: objs(o['lanes']).flatMap((y) => (typeof y['agent'] === 'string' && typeof y['from'] === 'string'
-      ? [{ agent: y['agent'], from: y['from'], ...(y['merged'] === true ? { merged: true as const } : {}) }]
+      ? [{ agent: y['agent'], from: y['from'], ...(y['merged'] === true ? { merged: true as const } : {}), ...(typeof y['carried'] === 'string' ? { carried: y['carried'] } : {}) }]
       : [])),
     ...(back && typeof back['at'] === 'number' && typeof back['why'] === 'string' ? { back: { at: back['at'], why: back['why'] } } : {}),
   }

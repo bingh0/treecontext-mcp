@@ -39,6 +39,7 @@ import { homeEnv, markClaudeCodeInstalled, redirectHome } from '../helpers/home.
 import { writeFakeCodex, writeCodexPassThrough, developerTrustsCodexHooks } from '../journal/standins.js'
 import { readCodexHooksTrust, parseCodexVersion } from '../../src/server/codex-client.js'
 import { codexVerdictOf, compareVersions, blockHookKeys, codexHooksBlock, CODEX_INSTALL_PROBE_TIMEOUT_MS, CODEX_CAPTURE_FLOOR, CODEX_HOOK_EVENTS, type CodexFileVerdict } from '../../src/server/codex-hooks.js'
+import { readRecord } from '../helpers/install-record.js'
 
 const homes: string[] = []
 afterEach(() => {
@@ -267,7 +268,7 @@ describe.skipIf(process.platform === 'win32')('a Codex whose reading of its hook
     const run = install(h, env)
     expect(run.status, run.out).not.toBe(0)
     expect(existsSync(hooksPath(h))).toBe(false)
-    const state = JSON.parse(readFileSync(join(h, '.treecontext', 'install-state.json'), 'utf8')) as { createdFiles?: Record<string, unknown>; codexHooks?: unknown }
+    const state = readRecord<{ createdFiles?: Record<string, unknown>; codexHooks?: unknown }>(h)!
     expect(state.createdFiles?.[hooksPath(h)]).toBeUndefined()
     expect(state.codexHooks).toBeUndefined()
   }, 120_000)

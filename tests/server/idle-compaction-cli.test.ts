@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { spawnCli } from '../helpers/cli-spawn.js'
 import { markClaudeCodeInstalled } from '../helpers/home.js'
+import { readRecord } from '../helpers/install-record.js'
 
 // Idle compaction through the real CLI (D290, D304, D338) in the corners the
 // charter scenarios do not reach: no `claude` on PATH at all, and a client
@@ -87,7 +88,7 @@ describe.skipIf(!posix)('idle compaction through the CLI', () => {
   const withKey = (home: string, body: string): void => {
     writeFileSync(join(home, '.claude', 'settings.json'), body)
   }
-  const stateFile = (home: string): string => join(home, '.treecontext', 'install-state.json')
+  const record = (home: string): Record<string, unknown> => readRecord(home)!
 
   test('install then uninstall: the key install wrote is taken out, foreign settings stay, and the record is spent', () => {
     const home = sandbox()
@@ -96,7 +97,7 @@ describe.skipIf(!posix)('idle compaction through the CLI', () => {
     const install = spawnCli(['install', '--yes'], { home, env })
     expect(install.status, install.out).toBe(0)
     expect(settings(home)['idleCompaction']).toBe(false)
-    expect(JSON.parse(readFileSync(stateFile(home), 'utf8'))).toHaveProperty(['idleCompaction', join(home, '.claude', 'settings.json')])
+    expect(record(home)).toHaveProperty(['idleCompaction', join(home, '.claude', 'settings.json')])
     const uninstall = spawnCli(['uninstall', '--yes'], { home, env })
     expect(uninstall.status, uninstall.out).toBe(0)
     expect(uninstall.stdout).toMatch(/idle compaction setting that install wrote removed/)
@@ -104,7 +105,7 @@ describe.skipIf(!posix)('idle compaction through the CLI', () => {
     expect(Object.hasOwn(after, 'idleCompaction')).toBe(false)
     expect(after['model']).toBe('opus')
     expect(after['autoCompactEnabled']).toBe(true)
-    expect(JSON.parse(readFileSync(stateFile(home), 'utf8'))).not.toHaveProperty('idleCompaction')
+    expect(record(home)).not.toHaveProperty('idleCompaction')
   })
 
   test('a false the user set: install says nothing and writes no record, uninstall leaves the key', () => {
@@ -116,7 +117,7 @@ describe.skipIf(!posix)('idle compaction through the CLI', () => {
     expect(install.stdout.split('\n').filter((l) => /idle.?compaction/i.test(l))).toEqual([])
     // The record file holds install's tool approvals (D390), and no
     // idle-compaction record: the key is the user's.
-    const state = JSON.parse(readFileSync(stateFile(home), 'utf8')) as Record<string, unknown>
+    const state = record(home)
     expect(state).not.toHaveProperty('idleCompaction')
     const uninstall = spawnCli(['uninstall', '--yes'], { home, env })
     expect(uninstall.status, uninstall.out).toBe(0)
@@ -134,7 +135,7 @@ describe.skipIf(!posix)('idle compaction through the CLI', () => {
     expect(uninstall.status, uninstall.out).toBe(0)
     expect(settings(home)['idleCompaction']).toBe(true)
     expect(uninstall.stdout).not.toMatch(/idle compaction setting that install wrote removed/)
-    expect(JSON.parse(readFileSync(stateFile(home), 'utf8'))).not.toHaveProperty('idleCompaction')
+    expect(record(home)).not.toHaveProperty('idleCompaction')
   })
 
   test('a later install says nothing about the key it wrote on an earlier run', () => {

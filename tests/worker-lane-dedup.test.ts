@@ -234,7 +234,7 @@ describe('migration 033: the worker index, every existing row\'s identity kept',
     expect(new Set((before as Array<{ dedup_class: string }>).map((r) => r.dedup_class))).toEqual(new Set(['curated', 'auto', 'run']))
     try {
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[33, 'additive'], [34, 'additive'], [35, 'additive'], [36, 'additive'], [37, 'additive'], [38, 'additive'], [39, 'additive'], [40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [51, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[33, 'additive'], [34, 'additive'], [35, 'additive'], [36, 'additive'], [37, 'additive'], [38, 'additive'], [39, 'additive'], [40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [50, 'additive'], [51, 'additive']])
       expect(ident()).toEqual(before)
       expect(curatedSql()).toBe(curatedBefore)
       const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'idx_nodes_worker_curated_fp'").get() as { sql: string }).sql

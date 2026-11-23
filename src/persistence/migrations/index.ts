@@ -48,10 +48,11 @@ import m046 from './046_worker_starters.js'
 import m047 from './047_note_lane_index.js'
 import m048 from './048_recovery_snapshot_tool_column.js'
 import m049 from './049_guessed_curated_reclass.js'
+import m050 from './050_clear_carrier.js'
 import m051 from './051_workflow_launch_list_seen.js'
 
 /** All known migrations, ordered by version ascending. */
-export const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m051]
+export const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m050, m051]
 
 /** The highest schema version this build understands. */
 export const maxSupportedVersion = migrations.at(-1)!.version

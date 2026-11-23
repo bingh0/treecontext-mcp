@@ -28,7 +28,8 @@ import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '..
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { mcpOver, parseTool } from '../world.js'
-import { recordSessionLink, buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.js'
+import { buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.js'
+import { recordClearLink } from '../../../src/session-ends.js'
 import { briefsForPacket } from '../../../src/brief-policy.js'
 import { openRunsOf, composeRunsSection } from '../../../src/packet-runs.js'
 
@@ -778,7 +779,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
       // ruling): the main agent's session is the one that continued the
       // session whose workflow was killed, so those lanes are in its chain.
       const db = new DatabaseSync(w.dbPath!)
-      try { recordSessionLink(db as never, w.launchSession!, w.killedSession) } finally { db.close() }
+      try { recordClearLink(db as never, w.launchSession!, w.killedSession) } finally { db.close() }
     }
     expect(w.lanesWithout).toHaveLength(Number(without))
     expect(withSummary).toHaveLength(1)
