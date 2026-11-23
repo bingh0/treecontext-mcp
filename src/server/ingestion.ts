@@ -20,7 +20,7 @@ import {
   SESSION_NS_ANNOTATION_TTL_SECS,
 } from '../persistence/capture-constants.js'
 import { CORRELATED_ECHO_OUTCOMES } from '../persistence/store.js'
-import { StoreLockedError } from '../errors/index.js'
+import { SchemaVersionError, StoreLockedError } from '../errors/index.js'
 import { extractInsertEcho, extractRefusalId, isInsertEchoTool, extractStatusNamespace, isStatusEchoTool } from './echo-correlation.js'
 import {
   writeSessionNamespaceAnnotation,
@@ -219,6 +219,7 @@ export class IngestionLoop {
     this.sweepIntervalMs = opts.sweepIntervalMs ?? 300_000
     this.stagingMaxBytes = opts.stagingMaxBytes ?? STAGING_MAX_BYTES
     this.schemaCeiling = opts.schemaCeiling ?? maxSupportedVersion
+    if (opts.schemaCeiling !== undefined) this.ctx.store.database.setWriteSchemaCeiling?.(opts.schemaCeiling)
     this.onBatch = opts.onBatch ?? null
     this.storeFor = opts.storeFor ?? null
     this.drainLease = opts.drainLease ?? null
@@ -245,7 +246,8 @@ export class IngestionLoop {
     try {
       if (this.ctx.store.liveSchemaVersion() <= this.schemaCeiling) this.healEchoes()
     } catch (err) {
-      warn('[IngestionLoop] echo heal at start failed (the sweep retries):', err)
+      if (err instanceof SchemaVersionError) this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+      else warn('[IngestionLoop] echo heal at start failed (the sweep retries):', err)
     }
 
     const loop = async () => {
@@ -405,35 +407,43 @@ export class IngestionLoop {
       this.stepAside(live)
       return 0
     }
-    const purged = this.ctx.store.purgeProcessedStaging()
-    if (purged > 0) {
-      dbg('sweep', `Purged ${purged} old processed staging rows`)
-    }
-    const anchors = this.ctx.store.pruneDedupAnchors()
-    if (anchors > 0) {
-      dbg('sweep', `Pruned ${anchors} expired dedup anchors`)
-    }
-    // §7.8 annotations (review 2026-08-15, C#5): session ids never
-    // recycle, so nothing ever overwrites `session-*.ns.json` and the
-    // directory grows one file per session forever — taxing the readdir
-    // that rung-3 identity resolution performs on every insert.
-    // NOT single-writer: runSweep has its own timer (see start()) and
-    // takes no drain lease, so every capture-enabled server over this
-    // store sweeps concurrently. That is safe rather than coordinated —
-    // the unlink is idempotent and a lost race lands in the swallowing
-    // catch — but only the logged count is affected by it, so do not
-    // build anything here that assumes exclusivity.
-    if (this.storePath) {
-      const annotations = sweepSessionNamespaceAnnotations(this.storePath, SESSION_NS_ANNOTATION_TTL_SECS)
-      if (annotations > 0) {
-        dbg('sweep', `Swept ${annotations} stale session namespace annotations`)
+    try {
+      const purged = this.ctx.store.purgeProcessedStaging()
+      if (purged > 0) {
+        dbg('sweep', `Purged ${purged} old processed staging rows`)
       }
+      const anchors = this.ctx.store.pruneDedupAnchors()
+      if (anchors > 0) {
+        dbg('sweep', `Pruned ${anchors} expired dedup anchors`)
+      }
+      // §7.8 annotations (review 2026-08-15, C#5): session ids never
+      // recycle, so nothing ever overwrites `session-*.ns.json` and the
+      // directory grows one file per session forever — taxing the readdir
+      // that rung-3 identity resolution performs on every insert.
+      // NOT single-writer: runSweep has its own timer (see start()) and
+      // takes no drain lease, so every capture-enabled server over this
+      // store sweeps concurrently. That is safe rather than coordinated —
+      // the unlink is idempotent and a lost race lands in the swallowing
+      // catch — but only the logged count is affected by it, so do not
+      // build anything here that assumes exclusivity.
+      if (this.storePath) {
+        const annotations = sweepSessionNamespaceAnnotations(this.storePath, SESSION_NS_ANNOTATION_TTL_SECS)
+        if (annotations > 0) {
+          dbg('sweep', `Swept ${annotations} stale session namespace annotations`)
+        }
+      }
+      // The echo heal, one bounded page per sweep (ECHO_REINDEX_PAGE).
+      const healed = healEchoIndex(this.ctx.store.database, this.echoHealAfter)
+      this.echoHealAfter = healed.last
+      if (healed.healed > 0) dbg('sweep', `Healed ${healed.healed} treecontext echoes drained without their index boundary`)
+      return purged
+    } catch (err) {
+      if (err instanceof SchemaVersionError) {
+        this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+        return 0
+      }
+      throw err
     }
-    // The echo heal, one bounded page per sweep (ECHO_REINDEX_PAGE).
-    const healed = healEchoIndex(this.ctx.store.database, this.echoHealAfter)
-    this.echoHealAfter = healed.last
-    if (healed.healed > 0) dbg('sweep', `Healed ${healed.healed} treecontext echoes drained without their index boundary`)
-    return purged
   }
 
   /**
@@ -552,8 +562,14 @@ export class IngestionLoop {
         if (g.toolUseId) this.resolveCall(g.toolUseId, g.sessionId, gap.nodeId, 'capture-gap')
         // An event that could not wait through the upgrade is counted in the
         // window's report, told once at a session's start.
-        if (g.notKept && span === null) { try { addToReplayReport(db, { notKept: 1 }) } catch { /* the gap row says it */ } }
+        if (g.notKept && span === null) {
+          try { addToReplayReport(db, { notKept: 1 }) } catch (reportErr) {
+            if (reportErr instanceof SchemaVersionError) throw reportErr
+            /* the gap row says it */
+          }
+        }
       } catch (err) {
+        if (err instanceof SchemaVersionError) throw err
         all = false
         warn('[IngestionLoop] A dropped hook event could not be recorded as a capture gap (retried next tick):', err)
       }
@@ -581,6 +597,10 @@ export class IngestionLoop {
       this.foldsJudged = true
       dbg('ingest', 'fold memories past the echo window judged after the first drain', { judged })
     } catch (err) {
+      if (err instanceof SchemaVersionError) {
+        this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+        return
+      }
       dbg('ingest', 'fold memory expiry not run (tried again next tick)', { error: err instanceof Error ? err.message : String(err) })
     }
   }
@@ -599,6 +619,10 @@ export class IngestionLoop {
       try {
         this.drainLease.client.tryAcquire('drain', this.drainLease.ttlSecs)
       } catch (err) {
+        if (err instanceof SchemaVersionError) {
+          this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+          return 0
+        }
         dbg('ingest', 'tick — drain lease not held', {
           reason: err instanceof StoreLockedError ? 'foreign holder' : String(err),
         })
@@ -610,25 +634,35 @@ export class IngestionLoop {
     // not this drain's to work. Read here — after the lease is taken, so
     // a standby never pays for it, and BEFORE the byte valve, so no valve
     // tombstone is written against a schema this build does not know.
-    // One PRAGMA, no lock. A store OLDER than the build never gets here
-    // running: the open migrated it.
+    // One PRAGMA, no lock; every write transaction below re-checks under
+    // BEGIN IMMEDIATE (D928) so an upgrade after this read still writes
+    // nothing. A store OLDER than the build never gets here running: the
+    // open migrated it.
     const live = this.ctx.store.liveSchemaVersion()
     if (live > this.schemaCeiling) {
       this.stepAside(live)
       return 0
     }
-    // D3 byte valve: rows are never dropped for count reasons — any
-    // backlog drains in full. Only when unprocessed staging BYTES exceed
-    // the valve are oldest WHOLE sessions dropped, one capture-gap
-    // tombstone each, so the journal records its own holes (JF-6).
-    await this.applyStagingByteValve()
+    try {
+      // D3 byte valve: rows are never dropped for count reasons — any
+      // backlog drains in full. Only when unprocessed staging BYTES exceed
+      // the valve are oldest WHOLE sessions dropped, one capture-gap
+      // tombstone each, so the journal records its own holes (JF-6).
+      await this.applyStagingByteValve()
 
-    // D314, D279: events the hooks could not write while the store
-    // refused them sit in the gap ledger beside the store; the drain is the
-    // store's next writer, so each becomes a capture-gap row now, at the
-    // moment it was dropped. A ledger record lost here is retried never:
-    // the claim renamed it, so a failed insert is logged, not repeated.
-    if (this.storePath) await this.recordHookGaps(this.storePath)
+      // D314, D279: events the hooks could not write while the store
+      // refused them sit in the gap ledger beside the store; the drain is the
+      // store's next writer, so each becomes a capture-gap row now, at the
+      // moment it was dropped. A ledger record lost here is retried never:
+      // the claim renamed it, so a failed insert is logged, not repeated.
+      if (this.storePath) await this.recordHookGaps(this.storePath)
+    } catch (err) {
+      if (err instanceof SchemaVersionError) {
+        this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+        return 0
+      }
+      throw err
+    }
     // D519, D607: client events a hook kept pending beside the store while
     // the store could not take them (an earlier build's schema, a busy
     // store) are moved into held_events, never journaled.
@@ -703,6 +737,10 @@ export class IngestionLoop {
           if (raw) settleCutGaps(raw, this.storePath)
         }
       } catch (err) {
+        if (err instanceof SchemaVersionError) {
+          this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+          return 0
+        }
         dbg('ingest', 'pending held events not moved (read again next tick)', { error: err instanceof Error ? err.message : String(err) })
       }
     }
@@ -721,6 +759,10 @@ export class IngestionLoop {
         if (n > 0) dbg('ingest', 'rows of placed lanes stamped anew', { rows: n })
       }
     } catch (err) {
+      if (err instanceof SchemaVersionError) {
+        this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+        return 0
+      }
       dbg('ingest', 'placed lanes not stamped anew (tried again next tick)', { error: err instanceof Error ? err.message : String(err) })
     }
 
@@ -728,7 +770,16 @@ export class IngestionLoop {
     // ours — two drains get disjoint batches by construction, and the
     // double-ingestion hazard the drain lock existed to prevent is gone
     // at the SQL layer. A crashed drain's claims expire by TTL.
-    const rows = this.ctx.store.claimStagingBatch(this.claimant, this.options.batchSize, STAGING_CLAIM_TTL_SECS)
+    let rows: ReturnType<Persistence['claimStagingBatch']>
+    try {
+      rows = this.ctx.store.claimStagingBatch(this.claimant, this.options.batchSize, STAGING_CLAIM_TTL_SECS)
+    } catch (err) {
+      if (err instanceof SchemaVersionError) {
+        this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+        return 0
+      }
+      throw err
+    }
     if (rows.length === 0) {
       dbg('ingest', 'tick — no claimable staging rows')
       this.judgeFoldsOnce()
@@ -739,8 +790,9 @@ export class IngestionLoop {
     const processedIds: number[] = []
     const deadline = Date.now() + 500  // max 500ms per tick
 
+    let finalizeErr: unknown
     try {
-    for (const row of rows) {
+      for (const row of rows) {
       if (Date.now() > deadline) break  // yield to event loop
       try {
         // C1: every insert this row produces lands in the tree its stamp
@@ -778,6 +830,7 @@ export class IngestionLoop {
               processedIds.push(row.id)
               warn(`[IngestionLoop] Malformed snapshot JSON in staging row ${row.id} — dead-lettered`)
             } catch (gapErr) {
+              if (gapErr instanceof SchemaVersionError) throw gapErr
               warn(
                 `[IngestionLoop] Capture-gap insert for malformed snapshot row ${row.id} also failed (row stays queued):`,
                 gapErr,
@@ -1067,6 +1120,7 @@ export class IngestionLoop {
                   const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg
                   if (moved.settled && row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })
                 } catch (capErr) {
+                  if (capErr instanceof SchemaVersionError) throw capErr
                   dbg('ingest', 'cap refusal heal failed (the refusal stays pending)', { error: capErr instanceof Error ? capErr.message : String(capErr) })
                 }
               }
@@ -1090,6 +1144,7 @@ export class IngestionLoop {
                   const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg
                   if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })
                 } catch (writerErr) {
+                  if (writerErr instanceof SchemaVersionError) throw writerErr
                   dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {
                     error: writerErr instanceof Error ? writerErr.message : String(writerErr),
                   })
@@ -1121,6 +1176,7 @@ export class IngestionLoop {
                 }
               }
             } catch (healErr) {
+              if (healErr instanceof SchemaVersionError) throw healErr
               dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {
                 error: healErr instanceof Error ? healErr.message : String(healErr),
               })
@@ -1166,13 +1222,29 @@ export class IngestionLoop {
         }
         processedIds.push(row.id)
       } catch (err) {
+        if (err instanceof SchemaVersionError) {
+          // D928 (amending D265): the store was migrated past this build
+          // mid-batch. Step aside immediately without incrementing attempts
+          // or writing a capture gap; claims are released for the newer build.
+          this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+          break
+        }
         // Poison-row dead-letter: bump the persistent failure counter; after
         // MAX_INGEST_ATTEMPTS the row is retired with a capture-gap node
         // recording the failure — pre-fix, >= batchSize deterministic
         // failures wedged the drain forever (oldest-first fetch always
         // returned the same rows).
         const errMsg = err instanceof Error ? err.message : String(err)
-        const attempts = this.ctx.store.incrementStagingAttempts(row.id)
+        let attempts: number
+        try {
+          attempts = this.ctx.store.incrementStagingAttempts(row.id)
+        } catch (bumpErr) {
+          if (bumpErr instanceof SchemaVersionError) {
+            this.stepAside(bumpErr.storeVersion ?? this.ctx.store.liveSchemaVersion())
+            break
+          }
+          throw bumpErr
+        }
         if (attempts >= MAX_INGEST_ATTEMPTS) {
           // The row is retired ONLY once its dead-letter record exists. If
           // the dead-letter insert shares the failing dependency (embedder
@@ -1219,21 +1291,31 @@ export class IngestionLoop {
       // interactive tool calls can interleave with batch ingestion.
       await new Promise<void>(resolve => setImmediate(resolve))
     }
-    } finally {
+      } finally {
       // Retire and release in the same breath, even when a row throws
       // out of the loop: claims must never outlive the tick that took
       // them (the TTL is for crashes, never for routine leftovers —
       // amendment 7). The mark is FENCED by claimant: a row reclaimed
       // after our claim expired mid-tick belongs to its new claimant.
-      if (processedIds.length > 0) {
-        const marked = this.ctx.store.markStagingProcessedOwned(processedIds, this.claimant)
-        dbg('ingest', 'batch complete', { processed: marked, attempted: processedIds.length, remaining: rows.length - processedIds.length })
-      }
-      if (processedIds.length < rows.length) {
-        const released = this.ctx.store.releaseStagingClaims(this.claimant)
-        if (released > 0) dbg('ingest', 'released leftover claims', { released })
+      // When stepAside ran mid-batch (D928), it already released all claims
+      // and we must not write processed marks to the newer-schema store.
+      if (!this.steppedAside) {
+        if (processedIds.length > 0) {
+          try {
+            const marked = this.ctx.store.markStagingProcessedOwned(processedIds, this.claimant)
+            dbg('ingest', 'batch complete', { processed: marked, attempted: processedIds.length, remaining: rows.length - processedIds.length })
+          } catch (err) {
+            if (err instanceof SchemaVersionError) this.stepAside(err.storeVersion ?? this.ctx.store.liveSchemaVersion())
+            else finalizeErr = err
+          }
+        }
+        if (!this.steppedAside && processedIds.length < rows.length) {
+          const released = this.ctx.store.releaseStagingClaims(this.claimant)
+          if (released > 0) dbg('ingest', 'released leftover claims', { released })
+        }
       }
     }
+    if (finalizeErr !== undefined) throw finalizeErr
 
     return processedIds.length
   }
@@ -1311,6 +1393,7 @@ export class IngestionLoop {
           },
         )).nodeId
       } catch (err) {
+        if (err instanceof SchemaVersionError) throw err
         warn('[IngestionLoop] Capture-gap tombstone failed — session NOT dropped:', err)
         continue
       }

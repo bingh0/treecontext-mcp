@@ -223,7 +223,9 @@ export { HANDOFF_CLAIMS_KEY }
  * that ran in another store comes back by the handoff into a lane of its
  * own (`handoff:<session>`, D310): its run rows carry the run themselves,
  * its captured rows reach the run through the leg's imported registration
- * row, and every imported row names its writer as imported from its file,
+ * row, a workflow subagent's captured row by the run its file claims for
+ * it (`_handoff_claims._writer_run`: membership evidence, never a writer of
+ * this store's, #32 of the beta.5 review), and every imported row names its writer as imported from its file,
  * never as the file's claim (D165). Bind the run's name twice. Nothing
  * here needs treecontext: any program with the file runs it.
  */
@@ -260,6 +262,7 @@ SELECT n.node_id, n.created_at,
  WHERE json_extract(n.metadata_json, '$.run') = ?1
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND r.run = ?2)
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$._writer_run') = ?1)
+    OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$.${HANDOFF_CLAIMS_KEY}._writer_run') = ?1)
     OR (json_extract(n.metadata_json, '$.run') IS NULL AND r.run IS NULL AND g.rowid IS NOT NULL)
  ORDER BY n.created_at, n.rowid`
 

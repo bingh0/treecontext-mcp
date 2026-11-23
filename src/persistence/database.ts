@@ -36,7 +36,11 @@ export interface Database {
    *  (No `exclusive`: under the WAL mode every store runs in, BEGIN
    *  EXCLUSIVE behaves identically to BEGIN IMMEDIATE — offering it
    *  would promise reader-exclusion it cannot deliver.) */
-  transaction<T>(fn: () => T, opts?: { mode?: 'deferred' | 'immediate' }): T
+  transaction<T>(fn: () => T, opts?: { mode?: 'deferred' | 'immediate'; bypassSchemaCheck?: boolean }): T
+  /** Highest schema version a write transaction on this connection will
+   *  commit against (D928, amending D265). Set once migrations finish at
+   *  open; null leaves transactions unchecked (migrations, raw handles). */
+  setWriteSchemaCeiling?(ceiling: number | null): void
   /** Read or write a pragma. Pass value to write, omit to read. */
   pragma(key: string, value?: unknown): unknown
   /** Close the underlying connection. Safe to call twice. */

@@ -220,6 +220,11 @@ function workerEntryOf(w: RunWorker, below: ReadonlyMap<string, RunWorker[]>, se
     ...(w.parentsDiffer && w.declaredParent !== null ? { parents_differ: parentsDifferLine(w.declaredParent, w.under) } : {}),
     reading: outcome,
     ...(w.summary !== null && outcome === OUTCOME_WITH_SUMMARY ? { summary_pointer: w.summary.id } : {}),
+    // D310, D343, D957: a worker that arrived by import is flagged as an
+    // imported leg is, its summary row with it; a worker registered here
+    // carries neither key, so its entry is as before.
+    ...(w.imported !== undefined ? { imported: { file: w.imported.file, node_id: w.imported.nodeId } } : {}),
+    ...(w.imported !== undefined && w.summary !== null && outcome === OUTCOME_WITH_SUMMARY ? { summary_arrived_by_import: { file: w.summary.importedFrom ?? null } } : {}),
     ...(listed.length > 0 ? { workers: listed } : {}),
   }
 }
