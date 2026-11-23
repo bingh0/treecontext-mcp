@@ -83,6 +83,8 @@ it('51: a starter counted into one open workflow and placed in the other at its 
   const waited = rec('2.1.330', 'workflow-1-subagent-1-worker')
   const parallel = rec('2.1.328', 'two-workflows-at-once')
   const w = await world()
+  // The order is composed from two recordings (D634): each payload is
+  // recorded, but no recording holds two open workflows with a worker.
   // The recorded workflow R is launched; its subagent A starts while a
   // second workflow X (another recording's launch) is open beside it.
   fire(w, waited, [0, 2], 'S1')

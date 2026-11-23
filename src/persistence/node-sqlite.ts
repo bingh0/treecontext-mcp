@@ -415,6 +415,13 @@ export class NodeSqliteDatabase implements Database {
       } catch (err) {
         this.lockTable = null
         try { this.db.exec('ROLLBACK') } catch { /* already gone */ }
+        // A store a newer build changed (the lock table gone with it) answers
+        // as the schema check does, with the restart line, not as the lock's
+        // own failure; the transaction is rolled back, so the check reads
+        // the store's version alone.
+        if (check) {
+          try { checkWriteSchema(this.db) } catch (refused) { throw markAfterBegin(refused) }
+        }
         throw err
       }
     }

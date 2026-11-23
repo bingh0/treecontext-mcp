@@ -318,7 +318,8 @@ export function readSessionNamespaceAnnotation(dbPath: string, sessionId: string
  *  every insert. Files older than the TTL by their own `written_at`
  *  (mtime when unreadable) can only describe finished sessions.
  *  Called from the drain owner's sweep tick — same single-writer
- *  discipline as publishing. Returns the number removed. */
+ *  discipline as publishing. Returns the number of annotations removed
+ *  (the leftover `fork-moved-from-*` markers are removed too, uncounted). */
 export function sweepSessionNamespaceAnnotations(dbPath: string, ttlSecs: number): number {
   const dir = sessionsDir(dbPath)
   if (!existsSync(dir)) return 0
@@ -331,6 +332,14 @@ export function sweepSessionNamespaceAnnotations(dbPath: string, ttlSecs: number
   const now = Date.now() / 1000
   let removed = 0
   for (const name of names) {
+    // A marker an earlier beta.5 build kept for a fork's move (finding 41
+    // retired it: the move is read from the link): nothing reads it, and
+    // nothing prunes it now, so the sweep removes it, here and not in a
+    // hook, which would pay a directory read on every start for it.
+    if (name.startsWith('fork-moved-from-')) {
+      try { unlinkSync(join(dir, name)) } catch { /* raced: the next sweep */ }
+      continue
+    }
     if (!/^session-.+\.ns\.json$/.test(name)) continue
     const path = join(dir, name)
     let writtenAt: number | null = null
