@@ -51,7 +51,7 @@
  */
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { hasRegistry, registryChainOf, registryHasColumn } from './persistence/session-registry.js'
-import { workerLaneOf, legOf, WORKER_AGENT_ID, type LegRegistration } from './persistence/leg-registry.js'
+import { workerLaneOf, legOf, workflowRunOfStarter, WORKER_AGENT_ID, type LegRegistration } from './persistence/leg-registry.js'
 import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, HANDOFF_CLAIMS_KEY } from './run-kinds.js'
 import { legFromFacts } from './run-export.js'
 import { subagentOutcomeOf, sessionsContinuing, laneIdsOfRun, OUTCOME_LIVE, type SubagentOutcome } from './subagent-endings.js'
@@ -71,8 +71,12 @@ const DOOR_LINE_PREFIX = DOOR_LINE_OPENS
 export const WORKER_CALLS_COLUMN: [name: string, decl: string] = ['worker_calls', 'TEXT']
 /** On a worker's registration: the lane that made the call that started it
  *  (a subagent's agent id, or a worker's session), what tied it
- *  (TIED_BY_*), the client's id of that call, and the workflow run the
- *  starter belongs to. Null on a worker no call was tied to. */
+ *  (TIED_BY_*) and the client's id of that call. Null on a worker no call
+ *  was tied to. `worker_of_run` is no longer written or read (D1004): the
+ *  run a tied worker belongs to is its starter's, read through the tie
+ *  (leg-registry.ts workflowRunOfStarter); a tie pass clears what an
+ *  earlier build of beta.5 wrote there, so no stale copy stays to mislead
+ *  a reader of the store. */
 export const WORKER_STARTER_COLUMNS: Array<[name: string, decl: string]> = [
   ['started_by', 'TEXT'],
   ['started_by_src', 'TEXT'],
@@ -386,7 +390,10 @@ export function noteStartingCall(db: RegistryHandle, o: { sessionId: string; age
  *  subagents and its workers; the calls close at the run's result. */
 export function startersOfRun(db: RegistryHandle, run: string | null): StarterRef[] {
   if (run === null || !hasWorkerStartColumns(db) || !registryHasColumn(db, 'workflow_run')) return []
-  return (db.prepare(`SELECT session_id, agent_id FROM session_registry WHERE worker_calls IS NOT NULL AND (workflow_run = ? OR (kind = 'worker' AND worker_of_run = ?))`).all(run, run) as Array<{ session_id: string; agent_id: string }>)
+  // A worker's run is its starter's, read through its tie (D1004): only the
+  // few lanes still holding an open call are read.
+  return (db.prepare(`SELECT session_id, agent_id, kind, workflow_run FROM session_registry WHERE worker_calls IS NOT NULL`).all() as Array<{ session_id: string; agent_id: string; kind: string | null; workflow_run: string | null }>)
+    .filter((r) => r.workflow_run === run || (r.kind === 'worker' && r.agent_id === WORKER_AGENT_ID && workflowRunOfStarter(db, r.session_id) === run))
     .map((r) => ({ sessionId: r.session_id, agentId: r.agent_id }))
 }
 
@@ -419,7 +426,7 @@ export const TIE_UNTIMED_CALL_SEC = 3600
  *  untied stays open this long (an event replayed late), then closes. */
 export const TIE_NAMED_HORIZON_SEC = 86_400
 
-interface Starter { session_id: string; agent_id: string; kind: string | null; workflow_run?: string | null; worker_of_run: string | null; worker_calls: string | null }
+interface Starter { session_id: string; agent_id: string; kind: string | null; workflow_run?: string | null; worker_calls: string | null }
 interface Unbound { session_id: string; agent_type: string | null; run: string | null; run_key: string | null; parent_declared: string | null; started_at: number; started_by?: string | null; started_by_src?: string | null }
 
 const declaredIdOf = (json: string | null): string | null => {
@@ -449,7 +456,8 @@ const SELECT_WORKER = 'SELECT session_id, agent_type, run, run_key, parent_decla
 
 /**
  * Tie the workers whose starting call the journal noted to the lane that
- * made it, and give each the workflow run its starter belongs to. One pass,
+ * made it (the workflow run is the starter's, read through the tie, D1004).
+ * One pass,
  * idempotent; the rules (unit 18's review, "a wrong tie is worse than none"):
  *  - the door's line: a worker it names is the call's when its ticket has
  *    the run and the role one invocation of the command spells and it
@@ -485,9 +493,9 @@ export function tieWorkerStarts(db: RegistryHandle, at: number, close: readonly 
 
 function tiePass(db: RegistryHandle, at: number, close: readonly StarterRef[]): number {
   const workflowCol = registryHasColumn(db, 'workflow_run')
-  const starters = db.prepare(`SELECT session_id, agent_id, kind, ${workflowCol ? 'workflow_run, ' : ''}worker_of_run, worker_calls FROM session_registry WHERE worker_calls IS NOT NULL`).all() as unknown as Starter[]
+  const starters = db.prepare(`SELECT session_id, agent_id, kind, ${workflowCol ? 'workflow_run, ' : ''}worker_calls FROM session_registry WHERE worker_calls IS NOT NULL`).all() as unknown as Starter[]
   let tied = 0
-  if (starters.length === 0) { propagateRuns(db); return 0 }
+  if (starters.length === 0) { clearStaleRuns(db); return 0 }
   const callsOf = new Map(starters.map((s) => [s, callsIn(s.worker_calls)]))
   // Only a call whose window is still open can tie: one past it (or a
   // door line's past its horizon) is closed below without being matched,
@@ -568,7 +576,7 @@ function tiePass(db: RegistryHandle, at: number, close: readonly StarterRef[]): 
     })
     if (keep.length !== calls.length || keep.some((c) => c.tied !== undefined)) save.run(keep.length > 0 ? JSON.stringify(keep) : null, s.session_id, s.agent_id)
   }
-  propagateRuns(db)
+  clearStaleRuns(db)
   return tied
 }
 
@@ -607,34 +615,18 @@ function watchDoorLine(db: RegistryHandle, s: Starter, c: StartingCall, worker: 
     if (c.detaches !== false) return
     const w = db.prepare("SELECT stopped_at, run FROM session_registry WHERE session_id = ? AND agent_id = ?").get(worker, WORKER_AGENT_ID) as { stopped_at: number | null; run: string | null } | undefined
     if (!w || w.stopped_at === null || w.stopped_at > c.at) return
-    noteSighting(cfg, { id: 'worker-door-line', at: c.at, version: null, run: s.workflow_run ?? s.worker_of_run ?? null, task: c.call })
+    noteSighting(cfg, { id: 'worker-door-line', at: c.at, version: null, run: s.workflow_run ?? (s.agent_id === WORKER_AGENT_ID ? workflowRunOfStarter(db, s.session_id) : null), task: c.call })
   } catch { /* the check is best effort */ }
 }
 
-/** Give each tied worker the workflow run its starter belongs to: a
- *  subagent's lane's run (along its /clear chain), or the run of the worker
- *  that started it, as deep as the chain goes (no bound: each round gives
- *  at least one more worker its run, or the pass ends). A starter placed in
- *  its run only later (D669) gives its workers that run at the next pass. */
-function propagateRuns(db: RegistryHandle): void {
-  const pending = db.prepare("SELECT session_id, started_by FROM session_registry WHERE kind = 'worker' AND started_by IS NOT NULL AND worker_of_run IS NULL").all() as Array<{ session_id: string; started_by: string }>
-  if (pending.length === 0) return
-  const workflowCol = registryHasColumn(db, 'workflow_run')
-  const ofSubagent = workflowCol ? db.prepare("SELECT workflow_run AS run FROM session_registry WHERE agent_id = ? AND agent_id != '' AND workflow_run IS NOT NULL LIMIT 1") : null
-  const ofWorker = db.prepare('SELECT worker_of_run AS run FROM session_registry WHERE session_id = ? AND agent_id = ? AND worker_of_run IS NOT NULL')
-  const set = db.prepare("UPDATE session_registry SET worker_of_run = ? WHERE session_id = ? AND agent_id = ? AND worker_of_run IS NULL")
-  let left = pending
-  while (left.length > 0) {
-    const next: typeof left = []
-    for (const p of left) {
-      const run = (ofWorker.get(p.started_by, WORKER_AGENT_ID) as { run: string } | undefined)?.run
-        ?? (ofSubagent?.get(p.started_by) as { run: string } | undefined)?.run ?? null
-      if (run !== null) set.run(run, p.session_id, WORKER_AGENT_ID)
-      else next.push(p)
-    }
-    if (next.length === left.length) break
-    left = next
-  }
+/** D1004: a tied worker's run is read through its tie, never kept on its
+ *  row. An earlier build of beta.5 kept a copy in `worker_of_run`, which a
+ *  later placement of the starter left stale (finding 51): what it wrote is
+ *  cleared. */
+function clearStaleRuns(db: RegistryHandle): void {
+  // Read first (the partial index): a pass with nothing to clear writes nothing.
+  if (db.prepare('SELECT 1 FROM session_registry WHERE worker_of_run IS NOT NULL LIMIT 1').get() === undefined) return
+  db.prepare('UPDATE session_registry SET worker_of_run = NULL WHERE worker_of_run IS NOT NULL').run()
 }
 
 // ── Reading a run's workers ──────────────────────────────────────────
@@ -697,19 +689,22 @@ function summaryOf(db: RegistryHandle, session: string): { id: string; at: numbe
 }
 
 /**
- * The workers of a workflow run (D507, D530, D531, D633), oldest start
- * first: those tied to a call of one of its lanes (worker_of_run), and those
- * no call was tied to whose ticket declares one of its lanes as the parent
- * (a subagent of the run by its agent id, or a worker of the run by its
- * session or a client session linked to it), as deep as the chain goes.
- * Each once.
+ * The workers of a workflow run (D507, D530, D531, D633, D1004), oldest
+ * start first, read from the top down as deep as the chain goes: from each
+ * lane already placed in the run (its subagents, then each worker found),
+ * the workers a call of that lane was tied to (`started_by`), and the
+ * workers no call was tied to whose ticket declares that lane as the parent
+ * (a subagent by its agent id, a worker by its session or a client session
+ * linked to it). A worker is the run's because its starter is, read here
+ * and never kept on the worker's row, so a starter placed later, or moved,
+ * takes its workers with it (finding 51), and a worker tied to one its
+ * ticket alone placed is reached through it (finding 54). Each once.
+ * The run is named by `subagents`, its lanes (laneIdsOfRun).
  */
-export function workersOfRun(db: RegistryHandle, run: string, subagents: readonly string[]): RunWorker[] {
+export function workersOfRun(db: RegistryHandle, _run: string, subagents: readonly string[]): RunWorker[] {
   if (!hasWorkerStartColumns(db)) return []
   const cols = 'session_id, agent_type, run, run_key, parent_session, parent_declared, started_at, stopped_at, ended, noticed_at, noticed_by, started_by, started_by_src, started_by_call, client_sessions'
-  const tied = db.prepare(`SELECT ${cols} FROM session_registry WHERE kind = 'worker' AND agent_id = ? AND worker_of_run = ? ORDER BY started_at, session_id`)
-    .all(WORKER_AGENT_ID, run) as unknown as RawWorker[]
-  const byId = new Map<string, RawWorker>(tied.map((w) => [w.session_id, w]))
+  const byId = new Map<string, RawWorker>()
   const subagentSet = new Set(subagents)
   // The lanes a declared parent may name: the run's subagents, its workers'
   // sessions and their linked client sessions (a worker's shell declares
@@ -721,18 +716,22 @@ export function workersOfRun(db: RegistryHandle, run: string, subagents: readonl
     lanesNamed.set(w.session_id, { lane: w.session_id, kind: 'worker' })
     for (const c of clientSessionsOf(w.client_sessions)) if (!lanesNamed.has(c)) lanesNamed.set(c, { lane: w.session_id, kind: 'worker' })
   }
-  for (const w of tied) addWorker(w)
+  const tied: RawWorker[] = []
   const declaredOnly = new Map<string, RawWorker>()
-  const q = db.prepare(`SELECT ${cols} FROM session_registry WHERE kind = 'worker' AND agent_id = ? AND started_by IS NULL AND parent_session = ?`)
+  // A tie names the starter's lane: a subagent's agent id, a worker's session.
+  const byTie = db.prepare(`SELECT ${cols} FROM session_registry WHERE kind = 'worker' AND agent_id = ? AND started_by = ?`)
+  const byDeclared = db.prepare(`SELECT ${cols} FROM session_registry WHERE kind = 'worker' AND agent_id = ? AND started_by IS NULL AND parent_session = ?`)
   let frontier = [...lanesNamed.keys()]
   while (frontier.length > 0) {
     const next: string[] = []
     for (const id of frontier) {
-      for (const w of q.all(WORKER_AGENT_ID, id) as unknown as RawWorker[]) {
-        if (byId.has(w.session_id) || declaredOnly.has(w.session_id)) continue
-        declaredOnly.set(w.session_id, w)
-        addWorker(w)
-        next.push(w.session_id, ...clientSessionsOf(w.client_sessions))
+      for (const [found, into] of [[byTie, 'tied'], [byDeclared, 'declared']] as const) {
+        for (const w of found.all(WORKER_AGENT_ID, id) as unknown as RawWorker[]) {
+          if (byId.has(w.session_id) || declaredOnly.has(w.session_id)) continue
+          if (into === 'tied') { tied.push(w); byId.set(w.session_id, w) } else declaredOnly.set(w.session_id, w)
+          addWorker(w)
+          next.push(w.session_id, ...clientSessionsOf(w.client_sessions))
+        }
       }
     }
     frontier = next
@@ -768,7 +767,10 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
   return workersOfRun(db, run, laneIdsOfRun(db, run)).flatMap((w) => {
     const l = legOf(db, { sessionId: w.id, agentId: WORKER_AGENT_ID })
     if (!l) return []
-    return [w.placedBy === 'declared' ? { ...l, startedBy: { lane: w.under, src: 'declared', call: null, workflowRun: run } } : l]
+    // The run is the one this read placed it in (D1004), as its starter's.
+    return [w.placedBy === 'declared' || !l.startedBy
+      ? { ...l, startedBy: { lane: w.under, src: 'declared', call: null, workflowRun: run } }
+      : { ...l, startedBy: { ...l.startedBy, workflowRun: run } }]
   })
 }
 

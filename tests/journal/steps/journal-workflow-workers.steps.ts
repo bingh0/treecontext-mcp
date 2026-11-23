@@ -244,6 +244,20 @@ const named = (w: WorkflowWorkersWorld, name: string): string => {
   return id!
 }
 
+// D507, D1004: a worker's lane names the lane that started it; the run is
+// that starter's, which plain SQL reads by following the ties up to the
+// workflow's subagent (a worker's starter may be a worker) and reading the
+// run its registration names. No copy of the run sits on the worker's row.
+const RUN_THROUGH_TIES = `WITH RECURSIVE up(lane, depth) AS (
+    SELECT started_by, 0 FROM session_registry WHERE session_id = ? AND agent_id = 'worker' AND kind = 'worker'
+    UNION ALL SELECT r.started_by, up.depth + 1 FROM session_registry r JOIN up ON r.session_id = up.lane AND r.agent_id = 'worker' AND r.kind = 'worker' WHERE up.depth < 64)
+  SELECT s.workflow_run AS run FROM up JOIN session_registry s ON s.agent_id = up.lane AND s.agent_id != '' AND s.workflow_run IS NOT NULL LIMIT 1`
+const WORKERS_THROUGH_TIES = `WITH RECURSIVE down(id) AS (
+    SELECT r.session_id FROM session_registry r JOIN session_registry s ON r.started_by = s.agent_id AND s.agent_id != '' WHERE s.workflow_run = ? AND r.kind = 'worker' AND r.agent_id = 'worker'
+    UNION SELECT r.session_id FROM session_registry r JOIN down ON r.started_by = down.id AND r.kind = 'worker' AND r.agent_id = 'worker')
+  SELECT id AS session_id FROM down`
+const runThroughTies = (w: RunWorld, worker: string): string | null => sql<{ run: string }>(w, RUN_THROUGH_TIES, worker)[0]?.run ?? null
+
 const registration = (w: RunWorld, worker: string): { started_by: string | null; worker_of_run: string | null; parent_session: string | null; parent_src: string | null; parent_declared: string | null; ended: string | null; noticed_at: number | null; noticed_by: string | null; stopped_at: number | null } => {
   const rows = sql<ReturnType<typeof registration>>(w, "SELECT started_by, worker_of_run, parent_session, parent_src, parent_declared, ended, noticed_at, noticed_by, stopped_at FROM session_registry WHERE session_id = ? AND agent_id = 'worker' AND kind = 'worker'", worker)
   expect(rows, `the worker ${worker} is registered`).toHaveLength(1)
@@ -306,18 +320,20 @@ export const workflowWorkersDefiner = (reg: Registry<WorkflowWorkersWorld>): voi
     expect(worker).toBe(w.wk!.byName![name!])
     const r = registration(w, worker)
     expect(r.started_by).toBe(named(w, name!))
-    expect(r.worker_of_run).toBe(w.wk!.run)
+    expect(runThroughTies(w, worker)).toBe(w.wk!.run)
+    expect(r.worker_of_run, 'no second copy of the run on the worker\'s row').toBeNull()
   })
 
   define(/^the same reader finds the second worker's lane naming the subagent "(agent-a\d)" and the workflow's run$/, (w, name) => {
     expect(w.wk!.workers[1]).toBe(w.wk!.byName![name!])
     const r = registration(w, w.wk!.workers[1]!)
     expect(r.started_by).toBe(named(w, name!))
-    expect(r.worker_of_run).toBe(w.wk!.run)
+    expect(runThroughTies(w, w.wk!.workers[1]!)).toBe(w.wk!.run)
+    expect(r.worker_of_run).toBeNull()
   })
 
   define(/^the same reader finds (\d+) worker lanes naming the one workflow's run$/, (w, n) => {
-    const rows = sql<{ session_id: string }>(w, "SELECT session_id FROM session_registry WHERE kind = 'worker' AND agent_id = 'worker' AND worker_of_run = ?", w.wk!.run)
+    const rows = sql<{ session_id: string }>(w, WORKERS_THROUGH_TIES, w.wk!.run)
     expect(rows.map((r) => r.session_id).sort()).toEqual([...w.wk!.workers].sort())
     expect(rows).toHaveLength(Number(n))
   })
@@ -447,7 +463,7 @@ export const workflowWorkersDefiner = (reg: Registry<WorkflowWorkersWorld>): voi
 
   define(/^a reader of the store by plain SQL finds the worker's lane naming the second subagent as the one that started it and the workflow's run$/, (w) => {
     const r = registration(w, w.wk!.workers[0]!)
-    expect([r.started_by, r.worker_of_run]).toEqual([named(w, 'the second subagent'), w.wk!.run])
+    expect([r.started_by, runThroughTies(w, w.wk!.workers[0]!), r.worker_of_run]).toEqual([named(w, 'the second subagent'), w.wk!.run, null])
   })
 
   define(/^a reader of the store by plain SQL finds the second subagent's lane holding the call that started the worker and no row whose writer is the worker$/, (w) => {

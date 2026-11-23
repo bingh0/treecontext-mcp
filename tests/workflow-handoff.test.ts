@@ -522,7 +522,8 @@ describe('another namespace\'s workflow reaches a run read by none of its other 
     replayRecordedSession(w, waited, { sessionId: 'S1', lines: (l) => l === 18, doorWorkerSessions: { 'worker-d56b769f19d04e12': worker.sessionId! } })
     await drainStaging(w)
     const run = runOfLaunch(waited, 4)
-    expect(rowsOf(w, 'SELECT worker_of_run FROM session_registry WHERE session_id = ?', worker.sessionId!)).toEqual([{ worker_of_run: run }])
+    // D1004: the worker's row names its starter, whose registration names the run.
+    expect(rowsOf(w, "SELECT s.workflow_run FROM session_registry k JOIN session_registry s ON s.agent_id = k.started_by WHERE k.session_id = ? AND k.agent_id = 'worker'", worker.sessionId!)).toEqual([{ workflow_run: run }])
     expect(w.store!.runCensus(run)?.workers?.map((x) => x.id)).toEqual([worker.sessionId])
     const other = await secondNamespace(w)
     await other.openRun({ run, by: 'S9' })
