@@ -215,6 +215,25 @@ describe('doctor and a carried-forward binding whose predecessors two repoints m
   }, 60_000)
 })
 
+describe('the disclosed bound: a healthy binding left in a side-file (D972)', () => {
+  test('doctor names it, its fingerprint, both stores, and how to choose; the bindings are left as they are', () => {
+    const { home, file, dir } = sandbox()
+    writeBindingFile(file, fp(0x51), { store: 'derived-store', updatedAt: 2, source: 'path' })
+    writeFileSync(join(dir, `${fp(0x51)}.json.corrupt-20261123T000000Z-1-abcdef`), JSON.stringify({ version: 1, store: 'sticky-store', updatedAt: 1, source: 'migrated-sticky' }) + '\n')
+    // A damaged side-file, as side-filing leaves: no finding.
+    writeFileSync(join(dir, `${fp(0x51)}.json.corrupt-20261123T000000Z-2-abcdef`), '{"version":1,"sto')
+    const before = bindingsBytes(file)
+    const out = spawnCli(['doctor'], { home, cwd: home, env: { TREECONTEXT_BINDINGS_FILE: file } }).out
+    const lines = out.split('\n')
+    const rows = lines.filter((l) => l.startsWith('[warn] Binding kept aside:'))
+    expect(rows, out).toHaveLength(1)
+    expect(rows[0]).toContain(`project ${fp(0x51)} named sticky-store there, and its binding now names derived-store`)
+    expect(rows[0]).toContain('-1-abcdef reads as a healthy binding')
+    expect(lines[lines.indexOf(rows[0]!) + 1]).toMatch(/fix: to keep sticky-store: treecontext stores merge derived-store sticky-store --repoint --yes, then remove .*-1-abcdef; to keep derived-store: remove .*-1-abcdef$/)
+    expect(bindingsBytes(file)).toBe(before)
+  }, 60_000)
+})
+
 describe('a writer killed at each step', () => {
   for (const step of ['after-temp', 'after-link', 'before-unlink'] as const) {
     test(`${step}: the next reader sees a valid state and the next writer succeeds at once`, async () => {

@@ -754,6 +754,30 @@ function readEntryOnceText(path: string): string | null {
   } catch { return null } finally { try { closeSync(fd) } catch { /* closed */ } }
 }
 
+/**
+ * Side-files that read as a healthy binding (D972's disclosed bound): a
+ * binding moved aside as damaged by a writer whose judgment another
+ * writer's publish overtook in the same instant. Each with its
+ * fingerprint, the store it names and the store the live binding names
+ * (null where none is there). Read only.
+ */
+export function healthySideFiles(): Array<{ fingerprint: string; file: string; store: string; liveStore: string | null }> {
+  const dir = bindingsDirPath()
+  if (dirHealth(dir) !== 'ok') return []
+  let names: string[] = []
+  try { names = readdirSync(dir) } catch { return [] }
+  const out: Array<{ fingerprint: string; file: string; store: string; liveStore: string | null }> = []
+  for (const name of names.sort()) {
+    const m = /^([0-9a-f]{16})\.json\.corrupt-/.exec(name)
+    if (!m) continue
+    const aside = readEntryOnce(join(dir, name))
+    if (aside.state !== 'ok') continue
+    const live = readEntryOnce(entryPath(dir, m[1]!))
+    out.push({ fingerprint: m[1]!, file: join(dir, name), store: aside.entry.store, liveStore: live.state === 'ok' ? live.entry.store : null })
+  }
+  return out
+}
+
 /** The bindings directory's mode where it lets another user write it (a group- or world-writable directory), else null. POSIX only. */
 export function looseBindingsDirMode(): { dir: string; mode: number } | null {
   if (process.platform === 'win32') return null

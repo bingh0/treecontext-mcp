@@ -35,16 +35,28 @@ if (process.env['PAUSE_DIR']) {
   const require = createRequire(import.meta.url)
   const fs = require('node:fs') as typeof import('node:fs')
   const rename = fs.renameSync
+  const link = fs.linkSync
   let done = false
+  const wait = (): void => {
+    done = true
+    writeFileSync(join(pause, 'paused'), '')
+    const deadline = Date.now() + 30_000
+    while (!existsSync(join(pause, 'resume')) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
+  }
+  // PAUSE_AT=before-swap: just before the fresh record takes the database's
+  // name (a rename or a link onto it); otherwise just after the first rename
+  // onto or away from that name.
+  const beforeSwap = process.env['PAUSE_AT'] === 'before-swap'
+  const swapping = (a: string, b: string): boolean => String(a).includes('.fresh-') && String(b).endsWith('install-state.db')
   fs.renameSync = ((a: string, b: string) => {
+    if (!done && beforeSwap && swapping(a, b)) wait()
     rename(a, b)
-    if (!done && (String(a).endsWith('install-state.db') || String(b).endsWith('install-state.db'))) {
-      done = true
-      writeFileSync(join(pause, 'paused'), '')
-      const deadline = Date.now() + 30_000
-      while (!existsSync(join(pause, 'resume')) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
-    }
+    if (!done && !beforeSwap && (String(a).endsWith('install-state.db') || String(b).endsWith('install-state.db'))) wait()
   }) as typeof fs.renameSync
+  fs.linkSync = ((a: string, b: string) => {
+    if (!done && beforeSwap && swapping(a, b)) wait()
+    link(a, b)
+  }) as typeof fs.linkSync
   syncBuiltinESMExports()
 }
 

@@ -374,23 +374,21 @@ function createDbFile(file: string): boolean {
 }
 
 /**
- * Replace a database that is not one, in one step (D976): its bytes kept
- * under a name no other process takes, a complete record whose approvals
- * are unknown built under a temporary name, then renamed over it, so no
- * reader ever finds the record missing. Only the file judged is replaced:
- * when another process replaced it first, nothing is done.
+ * Replace a database that is not one (D976), losing no other writer's
+ * update: a complete record whose approvals are unknown is built under a
+ * temporary name; the corrupt file is renamed aside, under a name no other
+ * process takes, and kept as the backup; only when what was moved is the
+ * file judged corrupt is the fresh record linked in, exclusively, so a
+ * database another process made in the meantime (a writer that found the
+ * name empty, or another repair) is used, never replaced. While the name is
+ * empty a reader finds the mark and reads unknown for every client, never
+ * the older install-state.json. What was moved by mistake (a healthy
+ * database another process put there) is put back.
  */
 function replaceCorrupt(file: string, judged: number | null): void {
   if (judged === null || inodeOf(file) !== judged) return
-  const backup = backupName(file)
-  try {
-    linkSync(file, backup)
-    if (inodeOf(backup) !== judged) { try { unlinkSync(backup) } catch { /* gone */ } return }
-  } catch {
-    // No hard links here: a copy, exclusive.
-    copyFileSync(file, backup, fsConstants.COPYFILE_EXCL)
-  }
   const fresh = `${file}.fresh-${process.pid}-${rand()}`
+  const backup = backupName(file)
   createDbFile(fresh)
   try {
     const db = new DatabaseSync(fresh, { timeout: RECORD_BUSY_MS })
@@ -401,15 +399,42 @@ function replaceCorrupt(file: string, judged: number | null): void {
     } finally {
       db.close()
     }
+    // Before the name is ever empty: from here a missing database reads as unknown.
     markMade()
-    if (inodeOf(file) !== judged) return // replaced by another process meanwhile
+    try {
+      renameSync(file, backup)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return // moved by another repair
+      throw e
+    }
+    if (inodeOf(backup) !== judged) {
+      // A healthy database another process put there: back under its name,
+      // unless one is there again (then both are whole; the newer is used).
+      try { linkSync(backup, file); unlinkSync(backup) } catch { /* kept aside, whole */ }
+      fsyncDir(dirname(file))
+      return
+    }
     // A journal beside a database that was not one would be played onto the
     // fresh one: it goes with the backup.
     try { renameSync(`${file}-journal`, `${backup}-journal`) } catch { /* none */ }
-    renameSync(fresh, file)
+    try {
+      linkSync(fresh, file)
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? ''
+      if (code === 'EEXIST') {
+        // Another process made a database meanwhile: theirs is the record.
+        warnUnknown(file, backup, true)
+        return
+      }
+      if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'].includes(code)) throw e
+      // No hard links here: an exclusive copy (a reader meeting it half copied reads unknown).
+      try { copyFileSync(fresh, file, fsConstants.COPYFILE_EXCL) } catch (e2) {
+        if ((e2 as NodeJS.ErrnoException).code !== 'EEXIST') throw e2
+      }
+    }
     fsyncDir(dirname(file))
   } finally {
-    try { unlinkSync(fresh) } catch { /* renamed */ }
+    try { unlinkSync(fresh) } catch { /* gone */ }
   }
   warnUnknown(file, backup, true)
 }

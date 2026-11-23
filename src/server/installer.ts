@@ -6308,7 +6308,26 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   // and this build reads neither again once it holds a file or a record of
   // its own: said, file by file, never merged. Read only.
   await (async () => {
-    const { frozenBindingsChange, looseBindingsDirMode, bindingsDirPath } = await import('./bindings.js')
+    const { frozenBindingsChange, looseBindingsDirMode, bindingsDirPath, healthySideFiles } = await import('./bindings.js')
+    const { isCliAddressableStoreName } = await import('../tools/store-name.js')
+    // D972's disclosed bound: writers of one project, a damaged binding and a
+    // sticky or a derivation all meeting in one instant, can leave the
+    // project's first binding in a side-file. Each is named, and how to choose.
+    for (const side of healthySideFiles()) {
+      if (side.store === side.liveStore) continue
+      const live = side.liveStore
+      const addressable = isCliAddressableStoreName(side.store) && (live === null || isCliAddressableStoreName(live))
+      results.push({
+        check: 'Binding kept aside', status: 'warn',
+        detail: `${side.file} reads as a healthy binding: project ${side.fingerprint} named ${side.store} there, and its binding now names ${live ?? 'nothing'};`
+          + ' writers of this project met a damaged binding in the same instant, and one of their bindings was kept aside rather than lost',
+        fix: live === null
+          ? `rename ${side.file} to ${join(bindingsDirPath(), `${side.fingerprint}.json`)} to restore it`
+          : addressable
+            ? `to keep ${side.store}: treecontext stores merge ${live} ${side.store} --repoint --yes, then remove ${side.file}; to keep ${live}: remove ${side.file}`
+            : `the CLI cannot address these store names; to keep ${live}, remove ${side.file}`,
+      })
+    }
     const { frozenInstallStateChange, legacyInstallStatePath } = await import('./install-state.js')
     const loose = looseBindingsDirMode()
     if (loose) {

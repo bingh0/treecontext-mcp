@@ -149,6 +149,36 @@ describe('one project is never split across two stores by a side-file', () => {
     expect(aside.map((n) => JSON.parse(readFileSync(join(dir, n), 'utf8')).version)).toEqual([2])
   }, 60_000)
 
+  test('only the check before the move can save it: a slow writer that finishes in place, in the same inode, while a side-filer looks', async () => {
+    const { home, file, dir } = sandbox()
+    const fp = '00000000000000b3'
+    const env = (pause: string, more: Record<string, string>): Record<string, string | undefined> =>
+      sandboxedSpawnEnv(home, { TREECONTEXT_BINDINGS_FILE: file, PAUSE_DIR: pause, ...more })
+    const run = promisify(execFile)
+    const pa = join(home, 'pause-a')
+    const pb = join(home, 'pause-b')
+    mkdirSync(pa)
+    mkdirSync(pb)
+    const until = async (f: string): Promise<void> => {
+      const deadline = Date.now() + 30_000
+      while (!existsSync(f)) { if (Date.now() > deadline) throw new Error(`never: ${f}`); await new Promise((r) => setTimeout(r, 10)) }
+    }
+    // A: no hard links, its name made and still empty; past the grace.
+    const a = run(process.execPath, nodeTsArgs(DRIVER, ['-', 'publish', `${fp}=slow-store`]), { env: env(pa, { LINK_FAIL: 'EPERM', PAUSE_AT: 'write' }), timeout: 60_000 })
+    await until(join(pa, 'paused'))
+    const past = (Date.now() - 60_000) / 1000
+    utimesSync(join(dir, `${fp}.json`), past, past)
+    // B judges it damaged and is held before its side-file looks again; A finishes, in the same inode.
+    const b = run(process.execPath, nodeTsArgs(DRIVER, ['-', 'publish', `${fp}=fast-store`]), { env: env(pb, { PAUSE_AT: 'judge' }), timeout: 60_000 })
+    await until(join(pb, 'paused'))
+    writeFileSync(join(pa, 'resume'), '')
+    expect(JSON.parse((await a).stdout)).toEqual(['slow-store'])
+    writeFileSync(join(pb, 'resume'), '')
+    expect(JSON.parse((await b).stdout)).toEqual(['slow-store'])
+    expect(bindingFiles(file)[fp]!.store).toBe('slow-store')
+    expect(readdirSync(dir).filter((n) => n.includes('.corrupt-'))).toEqual([])
+  }, 60_000)
+
   test('a writer whose temporary file was swept before its link writes it again, once', () => {
     const { home, file } = sandbox()
     const proj = join(home, 'proj')

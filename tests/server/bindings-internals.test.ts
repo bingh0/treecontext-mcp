@@ -196,6 +196,21 @@ describe('repointBindings', () => {
     })
   })
 
+  it('the frozen copy is the first read, kept through this build\'s later publishes (D975)', () => {
+    use(() => {
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: { aaaaaaaaaaaaaaa1: { store: 'one', updatedAt: 1, source: 'path' } } }))
+      const a = join(dir, 'a')
+      const b = join(dir, 'b')
+      mkdirSync(a)
+      mkdirSync(b)
+      resolveStoreName(a)
+      // An older build writes the file; then this build publishes another binding.
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: { aaaaaaaaaaaaaaa1: { store: 'two', updatedAt: 2, source: 'path' } } }))
+      resolveStoreName(b)
+      expect(frozenBindingsChange()?.changed).toEqual([{ fingerprint: 'aaaaaaaaaaaaaaa1', store: 'two', shadowed: false }])
+    })
+  })
+
   itPosix('a bindings directory another user can write is named with its mode, and left as it is', () => {
     use(() => {
       writeBindingFile(bindingsPath, 'aaaaaaaaaaaaaaa3', { store: 'x', updatedAt: 1, source: 'path' })

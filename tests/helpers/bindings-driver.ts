@@ -64,6 +64,14 @@ if (pauseDir && process.env['PAUSE_AT'] === 'readdir') {
     if (/[0-9a-f]{16}\.json$/.test(String(p)) && ++opens === 3) waitHere()
     return (open as (...a: unknown[]) => number)(p, ...rest)
   }) as typeof fs.openSync
+} else if (pauseDir && process.env['PAUSE_AT'] === 'judge') {
+  // Before a side-file's own look at the file it judged (its inode and bytes checked again).
+  const open = fs.openSync
+  let paused = false
+  fs.openSync = ((p: string, ...rest: unknown[]) => {
+    if (!paused && new Error().stack?.includes('judgeNow')) { paused = true; waitHere() }
+    return (open as (...a: unknown[]) => number)(p, ...rest)
+  }) as typeof fs.openSync
 } else if (pauseDir && process.env['PAUSE_AT'] === 'write') {
   // Before the first write into a binding file created in place (no hard links).
   const open = fs.openSync

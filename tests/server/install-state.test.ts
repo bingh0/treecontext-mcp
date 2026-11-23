@@ -194,6 +194,36 @@ describe('an off, or an unknown, never reads as on (D976)', () => {
     expect(unknownClients(readRecord(home)!)).toEqual(['agy', 'claude', 'codex'])
   }, 60_000)
 
+  for (const at of ['after-move', 'before-swap'] as const) {
+    test(`a writer that commits while a repair of a corrupt database is paused ${at === 'after-move' ? 'with the name empty' : 'before its fresh record takes the name'} keeps its update`, async () => {
+      const home = dir()
+      mkdirSync(join(home, '.treecontext'), { recursive: true })
+      writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/legacy': { at: 'x' } } }))
+      writeFileSync(join(home, '.treecontext', 'install-state.made'), 'made\n')
+      corruptRecord(home)
+      const pause = join(home, 'pause')
+      mkdirSync(pause)
+      const repair = driver(home, ['-', 'repair', '0'], { PAUSE_DIR: pause, ...(at === 'before-swap' ? { PAUSE_AT: 'before-swap' } : {}) })
+      const deadline = Date.now() + 30_000
+      while (!existsSync(join(pause, 'paused'))) {
+        if (Date.now() > deadline) throw new Error('the repair never paused')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      // Another command's update, committed in that moment, reported done.
+      const writer = await driver(home, ['-', '0', '2'])
+      expect(writer.code, writer.stdout).toBe(0)
+      writeFileSync(join(pause, 'resume'), '')
+      expect((await repair).code).toBe(0)
+      const rec = readRecord<{ createdFiles?: Record<string, unknown>; toolApprovals?: { unknown?: object } }>(home)!
+      // The writer's two updates, both kept: claude's choice (off), a file recorded; the rest unknown.
+      expect(Object.keys(rec.createdFiles ?? {})).toEqual(['/w0/f1'])
+      expect(unknownClients(rec)).toEqual(['agy', 'codex'])
+      expect((rec.toolApprovals as { off?: object }).off).toHaveProperty('claude')
+      const kept = readdirSync(join(home, '.treecontext')).filter((f) => f.startsWith('install-state.db.corrupt-') && !f.endsWith('-journal'))
+      expect(kept.map((f) => readFileSync(join(home, '.treecontext', f), 'utf8'))).toContain('these bytes are not a database, not even its header')
+    }, 60_000)
+  }
+
   test('a database lost after one existed reads as unknown for every client, and install-state.json is never imported again', async () => {
     const home = dir()
     const { readInstallState, updateInstallState } = await import('../../src/server/install-state.js')
