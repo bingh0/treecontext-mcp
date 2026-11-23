@@ -7001,6 +7001,14 @@ D980 2026-11-23 [I] amends D970
   touches: D970 D976
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the review of the bindings unit: `sweepTemps` kept finding 46's weakness (confirmed by a staged run)
 
+D991 2026-11-23 [I] amends D703
+  trig:  a workflow subagent has given its structured reply and has not stopped when its session's exit, or its session found gone, stops its run with it, and a later list of the client's background tasks names the run again [I]
+  resp:  the settling of the run's subagents with their session keeps the reply each holds, as D914 rules for a list's settling: a later list naming the run relists a launch stopped with its session and undoes that settling (`D608`), and the subagent live again, or stopped late, has its reply as its summary (`D492`); the reply is released as D914 says, once its summary row is written, once its run's result arrives, or once the client's failure event names it [I]
+  sib:   none -- a subagent brought back by a list naming its run again after its session's stop, whose stop then writes no summary, its structured reply lost, is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D703 D914 D519 D528 D608 D492
+# the coordinator's brief for the second pass of the beta.5 fix round, 2026-11-23, finding 36: a launch stopped with its session is kept where a list's drop is (`unlisted_at`, D712) and a later list naming the run relists it as it relists a dropped one, so that settling is one a later list undoes too, and it released the reply (session-ends.ts stopWithSession). The same residual as D914's: a reply held by a subagent of a session that exited and never comes back stays on its registration until the store holds it no more. Needs the owner with D914
+
 D995 2026-11-23 [I]
   resp:  a pre-migration backup remnant quarantined beside a store under its `*.suspect-*` name, or a crashed `VACUUM INTO` snapshot left as a `*.tmp` file matching the runner's own temporary pattern, is reported by `treecontext doctor` in its migration-backups section with its size and age and a fix line stating it is safe to remove by hand; nothing deletes a suspect file automatically because it may be the only copy of something; a temporary file older than `1 day` whose name matches the runner's own pattern is removed at the start of the next pre-migration backup, while recent temporary files and foreign `.tmp` files are left alone [I]
   ->     structural

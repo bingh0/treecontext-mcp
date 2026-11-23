@@ -263,7 +263,11 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[],
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1')
     for (const run of new Set(stopped.map((s) => s.run))) {
       if (live.get(run) !== undefined) continue
-      settleLiveLanesOfRun(db, run, { at, by: noticer })
+      // D914, D991: a later list naming the run relists a launch stopped
+      // with its session (workflow-runs.ts noteListedTasks) and undoes this
+      // settling, so a reply a lane holds is kept for its stop (released at
+      // the run's result).
+      settleLiveLanesOfRun(db, run, { at, by: noticer, keepReply: true })
       forgetDefaultAgents(db, run)
       runs.push(run)
     }

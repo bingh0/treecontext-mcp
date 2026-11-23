@@ -155,7 +155,9 @@ describe('what tells an outage from a store that takes writes (D564: "locked or 
       const prepare = DatabaseSync.prototype.prepare
       let locked = false
       vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
-        if (!locked && /UPDATE workflow_launches/.test(sql)) { other.exec('BEGIN IMMEDIATE'); locked = true }
+        // The list's first read, before its write transaction takes the
+        // lock (workflow-runs.ts noteListedTasks, #43): the lock is met there.
+        if (!locked && /SELECT DISTINCT run FROM workflow_launches/.test(sql)) { other.exec('BEGIN IMMEDIATE'); locked = true }
         return prepare.call(this, sql)
       })
       vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)

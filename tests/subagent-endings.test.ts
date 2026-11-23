@@ -33,6 +33,7 @@ import { basename, dirname, join } from 'node:path'
 import { HELD_EVENTS_TABLE, pendHeldEvent, readPendingLines, heldEventOfLine, STOP_FAILURE_KIND } from '../src/persistence/held-events.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { noteListedTasks } from '../src/workflow-runs.js'
+import { stopCarriedBy, sessionEndNoticer, EXIT_REASON } from '../src/session-ends.js'
 
 const VERSION = '2.1.327'
 const defers: Array<() => unknown> = []
@@ -742,6 +743,27 @@ describe('the client\'s lists of background tasks in either order, each applied 
     // A list naming the task after its result brings back nothing (D615).
     withDb(w.dbPath!, (db) => { noteListedTasks(db, 's1', ['t1'], 60, 'Stop') })
     expect(rows(w.dbPath!, "SELECT ended, noticed_at FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ ended: ENDED_NO_STOP, noticed_at: 40 }])
+  })
+
+  it('#36: a reply held through its session\'s stop (an exit), which a later list naming the run undoes, is the agent\'s again; the run\'s result releases it (D914, D991)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 12)).toBe(true)
+      expect(stopCarriedBy(db as never, 's1', 20, sessionEndNoticer(EXIT_REASON))).toEqual(['r1'])
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).not.toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+      // The session resumed under its id: its list names the run again.
+      noteListedTasks(db, 's1', ['t1'], 30, 'Stop')
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+      expect(stopCarriedBy(db as never, 's1', 40, sessionEndNoticer(EXIT_REASON))).toEqual(['r1'])
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't1', status: 'completed', at: 50 })
+    expect(rows(w.dbPath!, "SELECT reply, reply_at, ended FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ reply: null, reply_at: null, ended: ENDED_NO_STOP }])
   })
 
   it('#36, recorded (workflow-subagent-endings, 2.1.327): the structured reply, a list without the run then one naming it again, then the stop: the summary is the reply', async () => {
