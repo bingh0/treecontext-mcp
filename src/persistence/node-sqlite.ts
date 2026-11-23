@@ -420,7 +420,11 @@ export class NodeSqliteDatabase implements Database {
         // own failure; the transaction is rolled back, so the check reads
         // the store's version alone.
         if (check) {
-          try { checkWriteSchema(this.db) } catch (refused) { throw markAfterBegin(refused) }
+          try { checkWriteSchema(this.db) } catch (refused) {
+            // Only the schema's own refusal replaces the lock's failure; any
+            // other error of the version read leaves the lock's error as it was.
+            if (refused instanceof SchemaVersionError) throw markAfterBegin(refused)
+          }
         }
         throw err
       }
