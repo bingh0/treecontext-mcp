@@ -24,7 +24,7 @@
  * half of the repoint contract runs).
  */
 import {
-  mkdirSync, readFileSync, writeFileSync, statSync, symlinkSync, copyFileSync,
+  mkdirSync, writeFileSync, statSync, symlinkSync, copyFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { expect } from 'vitest'
@@ -39,6 +39,7 @@ import { openNodeSqlite, pragmaValue } from '../../src/persistence/node-sqlite.j
 import { LeaseClient, DRAIN_LEASE_TTL_SECS } from '../../src/persistence/leases.js'
 import { maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import { mergeBackupName } from '../../src/tools/store-merge.js'
+import { allBindings, bindingsBytes } from '../helpers/bindings-dir.js'
 
 const SRC = 'proj-ab12cd'
 const DST = 'proj'
@@ -108,10 +109,9 @@ export const storesMergeDefiner = (reg: Registry<World>): void => {
     }, null, 2) + '\n')
   }
 
+  /** What a reader sees: each binding file, bindings.json for a fingerprint with none. */
   function readBindings(w: World): Record<string, { store: string; source: string }> {
-    return (JSON.parse(readFileSync(bindingsPath(w), 'utf8')) as {
-      projects: Record<string, { store: string; source: string }>
-    }).projects
+    return allBindings(bindingsPath(w))
   }
 
   /** Size plus every node id: what "intact on disk" has to mean for a
@@ -240,7 +240,7 @@ export const storesMergeDefiner = (reg: Registry<World>): void => {
     await seedJournal(storesDir(w), SRC, 'project', entriesOf('path-bound', 3))
     await seedJournal(storesDir(w), DST, 'project', entriesOf('git-bound', 2))
     writeSplitBindings(w)
-    w.bindingsBefore = readFileSync(bindingsPath(w), 'utf8')
+    w.bindingsBefore = bindingsBytes(bindingsPath(w))
     expect(runDoctor(w)).toMatch(new RegExp(`Split candidates: ${SRC} \\(3 nodes, bound by path\\)`))
   })
 
@@ -528,7 +528,7 @@ export const storesMergeDefiner = (reg: Registry<World>): void => {
   })
 
   reg.define(/^bindings.json is unchanged$/, (w) => {
-    expect(readFileSync(bindingsPath(w), 'utf8')).toBe(w.bindingsBefore)
+    expect(bindingsBytes(bindingsPath(w))).toBe(w.bindingsBefore)
   })
 
   reg.define(/^every binding that named the source now names the destination$/, (w) => {

@@ -26,7 +26,7 @@ import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
 import { DOOR_EVENT_KIND, readPendingLines, heldEventOfLine, pendHeldEvent } from '../src/persistence/held-events.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../src/workflow-runs.js'
-import { recordSessionLink } from '../src/checkpoints.js'
+import { recordClearLink } from '../src/session-ends.js'
 import { recordHookGap } from '../src/hooks/gap-ledger.js'
 import {
   noteSighting, noteWorking, stopKeepsItsRun, stopLosesItsRun, readFindings, takeNewFindings, findingSentence, findingPacketLine, clientVersionOf, launchWithoutRunId, agentsOfResult,
@@ -1096,7 +1096,7 @@ describe('the ties and the replays of the clearing, and the stop that proves the
   it('the lane is found along the /clear chain: a lane registered before the clear, stopping in the session after it', () => {
     const db = registry('start')
     expect(stopKeepsItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: path })).toBeNull()
-    recordSessionLink(db as never, 'S2', 'S1')
+    recordClearLink(db as never, 'S2', 'S1')
     expect(stopKeepsItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: path })).toBe('wf_r')
     expect(stopLosesItsRun(db as never, { sessionId: 'S2', agentId: 'a1', agentTranscriptPath: '/c/projects/p/S2/subagents/agent-a1.jsonl' })).toBe('wf_r')
     db.close()

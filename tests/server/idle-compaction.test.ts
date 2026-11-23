@@ -8,6 +8,7 @@ import {
   decideIdleCompaction, idleCompactionRow, idleCompactionSupport, idleCompactionOf, installLine,
   parseClaudeVersion, parseTolerantJson, readClaudeVersion, readIdleCompaction, withIdleCompactionOff,
 } from '../../src/server/idle-compaction.js'
+import { readRecord } from '../helpers/install-record.js'
 
 // The version parse and the floors (D290, D304, D338): 2.1.290 reads the key,
 // 2.1.302 adds the /config row, and nothing readable is a version.
@@ -151,7 +152,7 @@ describe('applyIdleCompaction on a settings file', () => {
     const p = fileWith(null)
     expect(applyIdleCompaction(p, '2.1.302', false).written).toBe(true)
     // The record of that write sits in the sandboxed home's state file.
-    const state = JSON.parse(readFileSync(join(process.env['HOME']!, '.treecontext', 'install-state.json'), 'utf8')) as { idleCompaction: Record<string, unknown> }
+    const state = readRecord<{ idleCompaction: Record<string, unknown> }>(process.env['HOME']!)!
     expect(Object.keys(state.idleCompaction)).toEqual([p])
     expect(read(p)).toEqual({ idleCompaction: false })
   })

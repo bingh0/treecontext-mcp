@@ -13,12 +13,13 @@
  */
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
 import { TS_ROOT, tsxArgv } from '../journal/proc.js'
+import { bindingsBytes } from '../helpers/bindings-dir.js'
 
 function resolveIn(home: string, dir: string): string {
   const r = spawnSync(process.execPath, tsxArgv(join(TS_ROOT, 'tests', 'helpers', 'resolve-driver.ts'), dir), {
@@ -49,7 +50,7 @@ describe('doctor names an earlier binding to a stub .git\'s directory (D419; rev
       const now = resolveIn(home, project)
       expect(now).not.toBe(old)
       const bindingsFile = join(home, '.treecontext', 'bindings.json')
-      const before = readFileSync(bindingsFile, 'utf8')
+      const before = bindingsBytes(bindingsFile)
 
       const run = spawnCli(['doctor'], { home, cwd: project })
       const row = projectRootRow(run.out)
@@ -58,7 +59,7 @@ describe('doctor names an earlier binding to a stub .git\'s directory (D419; rev
       expect(row).toContain(`an earlier treecontext bound this project to ${holder}, taking its .git for a root, in store "${old}", which is left as it was`)
       expect(row).toContain(`treecontext stores merge ${old} ${now}`)
       // Nothing moved: the bindings are as they were, and no merge ran.
-      expect(readFileSync(bindingsFile, 'utf8')).toBe(before)
+      expect(bindingsBytes(bindingsFile)).toBe(before)
       expect(existsSync(join(home, '.treecontext', 'stores', old))).toBe(false)
 
       // The command doctor names is one the CLI's own parser takes: asked

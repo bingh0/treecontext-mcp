@@ -143,7 +143,7 @@ describe('a store an earlier build\'s server left below schema 038: the event wa
     // nothing of either journaled: only the row from before is a node
     expect(rows(w.dbPath!, 'SELECT node_id FROM nodes')).toHaveLength(1)
     db = new DatabaseSync(w.dbPath!, { readOnly: true })
-    try { expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(49) } finally { db.close() }
+    try { expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(50) } finally { db.close() }
   })
 
   it('a pending event moved twice (its file read again after a failed unlink) lands once', async () => {

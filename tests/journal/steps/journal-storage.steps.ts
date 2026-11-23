@@ -34,6 +34,7 @@ import { readVerdict } from '../../../src/persistence/backup-verdict.js'
 import { type RunWorld, openRunWorld } from '../run-world.js'
 import { runWorker } from '../standins.js'
 import { TS_ROOT } from '../proc.js'
+import { allBindings, bindingsBytes } from '../../helpers/bindings-dir.js'
 
 // ── journal-storage ─────────────────────────────────────────────────────
 
@@ -1777,9 +1778,9 @@ export const storageBudgetDefiner = (reg: Registry<StorageWorld>): void => {
   const fingerprintOf = (identity: string): string => createHash('sha256').update(identity).digest('hex').slice(0, 16)
   function boundTo(w: StorageWorld, dir: string): void {
     const file = join(w.budgetHome!, '.treecontext', 'bindings.json')
-    expect(existsSync(file), 'the server wrote no binding').toBe(true)
-    const projects = (JSON.parse(readFileSync(file, 'utf8')) as { projects: Record<string, { store: string }> }).projects
+    const projects = allBindings(file)
     const keys = Object.keys(projects)
+    expect(keys.length, 'the server wrote no binding').toBeGreaterThan(0)
     expect(keys, `the server bound ${keys.length} identities`).toHaveLength(1)
     const expected = fingerprintOf(`path:${realpathSync.native(dir)}`)
     expect(keys[0], `the binding is not keyed by ${dir}`).toBe(expected)
@@ -1899,7 +1900,7 @@ export const storageBudgetDefiner = (reg: Registry<StorageWorld>): void => {
   reg.define(/^the server is started from the project and doctor runs from it$/, async (w: StorageWorld) => {
     await serveFromProject(w)
     await statusOver(w)
-    w.earlier!.bindings = readFileSync(join(w.budgetHome!, '.treecontext', 'bindings.json'), 'utf8')
+    w.earlier!.bindings = bindingsBytes(join(w.budgetHome!, '.treecontext', 'bindings.json'))
     w.earlier!.rows = storeRows(w.budgetHome!, w.earlier!.store)
     w.doctorOut = spawnCli(['doctor'], { home: w.budgetHome!, cwd: w.budgetProject! }).out
   })
@@ -1911,9 +1912,9 @@ export const storageBudgetDefiner = (reg: Registry<StorageWorld>): void => {
     expect(row).toContain(`treecontext stores merge ${w.earlier!.store} ${now}`)
   })
   reg.define(/^no store or binding was moved or merged$/, (w: StorageWorld) => {
-    const bindings = readFileSync(join(w.budgetHome!, '.treecontext', 'bindings.json'), 'utf8')
-    expect(bindings).toBe(w.earlier!.bindings)
-    const projects = (JSON.parse(bindings) as { projects: Record<string, { store: string }> }).projects
+    const file = join(w.budgetHome!, '.treecontext', 'bindings.json')
+    expect(bindingsBytes(file)).toBe(w.earlier!.bindings)
+    const projects = allBindings(file)
     expect(projects[fingerprintOf(`path:${realpathSync.native(w.stubDir!)}`)]?.store).toBe(w.earlier!.store)
     expect(storeRows(w.budgetHome!, w.earlier!.store)).toEqual(w.earlier!.rows)
     expect(w.earlier!.rows!.some((r) => r.includes('the journal an earlier treecontext kept'))).toBe(true)
