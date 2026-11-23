@@ -19,7 +19,7 @@ import { registerSelf, registerSubagent } from '../src/persistence/session-regis
 import { recordForkLink, forkLinkOf, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
 import { conversationContinuing } from '../src/fork-history-read.js'
-import { actOnSessionEnd, markStartedAgain, noticeGoneSessions, recordClearLink, settleGoneSession } from '../src/session-ends.js'
+import { actOnSessionEnd, noticeGoneSessions, recordClearLink, settleGoneSession } from '../src/session-ends.js'
 import { noteListedTasks, joinableWorkflowRunsOf } from '../src/workflow-runs.js'
 import { unlistedByOfSessionStop } from '../src/subagent-endings.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
@@ -170,9 +170,8 @@ describe('F3: a session of a /clear line found gone stops its own work only, as 
   it('S0 -/clear-> S1, S0 resumed running w2; S1 found gone leaves w2', async () => {
     const { db } = await fresh()
     registerSelf(db as never, 'S0', self, 100)
-    registerSelf(db as never, 'S1', self, 120); recordClearLink(db as never, 'S1', 'S0'); pid(db, 'S1', 999_994)
-    // S0's resume, as its start records it (D969: from then its work is its own)
-    markStartedAgain(db as never, 'S0', 150, 'resume')
+    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+    registerSelf(db as never, 'S1', self, 120); pid(db, 'S1', 999_994)
     launch(db, 't2', 'w2', 'S0', 160); lane(db, 'S0', 'b1', 'w2', 161)
     settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999_994, start: null, token: null, ns: null, life: 120 }, { noticingSession: 'S9', at: 300 })
     expect(launches(db)['t2']!.unlisted_at).toBeNull()

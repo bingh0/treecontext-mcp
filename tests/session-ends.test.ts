@@ -338,6 +338,9 @@ describe('a session cleared and then killed settles the run it carried, through 
     const S2 = String(events[27]!['session_id'])
     const { run } = launchOf(events)
     const db = writable(w)
+    // D969: no event of S1's own main agent reached the store after its link
+    // (its end by the clear is not one): its conversation reads moved on.
+    expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = ? AND agent_id = ''").get(S1)).toEqual({ carried_by: S2 })
     // The recorded /clear is linked by the hooks (the client's own process is
     // the one the beacon is keyed by, so one stand-in cannot be given to each
     // hook): the continuation's client is then given as a process that has
@@ -587,11 +590,9 @@ describe('a /clear line\'s later session found gone (F3)', () => {
       const db = new DatabaseSync(p)
       const self = { worktree: null, branch: 'main', cwd: '/x', toplevel: '/x', commonDir: '/x/.git' }
       registerSelf(db as never, 'S0', self, 100)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
       registerSelf(db as never, 'S1', self, 120)
-      recordClearLink(db as never, 'S1', 'S0')
       db.prepare("UPDATE session_registry SET pid = 999999, host = ? WHERE session_id = 'S1' AND agent_id = ''").run(hostname())
-      // S0's resume, as its start records it (D969: from then its work is its own)
-      markStartedAgain(db as never, 'S0', 150, 'resume')
       db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t2', 'w2', 'S0', 160)").run()
       registerSubagent(db as never, 'S0', 'b1', 'workflow-subagent', self, 161)
       db.prepare("UPDATE session_registry SET workflow_run = 'w2' WHERE agent_id = 'b1'").run()
@@ -1096,6 +1097,60 @@ describe('a session ending settles the work it carries across a /clear, by one r
       })
     }
   })
+  /** An event of a session's own main agent reaching the store, as every
+   *  hook stages one (a prompt here). */
+  const prompt = (db: DatabaseSync, id: string, at: number): void => {
+    db.prepare("INSERT INTO staging (session_id, role, content, timestamp) VALUES (?, 'user', 'a prompt', ?)").run(id, at)
+  }
+  it('D969: an earlier session resumed with no start recorded, then its first prompt, a launch and a lane: the continuation\'s exit and its being found gone leave both (the review\'s probe)', async () => {
+    for (const how of ['exit', 'killed'] as const) {
+      await withDb(async (db) => {
+        session(db, 'S1', 1, { pid: 702 }); cleared(db, 'S1', 9); session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+        expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get()).toEqual({ carried_by: 'S2' })
+        // `claude --resume S1` with no start reaching the store (its resume hook not wired).
+        prompt(db, 'S1', 20); launch(db, 'S1', 21, 't2'); await lane(db, 'S1', 'b1', 22, true)
+        expect([holder(db, 't2'), db.prepare("SELECT carried_by FROM session_registry WHERE agent_id = 'b1'").get()], how).toEqual([{ session_id: 'S1', carried_by: null }, { carried_by: null }])
+        // S2's gone notice alone (S1's own record still names P, the process
+        // it was resumed away from, which judges S1 for itself: D528).
+        if (how === 'killed') {
+          const s2 = judgeOtherSessions(db as never, 'S9', { probe: alive() }).gone.find((g) => g.session === 'S2')!
+          expect(inImmediate(db as never, () => settleGoneSession(db as never, s2, { noticingSession: 'S9', at: 30 }))).toBe(true)
+        } else exit(db, 'S2', 30)
+        expect(open(db), how).toEqual(['t2'])
+        expect(laneEnd(db, 'b1'), how).toBeNull()
+      })
+    }
+  })
+  it('D969: a subagent\'s event or the earlier session\'s end by the /clear does not clear the mark; a held event of its own main agent does', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); session(db, 'S2', 10, { clears: 'S1' })
+      const mark = (): unknown => (db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get() as { carried_by: unknown }).carried_by
+      db.prepare("INSERT INTO staging (session_id, role, content, timestamp, agent_id, agent_type) VALUES ('S1', 'assistant', 'a subagent call', 11, 'x1', 'workflow-subagent')").run()
+      cleared(db, 'S1', 12)
+      expect(mark()).toBe('S2')
+      actOnSessionEnd(db as never, { sessionId: 'S1', payload: JSON.stringify({ reason: 'other' }), receivedAt: 13 })
+      db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('stop-failure', 'S1', '{}', 14)").run()
+      expect(mark()).toBeNull()
+    })
+  })
+  it('D969, the accepted side: a late event of the earlier session\'s own main agent (its last turn\'s Stop, written after the link) clears the mark, and a late lane after it stays with that session, open where it has no process', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); cleared(db, 'S1', 9); session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+      db.prepare("INSERT INTO staging (session_id, role, content, timestamp) VALUES ('S1', 'assistant', 'the last turn''s reply', 8)").run()
+      await lane(db, 'S1', 'late', 8, true)
+      exit(db, 'S2', 20)
+      expect(noticeGoneSessions(db, { session: 'S9', at: 30, probe: alive() }).gone).toEqual([])
+      expect(laneEnd(db, 'late')).toBeNull()
+    })
+  })
+  it('D969: a launch of a session resumed with no start recorded, written before any event of its own main agent reached the store (its call\'s row refused), is carried by the mark: the one case the store cannot tell', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); cleared(db, 'S1', 9); session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+      launch(db, 'S1', 21, 't2')
+      expect(holder(db, 't2')).toEqual({ session_id: 'S1', carried_by: 'S2' })
+    })
+  })
+
   it('D969 (b): a fork link found wrong moves each row back to the holder of its line now, also where the session it goes back to has /cleared since', async () => {
     const { recordForkLinkMoving } = await import('../src/fork-move.js')
     const branch = (db: DatabaseSync, fork: string, origin: string, at: number): void => { inImmediate(db, () => recordForkLinkMoving(db as never, fork, { origin, kind: 'branch', at, start: 'seen', startedAt: at, sign: 'test' } as never)) }

@@ -440,6 +440,29 @@ export function lineHolderOf(db: RegistryHandle, session: string): string | null
   return (db.prepare(`SELECT ${CARRIER_COLUMN} AS c FROM session_registry WHERE session_id = ? AND agent_id = ''`).get(session) as { c: string | null } | undefined)?.c ?? null
 }
 
+/** The mark gives way as soon as the earlier session shows life of its own
+ *  after its link (D969): any event of its main agent that reaches the
+ *  store, staged (a prompt, a reply, a tool call or result of its own agent,
+ *  every hook's and the server's rows pass there) or held beside it (a
+ *  session end other than the /clear's own, a failure, a door event), clears
+ *  it, as its own start does. A subagent's event (an agent id) does not.
+ *  When the store cannot tell whether the conversation moved on, its later
+ *  work is left with it, open, never stopped by another session's end.
+ *  Migration 050. */
+export const LIFE_CLEARS_MARK_DDL = [
+  `CREATE TRIGGER IF NOT EXISTS trg_staging_main_life AFTER INSERT ON staging
+     WHEN NEW.session_id IS NOT NULL AND COALESCE(NEW.agent_id, '') = ''
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = NEW.session_id AND agent_id = '' AND ${CARRIER_COLUMN} IS NOT NULL;
+     END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_held_events_main_life AFTER INSERT ON held_events
+     WHEN COALESCE(NEW.agent_id, '') = ''
+       AND NOT (NEW.kind = 'session-end' AND json_valid(NEW.payload) AND json_extract(NEW.payload, '$.reason') = 'clear')
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = NEW.session_id AND agent_id = '' AND ${CARRIER_COLUMN} IS NOT NULL;
+     END`,
+]
+
 /** A launch, or a subagent of a kind a /clear leaves live, written under a
  *  session whose conversation has moved on (its own row names the holder of
  *  its line, carryHeldWork) is carried to that holder at its write: a late

@@ -47,7 +47,7 @@ describe('migration 050: the carrier of an open /clear line, carried once at the
       self('C1', 1, null); launch('c_pre', 'C1', 5)
       self('C2', 10, null); link('C2', 'C1'); launch('c_post', 'C1', 20)
       for (const ix of ['idx_workflow_launches_open', 'idx_workflow_launches_carried', 'idx_session_registry_live', 'idx_session_registry_carried', 'idx_session_registry_watched']) raw.exec(`DROP INDEX ${ix}`)
-      for (const t of ['trg_workflow_launches_carried', 'trg_session_registry_carried', 'trg_session_registry_placed']) raw.exec(`DROP TRIGGER ${t}`)
+      for (const t of ['trg_workflow_launches_carried', 'trg_session_registry_carried', 'trg_session_registry_placed', 'trg_staging_main_life', 'trg_held_events_main_life']) raw.exec(`DROP TRIGGER ${t}`)
       raw.exec('ALTER TABLE workflow_launches DROP COLUMN carried_by')
       raw.exec('ALTER TABLE session_registry DROP COLUMN carried_by')
       raw.exec('ALTER TABLE session_registry DROP COLUMN proc_from')
@@ -85,6 +85,12 @@ describe('migration 050: the carrier of an open /clear line, carried once at the
     const db = new DatabaseSync(path)
     try {
       expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 50 })
+      // The schema's shape after the ladder: the stamping and the clearing
+      // are done by these triggers (D969); a later rung that drops one fails here.
+      expect((db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('workflow_launches', 'session_registry', 'staging', 'held_events') ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name))
+        .toEqual(['trg_held_events_main_life', 'trg_session_registry_carried', 'trg_session_registry_placed', 'trg_staging_main_life', 'trg_workflow_launches_carried'])
+      expect((db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_workflow_launches_open', 'idx_workflow_launches_carried', 'idx_session_registry_live', 'idx_session_registry_carried', 'idx_session_registry_watched') ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name))
+        .toEqual(['idx_session_registry_carried', 'idx_session_registry_live', 'idx_session_registry_watched', 'idx_workflow_launches_carried', 'idx_workflow_launches_open'])
       const carriers = Object.fromEntries((db.prepare('SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id').all() as Array<{ task_id: string; carried_by: string | null }>).map((r) => [r.task_id, r.carried_by]))
       expect(carriers).toEqual({ s_pre: 'S2', s_late: 'S2', b_pre: 'B2', b_post: null, c_pre: 'C2', c_post: null })
       expect(db.prepare("SELECT carried_by FROM session_registry WHERE agent_id = 'w1'").get()).toEqual({ carried_by: 'S2' })

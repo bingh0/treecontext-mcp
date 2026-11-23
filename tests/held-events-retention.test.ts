@@ -650,3 +650,41 @@ describe('a failed turn lands in the lane of the agent whose turn it was (T4)', 
     } finally { db.close() }
   })
 })
+
+describe('a merged or restored launch keeps the /clear carrier of its source, never the destination\'s mark (D969)', () => {
+  const marked = (s: FlatStore): void => {
+    registerSelf(s.store.database as never, 'S1', MAIN, 1)
+    s.store.database.prepare("UPDATE session_registry SET carried_by = 'DST2' WHERE session_id = 'S1' AND agent_id = ''").run()
+  }
+  it('a merge copies each launch\'s carrier as its source had it', async () => {
+    const { mergeHeldEvents } = await import('../src/persistence/held-events.js')
+    const src = await open('m-src')
+    try {
+      for (const [task, carried] of [['m_own', null], ['m_car', 'SRC2']] as const) {
+        src.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, carried_by) VALUES (?, ?, ?, ?, ?)').run(task, `run-${task}`, 'S1', 5, carried)
+      }
+    } finally { await src.close() }
+    const dst = await open('m-dst')
+    try {
+      marked(dst)
+      const db = dst.store.database
+      db.prepare('ATTACH DATABASE ? AS src').run(dbOf('m-src'))
+      try { expect(mergeHeldEvents(db as never, 'src', 'm-src', dbOf('m-src')).launches).toBe(2) } finally { db.prepare('DETACH DATABASE src').run() }
+    } finally { await dst.close() }
+    expect(raw('m-dst', 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')).toEqual([{ task_id: 'm_car', carried_by: 'SRC2' }, { task_id: 'm_own', carried_by: null }])
+  })
+  it('a restore from an archive keeps the carrier the archive recorded', async () => {
+    const { restoreArchivedHeldRows } = await import('../src/persistence/held-events.js')
+    const s = await open('r-dst')
+    try {
+      marked(s)
+      await prose(s, 'S1', 100)
+      const r = restoreArchivedHeldRows(s.store.database as never, [], [
+        { task_id: 'r_own', run: 'run-r_own', session_id: 'S1', launched_at: 5, carried_by: null },
+        { task_id: 'r_car', run: 'run-r_car', session_id: 'S1', launched_at: 5, carried_by: 'SRC2' },
+      ])
+      expect(r.launches).toBe(2)
+    } finally { await s.close() }
+    expect(raw('r-dst', 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')).toEqual([{ task_id: 'r_car', carried_by: 'SRC2' }, { task_id: 'r_own', carried_by: null }])
+  })
+})
