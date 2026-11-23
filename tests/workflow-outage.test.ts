@@ -112,17 +112,60 @@ describe('what tells an outage from a store that takes writes (D564: "locked or 
       })
       vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
       const { main: post } = await import('../src/hooks/post-tool-use.js')
+      const entered = Date.now() / 1000
       await post({ ...e, session_id: 'S1', cwd: root })
+      const left = Date.now() / 1000
       vi.restoreAllMocks()
       expect(locked).toBe(true)
       other.exec('COMMIT')
       const held = readPendingLines(path).map(heldEventOfLine)
       expect(held.map((h) => ({ hook: h.door?.hook, outage: h.door?.outage }))).toEqual([{ hook: 'post-tool-use', outage: expect.stringMatching(/locked/i) }])
       expect((JSON.parse(held[0]!.payload) as Record<string, unknown>)['tool_response']).toEqual(e['tool_response'])
+      // Its moment is the hook's entry, before the wait on the lock, never
+      // a moment read again after it.
+      expect(left - entered).toBeGreaterThan(1)
+      expect(held[0]!.receivedAt).toBeGreaterThanOrEqual(entered - 0.01)
+      expect(held[0]!.receivedAt).toBeLessThan(entered + 0.5)
       expect(gapLedgerPaths(path).some((p) => existsSync(p))).toBe(false)
       expect(rowsOf(path, 'SELECT COUNT(*) AS n FROM staging')).toEqual([{ n: 0 }])
       await drain(path)
       expect(rowsOf(path, "SELECT source_label AS label FROM nodes WHERE session_key = 'S1'")).toEqual([{ label: 'auto-capture' }])
+    } finally {
+      vi.restoreAllMocks()
+      try { other.close() } catch { /* closed */ }
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, LONG)
+
+  it('a stop whose row landed, then a lock before its background-task list: the stop is not kept again, one assistant row after the drain', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'outage-landed-'))
+    vi.stubEnv('HOME', root)
+    vi.stubEnv('USERPROFILE', root)
+    const path = resolveDbPath(root)
+    mkdirSync(dirname(path), { recursive: true })
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true })
+    await s.close()
+    const other = new DatabaseSync(path)
+    try {
+      const e = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson').find((x) => x['hook_event_name'] === 'Stop' && x['last_assistant_message'] !== 'DONE')!
+      const prepare = DatabaseSync.prototype.prepare
+      let locked = false
+      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
+        if (!locked && /UPDATE workflow_launches/.test(sql)) { other.exec('BEGIN IMMEDIATE'); locked = true }
+        return prepare.call(this, sql)
+      })
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const { main: stop } = await import('../src/hooks/stop.js')
+      await stop({ ...e, session_id: 'S1', cwd: root, transcript_path: join(root, 'none.jsonl') })
+      vi.restoreAllMocks()
+      expect(locked).toBe(true)
+      other.exec('COMMIT')
+      expect(readPendingLines(path)).toEqual([])
+      expect(rowsOf(path, "SELECT COUNT(*) AS n FROM staging WHERE role = 'assistant'")).toEqual([{ n: 1 }])
+      await drain(path)
+      expect(rowsOf(path, "SELECT COUNT(*) AS n FROM nodes WHERE session_key = 'S1' AND json_extract(metadata_json, '$.role') = 'assistant'")).toEqual([{ n: 1 }])
+      expect(readPendingLines(path)).toEqual([])
     } finally {
       vi.restoreAllMocks()
       try { other.close() } catch { /* closed */ }
@@ -495,6 +538,30 @@ describe('what a held event keeps of its receipt (D653)', () => {
       await drain(h.path)
       expect(rowsOf(h.path, "SELECT CAST(content AS TEXT) AS text FROM nodes WHERE session_key = 'S1' AND json_extract(metadata_json, '$.role') = 'assistant'"))
         .toEqual([{ text: 'first answer' }])
+    } finally { h.done() }
+  }, LONG)
+
+  it('a held stop whose hook read no turn text keeps that it read none: the replay stages none, whatever the transcript says by then', async () => {
+    const h = await home('held-stop-none-')
+    try {
+      const e = recordedSession('2.1.319', 'parallel-batch-hook-block-mcp-errors-subagent.ndjson').find((x) => x['hook_event_name'] === 'Stop')!
+      const payload: Record<string, unknown> = { ...e, cwd: h.root, session_id: 'S1', transcript_path: join(h.root, 'session.jsonl') }
+      delete payload['last_assistant_message']
+      writeFileSync(payload['transcript_path'] as string, '')
+      markSessionWaiting(h.path, 'S1')
+      markSessionOutage(h.path, 'S1', 'database is locked', Date.now())
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+      const { main: stop } = await import('../src/hooks/stop.js')
+      await stop(payload)
+      vi.restoreAllMocks()
+      const held = readPendingLines(h.path).map(heldEventOfLine)
+      expect(held).toHaveLength(1)
+      expect(held[0]!.door?.extra).toMatchObject({ text: null })
+      const reply = JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'a later answer' }] } }) + '\n'
+      appendFileSync(payload['transcript_path'] as string, reply)
+      await drain(h.path)
+      expect(rowsOf(h.path, "SELECT 1 FROM nodes WHERE session_key = 'S1' AND json_extract(metadata_json, '$.role') = 'assistant'")).toEqual([])
+      expect(readPendingLines(h.path)).toEqual([])
     } finally { h.done() }
   }, LONG)
 })

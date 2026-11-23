@@ -21,6 +21,7 @@ import { openHookDb, writeStaging, writeSnapshot, buildRehydrationPayload, HOOK_
 import { registerSelf } from '../../src/persistence/session-registry.js'
 import { gitSelfOf } from '../../src/hooks/git-self.js'
 import { pragmaValue } from '../../src/persistence/node-sqlite.js'
+import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal } from '../../src/hooks/admission.js'
 import { TS_ROOT } from '../journal/proc.js'
 
 function sleepMs(ms: number): void {
@@ -167,6 +168,29 @@ describe('withHookDeadline: the deadline is the clock, not SQLite\'s arithmetic'
 })
 
 describe('a hook connection\'s rules', () => {
+  it('a write made through get or all (a RETURNING statement) counts as landed, as one made through run does; a read never does', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-deadline-'))
+    try {
+      const db = openHookDb(join(dir, 'treecontext.db'))
+      try {
+        db.exec('CREATE TABLE IF NOT EXISTS t (k TEXT PRIMARY KEY, v TEXT)')
+        db.prepare("INSERT INTO t VALUES ('a', '1'), ('b', '2')").run()
+        const landedAfter = (step: () => unknown): boolean => {
+          admitByWrite()
+          step()
+          // A later refusal is the event's own once a write landed.
+          return !refusedAtAdmission('database is locked')
+        }
+        expect(landedAfter(() => db.prepare('SELECT v FROM t WHERE k = ?').get('a'))).toBe(false)
+        expect(landedAfter(() => db.prepare('SELECT v FROM t').all())).toBe(false)
+        expect(landedAfter(() => db.prepare("UPDATE t SET v = '3' WHERE k = ? RETURNING v").get('a'))).toBe(true)
+        expect(landedAfter(() => db.prepare('DELETE FROM t WHERE k = ? RETURNING k').all('b'))).toBe(true)
+        expect(landedAfter(() => db.prepare("DELETE FROM t WHERE k = 'none' RETURNING k").all())).toBe(false)
+        expect(landedAfter(() => db.prepare("UPDATE t SET v = '4' WHERE k = 'a' RETURNING v").run())).toBe(true)
+      } finally { db.close(); takeAdmissionRefusal() }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('refuses a deferred BEGIN, whose wait would fall inside the transaction, and takes an immediate one', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tc-deadline-'))
     try {

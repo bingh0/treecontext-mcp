@@ -462,6 +462,8 @@ export function stageStopText(input: Record<string, unknown>, at: number, extra?
   // The turn's text as the hook read it at receipt (D653): the transcript
   // goes on past the turn, so a stop held before that text was kept with it
   // reads it again only where it was kept without (an older ledger line).
+  // A stop kept with `text: null` read none at receipt: none is staged now.
+  if (extra !== undefined && extra['text'] === null) return
   const kept = typeof extra?.['text'] === 'string' ? extra['text'] : null
   const text = kept !== null ? { text: kept } : turnText(input)
   if (!text) return
@@ -501,7 +503,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // ahead of the stop's own row: that write tells an outage (admission.ts).
     const live = typeof session_id === 'string' && session_id !== ''
     const kept = (refusal: string, wait: DoorWait | null): void => {
-      const extra = capped !== null ? { text: capped, source: text!.source } : undefined
+      // No text read at receipt is kept as such (`text: null`), so the replay
+      // tells it from an older line kept without the field.
+      const extra = capped !== null ? { text: capped, source: text!.source } : { text: null }
       if (wait?.outage !== undefined) waitAtDoor(dbPath, input, { hook: 'stop', shape: 'whole', at, wait, ...(extra ? { extra } : {}) })
       else holdAtOutage(dbPath, input, { hook: 'stop', at, refusal, wait, ...(extra ? { extra } : {}) })
       let due = false

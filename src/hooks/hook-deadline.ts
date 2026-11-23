@@ -222,6 +222,8 @@ const BUSY_PRAGMA = /busy_timeout/i
 
 /** A statement that writes, by its text (an exec reports no change count). */
 const WRITE_SQL = /^\s*(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/i
+/** A write that returns the rows it changed. */
+const RETURNING_SQL = /\bRETURNING\b/i
 /** A statement that ends the outermost transaction by committing it. */
 const COMMIT_SQL = /^\s*(COMMIT|END|RELEASE)\b/i
 /** A rollback of the whole transaction (not to a savepoint). */
@@ -271,6 +273,10 @@ export function hookHandle(raw: DatabaseSync, deadlineAt: number, opts?: { write
           try {
             const r = guarded(() => method(...args))
             if (key === 'run') noteWrite(state, Number((r as { changes?: number | bigint } | undefined)?.changes ?? 0) > 0)
+            // A write made through get or all (UPDATE or DELETE ... RETURNING)
+            // landed when it returned a row; one with no RETURNING says
+            // nothing of its changes, and is taken as landed, as an exec is.
+            else if (WRITE_SQL.test(sql)) noteWrite(state, !RETURNING_SQL.test(sql) || (key === 'get' ? r !== undefined : Array.isArray(r) && r.length > 0))
             return r
           } finally { afterBusyPragma(sql) }
         }
