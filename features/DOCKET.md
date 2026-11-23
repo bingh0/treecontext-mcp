@@ -6856,3 +6856,10 @@ D955 2026-11-22 [I] amends D55
   serves: N33 N35
   touches: D55 D953
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the second fix round of the retention unit
+
+D995 2026-11-23 [I]
+  resp:  a pre-migration backup remnant quarantined beside a store under its `*.suspect-*` name, or a crashed `VACUUM INTO` snapshot left as a `*.tmp` file matching the runner's own temporary pattern, is reported by `treecontext doctor` in its migration-backups section with its size and age and a fix line stating it is safe to remove by hand; nothing deletes a suspect file automatically because it may be the only copy of something; a temporary file older than `1 day` whose name matches the runner's own pattern is removed at the start of the next pre-migration backup, while recent temporary files and foreign `.tmp` files are left alone [I]
+  ->     structural
+  serves: N12
+  touches: D59 D60 D61 D62 D256
+# builder ruling on the backup-safety review round (2026-11-23, item 4): exact patterns match `treecontext.db.pre-migration-v<N>.bak.suspect-<ms>-<8hex>` and `<db>.pre-migration-v<N>.bak.<pid>.<12hex>.tmp`; foreign files remain invisible to doctor and untouched by cleanup

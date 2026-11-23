@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 
 import { sweepMigrationBackups } from '../../src/tools/stores.js'
-import { writeVerdict } from '../../src/persistence/backup-verdict.js'
+import { backupIdentityOf, writeVerdict } from '../../src/persistence/backup-verdict.js'
 import { maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import { SCHEMA_SQL } from '../../src/persistence/schema.js'
 
@@ -42,9 +42,11 @@ function seedEligible(name: string): string {
   const bak = new DatabaseSync(bakPath)
   bak.exec('CREATE TABLE pad (x BLOB)')
   bak.close()
+  const id = backupIdentityOf(bakPath)
   writeVerdict(bakPath, {
     version: 1, verdict: 'success', backupEntries: 1, migratedEntries: 1,
     from: 12, to: maxSupportedVersion, recordedAt: 0,
+    backupSizeBytes: id.sizeBytes, backupSha256: id.sha256,
   })
   return bakPath
 }

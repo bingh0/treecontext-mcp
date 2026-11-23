@@ -1,18 +1,21 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import {
   mkdtempSync, mkdirSync, rmSync, existsSync, realpathSync,
   writeFileSync, readFileSync, readdirSync, statSync, copyFileSync,
+  linkSync, unlinkSync, utimesSync,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openNodeSqlite, pragmaRows, pragmaValue, setPragma } from '../../src/persistence/node-sqlite.js'
-import { runMigrations } from '../../src/persistence/migrations.js'
+import { runMigrations, _backupPublish } from '../../src/persistence/migrations.js'
 import { migrations, maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import {
-  readVerdict, verdictPathFor, listMigrationBackups,
+  backupIdentity, readVerdict, writeVerdict, verdictPathFor, listMigrationBackups,
 } from '../../src/persistence/backup-verdict.js'
-import { sweepMigrationBackups, removeStore } from '../../src/tools/stores.js'
+import {
+  listStores, describeStore, sweepMigrationBackups, removeStore, pruneStrayStores,
+} from '../../src/tools/stores.js'
 import { climbTo44 } from '../helpers/store-at-44.js'
 import { spawnNodeTs } from '../helpers/cli-spawn.js'
 
@@ -288,8 +291,8 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
           return (sql: string): void => {
             target.exec(sql)
             if (sql.startsWith('VACUUM INTO')) {
-              // Simulate a concurrent starter publishing a valid backup right
-              // before our own atomic publish step.
+              // Simulate a concurrent starter publishing a valid backup atomically
+              // via link+unlink right before our own publish step.
               const compTmp = `${backup}.competitor`
               const cdb = new DatabaseSync(path)
               cdb.exec(`VACUUM INTO '${compTmp.replaceAll("'", "''")}'`)
@@ -300,8 +303,8 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
               pragmaRows(edit, 'wal_checkpoint(TRUNCATE)')
               edit.close()
               competitorBytes = readFileSync(compTmp)
-              copyFileSync(compTmp, backup)
-              rmSync(compTmp, { force: true })
+              linkSync(compTmp, backup)
+              unlinkSync(compTmp)
             }
           }
         }
@@ -319,7 +322,62 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
       // The competitor's completed backup was kept byte-for-byte.
       expect(readFileSync(backup).equals(competitorBytes!)).toBe(true)
       expect(existsSync(verdictPathFor(backup))).toBe(false)
+      expect(readdirSync(dir).filter((f) => f.includes('.suspect-'))).toEqual([])
       expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
+    } finally {
+      raw.close()
+    }
+  })
+
+  it('rejects and quarantines an invalid concurrent starter’s linked backup instead of relying on it unvalidated', () => {
+    const { path, from } = storeWithAdditiveOnlyPending()
+    const raw = new DatabaseSync(path)
+    const db = openNodeSqlite(raw)
+    const backup = `${path}.pre-migration-v${from}.bak`
+    const bogusContent = Buffer.from('corrupt competitor backup payload')
+    let injected = false
+
+    const racing = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'exec') {
+          return (sql: string): void => {
+            target.exec(sql)
+            if (sql.startsWith('VACUUM INTO') && !injected) {
+              injected = true
+              // Competitor atomically links an INVALID file at backupPath
+              // right before our publish; the loser must validate it on retry,
+              // quarantine it as suspect, and publish its own valid backup.
+              const compTmp = `${backup}.competitor-bad`
+              writeFileSync(compTmp, bogusContent)
+              linkSync(compTmp, backup)
+              unlinkSync(compTmp)
+            }
+          }
+        }
+        const v = Reflect.get(target, prop) as unknown
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v
+      },
+    })
+
+    try {
+      const report = runMigrations(racing, { migrate: true })
+      expect(injected).toBe(true)
+      expect(pragmaValue(raw, 'user_version')).toBe(maxSupportedVersion)
+      expect(report.backupPath).toBe(backup)
+      expect(report.verdict).toBe('success')
+      // Published backup is a valid snapshot with all 7 rows, NOT the competitor's junk.
+      const bak = new DatabaseSync(backup, { readOnly: true })
+      try {
+        expect(pragmaValue(bak, 'user_version')).toBe(from)
+        expect(pragmaRows(bak, 'integrity_check')).toEqual([{ integrity_check: 'ok' }])
+        expect((bak.prepare('SELECT COUNT(*) AS c FROM nodes').get() as { c: number }).c).toBe(7)
+      } finally {
+        bak.close()
+      }
+      // Competitor's invalid file was quarantined, not deleted.
+      const suspects = readdirSync(dir).filter((f) => f.startsWith(`treecontext.db.pre-migration-v${from}.bak.suspect-`))
+      expect(suspects).toHaveLength(1)
+      expect(readFileSync(join(dir, suspects[0]!)).equals(bogusContent)).toBe(true)
     } finally {
       raw.close()
     }
@@ -402,11 +460,17 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
     expect(sweepMigrationBackups(stores, { store: 'copied' }).items[0]?.eligible).toBe(true)
 
     // Replace the backup bytes at `backup` with a different valid v37 snapshot
-    // while leaving the earlier bound verdict file on disk.
+    // (different file size) while leaving the earlier bound verdict file on disk.
     copyFileSync(join(fixtureDir, 'runs-mixed', 'treecontext.db'), backup)
 
-    expect(readVerdict(backup)).toBeNull()
-    expect(listMigrationBackups(storeA)[0]?.verdict).toBeNull()
+    const sizeCheckHashSpy = vi.spyOn(backupIdentity, 'of')
+    try {
+      expect(readVerdict(backup)).toBeNull()
+      expect(listMigrationBackups(storeA)[0]?.verdict).toBeNull()
+      expect(sizeCheckHashSpy).toHaveBeenCalledTimes(0)
+    } finally {
+      sizeCheckHashSpy.mockRestore()
+    }
 
     const dry = sweepMigrationBackups(stores, { store: 'alpha' })
     expect(dry.items).toHaveLength(1)
@@ -422,5 +486,368 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
     expect(rm.took).toEqual([])
     expect(rm.spared.map((b) => b.path)).toEqual([backup])
     expect(existsSync(backup)).toBe(true)
+  })
+
+  // ── Round-2 review items 1–6 ──────────────────────────────────────────
+
+  it('listings hash nothing and a deleting sweep hashes each deleted backup exactly once (item 1)', () => {
+    const fixtureDir = resolve('tests/fixtures/installs/0.1.0-beta.4/unnamed-runs')
+    const stores = join(dir, 'stores-cost')
+    const storeA = join(stores, 'alpha')
+    const storeB = join(stores, 'beta')
+    const storeC = join(stores, 'gamma')
+    for (const s of [storeA, storeB, storeC]) {
+      mkdirSync(s, { recursive: true })
+      copyFileSync(join(fixtureDir, 'runs-1-named-1', 'treecontext.db'), join(s, 'treecontext.db'))
+      const d = openNodeSqlite(join(s, 'treecontext.db'))
+      try { expect(runMigrations(d).verdict).toBe('success') } finally { d.close() }
+    }
+    // Make gamma unverified (no sidecar) so sweep refuses it without hashing it.
+    rmSync(verdictPathFor(join(storeC, 'treecontext.db.pre-migration-v37.bak')))
+
+    const hashSpy = vi.spyOn(backupIdentity, 'of')
+    try {
+      // Every read/listing path checks size only — zero SHA-256 passes.
+      expect(listMigrationBackups(storeA)[0]?.verdict).toBe('success')
+      expect(listStores(stores)).toHaveLength(3)
+      expect(describeStore(storeB, 'beta').backups[0]?.verdict).toBe('success')
+      const dry = sweepMigrationBackups(stores, { dryRun: true })
+      expect(dry.items.filter((i) => i.eligible)).toHaveLength(2)
+      expect(hashSpy).toHaveBeenCalledTimes(0)
+
+      // Deleting sweep hashes each deleted backup (alpha and beta) exactly once,
+      // and never hashes the refused backup (gamma).
+      const swept = sweepMigrationBackups(stores, { dryRun: false })
+      expect(swept.deleted).toHaveLength(2)
+      expect(hashSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      hashSpy.mockRestore()
+    }
+  })
+
+  it('same-size different-bytes swap passes cheap listing and is blocked by SHA-256 on sweep, rm, and prune (items 1 & 2)', () => {
+    const stores = join(dir, 'stores-samesize')
+    const homeBase = 'testhome'
+    const strayName = `${homeBase}-abc123`
+    const makeMigratedStore = (name: string): { storeDir: string; dbPath: string; bakPath: string } => {
+      const storeDir = join(stores, name)
+      mkdirSync(storeDir, { recursive: true })
+      const dbPath = join(storeDir, 'treecontext.db')
+      const lastDestructive = Math.max(...migrations.filter((m) => m.kind === 'destructive').map((m) => m.version))
+      const raw = new DatabaseSync(dbPath)
+      runMigrations(openNodeSqlite(raw), { migrate: true })
+      rmSync(`${dbPath}.pre-migration-v0.bak`, { force: true })
+      rmSync(verdictPathFor(`${dbPath}.pre-migration-v0.bak`), { force: true })
+      raw.prepare("INSERT INTO trees (tree_id, namespace, ensemble_index, created_at) VALUES (1, 'project', 0, 0)").run()
+      raw.prepare("INSERT INTO nodes (node_id, tree_id, is_leaf, content, summary, created_at, updated_at) VALUES ('n-0', 1, 0, 'original-payload-AAAA', '', 0, 0)").run()
+      setPragma(raw, `user_version = ${lastDestructive}`)
+      raw.close()
+
+      const mig = openNodeSqlite(dbPath)
+      let bakPath: string
+      try {
+        const rep = runMigrations(mig, { migrate: true })
+        expect(rep.verdict).toBe('success')
+        bakPath = rep.backupPath!
+      } finally {
+        mig.close()
+      }
+      return { storeDir, dbPath, bakPath }
+    }
+
+    const swapSameSize = (bakPath: string): Buffer => {
+      const origSize = statSync(bakPath).size
+      const copy = `${bakPath}.swap`
+      copyFileSync(bakPath, copy)
+      const edit = new DatabaseSync(copy)
+      edit.prepare("UPDATE nodes SET content = 'tampered-payload-ZZZZ' WHERE node_id = 'n-0'").run()
+      pragmaRows(edit, 'wal_checkpoint(TRUNCATE)')
+      edit.close()
+      expect(statSync(copy).size).toBe(origSize)
+      const swappedBytes = readFileSync(copy)
+      copyFileSync(copy, bakPath)
+      rmSync(copy, { force: true })
+      return swappedBytes
+    }
+
+    const s1 = makeMigratedStore('alpha')
+    const s2 = makeMigratedStore(strayName)
+    const swapped1 = swapSameSize(s1.bakPath)
+    const swapped2 = swapSameSize(s2.bakPath)
+
+    const hashSpy = vi.spyOn(backupIdentity, 'of')
+    try {
+      // Cheap listing sees matching size and hashes nothing.
+      expect(listMigrationBackups(s1.storeDir)[0]?.verdict).toBe('success')
+      expect(hashSpy).toHaveBeenCalledTimes(0)
+
+      // Sweep --yes runs SHA-256 right before unlink, catches the mismatch, and spares the backup.
+      const swept = sweepMigrationBackups(stores, { dryRun: false, store: 'alpha' })
+      expect(swept.deleted).toEqual([])
+      expect(swept.failed).toHaveLength(1)
+      expect(existsSync(s1.bakPath)).toBe(true)
+      expect(readFileSync(s1.bakPath).equals(swapped1)).toBe(true)
+      expect(hashSpy).toHaveBeenCalledTimes(1)
+
+      // stores rm runs SHA-256 before deleting and spares the tampered backup.
+      hashSpy.mockClear()
+      const rm = removeStore(s1.storeDir, stores)
+      expect(rm.took).toEqual([])
+      expect(rm.spared.map((b) => b.path)).toEqual([s1.bakPath])
+      expect(existsSync(s1.bakPath)).toBe(true)
+      expect(hashSpy).toHaveBeenCalledTimes(1)
+
+      // stores prune (dry-run hashes nothing; --yes hashes once and spares the tampered backup).
+      hashSpy.mockClear()
+      const pruneDry = pruneStrayStores(stores, { dryRun: true, homeBasename: homeBase })
+      expect(pruneDry.candidates.map((c) => c.name)).toEqual([strayName])
+      expect(hashSpy).toHaveBeenCalledTimes(0)
+
+      const pruned = pruneStrayStores(stores, { dryRun: false, homeBasename: homeBase })
+      expect(pruned.deleted).toEqual([])
+      expect(pruned.spared).toHaveLength(1)
+      expect(pruned.spared[0]!.backups.map((b) => b.path)).toEqual([s2.bakPath])
+      expect(existsSync(s2.bakPath)).toBe(true)
+      expect(readFileSync(s2.bakPath).equals(swapped2)).toBe(true)
+      expect(hashSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      hashSpy.mockRestore()
+    }
+  })
+
+  it('old verdicts without size/hash require backupEntries to match backup node count on the delete path only (item 3)', () => {
+    const fixtureDir = resolve('tests/fixtures/installs/0.1.0-beta.4/unnamed-runs')
+    const stores = join(dir, 'stores-legacy')
+    const mismatchDir = join(stores, 'legacy-mismatch')
+    const matchDir = join(stores, 'legacy-match')
+    mkdirSync(mismatchDir, { recursive: true })
+    mkdirSync(matchDir, { recursive: true })
+
+    // Seed two migrated stores, then replace each sidecar with a 71e09c5-era
+    // legacy verdict (no backupSizeBytes, no backupSha256).
+    const setupLegacy = (storeDir: string, fixture: string, recordedEntries: number): string => {
+      const dbPath = join(storeDir, 'treecontext.db')
+      copyFileSync(join(fixtureDir, fixture, 'treecontext.db'), dbPath)
+      const d = openNodeSqlite(dbPath)
+      let bakPath: string
+      try {
+        bakPath = runMigrations(d).backupPath!
+      } finally {
+        d.close()
+      }
+      // Overwrite sidecar with exact 71e09c5 legacy shape (no backupSizeBytes/backupSha256).
+      writeVerdict(bakPath, {
+        version: 1,
+        verdict: 'success',
+        backupEntries: recordedEntries,
+        migratedEntries: recordedEntries,
+        from: 37,
+        to: maxSupportedVersion,
+        recordedAt: 1700000000,
+      })
+      return bakPath
+    }
+
+    // runs-mixed has 20 entries; legacy verdict falsely claims 4 (as if left from runs-1-named-1).
+    const mismatchBak = setupLegacy(mismatchDir, 'runs-mixed', 4)
+    // runs-1-named-1 has 4 entries; legacy verdict accurately records 4.
+    const matchBak = setupLegacy(matchDir, 'runs-1-named-1', 4)
+
+    const hashSpy = vi.spyOn(backupIdentity, 'of')
+    try {
+      // Cheap read path does NOT open SQLite or hash — both list as success.
+      expect(listMigrationBackups(mismatchDir)[0]?.verdict).toBe('success')
+      expect(listMigrationBackups(matchDir)[0]?.verdict).toBe('success')
+      expect(hashSpy).toHaveBeenCalledTimes(0)
+
+      // Delete path checks SELECT COUNT(*) FROM nodes against backupEntries (no SHA-256).
+      expect(readVerdict(mismatchBak, { verifyContent: true })).toBeNull()
+      expect(readVerdict(matchBak, { verifyContent: true })?.verdict).toBe('success')
+      expect(hashSpy).toHaveBeenCalledTimes(0)
+
+      // Sweep --yes deletes the matching legacy backup and refuses the mismatched one.
+      const swept = sweepMigrationBackups(stores, { dryRun: false })
+      expect(swept.deleted.map((i) => i.store)).toEqual(['legacy-match'])
+      expect(swept.failed.map((f) => f.item.store)).toEqual(['legacy-mismatch'])
+      expect(existsSync(matchBak)).toBe(false)
+      expect(existsSync(mismatchBak)).toBe(true)
+
+      // stores rm also refuses to delete the mismatched legacy backup and spares it.
+      const rm = removeStore(mismatchDir, stores)
+      expect(rm.took).toEqual([])
+      expect(rm.spared.map((b) => b.path)).toEqual([mismatchBak])
+      expect(existsSync(mismatchBak)).toBe(true)
+      expect(hashSpy).toHaveBeenCalledTimes(0)
+    } finally {
+      hashSpy.mockRestore()
+    }
+  })
+
+  it('cleans stale own-pattern .tmp leftovers older than 1 day at next backup, keeping recent .tmp, foreign .tmp, and suspects (item 4)', () => {
+    const { path, from } = storeWithAdditiveOnlyPending()
+    const staleOwnTmp = join(dir, `treecontext.db.pre-migration-v${from}.bak.99999.aabbccddeeff.tmp`)
+    const recentOwnTmp = join(dir, `treecontext.db.pre-migration-v${from}.bak.88888.112233445566.tmp`)
+    const foreignTmp = join(dir, 'treecontext.db.pre-migration-v37.bak.tmp')
+    const oldSuspect = join(dir, `treecontext.db.pre-migration-v${from}.bak.suspect-1700000000000-deadbeef`)
+
+    writeFileSync(staleOwnTmp, 'stale crashed vacuum')
+    writeFileSync(recentOwnTmp, 'recent vacuum in progress')
+    writeFileSync(foreignTmp, 'unrelated temp file')
+    writeFileSync(oldSuspect, 'old suspect copy')
+
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
+    utimesSync(staleOwnTmp, twoDaysAgo, twoDaysAgo)
+    utimesSync(recentOwnTmp, oneHourAgo, oneHourAgo)
+    utimesSync(foreignTmp, twoDaysAgo, twoDaysAgo)
+    utimesSync(oldSuspect, twoDaysAgo, twoDaysAgo)
+
+    const raw = new DatabaseSync(path)
+    try {
+      const report = runMigrations(openNodeSqlite(raw), { migrate: true })
+      expect(report.verdict).toBe('success')
+    } finally {
+      raw.close()
+    }
+
+    expect(existsSync(staleOwnTmp), 'stale own-pattern .tmp > 1 day must be cleaned').toBe(false)
+    expect(existsSync(recentOwnTmp), 'recent own-pattern .tmp <= 1 day must be kept').toBe(true)
+    expect(existsSync(foreignTmp), 'foreign .tmp must never be deleted').toBe(true)
+    expect(existsSync(oldSuspect), 'suspect files must never be deleted automatically').toBe(true)
+
+    // Sweep --yes also never touches suspect files or temp files.
+    const stores = join(dir, 'stores-leftovers')
+    const sDir = join(stores, 'alpha')
+    mkdirSync(sDir, { recursive: true })
+    copyFileSync(path, join(sDir, 'treecontext.db'))
+    const sweepSuspect = join(sDir, `treecontext.db.pre-migration-v${from}.bak.suspect-1700000000000-deadbeef`)
+    writeFileSync(sweepSuspect, 'old suspect copy')
+    utimesSync(sweepSuspect, twoDaysAgo, twoDaysAgo)
+    sweepMigrationBackups(stores, { dryRun: false })
+    expect(existsSync(sweepSuspect), 'sweep must never delete suspect files').toBe(true)
+  })
+
+  it('pre-publish unlink removes an existing orphan verdict BEFORE backupPath is linked (item 5)', () => {
+    const { path, from } = storeWithAdditiveOnlyPending()
+    const backup = `${path}.pre-migration-v${from}.bak`
+    const sidecar = verdictPathFor(backup)
+    writeVerdict(backup, {
+      version: 1, verdict: 'success', backupEntries: 1, migratedEntries: 1,
+      from, to: maxSupportedVersion, recordedAt: 0,
+    })
+    expect(existsSync(sidecar)).toBe(true)
+
+    let sidecarPresentAtPublish: boolean | undefined
+    const origPublish = _backupPublish.publishExclusive
+    const spy = vi.spyOn(_backupPublish, 'publishExclusive').mockImplementation((tmpPath, target) => {
+      sidecarPresentAtPublish = existsSync(verdictPathFor(target))
+      return origPublish(tmpPath, target)
+    })
+
+    const raw = new DatabaseSync(path)
+    try {
+      const report = runMigrations(openNodeSqlite(raw), { migrate: true })
+      expect(report.verdict).toBe('success')
+      expect(sidecarPresentAtPublish, 'orphan sidecar must already be gone before linkSync publishes backupPath').toBe(false)
+    } finally {
+      spy.mockRestore()
+      raw.close()
+    }
+  })
+
+  it('post-link unlink removes a stale verdict written in the window between pre-publish cleanup and linkSync (item 5)', () => {
+    const { path, from } = storeWithAdditiveOnlyPending()
+    const backup = `${path}.pre-migration-v${from}.bak`
+    const sidecar = verdictPathFor(backup)
+
+    const origPublish = _backupPublish.publishExclusive
+    const spy = vi.spyOn(_backupPublish, 'publishExclusive').mockImplementation((tmpPath, target) => {
+      // Simulate a delayed writer from an earlier generation dropping a stale
+      // sidecar AFTER the pre-publish removeOrphanVerdict ran and BEFORE our link.
+      writeVerdict(target, {
+        version: 1, verdict: 'success', backupEntries: 1, migratedEntries: 1,
+        from, to: maxSupportedVersion, recordedAt: 0,
+      })
+      return origPublish(tmpPath, target)
+    })
+
+    const raw = new DatabaseSync(path)
+    const db = openNodeSqlite(raw)
+    // Abort right when the migration transaction begins, so recordCompletionVerdict
+    // never runs and any surviving stale sidecar stays visible on disk.
+    const aborting = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'exec') {
+          return (sql: string): void => {
+            if (sql.startsWith('BEGIN')) throw new Error('simulated crash mid-migration')
+            target.exec(sql)
+          }
+        }
+        const v = Reflect.get(target, prop) as unknown
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v
+      },
+    })
+
+    try {
+      expect(() => runMigrations(aborting, { migrate: true })).toThrow(/simulated crash mid-migration/)
+      expect(existsSync(backup)).toBe(true)
+      expect(existsSync(sidecar), 'post-link unlink must clear a sidecar that arrived before linkSync').toBe(false)
+    } finally {
+      spy.mockRestore()
+      raw.close()
+    }
+  })
+
+  it('stops with a clear error naming the store, unchanged state, and treecontext doctor when the fresh backup fails integrity_check (item 6)', () => {
+    const { path, from } = storeWithAdditiveOnlyPending()
+    const raw = new DatabaseSync(path)
+    const db = openNodeSqlite(raw)
+    const backup = `${path}.pre-migration-v${from}.bak`
+
+    const corrupting = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'exec') {
+          return (sql: string): void => {
+            target.exec(sql)
+            if (sql.startsWith('VACUUM INTO')) {
+              const m = /VACUUM INTO '([^']+)'/.exec(sql)
+              if (m) {
+                const tmpPath = m[1]!
+                const buf = readFileSync(tmpPath)
+                buf.fill(0x55, 8192, 12288) // corrupt b-tree page → integrity_check fails
+                writeFileSync(tmpPath, buf)
+              }
+            }
+          }
+        }
+        const v = Reflect.get(target, prop) as unknown
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v
+      },
+    })
+
+    try {
+      let caught: unknown
+      try {
+        runMigrations(corrupting, { migrate: true })
+      } catch (err) {
+        caught = err
+      }
+      expect(caught).toBeInstanceOf(Error)
+      const msg = (caught as Error).message
+      expect(msg).toContain(path)
+      expect(msg).toMatch(/nothing was changed/i)
+      expect(msg).toContain('treecontext doctor')
+      expect(msg).toMatch(/integrity_check/i)
+
+      // Store untouched at original schema version with all 7 rows intact.
+      expect(pragmaValue(raw, 'user_version')).toBe(from)
+      expect((raw.prepare('SELECT COUNT(*) AS c FROM nodes').get() as { c: number }).c).toBe(7)
+      // No backup published, no temp file left behind, no verdict sidecar written.
+      expect(existsSync(backup)).toBe(false)
+      expect(existsSync(verdictPathFor(backup))).toBe(false)
+      expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
+    } finally {
+      raw.close()
+    }
   })
 })

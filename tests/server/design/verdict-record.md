@@ -60,12 +60,16 @@ backup that is already gone), and the next sweep takes the residue.
 **Snapshot identity binding.** `backupSizeBytes` and `backupSha256` bind
 each verdict to the completed backup file it judged. Content identity
 (rather than inode or mtime) survives directory moves and machine copies
-and is immune to inode reuse after a sweep deletes an older backup. A
-verdict whose identity disagrees with the backup file at that path is
-rejected by every reader (`readVerdict`, doctor, sweep, rm, prune), so a
-different backup at the same path is kept as unverified ("no migration
-verdict"). Legacy v1 sidecars written before binding omit both fields and
-remain readable.
+and is immune to inode reuse after a sweep deletes an older backup.
+Listings and `doctor` check only the recorded `backupSizeBytes` via
+`statSync` (O(1), never hashing or opening backups) and treat a mismatch
+as unverified ("no migration verdict"). Delete paths (`sweep --yes`
+immediately before unlink, `stores rm --yes`, `stores prune --yes`) verify
+contents once before deleting on the strength of a success verdict: full
+SHA-256 comparison for bound verdicts, and a read-only
+`SELECT COUNT(*) FROM nodes` against `backupEntries` for legacy v1
+sidecars written before binding (without `backupSizeBytes`/`backupSha256`).
+A mismatch on either leaves the backup unverified and spared.
 
 ## The comparison
 

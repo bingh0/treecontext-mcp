@@ -17,7 +17,7 @@ import { SCHEMA_SQL } from '../../src/persistence/schema.js'
 import { maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import { runMigrations } from '../../src/persistence/migrations.js'
 import { openNodeSqlite, setPragma } from '../../src/persistence/node-sqlite.js'
-import { writeVerdict } from '../../src/persistence/backup-verdict.js'
+import { backupIdentityOf, writeVerdict } from '../../src/persistence/backup-verdict.js'
 import { contentFingerprint, contentFingerprintV1 } from '../../src/fingerprint.js'
 import { FINGERPRINT_DIGEST_VERSION } from '../../src/server/store-audit.js'
 
@@ -81,9 +81,11 @@ export function seedBackupFile(
   const bakPath = join(storesDir, store, `treecontext.db.pre-migration-v${version}.bak`)
   makeSqliteFileOf(bakPath, kb)
   if (verdict !== 'none') {
+    const id = backupIdentityOf(bakPath)
     writeVerdict(bakPath, {
       version: 1, verdict, backupEntries: 36, migratedEntries: verdict === 'success' ? 36 : 35,
       from: version, to: maxSupportedVersion, recordedAt: 0,
+      backupSizeBytes: id.sizeBytes, backupSha256: id.sha256,
     })
   }
   return bakPath

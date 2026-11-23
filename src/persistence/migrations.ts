@@ -11,9 +11,10 @@
 
 import {
   chmodSync, closeSync, fsyncSync, linkSync, lstatSync, openSync,
-  renameSync, unlinkSync,
+  readdirSync, renameSync, unlinkSync,
 } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { basename, dirname, join } from 'node:path'
 import { openRaw, isBusyError, pragmaRows, pragmaValue } from './node-sqlite.js'
 
 import type { Database } from './database.js'
@@ -362,15 +363,58 @@ function publishBackupExclusive(tmpPath: string, backupPath: string): boolean {
   }
 }
 
+/**
+ * Internal seam around atomic backup publication so tests can stage the
+ * narrow interleavings around the pre-publish and post-link orphan-verdict
+ * unlinks deterministically.
+ */
+export const _backupPublish = {
+  publishExclusive: publishBackupExclusive,
+}
+
 type BackupPrepResult =
   | { kind: 'created'; backupPath: string }
   | { kind: 'kept'; backupPath: string }
   | { kind: 'advanced'; nowVersion: number }
 
 const MAX_BACKUP_PUBLISH_ATTEMPTS = 3
+const STALE_BACKUP_TMP_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Remove crashed VACUUM INTO temp files older than one day whose name matches
+ * this code's own temp pattern (`<db>.pre-migration-v<N>.bak.<pid>.<12hex>.tmp`,
+ * D995). Never touches suspect files, recent temp files (a concurrent backup may
+ * still be writing them), or foreign `.tmp` files. Best-effort: cleanup errors
+ * never block a migration.
+ */
+function cleanupStaleBackupTmps(dbPath: string): void {
+  const dir = dirname(dbPath)
+  const escapedBase = basename(dbPath).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const ownTmpRe = new RegExp(`^${escapedBase}\\.pre-migration-v\\d+\\.bak\\.\\d+\\.[0-9a-f]{12}\\.tmp$`)
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  const cutoffMs = Date.now() - STALE_BACKUP_TMP_MS
+  for (const name of names) {
+    if (!ownTmpRe.test(name)) continue
+    const candidate = join(dir, name)
+    try {
+      const st = lstatSync(candidate)
+      if (!st.isFile() || st.mtimeMs >= cutoffMs) continue
+      unlinkSync(candidate)
+      dbg('migration', 'removed stale pre-migration backup temp file', { candidate })
+    } catch {
+      /* best-effort */
+    }
+  }
+}
 
 function prepareMigrationBackup(db: Database, current: number): BackupPrepResult {
   const backupPath = `${db.path!}.pre-migration-v${current}.bak`
+  cleanupStaleBackupTmps(db.path!)
   const sourceHasNodes = db
     .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'nodes'")
     .get() !== undefined
@@ -391,10 +435,6 @@ function prepareMigrationBackup(db: Database, current: number): BackupPrepResult
       }
       quarantineSuspectBackup(backupPath, check.reason)
     }
-
-    // Clear any orphan verdict left by an earlier generation before taking
-    // and publishing a fresh backup at this path.
-    removeOrphanVerdict(backupPath)
 
     const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
     try {
@@ -420,14 +460,22 @@ function prepareMigrationBackup(db: Database, current: number): BackupPrepResult
           })
           return { kind: 'advanced', nowVersion }
         }
-        throw new Error(`Pre-migration backup validation failed for ${backupPath}: ${check.reason}`)
+        throw new Error(
+          `Pre-migration backup validation failed for store ${db.path!} (${check.reason}). ` +
+            'Nothing was changed — the store was not migrated. Run `treecontext doctor` to inspect the store.',
+        )
       }
 
+      // Unlink #1 (pre-publish): remove any pre-existing orphan sidecar BEFORE
+      // `linkSync` makes `backupPath` visible on disk, so a crash or concurrent
+      // reader immediately after the link never sees our new backup paired with
+      // an earlier generation's sidecar.
       removeOrphanVerdict(backupPath)
-      if (publishBackupExclusive(tmpPath, backupPath)) {
-        // We are the sole publisher of `backupPath` and have not migrated
-        // yet; any sidecar that appeared in the narrow window before our
-        // link belongs to an earlier generation and must be cleared.
+      if (_backupPublish.publishExclusive(tmpPath, backupPath)) {
+        // Unlink #2 (post-link): closes the narrow race window between Unlink #1
+        // and `linkSync` — if a lingering process from an earlier generation
+        // wrote a sidecar in that gap, we are now the sole publisher of
+        // `backupPath` and have not migrated yet, so clear it immediately.
         try { unlinkSync(verdictPathFor(backupPath)) } catch (err) {
           if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') throw err
         }

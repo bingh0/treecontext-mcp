@@ -322,7 +322,14 @@ export function removeStore(storePath: string, storesDir: string = DEFAULT_STORE
     )
   }
 
-  const backups = listMigrationBackups(realTarget)
+  const backups = listMigrationBackups(realTarget).map((b) =>
+    // Delete path: verify snapshot identity (SHA-256 for bound verdicts, node
+    // count for legacy verdicts) once before deleting a backup on the strength
+    // of a success verdict. A mismatch downgrades it to unverified so it is spared.
+    b.verdict === 'success' && readVerdict(b.path, { verifyContent: true })?.verdict !== 'success'
+      ? { ...b, verdict: null }
+      : b,
+  )
   const spared = backups.filter(isLiveRollback)
   const takenCandidates = backups.filter((b) => !isLiveRollback(b))
   const failed: RemoveStoreResult['failed'] = []
@@ -536,10 +543,11 @@ export function sweepMigrationBackups(
   if (!dryRun) {
     for (const item of items) {
       if (!item.eligible) continue
-      // Re-verify the verdict binding immediately before unlink so a
-      // backup swapped at this path mid-sweep is never deleted under an
+      // Verify the verdict binding against file contents (SHA-256 for bound
+      // verdicts; node count for legacy verdicts) once, immediately before
+      // unlink, so a swapped or tampered backup is never deleted under an
       // earlier snapshot's success verdict.
-      if (readVerdict(item.backup.path)?.verdict !== 'success') {
+      if (readVerdict(item.backup.path, { verifyContent: true })?.verdict !== 'success') {
         failed.push({ item, error: 'backup verdict no longer matches snapshot' })
         continue
       }

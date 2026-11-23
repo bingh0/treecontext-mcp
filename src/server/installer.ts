@@ -5512,14 +5512,18 @@ function clientHookReportBase(agent: AgentDefinition, platform: Platform): Clien
 
 // ── The ccr join, reported link by link ────────────────────────────
 
+/** Format an elapsed millisecond duration in doctor's compact units. */
+function formatAgeMs(ms: number): string {
+  if (ms < 90_000) return `${Math.max(0, Math.round(ms / 1000))}s`
+  if (ms < 90 * 60_000) return `${Math.round(ms / 60_000)}m`
+  if (ms < 48 * 3_600_000) return `${Math.round(ms / 3_600_000)}h`
+  return `${Math.round(ms / 86_400_000)}d`
+}
+
 /** How long ago a file was last written, in the pane's own vocabulary. */
 function ageOf(path: string): string {
   try {
-    const ms = Date.now() - statSync(path).mtimeMs
-    if (ms < 90_000) return `${Math.max(0, Math.round(ms / 1000))}s ago`
-    if (ms < 90 * 60_000) return `${Math.round(ms / 60_000)}m ago`
-    if (ms < 48 * 3_600_000) return `${Math.round(ms / 3_600_000)}h ago`
-    return `${Math.round(ms / 86_400_000)}d ago`
+    return `${formatAgeMs(Date.now() - statSync(path).mtimeMs)} ago`
   } catch {
     return 'unknown'
   }
@@ -6792,7 +6796,9 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   // section ends with the one line naming the command that reclaims them.
   await (async () => {
     if (!existsSync(storesDir)) return
-    const { listMigrationBackups, listOrphanVerdictSidecars } = await import('../persistence/backup-verdict.js')
+    const {
+      listMigrationBackups, listMigrationLeftovers, listOrphanVerdictSidecars,
+    } = await import('../persistence/backup-verdict.js')
     // listStoreDirs is THE stores-directory walk — doctor enumerating a
     // different set of directories than the sweep it advises would send
     // users to a command that sees different backups than this report.
@@ -6802,6 +6808,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     } = await import('../tools/stores.js')
     const found: Array<{ store: string; backup: import('../persistence/backup-verdict.js').MigrationBackup; liveGone: boolean }> = []
     const orphanSidecars: Array<{ store: string; fileName: string }> = []
+    const leftovers: Array<{ store: string; leftover: import('../persistence/backup-verdict.js').MigrationLeftover }> = []
     for (const { name, path: dir } of listStoreDirs(storesDir)) {
       // Orphaned sidecars are migration residue like the backups
       // themselves — doctor is the visibility surface, and a leftover
@@ -6810,12 +6817,15 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       for (const fileName of listOrphanVerdictSidecars(dir)) {
         orphanSidecars.push({ store: name, fileName })
       }
+      for (const leftover of listMigrationLeftovers(dir)) {
+        leftovers.push({ store: name, leftover })
+      }
       const backups = listMigrationBackups(dir)
       if (backups.length === 0) continue
       const liveGone = !existsSync(join(dir, 'treecontext.db'))
       for (const backup of backups) found.push({ store: name, backup, liveGone })
     }
-    if (found.length === 0 && orphanSidecars.length === 0) return
+    if (found.length === 0 && orphanSidecars.length === 0 && leftovers.length === 0) return
 
     // detail says what a row IS; every warn row's way out goes in fix —
     // the channel journal-install's universal clause enumerates. Full
@@ -6873,6 +6883,22 @@ export async function doctor(): Promise<DiagnosticResult[]> {
         // advises, it does not remediate.
         fix: `${SWEEP_COMMAND} --yes`,
       })
+    }
+    for (const { store, leftover } of leftovers) {
+      const age = formatAgeMs(Date.now() - leftover.mtimeMs)
+      if (leftover.kind === 'suspect') {
+        results.push({
+          check: 'Migration backups', status: 'warn',
+          detail: `${store}: ${leftover.fileName} (${formatBytes(leftover.sizeBytes)}, ${age} old) — suspect backup remnant quarantined before migration`,
+          fix: `Safe to remove by hand after checking you do not need it: ${leftover.path}`,
+        })
+      } else {
+        results.push({
+          check: 'Migration backups', status: 'warn',
+          detail: `${store}: ${leftover.fileName} (${formatBytes(leftover.sizeBytes)}, ${age} old) — incomplete pre-migration backup temp file`,
+          fix: `Safe to remove by hand (stale temp files older than 1 day are also removed before the next migration backup): ${leftover.path}`,
+        })
+      }
     }
     if (found.length > 0) {
       results.push({
