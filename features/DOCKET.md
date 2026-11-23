@@ -6832,3 +6832,11 @@ D951 2026-11-22 [I] amends D528
   serves: N33 N35
   touches: D528 D317 D603
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the fix round of the session-ends unit (review finding 44): "reported only where it matched" is read as the guard on the tuple, so a session whose client's own end is recorded, found gone with work still open, is still settled and reported as before
+
+D956 2026-11-23 [I] amends D586
+  trig:  a store imports a handoff file or a run's export holding a workflow subagent's summary, and later exports a handoff without choosing a form [I]
+  resp:  the exporting store writes on each workflow subagent's summary its own reading of whether the subagent worked under a brief, a claim on import and never a writer of the receiving store; the receiver's default handoff holds no imported summary the file says an unbriefed workflow subagent wrote, and counts it among those left out, by the subagent the file names, else by the row, a local subagent and an imported one counted apart; a file written before this reading existed is read by its own claims, a summary whose claimed writer is of the default workflow type or whose claimed writer's run is the row's own run being an unbriefed one's; a file's reading that the subagent worked under a brief is kept over those claims, and a summary of which the file says neither goes through as before [I]
+  sib:   none -- a workflow subagent's reply that the first store kept out of its handoff committed by the next one, because the subagent never ran there, is what this prevents, not a behaviour
+  serves: N33 N38 N27
+  touches: D586 D165 D532 D567
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the second fix round of the handoff unit (review finding 48 and the reader's question on files written before the fix): an older build's export of an unbriefed workflow subagent's summary names the workflow's run both as the row's run and as its writer's run, and a default-type subagent as `workflow-subagent@<id>`, while a briefed one's row names its brief's run; whether an imported subagent summary should go on in a receiver's default handoff at all is left for the owner, as the build at `71e09c5` already forwards it

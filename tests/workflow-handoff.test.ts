@@ -22,6 +22,7 @@ import { leftOutSentence, repliesSentence } from '../src/workflow-handoff.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { spawnWorker } from '../src/ticket-door.js'
+import { spawnCli } from './helpers/cli-spawn.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -443,7 +444,7 @@ describe('a workflow\'s run export selects what its census names (D289, D300, D4
     const opts = { run, form: 'skeleton' as const, project: 'p', path: 'run.json' }
     const carries = (text: string): { summary: boolean; registration: boolean } => ({
       summary: holds(text, outer.summaryId!),
-      registration: parse(text).nodes.some((n) => n.metadata['kind'] === 'leg-registration' && JSON.stringify(n.metadata).includes(outer.sessionId!)),
+      registration: parse(text).nodes.some((n) => n.metadata['kind'] === 'leg-registration' && n.metadata['session_id'] === outer.sessionId && (n.metadata['_leg_registration'] as { session_id?: unknown } | undefined)?.session_id === outer.sessionId),
     })
     let text = buildHandoff(w.store! as never, opts).text
     expect(carries(text)).toEqual({ summary: true, registration: true })
@@ -455,4 +456,242 @@ describe('a workflow\'s run export selects what its census names (D289, D300, D4
       expect(next.store!.runRows(run, 'whole').nodes.some((n) => n.nodeId === outer.summaryId)).toBe(true)
     }
   }, 180_000)
+})
+
+// ── The review of the fix round (the coordinator's items 1-7 and 10-11) ───
+const branchRec = (): Events => recordedSession('2.1.330', 'terminal-branch-with-subagents-running.ndjson')
+const editFile = (text: string, edit: (n: Node & { metadata: Record<string, unknown> }) => void): string => {
+  const f = JSON.parse(text) as { nodes: Array<Node & { metadata: Record<string, unknown> }> }
+  for (const n of f.nodes) edit(n)
+  return JSON.stringify(f)
+}
+const secondNamespace = async (w: CaptureWorld): Promise<FlatStore> => {
+  const other = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), namespace: 'S2-team', ownsDatabase: true })
+  defers.push(() => other.close())
+  return other
+}
+
+describe('another namespace\'s workflow reaches a run read by none of its other doors (D196, #49 again)', () => {
+  it('its launches, its move by a branch, the client\'s words, its waiting lanes and its run line stay its own', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = branchRec()
+    replayRecordedSession(w, events, { sessionId: 'S1', lines: (l) => [0, 2, 4, 7, 18].includes(l) })
+    replayRecordedSession(w, events, { sessionId: 'S2', lines: (l) => l === 19 })
+    await drainStaging(w)
+    const run = runOfLaunch(events, 4)
+    const db = new DatabaseSync(w.dbPath!)
+    try {
+      // COMPOSED: the client's words of a failed notification kept for the launch (D862),
+      // and a second lane of the store waiting with this run among its candidates (D669).
+      const task = String((db.prepare('SELECT task_id FROM workflow_launches WHERE run = ?').get(run) as { task_id: string }).task_id)
+      db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(`workflow_client_words:${task}`, JSON.stringify({ status: 'failed', summary: 'could not be resumed: s1-private', session: 'S2', at: 1 }))
+      db.prepare("INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, workflow_wait, workflow_candidates) VALUES ('S2', 'waiting-a', 'workflow-subagent', 1, 1, ?)").run(JSON.stringify([run]))
+    } finally { db.close() }
+    const mine = w.store!.runCensus(run)!
+    expect([mine.launches, mine.carriedInto?.session, mine.clientWords?.summary, mine.notYetKnown]).toEqual([1, 'S2', 'could not be resumed: s1-private', 1])
+    const other = await secondNamespace(w)
+    await other.openRun({ run, by: 'S9' })
+    const c = other.runCensus(run)!
+    expect({ launches: c.launches, closed: c.closed, lanes: c.lanes.length, carried: c.carriedInto ?? null, launchedIn: c.launchedIn ?? null, words: c.clientWords ?? null, waiting: c.notYetKnown, chain: c.chain })
+      .toEqual({ launches: 0, closed: null, lanes: 0, carried: null, launchedIn: null, words: null, waiting: 0, chain: [] })
+    const text = buildHandoff(other as never, { form: 'skeleton', run, project: 'p', path: 'run.json' }).text
+    expect(text).not.toContain('s1-private')
+    // The default handoff of the other namespace names no workflow run: its harness run of the same name is not one.
+    expect(parse(buildHandoff(other as never, { form: 'summaries', project: 'p', path: 'x.json' }).text).workflow_runs).toBeUndefined()
+    // The namespace the run ran in still reads all of it.
+    const again = w.store!.runCensus(run)!
+    expect([again.launches, again.carriedInto?.session, again.notYetKnown]).toEqual([1, 'S2', 1])
+  }, 180_000)
+
+  it('a worker its lane started is not listed, nor its summary pointed at (the tied path)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const waited = recordedSession('2.1.330', 'workflow-1-subagent-1-worker.ndjson')
+    replayRecordedSession(w, waited, { sessionId: 'S1', lines: (l) => [0, 2, 4, 5].includes(l) })
+    // COMPOSED: the worker is this build's own door; the recorded call that started it names it.
+    const worker = await spawnWorker({
+      store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
+      env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+      ticket: { run: 'wfw1a', role: 'probe-worker', noKey: true, parent: { id: 'probe-parent' } },
+    })
+    replayRecordedSession(w, waited, { sessionId: 'S1', lines: (l) => l === 18, doorWorkerSessions: { 'worker-d56b769f19d04e12': worker.sessionId! } })
+    await drainStaging(w)
+    const run = runOfLaunch(waited, 4)
+    expect(rowsOf(w, 'SELECT worker_of_run FROM session_registry WHERE session_id = ?', worker.sessionId!)).toEqual([{ worker_of_run: run }])
+    expect(w.store!.runCensus(run)?.workers?.map((x) => x.id)).toEqual([worker.sessionId])
+    const other = await secondNamespace(w)
+    await other.openRun({ run, by: 'S9' })
+    expect(other.runCensus(run)?.workers ?? []).toEqual([])
+    const text = buildHandoff(other as never, { form: 'skeleton', run, project: 'p', path: 'run.json' }).text
+    expect(text).not.toContain(worker.sessionId!)
+    expect(text).not.toContain(worker.summaryId!)
+    expect(w.store!.runCensus(run)?.workers?.map((x) => [x.id, x.summary?.id])).toEqual([[worker.sessionId, worker.summaryId]])
+  }, 180_000)
+
+  it('a lane whose captured rows are still staged is its own namespace\'s by its launch\'s open row, in a store of two namespaces', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const other = await secondNamespace(w)
+    await other.insert('a note of the other team', {})
+    const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
+    // The lane's start and a call, no stop (a stop drains): the session's
+    // captured rows are still staged, with no namespace a hook could
+    // resolve, and the one row in the tree is the run's open row, which the
+    // launch writes at once into the launching session.
+    replayRecordedSession(w, events, { sessionId: 'S1', lines: (l) => [1, 2, 4, 5, 29].includes(l) })
+    expect(rowsOf(w, "SELECT json_extract(metadata_json, '$.kind') AS kind FROM nodes WHERE session_key = 'S1'")).toEqual([{ kind: 'run-open' }])
+    expect(rowsOf(w, "SELECT DISTINCT namespace, processed FROM staging WHERE session_id = 'S1'")).toEqual([{ namespace: null, processed: 0 }])
+    const run = runOfLaunch(events, 4)
+    expect(w.store!.runCensus(run)?.lanes.map((l) => l.agent_id)).toEqual([String(events[5]!['agent_id'])])
+    expect(other.runCensus(run)?.lanes ?? []).toEqual([])
+  }, 120_000)
+})
+
+describe('a briefed lane\'s summary and the cap across hops (D499, D776, #33 again)', () => {
+  async function reviewerStore(): Promise<{ w: CaptureWorld; run: string; pointer: string; agent: string }> {
+    const w = world()
+    await openCaptureWorld(w)
+    const reviewers = recordedSession('2.1.330', 'workflow-reviewers-under-a-brief.ndjson')
+    replayRecordedSession(w, reviewers, { sessionId: 'S1', lines: (l) => [0, 12, 14].includes(l) })
+    await w.store!.writeBrief('review this change', { run: 'brief-B', key: 'review', role: 'reviewer', by: 'harness' })
+    replayRecordedSession(w, reviewers, { sessionId: 'S1', lines: (l) => [16, 46].includes(l) })
+    await drainStaging(w)
+    const run = runOfLaunch(reviewers, 14)
+    return { w, run, pointer: w.store!.runCensus(run)!.lanes[0]!.summary!, agent: String(reviewers[16]!['agent_id']) }
+  }
+
+  it('the summary goes on from the receiver to the store after it, in both forms, keeping its brief\'s run', async () => {
+    const { w, run, pointer } = await reviewerStore()
+    for (const form of ['skeleton', 'whole'] as const) {
+      let text = buildHandoff(w.store! as never, { run, form, project: 'p', path: 'run.json' }).text
+      for (const importer of ['B', 'C']) {
+        expect(holds(text, pointer), `${form} into ${importer}`).toBe(true)
+        const next = await importInto(text, importer)
+        expect(rowsOf(next, "SELECT json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$._handoff_claims._writer_run') AS claimed, json_extract(metadata_json, '$._writer_run') AS mine FROM nodes WHERE node_id = ?", pointer))
+          .toEqual([{ run: 'brief-B', claimed: run, mine: null }])
+        text = buildHandoff(next.store! as never, { run, form, project: 'p', path: 'run.json' }).text
+      }
+      expect(holds(text, pointer)).toBe(true)
+    }
+  }, 240_000)
+
+  // D479's scenario ("a harness exports the run "r7" without naming a form")
+  // stays in the wip register, its Givens naming what no recording holds;
+  // this is its door below the charter: the shell, no form named.
+  it('a harness exporting the workflow\'s run through the shell without naming a form gets the skeleton, every summary in it and the form named', async () => {
+    const { w, run, pointer } = await reviewerStore()
+    const out = spawnCli(['export', 'handoffs/r7.json', '--run', run, '--store', w.dbPath!, '--project-dir', w.proj!, '--no-debug'], { home: w.home!, cwd: w.proj! })
+    expect(out.status, out.stderr).toBe(0)
+    const file = JSON.parse(readFileSync(join(w.proj!, 'handoffs', 'r7.json'), 'utf8')) as Head & { run: string; holds: string }
+    expect([file.form, file.run]).toEqual(['skeleton', run])
+    expect(file.holds).toContain(`the skeleton of the run ${JSON.stringify(run)}`)
+    expect(file.nodes.map((n) => n.nodeId)).toContain(pointer)
+    const census = w.store!.runCensus(run)!
+    expect(summaryRows(file).map((n) => n.nodeId).sort()).toEqual(census.lanes.flatMap((l) => (l.summary !== null ? [l.summary] : [])).sort())
+  }, 120_000)
+
+  it('the cap of one keeps the newest entry and counts every one, with no row twice', async () => {
+    const { w, run } = await reviewerStore()
+    for (const form of ['skeleton', 'whole'] as const) {
+      const all = w.store!.runRows(run, form)
+      const ids = all.nodes.map((n) => String(n.nodeId))
+      expect(new Set(ids).size).toBe(ids.length)
+      expect(all.total).toBe(ids.length)
+      const one = w.store!.runRows(run, form, 1)
+      expect(one.nodes.map((n) => String(n.nodeId))).toEqual(ids.slice(-1))
+      expect([one.total, w.store!.runRows(run, form, 0).total]).toEqual([ids.length, ids.length])
+      // Inline, the skeleton gives a summary by its pointer (D522): the entry kept may be left out as one.
+      const inline = buildHandoff(w.store! as never, { run, form, project: 'p', path: null, inlineLimit: 1 })
+      expect([inline.total, inline.omitted]).toEqual([ids.length, ids.length - 1])
+    }
+  }, 120_000)
+
+  it('a summary of another lane under the same agent id in the tree is not taken for this lane\'s', async () => {
+    const { w, run, agent } = await reviewerStore()
+    // COMPOSED: a copy's summary row under the reviewer's agent id in a session that is not its lane's.
+    const db = new DatabaseSync(w.dbPath!)
+    let stray: string
+    try {
+      stray = 'f'.repeat(32)
+      const src = db.prepare("SELECT * FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?").get(agent) as Record<string, unknown>
+      const cols = Object.keys(src).filter((k) => k !== 'rowid')
+      const gen = Number((db.prepare('SELECT MAX(insert_generation) AS g FROM nodes').get() as { g: number }).g) + 1
+      const row: Record<string, unknown> = { ...src, node_id: stray, session_key: 'S-elsewhere', content: 'another lane\'s summary', insert_generation: gen }
+      db.prepare(`INSERT INTO nodes (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...cols.map((k) => row[k] as never))
+    } finally { db.close() }
+    for (const form of ['skeleton', 'whole'] as const) expect(w.store!.runRows(run, form).nodes.map((n) => n.nodeId)).not.toContain(stray)
+  }, 120_000)
+})
+
+describe('a receiver\'s count and older files (D586, #48 again; the coordinator\'s items 5, 7, 11)', () => {
+  it('an older file\'s unbriefed summary, told by its own claims, is held back and counted; a briefed claim overrides that reading', async () => {
+    const { w: sender, run } = await parallelSender()
+    const file = buildHandoff(sender.store! as never, { form: 'skeleton', run, project: 'p', path: 'run.json' }).text
+    // An older build wrote no reading of its own (this build's file less that one key).
+    const older = editFile(file, (n) => { delete n.metadata['_workflow_summary'] })
+    const b = await importInto(older, 'B')
+    const h = parse(buildHandoff(b.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text)
+    expect([summaryRows(h).length, h.workflow_summaries_left_out?.count]).toEqual([0, 1])
+    const briefed = editFile(file, (n) => { if (n.metadata['kind'] === 'subagent-summary') n.metadata['_workflow_summary'] = 'briefed' })
+    const c = await importInto(briefed, 'C')
+    const hc = parse(buildHandoff(c.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text)
+    expect(summaryRows(hc)).toHaveLength(1)
+  }, 180_000)
+
+  it('a summary with no writer\'s agent id is counted, and an imported id is counted apart from a local one', async () => {
+    const { w: sender, run } = await parallelSender()
+    const file = buildHandoff(sender.store! as never, { form: 'skeleton', run, project: 'p', path: 'run.json' }).text
+    const noId = editFile(file, (n) => { delete n.metadata['_writer_agent_id'] })
+    const b = await importInto(noId, 'B')
+    expect(parse(buildHandoff(b.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text).workflow_summaries_left_out?.count).toBe(1)
+    // The receiver ran the same recording itself: its local lane has the imported one's agent id.
+    const { w: receiver } = await parallelSender()
+    const reworded = editFile(file, (n) => { if (n.metadata['kind'] === 'subagent-summary') n.content = `${n.content} (from the sender)` })
+    await receiver.store!.importJson(reworded, { handoff: { file: 'run.json', importer: 'R' }, fromFile: true })
+    expect(rowsOf(receiver, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")).toEqual([{ n: 2 }])
+    expect(parse(buildHandoff(receiver.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text).workflow_summaries_left_out?.count).toBe(2)
+  }, 180_000)
+})
+
+describe('a leg\'s rows and registrations across hops (#32, #34 again; the coordinator\'s item 6)', () => {
+  it('a brief\'s run exported whole keeps its legs\' captured calls from the receiver to the store after it', async () => {
+    // COMPOSED: the brief is written through the library before the recording.
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.writeBrief('review the login form', { run: 'r2', key: 'login-form', role: 'reviewer', by: 'main' })
+    await replay(w, '2.1.328', 'workflow-named-agent-type.ndjson')
+    await drainStaging(w)
+    const calls = (text: string): string[] => parse(text).nodes.filter((n) => typeof n.metadata['tool_name'] === 'string' || typeof (n.metadata['_handoff_claims'] as Record<string, unknown> | undefined)?.['tool_use_id'] === 'string').map((n) => n.nodeId).sort()
+    const opts = { run: 'r2', form: 'whole' as const, project: 'p', path: 'run.json' }
+    let text = buildHandoff(w.store! as never, opts).text
+    const first = calls(text)
+    expect(first.length).toBeGreaterThan(0)
+    for (const importer of ['B', 'C']) {
+      const next = await importInto(text, importer)
+      text = buildHandoff(next.store! as never, opts).text
+      expect(calls(text), `after ${importer}`).toEqual(first)
+    }
+  }, 240_000)
+
+  it('a worker whose ticket names the workflow\'s run itself is registered once in the file', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const nested = recordedSession('2.1.330', 'workflow-worker-starts-a-worker.ndjson')
+    replayRecordedSession(w, nested, { sessionId: 'S1', lines: (l) => [0, 10, 11].includes(l) })
+    const run = runOfLaunch(nested, 10)
+    const worker = await spawnWorker({
+      store: w.store!, cwd: w.proj!, command: process.execPath, args: ['-e', "process.stdin.resume();process.stdout.write('ok')"],
+      env: { HOME: w.home!, USERPROFILE: w.home!, PATH: process.env['PATH'] ?? '' }, prompt: 'ok',
+      ticket: { run, role: 'probe-worker', noKey: true, parent: { id: String(nested[11]!['agent_id']) } },
+    })
+    expect(worker.exitCode).toBe(0)
+    for (const form of ['skeleton', 'whole'] as const) {
+      const rows = w.store!.runRows(run, form)
+      const regs = rows.nodes.filter((n) => n.metadata?.['kind'] === 'leg-registration' && n.metadata?.['session_id'] === worker.sessionId)
+      expect(regs, form).toHaveLength(1)
+      expect(new Set(rows.nodes.map((n) => String(n.nodeId))).size).toBe(rows.nodes.length)
+      expect(w.store!.runRows(run, form, 0).total).toBe(rows.nodes.length)
+    }
+  }, 120_000)
 })

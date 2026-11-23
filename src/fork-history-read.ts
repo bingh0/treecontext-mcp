@@ -85,11 +85,12 @@ export function conversationContinuing(db: RegistryHandle, sessionId: string): s
  *  launch row's session (a second branch moves it on; its `from` is the
  *  first branch, whose own moved set names the session it was launched
  *  in). Null for a run no link moved. */
-export function runMovedOf(db: RegistryHandle, run: string): { launchedIn: string; takenBy: { session: string; by: 'branch' | 'event' } } | null {
+export function runMovedOf(db: RegistryHandle, run: string, launchedHere: (session: string) => boolean = () => true): { launchedIn: string; takenBy: { session: string; by: 'branch' | 'event' } } | null {
   let rows: Array<{ task_id: string; session_id: string | null }> = []
   try { rows = db.prepare('SELECT task_id, session_id FROM workflow_launches WHERE run = ? ORDER BY launched_at DESC, rowid DESC').all(run) as typeof rows } catch { return null }
   for (const r of rows) {
-    if (r.session_id === null) continue
+    // A launch of another namespace's sessions is not this one's (D196).
+    if (r.session_id === null || !launchedHere(r.session_id)) continue
     const link = forkLinkOf(db, r.session_id)
     const moved = movedNow(link)
     if (link === null || moved === null) continue

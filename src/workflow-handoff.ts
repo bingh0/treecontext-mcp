@@ -57,35 +57,63 @@ export type WorkflowSummaryClass = 'unbriefed' | 'briefed'
 /** How this store reads a summary row's writer for the file it exports:
  *  `unbriefed` where any registration of that agent is an unbriefed
  *  workflow lane (the rows a default handoff leaves out), `briefed` where
- *  it is a workflow lane under a brief, null for any other writer. */
-export function workflowSummaryClassOf(db: RegistryHandle): (agentId: string) => WorkflowSummaryClass | null {
+ *  it is a workflow lane under a brief, with the workflow's run its
+ *  registration names; null for any other writer. */
+export function workflowSummaryClassOf(db: RegistryHandle): (agentId: string) => { class: WorkflowSummaryClass; workflowRun: string | null } | null {
   const unbriefed = workflowLaneTerm(db, 'unbriefed')
   const briefed = workflowLaneTerm(db, 'briefed')
-  const u = unbriefed === null ? null : db.prepare(`SELECT 1 AS x FROM session_registry WHERE agent_id = ? AND ${unbriefed} LIMIT 1`)
-  const b = briefed === null ? null : db.prepare(`SELECT 1 AS x FROM session_registry WHERE agent_id = ? AND ${briefed} LIMIT 1`)
-  return (agentId) => (u?.get(agentId) !== undefined ? 'unbriefed' : b?.get(agentId) !== undefined ? 'briefed' : null)
+  const run = registryHasColumn(db, 'workflow_run') ? 'workflow_run' : 'NULL'
+  const u = unbriefed === null ? null : db.prepare(`SELECT ${run} AS r FROM session_registry WHERE agent_id = ? AND ${unbriefed} ORDER BY ${run} IS NULL LIMIT 1`)
+  const b = briefed === null ? null : db.prepare(`SELECT ${run} AS r FROM session_registry WHERE agent_id = ? AND ${briefed} ORDER BY ${run} IS NULL LIMIT 1`)
+  return (agentId) => {
+    const ur = u?.get(agentId) as { r: string | null } | undefined
+    if (ur !== undefined) return { class: 'unbriefed', workflowRun: ur.r }
+    const br = b?.get(agentId) as { r: string | null } | undefined
+    return br !== undefined ? { class: 'briefed', workflowRun: br.r } : null
+  }
 }
+
+/** The claims an imported row's file made, by key. */
+const claimSql = (key: string): string => `json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${key}')`
+
+/**
+ * An imported summary the file says an unbriefed workflow subagent wrote:
+ * by the exporting store's reading (WORKFLOW_SUMMARY_CLAIM), and, where the
+ * file carries no reading (one written before this build, the coordinator's
+ * ruling on #48), by its own claims: the writer the default workflow type
+ * names (`workflow-subagent@<id>`, never briefed, D532), or a writer's run
+ * that is the row's own run (an unbriefed lane's summary names its
+ * workflow's run; a briefed lane's names its brief's). A file's `briefed`
+ * reading is kept over that evidence. A file with neither goes through.
+ */
+const CLAIMED_UNBRIEFED_SQL = `(${claimSql(WORKFLOW_SUMMARY_CLAIM)} = 'unbriefed' OR (${claimSql(WORKFLOW_SUMMARY_CLAIM)} IS NULL AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}') IS NOT NULL AND (`
+  + `substr(${claimSql('_writer')}, 1, ${WORKFLOW_SUBAGENT_TYPE.length + 1}) = '${WORKFLOW_SUBAGENT_TYPE}@' OR ${claimSql('_writer_run')} = json_extract(metadata_json, '$.run'))))`
 
 /** A node WHERE term (over a namespace's own rows) for the summary rows a
  *  default handoff leaves out: those whose writer is an unbriefed workflow
  *  subagent of this store's registry, and those an import brought whose
- *  file claims so (WORKFLOW_SUMMARY_CLAIM). Two-valued (#31 of the beta.5
+ *  file says so (CLAIMED_UNBRIEFED_SQL). Two-valued (#31 of the beta.5
  *  review): a row with no `kind` or no writer's agent id reads false, never
  *  SQL NULL, so `NOT` of it keeps every chapter summary. */
 export function leftOutSummariesTerm(db: RegistryHandle): string {
   const lane = workflowLaneTerm(db)
   const local = lane === null ? '' : `json_extract(metadata_json, '$._writer_agent_id') IN (SELECT agent_id FROM session_registry WHERE ${lane}) OR `
-  const claimed = `json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${WORKFLOW_SUMMARY_CLAIM}') = 'unbriefed'`
-  return `COALESCE(json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}' AND (${local}${claimed}), 0)`
+  return `COALESCE(json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}' AND (${local}${CLAIMED_UNBRIEFED_SQL}), 0)`
 }
 
-/** The writer a left-out summary row is counted by: its own agent id, or
- *  the one its file claims for a row an import brought. */
-export const LEFT_OUT_WRITER_SQL = `COALESCE(json_extract(metadata_json, '$._writer_agent_id'), json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}._writer_agent_id'))`
+/** What a left-out summary row is counted by (the subagents, not the rows):
+ *  its own writer's agent id, else the one its file claims, each kept
+ *  apart (a local id and an imported one are never one subagent), else the
+ *  row itself, so a summary naming no writer is still counted. */
+export const LEFT_OUT_WRITER_SQL = `CASE WHEN json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL THEN 'local:' || json_extract(metadata_json, '$._writer_agent_id')`
+  + ` WHEN ${claimSql('_writer_agent_id')} IS NOT NULL THEN 'imported:' || ${claimSql('_writer_agent_id')} ELSE 'row:' || node_id END`
 
 /** The workflow runs this namespace's store holds, by name: a run a lane's
- *  session has rows of here, or one whose open row is here. */
-export function workflowRunsOfTree(db: RegistryHandle, treeId: number | null, openedHere: (run: string) => boolean): string[] {
+ *  session has rows of here, or one whose open row is here and one of
+ *  whose lanes is this namespace's (`laneHere`, D196: a harness run of the
+ *  same name opened here does not make another namespace's workflow one
+ *  of this store's). */
+export function workflowRunsOfTree(db: RegistryHandle, treeId: number | null, openedHere: (run: string) => boolean, laneHere: (run: string) => boolean = () => true): string[] {
   if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
   const rows = db.prepare(
     `SELECT DISTINCT workflow_run AS run FROM session_registry r WHERE workflow_run IS NOT NULL AND agent_id != ''
@@ -93,7 +121,7 @@ export function workflowRunsOfTree(db: RegistryHandle, treeId: number | null, op
   ).all(...(treeId === null ? [] : [treeId])) as Array<{ run: string }>
   const runs = new Set(rows.map((r) => r.run))
   const named = db.prepare('SELECT DISTINCT workflow_run AS run FROM session_registry WHERE workflow_run IS NOT NULL AND agent_id != \'\' ORDER BY workflow_run').all() as Array<{ run: string }>
-  for (const r of named) if (!runs.has(r.run) && openedHere(r.run)) runs.add(r.run)
+  for (const r of named) if (!runs.has(r.run) && openedHere(r.run) && laneHere(r.run)) runs.add(r.run)
   return [...runs].sort()
 }
 
