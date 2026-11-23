@@ -30,7 +30,7 @@ function read(w: CaptureWorld, sql: string, ...args: SQLInputValue[]) {
 }
 const rec = (version: string, name: string) => recordedSession(version, name + '.ndjson')
 type Events = ReturnType<typeof rec>
-function fire(w: CaptureWorld, events: Events, lines: number[], sessionId: string, extra: {at?:number; reply?:string; worker?:string; recordedWorker?:string; env?:Record<string,string>} = {}) {
+function fire(w: CaptureWorld, events: Events, lines: number[], sessionId: string, extra: {at?:number; reply?:string; worker?:string; recordedWorker?:string; env?:Record<string,string>; patch?:(payload: Record<string, unknown>) => void} = {}) {
   for (const i of lines) {
     const recorded = events[i]!
     const payload = {...recorded,cwd:w.proj,session_id:sessionId} as Record<string, unknown>
@@ -44,6 +44,7 @@ function fire(w: CaptureWorld, events: Events, lines: number[], sessionId: strin
       const output = recorded.tool_response as {stdout:string}
       payload.tool_response = {...output,stdout:output.stdout.replace(extra.recordedWorker ?? 'worker-d56b769f19d04e12',extra.worker)}
     }
+    extra.patch?.(payload)
     for (const cmd of installedCommandsFor(payload)) {
       const hook = hookDispatchOf(cmd)
       if (!hook) continue
@@ -113,3 +114,64 @@ it('a reviewer briefed under one session returns to the brief run when it stops 
   expect(read(w, "SELECT session_id, stopped_at IS NOT NULL OR ended IS NOT NULL AS over FROM session_registry WHERE agent_id=?", agent)).toEqual([{session_id:'S1', over:1}])
 }, 120000)
 
+
+// The review's items 2 and 3 (fix round 1, third pass): a reviewer briefed
+// under S1 writes under its run and key after a /clear, its insert's echo
+// staged under S2, and stops under S2 before any drain has run. Its stop
+// reads that echo (settleFromStagedEchoes over the sessions continuing the
+// registration's), and a refusal of the cap pending on its registration in
+// S1 is met by the echo staged under S2 (resolveStagedCapRefusals over the
+// same sessions).
+const reviewers = rec('2.1.330', 'workflow-reviewers-under-a-brief')
+async function briefedThenCleared() {
+  const w = await world()
+  fire(w, reviewers, [0, 12, 14], 'S1')
+  await w.store!.writeBrief('review this change', {run:'brief-B', key:'review', role:'reviewer', by:'harness'})
+  fire(w, reviewers, [16], 'S1')
+  const agent = String(reviewers[16]!.agent_id)
+  // Briefed with no key of its own: the brief's key is inferred (D320).
+  expect(read(w, 'SELECT session_id, run, run_key, key_src FROM session_registry WHERE agent_id=?', agent)).toEqual([{session_id:'S1', run:'brief-B', run_key:'review', key_src:'inferred'}])
+  fire(w, clears, [27], 'S1')
+  fire(w, clears, [28], 'S2')
+  return { w, agent }
+}
+/** The recorded insert echo (line 39), its reply naming `output` instead. */
+const echoSaying = (output: Record<string, unknown>) => (p: Record<string, unknown>) => {
+  p.tool_input = {content:'reviewer 1 checked: ok', metadata:{kind:'checkpoint', run:'brief-B', key:'review'}}
+  p.tool_response = JSON.stringify([{type:'text', text:JSON.stringify(output, null, 2)}])
+}
+const summaryMeta = (w: CaptureWorld, agent: string) => (read(w, "SELECT metadata_json FROM nodes WHERE json_extract(metadata_json,'$.kind')='subagent-summary' AND json_extract(metadata_json,'$._writer_agent_id')=?", agent) as Array<{metadata_json: string}>)
+  .map(r => JSON.parse(r.metadata_json) as Record<string, unknown>)
+
+it("a reviewer briefed under one session settles its key at its stop across a clear from its echo staged under the continuing one", async () => {
+  const { w, agent } = await briefedThenCleared()
+  const written = await w.store!.insert('reviewer 1 checked: ok', {metadata:{kind:'checkpoint', run:'brief-B', key:'review'}})
+  fire(w, reviewers, [39], 'S2', {patch: echoSaying({node_id: written.nodeId, deduplicated: false})})
+  expect(read(w, 'SELECT session_id FROM staging WHERE agent_id=? AND tool_name LIKE ?', agent, '%treecontext_insert')).toEqual([{session_id:'S2'}])
+  fire(w, reviewers, [46], 'S2')
+  // No drain yet: the stop itself read the echo under S2.
+  expect(read(w, 'SELECT session_id, run_key, key_src FROM session_registry WHERE agent_id=?', agent)).toEqual([{session_id:'S1', run_key:'review', key_src:'own'}])
+  const meta = summaryMeta(w, agent)
+  expect(meta).toHaveLength(1)
+  expect(meta[0]).toMatchObject({run:'brief-B', key:'review', _cc_session_id:'S2'})
+}, 120000)
+
+it("a refusal of the cap pending on a reviewer's registration before a clear is resolved at its stop by its echo staged under the continuing session", async () => {
+  const { w, agent } = await briefedThenCleared()
+  const refusalId = 'ab'.repeat(16)
+  // The refusal as the insert leaves it when the stamp was not exact
+  // (D359): pending on the registration it named, with its candidates.
+  const db = new DatabaseSync(w.dbPath!)
+  try {
+    db.prepare('UPDATE session_registry SET cap_refused = ? WHERE session_id = ? AND agent_id = ?').run(JSON.stringify([
+      {run:'brief-B', key:'review', size:20_000, at:1, id:refusalId, src:'pending', candidates:[{agent_id:agent, agent_type:'reviewer'}, {agent_id:'', agent_type:null}]},
+    ]), 'S1', agent)
+  } finally { db.close() }
+  fire(w, reviewers, [39], 'S2', {patch: echoSaying({refused:true, reason:'checkpoint over the cap', refusal_id:refusalId})})
+  fire(w, reviewers, [46], 'S2')
+  // No drain yet: the stop met the echo under S2 and confirmed the refusal
+  // on the registration it sat on in S1.
+  const after = read(w, 'SELECT session_id, cap_refused FROM session_registry WHERE agent_id=?', agent) as Array<{session_id: string; cap_refused: string | null}>
+  expect(after.map(r => r.session_id)).toEqual(['S1'])
+  expect((JSON.parse(after[0]!.cap_refused ?? '[]') as Array<Record<string, unknown>>).map(e => [e['id'], e['src']])).toEqual([[refusalId, 'echo']])
+}, 120000)

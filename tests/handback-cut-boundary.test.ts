@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -8,52 +8,93 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { resolveDbPath } from '../src/hooks/shared.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { recordedSession } from './journal/standins.js'
+import { redirectHome } from './helpers/home.js'
 
-// D655, R8: a handback over the hold's cap keeps its cut mark in its summary
-// at the boundary: one under and at the cap whole, one over marked, the
-// mark's room taken from the prefix.
-it.each([-1, 0, 1])('an ordinary helper handback at the cap %i keeps its cut mark when cut', async (delta) => {
-  const { handlePostToolUse } = await import('../src/hooks/post-tool-use.js')
-  const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
-  const { registerSelf, registerSubagent } = await import('../src/persistence/session-registry.js')
-  const { decodeContent } = await import('../src/persistence/content-codec.js')
-  const { REPLY_HOLD_CAP, replyOf, replyCutMark } = await import('../src/subagent-endings.js')
-  const root = mkdtempSync(join(tmpdir(), 'handback-'))
-  vi.stubEnv('HOME', root)
-  vi.stubEnv('USERPROFILE', root)
+/** A store under a home of its own (redirectHome: HOME, USERPROFILE and
+ *  APPDATA), the main session S1 registered, and the recorded session the
+ *  hand-back, its subagent's start and its stop are taken from. */
+async function sandbox<T>(prefix: string, fn: (o: { root: string; path: string; db: DatabaseSync; s: FlatStore; ev: ReturnType<typeof recordedSession> }) => Promise<T>): Promise<T> {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  const restoreHome = redirectHome(root)
   const path = resolveDbPath(root)
   mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   const s = await FlatStore.open({ database: openNodeSqlite(db), ownsDatabase: false })
   try {
-    const where = { cwd: root, toplevel: root, commonDir: root, worktree: null, branch: 'main' }
-    registerSelf(db, 'S1', where, 1)
-    registerSubagent(db, 'S1', 'A', 'reviewer', where, 2)
-    const ev = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
-    const call = ev.find(e => e.hook_event_name === 'PostToolUse' && e.tool_name === 'SubagentHandback')!
-    const stop = ev.find(e => e.hook_event_name === 'SubagentStop' && e.agent_id === call.agent_id)!
-    // Model the size boundary and an ordinary named helper using the recorded handback/stop shapes.
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    registerSelf(db, 'S1', { cwd: root, toplevel: root, commonDir: root, worktree: null, branch: 'main' }, 1)
+    return await fn({ root, path, db, s, ev: recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson') })
+  } finally {
+    await s.close()
+    db.close()
+    restoreHome()
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+type Events = ReturnType<typeof recordedSession>
+/** The recorded hand-back call, its subagent's start and its stop. */
+function shapes(ev: Events) {
+  const call = ev.find(e => e.hook_event_name === 'PostToolUse' && e.tool_name === 'SubagentHandback')!
+  const start = ev.find(e => e.hook_event_name === 'SubagentStart' && e.agent_id === call.agent_id)!
+  const stop = ev.find(e => e.hook_event_name === 'SubagentStop' && e.agent_id === call.agent_id)!
+  return { call, start, stop }
+}
+
+// D655, R8: a handback over the hold's cap keeps its cut mark in its summary
+// at the boundary: one under and at the cap whole, one over marked, the
+// mark's room taken from the prefix. The subagent is registered by the
+// SubagentStart hook itself, from the recorded start's shape. The last row
+// puts the prefix's cut point between the two halves of a surrogate pair:
+// the summary keeps the whole character before it or none of it, never half.
+it.each([
+  ['under the cap', -1],
+  ['at the cap', 0],
+  ['one over the cap', 1],
+  ['over the cap, cut inside a surrogate pair', 'pair'],
+] as const)('an ordinary helper handback %s keeps its cut mark when cut', async (_name, delta) => {
+  const { handlePostToolUse } = await import('../src/hooks/post-tool-use.js')
+  const { handleSubagentStart } = await import('../src/hooks/subagent-start.js')
+  const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
+  const { decodeContent } = await import('../src/persistence/content-codec.js')
+  const { REPLY_HOLD_CAP, replyOf, replyCutMark } = await import('../src/subagent-endings.js')
+  await sandbox('handback-', async ({ root, path, db, s, ev }) => {
+    const { call, start, stop } = shapes(ev)
+    // An ordinary named helper, in the recorded hand-back/stop shapes.
     const fields = { session_id: 'S1', agent_id: 'A', agent_type: 'reviewer', cwd: root, transcript_path: join(root, 's.jsonl'), agent_transcript_path: join(root, 'a.jsonl') }
-    const message = 'z'.repeat(REPLY_HOLD_CAP + delta)
+    await handleSubagentStart({ ...start, ...fields })
+    expect(db.prepare("SELECT session_id, agent_type, stopped_at FROM session_registry WHERE agent_id = 'A'").all()).toEqual([{ session_id: 'S1', agent_type: 'reviewer', stopped_at: null }])
+    let message: string
+    let expected: string | null = null
+    if (delta === 'pair') {
+      // A reply of 'z's then emoji (two UTF-16 units each), long enough to be
+      // cut, the 'z's ending one unit before the prefix's cut point: the
+      // cut point falls inside the emoji there.
+      const len = REPLY_HOLD_CAP + 3
+      const note = `\n${replyCutMark({ message: len })}`
+      const cutAt = REPLY_HOLD_CAP - note.length
+      const head = 'z'.repeat(cutAt - 1)
+      message = head + '\u{1F600}'.repeat((len - head.length) / 2)
+      expect(message.length).toBe(len)
+      expect(message.charCodeAt(cutAt - 1)).toBe(0xd83d)
+      expected = head + note
+    } else message = 'z'.repeat(REPLY_HOLD_CAP + delta)
     await handlePostToolUse({ ...call, ...fields, tool_input: { ...call.tool_input as object, message } }, 'all')
-    expect(replyOf(db, { sessionId: 'S1', agentId: 'A' })?.cut ?? null).toEqual(delta > 0 ? { message: message.length } : null)
+    const cut = delta === 'pair' || delta > 0
+    expect(replyOf(db, { sessionId: 'S1', agentId: 'A' })?.cut ?? null).toEqual(cut ? { message: message.length } : null)
     await handleSubagentStop({ ...stop, ...fields })
     await new IngestionLoop(s, { storePath: path }).ingestBatch()
     const row = db.prepare("SELECT content,metadata_json FROM nodes WHERE metadata_json->>'$.kind'='subagent-summary'").get()!
     const text = decodeContent(row.content as Uint8Array)
-    if (delta <= 0) expect(text).toBe(message)
+    if (!cut) expect(text).toBe(message)
     else {
       expect(text.length).toBeLessThanOrEqual(REPLY_HOLD_CAP)
       expect(text.endsWith(replyCutMark({ message: message.length }))).toBe(true)
       expect(text.startsWith('z'.repeat(1000))).toBe(true)
+      if (expected !== null) expect(text).toBe(expected)
     }
     expect(replyOf(db, { sessionId: 'S1', agentId: 'A' })).toBeNull()
-  } finally {
-    await s.close()
-    db.close()
-    vi.unstubAllEnvs()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
 
 // The second reading of #20: a briefed reviewer's stop goes through the
@@ -67,26 +108,16 @@ it.each([
 ] as const)('a briefed reviewer whose %s reply is held cut keeps the cut on its summary (a workflow lane: %s)', async (tool, workflow) => {
   const { handlePostToolUse } = await import('../src/hooks/post-tool-use.js')
   const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
-  const { registerSelf, registerSubagent } = await import('../src/persistence/session-registry.js')
+  const { registerSubagent } = await import('../src/persistence/session-registry.js')
   const { registerSubagentLeg } = await import('../src/persistence/leg-registry.js')
   const { joinWorkflowRun } = await import('../src/workflow-runs.js')
   const { REPLY_HOLD_CAP, replyCutMark } = await import('../src/subagent-endings.js')
-  const root = mkdtempSync(join(tmpdir(), 'handback-leg-'))
-  vi.stubEnv('HOME', root)
-  vi.stubEnv('USERPROFILE', root)
-  const path = resolveDbPath(root)
-  mkdirSync(dirname(path), { recursive: true })
-  const db = new DatabaseSync(path)
-  const s = await FlatStore.open({ database: openNodeSqlite(db), ownsDatabase: false })
-  try {
+  await sandbox('handback-leg-', async ({ root, path, db, s, ev }) => {
     const where = { cwd: root, toplevel: root, commonDir: root, worktree: null, branch: 'main' }
-    registerSelf(db, 'S1', where, 1)
     registerSubagent(db, 'S1', 'A', 'reviewer', where, 2)
     registerSubagentLeg(db, { sessionId: 'S1', agentId: 'A', role: 'reviewer' }, { run: 'brief-B', key: 'review' }, { at: 2 })
     if (workflow) joinWorkflowRun(db as never, 'S1', 'A', 'wf-run', 'start', 2)
-    const ev = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
-    const call = ev.find(e => e.hook_event_name === 'PostToolUse' && e.tool_name === 'SubagentHandback')!
-    const stop = ev.find(e => e.hook_event_name === 'SubagentStop' && e.agent_id === call.agent_id)!
+    const { call, stop } = shapes(ev)
     const fields = { session_id: 'S1', agent_id: 'A', agent_type: 'reviewer', cwd: root, transcript_path: join(root, 's.jsonl'), agent_transcript_path: join(root, 'a.jsonl') }
     const big = 'z'.repeat(REPLY_HOLD_CAP + 1)
     // The recorded hand-back's shape; for a structured reply its tool name
@@ -102,10 +133,45 @@ it.each([
     const cut = tool === 'SubagentHandback' ? { message: big.length } : { notes: big.length }
     expect(m['reply_cut']).toEqual(cut)
     expect(m['reply_cut_mark']).toBe(replyCutMark(cut))
-  } finally {
-    await s.close()
-    db.close()
-    vi.unstubAllEnvs()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
+})
+
+// The review's item 6 (fix round 1, third pass): a workflow lane's report
+// the door could not write (here a store at a schema this build's door
+// does not write, hook-store.ts hookStoreOn) is staged, and the staged text
+// is the only place its cut can be said: it carries the text mark, its
+// room taken from the prefix. The lane registers through the SubagentStart
+// hook and is placed in its run as a run's start places it.
+it("a workflow lane's report held cut, staged because the door refused it, keeps the text mark", async () => {
+  const { handlePostToolUse } = await import('../src/hooks/post-tool-use.js')
+  const { handleSubagentStart } = await import('../src/hooks/subagent-start.js')
+  const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
+  const { joinWorkflowRun } = await import('../src/workflow-runs.js')
+  const { decodeContent } = await import('../src/persistence/content-codec.js')
+  const { maxSupportedVersion } = await import('../src/persistence/migrations/index.js')
+  const { REPLY_HOLD_CAP, replyCutMark } = await import('../src/subagent-endings.js')
+  await sandbox('handback-staged-', async ({ root, db, ev }) => {
+    const { call, start, stop } = shapes(ev)
+    const fields = { session_id: 'S1', cwd: root, transcript_path: join(root, 's.jsonl'), agent_transcript_path: join(root, 'a.jsonl') }
+    await handleSubagentStart({ ...start, ...fields })
+    const agent = String(call.agent_id)
+    joinWorkflowRun(db as never, 'S1', agent, 'wf-run', 'start', 2)
+    const big = 'z'.repeat(REPLY_HOLD_CAP + 1)
+    await handlePostToolUse({ ...call, ...fields, tool_input: { ...call.tool_input as object, message: big } }, 'all')
+    expect(maxSupportedVersion).toBeGreaterThan(49)
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: maxSupportedVersion })
+    db.exec(`PRAGMA user_version = ${maxSupportedVersion - 1}`)
+    try {
+      await handleSubagentStop({ ...stop, ...fields, stop_hook_active: true })
+    } finally { db.exec(`PRAGMA user_version = ${maxSupportedVersion}`) }
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: maxSupportedVersion })
+    expect(db.prepare("SELECT 1 FROM nodes WHERE metadata_json->>'$.kind'='subagent-summary'").all()).toEqual([])
+    const staged = db.prepare("SELECT content FROM staging WHERE agent_id = ? AND kind = 'subagent-summary'").all(agent) as Array<{ content: string | Uint8Array }>
+    expect(staged).toHaveLength(1)
+    const text = typeof staged[0]!.content === 'string' ? staged[0]!.content : decodeContent(staged[0]!.content)
+    const mark = replyCutMark({ message: big.length })
+    expect(text.length).toBeLessThanOrEqual(REPLY_HOLD_CAP)
+    expect(text.endsWith(`\n${mark}`)).toBe(true)
+    expect(text).toBe(`${'z'.repeat(REPLY_HOLD_CAP - mark.length - 1)}\n${mark}`)
+  })
 })
