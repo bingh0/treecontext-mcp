@@ -102,7 +102,7 @@ describe('the replay window\'s report (#67)', () => {
     try {
       addToReplayReport(db, { replayed: 1 })
       const interleave = { prepare(sql: string) {
-        if (sql.startsWith('DELETE FROM store_config')) addToReplayReport(other, { replayed: 1 })
+        if (sql.startsWith('DELETE FROM store_config') && sql.includes('RETURNING')) addToReplayReport(other, { replayed: 1 })
         return db.prepare(sql)
       } }
       const first = takeReplayReport(interleave as never, 'S1')?.replayed ?? 0

@@ -21,7 +21,7 @@
  * (by its ledger id), when the store has it. So no event is lost to an
  * upgrade, and no drain journals one.
  */
-import { appendLedgerLine, claimLedgerLines, ledgerPaths, recordHookGap, GAP_CLAIM_GRACE_MS, GAP_TEXT_PREFIX } from '../hooks/gap-ledger.js'
+import { appendLedgerLine, claimLedgerLines, gapRecordWaits, ledgerPaths, recordHookGap, GAP_CLAIM_GRACE_MS, GAP_TEXT_PREFIX } from '../hooks/gap-ledger.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import {
@@ -224,6 +224,11 @@ const GAP_COUNTED_PREFIX = 'gap_counted:'
  *  the readers that count lost events leave a row that has it. */
 export const GAP_EVENT_KEPT_KEY = 'event_kept'
 
+/** What a reader of a capture-gap row says once its event was kept after
+ *  all (search results and an export add it to the row's text; the row's
+ *  own text, written when the event was taken as lost, stays as it was). */
+export const GAP_KEPT_AFTER_ALL_NOTE = '[kept after all: the event this gap names was published whole by its writer and landed; it is not lost]'
+
 function markGapRowKept(db: Prepares, gapId: string): boolean {
   const row = db.prepare(
     `SELECT node_id, metadata_json FROM nodes WHERE COALESCE(source_label, '') = 'capture-gap' AND json_extract(metadata_json, '$.gap_id') = ?
@@ -244,14 +249,32 @@ function markGapRowKept(db: Prepares, gapId: string): boolean {
  *  back, in the landing's own transaction; idempotent. */
 export function keepGapsAfterAll(db: Prepares, gapIds: readonly string[]): void {
   for (const id of gapIds) {
-    db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(...([`${GAP_KEPT_PREFIX}${id}`, '1'] as never[]))
-    markGapRowKept(db, id)
+    // The row, where it landed, is marked and needs no note. Where it has
+    // not, the note is only for a record that really waits for its row: a
+    // writer whose whole temp was adopted names a gap that was never made.
+    if (!markGapRowKept(db, id) && gapRecordWaitsFor(db, id)) {
+      db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(...([`${GAP_KEPT_PREFIX}${id}`, '1'] as never[]))
+    }
     const counted = db.prepare('DELETE FROM store_config WHERE key = ? RETURNING 1 AS x').get(...([`${GAP_COUNTED_PREFIX}${id}`] as never[]))
     if (counted !== undefined) {
       db.prepare(`UPDATE store_config SET value = json_set(value, '$.notKept', MAX(0, COALESCE(json_extract(value, '$.notKept'), 0) - 1))
                    WHERE key = ? AND json_valid(value)`).run(...([DOOR_REPLAY_REPORT_KEY] as never[]))
     }
   }
+}
+
+/** Whether the gap ledger of the store this connection is open on holds the
+ *  record `id`. */
+function gapRecordWaitsFor(db: Prepares, id: string): boolean {
+  const main = (db.prepare('PRAGMA database_list').all() as Array<{ name: string; file: string }>).find((r) => r.name === 'main')
+  return main !== undefined && main.file !== '' && gapRecordWaits(main.file, id)
+}
+
+/** The gap record's row has been settled (written as a row, or answered
+ *  by its event's landing): the note that its event was kept is no longer
+ *  needed. Called once the claim that held the record is let go. */
+export function forgetKeptNotes(db: Prepares, gapIds: readonly string[]): void {
+  for (const id of gapIds) db.prepare('DELETE FROM store_config WHERE key = ?').run(...([`${GAP_KEPT_PREFIX}${id}`] as never[]))
 }
 
 /** Whether the event of a cut-short gap was kept after all (the drain then
@@ -1328,6 +1351,9 @@ export function addToReplayReport(db: Prepares, add: Partial<Pick<DoorReplayRepo
  *  nothing to tell. `sessionId`: the session being told. */
 export function takeReplayReport(db: Prepares, sessionId?: string): DoorReplayReport | null {
   const row = db.prepare('DELETE FROM store_config WHERE key = ? RETURNING value').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
+  // The losses it counted are told: a writer that publishes after all has
+  // nothing left to take back (keepGapsAfterAll).
+  db.prepare('DELETE FROM store_config WHERE key >= ? AND key < ?').run(...([GAP_COUNTED_PREFIX, 'gap_counted;'] as never[]))
   if (!row) return null
   try {
     const r: DoorReplayReport = { replayed: 0, gaps: 0, setAside: 0, notKept: 0, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) }

@@ -23,8 +23,10 @@ import { drain, rowsOf, lockWrites, unlock, type WorkflowOutageWorld } from './j
 import { claimHookGaps } from '../src/hooks/gap-ledger.js'
 import {
   HELD_PENDING_FILE, anyWaiting, insertHeldEvent, mergeHeldEvents, markSessionOutage, pendHeldEvent, pendingLedgerExists, readPendingLines, sessionsWaiting, settlePendingEvents, settlePendingHeldEvents,
-  type HeldEvent,
+  takeReplayReport, GAP_KEPT_AFTER_ALL_NOTE, type HeldEvent,
 } from '../src/persistence/held-events.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { FlatStore } from '../src/flat-store.js'
 import { formatPendingName, parsePendingName, pendingRoots, publicationSeams, publishPending, sessionDirName, sweepPendingTemps, PENDING_WHOLE_TEMP_MS, PENDING_WRITER_GONE_MS } from '../src/persistence/pending-events.js'
 import { homeEnv } from './helpers/home.js'
 import { DEAD_LETTER_SQL } from '../src/server/store-audit.js'
@@ -69,8 +71,8 @@ async function tick(db: DatabaseSync, path: string, landed: string[]): Promise<v
 
 /** Every file in a session's directory made older than a writer can still
  *  be writing (PENDING_WRITER_GONE_MS): its writer gone by its age. */
-function age(dir: string): void {
-  const then = (Date.now() - PENDING_WRITER_GONE_MS - 5_000) / 1000
+function age(dir: string, pastMs: number = PENDING_WRITER_GONE_MS): void {
+  const then = (Date.now() - pastMs - 5_000) / 1000
   for (const n of readdirSync(dir)) utimesSync(join(dir, n), then, then)
 }
 /** A process id this process cannot see running (one that has exited). */
@@ -358,7 +360,7 @@ describe('a writer whose file the drain took as cut short while the writer still
 
 describe('a writer suspended mid-write, its file taken as cut short and its gap recorded, that then publishes (the reviewer\'s sequence, real processes)', () => {
   /** The writer stops after writing its temp; the temp is torn and aged past the writer's age. */
-  async function suspended(path: string, links: 'links' | 'none'): Promise<{ resume: () => Promise<number | null>; temp: string }> {
+  async function suspended(path: string, links: 'links' | 'none', torn = true): Promise<{ resume: () => Promise<number | null>; temp: string }> {
     const gate = join(dirname(path), 'gate')
     const child = spawn(process.execPath, publisherArgs(path, 'S1', 'w', 1, '', 0).concat([gate, links]), { stdio: ['ignore', 'ignore', 'inherit'] })
     const exited = new Promise<number | null>((done) => { child.once('exit', (c) => done(c)) })
@@ -366,12 +368,14 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
     expect(existsSync(`${gate}.ready`)).toBe(true)
     const dir = join(pendingRoots(path)[0]!, sessionDirName('S1'))
     const temp = join(dir, readdirSync(dir).find((n) => n.startsWith('.tmp-'))!)
-    truncateSync(temp, 40)
-    age(dir)
+    // Torn and past the writer's age (a gap), or whole and past the whole temp's (adopted).
+    if (torn) { truncateSync(temp, 40); age(dir) } else age(dir, PENDING_WHOLE_TEMP_MS)
     return { resume: () => { writeFileSync(gate, '1'); return exited }, temp }
   }
   const gapRows = (path: string): Array<Record<string, unknown>> =>
     (new DatabaseSync(path).prepare("SELECT metadata_json FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").all() as Array<{ metadata_json: string }>).map((r) => JSON.parse(r.metadata_json) as Record<string, unknown>)
+  const noteKeys = (path: string): string[] =>
+    (new DatabaseSync(path).prepare("SELECT key FROM store_config WHERE key LIKE 'gap\\_kept:%' ESCAPE '\\' OR key LIKE 'gap\\_counted:%' ESCAPE '\\' ORDER BY key").all() as Array<{ key: string }>).map((r) => r.key)
   const reportOf = (path: string): unknown => {
     const r = new DatabaseSync(path).prepare("SELECT value FROM store_config WHERE key = 'door_replay_report'").get() as { value: string } | undefined
     return r === undefined ? null : (JSON.parse(r.value) as { notKept: number }).notKept
@@ -414,6 +418,99 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
     expect(gapRows(path)).toEqual([])
     expect(reportOf(path)).toBeNull()
     expect(heldIds(new DatabaseSync(path))).toEqual(['w-0'])
+  }, LONG)
+
+  it('a whole temp the drain adopted, whose writer then publishes again, names no gap: no note, no row, nothing counted', async () => {
+    const path = store('publish-adopted-nogap-')
+    const w = await suspended(path, 'links', false)
+    await drain(path)
+    expect(await w.resume()).toBe(0)
+    await drain(path)
+    expect(heldIds(new DatabaseSync(path))).toEqual(['w-0'])
+    expect(gapRows(path)).toEqual([])
+    expect(reportOf(path)).toBeNull()
+    expect(noteKeys(path)).toEqual([])
+  }, LONG)
+
+  it('the notes are let go where they stop being needed: the kept note once the replay settled its gap record, the counted note once the report is told', async () => {
+    const path = store('publish-notes-gone-')
+    const w = await suspended(path, 'links')
+    await drain(path)
+    expect(noteKeys(path)).toEqual([expect.stringMatching(/^gap_counted:/)])
+    expect(await w.resume()).toBe(0)
+    await drain(path)
+    // Kept after all: the counted note is taken with the loss; the kept note was never needed (the row was there).
+    expect(noteKeys(path)).toEqual([])
+
+    const first = store('publish-notes-first-')
+    const w2 = await suspended(first, 'links')
+    const db = new DatabaseSync(first)
+    try {
+      const landed: string[] = []
+      await tick(db, first, landed)
+      expect(await w2.resume()).toBe(0)
+      await tick(db, first, landed)
+    } finally { db.close() }
+    // The event landed before the record's row: the kept note waits for the replay of the record, which writes no row and lets it go.
+    expect(noteKeys(first)).toEqual([expect.stringMatching(/^gap_kept:/)])
+    await drain(first)
+    expect(gapRows(first)).toEqual([])
+    expect(noteKeys(first)).toEqual([])
+
+    const never = store('publish-notes-never-')
+    const w3 = await suspended(never, 'links')
+    try {
+      await drain(never)
+      expect(noteKeys(never)).toEqual([expect.stringMatching(/^gap_counted:/)])
+      const own = new DatabaseSync(never)
+      try { takeReplayReport(own as never) } finally { own.close() }
+      expect(noteKeys(never)).toEqual([])
+    } finally { await w3.resume() }
+  }, LONG)
+
+  it('a gap kept after all is told so by search and by export, in the words of a kept event', async () => {
+    const path = store('publish-readers-')
+    const w = await suspended(path, 'links')
+    await drain(path)
+    expect(await w.resume()).toBe(0)
+    await drain(path)
+    const row = new DatabaseSync(path).prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").get() as { node_id: string }
+    const store_ = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000_000 })
+    try {
+      const exported = JSON.parse(store_.exportJson({ nodeId: row.node_id })) as { nodes: Array<{ content: string }> }
+      expect(exported.nodes[0]!.content).toContain(GAP_KEPT_AFTER_ALL_NOTE)
+      const hits = await store_.query('capture gap cut short', { topK: 10 })
+      const hit = hits.find((h) => h.nodeId === row.node_id)
+      expect(hit?.content).toContain(GAP_KEPT_AFTER_ALL_NOTE)
+    } finally { await store_.close() }
+  }, LONG)
+
+  it('a gap kept after all stays kept through an export and an import, by the restore door and by handoff (a review note said event_kept was dropped on import: not reproduced)', async () => {
+    const path = store('publish-import-')
+    const w = await suspended(path, 'links')
+    await drain(path)
+    expect(await w.resume()).toBe(0)
+    await drain(path)
+    const src = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000_000 })
+    let file = ''
+    try { file = src.exportJson({ maxExportNodes: 100 }) } finally { await src.close() }
+    expect(file).toContain('event_kept')
+    for (const door of ['restore', 'handoff'] as const) {
+      const dst = store(`publish-import-${door}-`)
+      const t = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dst)), retentionInterval: 1_000_000_000 })
+      try {
+        await t.importJson(file, { fromFile: true, ...(door === 'handoff' ? { handoff: { file: 'kept.json', importer: null } } : {}) })
+      } finally { await t.close() }
+      const db = new DatabaseSync(dst)
+      try {
+        const rows = db.prepare("SELECT metadata_json FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' OR json_extract(metadata_json, '$._handoff_claims.source') = 'capture-gap'").all() as Array<{ metadata_json: string }>
+        expect(rows).toHaveLength(1)
+        const m = JSON.parse(rows[0]!.metadata_json) as Record<string, unknown>
+        // The mark says something about the row (its event was kept), not about the sender's store: on the row by either door, doctor leaving the gap out.
+        expect(m['event_kept']).toBe(true)
+        expect(db.prepare(DEAD_LETTER_SQL).get()).toEqual({ n: 0 })
+      } finally { db.close() }
+    }
   }, LONG)
 
   it('a gap of a writer that never publishes stays a gap, counted', async () => {

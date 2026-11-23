@@ -6985,6 +6985,21 @@ D980 2026-11-23 [I] amends D970
   touches: D970 D976
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the review of the bindings unit: `sweepTemps` kept finding 46's weakness (confirmed by a staged run)
 
+D983 2026-11-23 [I] amends D912
+  trig:  a writer whose temp the drain took, publishes its event again naming the gap records of the temps it lost, and the drain had adopted that temp whole, so no gap record was ever made [I]
+  resp:  the note that the event was kept after all (`gap_kept`) is made only for a gap record that is waiting in the gap ledger for its row; where the row already landed it is marked and needs no note, and where there is no record and no row nothing is written; the note is let go once the claim that held its record is let go, and the note that a gap's loss was counted (`gap_counted`) once the replay report is told, which no later landing can take back [I]
+  sib:   none -- a note for a gap that was never made, or a note kept for ever after its record was answered, is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D912
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the outage door's final review: the note is made inside the landing's transaction, which finds the store's own file from the connection and reads the ledger beside it, live and claimed; a record is appended before its temp is let go, so a writer that finds its temp taken for a cut finds the record
+
+D984 2026-11-23 [I] amends D912
+  trig:  a capture-gap row whose event was kept after all (`event_kept`) is read by a search or exported [I]
+  resp:  the result carries the row's text as it was written, followed by one line saying it was kept after all: that the event the gap names was published whole by its writer and landed, and is not lost; the stored text is never rewritten, and a row that already ends with the line (an export imported again) gets it no second time; the mark itself crosses an export and an import by either door as it is, on the row [I]
+  sib:   none -- a gap saying an event was not kept, shown as such by a reader of a store that knows it was, is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D912
+
 D995 2026-11-23 [I]
   resp:  a pre-migration backup remnant quarantined beside a store under its `*.suspect-*` name, or a crashed `VACUUM INTO` snapshot left as a `*.tmp` file matching the runner's own temporary pattern, is reported by `treecontext doctor` in its migration-backups section with its size and age and a fix line stating it is safe to remove by hand; nothing deletes a suspect file automatically because it may be the only copy of something; a temporary file older than `1 day` whose name matches the runner's own pattern is removed at the start of the next pre-migration backup, while recent temporary files and foreign `.tmp` files are left alone [I]
   ->     structural

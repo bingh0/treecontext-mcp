@@ -155,6 +155,22 @@ export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?:
   return { lines, claims, done: () => { for (const f of read) { try { unlinkSync(f) } catch { /* read again next tick */ } } } }
 }
 
+/** Whether a record with this id is still waiting in a store's gap ledger,
+ *  live or claimed and not yet let go (its row not yet written, or written
+ *  and the claim not finished). */
+export function gapRecordWaits(dbPath: string, id: string): boolean {
+  const needle = JSON.stringify(id)
+  for (const path of gapLedgerPaths(dbPath)) {
+    let names: string[] = []
+    try { names = readdirSync(dirname(path)) } catch { continue }
+    for (const name of names) {
+      if (name !== basename(path) && !name.startsWith(`${basename(path)}${CLAIMED}`)) continue
+      try { if (readFileSync(join(dirname(path), name), 'utf8').split('\n').some((l) => l.includes(`"id":${needle}`))) return true } catch { /* gone meanwhile */ }
+    }
+  }
+  return false
+}
+
 /** Record a dropped event. Best-effort: a ledger nobody can write leaves
  *  the debug log's line as the only trace, and the hook still exits 0. */
 export function recordHookGap(dbPath: string, gap: HookGap): boolean {
