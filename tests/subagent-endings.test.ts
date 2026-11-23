@@ -11,8 +11,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession, replayRecordedSession, replayedTranscriptPath } from './journal/standins.js'
+import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession, replayedTranscriptPath, clientRunFilesBeside } from './journal/standins.js'
 import {
   subagentOutcomeOf, outcomeCounts, endingOf, settleSubagent, replyOfCall, lanesOfRun, startOrResume, remarksBeforeReply, REMARKS_TRANSCRIPT_MAX_BYTES, REMARKS_UNKNOWN, EXTRA_DETAIL_MARK, readRunFile, readClientFile, recordReply, replyOf, releaseReply, replyCutMark,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_CUT, ENDED_NO_STOP,
@@ -25,6 +25,8 @@ import { columnIndex } from '../src/persistence/fts-columns.js'
 import { endedLineOf, registrationText } from '../src/run-export.js'
 import type { LegRegistration } from '../src/persistence/leg-registry.js'
 import { runMigrations } from '../src/persistence/migrations.js'
+import { migrations } from '../src/persistence/migrations/index.js'
+import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -1057,4 +1059,81 @@ describe('the client\'s lists of background tasks in either order, each applied 
     expect(summary).not.toBeNull()
     expect(rows(w.dbPath!, 'SELECT reply, reply_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ reply: null, reply_at: null }])
   }, 120_000)
+})
+
+describe('a workflow lane\'s start held through the upgrade, its session cleared before the store was migrated (D988, D966, D968, D265)', () => {
+  // terminal-clear-stop-restart (2.1.327): session S1 launches a workflow
+  // and its subagent starts (lines 13 to 16), S1 is cleared and S2 continues
+  // it (26, 27), and the subagent's call and its stop arrive under S2 (38,
+  // 39, 42). On a store at schema 42 this build's hooks record the /clear's
+  // link at once, while the subagent's start waits beside the store; the
+  // migration carries the link's open work before the drain replays that
+  // start.
+  const FILE = 'terminal-clear-stop-restart.ndjson'
+  const LINES = new Set([0, 13, 14, 15, 16, 26, 27, 38, 39, 42])
+  const events = recordedSession(VERSION, FILE)
+  const S1 = String(events[0]!['session_id'])
+  const S2 = String(events[27]!['session_id'])
+  const AGENT = String(events[16]!['agent_id'])
+
+  function storeAtSchema(dbPath: string, version: number): void {
+    mkdirSync(dirname(dbPath), { recursive: true })
+    const all = migrations.slice()
+    migrations.length = migrations.findIndex((m) => m.version === version) + 1
+    try {
+      const db = openNodeSqlite(new DatabaseSync(dbPath))
+      try { runMigrations(db, {}) } finally { db.close() }
+    } finally { migrations.splice(0, migrations.length, ...all) }
+    // One row from before, so no hook takes it for a fresh store to bring up.
+    withDb(dbPath, (db) => db.prepare("INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at) VALUES ('before-the-upgrade', 'user', 'a turn from before', 1, 1, 1, 1)").run())
+  }
+  async function drainAll(w: CaptureWorld): Promise<void> {
+    const handles = new Map<string, FlatStore>([[w.store!.namespace, w.store!]])
+    const storeFor = async (ns: string): Promise<FlatStore> => {
+      let h = handles.get(ns)
+      if (!h) {
+        h = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true, namespace: ns })
+        handles.set(ns, h)
+        defers.push(() => h!.close())
+      }
+      return h
+    }
+    const loop = new IngestionLoop(w.store!, { batchSize: 50, storeFor, storePath: w.dbPath!, hookGapGraceMs: 0 })
+    for (let i = 0; i < 40; i++) {
+      await loop.ingestBatch()
+      if (i > 3 && w.store!.store.countUnprocessedStaging() === 0 && readPendingLines(w.dbPath!).length === 0) break
+    }
+    for (let i = 0; i < 3; i++) await loop.ingestBatch()
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }
+  const laneOf = (w: CaptureWorld): unknown => {
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const r = db.prepare('SELECT carried_by, stopped_at IS NOT NULL AS stopped, ended, noticed_by FROM session_registry WHERE session_id = ? AND agent_id = ?').get(S1, AGENT) as Record<string, unknown>
+      const launch = db.prepare('SELECT carried_by, ended_at IS NOT NULL AS ended FROM workflow_launches WHERE session_id = ?').all(S1)
+      return { ...r, outcome: endingOf(db, S1, AGENT)?.outcome ?? null, launch }
+    } finally { db.close() }
+  }
+
+  it('the start and the launch replayed after the migration are carried to the continuing session as the link carried them live, and the stop there retires the lane with its summary', async () => {
+    const live = world()
+    await openCaptureWorld(live)
+    clientRunFilesBeside(live, VERSION, FILE)
+    replayRecordedSession(live, events, { lines: (i) => LINES.has(i) })
+    await drainAll(live)
+    const want = { carried_by: S2, stopped: 1, ended: null, noticed_by: null, outcome: OUTCOME_WITH_SUMMARY, launch: [{ carried_by: S2, ended: 0 }] }
+    expect(laneOf(live)).toEqual(want)
+
+    const w = world()
+    openCaptureSandbox(w)
+    storeAtSchema(w.dbPath!, 42)
+    clientRunFilesBeside(w, VERSION, FILE)
+    replayRecordedSession(w, events, { lines: (i) => LINES.has(i) })
+    // The start and the stop waited; the link did not.
+    expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).filter((e) => e.agentId === AGENT).length).toBeGreaterThan(1)
+    expect(rows(w.dbPath!, 'SELECT value FROM store_config WHERE key = ?', 'session_chain:' + S2)).toEqual([{ value: JSON.stringify(S1) }])
+    await adoptCaptureStore(w)
+    await drainAll(w)
+    expect(laneOf(w)).toEqual(want)
+  }, 300_000)
 })
