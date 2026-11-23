@@ -36,6 +36,10 @@ import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { createServer } from '../src/server/server.js'
 import { registerSelf, registerSubagent, retireSubagent } from '../src/persistence/session-registry.js'
+import { forkLinksOf, type ForkLink } from '../src/persistence/fork-links.js'
+import { actOnSessionEnd } from '../src/session-ends.js'
+import { recordForkLinkMoving } from '../src/fork-move.js'
+import { withMovedHistory } from '../src/fork-history-read.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 
 const defers: Array<() => unknown> = []
@@ -881,11 +885,20 @@ describe('session-scoped search does not pay for unrelated helpers (#64, D556)',
     // Warm up one-time FTS vocab table creation before measuring baseline prepares.
     await query()
     const spy = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    // Executions and rows read, not only preparations: a read of the whole
+    // registry then filtered prepares the same statements and runs them as often.
+    const stmtProto = Object.getPrototypeOf(db.prepare('SELECT 1')) as { all: (...a: unknown[]) => unknown[]; get: (...a: unknown[]) => unknown; iterate: (...a: unknown[]) => IterableIterator<unknown> }
+    const reads = { runs: 0, rows: 0 }
+    const origAll = stmtProto.all
+    const origGet = stmtProto.get
+    vi.spyOn(stmtProto, 'all').mockImplementation(function (this: unknown, ...a: unknown[]) { const r = origAll.apply(this, a); reads.runs += 1; reads.rows += r.length; return r })
+    vi.spyOn(stmtProto, 'get').mockImplementation(function (this: unknown, ...a: unknown[]) { const r = origGet.apply(this, a); reads.runs += 1; reads.rows += r === undefined ? 0 : 1; return r })
+    const measure = async () => { spy.mockClear(); reads.runs = 0; reads.rows = 0; const reply = await query(); return { ...reads, reply, prepares: spy.mock.calls.length } }
     // Baseline: S1 alone (0 unrelated helpers).
     await store.insert('baseline note', { metadata: { _cc_session_id: 'S1', _writer: 'main', _writer_src: 'echo' } })
-    spy.mockClear()
-    const baseReply = await query()
-    const baselinePrepares = spy.mock.calls.length
+    const baseRead = await measure()
+    const baseReply = baseRead.reply
+    const baselinePrepares = baseRead.prepares
 
     // Add 1,000 unrelated helpers in S2 (half stopped, half live).
     registerSelf(db as never, 'S2', where, 10)
@@ -895,9 +908,9 @@ describe('session-scoped search does not pay for unrelated helpers (#64, D556)',
     }
 
     // First query after adding 1,000 unrelated helpers, cached repeat, and after an ordinary write.
-    spy.mockClear()
-    const firstReply = await query()
-    const first = spy.mock.calls.length
+    const firstRead = await measure()
+    const firstReply = firstRead.reply
+    const first = firstRead.prepares
     spy.mockClear()
     await query()
     const cached = spy.mock.calls.length
@@ -912,6 +925,9 @@ describe('session-scoped search does not pay for unrelated helpers (#64, D556)',
     expect(first).toBe(baselinePrepares)
     expect(afterWrite).toBe(baselinePrepares)
     expect(afterWrite - cached).toBeLessThan(20)
+    // Nor may the statements run more often, or read more rows, for them (a bound taken off reads the whole registry, then filters).
+    expect(firstRead.runs).toBe(baseRead.runs)
+    expect(firstRead.rows).toBe(baseRead.rows)
 
     // Whole-store listing also keeps O(1) statement preparations (no per-row forkLinkOf).
     await store.insert('invalidation note', {})
@@ -939,6 +955,22 @@ describe('waiting workflow subagents read as run not yet known in breadcrumbs (#
     ])
   })
 
+  it('on a tie in matches lists named runs, then run not yet known, then outside any run; the waiting group is never counted as a run', () => {
+    const noLabels = (): RunLabels => ({ run: null, lanes: new Map() })
+    const tie = composeBreadcrumbs([
+      { run: null, agent_id: 'a1', writer: 'tester', matches: 2 },
+      { run: null, agent_id: 'w1', writer: 'workflow-subagent@w1', matches: 2, waiting: true },
+      { run: 'r7', agent_id: 'p1', writer: 'workflow-subagent@p1', matches: 2 },
+    ], noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
+    expect(tie.says).toBe('6 more matches lie in subagents\' trails, which this search does not return: 2 in the workflow run "r7", 2 with run not yet known, 2 outside any workflow run.')
+    // Past the room: the runs left out are counted as runs, the two groups are not.
+    const many = Array.from({ length: 300 }, (_, i) => ({ run: `run-${String(i).padStart(3, '0')}`, agent_id: `x${String(i)}`, writer: 'workflow-subagent@x', matches: 3 }))
+    const c = composeBreadcrumbs([...many, { run: null, agent_id: 'w1', writer: 'workflow-subagent@w1', matches: 2, waiting: true }, { run: null, agent_id: 'a1', writer: 'tester', matches: 1 }], noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
+    const shown = c.runs.length
+    expect(c.runs.some((r) => 'run_not_yet_known' in r)).toBe(false)
+    expect(c.says).toContain(`, and ${String((300 - shown) * 3)} in ${String(300 - shown)} other runs, 2 with run not yet known, 1 outside any workflow run not listed here.`)
+  })
+
   it('a search while two workflows are open labels a waiting subagent as run not yet known, never started by the Agent tool (two-workflows-at-once, 2.1.328)', async () => {
     const w = world()
     await openCaptureWorld(w)
@@ -964,4 +996,252 @@ describe('waiting workflow subagents read as run not yet known in breadcrumbs (#
       lanes: expect.arrayContaining([expect.objectContaining({ agent_id: agent })]),
     }))
   }, 120_000)
+})
+
+/** A store opened over a temp file, with the product's query tool connected as `caller`. */
+async function openRig(caller: string, tag: string) {
+  const root = mkdtempSync(join(tmpdir(), `tc-aside-${tag}-`))
+  const db = new DatabaseSync(join(root, 'treecontext.db'))
+  const store = await FlatStore.open({ database: openNodeSqlite(db), ownsDatabase: false })
+  const server = createServer(store, { ccSessionId: caller })
+  const client = new Client({ name: `aside-${tag}`, version: '1' })
+  const [ct, st] = InMemoryTransport.createLinkedPair()
+  await server.connect(st)
+  await client.connect(ct)
+  defers.push(async () => {
+    vi.restoreAllMocks()
+    await client.close()
+    await server.close()
+    await store.close()
+    db.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  const where = { cwd: root, toplevel: root, commonDir: root, worktree: null, branch: 'main' }
+  const query = async (args: Record<string, unknown>): Promise<Reply> =>
+    parseToolResult(await client.callTool({ name: 'treecontext_query', arguments: args }))
+  return { root, db, store, query, where }
+}
+const chainLink = (db: DatabaseSync, later: string, earlier: string): void => {
+  db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(`session_chain:${later}`, JSON.stringify(earlier))
+}
+
+describe('a session cleared, resumed and cleared again reads its lanes as the whole-store list does (D556, D748)', () => {
+  it('a workflow lane whose summary sits under the SECOND /clear successor reads "with a summary" in the count line, as the store-wide read says', async () => {
+    const { db, store, query, where } = await openRig('S0', 'chain2')
+    registerSelf(db as never, 'S0', where, 1)
+    registerSubagent(db as never, 'S0', 'w1', 'workflow-subagent', where, 2)
+    db.prepare("UPDATE session_registry SET workflow_run = 'r1' WHERE session_id = 'S0' AND agent_id = 'w1'").run()
+    retireSubagent(db as never, 'S0', 'w1', 3)
+    // S0 was cleared into A1; resumed and cleared again into B1: two successors, the store-wide read takes the last.
+    chainLink(db, 'A1', 'S0')
+    chainLink(db, 'B1', 'S0')
+    await store.insert('the lane\'s closing summary', {
+      metadata: { _cc_session_id: 'B1', session_id: 'B1', kind: 'subagent-summary', _writer_agent_id: 'w1', _writer: 'workflow-subagent@w1', _writer_src: 'hook' },
+    })
+    expect(subagentLanesOfStore(db as never).map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
+    expect(store.subagentLanes().map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
+    expect(store.subagentLanes('S0').map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
+    const reply = await query({ query: 'closing' })
+    expect(String(reply['lanes_with_no_summary'] ?? '')).not.toMatch(/has no summary|have no summary/)
+  })
+})
+
+describe('the "anywhere" check of a filtered search is bounded (D636)', () => {
+  it('rows that cannot pass a metadata or media filter are skipped in SQL; a residual scan past its bound gives no answer, never "nothing matched"', async () => {
+    const { db, store, query } = await openRig('S1', 'bound')
+    const where = { cwd: '/x', toplevel: '/x', commonDir: '/x', worktree: null, branch: 'main' }
+    registerSelf(db as never, 'S1', where, 1)
+    const rows = FlatStore.ANYWHERE_RESIDUAL_ROWS + 100
+    db.exec('BEGIN')
+    for (let i = 0; i < rows; i++) {
+      await store.insert(`boundword note ${String(i)}`, { metadata: { session_id: 'S1', role: 'user', 'dotted.key': 'x', _media: { mediaId: 'm', filename: 'a.png', extension: '.png', mimeType: 'image/png', sizeBytes: 1 } } })
+    }
+    db.exec('COMMIT')
+    const seen: string[] = []
+    // Every row matches the words and none passes: the SQL alone rules them out, whatever the bound, and the plain word is said.
+    for (const f of [{ metadata_filter: { 'dotted.key': 'other' } }, { media_filter: { extension: '.pdf' } }, { media_filter: { mime_prefix: 'application/' } }, { media_filter: { filename: 'report' } }]) {
+      const miss = await query({ query: 'boundword', scope: 'all', ...f })
+      seen.push(String(miss['nothing_matched'] ?? ''))
+    }
+    expect(seen).toEqual([NOTHING_ANYWHERE, NOTHING_ANYWHERE, NOTHING_ANYWHERE, NOTHING_ANYWHERE])
+    // The SQL admits the rows and the residual predicate refuses each (a lifted boundary is no key of metadata_json):
+    // past the bound the store does not know, so it says nothing.
+    expect(store.searchAside('boundword', null, { metadataFilter: { _preview_len: 5 }, anywhere: true }).anywhere).toBeNull()
+    // Within the bound the same filter is a plain "no".
+    const few = await openRig('S1', 'bound-few')
+    registerSelf(few.db as never, 'S1', where, 1)
+    for (let i = 0; i < 20; i++) await few.store.insert(`boundword note ${String(i)}`, { metadata: { session_id: 'S1' } })
+    expect(few.store.searchAside('boundword', null, { metadataFilter: { _preview_len: 5 }, anywhere: true }).anywhere).toBe(false)
+  }, 120_000)
+})
+
+describe('the session-scoped lanes read is kept per session and never past a write (#64, D556)', () => {
+  /** Two callers' query tools over one store. */
+  async function twoSessions() {
+    const rig = await openRig('S1', 'cache')
+    const open = async (session: string) => {
+      const server = createServer(rig.store, { ccSessionId: session })
+      const client = new Client({ name: `aside-cache-${session}`, version: '1' })
+      const [ct, st] = InMemoryTransport.createLinkedPair()
+      await server.connect(st)
+      await client.connect(ct)
+      defers.push(async () => { await client.close(); await server.close() })
+      return async (args: Record<string, unknown>): Promise<Reply> => parseToolResult(await client.callTool({ name: 'treecontext_query', arguments: args }))
+    }
+    const as2 = await open('S2')
+    registerSelf(rig.db as never, 'S1', rig.where, 1)
+    registerSelf(rig.db as never, 'S2', rig.where, 1)
+    for (const a of ['a1', 'a2']) { registerSubagent(rig.db as never, 'S1', a, 'reviewer', rig.where, 2); retireSubagent(rig.db as never, 'S1', a, 3) }
+    registerSubagent(rig.db as never, 'S2', 'b1', 'reviewer', rig.where, 2)
+    retireSubagent(rig.db as never, 'S2', 'b1', 3)
+    return { ...rig, as1: rig.query, as2 }
+  }
+  const line = (r: Reply): string => String(r['lanes_with_no_summary'])
+
+  it('two sessions on one store each read their own lanes, in either order, repeated (never served from the other\'s reading)', async () => {
+    const { as1, as2 } = await twoSessions()
+    const first = [line(await as1({ query: 'nothing' })), line(await as2({ query: 'nothing' })), line(await as1({ query: 'nothing' })), line(await as2({ query: 'nothing' }))]
+    expect(first[0]).toMatch(/^2 subagent lanes of this session's chain have no summary/)
+    expect(first[1]).toMatch(/^1 subagent lane of this session's chain has no summary/)
+    expect(first[2]).toBe(first[0])
+    expect(first[3]).toBe(first[1])
+  })
+
+  it('a write that changes one session\'s outcome between two searches shows in the second, from this connection or another', async () => {
+    const { as1, as2, store, db, where } = await twoSessions()
+    expect(line(await as1({ query: 'nothing' }))).toMatch(/^2 subagent lanes/)
+    // The lane a1 gets its summary (a write of this connection): S1 now lacks one, S2 is as it was.
+    await store.insert('a1 closing summary', { metadata: { _cc_session_id: 'S1', session_id: 'S1', kind: 'subagent-summary', _writer_agent_id: 'a1', _writer: 'reviewer', _writer_src: 'hook' } })
+    expect(line(await as1({ query: 'nothing' }))).toMatch(/^1 subagent lane of this session's chain has no summary/)
+    expect(line(await as2({ query: 'nothing' }))).toMatch(/^1 subagent lane of this session's chain has no summary/)
+    // A lane registered by another connection to the file (data_version moves, this connection's change count does not).
+    const path = (db.prepare('PRAGMA database_list').get() as { file: string }).file
+    const other = new DatabaseSync(path)
+    try {
+      registerSubagent(other as never, 'S1', 'a3', 'reviewer', where, 5)
+      retireSubagent(other as never, 'S1', 'a3', 6)
+    } finally { other.close() }
+    expect(line(await as1({ query: 'nothing' }))).toMatch(/^2 subagent lanes of this session's chain have no summary/)
+    expect(line(await as2({ query: 'nothing' }))).toMatch(/^1 subagent lane of this session's chain has no summary/)
+  })
+})
+
+describe('a waiting lane is read as waiting only where its registration is this lane\'s (#57, D669)', () => {
+  const helperRow = (session: string, agent: string, text: string) => ({
+    text, metadata: { session_id: session, source: 'auto-capture', role: 'tool', _writer_agent_id: agent, _writer: `workflow-subagent@${agent}`, _writer_src: 'hook' },
+  })
+  const waitingOf = (t: { trails: Array<{ agent_id: string; waiting?: boolean; run: string | null }> }, agent: string) => t.trails.find((x) => x.agent_id === agent)
+
+  it('rows written after a /clear, under the later session id, of a lane registered before it, read as waiting', async () => {
+    const { db, store, where } = await openRig('S1', 'wait-chain')
+    registerSelf(db as never, 'S0', where, 1)
+    registerSubagent(db as never, 'S0', 'w1', 'workflow-subagent', where, 2)
+    db.prepare("UPDATE session_registry SET workflow_run = NULL, workflow_wait = 1 WHERE session_id = 'S0' AND agent_id = 'w1'").run()
+    registerSelf(db as never, 'S1', where, 10)
+    chainLink(db, 'S1', 'S0')
+    const r = helperRow('S1', 'w1', 'waitchainword after the clear')
+    await store.insert(r.text, { metadata: r.metadata })
+    expect(waitingOf(store.searchAside('waitchainword', 'main'), 'w1')).toMatchObject({ run: null, waiting: true })
+  })
+
+  it('a registration waiting in ANOTHER checkout is not this lane\'s: its agent id on a main-lane row reads as outside any run', async () => {
+    const { db, store, where, root } = await openRig('S1', 'wait-checkout')
+    registerSelf(db as never, 'S1', where, 1)
+    // A helper the main lane really has (so its trails are read), not waiting.
+    registerSubagent(db as never, 'S1', 'z9', 'reviewer', where, 2)
+    // The same agent id registered waiting in a session of another checkout.
+    const wt = { cwd: join(root, 'wt'), toplevel: join(root, 'wt'), commonDir: root, worktree: 'wt1', branch: 'feat' }
+    registerSelf(db as never, 'S-WT', wt, 3)
+    registerSubagent(db as never, 'S-WT', 'w1', 'workflow-subagent', wt, 4)
+    db.prepare("UPDATE session_registry SET workflow_run = NULL, workflow_wait = 1 WHERE session_id = 'S-WT' AND agent_id = 'w1'").run()
+    const r = helperRow('S1', 'w1', 'waitcheckoutword written in the main lane')
+    await store.insert(r.text, { metadata: r.metadata })
+    const main = waitingOf(store.searchAside('waitcheckoutword', 'main'), 'w1')
+    expect(main).toBeDefined()
+    expect(main!.waiting).toBeUndefined()
+    // The same row read from the other checkout's own lane is read as it is there: not a row of that lane at all.
+    expect(waitingOf(store.searchAside('waitcheckoutword', 'worktree:wt1'), 'w1')).toBeUndefined()
+    // Nor through a link: a main session that continues (/clear) the other checkout's session does not take its waiting registration for this lane's.
+    registerSelf(db as never, 'S2', where, 20)
+    chainLink(db, 'S2', 'S-WT')
+    const r2 = helperRow('S2', 'w1', 'waitlinkword written in the main lane')
+    await store.insert(r2.text, { metadata: r2.metadata })
+    const linked = waitingOf(store.searchAside('waitlinkword', 'main'), 'w1')
+    expect(linked).toBeDefined()
+    expect(linked!.waiting).toBeUndefined()
+  })
+})
+
+describe('two sessions with two different fork links each follow their own (the batched fork-link reads, #64, D904)', () => {
+  it('lanes moved by two branches each read the history of their own origin, in the whole-store read and in the count line', async () => {
+    const { db, store, where } = await openRig('F1', 'forks')
+    const launch = (task: string, run: string, session: string, at: number): void => {
+      db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(task, run, session, at)
+    }
+    const lane = (session: string, agent: string, run: string, at: number): void => {
+      registerSubagent(db as never, session, agent, 'workflow-subagent', where, at)
+      db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, session, agent)
+    }
+    const fork = (origin: string, forkId: string, task: string, run: string, agent: string, at: number): void => {
+      registerSelf(db as never, origin, where, at)
+      launch(task, run, origin, at + 1)
+      lane(origin, agent, run, at + 2)
+      actOnSessionEnd(db as never, { sessionId: origin, payload: JSON.stringify({ session_id: origin, reason: 'resume', hook_event_name: 'SessionEnd' }), receivedAt: at + 3 })
+      registerSelf(db as never, forkId, where, at + 4)
+      recordForkLinkMoving(db as never, forkId, { origin, kind: 'branch', at: at + 4, start: 'seen', startedAt: at + 4, sign: 'test' } as ForkLink)
+    }
+    fork('O1', 'F1', 't1', 'r1', 'm1', 100)
+    fork('O2', 'F2', 't2', 'r2', 'm2', 200)
+    // The two links differ: each fork's own origin.
+    const links = forkLinksOf(db as never, ['F1', 'F2'])
+    expect([links.get('F1')?.origin, links.get('F2')?.origin]).toEqual(['O1', 'O2'])
+    // Each lane now sits in its fork; each stops there, and its summary is in its ORIGIN's history.
+    retireSubagent(db as never, 'F1', 'm1', 300)
+    retireSubagent(db as never, 'F2', 'm2', 301)
+    await store.insert('m1 summary', { metadata: { _cc_session_id: 'O1', session_id: 'O1', kind: 'subagent-summary', _writer_agent_id: 'm1', _writer: 'workflow-subagent@m1', _writer_src: 'hook' } })
+    await store.insert('m2 summary', { metadata: { _cc_session_id: 'O2', session_id: 'O2', kind: 'subagent-summary', _writer_agent_id: 'm2', _writer: 'workflow-subagent@m2', _writer_src: 'hook' } })
+    const byAgent = (lanes: StoreLane[]) => Object.fromEntries(lanes.map((l) => [l.agent_id, l]))
+    const whole = byAgent(store.subagentLanes())
+    expect(whole['m1']!.sessions).toContain('O1')
+    expect(whole['m1']!.sessions).not.toContain('O2')
+    expect(whole['m2']!.sessions).toContain('O2')
+    expect(whole['m2']!.sessions).not.toContain('O1')
+    expect([whole['m1']!.outcome, whole['m2']!.outcome]).toEqual([OUTCOME_WITH_SUMMARY, OUTCOME_WITH_SUMMARY])
+    // The same through the moved-history read over the store-wide lanes, and the count line of each fork.
+    const moved = byAgent(withMovedHistory(db as never, subagentLanesOfStore(db as never)))
+    expect(moved['m1']!.sessions).toEqual(whole['m1']!.sessions)
+    expect(moved['m2']!.sessions).toEqual(whole['m2']!.sessions)
+    expect(store.subagentLanes('F1').map((l) => `${l.agent_id}:${l.outcome}`)).toEqual([`m1:${OUTCOME_WITH_SUMMARY}`])
+    expect(store.subagentLanes('F2').map((l) => `${l.agent_id}:${l.outcome}`)).toEqual([`m2:${OUTCOME_WITH_SUMMARY}`])
+  })
+})
+
+describe('a long /clear chain with many helpers reads its links once per query (#64)', () => {
+  it('20 chained sessions with 200 workflow helpers run the /clear-link scan once, not once per lane', async () => {
+    const { db, store, where } = await openRig('C19', 'chainscan')
+    for (let i = 0; i < 20; i++) {
+      registerSelf(db as never, `C${String(i)}`, where, 1 + i)
+      if (i > 0) chainLink(db, `C${String(i)}`, `C${String(i - 1)}`)
+    }
+    for (let i = 0; i < 200; i++) {
+      const session = `C${String(i % 20)}`
+      registerSubagent(db as never, session, `h${String(i)}`, 'workflow-subagent', where, 100 + i)
+      db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(`r${String(i % 3)}`, session, `h${String(i)}`)
+      retireSubagent(db as never, session, `h${String(i)}`, 400 + i)
+    }
+    const proto = Object.getPrototypeOf(db.prepare('SELECT 1')) as { all: (...a: unknown[]) => unknown[]; get: (...a: unknown[]) => unknown; iterate: (...a: unknown[]) => IterableIterator<unknown> }
+    const links = { runs: 0 }
+    const sqlOf = (st: unknown): string => String((st as { sourceSQL?: string }).sourceSQL ?? '')
+    const origAll = proto.all
+    const origGet = proto.get
+    vi.spyOn(proto, 'all').mockImplementation(function (this: unknown, ...a: unknown[]) { if (sqlOf(this).includes('session_chain:%')) links.runs += 1; return origAll.apply(this, a) })
+    vi.spyOn(proto, 'get').mockImplementation(function (this: unknown, ...a: unknown[]) { if (sqlOf(this).includes('session_chain:%')) links.runs += 1; return origGet.apply(this, a) })
+    // The chain walks back from the caller's session: C0's lanes are the oldest, so ask from the latest.
+    const lanes = store.subagentLanes('C19')
+    expect(lanes.length).toBeGreaterThan(0)
+    expect(links.runs).toBeLessThanOrEqual(2)
+    links.runs = 0
+    expect(store.subagentLanes().length).toBe(200)
+    expect(links.runs).toBeLessThanOrEqual(2)
+  })
 })

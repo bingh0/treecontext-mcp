@@ -72,6 +72,11 @@ export const LEAK_KEYS = [
   'TREECONTEXT_CONFIG',
   'TREECONTEXT_BINDINGS_FILE',
   'TREECONTEXT_PROJECT_DIR',
+  // A test suite run from a ticketed worker's shell inherits these; leaving
+  // them in would register replayed sessions as workers instead of placed
+  // sessions. Tests that spawn a ticketed worker pass them explicitly.
+  'TREECONTEXT_TICKET',
+  'TREECONTEXT_WORKER_SESSION',
   'XDG_CONFIG_HOME',
   'CCR_CONFIG',
   // Codex CLI reads its configuration from CODEX_HOME: doctor runs Codex's

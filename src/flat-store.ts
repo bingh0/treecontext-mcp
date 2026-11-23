@@ -54,7 +54,7 @@ import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICI
 import { stampEchoBoundaries } from './persistence/echo-index.js'
 import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
-import { metadataFilterSql } from './persistence/metadata-filter.js'
+import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
 import { readFindings, type FieldFinding } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
@@ -932,6 +932,10 @@ export class FlatStore implements MemoryStore {
     return { writers: [], ids, runs: [run], agentIds }
   }
 
+  /** How many candidate rows the "anywhere" check reads and parses for a
+   *  residual filter before it gives up with no answer (searchAside). */
+  static readonly ANYWHERE_RESIDUAL_ROWS = 2000
+
   /**
    * What a lane's search cut that the reply owes the agent (D553, D636, D669):
    * the matches of the words in the trails of the lane's helpers (the rows
@@ -971,9 +975,14 @@ export class FlatStore implements MemoryStore {
       )
       filterParams.push(...excl)
     }
-    const filterSql = filters.map((f) => ` AND ${f}`).join('')
     const metaFilter = metaSql?.residue
     const mediaFilter = o.mediaFilter
+    // What the residual filters need of a row, in SQL as far as it can be
+    // said: the rows that cannot pass are never read and parsed. The
+    // residual predicates below still run on every row the query returns.
+    if (metaFilter) { const r = residueNecessarySql(metaFilter, 'n.metadata_json'); filters.push(...r.where); filterParams.push(...r.params) }
+    if (mediaFilter) { const m = mediaNecessarySql(mediaFilter, 'n.metadata_json'); filters.push(...m.where); filterParams.push(...m.params) }
+    const filterSql = filters.map((f) => ` AND ${f}`).join('')
     const needsSift = metaFilter !== undefined || mediaFilter !== undefined
     const admits = (metaJson: string | null, indexLen: number | null, previewLen: number | null): Record<string, unknown> | null | false => {
       const meta = applyLiftedBoundaries(parseMeta(metaJson), indexLen, previewLen)
@@ -1083,7 +1092,13 @@ export class FlatStore implements MemoryStore {
           `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${filterSql} LIMIT 1`,
         ).get(phrase, this.treeId, ...filterParams) !== undefined
       } else {
+        // D636: "nothing matched anywhere" is said only of a store that was
+        // looked through. Past ANYWHERE_RESIDUAL_ROWS candidate rows the
+        // residual predicates still have not admitted one, the answer is
+        // unknown (null) and the reply leaves the plain word out, never
+        // claiming what it did not check.
         anywhere = false
+        let read = 0
         const stmt = this.db.prepare(
           `SELECT n.metadata_json, n.index_len, n.preview_len FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${filterSql}`,
         )
@@ -1091,6 +1106,7 @@ export class FlatStore implements MemoryStore {
           metadata_json: string | null; index_len: number | null; preview_len: number | null
         }>) {
           if (admits(r.metadata_json, r.index_len, r.preview_len) !== false) { anywhere = true; break }
+          if (++read >= FlatStore.ANYWHERE_RESIDUAL_ROWS) { anywhere = null; break }
         }
       }
     }

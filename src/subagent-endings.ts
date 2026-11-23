@@ -351,9 +351,13 @@ function foldSummaries(into: Map<string, { at: number; nodeId: string }>, found:
 const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_json, '$.kind') = ?
             AND json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL`
 
-/** Every /clear link of the store read once (lazily, on first lookup), as
- *  sessionsContinuing walks them one by one: a lane's sessions for a
- *  store-wide read. */
+/** Every /clear link of the store read once per reader (lazily, on first
+ *  lookup; one scan of `store_config` however many lanes and sessions are
+ *  asked), as sessionsContinuing walks them one by one: a lane's sessions
+ *  for a store-wide, a session-scoped or a single-run read alike. Of a
+ *  session with two successors (cleared, resumed, cleared again) it takes
+ *  the last link the scan returns, the one reading the store-wide list has
+ *  always followed, so the count line and the list agree. */
 function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
   let next: Map<string, string> | null = null
   const memo = new Map<string, string[]>()
@@ -374,32 +378,6 @@ function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
       if (n === undefined || out.includes(n)) break
       out.push(n)
       cur = n
-    }
-    memo.set(sessionId, out)
-    return out
-  }
-}
-
-/** Lazy, memoized sessionsContinuing using one prepared statement, for
- *  session-scoped and single-run reads. */
-function continuingReader(db: RegistryHandle): (sessionId: string) => string[] {
-  let later: { get(...a: unknown[]): unknown } | null | undefined
-  const memo = new Map<string, string[]>()
-  return (sessionId) => {
-    const hit = memo.get(sessionId)
-    if (hit) return hit
-    if (later === undefined) {
-      try { later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?") } catch { later = null }
-    }
-    const out = [sessionId]
-    if (later !== null) {
-      for (let cur = sessionId, hops = 0; hops < 64; hops++) {
-        const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
-        if (!next) break
-        cur = next.key.slice('session_chain:'.length)
-        if (out.includes(cur)) break
-        out.push(cur)
-      }
     }
     memo.set(sessionId, out)
     return out
@@ -629,7 +607,7 @@ export function subagentLanesOfSessions(db: RegistryHandle, bounds: ReadonlyMap<
     const b = bounds.get(r.session_id)
     return b !== undefined && (b === Infinity || r.started_at < b)
   })
-  return toStoreLanes(db, rows, continuingReader(db))
+  return toStoreLanes(db, rows, chainReader(db))
 }
 
 /** Every lane of a workflow run, oldest start first, as a reader reads it
@@ -638,7 +616,7 @@ export function subagentLanesOfSessions(db: RegistryHandle, bounds: ReadonlyMap<
 export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAttempts | null = null): LaneRead[] {
   if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
   const rows = db.prepare('SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id').all(run) as RawReg[]
-  const newest = newestSummariesOf(db, rows, continuingReader(db))
+  const newest = newestSummariesOf(db, rows, chainReader(db))
   return rows.map((r) => {
     const summary = newest.get(summaryKey(r.session_id, r.agent_id)) ?? null
     const reading = subagentOutcomeOf(evidenceOf(r, summary?.at ?? null))

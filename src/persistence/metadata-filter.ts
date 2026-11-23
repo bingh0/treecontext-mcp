@@ -83,3 +83,43 @@ export function metadataFilterSql(filter: Record<string, unknown>, column: strin
   }
   return { where, params, residue: Object.keys(residue).length > 0 ? residue : undefined }
 }
+
+/**
+ * A necessary condition for the strict-equality post-filter's residue, in
+ * SQL: only for a key the post-filter compares as a literal top-level key
+ * (a dotted or odd name) and a scalar value, and only a condition a row
+ * the post-filter admits always meets, so a search that only asks whether
+ * some row passes the filter (the "anywhere" check) can skip the rows that
+ * cannot pass without reading and parsing each. The post-filter still runs
+ * on every row the query returns. Keys it cannot carry safely (a quote, a
+ * backslash or a control character in the name, a lifted boundary key, a
+ * non-scalar value) add nothing.
+ */
+export function residueNecessarySql(residue: Record<string, unknown>, column: string): { where: string[]; params: unknown[] } {
+  const where: string[] = []
+  const params: unknown[] = []
+  for (const [key, value] of Object.entries(residue)) {
+    if (LIFTED_KEYS.has(key) || [...key].some((c) => c === '"' || c === '\\' || c.charCodeAt(0) < 0x20)) continue
+    const path = `$."${key}"`
+    if (value === null) { where.push(`(CASE WHEN json_valid(${column}) THEN json_type(${column}, ?) = 'null' ELSE 0 END)`); params.push(path) }
+    else if (typeof value === 'boolean') { where.push(`(CASE WHEN json_valid(${column}) THEN json_type(${column}, ?) = '${value ? 'true' : 'false'}' ELSE 0 END)`); params.push(path) }
+    else if (typeof value === 'number' && Number.isFinite(value)) { where.push(`(CASE WHEN json_valid(${column}) THEN (json_type(${column}, ?) IN ('integer', 'real') AND json_extract(${column}, ?) = ?) ELSE 0 END)`); params.push(path, path, value) }
+    else if (typeof value === 'string') { where.push(`(CASE WHEN json_valid(${column}) THEN (json_type(${column}, ?) = 'text' AND json_extract(${column}, ?) = ?) ELSE 0 END)`); params.push(path, path, value) }
+  }
+  return { where, params }
+}
+
+/** The same for a media filter: a row with no media reference never
+ *  passes it (flat-store matchesMediaFilter), and the extension is exact,
+ *  the filename a substring and the mime type a prefix. */
+export function mediaNecessarySql(filter: { filename?: string; extension?: string; mimePrefix?: string }, column: string): { where: string[]; params: unknown[] } {
+  const where = [`(CASE WHEN json_valid(${column}) THEN json_type(${column}, '$._media') = 'object' ELSE 0 END)`]
+  const params: unknown[] = []
+  if (filter.filename) { where.push(`instr(COALESCE(json_extract(${column}, '$._media.filename'), ''), ?) > 0`); params.push(filter.filename) }
+  if (filter.extension) { where.push(`json_extract(${column}, '$._media.extension') = ?`); params.push(filter.extension) }
+  if (filter.mimePrefix) {
+    where.push(`substr(COALESCE(json_extract(${column}, '$._media.mimeType'), ''), 1, ?) = ?`)
+    params.push([...filter.mimePrefix].length, filter.mimePrefix)
+  }
+  return { where, params }
+}
