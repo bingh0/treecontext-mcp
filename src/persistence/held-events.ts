@@ -1359,15 +1359,42 @@ export function addToReplayReport(db: Prepares, add: Partial<Pick<DoorReplayRepo
   ).run(...([DOOR_REPLAY_REPORT_KEY, ...n, since, ...n, since] as never[])))
 }
 
+/** `fn` as one write transaction (BEGIN IMMEDIATE ... COMMIT) on a handle
+ *  not already in one: a checked handle through inCheckedWrite (its schema
+ *  check too), any other raw handle by its own BEGIN. A handle that is
+ *  already in a transaction, or has none to begin, runs `fn` as it is. */
+function inOneWrite<T>(db: Prepares, fn: () => T): T {
+  return inCheckedWrite(db, () => {
+    const h = db as unknown as { exec?: (sql: string) => void; isTransaction?: boolean }
+    if (typeof h.exec !== 'function' || h.isTransaction !== false) return fn()
+    h.exec('BEGIN IMMEDIATE')
+    try {
+      const out = fn()
+      h.exec('COMMIT')
+      return out
+    } catch (err) {
+      if ((h as { isTransaction?: boolean }).isTransaction === true) { try { h.exec('ROLLBACK') } catch { /* already gone */ } }
+      throw err
+    }
+  })
+}
+
 /** The report, taken (read and cleared in one statement, so it is told
  *  once and no increment between a read and a delete is lost, #67), with
  *  the sessions its replayed events were of; null when the window left
  *  nothing to tell. `sessionId`: the session being told. */
 export function takeReplayReport(db: Prepares, sessionId?: string): DoorReplayReport | null {
-  const row = db.prepare('DELETE FROM store_config WHERE key = ? RETURNING value').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
-  // The losses it counted are told: a writer that publishes after all has
-  // nothing left to take back (keepGapsAfterAll).
-  db.prepare('DELETE FROM store_config WHERE key >= ? AND key < ?').run(...([GAP_COUNTED_PREFIX, 'gap_counted;'] as never[]))
+  // One immediate transaction: a count another server commits between the
+  // two statements would lose its note to the second while its count sat in
+  // a report the first had not taken, and a later landing could not take it
+  // back.
+  const row = inOneWrite(db, () => {
+    const taken = db.prepare('DELETE FROM store_config WHERE key = ? RETURNING value').get(...([DOOR_REPLAY_REPORT_KEY] as never[])) as { value: string } | undefined
+    // The losses it counted are told: a writer that publishes after all has
+    // nothing left to take back (keepGapsAfterAll).
+    db.prepare('DELETE FROM store_config WHERE key >= ? AND key < ?').run(...([GAP_COUNTED_PREFIX, 'gap_counted;'] as never[]))
+    return taken
+  })
   if (!row) return null
   try {
     const r: DoorReplayReport = { replayed: 0, gaps: 0, setAside: 0, notKept: 0, ...(JSON.parse(row.value) as Partial<DoorReplayReport>) }

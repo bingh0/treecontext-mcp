@@ -27,6 +27,7 @@ import {
 } from '../src/persistence/held-events.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
+import { IngestionLoop } from '../src/server/ingestion.js'
 import { formatPendingName, parsePendingName, pendingRoots, publicationSeams, publishPending, sessionDirName, sweepPendingTemps, PENDING_WHOLE_TEMP_MS, PENDING_WRITER_GONE_MS } from '../src/persistence/pending-events.js'
 import { homeEnv } from './helpers/home.js'
 import { DEAD_LETTER_SQL } from '../src/server/store-audit.js'
@@ -511,6 +512,137 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
         expect(db.prepare(DEAD_LETTER_SQL).get()).toEqual({ n: 0 })
       } finally { db.close() }
     }
+  }, LONG)
+
+  /** A store holding one gap row kept after all, and its export. */
+  async function keptGapStore(prefix: string): Promise<{ path: string; nodeId: string; stored: string; file: string }> {
+    const path = store(prefix)
+    const w = await suspended(path, 'links')
+    await drain(path)
+    expect(await w.resume()).toBe(0)
+    await drain(path)
+    const db = new DatabaseSync(path)
+    let row: { node_id: string; content: string }
+    try { row = db.prepare("SELECT node_id, content FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").get() as { node_id: string; content: string } } finally { db.close() }
+    const src = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000_000 })
+    try { return { path, nodeId: row.node_id, stored: row.content, file: src.exportJson({ maxExportNodes: 100 }) } } finally { await src.close() }
+  }
+  const storedOf = (path: string, nodeId: string): string => {
+    const db = new DatabaseSync(path)
+    try { return (db.prepare('SELECT content FROM nodes WHERE node_id = ?').get(nodeId) as { content: string }).content } finally { db.close() }
+  }
+
+  it('the export of a gap kept after all, imported into the same store, is already present: no id conflict', async () => {
+    const k = await keptGapStore('publish-reimport-same-')
+    expect(k.file).toContain(GAP_KEPT_AFTER_ALL_NOTE)
+    const t = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(k.path)), retentionInterval: 1_000_000_000 })
+    try {
+      const r = await t.importJson(k.file, { fromFile: true })
+      const rows = (JSON.parse(k.file) as { nodes: unknown[] }).nodes.length
+      expect([r.importedCount, r.alreadyPresent, r.idConflicts]).toEqual([0, rows, 0])
+    } finally { await t.close() }
+    expect(storedOf(k.path, k.nodeId)).toBe(k.stored)
+  }, LONG)
+
+  it('export, clear, import by the restore door and by handoff: the stored text is the original, byte for byte, the line only added by the readers', async () => {
+    const k = await keptGapStore('publish-restore-bytes-')
+    expect(k.stored).not.toContain(GAP_KEPT_AFTER_ALL_NOTE)
+    for (const door of ['restore', 'handoff'] as const) {
+      const dst = store(`publish-restore-bytes-${door}-`)
+      const t = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dst)), retentionInterval: 1_000_000_000 })
+      try {
+        await t.importJson(k.file, { fromFile: true, ...(door === 'handoff' ? { handoff: { file: 'kept.json', importer: null } } : {}) })
+        const db = new DatabaseSync(dst)
+        try {
+          const row = db.prepare("SELECT content FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' OR json_extract(metadata_json, '$._handoff_claims.source') = 'capture-gap'").get() as { content: string }
+          expect(row.content).toBe(k.stored)
+        } finally { db.close() }
+        // The restore door: export, clear (the row gone), import again: the same text.
+        if (door === 'restore') {
+          const again = t.exportJson({ maxExportNodes: 100 })
+          const gone = new DatabaseSync(dst)
+          try { gone.prepare('DELETE FROM nodes').run() } finally { gone.close() }
+          await t.importJson(again, { fromFile: true })
+        }
+      } finally { await t.close() }
+      const db = new DatabaseSync(dst)
+      try {
+        const row = db.prepare("SELECT content FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap' OR json_extract(metadata_json, '$._handoff_claims.source') = 'capture-gap'").get() as { content: string }
+        expect(row.content).toBe(k.stored)
+      } finally { db.close() }
+    }
+  }, LONG)
+
+  it('a row whose stored text already ends with the line (a store an earlier build imported) says it once, in a search hit and in an export', async () => {
+    const k = await keptGapStore('publish-line-once-')
+    const db = new DatabaseSync(k.path)
+    try { db.prepare('UPDATE nodes SET content = ? WHERE node_id = ?').run(`${k.stored}\n${GAP_KEPT_AFTER_ALL_NOTE}`, k.nodeId) } finally { db.close() }
+    const times = (text: string): number => text.split(GAP_KEPT_AFTER_ALL_NOTE).length - 1
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(k.path)), retentionInterval: 1_000_000_000 })
+    try {
+      const exported = JSON.parse(s.exportJson({ nodeId: k.nodeId })) as { nodes: Array<{ content: string }> }
+      expect(times(exported.nodes[0]!.content)).toBe(1)
+      const hit = (await s.query('capture gap cut short', { topK: 10 })).find((h) => h.nodeId === k.nodeId)
+      expect(hit).toBeDefined()
+      expect(times(hit!.content)).toBe(1)
+      // And it is the same row coming back: present, not a conflict.
+      const r = await s.importJson(s.exportJson({ maxExportNodes: 100 }), { fromFile: true })
+      expect([r.importedCount, r.idConflicts]).toEqual([0, 0])
+    } finally { await s.close() }
+  }, LONG)
+
+  it('a record claimed for its row, its retry pending, when the event lands: the kept note is made (the claimed ledger counts as waiting), and let go once the retry settles the record', async () => {
+    const path = store('publish-claimed-waits-')
+    const w = await suspended(path, 'links')
+    const db = new DatabaseSync(path)
+    let claim: ReturnType<typeof claimHookGaps>
+    try {
+      const landed: string[] = []
+      // The sweep records the gap; a drain claims it and its row does not land (the claim is not let go).
+      await tick(db, path, landed)
+      claim = claimHookGaps(path, { graceMs: 0 })
+      expect(claim.gaps).toHaveLength(1)
+      expect(readdirSync(dirname(path)).some((n) => n.includes('.claimed-'))).toBe(true)
+      expect(await w.resume()).toBe(0)
+      await tick(db, path, landed)
+      expect(landed).toEqual(['w-0'])
+    } finally { db.close() }
+    expect(noteKeys(path)).toEqual([expect.stringMatching(/^gap_kept:/)])
+    // The retry: no row for a record whose event was kept; the note let go with the claim.
+    await drain(path)
+    expect(gapRows(path)).toEqual([])
+    expect(noteKeys(path)).toEqual([])
+  }, LONG)
+
+  it('the event landing between the drain\'s look at the kept note and its row\'s insert: the row is marked kept at once, nothing counted, the note let go', async () => {
+    const path = store('publish-insert-race-')
+    const w = await suspended(path, 'links')
+    // Not yet claimed by this tick: the sweep's record sits in the live ledger when the drain claims it.
+    const sweeper = new DatabaseSync(path)
+    try { await tick(sweeper, path, []) } finally { sweeper.close() }
+    const flat = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true })
+    try {
+      const real = flat.insert.bind(flat)
+      let landedBetween = false
+      ;(flat as unknown as { insert: typeof flat.insert }).insert = async (...a: Parameters<typeof flat.insert>) => {
+        if (!landedBetween && String(a[1]?.metadata?.['source']) === 'capture-gap') {
+          landedBetween = true
+          // The writer publishes now: its event lands in its own transaction, on another connection.
+          expect(await w.resume()).toBe(0)
+          const other = new DatabaseSync(path)
+          try { await tick(other, path, []) } finally { other.close() }
+        }
+        return real(...a)
+      }
+      const loop = new IngestionLoop(flat, { batchSize: 50, storePath: path, hookGapGraceMs: 0 })
+      await loop.ingestBatch()
+      await loop.ingestBatch()
+      expect(landedBetween).toBe(true)
+    } finally { await flat.close() }
+    expect(gapRows(path).map((m) => m['event_kept'])).toEqual([true])
+    expect(reportOf(path)).not.toBe(1)
+    expect(new DatabaseSync(path).prepare(DEAD_LETTER_SQL).get()).toEqual({ n: 0 })
+    expect(noteKeys(path)).toEqual([])
   }, LONG)
 
   it('a gap of a writer that never publishes stays a gap, counted', async () => {

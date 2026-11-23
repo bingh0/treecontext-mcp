@@ -7012,7 +7012,7 @@ D980 2026-11-23 [I] amends D970
 
 D983 2026-11-23 [I] amends D912
   trig:  a writer whose temp the drain took, publishes its event again naming the gap records of the temps it lost, and the drain had adopted that temp whole, so no gap record was ever made [I]
-  resp:  the note that the event was kept after all (`gap_kept`) is made only for a gap record that is waiting in the gap ledger for its row; where the row already landed it is marked and needs no note, and where there is no record and no row nothing is written; the note is let go once the claim that held its record is let go, and the note that a gap's loss was counted (`gap_counted`) once the replay report is told, which no later landing can take back [I]
+  resp:  the note that the event was kept after all (`gap_kept`) is made only for a gap record that is waiting in the gap ledger for its row; where the row already landed it is marked and needs no note, and where there is no record and no row nothing is written; the note is let go once the claim that held its record is let go, and the note that a gap's loss was counted (`gap_counted`) once the replay report is told, which no later landing can take back; the report is taken and its counted notes let go in one immediate transaction, so a loss counted by another server meanwhile keeps its note with its count; a landing between the drain's look at the kept note and its row's insert is answered by the second look after the insert, which marks the row and counts nothing [I]
   sib:   none -- a note for a gap that was never made, or a note kept for ever after its record was answered, is what this prevents, not a behaviour
   serves: N33 N38
   touches: D912
@@ -7020,7 +7020,7 @@ D983 2026-11-23 [I] amends D912
 
 D984 2026-11-23 [I] amends D912
   trig:  a capture-gap row whose event was kept after all (`event_kept`) is read by a search or exported [I]
-  resp:  the result carries the row's text as it was written, followed by one line saying it was kept after all: that the event the gap names was published whole by its writer and landed, and is not lost; the stored text is never rewritten, and a row that already ends with the line (an export imported again) gets it no second time; the mark itself crosses an export and an import by either door as it is, on the row [I]
+  resp:  the result carries the row's text as it was written, followed by one line saying it was kept after all: that the event the gap names was published whole by its writer and landed, and is not lost; the stored text is never rewritten, and a row that already ends with the line gets it no second time; the line is a reader's, never part of the row: an import by either door takes it off an exported entry of a kept gap row (one newline and the line, before the fingerprint, the id comparison and the insert), so a store's own export imported again is present, and an export, a clear and an import leave the stored text as it was; the mark itself crosses an export and an import by either door as it is, on the row [I]
   sib:   none -- a gap saying an event was not kept, shown as such by a reader of a store that knows it was, is what this prevents, not a behaviour
   serves: N33 N38
   touches: D912

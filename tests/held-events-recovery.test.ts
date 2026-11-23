@@ -21,7 +21,7 @@ import { drain, openWorkflow, rowsOf } from './journal/steps/journal-workflow-ou
 import { gapLedgerPaths, ledgerPaths, recordHookGap, claimHookGaps } from '../src/hooks/gap-ledger.js'
 import {
   DOOR_EVENT_KIND, HELD_LAND_ATTEMPTS, HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, eventLedgerId, insertHeldEvent, pendHeldEvent, readPendingLines,
-  settlePendingEvents, settlePendingHeldEvents, sessionOutageOf, type HeldEvent, addToReplayReport, takeReplayReport, countCutEvent, cutGapOfSession, settleCutGaps,
+  settlePendingEvents, settlePendingHeldEvents, sessionOutageOf, type HeldEvent, addToReplayReport, takeReplayReport, countNotKeptGap, countCutEvent, cutGapOfSession, settleCutGaps,
 } from '../src/persistence/held-events.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
 import { writeSessionNamespaceAnnotation } from '../src/session-beacon.js'
@@ -111,6 +111,30 @@ describe('the replay window\'s report (#67)', () => {
       addToReplayReport(db, { gaps: 1 })
       addToReplayReport(db, { gaps: 2, setAside: 1 })
       expect(takeReplayReport(db)).toMatchObject({ replayed: 0, gaps: 3, setAside: 1, notKept: 0 })
+    } finally { other.close(); db.close() }
+  })
+})
+
+describe('the replay window\'s report, and the notes of the losses it counted (D984)', () => {
+  it('a loss another server counts between the take\'s two deletes is never split from its note: the report over-counts nothing', () => {
+    const { path } = store('held-report-notes-')
+    const db = new DatabaseSync(path)
+    const other = new DatabaseSync(path)
+    try {
+      countNotKeptGap(db as never, 'g1')
+      let attempted = false
+      const interleave = { prepare(sql: string) {
+        // The take's second statement (the counted notes), reached: another server counts a loss now.
+        if (sql.includes('gap_counted') === false && sql.startsWith('DELETE FROM store_config WHERE key >= ?')) { attempted = true; try { countNotKeptGap(other as never, 'g2') } catch { /* the take holds the store: it waits for its turn */ } }
+        return db.prepare(sql)
+      }, exec: (sql: string) => db.exec(sql), get isTransaction() { return db.isTransaction } }
+      expect(takeReplayReport(interleave as never, 'S1')).toMatchObject({ notKept: 1 })
+      expect(attempted).toBe(true)
+      // What is left is whole: a count in the report for each note, nothing for a note the take deleted.
+      countNotKeptGap(other as never, 'g2')
+      const notes = (db.prepare("SELECT key FROM store_config WHERE key LIKE 'gap\\_counted:%' ESCAPE '\\'").all() as unknown[]).length
+      const report = db.prepare("SELECT json_extract(value, '$.notKept') AS n FROM store_config WHERE key = 'door_replay_report'").get() as { n: number } | undefined
+      expect([notes, report?.n ?? 0]).toEqual([1, 1])
     } finally { other.close(); db.close() }
   })
 })
