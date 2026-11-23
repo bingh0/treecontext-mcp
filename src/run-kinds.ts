@@ -142,6 +142,12 @@ export function isRunAuthored(meta: Record<string, unknown> | null | undefined):
  *  leaf here, so the run export can read a claim without a cycle. */
 export const HANDOFF_CLAIMS_KEY = '_handoff_claims'
 
+/** The handoff claim a workflow subagent's summary row carries in a file
+ *  (workflow-handoff.ts, #48 of the beta.5 review): the exporting store's
+ *  reading of whether its writer worked under a brief, `unbriefed` or
+ *  `briefed`. A leaf here, so the claim list can name it without a cycle. */
+export const WORKFLOW_SUMMARY_CLAIM = '_workflow_summary'
+
 /** The journal's own lines written into a lane as captured events (T3):
  *  the mark of a subagent resumed under its id (D608) and the row of the
  *  main agent's failed turn (D647). Captured (`auto-capture`), so the valve

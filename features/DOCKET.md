@@ -6875,6 +6875,22 @@ D955 2026-11-22 [I] amends D55
   touches: D55 D953
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-22, on the second fix round of the retention unit
 
+D956 2026-11-23 [I] amends D586
+  trig:  a store imports a handoff file or a run's export holding a workflow subagent's summary, and later exports a handoff without choosing a form [I]
+  resp:  the exporting store writes on each workflow subagent's summary its own reading of whether the subagent worked under a brief, a claim on import and never a writer of the receiving store; the receiver's default handoff holds no imported summary the file says an unbriefed workflow subagent wrote, and counts it among those left out, by the subagent the file names, else by the row, a local subagent and an imported one counted apart; a file written before this reading existed is read by its own claims, a summary whose claimed writer is of the default workflow type or whose claimed writer's run is the row's own run being an unbriefed one's; a file's reading that the subagent worked under a brief is kept over those claims, and a summary of which the file says neither goes through as before [I]
+  sib:   none -- a workflow subagent's reply that the first store kept out of its handoff committed by the next one, because the subagent never ran there, is what this prevents, not a behaviour
+  serves: N33 N38 N27
+  touches: D586 D165 D532 D567
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-23, on the second fix round of the handoff unit (review finding 48 and the reader's question on files written before the fix): an older build's export of an unbriefed workflow subagent's summary names the workflow's run both as the row's run and as its writer's run, and a default-type subagent as `workflow-subagent@<id>`, while a briefed one's row names its brief's run; whether an imported subagent summary should go on in a receiver's default handoff at all is left for the owner, as the build at `71e09c5` already forwards it
+
+D957 2026-11-23 [I]
+  trig:  a store imports a file whose rows name a workflow run this store holds locally: a worker's registration claiming the run as its starter's, a summary claiming the run as its writer's [I]
+  resp:  the claim is believed and flagged (`D343`): an imported worker is listed among the workers of the run, in its census, its read, the line beside its result, the status line, a search's run groups and either form of its export, marked as imported as an imported leg is (`D310`), by the file it came from as the importer recorded it (`_handoff_file`, never the file's own claim of its sender) and its registration row, shown by the run read as `imported`, and its summary row as `summary_arrived_by_import`; a worker registered here carries neither mark and is read as before; the worker's rows stay where they landed, under their handoff lanes, found by a search of the whole store and carried by a whole-journal handoff, the run they claim kept as their claim; this amends nothing in `D343`, it applies it to a worker as `D343` applies it to a checkpoint [I]
+  sib:   none -- a worker an imported file lists in a run this store ran, left out of the run's read because the file might be hand-edited, is what this prevents, not a behaviour; the mark says where the worker came from, as `D296` flags a stranger
+  serves: N23 N27 N33
+  touches: D310 D343 D360 D165 D196 D507 D300
+# the owner's ruling, 2026-11-23, under `D343`, after the third fix round had excluded an imported worker from a run of this store's own (the coordinator's earlier reading, withdrawn): a file's claim about a run this store holds locally is believed and flagged, never silently dropped; the exclusion and the reading of a run's membership by the importer's own marks are undone in code (`worker-starts.ts`, `flat-store.ts`, `workflow-run-census.ts` back to their earlier forms), and the namespace bound on a run's own workers (`D196`) is unchanged: another namespace's run of the same id still takes none of this one's imported workers
+
 D966 2026-11-23 [V] amends D902
   pre:   a session continued another across a `/clear`, and a workflow of the earlier session, its launch or its subagents, is still open [V]
   trig:  the continuing session ends by an exit, or is found gone [V]
