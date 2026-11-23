@@ -33,6 +33,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { chmodSync, existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Database, Statement, RunResult } from './database.js'
+import { SchemaVersionError, newerSchemaLine } from '../errors/index.js'
 import { dbg, warn } from '../debug.js'
 
 /** The raw handle this adapter wraps; what the hooks hold directly. */
@@ -237,6 +238,8 @@ class NodeSqliteStatement implements Statement {
 export class NodeSqliteDatabase implements Database {
   private closed = false
   private savepointDepth = 0
+  private writeSchemaCeiling: number | null = null
+  private sUserVersion: StatementSync | null = null
   readonly secureDelete: boolean
   /** The path the caller opened, as spelled (made absolute), when the
    *  opener had one: node:sqlite's location() resolves symlinks (macOS's
@@ -292,7 +295,11 @@ export class NodeSqliteDatabase implements Database {
     this.db.exec(sql)
   }
 
-  transaction<T>(fn: () => T, opts?: { mode?: 'deferred' | 'immediate' }): T {
+  setWriteSchemaCeiling(ceiling: number | null): void {
+    this.writeSchemaCeiling = ceiling
+  }
+
+  transaction<T>(fn: () => T, opts?: { mode?: 'deferred' | 'immediate'; bypassSchemaCheck?: boolean }): T {
     // Immediate by default — see the Database interface note on
     // SQLITE_BUSY_SNAPSHOT. Nested calls become savepoints regardless of
     // mode, so the default is safe inside an outer transaction.
@@ -314,6 +321,20 @@ export class NodeSqliteDatabase implements Database {
     const mode = opts?.mode ?? 'immediate'
     this.db.exec(mode === 'deferred' ? 'BEGIN DEFERRED' : 'BEGIN IMMEDIATE')
     try {
+      // D928 (amending D265): check the live schema version INSIDE the
+      // write transaction, after BEGIN IMMEDIATE holds the write lock, so
+      // no concurrent upgrade can commit between the check and the write.
+      if (mode !== 'deferred' && !opts?.bypassSchemaCheck && this.writeSchemaCeiling !== null) {
+        this.sUserVersion ??= this.db.prepare('PRAGMA user_version')
+        const row = this.sUserVersion.get() as { user_version?: unknown } | undefined
+        const live = Number(row?.user_version ?? 0)
+        if (live > this.writeSchemaCeiling) {
+          throw new SchemaVersionError(newerSchemaLine(live, this.writeSchemaCeiling), {
+            storeVersion: live,
+            ceiling: this.writeSchemaCeiling,
+          })
+        }
+      }
       const out = fn()
       this.db.exec('COMMIT')
       return out

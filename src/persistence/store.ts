@@ -21,6 +21,7 @@ import { pendingLedgerExists, readPendingLines, heldEventOfLine } from './held-e
 import { randomUUID } from 'node:crypto'
 import { attributeColumn, columnForIndex, columnIndex, ftsColumnValues, FTS_COLUMNS } from './fts-columns.js'
 import { runMigrations, currentSchemaVersion, ensureBaseSchema, type MigrationOptions } from './migrations.js'
+import { maxSupportedVersion } from './migrations/index.js'
 import { ECHO_HEAL_WINDOW_SECS } from './capture-constants.js'
 import { healWriterFromEcho as healWriter, echoLanes, type WriterHealResult } from './writer-heal.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, laneOfRow } from '../references.js'
@@ -270,6 +271,10 @@ export class Persistence {
     }
     if (opts?.schemaCeiling !== undefined) migrationOpts.schemaCeiling = opts.schemaCeiling
     runMigrations(db, migrationOpts)
+    // D928 (amending D265): every subsequent write transaction on this
+    // connection verifies PRAGMA user_version <= ceiling under BEGIN IMMEDIATE,
+    // so a concurrent upgrade closes the write window immediately.
+    db.setWriteSchemaCeiling?.(opts?.schemaCeiling ?? maxSupportedVersion)
     if (!opts?.readOnly) writeSchemaMeta(db, 'last_opened_at', String(Math.floor(Date.now() / 1000)))
     const p = new Persistence(db)
     p._schemaVersion = currentSchemaVersion(db)
@@ -285,12 +290,18 @@ export class Persistence {
       .get(namespace, ensembleIndex)
     if (existing) return Number((existing as { tree_id: unknown }).tree_id)
 
-    const result = this.db
-      .prepare(
-        'INSERT INTO trees (namespace, ensemble_index, created_at, import_labels_json) VALUES (?, ?, ?, NULL)',
-      )
-      .run(namespace, ensembleIndex, Math.floor(Date.now() / 1000))
-    return Number(result.lastInsertRowid)
+    return this.db.transaction(() => {
+      const again = this.db
+        .prepare('SELECT tree_id FROM trees WHERE namespace = ? AND ensemble_index = ?')
+        .get(namespace, ensembleIndex)
+      if (again) return Number((again as { tree_id: unknown }).tree_id)
+      const result = this.db
+        .prepare(
+          'INSERT INTO trees (namespace, ensemble_index, created_at, import_labels_json) VALUES (?, ?, ?, NULL)',
+        )
+        .run(namespace, ensembleIndex, Math.floor(Date.now() / 1000))
+      return Number(result.lastInsertRowid)
+    })
   }
 
   // ── Node CRUD ─────────────────────────────────────────────────────
@@ -959,7 +970,9 @@ export class Persistence {
    *  staging retention cadence. */
   pruneDedupAnchors(maxAge = 86400): number {
     const cutoff = Date.now() / 1000 - maxAge
-    return this.db.prepare('DELETE FROM dedup_anchors WHERE updated_at < ?').run(cutoff).changes
+    return this.db.transaction(() =>
+      this.db.prepare('DELETE FROM dedup_anchors WHERE updated_at < ?').run(cutoff).changes,
+    )
   }
 
   insertStaging(entry: StagingEntry): number {
@@ -1015,7 +1028,7 @@ export class Persistence {
                   created_at, index_len, preview_len, attempts, namespace, agent_id, agent_type, kind,
                   tool_use_id, outcome, captured_from, stated_by, client`,
     )
-    const rows = this.sClaimStagingBatch.all(claimant, now, now - ttlSecs, limit)
+    const rows = this.db.transaction(() => this.sClaimStagingBatch!.all(claimant, now, now - ttlSecs, limit))
     dbg('store', 'staging claim', { claimant, requested: limit, claimed: rows.length })
     return this.mapStagingRows(rows).sort((a, b) => a.timestamp - b.timestamp || a.id - b.id)
   }
@@ -1086,7 +1099,7 @@ export class Persistence {
     this.sIncrementStagingAttempts ??= this.db.prepare(
       'UPDATE staging SET attempts = attempts + 1 WHERE id = ? RETURNING attempts',
     )
-    const row = this.sIncrementStagingAttempts.get(id) as { attempts: number } | undefined
+    const row = this.db.transaction(() => this.sIncrementStagingAttempts!.get(id) as { attempts: number } | undefined)
     return row ? Number(row.attempts) : 0
   }
 
@@ -1159,15 +1172,17 @@ export class Persistence {
     if (namespace != null) params.push(namespace)
     if (sessionId != null) params.push(sessionId)
     if (namespace != null) params.push(namespace)
-    const result = this.db
-      .prepare(
-        `DELETE FROM staging WHERE processed = 0 AND NOT EXISTS (
-           SELECT 1 FROM staging WHERE processed = 0
-             AND claimed_by IS NOT NULL AND claimed_at >= ?
-             AND ${sessionCond} AND ${nsCond})
-           AND ${sessionCond} AND ${nsCond}`,
-      )
-      .run(...params)
+    const result = this.db.transaction(() =>
+      this.db
+        .prepare(
+          `DELETE FROM staging WHERE processed = 0 AND NOT EXISTS (
+             SELECT 1 FROM staging WHERE processed = 0
+               AND claimed_by IS NOT NULL AND claimed_at >= ?
+               AND ${sessionCond} AND ${nsCond})
+             AND ${sessionCond} AND ${nsCond}`,
+        )
+        .run(...params),
+    )
     return result.changes
   }
 
@@ -1175,11 +1190,13 @@ export class Persistence {
    *  never count against its claimant's live-claim footprint. */
   purgeProcessedStaging(maxAge = 86400): number {
     const cutoff = Date.now() / 1000 - maxAge
-    this.resolveAbandonedAccounts(cutoff)
-    const result = this.db
-      .prepare('DELETE FROM staging WHERE processed = 1 AND timestamp < ?')
-      .run(cutoff)
-    return result.changes
+    return this.db.transaction(() => {
+      this.resolveAbandonedAccounts(cutoff)
+      const result = this.db
+        .prepare('DELETE FROM staging WHERE processed = 1 AND timestamp < ?')
+        .run(cutoff)
+      return result.changes
+    })
   }
 
   /**

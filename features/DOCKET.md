@@ -6872,3 +6872,11 @@ D995 2026-11-23 [I]
   serves: N12
   touches: D59 D60 D61 D62 D256
 # builder ruling on the backup-safety review round (2026-11-23, item 4): exact patterns match `treecontext.db.pre-migration-v<N>.bak.suspect-<ms>-<8hex>` and `<db>.pre-migration-v<N>.bak.<pid>.<12hex>.tmp`; foreign files remain invisible to doctor and untouched by cleanup
+
+D928 2026-11-23 [I] amends D265
+  trig:  another process upgrades a store to a schema newer than a running server understands after the drain's lock-free check or while the tool server's schema cache is still warm [I]
+  resp:  every write transaction (`BEGIN IMMEDIATE`, through `NodeSqliteDatabase.transaction`, except releasing this process's own lease when stepping aside) reads `PRAGMA user_version` inside the transaction after acquiring the write lock and refuses with `SchemaVersionError` when the store is newer than the connection's ceiling; tool writes answer with D265's one-line restart reply and write nothing, the drain releases its lease and staging claims, warns once and stops without poisoning or writing gaps, and reads keep the cached check; D265's refusal to block an upgrade on a running older server stands
+  sib:   none -- closing the race window between the lock-free or cached check and a write transaction, not a new behaviour
+  serves: N12 N2 N26
+  touches: D265 D3 D256 D59
+# builder ruling on fix round 1 (2026-11-23, findings #4 and #8, forward-looking half): moves the write-side schema check into `NodeSqliteDatabase.transaction()` after `BEGIN IMMEDIATE`, with `Persistence.openLexical` setting the ceiling and single-statement store writes (`claimStagingBatch`, `incrementStagingAttempts`, `dropUnprocessedStagingSession`, `purgeProcessedStaging`, `pruneDedupAnchors`, `ensureTree` insert) wrapped in transactions so no upgrade can commit between the check and a write

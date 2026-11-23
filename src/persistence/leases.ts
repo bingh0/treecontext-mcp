@@ -326,13 +326,15 @@ export class LeaseClient {
     }
   }
 
-  /** Delete-if-mine, inside the write transaction (no restart race). */
+  /** Delete-if-mine, inside the write transaction (no restart race).
+   *  Bypasses the write schema ceiling (D928) so a stale server stepping
+   *  aside (D265) can always release its own drain lease immediately. */
   release(role: string): void {
     this.db.transaction(() => {
       this.db
         .prepare('DELETE FROM leases WHERE role = ? AND holder_token = ?')
         .run(role, this.token)
-    })
+    }, { bypassSchemaCheck: true })
     this.held.delete(role)
     this.lastBeat.delete(role)
   }
