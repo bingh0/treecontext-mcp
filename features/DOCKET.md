@@ -7090,5 +7090,23 @@ D1004 2026-11-23 [I] amends D507
   resp:  the worker's registration names the lane that started it, and the run it belongs to is that lane's, read through the tie each time the run or the registration is read and never kept as a second copy on the worker's own row; so a subagent placed late (`D669`), or first counted into one open workflow and then placed in the other at its stop, takes every worker it started with it, at any depth; and a worker tied to a worker that its ticket alone placed in the run (`D531`) is listed under it; plain SQL reaches the run by following the tie to the subagent, whose registration names it; the column an earlier build of beta.5 kept the copy in is cleared [I]
   sib:   none -- a worker left in the run its starter was first counted into, or dropped from the run because the worker that started it was placed by its ticket, is what this prevents, not a behaviour
   serves: N33 N35
-  touches: D507 D530 D531 D633 D669
+  touches: D507 D530 D531 D633 D634 D669
 # builder clarification in the fix round's fourth pass on findings 51 and 54 of the beta.5 review: the run was written on the worker when it was tied and only filled where empty, so a correction of the starter's placement left it stale, and the read of a run followed only workers with that copy or with no starter at all; the fact is now the tie alone, and the run is read through it; recorded for the owner, since `D507` says the worker's lane names the workflow's run, which it now does through the lane that started it rather than on its own row
+
+D1005 2026-11-23 [I] amends D966
+  pre:   a /clear's link is recorded, and a subagent the earlier session began before it was started again after it (a resume, `COALESCE(resumed_at, started_at)`) [I]
+  trig:  the link carries the earlier session's open work, at the link, at the upgrade, or at the replay of an event held beside the store [I]
+  resp:  a subagent is bounded by its latest life, as a fork's move bounds it (`D904`): what had begun by the link's own time is carried to the continuing session, and a subagent the earlier session started again after it stays the earlier session's, judged for itself; where the store cannot tell (no resume recorded) its start decides, and a launch is bounded by its launch as before [I]
+  sib:   none -- a subagent the resumed earlier session runs again, stopped by its successor's end, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D966 D968 D904 D988
+# the coordinator's brief for the fifth pass of the beta.5 fix round (unit fx-notes2), note 3 of the review of fx-fork: the fork's move bounded a lane by its latest life (finding 37) and the carry of finding 45 still bounded it by its first start; the two now agree (session-registry.ts carryHeldWork). For the owner: a workflow subagent the earlier session restarted after the /clear's link stays with the earlier session, as it does at a fork
+
+D1006 2026-11-23 [I] amends D913
+  pre:   a session's client lists its background tasks, and a workflow launch of its line is held by another session (a /clear carried it, `D966`) [I]
+  trig:  the list is read [I]
+  resp:  a list of background tasks judges only the launches its session holds as the /clear's link stored them (`D966`); a launch another session holds is never dropped, relisted or stamped by it [I]
+  sib:   none -- one session's task list dropping, reopening or stamping workflow work that another session holds is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D913 D966 D610
+# the coordinator's brief for the fifth pass of the beta.5 fix round (unit fx-notes2), note N2 of the review of fx-lists: the ruling the builder of the fourth pass proposed (workflow-runs.ts noteListedTasks)

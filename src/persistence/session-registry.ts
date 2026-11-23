@@ -408,7 +408,7 @@ export function heldBySql(alias = ''): string {
  * lane, the default workflow subagent's type; the Agent tool's are settled
  * by the clear's start, hooks/session-start.ts retireLeftLive). With
  * `bound`, only the work begun by then (a launch by its launch, a subagent
- * by its first start): the earlier session was started again in another
+ * by its latest life, a start or a resume): the earlier session was started again in another
  * process before the link was written, and what it began after is its own.
  * The caller holds the transaction that records the link. Returns how many
  * rows it carried.
@@ -422,9 +422,12 @@ export function carryHeldWork(db: RegistryHandle, from: string, to: string, boun
   const lanes = hasWorkflowLanes(db) ? ' OR workflow_run IS NOT NULL' : ''
   const waiting = hasWorkflowPlacement(db) ? ' OR COALESCE(workflow_wait, 0) = 1' : ''
   const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
+  // D1005: a subagent's latest life (a resume's moment, else its start) is
+  // the bound moveOpenWork reads too.
+  const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
   n += (db.prepare(
     `UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE ${heldBySql()} AND agent_id != '' AND stopped_at IS NULL${ended}${notWorker(db)}
-       AND (COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}'${lanes}${waiting})${bound === null ? '' : ' AND started_at <= ?'}`,
+       AND (COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}'${lanes}${waiting})${bound === null ? '' : ` AND ${life} <= ?`}`,
   ).run(to, from, from, ...(bound === null ? [] : [bound])) as { changes?: number }).changes ?? 0
   // The earlier session's conversation has moved on (unbounded: it was not
   // started again elsewhere): its own row, and those of the sessions whose
@@ -464,19 +467,24 @@ export function carryAfterReplay(db: RegistryHandle, sessionId: string, at: numb
   if (!hasRegistry(db) || !hasCarrier(db)) return 0
   // The successors of a session: links are keyed by the successor, so a
   // range of the key (its index) read for the predecessor's value.
-  const next = db.prepare('SELECT key FROM store_config WHERE key >= ? AND key < ? AND value = ? ORDER BY key LIMIT 1')
+  // The earliest of them that started at or after the event's moment is the
+  // one this event's link is (never the first by key).
+  const next = db.prepare('SELECT key FROM store_config WHERE key >= ? AND key < ? AND value = ?')
   const startOf = db.prepare("SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''")
   const prefixEnd = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
   const line = [sessionId]
   let n = 0
   for (let from = sessionId; line.length < MAX_CHAIN;) {
-    const k = next.get(SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(from)) as { key: string } | undefined
-    if (!k) break
-    const to = k.key.slice(SESSION_LINK_PREFIX.length)
-    if (line.includes(to)) break
-    const s = startOf.get(to) as { started_at: number } | undefined
-    if (!s || s.started_at < at) break
-    n += carryHeldWork(db, from, to, s.started_at)
+    let to: string | null = null
+    let start = Infinity
+    for (const k of next.all(SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(from)) as Array<{ key: string }>) {
+      const id = k.key.slice(SESSION_LINK_PREFIX.length)
+      if (line.includes(id)) continue
+      const s = startOf.get(id) as { started_at: number } | undefined
+      if (s && s.started_at >= at && (s.started_at < start || (s.started_at === start && id < (to ?? id)))) { to = id; start = s.started_at }
+    }
+    if (to === null) break
+    n += carryHeldWork(db, from, to, start)
     line.push(to)
     from = to
   }

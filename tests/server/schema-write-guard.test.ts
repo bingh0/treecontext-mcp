@@ -799,5 +799,36 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
       const check = new DatabaseSync(dbPath, { readOnly: true })
       try { expect(stateOf(check)).toEqual(before) } finally { check.close() }
     })
+
+    it('note 1: a store a newer build changed (the lock table dropped, the schema raised) still answers a SAVEPOINT or a BEGIN with the restart line, not with a plain "no such table"', () => {
+      for (const open of ['SAVEPOINT sp', 'BEGIN', 'BEGIN DEFERRED']) {
+        const { dbPath, db } = checkedDb('tc-guard-lock-gone-')
+        // The lock table is named at the first opening and kept.
+        db.exec(open)
+        db.exec('ROLLBACK')
+        const lockTable = (db as unknown as { lockTable: string | null }).lockTable
+        expect(lockTable).not.toBeNull()
+        const other = new DatabaseSync(dbPath)
+        try {
+          other.exec(`DROP TABLE "${lockTable}"`)
+          setPragma(other, `user_version = ${NEXT_VERSION}`)
+        } finally { other.close() }
+        expect(() => db.exec(open), open).toThrow(SchemaVersionError)
+        expect(db.inTransaction).toBe(false)
+      }
+    })
+
+    it('the lock goes on a real table, never a virtual one (the full-text index sorts first by its rootpage, 0): the table named is not a virtual table of the store', () => {
+      const { dbPath, db } = checkedDb('tc-guard-lock-real-')
+      db.exec('SAVEPOINT sp')
+      db.exec('ROLLBACK')
+      const lockTable = (db as unknown as { lockTable: string | null }).lockTable
+      const check = new DatabaseSync(dbPath, { readOnly: true })
+      try {
+        expect(queryRaw(dbPath, "SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL%'").length).toBeGreaterThan(0)
+        const sql = (check.prepare('SELECT sql FROM sqlite_schema WHERE type = ? AND name = ?').get('table', lockTable) as { sql: string }).sql
+        expect(sql).not.toMatch(/^CREATE VIRTUAL/)
+      } finally { check.close() }
+    })
   })
 })

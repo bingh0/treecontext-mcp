@@ -496,6 +496,38 @@ describe('a leg a fork\'s link moved (finding 50, D904, D331)', () => {
   })
 })
 
+// The /clear half of the same rule (D489, D966): a leg registered under S1
+// whose conversation a /clear continued in S2 wrote a checkpoint under S2;
+// its next checkpoint supersedes that one, as the key lookup counts it.
+describe('a leg a /clear continued (finding 50, D489, D966, D331)', () => {
+  it('its checkpoint written under the continuing session is its own: superseded by its next one', async () => {
+    const s = await open()
+    await s.close()
+    withRaw((db) => {
+      registerSelf(db, 'S1', MAIN, 1)
+      db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t1', 'wf-run', 'S1', 2)").run()
+      registerSubagent(db, 'S1', 'A', 'reviewer', MAIN, 3)
+      registerSubagentLeg(db, { sessionId: 'S1', agentId: 'A', role: 'reviewer' }, { run: 'brief-B', key: 'review' }, { at: 3 })
+      joinWorkflowRun(db as never, 'S1', 'A', 'wf-run', 'start', 3)
+      registerSelf(db, 'S2', MAIN, 10)
+      db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run('session_chain:S2', JSON.stringify('S1'))
+    })
+    const s1 = await open()
+    const c1 = await s1.writeCheckpoint('reviewed: first pass, after the /clear', { run: 'brief-B', key: 'review', leg: { sessionId: 'S1', agentId: 'A' }, at: 11 })
+    await s1.close()
+    // The hook files a checkpoint under the session its event came in; the
+    // registration stays S1's (a /clear never changes it, D489). Set by hand:
+    // the writer here has no hook's session.
+    withRaw((db) => { db.prepare('UPDATE nodes SET session_key = ? WHERE node_id = ?').run('S2', c1.nodeId) })
+    expect(row(c1.nodeId)['session_key']).toBe('S2')
+    const s2 = await open()
+    try {
+      const c2 = await s2.writeCheckpoint('reviewed: second pass', { run: 'brief-B', key: 'review', leg: { sessionId: 'S1', agentId: 'A' }, at: 12 })
+      expect(meta(c2.nodeId)['supersedes']).toEqual([c1.nodeId])
+    } finally { await s2.close() }
+  })
+})
+
 /** The reviewer's replay (unit 13's confirmation): a workflow running in a
  *  session (workflow-main-agent-works-alongside, 2.1.328, through line 8,
  *  its three subagents started), then an Agent-tool subagent started in the

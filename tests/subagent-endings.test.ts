@@ -1088,6 +1088,11 @@ describe('the client\'s lists of background tasks in either order, each applied 
       // Its holder's own list still judges it (D610: the run's lanes stay).
       expect(noteListedTasks(db, 's2', [], 25, 'Stop')).toBe(1)
       expect(state(db)).toEqual({ launch: { unlisted_at: 25, list_seen_at: 25 }, lane: { ended: null, noticed_at: null } })
+      // The relist: s1, started again, lists t1 after its holder dropped it
+      // at 25. The launch is s2's, so s1's list never reopens it (nor its
+      // run's lanes).
+      noteListedTasks(db, 's1', ['t1'], 27, 'Stop')
+      expect(state(db)).toEqual({ launch: { unlisted_at: 25, list_seen_at: 25 }, lane: { ended: null, noticed_at: null } })
     })
   })
 
