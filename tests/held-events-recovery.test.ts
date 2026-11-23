@@ -17,14 +17,15 @@ import { climbTo44 } from './helpers/store-at-44.js'
 import { nodeTsArgs } from './helpers/cli-spawn.js'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
-import { drain, rowsOf } from './journal/steps/journal-workflow-outage.steps.js'
+import { drain, openWorkflow, rowsOf } from './journal/steps/journal-workflow-outage.steps.js'
 import { gapLedgerPaths, ledgerPaths, recordHookGap, claimHookGaps } from '../src/hooks/gap-ledger.js'
 import {
-  DOOR_EVENT_KIND, HELD_LAND_ATTEMPTS, HELD_SET_ASIDE_FILE, eventLedgerId, insertHeldEvent, pendHeldEvent, readPendingLines,
-  settlePendingEvents, addToReplayReport, takeReplayReport, countCutEvent, cutGapOfSession, settleCutGaps,
+  DOOR_EVENT_KIND, HELD_LAND_ATTEMPTS, HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, eventLedgerId, insertHeldEvent, pendHeldEvent, readPendingLines,
+  settlePendingEvents, settlePendingHeldEvents, addToReplayReport, takeReplayReport, countCutEvent, cutGapOfSession, settleCutGaps,
 } from '../src/persistence/held-events.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
 import { writeSessionNamespaceAnnotation } from '../src/session-beacon.js'
+import { publicationSeams } from '../src/persistence/pending-events.js'
 
 const cleanup: Array<() => unknown> = []
 afterEach(async () => { for (const f of cleanup.splice(0).reverse()) await f() })
@@ -227,4 +228,51 @@ describe('a failed retry whose replacement no place takes (#1)', () => {
       expect(readPendingLines(path)).toEqual([])
     } finally { db.close() }
   })
+})
+
+describe('an event published while the drain runs (#22)', () => {
+  it('a drain that runs to its end between a hook writing its event and publishing it neither loses it nor reads it half done', async () => {
+    const { path } = store('held-publish-')
+    const db = new DatabaseSync(path)
+    try {
+      const failure = { kind: 'stop-failure', sessionId: 'S1', receivedAt: 100, payload: JSON.stringify(ofKind('StopFailure')), ledgerId: 'late' }
+      const drainNow = (): void => { settlePendingHeldEvents(db as never, path, { graceMs: 0 }); settlePendingHeldEvents(db as never, path, { graceMs: 0 }) }
+      publicationSeams.afterTemp = drainNow
+      try { expect(pendHeldEvent(path, failure)).toBe('whole') } finally { delete publicationSeams.afterTemp }
+      expect(readPendingLines(path)).toHaveLength(1)
+      expect(db.prepare('SELECT ledger_id FROM held_events').all()).toEqual([])
+      drainNow()
+      expect(db.prepare('SELECT ledger_id FROM held_events').all()).toEqual([{ ledger_id: 'late' }])
+      expect(readPendingLines(path)).toEqual([])
+    } finally { db.close() }
+  })
+})
+
+describe('an event kept in the temp directory and a later one kept beside the store (#26)', () => {
+  it('the workflow\'s launch, kept in the temp directory, is replayed before its result kept beside the store: the launch closes at the result', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 1)
+    const db = w.dbPath!
+    fire(w, wo.events.find((e) => e['hook_event_name'] === 'SessionStart')!)
+    // Beside the store, nothing can be kept (the ledger file's place and
+    // the pending directory's both taken by what is not one).
+    const [legacy] = ledgerPaths(db, HELD_PENDING_FILE)
+    const [primary, fallback] = ledgerPaths(db, HELD_PENDING_DIR)
+    chmodSync(db, 0o444)
+    try {
+      mkdirSync(legacy!)
+      writeFileSync(primary!, '')
+      fire(w, wo.events[wo.outageFrom - 1]!)
+      expect(existsSync(fallback!)).toBe(true)
+      rmSync(legacy!, { recursive: true })
+      rmSync(primary!)
+      fire(w, wo.events[wo.resultLine]!)
+      expect(existsSync(primary!)).toBe(true)
+    } finally { chmodSync(db, 0o600) }
+    await drain(db)
+    expect(rowsOf(db, "SELECT json_extract(payload,'$.replayed_by') AS hook FROM held_events ORDER BY id"))
+      .toEqual([{ hook: 'post-tool-use' }, { hook: 'user-prompt-submit' }])
+    expect(rowsOf(db, 'SELECT ended_at IS NOT NULL AS ended FROM workflow_launches WHERE task_id=?', wo.task)).toEqual([{ ended: 1 }])
+    expect(readPendingLines(db)).toEqual([])
+  }, LONG)
 })

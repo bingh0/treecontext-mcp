@@ -32,11 +32,11 @@
  * waiting events in order through the same hook code, once the store is at
  * its schema (hooks/door-replay.ts). An event of a session that still has
  * one waiting waits too, whatever the store's schema, so nothing of a
- * session is acted on ahead of an event it received earlier
- * (`WAITING_SESSIONS_DIR`).
+ * session is acted on ahead of an event it received earlier (its session's
+ * directory of pending events, persistence/pending-events.ts).
  */
 import { openHookDb, payloadWriter, HOOK_BUSY_SLICE_MS } from './shared.js'
-import { recordHookGap, ledgerPaths } from './gap-ledger.js'
+import { recordHookGap } from './gap-ledger.js'
 import { hookNamespaceOf } from './hook-store.js'
 import { hookClientFrom, isCodexHook } from './hook-client.js'
 import { replaying } from './replay-context.js'
@@ -44,10 +44,9 @@ import { pragmaValue } from '../persistence/node-sqlite.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { conversationChainWith } from '../fork-history-read.js'
 import {
-  DOOR_EVENT_KIND, PENDING_HARD_BYTES, WAITING_SESSIONS_DIR, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes, sessionsWaiting,
+  DOOR_EVENT_KIND, PENDING_HARD_BYTES, anyWaiting, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes, sessionsWaiting,
   doorEventName, readPendingLines, heldEventOfLine, tellOnce, markSessionOutage, sessionOutageOf, type HeldEvent,
 } from '../persistence/held-events.js'
-import { existsSync } from 'node:fs'
 import { dbg } from '../debug.js'
 
 /** Why an event waits: the store's schema when it is below this build's,
@@ -149,7 +148,7 @@ export function doorWaitOf(dbPath: string, sessionId: string, also: readonly str
       // (shared.ts bootstrapFreshStore).
       if (version > 0 && version < maxSupportedVersion && !emptyJournal(db)) return { schema: version, namespace: hookNamespaceOf(db, dbPath, sessionId) }
       // The cheap read first: no event waits beside this store at all.
-      if (!ledgerPaths(dbPath, WAITING_SESSIONS_DIR).some((p) => existsSync(p))) return null
+      if (!anyWaiting(dbPath)) return null
       const lookup = (key: string): string | undefined => {
         try { return (db.prepare('SELECT value FROM store_config WHERE key = ?').get(key) as { value: string } | undefined)?.value } catch { return undefined }
       }
@@ -193,8 +192,9 @@ export function waitAtDoor(dbPath: string, input: Record<string, unknown>, o: {
       ...(o.extra ? { extra: o.extra } : {}), ...(o.wait.outage !== undefined ? { outage: o.wait.outage, outageId: o.wait.outageId ?? null } : {}),
     },
   }
-  // The mark first, then the line: the drain clears a mark only when no
-  // line names its session, read again after the unlink.
+  // The mark first, then the event: the mark is the session's pending
+  // directory, which the drain removes only while nothing is in it, and the
+  // event is published inside it (persistence/pending-events.ts).
   markSessionWaiting(dbPath, sessionId)
   let kept: 'whole' | 'cut' | 'not-kept' = 'not-kept'
   try { kept = pendHeldEvent(dbPath, e) } catch { kept = 'not-kept' }
@@ -230,7 +230,7 @@ export function waitingLine(db: { prepare(sql: string): { get(...a: never[]): un
   try {
     const version = pragmaValue(db as never, 'user_version') as number
     const below = version > 0 && version < maxSupportedVersion && !emptyJournal(db as never)
-    if (!below && !ledgerPaths(dbPath, WAITING_SESSIONS_DIR).some((p) => existsSync(p))) return null
+    if (!below && !anyWaiting(dbPath)) return null
     const waiting = readPendingLines(dbPath).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length
     if (waiting === 0) return null
     if (!tellOnce(dbPath, sessionId)) return null

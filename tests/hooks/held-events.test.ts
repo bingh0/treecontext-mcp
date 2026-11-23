@@ -20,14 +20,14 @@
  * as the client wrote them; one marked "constructed" is written here to
  * reach a branch no recording holds, and is never called the client's.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { describe, it, expect, afterEach } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { gapLedgerPaths } from '../../src/hooks/gap-ledger.js'
 import { heldEventContent } from '../../src/hooks/held-event.js'
-import { SESSION_END_KIND, STOP_FAILURE_KIND, HELD_EVENTS_TABLE, HELD_PENDING_FILE, pendHeldEvent, settlePendingHeldEvents } from '../../src/persistence/held-events.js'
+import { SESSION_END_KIND, STOP_FAILURE_KIND, HELD_EVENTS_TABLE, pendHeldEvent, settlePendingHeldEvents, readPendingLines, pendingLedgerExists, heldEventOfLine } from '../../src/persistence/held-events.js'
 import { IngestionLoop } from '../../src/server/ingestion.js'
 import { maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import { STORE_SAFETY_CAP } from '../../src/persistence/capture-constants.js'
@@ -121,8 +121,7 @@ describe('a store an earlier build\'s server left below schema 038: the event wa
     expect(failure!.stdout).toEqual([''])
     expect(rows(w.dbPath!, 'SELECT id FROM staging')).toEqual([])
     expect(gaps(w.dbPath!)).toEqual([])
-    const pendingFile = join(dirname(w.dbPath!), HELD_PENDING_FILE)
-    const pending = readFileSync(pendingFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
+    const pending = readPendingLines(w.dbPath!).map((l) => JSON.parse(l) as Record<string, unknown>)
     expect(pending.map((p) => p['kind'])).toEqual(['session-end', 'stop-failure'])
     expect(JSON.parse(String(pending[0]!['payload']))).toEqual(end!.payload)
     expect(pending[1]!['agentId']).toBe(ENDINGS[FAILURE]!['agent_id'])
@@ -139,22 +138,24 @@ describe('a store an earlier build\'s server left below schema 038: the event wa
     expect(JSON.parse(String(held[0]!['payload']))).toEqual(end!.payload)
     expect(held[1]!['agent_id']).toBe(ENDINGS[FAILURE]!['agent_id'])
     expect(held.every((h) => typeof h['ledger_id'] === 'string')).toBe(true)
-    expect(existsSync(pendingFile)).toBe(false)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(pendingLedgerExists(w.dbPath!)).toBe(false)
     // nothing of either journaled: only the row from before is a node
     expect(rows(w.dbPath!, 'SELECT node_id FROM nodes')).toHaveLength(1)
     db = new DatabaseSync(w.dbPath!, { readOnly: true })
     try { expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(49) } finally { db.close() }
   })
 
-  it('a pending event moved twice (a claim read again after a failed unlink) lands once', async () => {
+  it('a pending event moved twice (its file read again after a failed unlink) lands once', async () => {
     const w = world()
     await openCaptureWorld(w)
     const e = { kind: 'session-end', sessionId: 's1', payload: '{"reason":"other"}', receivedAt: 100 }
     expect(pendHeldEvent(w.dbPath!, e)).toBe('whole')
-    const line = readFileSync(join(dirname(w.dbPath!), HELD_PENDING_FILE), 'utf8')
+    const [line] = readPendingLines(w.dbPath!)
     expect(settlePendingHeldEvents(w.store!.store.database, w.dbPath!, { graceMs: 0 })).toBe(1)
-    writeFileSync(join(dirname(w.dbPath!), HELD_PENDING_FILE), line)
+    expect(pendHeldEvent(w.dbPath!, heldEventOfLine(line!))).toBe('whole')
     settlePendingHeldEvents(w.store!.store.database, w.dbPath!, { graceMs: 0 })
+    expect(readPendingLines(w.dbPath!)).toEqual([])
     expect(rows(w.dbPath!, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(1)
   })
 })
@@ -174,7 +175,7 @@ describe('a payload with no session id', () => {
     }
     expect(rows(w.dbPath!, `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toEqual([])
     expect(gaps(w.dbPath!)).toEqual([])
-    expect(existsSync(join(dirname(w.dbPath!), HELD_PENDING_FILE))).toBe(false)
+    expect(pendingLedgerExists(w.dbPath!)).toBe(false)
   })
 })
 

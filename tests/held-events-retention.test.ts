@@ -18,7 +18,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import {
-  HELD_EVENTS_TABLE, HELD_PENDING_FILE, insertHeldEvent, pendHeldEvent, pendingBytes, settlePendingHeldEvents, heldEventOfLine,
+  HELD_EVENTS_TABLE, HELD_PENDING_DIR, HELD_PENDING_FILE, pendingLedgerExists, insertHeldEvent, pendHeldEvent, pendingBytes, settlePendingHeldEvents, heldEventOfLine,
   readPendingLines, newHeldLedgerId, HELD_LAND_ATTEMPTS, HELD_SET_ASIDE_FILE, type HeldEvent,
 } from '../src/persistence/held-events.js'
 import { claimHookGaps } from '../src/hooks/gap-ledger.js'
@@ -158,7 +158,7 @@ describe('the pending ledger is bounded (S1 b)', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b))
     // the file stays under the ceiling plus one cut line
     expect(pendingBytes(dbPath)).toBeLessThan(bounds.hard + 1_000)
-    const lines = readFileSync(join(dirname(dbPath), HELD_PENDING_FILE), 'utf8').split('\n').filter(Boolean).map((l) => heldEventOfLine(l))
+    const lines = readPendingLines(dbPath).map((l) => heldEventOfLine(l))
     const cut = lines.find((l) => l.cut != null)!
     expect(JSON.parse(cut.payload)).toEqual({ hook_event_name: 'StopFailure', session_id: 's1', agent_id: cut.agentId, agent_type: 'workflow-subagent', error: 'rate_limit' })
     expect(JSON.parse(cut.cut!)).toEqual({ '*': event(0).payload.length, pending_over: bounds.soft })
@@ -178,7 +178,8 @@ describe('settling the pending ledger', () => {
     try {
       pendHeldEvent(dbOf('settle'), { kind: 'session-end', sessionId: 's1', payload: '{"reason":"other"}', receivedAt: 1 })
       expect(settlePendingHeldEvents(s.store.database, dbOf('settle'), { graceMs: 0 })).toBe(1)
-      expect(readdirSync(dirname(dbOf('settle'))).filter((f) => f.startsWith(HELD_PENDING_FILE))).toEqual([])
+      expect(readdirSync(dirname(dbOf('settle'))).filter((f) => f.startsWith(HELD_PENDING_FILE) || f === HELD_PENDING_DIR)).toEqual([])
+      expect(pendingLedgerExists(dbOf('settle'))).toBe(false)
     } finally { await s.close() }
   })
   it('two torn lines of the same length and prefix are two events (S8)', async () => {
@@ -204,7 +205,8 @@ describe('stores merge carries the source\'s held events, each once (S2)', () =>
       launch(src, 'task-1', 'a', 100, false)
     } finally { await src.close() }
     expect(pendHeldEvent(dbOf('src'), { kind: 'stop-failure', sessionId: 'a', agentId: 'ag1', payload: '{"error":"rate_limit"}', receivedAt: 103 })).toBe('whole')
-    const pendingBefore = readFileSync(join(dirname(dbOf('src')), HELD_PENDING_FILE), 'utf8')
+    const pendingBefore = readPendingLines(dbOf('src'))
+    expect(pendingBefore).toHaveLength(1)
     const dst = await open('dst')
     await dst.close()
     const log: string[] = []
@@ -223,7 +225,7 @@ describe('stores merge carries the source\'s held events, each once (S2)', () =>
     expect(raw<{ task_id: string; run: string }>('dst', 'SELECT task_id, run FROM workflow_launches')).toEqual([{ task_id: 'task-1', run: 'run-task-1' }])
     // the source as it was: its table and its pending ledger
     expect(raw('src', `SELECT id FROM ${HELD_EVENTS_TABLE}`)).toHaveLength(2)
-    expect(readFileSync(join(dirname(dbOf('src')), HELD_PENDING_FILE), 'utf8')).toBe(pendingBefore)
+    expect(readPendingLines(dbOf('src'))).toEqual(pendingBefore)
     expect(existsSync(dbOf('src'))).toBe(true)
   })
 })

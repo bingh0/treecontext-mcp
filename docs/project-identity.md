@@ -442,7 +442,7 @@ missing). Disclosure (§5.3) reports per-namespace counts.
 **Held client events (beta.5, D519, D607).** A store from schema 038 on
 also holds the session ends and failures Claude Code reported
 (`held_events`), and may have more waiting beside it
-(`held-events-pending.jsonl`). The merge copies both into the
+(`held-events-pending.d/`, one file per event). The merge copies both into the
 destination after the entries: a table row keeps its ledger id or is
 identified by the source store and its id there, and a pending line by
 its own ledger id, so a re-run copies none twice. The source's pending

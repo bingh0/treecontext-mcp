@@ -124,10 +124,11 @@ export function appendLedgerLine(dbPath: string, file: string, line: string): bo
  *  (the module comment): the live file renamed aside, every claimed file
  *  older than the grace read; its lines, and `done` to unlink what was read
  *  once the lines have landed. */
-export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?: number; now?: number } = {}): { lines: string[]; done: () => void } {
+export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?: number; now?: number } = {}): { lines: string[]; claims: Array<{ at: number; lines: string[] }>; done: () => void } {
   const grace = opts.graceMs ?? GAP_CLAIM_GRACE_MS
   const now = opts.now ?? Date.now()
   const lines: string[] = []
+  const claims: Array<{ at: number; lines: string[] }> = []
   const read: string[] = []
   for (const path of ledgerPaths(dbPath, file)) {
     if (existsSync(path)) {
@@ -146,10 +147,12 @@ export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?:
       let text: string
       try { text = readFileSync(f, 'utf8') } catch { continue }
       read.push(f)
-      for (const line of text.split('\n')) if (line.trim() !== '') lines.push(line)
+      const of = text.split('\n').filter((line) => line.trim() !== '')
+      lines.push(...of)
+      claims.push({ at, lines: of })
     }
   }
-  return { lines, done: () => { for (const f of read) { try { unlinkSync(f) } catch { /* read again next tick */ } } } }
+  return { lines, claims, done: () => { for (const f of read) { try { unlinkSync(f) } catch { /* read again next tick */ } } } }
 }
 
 /** Record a dropped event. Best-effort: a ledger nobody can write leaves
