@@ -41,6 +41,7 @@ import { noteBackgroundTasks } from './background-tasks.js'
 import { sessionStartDoor, sessionStartWhole } from './session-start.js'
 import { dbg } from '../debug.js'
 import { forkPreStepAtReplay } from './fork-event.js'
+import { carryAfterReplay } from '../persistence/session-registry.js'
 
 /** Replay one waiting event through its hook's code, the recorded moment
  *  its clock. Throws for a hook with no replay (a ledger line of a build
@@ -119,6 +120,9 @@ export class DoorReplayer {
         await dispatch(e, input, ctx)
       })
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
+      // D988: a /clear linked while this event waited applies to what its
+      // replay wrote as it would have at the event's moment, before the link.
+      carryAfterReplay(raw as never, e.sessionId, e.receivedAt)
       // D912: a write of the event the hook's code met failing is the
       // event's: rolled back whole, an attempt spent.
       if (ctx.failed !== undefined) throw new Error(ctx.failed)

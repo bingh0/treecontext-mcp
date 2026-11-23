@@ -445,6 +445,44 @@ export function lineHolderOf(db: RegistryHandle, session: string): string | null
   return (db.prepare(`SELECT ${CARRIER_COLUMN} AS c FROM session_registry WHERE session_id = ? AND agent_id = ''`).get(session) as { c: string | null } | undefined)?.c ?? null
 }
 
+/**
+ * An event that waited beside the store (the upgrade's window, an outage)
+ * and is replayed after a `/clear`'s link was recorded, when the event's
+ * moment `at` came before the link's successor started (D988): the link is
+ * applied to what the replay wrote as it would have been had the event
+ * been written at its moment, before the link. Down the line from
+ * `sessionId`, each link whose successor's recorded start is at or after
+ * `at` carries again what its earlier session holds open begun by that
+ * start (carryHeldWork with that bound: the work begun by the successor's
+ * start goes to it however the link was carried, D966, D968); a link of a
+ * successor that started before the event is not this event's, and the
+ * walk stops there. Rows already carried, stopped or moved by a fork are
+ * left as they are. The caller holds the replay's transaction. Returns
+ * how many rows it carried.
+ */
+export function carryAfterReplay(db: RegistryHandle, sessionId: string, at: number): number {
+  if (!hasRegistry(db) || !hasCarrier(db)) return 0
+  // The successors of a session: links are keyed by the successor, so a
+  // range of the key (its index) read for the predecessor's value.
+  const next = db.prepare('SELECT key FROM store_config WHERE key >= ? AND key < ? AND value = ? ORDER BY key LIMIT 1')
+  const startOf = db.prepare("SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''")
+  const prefixEnd = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
+  const line = [sessionId]
+  let n = 0
+  for (let from = sessionId; line.length < MAX_CHAIN;) {
+    const k = next.get(SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(from)) as { key: string } | undefined
+    if (!k) break
+    const to = k.key.slice(SESSION_LINK_PREFIX.length)
+    if (line.includes(to)) break
+    const s = startOf.get(to) as { started_at: number } | undefined
+    if (!s || s.started_at < at) break
+    n += carryHeldWork(db, from, to, s.started_at)
+    line.push(to)
+    from = to
+  }
+  return n
+}
+
 /** The mark gives way as soon as the earlier session shows life of its own
  *  after its link (D969): any event of its main agent that reaches the
  *  store, staged (a prompt, a reply, a tool call or result of its own agent,
