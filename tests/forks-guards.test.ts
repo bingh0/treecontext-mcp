@@ -19,7 +19,7 @@ import { registerSelf, registerSubagent } from '../src/persistence/session-regis
 import { recordForkLink, forkLinkOf, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
 import { conversationContinuing } from '../src/fork-history-read.js'
-import { actOnSessionEnd, noticeGoneSessions, settleGoneSession } from '../src/session-ends.js'
+import { actOnSessionEnd, noticeGoneSessions, recordClearLink, settleGoneSession } from '../src/session-ends.js'
 import { noteListedTasks, joinableWorkflowRunsOf } from '../src/workflow-runs.js'
 import { unlistedByOfSessionStop } from '../src/subagent-endings.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
@@ -170,10 +170,7 @@ describe('F3: a session of a /clear line found gone stops its own work only, as 
   it('S0 -/clear-> S1, S0 resumed running w2; S1 found gone leaves w2', async () => {
     const { db } = await fresh()
     registerSelf(db as never, 'S0', self, 100)
-    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
-    registerSelf(db as never, 'S1', self, 120); pid(db, 'S1', 999_994)
-    // S0 resumed elsewhere after the /clear, as a resume records it
-    db.prepare("UPDATE session_registry SET resumed_at = 150 WHERE session_id = 'S0' AND agent_id = ''").run()
+    registerSelf(db as never, 'S1', self, 120); recordClearLink(db as never, 'S1', 'S0'); pid(db, 'S1', 999_994)
     launch(db, 't2', 'w2', 'S0', 160); lane(db, 'S0', 'b1', 'w2', 161)
     settleGoneSession(db as never, { session: 'S1', host: hostname(), pid: 999_994, start: null, token: null, ns: null, life: 120 }, { noticingSession: 'S9', at: 300 })
     expect(launches(db)['t2']!.unlisted_at).toBeNull()
@@ -849,7 +846,9 @@ describe('Argon\'s action probes (A1 to A3) as regression rows: after the move e
     .map((r) => `${r.task_id}@${r.session_id}:${r.ended_at !== null ? 'ended' : r.unlisted_at !== null ? `unlisted${r.unlisted_at}` : 'open'}`).join(' ')
   const A = (db: DatabaseSync): string => (db.prepare("SELECT session_id, agent_id, ended, stopped_at FROM session_registry WHERE agent_id != '' ORDER BY agent_id").all() as Array<{ session_id: string; agent_id: string; ended: string | null; stopped_at: number | null }>)
     .map((r) => `${r.agent_id}@${r.session_id}:${r.ended ?? (r.stopped_at !== null ? 'stopped' : 'live')}`).join(' ')
-  const clear = (db: DatabaseSync, to: string, from: string): void => { db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(`session_chain:${to}`, JSON.stringify(from)) }
+  // The /clear's link as the session-start hook writes it (D966: it carries
+  // what the earlier session holds open), the start having read no process.
+  const clear = (db: DatabaseSync, to: string, from: string): void => { recordClearLink(db as never, to, from, { met: null }) }
   const goneOnly = (p: number): never => ({ host: () => hostname(), exists: (x: number) => (x === p ? false : null), startMoment: () => null, startToken: () => null, pidNamespace: () => null }) as never
   it('A1a: S1 -/clear-> S2 -/branch-> S3: the resumed S1\'s start and its empty list leave what S3 took', async () => {
     const { db } = await fresh()
