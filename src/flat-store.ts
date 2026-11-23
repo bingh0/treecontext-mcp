@@ -13,7 +13,7 @@ import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { actOnSessionEnd, sessionReadOf } from './session-ends.js'
-import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNLISTED_SETTLED_AFTER_SECS, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
+import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, GAP_EVENT_KEPT_KEY, GAP_KEPT_AFTER_ALL_NOTE, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNLISTED_SETTLED_AFTER_SECS, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
 import { handoffMetadata, claimedSender, exporterName, HANDOFF_LANE_PREFIX, SUBAGENT_SUMMARY_KIND, type HandoffSource } from './handoff.js'
@@ -238,13 +238,29 @@ export interface ExportedNode {
   captureSeq?: number
 }
 
+/** What a capture-gap row's reader adds once its event was kept after all
+ *  (held-events.ts GAP_EVENT_KEPT_KEY): the row's own text, written when the
+ *  event was taken as lost, is never rewritten. */
+function keptAfterAllNote(meta: Record<string, unknown> | null, text: string): string {
+  return meta?.['source'] === 'capture-gap' && meta[GAP_EVENT_KEPT_KEY] === true && !text.endsWith(GAP_KEPT_AFTER_ALL_NOTE) ? `\n${GAP_KEPT_AFTER_ALL_NOTE}` : ''
+}
+
+/** The reverse of withKeptNote, for an entry of an export: one trailing
+ *  newline and the line are taken off a kept capture-gap entry. */
+function withoutKeptNote(meta: Record<string, unknown> | null, text: string): string {
+  const tail = `\n${GAP_KEPT_AFTER_ALL_NOTE}`
+  return meta?.['source'] === 'capture-gap' && meta[GAP_EVENT_KEPT_KEY] === true && text.endsWith(tail) && text.length > tail.length ? text.slice(0, -tail.length) : text
+}
+const withKeptNote = (text: string, meta: Record<string, unknown> | null): string => text + keptAfterAllNote(meta, text)
+
 function exportNode(r: Record<string, unknown>): ExportedNode {
+  const metadata = parseMeta(r['metadata_json'] as string | null)
   return {
     nodeId: r['node_id'],
     parentId: r['parent_id'],
     depth: r['depth'],
     isLeaf: Number(r['is_leaf']) !== 0,
-    content: decodeContent(r['content'] as string | Buffer | null),
+    content: withKeptNote(decodeContent(r['content'] as string | Buffer | null), metadata),
     summary: r['summary'],
     createdAt: r['created_at'],
     updatedAt: r['updated_at'],
@@ -253,7 +269,7 @@ function exportNode(r: Record<string, unknown>): ExportedNode {
     decayExempt: Number(r['decay_exempt']) !== 0,
     utilityScore: r['utility_score'],
     sourceLabel: r['source_label'],
-    metadata: parseMeta(r['metadata_json'] as string | null),
+    metadata,
     ...captureSeqField(r),
   }
 }
@@ -378,6 +394,10 @@ function displayLenOf(meta: Record<string, unknown> | null, contentLength: numbe
  *  neither key — for those the loss is unrecorded and the stump is all
  *  there is to return.) */
 function presentContent(decoded: string, meta: Record<string, unknown> | null): string {
+  return withKeptNote(presentStored(decoded, meta), meta)
+}
+
+function presentStored(decoded: string, meta: Record<string, unknown> | null): string {
   if (meta?.['_demoted'] === true) {
     const fullLen = meta['_full_len']
     const archive = meta['_archive_path']
@@ -3797,7 +3817,9 @@ export class FlatStore implements MemoryStore {
           // (M6). Import is NOT excluded — export→clear→import is a store's
           // own restore path, and a row that came back through it IS this
           // store's dead letter and must stay visible to doctor.
-          "AND json_extract(metadata_json, '$._merge_label') IS NULL",
+          "AND json_extract(metadata_json, '$._merge_label') IS NULL " +
+          // A gap whose event its writer kept after all (held-events.ts keepGapsAfterAll).
+          "AND json_extract(metadata_json, '$.event_kept') IS NULL",
       )
       .get(this.treeId) as { n: number }
 
@@ -4410,11 +4432,16 @@ export class FlatStore implements MemoryStore {
         // cannot land, and is counted rather than failing the import.
         if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) { skippedMalformed++; continue }
         const n = raw as Record<string, unknown>
-        const content = String(n['content'] ?? '')
-        if (!content) { skippedEmpty++; continue }
+        const claimed = (n['metadata'] as Record<string, unknown> | null) ?? null
+        const written = String(n['content'] ?? '')
+        if (!written) { skippedEmpty++; continue }
+        // D984: the export says a gap row kept after all was kept after all
+        // by one line the readers add to the stored text; it is not part of
+        // the row, so it is taken off again here, before the fingerprint,
+        // the id comparison and the insert, on both doors.
+        const content = withoutKeptNote(claimed, written)
         const fp = contentFingerprint(content)
         const now = Date.now() / 1000
-        const claimed = (n['metadata'] as Record<string, unknown> | null) ?? null
         // D310, D360: the registration of a leg THIS store registered, coming
         // back in a run's export, is already present, but only when its facts
         // agree with the registration held; one that differs lands as an
@@ -4481,7 +4508,7 @@ export class FlatStore implements MemoryStore {
               importedCount++
               continue
             }
-            if (existingContent === content) alreadyPresent++
+            if (existingContent === content || (existingContent !== null && withoutKeptNote(claimed, existingContent) === content)) alreadyPresent++
             else idConflicts++
             continue
           }

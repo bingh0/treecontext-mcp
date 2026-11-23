@@ -47,7 +47,7 @@ import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText, outageGapsByLane, outageGapText } from '../hooks/gap-ledger.js'
 import { noteOutage } from '../persistence/outage.js'
-import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, settleCutGaps, SESSION_END_KIND, type HeldEvent } from '../persistence/held-events.js'
+import { settlePendingHeldEvents, pendingLedgerExists, clearWaitingMarks, settleCutGaps, gapEventKept, forgetKeptNotes, countNotKeptGap, SESSION_END_KIND, type HeldEvent } from '../persistence/held-events.js'
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
@@ -492,6 +492,7 @@ export class IngestionLoop {
     try { claim = claimHookGaps(storePath, this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}) } catch { return }
     if (claim.gaps.length === 0) { claim.done(); return }
     let all = true
+    const settledKept: string[] = []
     // #29: an outage's lost event is counted once by its own id, whatever
     // claim it is read in again: one already counted (its member mark) is
     // passed over before the lane's events are grouped, so a claim read
@@ -526,6 +527,9 @@ export class IngestionLoop {
         // which it drops from every caller's row (server.ts).
         const seen = db.prepare(`SELECT 1 FROM nodes n WHERE COALESCE(n.source_label, '') = 'capture-gap' AND json_extract(n.metadata_json, '$.source') = 'capture-gap' AND json_extract(n.metadata_json, '$.gap_id') = ? AND ${ownLaneRowSql('n')} LIMIT 1`).get(g.id ?? '')
         if (seen) { countLost(); continue }
+        // A cut-short record whose event its writer published after all
+        // (held-events.ts keepGapsAfterAll) is no gap: no row for it.
+        if (g.hook === 'held-events' && g.id && gapEventKept(db, g.id)) { settledKept.push(g.id); continue }
         // D421: a gap of a client whose hooks register no self is filed as
         // that client's captured rows are: in its worker's lane, else
         // writer unknown, never main's by the pre-stamp rule.
@@ -563,10 +567,11 @@ export class IngestionLoop {
         // An event that could not wait through the upgrade is counted in the
         // window's report, told once at a session's start.
         if (g.notKept && span === null) {
-          try { addToReplayReport(db, { notKept: 1 }) } catch (reportErr) {
+          try { db.transaction(() => { countNotKeptGap(db, g.id) }, { mode: 'immediate' }) } catch (reportErr) {
             if (reportErr instanceof SchemaVersionError) throw reportErr
             /* the gap row says it */
           }
+          if (g.id) settledKept.push(g.id)
         }
       } catch (err) {
         if (err instanceof SchemaVersionError) throw err
@@ -574,7 +579,12 @@ export class IngestionLoop {
         warn('[IngestionLoop] A dropped hook event could not be recorded as a capture gap (retried next tick):', err)
       }
     }
-    if (all) claim.done()
+    if (all) {
+      claim.done()
+      // The record is let go: a note that its event was kept has no record
+      // left to answer (held-events.ts forgetKeptNotes).
+      try { const kept = this.ctx.store.database; if (settledKept.length > 0) kept.transaction(() => { forgetKeptNotes(kept, settledKept) }, { mode: 'immediate' }) } catch { /* let go at a later tick's claim */ }
+    }
   }
 
   /** D802 (fold-memory.ts): once per server, the first time this drain

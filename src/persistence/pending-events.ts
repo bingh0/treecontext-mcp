@@ -43,9 +43,9 @@
  * one adopted twice (a writer suspended past that age, publishing after the
  * drain adopted its temp) lands once.
  */
-import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { ledgerPaths } from '../hooks/gap-ledger.js'
 
 /** The directory beside the store each waiting event's file is kept in,
@@ -237,8 +237,20 @@ function createPublished(seq: number, dir: string, text: string, fixed?: Pending
  *  whether it was published there. */
 function publishIn(root: string, dbPath: string, sessionId: string, text: string, fixed?: PendingName): boolean {
   const dir = join(root, sessionDirName(sessionId))
-  const bytes = Buffer.byteLength(text)
+  // The text published: the caller's, and, once a temp of this writer was
+  // taken by the drain as cut short (its gap recorded), naming that gap, so
+  // the event landing marks it as kept after all.
+  let body = text
+  const taken: string[] = []
+  const notTaken = (temp: string): void => {
+    taken.push(cutShortGapId(sessionDirName(sessionId), basename(temp)))
+    try {
+      const e = JSON.parse(text) as Record<string, unknown>
+      body = JSON.stringify({ ...e, cutShortGaps: [...taken] })
+    } catch { /* not an event: published as it is */ }
+  }
   for (let tries = 0; tries < 100; tries++) {
+    const bytes = Buffer.byteLength(body)
     try { mkdirSync(dir, { recursive: true, mode: 0o700 }) } catch { return false }
     publicationSeams.beforeTemp?.()
     // The event's place in its session, taken as its temp is made (a temp
@@ -246,7 +258,7 @@ function publishIn(root: string, dbPath: string, sessionId: string, text: string
     const seq = fixed?.seq ?? nextSeq(dbPath, sessionId)
     const temp = join(dir, `${TEMP}${seq}-${process.pid}-${randomBytes(6).toString('hex')}`)
     try {
-      writeDurable(temp, text, 'wx')
+      writeDurable(temp, body, 'wx')
     } catch (err) {
       tryUnlink(temp)
       // The directory was let go between the mkdir and the write: again.
@@ -257,9 +269,14 @@ function publishIn(root: string, dbPath: string, sessionId: string, text: string
     try {
       const r = linkPublished(seq, dir, temp, bytes, fixed)
       if (r === true) return true
+      // The temp vanished: taken by the drain (a writer stopped past the
+      // age, its file a gap), or its directory let go.
+      if (r === false) notTaken(temp)
       if (r === 'no-links') {
+        const gone = !existsSync(temp)
         tryUnlink(temp)
-        if (createPublished(seq, dir, text, fixed)) return true
+        if (gone) notTaken(temp)
+        if (createPublished(seq, dir, body, fixed)) return true
       }
     } catch {
       tryUnlink(temp)
@@ -290,7 +307,7 @@ export interface PendingFile { root: number; dir: string; session: string; path:
 /** The published files of every session, in each place: each session's in
  *  its order (sequence, then the rest of the name), a file that does not
  *  parse skipped (not yet published). */
-function sessionsOnDisk(dbPath: string): Map<string, PendingFile[]> {
+function sessionsOnDisk(dbPath: string, includeWaiting = false): Map<string, PendingFile[]> {
   const out = new Map<string, PendingFile[]>()
   // A session's lowest sequence a temp still holds (an event being written,
   // or one a writer cut short that is not yet old enough to be a gap): its
@@ -322,7 +339,7 @@ function sessionsOnDisk(dbPath: string): Map<string, PendingFile[]> {
   })
   for (const [s, list] of out) {
     const at = holdAt.get(s)
-    if (at !== undefined) out.set(s, list.filter((f) => f.name.seq === 0 || f.name.seq < at))
+    if (!includeWaiting && at !== undefined) out.set(s, list.filter((f) => f.name.seq === 0 || f.name.seq < at))
   }
   const key = (f: PendingFile): string => `${pad(f.name.seq, 10)}-${pad(f.name.us, 16)}-${pad(f.name.sub, 10)}-${f.root}-${f.name.pid}-${f.name.tag}`
   for (const list of out.values()) list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
@@ -335,9 +352,14 @@ function sessionsOnDisk(dbPath: string): Map<string, PendingFile[]> {
  * then each session's events in its own order, sessions interleaved by the
  * moment each next event was published (the order the hooks kept them in,
  * as a ledger appended to would hold it).
+ *
+ * The drain reads them as they stand, a session's files behind an unresolved
+ * temp left out (they wait for it). A caller that counts or moves them
+ * (`includeWaiting`: doctor, a session start's waiting line, a store merge)
+ * takes those too: they are pending, only not yet to be acted on.
  */
-export function listPendingFiles(dbPath: string): PendingFile[] {
-  const sessions = sessionsOnDisk(dbPath)
+export function listPendingFiles(dbPath: string, opts: { includeWaiting?: boolean } = {}): PendingFile[] {
+  const sessions = sessionsOnDisk(dbPath, opts.includeWaiting === true)
   const moved: PendingFile[] = []
   const heads: PendingFile[][] = []
   for (const list of sessions.values()) {
@@ -417,9 +439,17 @@ export function releasePending(path: string): void {
   tryUnlink(path)
 }
 
+/** The id of the gap record a drain makes of a file cut short: of the
+ *  session's directory and the file's own name (a temp's is unique to its
+ *  writer's one write), never of its text, so the writer, finding its temp
+ *  taken, names the record in the copy it publishes after all. */
+export function cutShortGapId(sessionDir: string, fileName: string): string {
+  return `held-cut-short-${createHash('sha1').update(`${sessionDir}/${fileName}`).digest('hex').slice(0, 16)}`
+}
+
 /** What the drain's sweep found of a crashed writer: the text of an event a
  *  hook cut short (a gap record says so), with the session's directory. */
-export interface CutShort { path: string; text: string; at: number }
+export interface CutShort { path: string; text: string; at: number; id: string }
 
 /**
  * The drain's sweep of what a crash left (before it reads the events):
@@ -461,11 +491,11 @@ export function sweepPendingTemps(dbPath: string, nowMs: number = Date.now()): C
         try { JSON.parse(text) } catch { parses = false }
         if (final !== null) {
           // A final name: only one that never came to parse is the sweep's.
-          if (!parses) cut.push({ path, text, at: st.mtimeMs / 1000 })
+          if (!parses) cut.push({ path, text, at: st.mtimeMs / 1000, id: cutShortGapId(s, n) })
           continue
         }
         if (n.startsWith(REWRITE_TEMP)) { tryUnlink(path); continue }
-        if (!parses) { if (old) cut.push({ path, text, at: st.mtimeMs / 1000 }); continue }
+        if (!parses) { if (old) cut.push({ path, text, at: st.mtimeMs / 1000, id: cutShortGapId(s, n) }); continue }
         let session = ''
         try { session = String((JSON.parse(text) as { sessionId?: unknown }).sessionId ?? '') } catch { /* parsed above */ }
         // Its own place, where its name carries one (an earlier build's

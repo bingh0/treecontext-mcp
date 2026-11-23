@@ -18,7 +18,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { resolveDbPath } from '../src/hooks/shared.js'
-import { claimHookGaps, gapLedgerPaths } from '../src/hooks/gap-ledger.js'
+import { claimHookGaps, gapLedgerPaths, recordHookGap } from '../src/hooks/gap-ledger.js'
+import { admitByWrite, admissionRefusal, refusedAtAdmission, takeAdmissionRefusal } from '../src/hooks/admission.js'
 import { readTicket, mintTicket } from '../src/ticket.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { recordedSession, replayRecordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf } from './journal/standins.js'
@@ -819,4 +820,22 @@ describe('what a held event keeps of its receipt (D653)', () => {
       expect(readPendingLines(h.path)).toEqual([])
     } finally { h.done() }
   }, LONG)
+})
+
+describe('once a gap of the event is recorded, a later outage keeps nothing whole beside it (hooks/gap-ledger.ts noteGapRecorded)', () => {
+  it('a hook records a gap for a write refused for a reason that is no outage, then meets an outage on a later write: the event is not kept whole, nothing waits, the gap is its only trace', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gap-then-outage-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const dbPath = join(dir, 'treecontext.db')
+    admitByWrite()
+    // The event's own write fails for a reason that is no outage: a gap, as before.
+    expect(refusedAtAdmission('NOT NULL constraint failed: nodes.content')).toBe(false)
+    expect(recordHookGap(dbPath, { hook: 'user-prompt-submit', sessionId: 'S1', at: 1, error: 'NOT NULL constraint failed: nodes.content', lost: 'the prompt' })).toBe(true)
+    // A later write of the same event meets the outage: part of the gap, never a reason to keep the whole event too.
+    expect(refusedAtAdmission('database is locked')).toBe(false)
+    expect(admissionRefusal()).toBeNull()
+    expect(takeAdmissionRefusal()).toBeNull()
+    expect(readPendingLines(dbPath)).toEqual([])
+    expect(claimHookGaps(dbPath, { graceMs: 0 }).gaps.map((g) => g.hook)).toEqual(['user-prompt-submit'])
+  })
 })
