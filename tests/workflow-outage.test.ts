@@ -31,6 +31,7 @@ import {
   openWorkflow, fire, lockWrites, unlock, drain, wiredLines, contextOf, rowsOf, runCalls, tombstonesOf, autoEntries,
   type WorkflowOutageWorld,
 } from './journal/steps/journal-workflow-outage.steps.js'
+import { homeEnv } from './helpers/home.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -684,7 +685,7 @@ function fireInstalled(w: CaptureWorld, recorded: Record<string, unknown>): void
   try {
     const args = nodeTsArgs(resolve('src/server/cli.ts'), ['hook', hookDispatchOf(cmd)!, ...hookArgsOf(cmd)])
     const r = spawnSync(process.execPath, args, {
-      cwd: w.proj, env: { HOME: w.home, USERPROFILE: w.home, TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] },
+      cwd: w.proj, env: { ...homeEnv(w.home!), TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] },
       stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15_000,
     })
     expect(r.status, r.stderr).toBe(0)

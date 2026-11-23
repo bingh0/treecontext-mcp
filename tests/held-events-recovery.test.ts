@@ -26,6 +26,7 @@ import {
 import { DoorReplayer } from '../src/hooks/door-replay.js'
 import { writeSessionNamespaceAnnotation } from '../src/session-beacon.js'
 import { publicationSeams } from '../src/persistence/pending-events.js'
+import { homeEnv } from './helpers/home.js'
 
 const cleanup: Array<() => unknown> = []
 afterEach(async () => { for (const f of cleanup.splice(0).reverse()) await f() })
@@ -39,7 +40,7 @@ function store(prefix: string): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), prefix))
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
   const path = join(dir, 'treecontext.db')
-  climbTo44(path, 48)
+  climbTo44(path, 49)
   return { dir, path }
 }
 
@@ -52,7 +53,7 @@ function fire(w: CaptureWorld, recorded: Record<string, unknown>): void {
   const fd = openSync(input, 'r')
   try {
     const r = spawnSync(process.execPath, nodeTsArgs(resolve('src/server/cli.ts'), ['hook', hookDispatchOf(cmd)!, ...hookArgsOf(cmd)]), {
-      cwd: w.proj, env: { HOME: w.home, USERPROFILE: w.home, TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] },
+      cwd: w.proj, env: { ...homeEnv(w.home!), TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] },
       stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15_000,
     })
     expect(r.status, r.stderr).toBe(0)

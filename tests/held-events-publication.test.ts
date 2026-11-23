@@ -26,6 +26,7 @@ import {
   type HeldEvent,
 } from '../src/persistence/held-events.js'
 import { formatPendingName, parsePendingName, pendingRoots, publicationSeams, publishPending, sessionDirName, sweepPendingTemps, PENDING_WHOLE_TEMP_MS, PENDING_WRITER_GONE_MS } from '../src/persistence/pending-events.js'
+import { homeEnv } from './helpers/home.js'
 
 const cleanup: Array<() => unknown> = []
 afterEach(async () => { for (const f of cleanup.splice(0).reverse()) await f() })
@@ -36,7 +37,7 @@ function store(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
   const path = join(dir, 'treecontext.db')
-  climbTo44(path, 48)
+  climbTo44(path, 49)
   return path
 }
 
@@ -361,7 +362,7 @@ describe('writers of one session publishing at once', () => {
       const codes = await Promise.all(Array.from({ length: 6 }, () => new Promise<number>((done) => {
         const fd = openSync(input, 'r')
         const c = spawn(process.execPath, nodeTsArgs(resolve('src/server/cli.ts'), ['hook', hookDispatchOf(cmd)!, ...hookArgsOf(cmd)]), {
-          cwd: w.proj, env: { HOME: w.home, USERPROFILE: w.home, TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] }, stdio: [fd, 'ignore', 'ignore'],
+          cwd: w.proj, env: { ...homeEnv(w.home!), TMPDIR: process.env['TMPDIR'], PATH: process.env['PATH'] }, stdio: [fd, 'ignore', 'ignore'],
         })
         c.once('exit', (code) => { closeSync(fd); done(code ?? -1) })
       })))
