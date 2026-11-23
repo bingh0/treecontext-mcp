@@ -63,7 +63,8 @@ import {
 } from '../first-moment.js'
 import { FIRST_MOMENT_KIND } from '../run-kinds.js'
 import type { FlatStore } from '../flat-store.js'
-import { hasRegistry, retireSubagent, subagentOf, INTERNAL_SUMMARY_KIND } from '../persistence/session-registry.js'
+import { prefixWithin } from '../persistence/json-cut.js'
+import { hasRegistry, retireSubagent, subagentOf, laneRegistrationOf, INTERNAL_SUMMARY_KIND } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
@@ -91,17 +92,25 @@ import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply
  */
 export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string | undefined): {
   leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null; reply: HeldReply | null
+  /** The session the registration sits in (laneRegistrationOf): the event's
+   *  own, or, for a workflow's lane stopping across a /clear, the earlier
+   *  session that registered it. */
+  registeredAt: string | null
 } {
   let leg: LegRegistration | null = null
   let checkpointSinceStart = false
   let internal = false
   let workflowRun: string | null = null
   let reply: HeldReply | null = null
+  let registeredAt: string | null = null
   try {
+    if (ref) registeredAt = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId
     if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
     if (ref) reply = replyOf(db, ref)
     if (ref && hasLegColumns(db)) {
-      const l = legOf(db, ref)
+      // The leg's registration sits where the lane's does (a reviewer
+      // briefed under one session stops under the one a /clear made).
+      const l = legOf(db, { sessionId: registeredAt!, agentId: ref.agentId })
       if (l && l.kind === 'subagent' && isLiveLeg(l)) {
         leg = l
         const since = l.startedAt
@@ -109,15 +118,17 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
           && checkpointsUnder(db, null, l.run, l.key).some((c) => !c.imported && c.createdAt >= since)
       }
     }
-    if (!leg && ref && !agentType && hasRegistry(db)) internal = subagentOf(db, ref.sessionId, ref.agentId) === null
+    if (!leg && ref && !agentType && hasRegistry(db)) internal = subagentOf(db, registeredAt!, ref.agentId) === null
   } catch (err) {
     dbg('hook:subagent-stop', 'registration read FAILED — stops as a subagent, its report kept a subagent summary', { error: err instanceof Error ? err.message : String(err) })
   }
-  return { leg, checkpointSinceStart, internal, workflowRun, reply }
+  return { leg, checkpointSinceStart, internal, workflowRun, reply, registeredAt }
 }
 
-function retire(db: DatabaseType, sessionId: string, agentId: string, at: number): void {
+function retire(db: DatabaseType, actingSession: string, agentId: string, at: number): void {
   if (!hasRegistry(db)) return
+  // The registration's own session (a workflow lane stopping across a /clear).
+  const sessionId = laneRegistrationOf(db, actingSession, agentId)?.sessionId ?? actingSession
   // A leg falls here only when the door could not write its stop: it is
   // retired as finished all the same.
   if (hasLegColumns(db) && legOf(db, { sessionId, agentId })?.kind === 'subagent') {
@@ -380,7 +391,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // costs one guard wait and then the write's, never more (D163's sum).
     // A lookup that cannot read the store in that budget is no evidence:
     // the stop is a subagent's and the report a subagent summary (D263).
-    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null }
+    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null, registeredAt: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
     // D669: a workflow's subagent whose run its start could not name is
@@ -443,9 +454,13 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // door writes, and, for a reply that is not JSON, in the text a staged
     // report carries (a structured reply stays valid JSON there).
     const replyCut = reportSrc === 'reply' ? stop.reply!.cut : null
+    // The mark has its room before the prefix is taken: appended after a
+    // full-size prefix and cut back to the cap, it was cut off again, and a
+    // reader could not tell a report at the cap from one that lost its end.
+    const markedCut = replyCut !== null && stop.workflowRun === null && stop.reply!.tool !== 'StructuredOutput'
+    const cutNote = markedCut ? `\n${replyCutMark(replyCut!)}` : ''
     const content = report
-      ? (replyCut !== null && stop.workflowRun === null && stop.reply!.tool !== 'StructuredOutput'
-        ? `${report}\n${replyCutMark(replyCut)}` : report).substring(0, STORE_SAFETY_CAP)
+      ? `${markedCut ? prefixWithin(report, Math.max(0, STORE_SAFETY_CAP - cutNote.length)) : report}${cutNote}`.substring(0, STORE_SAFETY_CAP)
       : null
     // D690: a workflow subagent that replied through its own call wrote
     // remarks before the reply only in its transcript: read there now, as
@@ -465,7 +480,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
         return
       }
       try {
-        legStopped = await legStop(db, dbPath, { ...ref, ...(lane!.sessionId !== ref.sessionId ? { laneSessionId: lane!.sessionId } : {}) }, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType })
+        legStopped = await legStop(db, dbPath, { ...ref, ...(stop.leg.sessionId !== ref.sessionId ? { laneSessionId: stop.leg.sessionId } : {}) }, stop.leg, stop.checkpointSinceStart, { input, content, at, agentType })
       } finally {
         db.close()
       }

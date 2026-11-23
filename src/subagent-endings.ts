@@ -37,7 +37,7 @@
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
 import { basename, dirname, join, join as joinPath, resolve as resolvePath, sep } from 'node:path'
 import {
-  ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, workflowLaneOf, agentStampOf, MAIN_WRITER, SESSION_LINK_PREFIX,
+  ENDED_NO_STOP, hasRegistry, registryHasColumn, registerSubagent, laneRegistrationOf, agentStampOf, MAIN_WRITER, SESSION_LINK_PREFIX,
   type GitSelf, type RegistryHandle,
 } from './persistence/session-registry.js'
 import { FORK_LINK_PREFIX, forkLinksOf, movedNow, parseForkLink, type ForkLink } from './persistence/fork-links.js'
@@ -281,11 +281,11 @@ export const PROMPT_NOT_FOUND = 'the prompt was not found'
 export const PROMPT_FOUND_NOTE = 'a prompt was found; export the run whole to read it'
 
 /** The ending of one subagent, found along the /clear chain for a workflow
- *  lane (workflowLaneOf) or in its own session. Null when no registration
+ *  lane (laneRegistrationOf) or in its own session. Null when no registration
  *  holds it. */
 export function endingOf(db: RegistryHandle, sessionId: string, agentId: string): (EndingReading & { evidence: EndingEvidence }) | null {
   if (!hasRegistry(db)) return null
-  const lane = workflowLaneOf(db, sessionId, agentId)
+  const lane = laneRegistrationOf(db, sessionId, agentId)
   const s = lane?.sessionId ?? sessionId
   const r = db.prepare('SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, agentId) as RawReg | undefined
   if (!r) return null
@@ -699,7 +699,7 @@ const releaseClause = (db: RegistryHandle): string => (hasEndingColumns(db) ? ',
  *  lost. Any other noticer settles only a live one. */
 export function settleSubagent(db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { at: number; by: string; clientError?: string | null; failure?: boolean }): boolean {
   if (!hasRegistry(db) || !hasLegEnded(db)) return false
-  const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
+  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
   const ending = hasEndingColumns(db)
   const which = o.failure === true
@@ -795,7 +795,7 @@ export function replyCutMark(cut: Record<string, number>, cap: number = REPLY_HO
  *  it is bounded by one reply per live subagent, each at most the cap. */
 export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }, reply: HeldReply, at: number): boolean {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return false
-  const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
+  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
   // Only a live subagent's: one that stopped or was settled will never
   // have its reply read (T5), so a reply recorded after its end is refused.
@@ -808,7 +808,7 @@ export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentI
  *  summary row (or found nothing to write). */
 export function releaseReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }): void {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return
-  const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
+  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   db.prepare('UPDATE session_registry SET reply = NULL, reply_at = NULL WHERE session_id = ? AND agent_id = ? AND agent_id != \'\'')
     .run(lane?.sessionId ?? ref.sessionId, ref.agentId)
 }
@@ -817,7 +817,7 @@ export function releaseReply(db: RegistryHandle, ref: { sessionId: string; agent
  *  from before it was started again is an earlier ending's. */
 export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }): HeldReply | null {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return null
-  const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
+  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
   const r = db.prepare('SELECT reply, reply_at, started_at, resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?')
     .get(s, ref.agentId) as { reply: string | null; reply_at: number | null; started_at: number; resumed_at: number | null } | undefined
@@ -845,7 +845,7 @@ export function startOrResume(
     registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)
     return { began: 'started' }
   }
-  const lane = workflowLaneOf(db, o.sessionId, o.agentId)
+  const lane = laneRegistrationOf(db, o.sessionId, o.agentId)
   const s = lane?.sessionId ?? o.sessionId
   const r = db.prepare('SELECT stopped_at, ended, kind, resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, o.agentId) as
     { stopped_at: number | null; ended: string | null; kind: string | null; resumed_at: number | null } | undefined
@@ -882,7 +882,7 @@ export function startOrResume(
  *  settled at the session's next start, not at its notification. */
 export function latestLifeActed(db: RegistryHandle, ref: { sessionId: string; agentId: string }): boolean {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return true
-  const lane = workflowLaneOf(db, ref.sessionId, ref.agentId)
+  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
   const r = db.prepare('SELECT resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, ref.agentId) as { resumed_at: number | null } | undefined
   if (!r || r.resumed_at === null) return true

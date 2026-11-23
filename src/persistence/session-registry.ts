@@ -492,6 +492,22 @@ export function workflowLaneStateOf(db: RegistryHandle, sessionId: string, agent
 }
 
 /**
+ * The registration an event of a subagent belongs to, whichever way its
+ * session moved since the start (D489, D499, D669): the one a subagent
+ * placed in a workflow or waiting to be placed keeps at the session that
+ * started it, while its later events carry the session a /clear
+ * continued it in. `sessionId` is the session the event acts in (a
+ * stop's: the lane's present owner after a fork's move, fork-owner.ts
+ * actingSessionAt). The registration's session and its state, or null for
+ * a subagent that is no workflow's lane (its registration is then the
+ * event's own session's, and a caller reads it there). The one lookup
+ * for what a subagent's reply, stop and start act on.
+ */
+export function laneRegistrationOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
+  return workflowLaneStateOf(db, sessionId, agentId)
+}
+
+/**
  * A workflow subagent's lane, found from one of its events: its
  * registration under the event's session or, across a /clear, under a
  * session the event's session continues (D489: a workflow's subagents go on
