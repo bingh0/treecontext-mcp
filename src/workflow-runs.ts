@@ -45,6 +45,7 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
+import { WORKFLOW_TOOL_NAME, TASK_NOTIFICATION_OPEN, workflowLaunchOf, type WorkflowLaunch } from './door-tools.js'
 import { movedFromOf } from './fork-owner.js'
 import { forkLinkOf, movedNow } from './persistence/fork-links.js'
 import { registryChainOf, registrationHeldOf, hasCarrier, heldBySql, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
@@ -57,8 +58,9 @@ export { workflowSubagentWriterOf, workflowRunOfLane, workflowLaneOf, hasWorkflo
 
 // ── Names ──────────────────────────────────────────────────────────
 
-/** The client's tool that launches a dynamic workflow. */
-export const WORKFLOW_TOOL_NAME = 'Workflow'
+/** The client's tool that launches a dynamic workflow (door-tools.ts owns
+ *  it, a leaf the tool hook reads without this module, #65). */
+export { WORKFLOW_TOOL_NAME }
 
 /** The agent type a default workflow subagent reports (D612: assumed,
  *  seen on Claude Code 2.1.327, not documented). */
@@ -153,26 +155,11 @@ export const WRITER_RUN_KEY = '_writer_run'
 
 // ── What the client sent ───────────────────────────────────────────
 
-export interface WorkflowLaunch {
-  run: string
-  taskId: string | null
-  label: string | null
-  transcriptDir: string | null
-}
+// A workflow's launch, from the `Workflow` tool's result (door-tools.ts
+// owns the reading, #65).
+export { workflowLaunchOf, type WorkflowLaunch }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null)
-
-/** A workflow's launch, from the `Workflow` tool's result, or null for any
- *  other call or a result that launched nothing in the background. */
-export function workflowLaunchOf(toolName: unknown, response: unknown): WorkflowLaunch | null {
-  if (toolName !== WORKFLOW_TOOL_NAME) return null
-  if (response === null || typeof response !== 'object' || Array.isArray(response)) return null
-  const r = response as Record<string, unknown>
-  if (r['status'] !== 'async_launched' || r['taskType'] !== 'local_workflow') return null
-  const run = str(r['runId'])
-  if (run === null) return null
-  return { run, taskId: str(r['taskId']), label: str(r['workflowName']), transcriptDir: str(r['transcriptDir']) }
-}
 
 export interface TaskNotification { taskId: string; toolUseId: string | null; status: string | null }
 
@@ -210,7 +197,7 @@ export interface ReadNotification {
   notifications: number
 }
 
-const NOTE_OPEN = '<task-notification>'
+const NOTE_OPEN = TASK_NOTIFICATION_OPEN
 const NOTE_CLOSE = '</task-notification>'
 const USAGE_OPEN = '<usage>'
 const USAGE_CLOSE = '</usage>'

@@ -182,3 +182,13 @@ export const OUTPUT_SECTION_LABEL = 'Output:'
  *  it shares a readdir with rung-3 identity resolution on every
  *  insert. */
 export const SESSION_NS_ANNOTATION_TTL_SECS = 14 * 86400
+
+/** D325: the client's cap on what one hook may inject, in characters (its
+ *  additionalContext, systemMessage and plain stdout each; Claude Code's
+ *  hooks reference). Above it the client writes the text to a file the
+ *  store never records and the leg is never asked to read, so the hooks
+ *  door keeps every injection at or under it. Counted as the client
+ *  counts, in JavaScript string length. Owned here, a leaf, so a hook's
+ *  ordinary path reads it without the first moment's graph (#65);
+ *  first-moment.ts re-exports it. */
+export const HOOK_CONTEXT_CAP = 10_000

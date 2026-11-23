@@ -9,12 +9,13 @@ import { StagingEntry } from '../persistence/store.js'
 import { resolveHookNamespace } from '../session-beacon.js'
 import { nsLeaseLiveFor } from '../persistence/leases.js'
 import { dirname } from 'node:path'
-import { HOOK_CONTEXT_CAP } from '../first-moment.js'
+import { HOOK_CONTEXT_CAP } from '../persistence/capture-constants.js'
 import { recordHookGap } from './gap-ledger.js'
 import { hasRegistry, selfOf } from '../persistence/session-registry.js'
 import { openNodeSqlite, openRaw, ensureDbFileMode, pragmaValue, setPragma } from '../persistence/node-sqlite.js'
-import { ensureBaseSchema, runMigrations } from '../persistence/migrations.js'
-import { maxSupportedVersion } from '../persistence/migrations/index.js'
+import { providedLadder, type HookLadder } from '../persistence/schema-head.js'
+import { createRequire } from 'node:module'
+import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { hostname } from 'node:os'
 import { dbg, enableDebug } from '../debug.js'
 import { hookHandle, withHookDeadline, hookDeadlineOf, busySliceUntil, openWriteDeadline, HOOK_BUSY_SLICE_MS, HOOK_DEADLINE_FLOOR_MS } from './hook-deadline.js'
@@ -211,6 +212,15 @@ export const HOOK_BOOTSTRAP_TIMEOUT_MS = 1000
  *  Anything that still throws here is logged and swallowed: by then the
  *  other starter holds the tables the staging write needs, and a hook's
  *  exit code is never the place to report it. */
+/** The migration ladder, loaded only where a store below the head is met
+ *  (#65: an ordinary fire meets a store at the head and loads none of it).
+ *  The module a process has already loaded where it has (schema-head.ts),
+ *  else loaded here, synchronously, as the bootstrap is: the built hooks
+ *  and a TypeScript child alike resolve the module beside this one. */
+function hookLadder(): HookLadder {
+  return providedLadder() ?? (createRequire(import.meta.url)('../persistence/migrations.js') as HookLadder)
+}
+
 export function bootstrapFreshStore(db: DatabaseType, dbPath: string, deadlineAt: number): boolean {
   // The cheap gate, on the raw handle: a store at (or beyond) the head is
   // not ours to touch, and the common case pays one pragma read.
@@ -232,6 +242,15 @@ export function bootstrapFreshStore(db: DatabaseType, dbPath: string, deadlineAt
       return false // no journal tables at a nonzero version: not a shape this knows
     }
   }
+  // The ladder, loaded before the share's clock starts (its load waits on
+  // nothing in the store).
+  let ladder: HookLadder
+  try { ladder = hookLadder() } catch (err) {
+    dbg('hook', 'fresh-store bootstrap did not complete: the migration ladder could not be loaded', { dbPath, error: err instanceof Error ? err.message : String(err) })
+    ensureDbFileMode(dbPath)
+    return false
+  }
+  const { ensureBaseSchema, runMigrations } = ladder
   // The bootstrap's share, by the clock from here, and never past the
   // connection's own deadline: the write behind it keeps the rest.
   const shareEnds = Math.min(Date.now() + HOOK_BOOTSTRAP_TIMEOUT_MS, deadlineAt)

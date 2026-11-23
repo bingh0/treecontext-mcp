@@ -31,6 +31,7 @@ import { migrations, maxSupportedVersion } from './migrations/index.js'
 import { SCHEMA_SQL } from './schema.js'
 import { dbg, warn } from '../debug.js'
 import { readRunByPassReport, runByPassLine, RUN_BY_PASS_VERSION } from './run-by-names.js'
+import { provideLadder } from './schema-head.js'
 
 export type MigrationKind = 'additive' | 'destructive'
 
@@ -825,3 +826,7 @@ export function runMigrations(
     ...(verdict ? { verdict } : {}),
   }
 }
+
+// A hook that bootstraps a fresh store finds the ladder here once any module
+// of its process has loaded it (schema-head.ts, #65).
+provideLadder({ ensureBaseSchema, runMigrations })

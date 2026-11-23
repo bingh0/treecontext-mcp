@@ -26,7 +26,7 @@ import { DROPPED_RESULT_LOST, promptContextOf } from '../src/hooks/user-prompt-s
 import { runByPassLine } from '../src/persistence/run-by-names.js'
 import { GAP_LEDGER_FILE } from '../src/hooks/gap-ledger.js'
 import { HOOK_CONTEXT_CAP } from '../src/first-moment.js'
-import { legPointerFor } from '../src/hooks/post-tool-use.js'
+import { legPointerFor } from '../src/hooks/post-tool-door.js'
 import { CLIENT_WORDS_MARK } from '../src/subagent-endings.js'
 
 const defers: Array<() => unknown> = []

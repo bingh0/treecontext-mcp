@@ -33,6 +33,8 @@
  *  (17) the count under each brief takes at most BRIEF_COUNTS_LIMIT
  *       characters, the bound of D728 and D750; the rest counted.
  */
+import { HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
+import { prefixWithin } from './persistence/json-cut.js'
 export const RESULT_LINE_LIMIT = 3000
 
 export type LaneOutcome = 'summary' | 'no-summary' | 'no-stop' | 'live'
@@ -517,4 +519,19 @@ export function workflowResultLine(
   body += restText(subagentsRemaining, workersRemaining)
 
   return prefix + part8Prefix + body + '.' + read
+}
+
+export const UNAVAILABLE_RESULT_LINE = workflowResultLine({ journal: 'unavailable' })
+
+/**
+ * The prompt hook's whole added context under the client's cap on one
+ * hook's injection (HOOK_CONTEXT_CAP, D325, the cap every hooks-door
+ * injection keeps to): since only one notification is read per prompt,
+ * callers pass at most one line; if the joined text still exceeds the
+ * cap, it is truncated to `HOOK_CONTEXT_CAP - 1` with an ellipsis so
+ * output never exceeds the cap.
+ */
+export function fitResultLines(lines: readonly string[]): string {
+  const whole = lines.join('\n')
+  return whole.length <= HOOK_CONTEXT_CAP ? whole : `${prefixWithin(whole, HOOK_CONTEXT_CAP - 1)}…`
 }
