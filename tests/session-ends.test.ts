@@ -31,7 +31,7 @@ import { markSessionWaiting } from '../src/persistence/held-events.js'
 import { hostProbe, type ProcessProbe } from '../src/persistence/process-probe.js'
 import { AGENTS } from '../src/server/agents.js'
 import {
-  judgeSessionProcess, stopWithSession, carriedWork, actOnSessionEnd, recordClearLink, clientOf, processIdentityOf, unwatchedSessionsRow, judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
+  judgeSessionProcess, stopWithSession, carriedWork, actOnSessionEnd, recordClearLink, markStartedAgain, sessionReadOf, clientOf, processIdentityOf, unwatchedSessionsRow, judgeOtherSessions, settleGoneSession, noticeGoneSessions, recordSessionProcess, recordableClientProcess, inImmediate,
   SESSION_GONE, SESSION_ENDED_BY_EVENT, sessionGoneNoticer,
 } from '../src/session-ends.js'
 import { OUTCOME_NO_STOP, NOTICED_BY_WORKFLOW_RESULT, sessionStopNoticerOf } from '../src/subagent-endings.js'
@@ -590,6 +590,8 @@ describe('a /clear line\'s later session found gone (F3)', () => {
       registerSelf(db as never, 'S1', self, 120)
       recordClearLink(db as never, 'S1', 'S0')
       db.prepare("UPDATE session_registry SET pid = 999999, host = ? WHERE session_id = 'S1' AND agent_id = ''").run(hostname())
+      // S0's resume, as its start records it (D969: from then its work is its own)
+      markStartedAgain(db as never, 'S0', 150, 'resume')
       db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t2', 'w2', 'S0', 160)").run()
       registerSubagent(db as never, 'S0', 'b1', 'workflow-subagent', self, 161)
       db.prepare("UPDATE session_registry SET workflow_run = 'w2' WHERE agent_id = 'b1'").run()
@@ -747,7 +749,7 @@ describe('a session ending settles the work it carries across a /clear, by one r
    *  (`pid`), as recordSessionProcess records a resume, or with none. */
   const resume = (db: DatabaseSync, id: string, at: number, pid?: number, o: { noMoment?: boolean } = {}): void => {
     if (pid !== undefined) recordSessionProcess(db as never, id, pid, { probe: alive(pid), recordable: () => true, ...(o.noMoment ? {} : { at, source: 'resume' }) })
-    else db.prepare("UPDATE session_registry SET resumed_at = ? WHERE session_id = ? AND agent_id = ''").run(at, id)
+    else markStartedAgain(db as never, id, at, 'resume')
   }
   const cleared = (db: DatabaseSync, id: string, at: number): void => actOnSessionEnd(db as never, { sessionId: id, payload: JSON.stringify({ reason: 'clear' }), receivedAt: at })
   const launch = (db: DatabaseSync, owner: string, at: number, task: string): void => {
@@ -1075,6 +1077,73 @@ describe('a session ending settles the work it carries across a /clear, by one r
       }
     }
   })
+  // D969: work of the earlier session written after its link (a late event)
+  // is carried at its write while its conversation has moved on, and is its
+  // own again once its own start comes again.
+  it('D969 (a): a late launch and a late waiting lane of an untracked earlier session, written after the link, are carried and settled at the continuation\'s exit and at its being found gone; after the earlier session started again, they are its own', async () => {
+    for (const how of ['exit', 'killed', 'resumed'] as const) {
+      await withDb(async (db) => {
+        session(db, 'S1', 1); launch(db, 'S1', 2, 't1')
+        cleared(db, 'S1', 9); session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+        if (how === 'resumed') resume(db, 'S1', 15)
+        launch(db, 'S1', 8, 'late'); await lane(db, 'S1', 'wl', 8, true, 'reviewer')
+        expect(holder(db, 'late'), how).toEqual({ session_id: 'S1', carried_by: how === 'resumed' ? null : 'S2' })
+        expect(db.prepare("SELECT carried_by FROM session_registry WHERE agent_id = 'wl'").get(), how).toEqual({ carried_by: how === 'resumed' ? null : 'S2' })
+        if (how === 'killed') expect(noticeGoneSessions(db, { session: 'S9', at: 20, probe: alive() }).gone).toEqual(['S2'])
+        else exit(db, 'S2', 20)
+        expect(open(db), how).toEqual(how === 'resumed' ? ['late'] : [])
+        expect(laneEnd(db, 'wl'), how).toBe(how === 'resumed' ? null : 'no-stop')
+      })
+    }
+  })
+  it('D969 (b): a fork link found wrong moves each row back to the holder of its line now, also where the session it goes back to has /cleared since', async () => {
+    const { recordForkLinkMoving } = await import('../src/fork-move.js')
+    const branch = (db: DatabaseSync, fork: string, origin: string, at: number): void => { inImmediate(db, () => recordForkLinkMoving(db as never, fork, { origin, kind: 'branch', at, start: 'seen', startedAt: at, sign: 'test' } as never)) }
+    const copy = (db: DatabaseSync, fork: string, origin: string, at: number, started: number): void => { inImmediate(db, () => recordForkLinkMoving(db as never, fork, { origin, kind: 'copy', at, start: 'seen', startedAt: started, sign: 'test' } as never)) }
+    // Back to its own session, which /cleared after the fork.
+    await withDb(async (db) => {
+      session(db, 'S1', 1); launch(db, 'S1', 2, 't1')
+      session(db, 'F', 5); branch(db, 'F', 'S1', 5)
+      session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+      copy(db, 'F', 'S1', 12, 5)
+      expect(holder(db, 't1')).toEqual({ session_id: 'S1', carried_by: 'S2' })
+      exit(db, 'S2', 20)
+      expect(open(db)).toEqual([])
+    })
+    // Carried to S2, which /cleared to S3 after the fork: to S3, never the stale S2.
+    await withDb(async (db) => {
+      session(db, 'S1', 1); launch(db, 'S1', 2, 't1')
+      session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+      session(db, 'F', 15); branch(db, 'F', 'S2', 15)
+      session(db, 'S3', 20, { pid: 702, clears: 'S2' })
+      copy(db, 'F', 'S2', 22, 15)
+      expect(holder(db, 't1')).toEqual({ session_id: 'S1', carried_by: 'S3' })
+      exit(db, 'S3', 30)
+      expect(open(db)).toEqual([])
+    })
+  })
+  it('D969: a link written again carries nothing again: a late launch is carried at its write, and what the earlier session started after starting again stays its own', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); session(db, 'S2', 10, { clears: 'S1' })
+      launch(db, 'S1', 8, 'late')
+      expect(holder(db, 'late')).toEqual({ session_id: 'S1', carried_by: 'S2' })
+      // Started again with no moment recorded (Neon 4), so no time would tell.
+      resume(db, 'S1', 15, 701, { noMoment: true }); launch(db, 'S1', 16, 'own')
+      recordClearLink(db as never, 'S2', 'S1', { met: null, probe: alive() })
+      expect([holder(db, 'late'), holder(db, 'own')]).toEqual([{ session_id: 'S1', carried_by: 'S2' }, { session_id: 'S1', carried_by: null }])
+    })
+  })
+  it('D967: the session read says the process was taken at the /clear, and no longer once the session\'s own start records one', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1, { pid: 701 }); cleared(db, 'S1', 9); session(db, 'S2', 10, { clears: 'S1' })
+      const read = (): Record<string, unknown> => sessionReadOf(db as never, 'S2', { probe: alive(701), clientWordsMark: 'm' })!
+      expect(read()).toMatchObject({ state: 'live', client_process: expect.stringContaining('taken from the session it continued, S1') })
+      recordSessionProcess(db as never, 'S2', 703, { probe: alive(703), recordable: () => true, at: 30, source: 'resume' })
+      expect(db.prepare("SELECT pid, proc_from FROM session_registry WHERE session_id = 'S2' AND agent_id = ''").get()).toEqual({ pid: 703, proc_from: null })
+      expect(read()).not.toHaveProperty('client_process')
+    })
+  })
+
   it('item 5: a fork of a continuation takes what the continuation carries, its carrier cleared; a link found wrong puts each row back with its carrier', async () => {
     const { recordForkLinkMoving } = await import('../src/fork-move.js')
     await withDb(async (db) => {

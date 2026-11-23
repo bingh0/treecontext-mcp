@@ -511,8 +511,12 @@ export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid:
   // A process taken at a /clear (recordClearLink, D967) gives way to the
   // one this start records, or to none where this start's is not a client.
   const own = registryHasColumn(db, PROC_FROM_COLUMN) ? `, ${PROC_FROM_COLUMN} = NULL` : ''
+  // A start again of its own (never a compaction, the same life going on):
+  // its conversation is its own again, no longer moved on to the holder its
+  // /clear named (D969); work it writes from now is its own.
+  const ownLine = o.source !== 'compact' && registryHasColumn(db, CARRIER_COLUMN) ? `, ${CARRIER_COLUMN} = NULL` : ''
   db.prepare(
-    `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''}${own}${again ? ', resumed_at = CASE WHEN started_at < ? THEN ? ELSE resumed_at END' : ''},
+    `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''}${own}${ownLine}${again ? ', resumed_at = CASE WHEN started_at < ? THEN ? ELSE resumed_at END' : ''},
         ended = CASE WHEN ended IN (?, ?) THEN NULL ELSE ended END,
         noticed_at = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_at END,
         noticed_by = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_by END
@@ -532,6 +536,8 @@ export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid:
 export function markStartedAgain(db: RegistryHandle, sessionId: string, at: number, source: string): void {
   if (source === 'compact' || !hasRegistry(db) || !registryHasColumn(db, 'resumed_at')) return
   db.prepare("UPDATE session_registry SET resumed_at = ? WHERE session_id = ? AND agent_id = '' AND started_at < ? AND COALESCE(resumed_at, 0) < ?").run(at, sessionId, at, at)
+  // Its conversation is its own again (D969, recordSessionProcess).
+  if (registryHasColumn(db, CARRIER_COLUMN)) db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = ? AND agent_id = ''`).run(sessionId)
 }
 
 // ── A later start finds a session gone (D528) ──────────────────────
@@ -716,12 +722,15 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   const hasEnd = registryHasColumn(db, 'ended')
   const hasPid = registryHasColumn(db, 'pid')
   const ns = registryHasColumn(db, 'proc_ns')
+  const from = registryHasColumn(db, PROC_FROM_COLUMN)
   const row = db.prepare(
-    `SELECT started_at${hasEnd ? ', ended, noticed_at, noticed_by' : ''}${hasPid ? ', host, pid, proc_start, proc_start_token' : ''}${ns ? ', proc_ns' : ''}
+    `SELECT started_at${hasEnd ? ', ended, noticed_at, noticed_by' : ''}${hasPid ? ', host, pid, proc_start, proc_start_token' : ''}${ns ? ', proc_ns' : ''}${from ? `, ${PROC_FROM_COLUMN} AS proc_from` : ''}
        FROM session_registry WHERE session_id = ? AND agent_id = ''`,
-  ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null } | undefined
+  ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null; proc_from?: string | null } | undefined
   if (!row) return workerClientReadOf(db, sessionId)
   const base = { session_id: sessionId, started_at: isoOf(row.started_at), ...forkFactsOf(db, sessionId) }
+  // D967: the process it is judged by was taken at its /clear.
+  const taken = row.proc_from != null ? { client_process: processTakenLine(row.proc_from) } : {}
   if (row.ended === SESSION_ENDED_BY_EVENT && row.noticed_at != null) {
     const reason = heldEndReasonOf(db, sessionId)
     return {
@@ -732,7 +741,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   }
   if (row.ended === SESSION_GONE && row.noticed_at != null) {
     return {
-      ...base, state: SESSION_STATE_GONE, noticed_at: isoOf(row.noticed_at), noticed_by: row.noticed_by ?? null,
+      ...base, ...taken, state: SESSION_STATE_GONE, noticed_at: isoOf(row.noticed_at), noticed_by: row.noticed_by ?? null,
       ended_at: 'not known: the journal records only the moment it found the session gone',
     }
   }
@@ -743,15 +752,20 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
     }
   }
   const v = judgeSessionProcess({ host: row.host ?? null, pid: row.pid, start: row.proc_start ?? null, token: row.proc_start_token ?? null, ns: row.proc_ns ?? null }, o.probe ?? hostProbe)
-  if (v === 'live') return { ...base, state: SESSION_STATE_LIVE, checked: `its client's process ${row.pid} runs on this machine` }
-  if (v === 'gone') return { ...base, state: SESSION_STATE_NO_END, checked: `its client's process ${row.pid} no longer runs on this machine; the next session start in this store records it gone and settles what it left open` }
+  if (v === 'live') return { ...base, ...taken, state: SESSION_STATE_LIVE, checked: `its client's process ${row.pid} runs on this machine` }
+  if (v === 'gone') return { ...base, ...taken, state: SESSION_STATE_NO_END, checked: `its client's process ${row.pid} no longer runs on this machine; the next session start in this store records it gone and settles what it left open` }
   const why: Record<Exclude<Undecided, 'waiting'>, string> = {
     'other-host': `it was registered on another machine (${JSON.stringify(row.host ?? 'unknown')})`,
     'other-numbering': 'its process was numbered apart from this reader\'s (a sandbox\'s numbering of processes)',
     'start-unreadable': `the start of process ${row.pid} cannot be read here, so it cannot be told from a successor that took its number`,
     unknown: `this machine cannot say whether process ${row.pid} exists`,
   }
-  return { ...base, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+  return { ...base, ...taken, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+}
+
+/** What a session read says of a client process taken at a /clear (D967). */
+export function processTakenLine(from: string): string {
+  return `its own start recorded no client process, so it is judged by the one its /clear kept, taken from the session it continued, ${from}`
 }
 
 /** A client session that is a worker's (D295, D888): no self of its own,

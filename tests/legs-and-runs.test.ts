@@ -418,7 +418,7 @@ describe('the registry around legs and workers', () => {
       registerSelf(db, 's1', MAIN, 1)
       registerSubagent(db, 's1', 'a1', 'tester', MAIN, 2)
       // Back to the shape 030 left: no leg columns, no run indexes.
-      db.exec('DROP INDEX idx_session_registry_run; DROP INDEX idx_nodes_checkpoint_number; DROP INDEX idx_nodes_run; DROP INDEX IF EXISTS idx_session_registry_untied_workers; DROP INDEX idx_session_registry_live; DROP INDEX idx_session_registry_carried; DROP INDEX idx_session_registry_watched')
+      db.exec('DROP INDEX idx_session_registry_run; DROP INDEX idx_nodes_checkpoint_number; DROP INDEX idx_nodes_run; DROP INDEX IF EXISTS idx_session_registry_untied_workers; DROP INDEX idx_session_registry_live; DROP INDEX idx_session_registry_carried; DROP INDEX idx_session_registry_watched; DROP TRIGGER trg_session_registry_carried; DROP TRIGGER trg_session_registry_placed; DROP TRIGGER trg_workflow_launches_carried')
       for (const c of ['kind', 'door', 'identity', 'run', 'run_key', 'key_src', 'key_candidates', 'brief_id', 'checkpointer', 'checkpointed_by',
         'start_checkpoints', 'parent_session', 'parent_src', 'parent_declared', 'ticket_minted_at', 'ticket_raw', 'ticket_absent', 'can_write',
         'host', 'pid', 'proc_start', 'proc_start_token', 'processes', 'send_backs', 'ended', 'noticed_at', 'noticed_by', 'opened_runs', 'cap_refused', 'key_settled_from', 'client_sessions', 'carried_by', 'proc_from']) {

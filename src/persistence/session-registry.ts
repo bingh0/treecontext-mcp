@@ -421,8 +421,52 @@ export function carryHeldWork(db: RegistryHandle, from: string, to: string, boun
     `UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE ${heldBySql()} AND agent_id != '' AND stopped_at IS NULL${ended}${notWorker(db)}
        AND (COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}'${lanes}${waiting})${bound === null ? '' : ' AND started_at <= ?'}`,
   ).run(to, from, from, ...(bound === null ? [] : [bound])) as { changes?: number }).changes ?? 0
+  // The earlier session's conversation has moved on (unbounded: it was not
+  // started again elsewhere): its own row, and those of the sessions whose
+  // lines it held, name the holder now, so work of theirs written later is
+  // carried at its write (CARRIER_TRIGGER_DDL) until its own start again
+  // clears it (session-ends.ts recordSessionProcess, markStartedAgain).
+  if (bound === null) {
+    db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE agent_id = '' AND ${heldBySql()}`).run(to, from, from)
+  }
   return n
 }
+
+/** The session that holds `session`'s line now: the one its own row names
+ *  (its conversation moved on at a /clear and it has not started again
+ *  since), or null where it holds its own. */
+export function lineHolderOf(db: RegistryHandle, session: string): string | null {
+  if (!hasRegistry(db) || !registryHasColumn(db, CARRIER_COLUMN)) return null
+  return (db.prepare(`SELECT ${CARRIER_COLUMN} AS c FROM session_registry WHERE session_id = ? AND agent_id = ''`).get(session) as { c: string | null } | undefined)?.c ?? null
+}
+
+/** A launch, or a subagent of a kind a /clear leaves live, written under a
+ *  session whose conversation has moved on (its own row names the holder of
+ *  its line, carryHeldWork) is carried to that holder at its write: a late
+ *  event of the earlier session ran in the process the /clear kept. Decided
+ *  when the row is written or placed, never at an end. Migration 050. */
+export const CARRIER_TRIGGER_DDL = [
+  `CREATE TRIGGER IF NOT EXISTS trg_workflow_launches_carried AFTER INSERT ON workflow_launches
+     WHEN NEW.${CARRIER_COLUMN} IS NULL AND NEW.ended_at IS NULL
+     BEGIN
+       UPDATE workflow_launches SET ${CARRIER_COLUMN} = (SELECT s.${CARRIER_COLUMN} FROM session_registry s WHERE s.session_id = NEW.session_id AND s.agent_id = '')
+        WHERE task_id = NEW.task_id AND ${CARRIER_COLUMN} IS NULL;
+     END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_session_registry_carried AFTER INSERT ON session_registry
+     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker'
+       AND (COALESCE(NEW.agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}' OR NEW.workflow_run IS NOT NULL OR COALESCE(NEW.workflow_wait, 0) = 1)
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = (SELECT s.${CARRIER_COLUMN} FROM session_registry s WHERE s.session_id = NEW.session_id AND s.agent_id = '')
+        WHERE session_id = NEW.session_id AND agent_id = NEW.agent_id AND ${CARRIER_COLUMN} IS NULL;
+     END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_session_registry_placed AFTER UPDATE OF workflow_run, workflow_wait ON session_registry
+     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker' AND NEW.stopped_at IS NULL AND NEW.ended IS NULL
+       AND (NEW.workflow_run IS NOT NULL OR COALESCE(NEW.workflow_wait, 0) = 1)
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = (SELECT s.${CARRIER_COLUMN} FROM session_registry s WHERE s.session_id = NEW.session_id AND s.agent_id = '')
+        WHERE session_id = NEW.session_id AND agent_id = NEW.agent_id AND ${CARRIER_COLUMN} IS NULL;
+     END`,
+]
 
 export function selfOf(db: RegistryHandle, sessionId: string): RegistryRow | null {
   if (!hasRegistry(db)) return null
@@ -476,7 +520,8 @@ export function workflowSubagentWriterOf(agentType: string | null | undefined, a
 }
 
 /** The store_config key a /clear's link is kept under (checkpoints.ts
- *  recordSessionLink): `session_chain:<session>` names its predecessor. */
+ *  session-ends.ts recordClearLink): `session_chain:<session>` names its
+ *  predecessor. */
 export const SESSION_LINK_PREFIX = 'session_chain:'
 const MAX_CHAIN = 64
 

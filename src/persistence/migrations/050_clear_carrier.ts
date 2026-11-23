@@ -1,6 +1,6 @@
 import type { Migration } from '../migrations.js'
 import { addColumns, hasTable } from './guards.js'
-import { CARRIER_INDEX_DDL, CARRIER_LAUNCH_COLUMNS, CARRIER_REGISTRY_COLUMNS, SESSION_LINK_PREFIX, carryHeldWork } from '../session-registry.js'
+import { CARRIER_INDEX_DDL, CARRIER_TRIGGER_DDL, CARRIER_LAUNCH_COLUMNS, CARRIER_REGISTRY_COLUMNS, SESSION_LINK_PREFIX, carryHeldWork } from '../session-registry.js'
 
 // Who holds open work across a /clear (D966, D968): the work goes with the
 // conversation, and the session that holds it is STORED at the /clear's
@@ -12,6 +12,11 @@ import { CARRIER_INDEX_DDL, CARRIER_LAUNCH_COLUMNS, CARRIER_REGISTRY_COLUMNS, SE
 // whose recorded client process it took at its /clear, where its own start
 // recorded none (D967). Five partial indexes let a start read the open
 // work and the sessions it may judge without reading every old session.
+// On a session's own row `carried_by` names the holder of its line once
+// its conversation moved on at a /clear, until its own start again clears
+// it; three triggers carry a launch or a lane a /clear leaves live that is
+// written or placed under such a session to that holder at its write
+// (D969), so a late event of the earlier session goes with its line.
 //
 // A store with a /clear line already open (D968): each link is carried
 // once here, in the order of its successor's start, with the care a link
@@ -40,6 +45,8 @@ const migration: Migration = {
     addColumns(db, 'workflow_launches', CARRIER_LAUNCH_COLUMNS)
     const tracked = ['host', 'pid', 'proc_start', 'proc_start_token', 'ended'].every((c) => hasColumn(db, 'session_registry', c))
     if (tracked) for (const ddl of CARRIER_INDEX_DDL) db.exec(ddl)
+    const placed = ['kind', 'workflow_run', 'workflow_wait', 'ended'].every((c) => hasColumn(db, 'session_registry', c))
+    if (placed) for (const ddl of CARRIER_TRIGGER_DDL) db.exec(ddl)
     if (!hasTable(db, 'store_config')) return
     const same = tracked
       ? 'p.pid IS NOT NULL AND p.pid = s.pid AND p.host IS s.host AND p.proc_start IS s.proc_start AND p.proc_start_token IS s.proc_start_token'

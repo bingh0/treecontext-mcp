@@ -10,7 +10,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FlatStore } from '../../src/flat-store.js'
@@ -47,6 +47,7 @@ describe('migration 050: the carrier of an open /clear line, carried once at the
       self('C1', 1, null); launch('c_pre', 'C1', 5)
       self('C2', 10, null); link('C2', 'C1'); launch('c_post', 'C1', 20)
       for (const ix of ['idx_workflow_launches_open', 'idx_workflow_launches_carried', 'idx_session_registry_live', 'idx_session_registry_carried', 'idx_session_registry_watched']) raw.exec(`DROP INDEX ${ix}`)
+      for (const t of ['trg_workflow_launches_carried', 'trg_session_registry_carried', 'trg_session_registry_placed']) raw.exec(`DROP TRIGGER ${t}`)
       raw.exec('ALTER TABLE workflow_launches DROP COLUMN carried_by')
       raw.exec('ALTER TABLE session_registry DROP COLUMN carried_by')
       raw.exec('ALTER TABLE session_registry DROP COLUMN proc_from')
@@ -71,6 +72,28 @@ describe('migration 050: the carrier of an open /clear line, carried once at the
       const probe = { host: () => 'host', exists: (p: number) => p !== 803, startMoment: () => 1 }
       expect(noticeGoneSessions(db as never, { session: 'S9', at: 40, probe }).gone).toEqual(['B1'])
       expect(open()).toEqual(['c_post'])
+    } finally { db.close() }
+  })
+  it('a store the build of schema 49 really wrote (tests/fixtures/installs/schema-49/open-clear-lines): the same carriers, and the earlier session of one process marked as moved on, so its later work is carried at its write', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-m050-at49-'))
+    dirs.push(dir)
+    const path = join(dir, 'treecontext.db')
+    copyFileSync(join(process.cwd(), 'tests/fixtures/installs/schema-49/open-clear-lines/treecontext.db'), path)
+    const before = new DatabaseSync(path)
+    try { expect(before.prepare('PRAGMA user_version').get()).toEqual({ user_version: 49 }) } finally { before.close() }
+    await (await open(path)).close()
+    const db = new DatabaseSync(path)
+    try {
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 50 })
+      const carriers = Object.fromEntries((db.prepare('SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id').all() as Array<{ task_id: string; carried_by: string | null }>).map((r) => [r.task_id, r.carried_by]))
+      expect(carriers).toEqual({ s_pre: 'S2', s_late: 'S2', b_pre: 'B2', b_post: null, c_pre: 'C2', c_post: null })
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE agent_id = 'w1'").get()).toEqual({ carried_by: 'S2' })
+      const selves = Object.fromEntries((db.prepare("SELECT session_id, carried_by FROM session_registry WHERE agent_id = '' ORDER BY session_id").all() as Array<{ session_id: string; carried_by: string | null }>).map((r) => [r.session_id, r.carried_by]))
+      expect(selves).toEqual({ B1: null, B2: null, C1: null, C2: null, S1: 'S2', S2: null })
+      db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('s_after', 'run-s_after', 'S1', 13)").run()
+      expect(db.prepare("SELECT carried_by FROM workflow_launches WHERE task_id = 's_after'").get()).toEqual({ carried_by: 'S2' })
+      for (const id of ['S2', 'B2', 'C2']) actOnSessionEnd(db as never, { sessionId: id, payload: JSON.stringify({ reason: 'prompt_input_exit' }), receivedAt: 30 })
+      expect((db.prepare('SELECT task_id FROM workflow_launches WHERE ended_at IS NULL AND unlisted_at IS NULL ORDER BY task_id').all() as Array<{ task_id: string }>).map((r) => r.task_id)).toEqual(['b_post', 'c_post'])
     } finally { db.close() }
   })
 })

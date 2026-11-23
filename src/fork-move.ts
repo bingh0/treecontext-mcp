@@ -36,7 +36,7 @@
  * (session-ends.ts, workflow-runs.ts, session-registry.ts: unchanged).
  */
 import { recordForkLink, forkLinkOf, movedNow, walksFork, type ForkLink, type MovedSet } from './persistence/fork-links.js'
-import { hasRegistry, hasCarrier, registryChainOf, registryHasColumn, CARRIER_COLUMN, type RegistryHandle } from './persistence/session-registry.js'
+import { hasRegistry, hasCarrier, lineHolderOf, registryChainOf, registryHasColumn, CARRIER_COLUMN, type RegistryHandle } from './persistence/session-registry.js'
 import { sessionStopNoticerOf } from './subagent-endings.js'
 
 const inList = (n: number): string => Array(n).fill('?').join(', ')
@@ -207,17 +207,25 @@ export function moveRow(db: RegistryHandle, from: string, agentId: string, to: s
 /** Move back exactly what a link moved, where the fork still holds it (a
  *  row merged at the move is one row now and stays with the fork). */
 function moveBack(db: RegistryHandle, fork: string, moved: MovedSet): void {
-  // Each row goes back with the /clear carrier it had (D966).
+  // Each row goes back to the session that held it (D966, D969): the one a
+  // /clear had carried it to, else its own; and where that session's
+  // conversation has since moved on at a /clear, to the holder of its line
+  // now, as a row written then would be.
   const carrier = hasCarrier(db)
+  const holderOf = (from: string, carried: string | undefined): string | null => {
+    const held = carried ?? from
+    const now = lineHolderOf(db, held) ?? held
+    return now === from ? null : now
+  }
   if (hasTable(db, 'workflow_launches')) {
     const set = db.prepare(`UPDATE workflow_launches SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE task_id = ? AND session_id = ?`)
-    for (const t of moved.tasks) set.run(t.from, ...(carrier ? [t.carried ?? null] : []), t.task, fork)
+    for (const t of moved.tasks) set.run(t.from, ...(carrier ? [holderOf(t.from, t.carried)] : []), t.task, fork)
   }
   if (!hasRegistry(db)) return
   for (const l of moved.lanes) {
     if (l.merged === true) continue
     const taken = db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(l.from, l.agent)
-    if (taken === undefined) db.prepare(`UPDATE session_registry SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE session_id = ? AND agent_id = ?`).run(l.from, ...(carrier ? [l.carried ?? null] : []), fork, l.agent)
+    if (taken === undefined) db.prepare(`UPDATE session_registry SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE session_id = ? AND agent_id = ?`).run(l.from, ...(carrier ? [holderOf(l.from, l.carried)] : []), fork, l.agent)
   }
 }
 

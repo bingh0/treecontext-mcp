@@ -18,7 +18,7 @@
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
-import { MAIN_WRITER, SESSION_LINK_PREFIX, sessionChainWith } from './persistence/session-registry.js'
+import { MAIN_WRITER, sessionChainWith } from './persistence/session-registry.js'
 import { packetRoom } from './packet-limit.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
@@ -204,13 +204,9 @@ export function writeCheckpointInterval(db: DatabaseType, interval: CheckpointIn
 // writer stamp of a workflow lane reads the same chain (session-registry.ts).
 export { SESSION_LINK_PREFIX, sessionChainWith } from './persistence/session-registry.js'
 
-/** Record that `sessionId` continues `predecessor` across a /clear. */
-export function recordSessionLink(db: DatabaseType, sessionId: string, predecessor: string): void {
-  if (sessionId === predecessor) return
-  db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(
-    SESSION_LINK_PREFIX + sessionId, JSON.stringify(predecessor),
-  )
-}
+// A /clear's link is written by session-ends.ts recordClearLink only: the
+// link and, in the same write, who holds the earlier session's open work
+// (D966). No link is written without it.
 
 export function sessionChain(db: DatabaseType, sessionId: string): string[] {
   const stmt = db.prepare('SELECT value FROM store_config WHERE key = ?')
