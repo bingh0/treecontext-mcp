@@ -23,13 +23,13 @@ import {
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
-import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, HANDOFF_CLAIMS_KEY, LEG_REGISTRATION_KEY } from './run-kinds.js'
-import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, WORKFLOW_LABEL_KEY, WRITER_RUN_KEY, waitingLanesOf } from './workflow-runs.js'
+import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS } from './run-kinds.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, WORKFLOW_LABEL_KEY, waitingLanesOf } from './workflow-runs.js'
 import { hasLegColumns } from './persistence/leg-registry.js'
-import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, type RegistryHandle } from './persistence/session-registry.js'
 import { forkLinkOf } from './persistence/fork-links.js'
 import { downDuring } from './persistence/outage.js'
-import { workersOfRun, importedWorkersOfRun, importMarkOf, type RunWorker, type RunProvenance } from './worker-starts.js'
+import { workersOfRun, importedWorkersOfRun, type RunWorker } from './worker-starts.js'
 import type { LaneOutcome, ResultLineSubagent } from './workflow-result-line.js'
 
 /** A lane's outcome in the composer's terms. A workflow lane is never a
@@ -327,52 +327,6 @@ export function namespaceOfRun(db: RegistryHandle, run: string, treeId: number |
   }
 }
 
-/**
- * Whose a run is, in one namespace (D957, on D165, D310, D360, D196): this
- * store's own where it launched the run, holds lanes or workers registered
- * for it, or opened it by a writer of its own, each read within the
- * namespace's boundary (a run of the same id in another namespace says
- * nothing here); otherwise a run an import brought, and then the import
- * that brought it, told by the importer's own marks (worker-starts.ts
- * importMarkOf), never by anything the file says of itself: the import of
- * the earliest imported open row of the run, else of the earliest imported
- * row that names it. Read at every read, so the order of an import and a
- * launch of the same id does not matter: once this store's own, an import
- * takes no part in it.
- */
-export function runProvenanceOf(db: RegistryHandle, run: string, treeId: number | null, ns: RunNamespace = namespaceOfRun(db, run, treeId)): RunProvenance {
-  try {
-    const launches = db.prepare(`SELECT session_id FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ?`).all(run) as Array<{ session_id: string | null }>
-    if (launches.some((l) => ns.session(l.session_id))) return { local: true }
-  } catch { /* no launches table: no launch of its own */ }
-  if (hasRegistry(db)) {
-    const lanes = registryHasColumn(db, 'workflow_run')
-      ? db.prepare('SELECT session_id, agent_id FROM session_registry WHERE workflow_run = ?').all(run) as Array<{ session_id: string; agent_id: string }>
-      : []
-    if (lanes.some((l) => ns.lane(l))) return { local: true }
-    // A leg or a worker registered here under the run (its ticket's run, the
-    // run a call of one of its lanes started it in).
-    const cols = ['run', 'worker_of_run'].filter((c) => registryHasColumn(db, c))
-    const legs = cols.length === 0 ? [] : db.prepare(
-      `SELECT session_id FROM session_registry WHERE ${cols.map((c) => `${c} = ?`).join(' OR ')}`,
-    ).all(...cols.map(() => run)) as Array<{ session_id: string }>
-    if (legs.some((w) => ns.session(w.session_id))) return { local: true }
-  }
-  if (runOpenOf(db as unknown as RunsHandle, treeId, run) !== null) return { local: true }
-  const tree = treeId === null ? '' : 'tree_id = ? AND '
-  const params = treeId === null ? [] : [treeId]
-  const first = (where: string, ...args: unknown[]): { metadata_json: string } | undefined => db.prepare(
-    `SELECT metadata_json FROM nodes WHERE ${tree}json_valid(metadata_json) AND json_extract(metadata_json, '$._handoff_file') IS NOT NULL AND (${where})
-      ORDER BY json_extract(metadata_json, '$._handoff_imported_at'), rowid LIMIT 1`,
-  ).get(...params, ...args) as { metadata_json: string } | undefined
-  const row = first(`json_extract(metadata_json, '$.kind') = 'run-open' AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ?`, run)
-    ?? first(`json_extract(metadata_json, '$.${RUN_META_KEY}') = ? OR json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?
-      OR json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${WRITER_RUN_KEY}') = ?`, run, run, run)
-  let meta: Record<string, unknown> | null = null
-  try { meta = row ? JSON.parse(row.metadata_json) as Record<string, unknown> : null } catch { meta = null }
-  return { local: false, import: importMarkOf(meta) }
-}
-
 export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: number | null }): RunCensus {
   const open = runOpenOf(db as unknown as RunsHandle, o.treeId, run)
   const m = (open?.metadata ?? {}) as Record<string, unknown>
@@ -453,6 +407,6 @@ function workersOf(db: RegistryHandle, run: string, agents: readonly string[], t
   }
   // A run an import brought: its workers from the imported registration rows.
   let imported: RunWorker[] = []
-  try { imported = importedWorkersOfRun(db, run, treeId, new Set(own.map((w) => w.id)), () => runProvenanceOf(db, run, treeId, ns)) } catch { imported = [] }
+  try { imported = importedWorkersOfRun(db, run, treeId, new Set(own.map((w) => w.id))) } catch { imported = [] }
   return [...own, ...imported].sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
 }

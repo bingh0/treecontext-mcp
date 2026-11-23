@@ -665,8 +665,15 @@ export interface RunWorker {
   ended: string | null
   noticedAt: number | null
   noticedBy: string | null
-  /** Its newest summary row, by id and moment, or null. */
-  summary: { id: string; at: number } | null
+  /** Its newest summary row, by id and moment, or null. For a worker that
+   *  arrived by import, the file its summary row came from (the importer's
+   *  mark), so the row is never read as one of this store's. */
+  summary: { id: string; at: number; importedFrom?: string | null } | null
+  /** D310, D343, D957: the worker ran elsewhere and arrived by import,
+   *  flagged as an imported leg is: the file it came from as the importer
+   *  recorded it (`_handoff_file`, never the file's own claim of its
+   *  sender) and its registration row. Absent for a worker registered here. */
+  imported?: { file: string | null; nodeId: string }
 }
 
 interface RawWorker {
@@ -765,35 +772,13 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
   })
 }
 
-/** An import's own marks (handoff.ts handoffMetadata): the file as the
- *  importer named it and the moment of the import, one value on every row
- *  of one import, set by the importer and never copied from the file. The
- *  file's claim of its exporter (`_handoff_sender`, its `exported_by`) is
- *  not among them: a file chooses it (D165). */
-export interface ImportMark { file: string; at: number }
-
-export function importMarkOf(meta: Record<string, unknown> | null | undefined): ImportMark | null {
-  const file = meta?.['_handoff_file']
-  const at = meta?.['_handoff_imported_at']
-  return typeof file === 'string' && typeof at === 'number' ? { file, at } : null
-}
-
-export function sameImport(a: ImportMark | null, b: ImportMark | null): boolean {
-  return a !== null && b !== null && a.file === b.file && a.at === b.at
-}
-
-/** Whose a run is in one namespace (D957, workflow-run-census.ts
- *  runProvenanceOf): this store's own, or brought by the import named (null
- *  where no imported row names it). */
-export type RunProvenance = { local: true } | { local: false; import: ImportMark | null }
-
 /** The imported registration rows of a run's workers (importedWorkersOfRun
  *  reads its workers from them; FlatStore.runRows forwards them with the
  *  run, #34 of the beta.5 review): each row's id, the lane the import filed
  *  it in, and the leg its file claims, whose claimed starter names this
  *  run. A worker in `held` (this store's own registry holds it) is left
  *  out. */
-export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>, provenanceOf: () => RunProvenance): Array<{ nodeId: string; lane: string | null; leg: LegRegistration }> {
+export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): Array<{ nodeId: string; lane: string | null; leg: LegRegistration; file: string | null }> {
   let rows: Array<{ node_id: string; metadata_json: string }>
   try {
     rows = db.prepare(
@@ -802,22 +787,28 @@ export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId:
          AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?`,
     ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ node_id: string; metadata_json: string }>
   } catch { return [] }
-  if (rows.length === 0) return []
-  // D957: a run of this store's own takes no imported worker; a run an
-  // import brought takes those of that import alone (read only where a
-  // file's row names the run, so a store with no import reads nothing more).
-  const provenance = provenanceOf()
-  if (provenance.local || provenance.import === null) return []
-  const mark = provenance.import
   return rows.flatMap((r) => {
     try {
       const m = JSON.parse(r.metadata_json) as Record<string, unknown>
-      if (!sameImport(importMarkOf(m), mark)) return []
       const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
       const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
-      return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ nodeId: r.node_id, leg, lane }] : []
+      const file = typeof m['_handoff_file'] === 'string' ? m['_handoff_file'] : null
+      return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ nodeId: r.node_id, leg, lane, file }] : []
     } catch { return [] }
   })
+}
+
+/** An imported worker's newest summary row in the lane the import filed
+ *  it in, with the file it came from as the importer recorded it. */
+function importedSummaryOf(db: RegistryHandle, lane: string): { id: string; at: number; importedFrom: string | null } | null {
+  const s = summaryOf(db, lane)
+  if (s === null) return null
+  let file: string | null = null
+  try {
+    const r = db.prepare("SELECT json_extract(metadata_json, '$._handoff_file') AS f FROM nodes WHERE node_id = ?").get(s.id) as { f: unknown } | undefined
+    file = typeof r?.f === 'string' ? r.f : null
+  } catch { file = null }
+  return { ...s, importedFrom: file }
 }
 
 /**
@@ -828,12 +819,12 @@ export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId:
  * imported summary row in the lane the import filed it in. A worker this
  * store's own registry holds is read from there, never twice.
  */
-export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>, provenanceOf: () => RunProvenance): RunWorker[] {
-  const legs = importedWorkerRowsOfRun(db, run, treeId, held, provenanceOf)
+export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): RunWorker[] {
+  const legs = importedWorkerRowsOfRun(db, run, treeId, held)
   const ids = new Set(legs.map((l) => l.leg.sessionId))
   const seen = new Set<string>()
   const out: RunWorker[] = []
-  for (const { leg, lane } of legs) {
+  for (const { leg, lane, nodeId, file } of legs) {
     if (seen.has(leg.sessionId)) continue
     seen.add(leg.sessionId)
     const under = leg.startedBy!.lane
@@ -843,7 +834,8 @@ export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: nu
       placedBy: leg.startedBy!.src === 'declared' ? 'declared' : (leg.startedBy!.src as TiedBy | null) ?? TIED_BY_COMMAND, call: leg.startedBy!.call, declaredParent: declared,
       parentsDiffer: leg.startedBy!.src !== 'declared' && declared !== null && declared !== under,
       startedAt: leg.startedAt, stoppedAt: leg.stoppedAt, ended: leg.ended, noticedAt: leg.noticedAt, noticedBy: leg.noticedBy,
-      summary: lane !== null ? summaryOf(db, lane) : null,
+      summary: lane !== null ? importedSummaryOf(db, lane) : null,
+      imported: { file, nodeId },
     })
   }
   return out

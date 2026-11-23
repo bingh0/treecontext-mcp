@@ -98,8 +98,8 @@ import {
 import { registryChainOf, registryHasColumn } from './persistence/session-registry.js'
 import { countLineFilterOf, withMovedHistory } from './fork-history-read.js'
 import { ownerOf, laneSessionsWithMoved, type LaneRef } from './fork-owner.js'
-import { readRunCensus, runLabelsOf, namespaceOfRun, runProvenanceOf, type RunCensus } from './workflow-run-census.js'
-import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun, importMarkOf, sameImport, type RunProvenance } from './worker-starts.js'
+import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
+import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
@@ -4045,9 +4045,7 @@ export class FlatStore implements MemoryStore {
     // #34: a worker an import brought crosses again, its imported
     // registration row (unwrapped below) and its summary in the lane the
     // import filed it in, as the census reads it (importedWorkersOfRun).
-    let read: RunProvenance | undefined
-    const provenanceOf = (): RunProvenance => (read ??= runProvenanceOf(this.db, run, this.treeId))
-    for (const w of importedWorkerRowsOfRun(this.db, run, this.treeId, new Set(runWorkers.map((l) => l.sessionId)), provenanceOf)) {
+    for (const w of importedWorkerRowsOfRun(this.db, run, this.treeId, new Set(runWorkers.map((l) => l.sessionId)))) {
       add(w.nodeId)
       if (w.lane !== null) for (const r of laneSummaries.all(this.treeId, w.lane, SUBAGENT_SUMMARY_KIND) as Array<{ node_id: string }>) add(r.node_id)
     }
@@ -4080,26 +4078,6 @@ export class FlatStore implements MemoryStore {
       `SELECT node_id FROM nodes WHERE tree_id = ? AND json_extract(metadata_json, '$.kind') = ?
          AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${WRITER_RUN_KEY}') = ?`,
     ).all(this.treeId, SUBAGENT_SUMMARY_KIND, run) as Array<{ node_id: string }>) add(r.node_id)
-    // D957: a run an import brought is the rows of the import that brought
-    // it; another file's rows naming it (a forged open row, a registration
-    // or a summary claiming it) stay that file's rows, under their handoff
-    // lanes, and are not the run's. A run of this store's own is read as
-    // D310 and D343 have it, an imported leg's rows naming it included.
-    const importedRows = ids.length === 0 ? [] : this.db.prepare(
-      `SELECT node_id, metadata_json FROM nodes WHERE tree_id = ? AND node_id IN (SELECT value FROM json_each(?))
-         AND json_extract(metadata_json, '$._handoff_file') IS NOT NULL`,
-    ).all(this.treeId, JSON.stringify(ids)) as Array<{ node_id: string; metadata_json: string }>
-    const provenance = importedRows.length > 0 ? provenanceOf() : null
-    if (provenance !== null && !provenance.local && provenance.import !== null) {
-      const mark = provenance.import
-      const others = new Set(importedRows.filter((r) => !sameImport(importMarkOf(parseMeta(r.metadata_json)), mark)).map((r) => r.node_id))
-      if (others.size > 0) {
-        const kept = ids.filter((id) => !others.has(id))
-        ids.length = 0
-        ids.push(...kept)
-        for (const id of others) held.delete(id)
-      }
-    }
     // A leg once: a worker whose ticket names the workflow's own run is a
     // leg of it and a worker of its lane both, one registration.
     const legIds = new Set<string>()
