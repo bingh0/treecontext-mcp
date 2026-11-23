@@ -27,7 +27,7 @@ import { workflowLaunchOf } from '../src/workflow-runs.js'
 import {
   countLine, composeBreadcrumbs, laneList, SEARCH_ASIDE_LIMIT, NOTHING_ANYWHERE, type TrailMatch, type RunLabels,
 } from '../src/search-aside.js'
-import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, subagentLanesOfStore, type StoreLane } from '../src/subagent-endings.js'
+import { lanesOfRun, endingOf, OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, subagentLanesOfStore, type StoreLane } from '../src/subagent-endings.js'
 import { readRunCensus } from '../src/workflow-run-census.js'
 import { FTS_COLUMNS, columnForIndex, ftsColumnValues } from '../src/persistence/fts-columns.js'
 import { indexTextFor, applyLiftedBoundaries } from '../src/persistence/index-text.js'
@@ -1043,6 +1043,10 @@ describe('a session cleared, resumed and cleared again reads its lanes as the wh
     expect(store.subagentLanes('S0').map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
     const reply = await query({ query: 'closing' })
     expect(String(reply['lanes_with_no_summary'] ?? '')).not.toMatch(/has no summary|have no summary/)
+    // The run read and endingOf follow the FIRST successor, as at 71e09c5 (on purpose for now; an open question
+    // for the release gate): they agree with each other, and say the lane stopped leaving no summary.
+    expect(lanesOfRun(db as never, 'r1').map((l) => l.outcome)).toEqual([OUTCOME_NO_SUMMARY])
+    expect(endingOf(db as never, 'S0', 'w1')?.outcome).toBe(OUTCOME_NO_SUMMARY)
   })
 })
 

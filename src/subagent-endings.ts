@@ -354,7 +354,7 @@ const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_j
 /** Every /clear link of the store read once per reader (lazily, on first
  *  lookup; one scan of `store_config` however many lanes and sessions are
  *  asked), as sessionsContinuing walks them one by one: a lane's sessions
- *  for a store-wide, a session-scoped or a single-run read alike. Of a
+ *  for the store-wide and the session-scoped (count line) reads. Of a
  *  session with two successors (cleared, resumed, cleared again) it takes
  *  the last link the scan returns, the one reading the store-wide list has
  *  always followed, so the count line and the list agree. */
@@ -378,6 +378,35 @@ function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
       if (n === undefined || out.includes(n)) break
       out.push(n)
       cur = n
+    }
+    memo.set(sessionId, out)
+    return out
+  }
+}
+
+/* The two readers follow different /clear successors on purpose, for now: this one
+ * the first (as sessionsContinuing and endingOf do), chainReader the last. A session
+ * with two /clear successors is an open question recorded for the release gate. */
+/** Lazy, memoized sessionsContinuing using one prepared statement, for
+ *  session-scoped and single-run reads. */
+function continuingReader(db: RegistryHandle): (sessionId: string) => string[] {
+  let later: { get(...a: unknown[]): unknown } | null | undefined
+  const memo = new Map<string, string[]>()
+  return (sessionId) => {
+    const hit = memo.get(sessionId)
+    if (hit) return hit
+    if (later === undefined) {
+      try { later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?") } catch { later = null }
+    }
+    const out = [sessionId]
+    if (later !== null) {
+      for (let cur = sessionId, hops = 0; hops < 64; hops++) {
+        const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
+        if (!next) break
+        cur = next.key.slice('session_chain:'.length)
+        if (out.includes(cur)) break
+        out.push(cur)
+      }
     }
     memo.set(sessionId, out)
     return out
@@ -616,7 +645,7 @@ export function subagentLanesOfSessions(db: RegistryHandle, bounds: ReadonlyMap<
 export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAttempts | null = null): LaneRead[] {
   if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
   const rows = db.prepare('SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id').all(run) as RawReg[]
-  const newest = newestSummariesOf(db, rows, chainReader(db))
+  const newest = newestSummariesOf(db, rows, continuingReader(db))
   return rows.map((r) => {
     const summary = newest.get(summaryKey(r.session_id, r.agent_id)) ?? null
     const reading = subagentOutcomeOf(evidenceOf(r, summary?.at ?? null))
