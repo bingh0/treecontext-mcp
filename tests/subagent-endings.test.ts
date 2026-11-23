@@ -766,6 +766,96 @@ describe('the client\'s lists of background tasks in either order, each applied 
     expect(rows(w.dbPath!, "SELECT reply, reply_at, ended FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ reply: null, reply_at: null, ended: ENDED_NO_STOP }])
   })
 
+  it('#36: an earlier launch\'s late result, while the relaunch is only dropped by a list, keeps the reply; a list naming the relaunch makes the lane live with it; the relaunch\'s result releases it (D914, D913)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      launch(db, 't2', 'r1', 's1', 15)
+      lane(db, 's1', 'a1', 'r1', 16)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 17)).toBe(true)
+      expect(noteListedTasks(db, 's1', [], 20, 'Stop')).toBe(2)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't1', status: 'completed', at: 25 })
+    withDb(w.dbPath!, (db) => {
+      // The relaunch has no result: a later list may still name it.
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+      noteListedTasks(db, 's1', ['t2'], 30, 'Stop')
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't2', status: 'completed', at: 40 })
+    expect(rows(w.dbPath!, "SELECT reply, reply_at, ended FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ reply: null, reply_at: null, ended: ENDED_NO_STOP }])
+  })
+
+  it('#36: an earlier launch\'s result settling a live lane while the relaunch is only dropped by a list keeps the reply, and a list naming the relaunch makes the lane live again (D914, D615, D608)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      launch(db, 't2', 'r1', 's1', 15)
+      lane(db, 's1', 'a1', 'r1', 16)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 17)).toBe(true)
+      // The list names the earlier launch only: the run is still live.
+      expect(noteListedTasks(db, 's1', ['t1'], 20, 'Stop')).toBe(1)
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't1', status: 'completed', at: 25 })
+    withDb(w.dbPath!, (db) => {
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).not.toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+      noteListedTasks(db, 's1', ['t2'], 30, 'Stop')
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't2', status: 'completed', at: 40 })
+    expect(rows(w.dbPath!, "SELECT reply, reply_at, ended FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ reply: null, reply_at: null, ended: ENDED_NO_STOP }])
+  })
+
+  it('#36: a session\'s stop settling its lane of a run another session\'s launch keeps live keeps the reply, which a list naming its own launch again gives back (D991)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      launch(db, 't2', 'r1', 's2', 15)
+      lane(db, 's1', 'a1', 'r1', 16)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 17)).toBe(true)
+      // s2's launch is live: the run is not stopped, but s1's lane ends with s1.
+      expect(stopCarriedBy(db as never, 's1', 20, sessionEndNoticer(EXIT_REASON))).toEqual([])
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).not.toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+      // s1 resumed under its id: its list names its launch again.
+      noteListedTasks(db, 's1', ['t1'], 30, 'Stop')
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).toBe(OUTCOME_LIVE)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+    })
+  })
+
+  it('#36: the relaunch\'s result settles the run; a list naming the earlier launch after it brings no lane back, and the earlier launch\'s own result releases the reply (D524, D913, D914)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      launch(db, 't2', 'r1', 's1', 15)
+      lane(db, 's1', 'a1', 'r1', 16)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 17)).toBe(true)
+      expect(noteListedTasks(db, 's1', ['t2'], 20, 'Stop')).toBe(1)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't2', status: 'completed', at: 25 })
+    withDb(w.dbPath!, (db) => {
+      noteListedTasks(db, 's1', ['t1'], 30, 'Stop')
+      expect(db.prepare("SELECT ended, noticed_at FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ ended: ENDED_NO_STOP, noticed_at: 25 })
+      // The earlier launch has no result yet: the reply is kept for it.
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+    })
+    w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't1', status: 'completed', at: 40 })
+    expect(rows(w.dbPath!, "SELECT reply, reply_at, ended FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ reply: null, reply_at: null, ended: ENDED_NO_STOP }])
+  })
+
   it('#36, recorded (workflow-subagent-endings, 2.1.327): the structured reply, a list without the run then one naming it again, then the stop: the summary is the reply', async () => {
     const w = world()
     await openCaptureWorld(w)

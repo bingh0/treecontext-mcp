@@ -339,16 +339,22 @@ describe('the states earlier units brought in', () => {
     const results = resultLines(events)
     const launchLines = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null ? [i] : []))
     expect([launchLines.length, results.length]).toEqual([2, 2])
+    // Where the status read puts the run: open, and nowhere else.
+    const placed = (): Record<string, unknown> => {
+      const s = w.store!.workflowRunsForStatus(undefined) ?? {}
+      return Object.fromEntries(['open', 'stopped_unfinished'].map((k) => [k, ((s[k] ?? []) as Array<{ run: string; state: string }>).map((r) => [r.run, r.state])]))
+    }
     replayRecordedSession(w, events, { lines: (l) => l <= launchLines[1]! && !results.includes(l) })
-    expect(w.store!.workflowRunsForStatus(undefined)).not.toBeNull()
+    expect(placed()).toEqual({ open: [[wf!.run, 'open']], stopped_unfinished: [] })
     replayRecordedSession(w, events, { lines: (l) => l === results[0] })
     expect(w.store!.runCensus(wf!.run)?.closed).toBe(false)
-    expect(w.store!.workflowRunsForStatus(undefined)).not.toBeNull()
+    expect(placed()).toEqual({ open: [[wf!.run, 'open']], stopped_unfinished: [] })
     replayRecordedSession(w, events, { lines: (l) => l === results[1] })
     const db = new DatabaseSync(w.dbPath!, { readOnly: true })
     try {
       const newest = db.prepare('SELECT ended_at FROM workflow_launches ORDER BY launched_at DESC LIMIT 1').get() as { ended_at: number }
       expect(w.store!.runCensus(wf!.run)).toMatchObject({ closed: true, closedAt: newest.ended_at })
+      expect(w.store!.workflowRunsForStatus(undefined)).toBeNull()
       // A repeat of the relaunch's result closes nothing again.
       expect(w.store!.closeWorkflowRun({ sessionId: String(events[launchLines[1]!]!['session_id']), taskId: launchesOf(events)[1]!.taskId, status: 'completed', at: newest.ended_at + 5 })).toBeNull()
     } finally { db.close() }

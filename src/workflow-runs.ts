@@ -481,13 +481,19 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
     if (listed.length > 0) {
       // A run whose lanes an earlier list settled (below) gets them back: the
       // client still runs it (no settlement is final, D608's rule).
-      const relisted = db.prepare(`SELECT run, unlisted_at, unlisted_by FROM workflow_launches WHERE ${relistable}`)
-        .all(...relistArgs) as Array<{ run: string; unlisted_at: number; unlisted_by: string }>
+      const relisted = db.prepare(`SELECT run, task_id, unlisted_at, unlisted_by FROM workflow_launches WHERE ${relistable}`)
+        .all(...relistArgs) as Array<{ run: string; task_id: string; unlisted_at: number; unlisted_by: string }>
+      // D524: the run's newest launch governs it; an earlier launch's result
+      // settled its lanes only while that launch was not live.
+      const newestOf = db.prepare('SELECT task_id FROM workflow_launches WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1')
       db.prepare(
         `UPDATE workflow_launches SET unlisted_by = unlisted_by || ' at ' || unlisted_at || ', named again by ' || ? || ' at ' || ?, unlisted_at = NULL${setSeen}
           WHERE ${relistable}`,
       ).run(by, at, ...newerArgs, ...relistArgs)
-      for (const l of relisted) unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: laneNoticerOfUnlisted(l.unlisted_by) })
+      for (const l of relisted) {
+        const newest = (newestOf.get(l.run) as { task_id: string } | undefined)?.task_id === l.task_id
+        unsettleLanesOfRun(db, l.run, { at: l.unlisted_at, by: laneNoticerOfUnlisted(l.unlisted_by), resultSince: newest })
+      }
       // A launch the list names that was listed already: its moment kept,
       // so an older list landing later does not drop it (D913).
       if (seen) {

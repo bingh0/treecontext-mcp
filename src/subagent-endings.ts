@@ -752,13 +752,19 @@ export function releaseSettledRepliesOfRun(db: RegistryHandle, run: string): num
  *  named again, workflow-runs.ts noteListedTasks): the run's lanes settled
  *  by exactly that noticer at exactly that moment are live again. One the
  *  client's failure event settled meanwhile names another noticer and is
- *  left as it is. */
-export function unsettleLanesOfRun(db: RegistryHandle, run: string, o: { at: number; by: string }): number {
+ *  left as it is. With `resultSince` (the launch named again is the run's
+ *  newest, D524), those an earlier launch's result settled since that
+ *  moment are live again too (D914, D615): the result settled them only
+ *  because the launch named again was not live then, and that launch has no
+ *  result of its own (flat-store.ts closeWorkflowRun keeps their replies). */
+export function unsettleLanesOfRun(db: RegistryHandle, run: string, o: { at: number; by: string; resultSince?: boolean }): number {
   if (!hasRegistry(db) || !hasLegEnded(db) || !registryHasColumn(db, 'workflow_run')) return 0
+  const since = o.resultSince === true ? ' OR (noticed_by = ? AND noticed_at >= ?)' : ''
   const r = db.prepare(
     `UPDATE session_registry SET ended = NULL, noticed_at = NULL, noticed_by = NULL
-      WHERE workflow_run = ? AND ended = ? AND noticed_at = ? AND noticed_by = ? AND stopped_at IS NULL`,
-  ).run(run, ENDED_NO_STOP, o.at, o.by) as { changes?: number }
+      WHERE workflow_run = ? AND ended = ? AND stopped_at IS NULL
+        AND ((noticed_at = ? AND noticed_by = ?)${since})`,
+  ).run(run, ENDED_NO_STOP, o.at, o.by, ...(o.resultSince === true ? [NOTICED_BY_WORKFLOW_RESULT, o.at] : [])) as { changes?: number }
   return r.changes ?? 0
 }
 

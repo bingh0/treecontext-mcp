@@ -2276,10 +2276,15 @@ export class FlatStore implements MemoryStore {
       // run file of this run names is a lane of it, placed by the file,
       // before the run's live lanes are settled.
       if (live === undefined) {
+        // D914, D913: a launch of the run with no result yet (one a list
+        // dropped, or one stopped with its session) may be named again by a
+        // later list, which makes the run's lanes live again; only once every
+        // launch of the run has its result does no list undo this settling,
+        // and only then are the replies the lanes hold released.
+        const unended = this.db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL LIMIT 1`).get(run) !== undefined
         placeFromRunFile(this.db, o.sessionId, o.at, run === runOfTask ? files : { files: new Map() })
-        settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT })
-        // D914: no list undoes a settling once the result is in.
-        releaseSettledRepliesOfRun(this.db, run)
+        settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT, keepReply: unended })
+        if (!unended) releaseSettledRepliesOfRun(this.db, run)
       }
       // D524: the run closes at its governing launch's result, the newest
       // launch's, as every reader of the run takes it: an earlier launch's
