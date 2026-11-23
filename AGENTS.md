@@ -523,6 +523,15 @@ shards is listed in `vitest.config.ts`.
 - Run the whole suite once before handing work back.
 - During a stage run target-only mutants for what changed. Before a release
   run the full mutation table.
+  The table is `tests/mutants.json` and the runner is
+  `node scripts/mutation-check.mjs` (`--changed <ref>` for a stage, no
+  argument for the table). Every mutant runs against its named target only,
+  after an unmutated control of that target. The run stops at the first
+  mutant that is not RED: fix the binding (or the row, if the mutant is
+  stale or changes nothing) and run again; it skips what is already RED on
+  unchanged files. It prints each run's time and names slow targets: narrow
+  a slow target before adding more mutants to it. A reviewer's hand
+  mutations go into the table as rows, not into a scratch script.
 - Run long commands in the foreground with a time limit, never in the
   background with a sleep loop.
 - The strict lint is a guard test (`tests/feature-guards.test.ts`, calling

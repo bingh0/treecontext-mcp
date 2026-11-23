@@ -1,0 +1,90 @@
+[
+ {
+  "name": "f45: carrier ignored at the end",
+  "file": "src/session-ends.ts",
+  "find": "  const carrier = hasCarrier(db)\n  const whose = carrier ? heldBySql() : 'session_id = ?'",
+  "replace": "  const carrier = false\n  const whose = carrier ? heldBySql() : 'session_id = ?'",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: link carries nothing",
+  "file": "src/session-ends.ts",
+  "find": "      carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)",
+  "replace": "      void carryHeldWork",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: no bound on a late link",
+  "file": "src/session-ends.ts",
+  "find": "carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)",
+  "replace": "carryHeldWork(db, predecessor, successor, null)",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: no inherited process",
+  "file": "src/session-ends.ts",
+  "find": "      if (same === true && p !== undefined && s !== undefined",
+  "replace": "      if (false && same === true && p !== undefined && s !== undefined",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: fork takes others' carried rows",
+  "file": "src/fork-move.ts",
+  "find": "  const notOthers = carrier ? ` AND (${CARRIER_COLUMN} IS NULL OR ${CARRIER_COLUMN} = ?)` : ''\n  const carrierBind = carrier ? [origin] : []",
+  "replace": "  const notOthers = ''\n  const carrierBind: string[] = []",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: move back drops the carrier",
+  "file": "src/fork-move.ts",
+  "find": "set.run(t.from, ...(carrier ? [holderOf(t.from, t.carried)] : []), t.task, fork)",
+  "replace": "set.run(t.from, ...(carrier ? [null] : []), t.task, fork)",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: resume retires by session",
+  "file": "src/hooks/session-start.ts",
+  "find": "{ keepWorkflowLanes: source === 'clear', held: true }",
+  "replace": "{ keepWorkflowLanes: source === 'clear' }",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: migration carries nothing",
+  "file": "src/persistence/migrations/050_clear_carrier.ts",
+  "find": "      carryHeldWork(db as never, pred, l.succ, l.same === 1 ? null : l.start)",
+  "replace": "      void carryHeldWork",
+  "test": "tests/persistence/migration-050.test.ts",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: migration unbounded",
+  "file": "src/persistence/migrations/050_clear_carrier.ts",
+  "find": "l.same === 1 ? null : l.start)",
+  "replace": "null)",
+  "test": "tests/persistence/migration-050.test.ts",
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+ },
+ {
+  "name": "f45: judge reads every self",
+  "file": "src/session-ends.ts",
+  "find": "WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.ended IS NULL AND s.session_id != ?${kind}",
+  "replace": "WHERE s.agent_id = '' AND s.pid IS NOT NULL AND COALESCE(s.ended, '') = '' AND s.session_id != ?${kind}",
+  "test": "tests/session-ends.test.ts",
+  "filter": "rows it reads",
+  "note": "finding 45: the same rows, read without the partial index (a scan of every old session). The review's own form of this mutant kept `s.ended IS NULL` and so kept the index: an equivalent mutant, found as a survivor on the table's first run, 2026-11-24"
+ }
+]
