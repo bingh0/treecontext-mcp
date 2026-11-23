@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, utimesSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -12,11 +12,12 @@ import { LeaseClient } from '../src/persistence/leases.js'
 import { registerSubagent } from '../src/persistence/session-registry.js'
 import { markWaiting } from '../src/workflow-runs.js'
 
-const fault = vi.hoisted(() => ({ shortWrite: false, zeroWrite: false, onWrite: null as null | (() => void) }))
+const fault = vi.hoisted(() => ({ shortWrite: false, zeroWrite: false, onWrite: null as null | (() => void), during: null as null | (() => void) }))
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>()
   return { ...fs, writeSync(fd: number, data: string | Buffer, ...rest: number[]) {
     const text = typeof data === 'string' ? data : data.toString('utf8')
+    if (fault.during && text.startsWith('{"version":1')) { const f = fault.during; fault.during = null; f() }
     if (text.startsWith('{"version":1') && fault.zeroWrite) return 0
     if (text.includes('"held_events"') && fault.shortWrite) {
       fault.shortWrite = false
@@ -174,4 +175,60 @@ it('D954: a run that goes awaited between the archive and the delete, its launch
       expect(db.prepare('SELECT task_id FROM workflow_launches WHERE task_id=?').all(launch.taskId!)).toHaveLength(1)
     } finally { beforeDelete.mockRestore(); db.close() }
   })
+})
+
+it('D953: while the archive is being written nothing is at its final name', async () => {
+  await withStore((store, _path, archive) => {
+    let seen: string[] | null = null
+    fault.during = () => { seen = readdirSync(archive) }
+    expect(store.retentionSweep().evicted).toBe(1)
+    expect(seen).not.toBeNull()
+    expect(seen!).not.toContain('S1.json')
+    expect(readdirSync(archive)).toEqual(['S1.json'])
+  })
+})
+
+it('D954: a launch whose row changed between the archive and the delete, and stays eligible, is not deleted with a stale archive', async () => {
+  await withStore((store, path, archive) => {
+    const rec = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    const payload = rec.find(e => e.hook_event_name === 'PostToolUse' && e.tool_name === 'Workflow')!
+    const launch = workflowLaunchOf(payload.tool_name, payload.tool_response)!
+    const db = new DatabaseSync(path)
+    const beforeDelete = vi.spyOn(LeaseClient.prototype, 'renewStrict')
+    try {
+      db.prepare("INSERT INTO workflow_launches(task_id,run,session_id,launched_at,unlisted_at,unlisted_by) VALUES(?,?,'S1',80,90,'Stop')").run(launch.taskId!, launch.run)
+      beforeDelete.mockImplementationOnce(() => { db.prepare('UPDATE workflow_launches SET unlisted_at = 95 WHERE task_id = ?').run(launch.taskId!); return true })
+      store.retentionSweep()
+      expect(db.prepare('SELECT task_id FROM workflow_launches WHERE task_id=?').all(launch.taskId!)).toEqual([])
+      const kept = JSON.parse(readFileSync(join(archive, readdirSync(archive).find(f => f.endsWith('.json'))!), 'utf8'))
+      expect(kept.workflow_launches[0].unlisted_at).toBe(95)
+    } finally { beforeDelete.mockRestore(); db.close() }
+  })
+})
+
+it('D953: at the start of a sweep a temp archive file older than an hour is removed and a younger one is left', async () => {
+  await withStore((store, _path, archive) => {
+    mkdirSync(archive, { recursive: true })
+    const old = join(archive, 'S9.json.tmp-1-aaaaaaaa'), young = join(archive, 'S8.json.tmp-1-bbbbbbbb')
+    writeFileSync(old, 'x'); writeFileSync(young, 'x')
+    const t = Date.now() / 1000
+    utimesSync(old, t - 7200, t - 7200); utimesSync(young, t - 600, t - 600)
+    store.retentionSweep()
+    expect(readdirSync(archive).sort()).toEqual(['S1.json', 'S8.json.tmp-1-bbbbbbbb'])
+  })
+})
+
+it('D955: a failing sweep after inserts warns once on the warning channel for an error code and archive directory', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'C-archive-'))
+  const path = join(dir, 'journal.db')
+  const store = await FlatStore.open({ database: openNodeSqlite(path), ownsDatabase: true, maxSessions: 1, retentionInterval: 1, archiveDir: join(dir, 'archive') })
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await store.insert('turn of S1', { createdAt: 100, metadata: { session_id: 'S1', source: 'auto-capture', role: 'user' } })
+    fault.zeroWrite = true
+    await store.insert('turn of S2', { createdAt: 200, metadata: { session_id: 'S2', source: 'auto-capture', role: 'user' } })
+    await store.insert('turn of S3', { createdAt: 300, metadata: { session_id: 'S3', source: 'auto-capture', role: 'user' } })
+    const lines = spy.mock.calls.filter(c => String(c[0]).includes('retention sweep after an insert failed'))
+    expect(lines).toHaveLength(1)
+  } finally { spy.mockRestore(); fault.zeroWrite = false; await store.close(); rmSync(dir, { recursive: true, force: true }) }
 })

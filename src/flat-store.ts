@@ -7,7 +7,7 @@
  * namespace (the nodes.tree_id FK).
  */
 import { randomUUID } from 'node:crypto'
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, linkSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
@@ -37,7 +37,7 @@ import { Persistence } from './persistence/store.js'
 import type { PersistedNode } from './persistence/store.js'
 import { contentFingerprint } from './fingerprint.js'
 import { BY_NEVER_IDENTIFIED, BY_WHY_KEY, WHY_LIBRARY_NAMED_NO_ONE, runByRead } from './run-by.js'
-import { dbg } from './debug.js'
+import { dbg, warn } from './debug.js'
 import { CAPTURE_SEQ_FIELD, captureOrder, importOrder, rowTiebreak } from './persistence/capture-seq.js'
 import { sessionOf, anchorKeyOf, resolveSessionKey, isAutoCaptureSource, effectiveSource, dedupClassOf, callIdOf, parseMeta, NO_SESSION, subagentLaneOf } from './dedup-identity.js'
 import { foldIsUnsettled, tagsAsked } from './persistence/fold-memory.js'
@@ -2689,8 +2689,14 @@ export class FlatStore implements MemoryStore {
         // written) is logged once per distinct message, never reported as
         // the insert's failure (D955). A direct retentionSweep() still throws.
         try { this.retentionSweep() } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err)
-          if (!FlatStore.sweepFailuresLogged.has(msg)) { FlatStore.sweepFailuresLogged.add(msg); dbg('retention', 'the sweep after an insert failed; the insert stands', { error: msg }) }
+          // Once per process for each error code and archive directory, to the
+          // channel a genuine warning takes (stderr, its copy in the log file).
+          const code = String((err as NodeJS.ErrnoException)?.code ?? (err instanceof Error ? err.name : 'unknown'))
+          const key = `${code}\0${this.archiveDir ?? ''}`
+          if (!FlatStore.sweepFailuresLogged.has(key)) {
+            FlatStore.sweepFailuresLogged.add(key)
+            warn(`[treecontext] the retention sweep after an insert failed (${code}); the insert stands and the sweep tries again later: ${err instanceof Error ? err.message : String(err)}`)
+          }
         }
       }
     }
@@ -4689,6 +4695,7 @@ export class FlatStore implements MemoryStore {
       // D802 (fold-memory.ts): the folds no echo can settle any more, past
       // the echo window, judged as read and the store's memory of them
       // cleared. Housekeeping like the rest: a failure skips it.
+      this.removeStaleArchiveTemps()
       try { this.persistence.expireFoldMemories() } catch (err) { dbg('retention', 'fold memory expiry failed', { error: err instanceof Error ? err.message : String(err) }) }
       return this.runRetentionSweep(lease)
     } finally {
@@ -4992,6 +4999,21 @@ export class FlatStore implements MemoryStore {
 
   /** What the valve may take of a workflow launch (W1): the gate's moment
    *  and the registry's own reading of a lane (subagent-endings.ts). */
+  /** A crash mid-write leaves a whole-size `*.json.tmp-*` beside the archives
+   *  that nothing names (D953): those older than an hour go at the start of a
+   *  sweep, a younger one is left, since a writer may be live. */
+  private removeStaleArchiveTemps(): void {
+    if (this.archiveDir === null || !existsSync(this.archiveDir)) return
+    try {
+      const cutoff = Date.now() - 3_600_000
+      for (const f of readdirSync(this.archiveDir)) {
+        if (!/\.json\.tmp-/.test(f)) continue
+        const p = join(this.archiveDir, f)
+        try { if (statSync(p).mtimeMs < cutoff) unlinkSync(p) } catch { /* gone, or not ours to remove */ }
+      }
+    } catch (err) { dbg('retention', 'stale archive temp files not cleaned', { error: err instanceof Error ? err.message : String(err) }) }
+  }
+
   private static readonly sweepFailuresLogged = new Set<string>()
 
   private launchGate(): LaunchGate {
@@ -5159,7 +5181,7 @@ export class FlatStore implements MemoryStore {
       }), 'utf8')
       for (let off = 0; off < bytes.length;) {
         const n = writeSync(fd, bytes, off, bytes.length - off)
-        if (!(n > 0)) throw new Error(`The archive '${path}' could not be written whole (${off} of ${bytes.length} bytes)`)
+        if (!(n > 0)) throw Object.assign(new Error(`The archive '${path}' could not be written whole (${off} of ${bytes.length} bytes)`), { code: 'ARCHIVE_SHORT_WRITE' })
         off += n
       }
       fsyncSync(fd)
@@ -5170,9 +5192,22 @@ export class FlatStore implements MemoryStore {
         if (!complete) { try { unlinkSync(tmp) } catch { /* the throw says why */ } }
       }
     }
-    // 'wx' semantics for the final name: never replace an archive already there.
-    if (existsSync(path)) { try { unlinkSync(tmp) } catch { /* */ } throw new Error(`The archive '${path}' already exists`) }
-    try { renameSync(tmp, path) } catch (err) { try { unlinkSync(tmp) } catch { /* */ } throw err }
+    // Published by a hard link, which fails if the name exists: an archive
+    // already there is never replaced. Where links are unsupported, the
+    // check and rename of the plain way.
+    try {
+      try {
+        linkSync(tmp, path)
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        if (code === 'EEXIST') throw Object.assign(new Error(`The archive '${path}' already exists`), { code })
+        if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'EXDEV' && code !== 'ENOSYS') throw err
+        if (existsSync(path)) throw Object.assign(new Error(`The archive '${path}' already exists`), { code: 'EEXIST' })
+        renameSync(tmp, path)
+      }
+    } finally {
+      try { unlinkSync(tmp) } catch { /* renamed away, or gone */ }
+    }
     // The file's bytes are durable; its directory entry is not until the
     // directory is. A crash right here could otherwise lose the entry while
     // the rows it archives are deleted next (D55: archived whole and
