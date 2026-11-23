@@ -1010,7 +1010,10 @@ export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string
   if (srcLaunches && dstLaunches) {
     // D969: a merged launch keeps the /clear carrier it had in its source
     // (NULL where its source has none), never the destination's stamp of a
-    // late write (migration 050's trigger): set again after the insert.
+    // late write (migration 050's trigger): set again after the insert,
+    // and only where the destination holds the carrier's own session row
+    // (a carrier no session of this store holds would leave the launch
+    // settled by no session's end: NULL, its own session's again).
     const carrierIn = (schema: string): boolean => (db.prepare(`PRAGMA ${schema}.table_info(workflow_launches)`).all(...([] as never[])) as Array<{ name: string }>).some((c) => c.name === 'carried_by')
     const dstCarrier = carrierIn('main')
     const srcCarrier = dstCarrier && carrierIn(alias)
@@ -1020,7 +1023,8 @@ export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string
     launches = inserted.length
     if (dstCarrier) {
       const keep = db.prepare(srcCarrier
-        ? `UPDATE workflow_launches SET carried_by = (SELECT s.carried_by FROM ${alias}.workflow_launches s WHERE s.task_id = workflow_launches.task_id) WHERE task_id = ?`
+        ? `UPDATE workflow_launches SET carried_by = (SELECT s.carried_by FROM ${alias}.workflow_launches s WHERE s.task_id = workflow_launches.task_id
+              AND EXISTS (SELECT 1 FROM session_registry r WHERE r.session_id = s.carried_by AND r.agent_id = '')) WHERE task_id = ?`
         : 'UPDATE workflow_launches SET carried_by = NULL WHERE task_id = ?')
       for (const r of inserted) keep.run(...([r.task_id] as never[]))
     }
@@ -1188,7 +1192,8 @@ export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: u
     // (NULL where none), never the store's stamp of a late write.
     const carrier = (db.prepare('PRAGMA table_info(workflow_launches)').all(...([] as never[])) as Array<{ name: string }>).some((c) => c.name === 'carried_by')
     const cols = ['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by']
-    const keep = carrier ? db.prepare('UPDATE workflow_launches SET carried_by = ? WHERE task_id = ?') : null
+    // Kept only where this store holds the carrier session's own registry row.
+    const keep = carrier ? db.prepare("UPDATE workflow_launches SET carried_by = CASE WHEN EXISTS (SELECT 1 FROM session_registry r WHERE r.session_id = ?1 AND r.agent_id = '') THEN ?1 END WHERE task_id = ?2") : null
     for (const raw of launches) {
       if (raw === null || typeof raw !== 'object') continue
       const r = raw as Record<string, unknown>

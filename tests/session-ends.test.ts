@@ -1133,6 +1133,27 @@ describe('a session ending settles the work it carries across a /clear, by one r
       expect(mark()).toBeNull()
     })
   })
+  it('D969: a /clear whose new start waits at the door: the earlier session\'s held session-end (reason clear), inserted after the link, leaves the mark, and a late lane of it is carried', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); session(db, 'S2', 10, { clears: 'S1' })
+      const mark = (): unknown => (db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get() as { carried_by: unknown }).carried_by
+      expect(mark()).toBe('S2')
+      db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S1', ?, 11)").run(JSON.stringify({ reason: 'clear' }))
+      expect(mark()).toBe('S2')
+      await lane(db, 'S1', 'late', 12, true, 'reviewer')
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE agent_id = 'late'").get()).toEqual({ carried_by: 'S2' })
+    })
+  })
+  it('D969: a held event with an agent id under the earlier session leaves the mark; one with no agent id clears it', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1); session(db, 'S2', 10, { clears: 'S1' })
+      const mark = (): unknown => (db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get() as { carried_by: unknown }).carried_by
+      db.prepare("INSERT INTO held_events (kind, session_id, agent_id, payload, received_at) VALUES ('stop-failure', 'S1', 'x1', '{}', 11)").run()
+      expect(mark()).toBe('S2')
+      db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('stop-failure', 'S1', '{}', 12)").run()
+      expect(mark()).toBeNull()
+    })
+  })
   it('D969, the accepted side: a late event of the earlier session\'s own main agent (its last turn\'s Stop, written after the link) clears the mark, and a late lane after it stays with that session, open where it has no process', async () => {
     await withDb(async (db) => {
       session(db, 'S1', 1); cleared(db, 'S1', 9); session(db, 'S2', 10, { pid: 702, clears: 'S1' })

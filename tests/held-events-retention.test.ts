@@ -656,28 +656,36 @@ describe('a merged or restored launch keeps the /clear carrier of its source, ne
     registerSelf(s.store.database as never, 'S1', MAIN, 1)
     s.store.database.prepare("UPDATE session_registry SET carried_by = 'DST2' WHERE session_id = 'S1' AND agent_id = ''").run()
   }
-  it('a merge copies each launch\'s carrier as its source had it', async () => {
+  const mergeTwo = async (name: string, carrierHeld: boolean): Promise<unknown> => {
     const { mergeHeldEvents } = await import('../src/persistence/held-events.js')
-    const src = await open('m-src')
+    const src = await open(`${name}-src`)
     try {
       for (const [task, carried] of [['m_own', null], ['m_car', 'SRC2']] as const) {
         src.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, carried_by) VALUES (?, ?, ?, ?, ?)').run(task, `run-${task}`, 'S1', 5, carried)
       }
     } finally { await src.close() }
-    const dst = await open('m-dst')
+    const dst = await open(`${name}-dst`)
     try {
       marked(dst)
+      if (carrierHeld) registerSelf(dst.store.database as never, 'SRC2', MAIN, 1)
       const db = dst.store.database
-      db.prepare('ATTACH DATABASE ? AS src').run(dbOf('m-src'))
-      try { expect(mergeHeldEvents(db as never, 'src', 'm-src', dbOf('m-src')).launches).toBe(2) } finally { db.prepare('DETACH DATABASE src').run() }
+      db.prepare('ATTACH DATABASE ? AS src').run(dbOf(`${name}-src`))
+      try { expect(mergeHeldEvents(db as never, 'src', `${name}-src`, dbOf(`${name}-src`)).launches).toBe(2) } finally { db.prepare('DETACH DATABASE src').run() }
     } finally { await dst.close() }
-    expect(raw('m-dst', 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')).toEqual([{ task_id: 'm_car', carried_by: 'SRC2' }, { task_id: 'm_own', carried_by: null }])
+    return raw(`${name}-dst`, 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')
+  }
+  it('a merge copies each launch\'s carrier as its source had it, where the destination holds the carrier\'s own session', async () => {
+    expect(await mergeTwo('m1', true)).toEqual([{ task_id: 'm_car', carried_by: 'SRC2' }, { task_id: 'm_own', carried_by: null }])
   })
-  it('a restore from an archive keeps the carrier the archive recorded', async () => {
+  it('a merged launch whose carrier\'s session is absent from the destination is its own session\'s again (NULL)', async () => {
+    expect(await mergeTwo('m2', false)).toEqual([{ task_id: 'm_car', carried_by: null }, { task_id: 'm_own', carried_by: null }])
+  })
+  const restoreTwo = async (name: string, carrierHeld: boolean): Promise<unknown> => {
     const { restoreArchivedHeldRows } = await import('../src/persistence/held-events.js')
-    const s = await open('r-dst')
+    const s = await open(name)
     try {
       marked(s)
+      if (carrierHeld) registerSelf(s.store.database as never, 'SRC2', MAIN, 1)
       await prose(s, 'S1', 100)
       const r = restoreArchivedHeldRows(s.store.database as never, [], [
         { task_id: 'r_own', run: 'run-r_own', session_id: 'S1', launched_at: 5, carried_by: null },
@@ -685,6 +693,12 @@ describe('a merged or restored launch keeps the /clear carrier of its source, ne
       ])
       expect(r.launches).toBe(2)
     } finally { await s.close() }
-    expect(raw('r-dst', 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')).toEqual([{ task_id: 'r_car', carried_by: 'SRC2' }, { task_id: 'r_own', carried_by: null }])
+    return raw(name, 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')
+  }
+  it('a restore from an archive keeps the carrier the archive recorded, where the store holds the carrier\'s own session', async () => {
+    expect(await restoreTwo('r1-dst', true)).toEqual([{ task_id: 'r_car', carried_by: 'SRC2' }, { task_id: 'r_own', carried_by: null }])
+  })
+  it('a restored launch whose carrier\'s session is absent from the store is NULL', async () => {
+    expect(await restoreTwo('r2-dst', false)).toEqual([{ task_id: 'r_car', carried_by: null }, { task_id: 'r_own', carried_by: null }])
   })
 })
