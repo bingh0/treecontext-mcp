@@ -3797,7 +3797,9 @@ export class FlatStore implements MemoryStore {
           // (M6). Import is NOT excluded — export→clear→import is a store's
           // own restore path, and a row that came back through it IS this
           // store's dead letter and must stay visible to doctor.
-          "AND json_extract(metadata_json, '$._merge_label') IS NULL",
+          "AND json_extract(metadata_json, '$._merge_label') IS NULL " +
+          // A gap whose event its writer kept after all (held-events.ts keepGapsAfterAll).
+          "AND json_extract(metadata_json, '$.event_kept') IS NULL",
       )
       .get(this.treeId) as { n: number }
 

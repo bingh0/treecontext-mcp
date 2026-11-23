@@ -187,7 +187,8 @@ export function fingerprintCollisions(db: ReadonlyStoreDb): CollisionCounts {
 export const DEAD_LETTER_SQL = `
 SELECT COUNT(*) AS n FROM nodes
  WHERE json_extract(metadata_json, '$.source') = 'capture-gap'
-   AND json_extract(metadata_json, '$._merge_label') IS NULL`
+   AND json_extract(metadata_json, '$._merge_label') IS NULL
+   AND json_extract(metadata_json, '$.event_kept') IS NULL`
 
 /**
  * What is still owed: unprocessed staging rows and the oldest one's

@@ -108,6 +108,11 @@ export interface HeldEvent {
    *  failure (#28), so the drain lands it there; absent on a line kept
    *  before it was kept (the drain reads the session's annotation). */
   namespace?: string | null
+  /** The gap records of temps of this event's writer that the drain took as
+   *  cut short while the writer was suspended: the writer published the event
+   *  after all (pending-events.ts publishIn), so those gaps are marked as kept
+   *  when it lands (keepGapsAfterAll). */
+  cutShortGaps?: string[]
 }
 
 /** What a door event's replay reads beside its payload. */
@@ -209,10 +214,68 @@ export function landingLedgerId(db: Prepares, ledgerId: string, _receivedAt?: nu
   return db.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(...([ledgerId] as never[])) !== undefined ? null : ledgerId
 }
 
+/** store_config keys: an event of a cut-short temp's writer landed (its gap
+ *  record is false, however late the row comes); a gap row's loss was counted
+ *  in the window's report. */
+const GAP_KEPT_PREFIX = 'gap_kept:'
+const GAP_COUNTED_PREFIX = 'gap_counted:'
+
+/** The metadata a capture-gap row takes once its event was kept after all:
+ *  the readers that count lost events leave a row that has it. */
+export const GAP_EVENT_KEPT_KEY = 'event_kept'
+
+function markGapRowKept(db: Prepares, gapId: string): boolean {
+  const row = db.prepare(
+    `SELECT node_id, metadata_json FROM nodes WHERE COALESCE(source_label, '') = 'capture-gap' AND json_extract(metadata_json, '$.gap_id') = ?
+        AND json_extract(metadata_json, '$.${GAP_EVENT_KEPT_KEY}') IS NULL LIMIT 1`,
+  ).get(...([gapId] as never[])) as { node_id: string; metadata_json: string | null } | undefined
+  if (row === undefined) return false
+  let meta: Record<string, unknown> = {}
+  try { meta = JSON.parse(row.metadata_json ?? '{}') as Record<string, unknown> } catch { return false }
+  meta[GAP_EVENT_KEPT_KEY] = true
+  meta['event_kept_at'] = Date.now() / 1000
+  db.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(...([JSON.stringify(meta), row.node_id] as never[]))
+  return true
+}
+
+/** The event whose writer's temp the drain took as cut short landed: each
+ *  such gap record is false. Marked as kept (its row, when it landed, and a
+ *  note for the row that has not yet), and the loss counted for it taken
+ *  back, in the landing's own transaction; idempotent. */
+export function keepGapsAfterAll(db: Prepares, gapIds: readonly string[]): void {
+  for (const id of gapIds) {
+    db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(...([`${GAP_KEPT_PREFIX}${id}`, '1'] as never[]))
+    markGapRowKept(db, id)
+    const counted = db.prepare('DELETE FROM store_config WHERE key = ? RETURNING 1 AS x').get(...([`${GAP_COUNTED_PREFIX}${id}`] as never[]))
+    if (counted !== undefined) {
+      db.prepare(`UPDATE store_config SET value = json_set(value, '$.notKept', MAX(0, COALESCE(json_extract(value, '$.notKept'), 0) - 1))
+                   WHERE key = ? AND json_valid(value)`).run(...([DOOR_REPLAY_REPORT_KEY] as never[]))
+    }
+  }
+}
+
+/** Whether the event of a cut-short gap was kept after all (the drain then
+ *  writes no row for it). */
+export function gapEventKept(db: Prepares, gapId: string): boolean {
+  return db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(...([`${GAP_KEPT_PREFIX}${gapId}`] as never[])) !== undefined
+}
+
+/** The drain wrote the row of a gap that says an event was not kept: count
+ *  it in the window's report, unless its event landed meanwhile (then the
+ *  row is marked, nothing counted). One transaction with the landing's. */
+export function countNotKeptGap(db: Prepares, gapId: string | undefined): void {
+  if (gapId !== undefined && gapEventKept(db, gapId)) { markGapRowKept(db, gapId); return }
+  addToReplayReport(db, { notKept: 1 })
+  if (gapId !== undefined) db.prepare('INSERT OR IGNORE INTO store_config (key, value) VALUES (?, ?)').run(...([`${GAP_COUNTED_PREFIX}${gapId}`, '1'] as never[]))
+}
+
 /** Hold one event. One autocommit INSERT. Returns whether it was inserted
  *  (a ledger id seen before is not, nor the same event received again,
  *  landingLedgerId). */
 export function insertHeldEvent(db: Prepares, e: HeldEvent): boolean {
+  // An event published after its writer's temp was taken as cut short: its
+  // gap record was false (keepGapsAfterAll), whichever copy lands first.
+  if (e.cutShortGaps !== undefined) keepGapsAfterAll(db, e.cutShortGaps)
   const ledgerId = e.ledgerId ? landingLedgerId(db, e.ledgerId, e.receivedAt) : null
   if (e.ledgerId && ledgerId === null) return false
   const r = db.prepare(
@@ -754,7 +817,7 @@ function beforeTick(dbPath: string, graceMs: number, now: number): void {
   moveLedgerLines(dbPath, graceMs, now)
   for (const c of sweepPendingTemps(dbPath)) {
     if (recordHookGap(dbPath, {
-      id: `held-cut-short-${createHash('sha1').update(`${c.path}\n${c.text}`).digest('hex').slice(0, 16)}`,
+      id: c.id,
       hook: 'held-events', sessionId: null, at: c.at, error: 'its hook ended before the event was written whole', notKept: true,
       cause: 'its hook ended while it was keeping the event beside the store, before the event was written whole',
       lost: 'An event that waited for the store was cut short and was not kept: nothing it carried was journaled and nothing the journal does with it was done.',
@@ -965,7 +1028,9 @@ export function heldEventOfLine(line: string): HeldEvent {
   }
 }
 
-/** A store's pending events as lines, read without claiming them (stores
+/** (Counts and moves: the files waiting behind an unresolved temp are
+ *  included; the drain's own read, readTick, leaves them.)
+ *  A store's pending events as lines, read without claiming them (stores
  *  merge reads a source it never writes): an earlier build's ledger, live
  *  and claimed, then the pending directory's published events in the order
  *  the drain reads them. */
@@ -979,7 +1044,7 @@ export function readPendingLines(dbPath: string): string[] {
       try { lines.push(...readFileSync(join(dirname(path), name), 'utf8').split('\n').filter((l) => l.trim() !== '')) } catch { /* gone meanwhile */ }
     }
   }
-  for (const f of listPendingFiles(dbPath)) lines.push(f.text)
+  for (const f of listPendingFiles(dbPath, { includeWaiting: true })) lines.push(f.text)
   return lines
 }
 

@@ -47,7 +47,7 @@ import { legTraceOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText, outageGapsByLane, outageGapText } from '../hooks/gap-ledger.js'
 import { noteOutage } from '../persistence/outage.js'
-import { settlePendingHeldEvents, pendingLedgerExists, addToReplayReport, clearWaitingMarks, settleCutGaps, SESSION_END_KIND, type HeldEvent } from '../persistence/held-events.js'
+import { settlePendingHeldEvents, pendingLedgerExists, clearWaitingMarks, settleCutGaps, gapEventKept, countNotKeptGap, SESSION_END_KIND, type HeldEvent } from '../persistence/held-events.js'
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
@@ -516,6 +516,9 @@ export class IngestionLoop {
         // which it drops from every caller's row (server.ts).
         const seen = db.prepare(`SELECT 1 FROM nodes n WHERE COALESCE(n.source_label, '') = 'capture-gap' AND json_extract(n.metadata_json, '$.source') = 'capture-gap' AND json_extract(n.metadata_json, '$.gap_id') = ? AND ${ownLaneRowSql('n')} LIMIT 1`).get(g.id ?? '')
         if (seen) { countLost(); continue }
+        // A cut-short record whose event its writer published after all
+        // (held-events.ts keepGapsAfterAll) is no gap: no row for it.
+        if (g.hook === 'held-events' && g.id && gapEventKept(db, g.id)) continue
         // D421: a gap of a client whose hooks register no self is filed as
         // that client's captured rows are: in its worker's lane, else
         // writer unknown, never main's by the pre-stamp rule.
@@ -552,7 +555,7 @@ export class IngestionLoop {
         if (g.toolUseId) this.resolveCall(g.toolUseId, g.sessionId, gap.nodeId, 'capture-gap')
         // An event that could not wait through the upgrade is counted in the
         // window's report, told once at a session's start.
-        if (g.notKept && span === null) { try { addToReplayReport(db, { notKept: 1 }) } catch { /* the gap row says it */ } }
+        if (g.notKept && span === null) { try { db.transaction(() => { countNotKeptGap(db, g.id) }, { mode: 'immediate' }) } catch { /* the gap row says it */ } }
       } catch (err) {
         all = false
         warn('[IngestionLoop] A dropped hook event could not be recorded as a capture gap (retried next tick):', err)
