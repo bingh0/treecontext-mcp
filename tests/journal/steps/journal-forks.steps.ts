@@ -90,6 +90,8 @@ interface Fk {
   notes?: Record<string, string>
   /** A registry snapshot, for "nothing settled". */
   snapshot?: string
+  /** The original's rows just before and just after one event alone. */
+  around?: [before: string, after: string]
   /** The context a copy's first prompt after its link was handed. */
   promptCtx?: string
   /** The context each of a session's events was handed, by its line. */
@@ -1767,9 +1769,19 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     // The recording as it goes on to the screen's last line: the copy's
     // start (its transcript as committed) and a turn of S1's come first.
     await copyStarts(w)
-    const fired = await linesFire(w, copyStart(fk) + 1, Math.max(stray, end), yesterdayLocal(11) + 1)
+    // Fired in three parts at the same moments as in one: the original's
+    // rows are read just before and just after the stray end alone, since
+    // the original's own turn in between applies its own lists to its own
+    // launch (D913: the moment of the newest list kept with it).
+    const from = copyStart(fk) + 1
+    const base = yesterdayLocal(11) + 1
+    const fired = await linesFire(w, from, stray - 1, base)
+    const before = snapshotOf(w, fk.sessions['S1']!)
+    fired.push(...await linesFire(w, stray, stray, base + (stray - from)))
+    fk.around = [before, snapshotOf(w, fk.sessions['S1']!)]
+    fired.push(...await linesFire(w, stray + 1, Math.max(stray, end), base + (stray + 1 - from)))
     expect(fired.find((r) => r.line === stray)?.hooks, 'the stray end reached the session-end hook').toEqual(['session-end'])
-    fk.at['stray'] = yesterdayLocal(11) + 1 + (stray - copyStart(fk) - 1)
+    fk.at['stray'] = base + (stray - from)
   })
 
   reg.define(/^a reader of the store by plain SQL finds no session registered for the id that never started$/, (w: ForksWorld) => {
@@ -1785,7 +1797,19 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const head = headOf(await readRunAt(w, fk.run!.run, fk.at['stray']! + 600))
     expect(head.facts['state']).toBe('open')
     for (const n of ['s2', 's3']) expect(head.named.find((x) => x.agent_id === fk.run!.names[n])?.outcome, n).toBe(OUTCOME_LIVE)
-    expect(snapshotOf(w, fk.sessions['S1']!)).toBe(fk.snapshot)
+    // The stray end alone changed no row of the original's, whole.
+    expect(fk.around![1]).toBe(fk.around![0])
+    // Since the Given, only the moment of the newest list the original's own
+    // turn applied to its own launch (D913); every other column as it was.
+    const seenless = (snap: string): string => JSON.stringify((JSON.parse(snap) as [unknown[], Array<Record<string, unknown>>]).map((t) => t.map((r) => {
+      const { list_seen_at: _seen, ...rest } = r as Record<string, unknown>
+      return rest
+    })))
+    expect(seenless(snapshotOf(w, fk.sessions['S1']!))).toBe(seenless(fk.snapshot!))
+    const given = (JSON.parse(fk.snapshot!) as [unknown, Array<{ task_id: string; list_seen_at: number | null }>])[1]
+    const now = sql(w, 'SELECT task_id, list_seen_at FROM workflow_launches WHERE session_id = ? ORDER BY task_id', fk.sessions['S1']!) as Array<{ task_id: string; list_seen_at: number }>
+    expect(now.map((r) => r.task_id)).toEqual(given.map((r) => r.task_id))
+    now.forEach((r, i) => expect(r.list_seen_at, 'a list of the original\'s own turn, newer than the Given\'s').toBeGreaterThanOrEqual(given[i]!.list_seen_at ?? 0))
   })
 
   reg.define(/^a reader of the store by plain SQL finds no capture-gap row written for that end$/, (w: ForksWorld) => {

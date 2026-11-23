@@ -18,7 +18,7 @@ import {
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_CUT, ENDED_NO_STOP,
   NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, RESUMED_KIND, RESUMED_MARK, TURN_FAILED_KIND, CLIENT_WORDS_MARK, noticedByUnlisted, type EndingEvidence,
 } from '../src/subagent-endings.js'
-import { registerSubagent, retireAllSubagents, MAIN_WRITER, type GitSelf } from '../src/persistence/session-registry.js'
+import { registerSubagent, retireAllSubagents, carryHeldWork, SESSION_LINK_PREFIX, MAIN_WRITER, type GitSelf } from '../src/persistence/session-registry.js'
 import { placementsOf } from '../src/persistence/lane-scope.js'
 import { laneOfRow, MAIN_LANE } from '../src/references.js'
 import { columnIndex } from '../src/persistence/fts-columns.js'
@@ -448,10 +448,12 @@ describe('the review\'s survivors, each pinned', () => {
       launch(db, 't1', 'r1', 's1', 10)
       lane(db, 's1', 'a1', 'r1', 11)
       db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:s2', '\"s1\"')").run()
+      // The /clear's link carries the open launch on in the same write (D966).
+      carryHeldWork(db as never, 's1', 's2', null)
       expect(noteListedTasks(db, 's2', [], 20, 'Stop')).toBe(1)
       expect(db.prepare("SELECT ended FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ ended: null })
-      // The launching session's own list does.
-      db.prepare("UPDATE workflow_launches SET unlisted_at = NULL, unlisted_by = NULL").run()
+      // The launching session's own list does, where it holds its launch (no /clear carried it on).
+      db.prepare("UPDATE workflow_launches SET unlisted_at = NULL, unlisted_by = NULL, carried_by = NULL").run()
       expect(noteListedTasks(db, 's1', [], 21, 'Stop')).toBe(1)
       expect(db.prepare("SELECT ended FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ ended: ENDED_NO_STOP })
     })
@@ -1037,6 +1039,54 @@ describe('the client\'s lists of background tasks in either order, each applied 
     })
     w.store!.closeWorkflowRun({ sessionId: 's1', taskId: 't1', status: 'completed', at: 40 })
     expect(rows(w.dbPath!, "SELECT reply, reply_at, ended FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ reply: null, reply_at: null, ended: ENDED_NO_STOP }])
+  })
+
+  // A /clear's link carries the earlier session's open work to its successor
+  // in the same write (D966, carryHeldWork): from then the list that judges a
+  // launch is its holder's, never another session's (one session's event
+  // never stops another's work).
+  const clearLink = (db: DatabaseSync, from: string, to: string): void => {
+    db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(SESSION_LINK_PREFIX + to, JSON.stringify(from))
+    carryHeldWork(db as never, from, to, null)
+  }
+
+  it('#42, held: a list of the earlier session, started again after a /clear carried its launch on, neither drops nor stamps that launch, and settles none of its lanes (D966, D913)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      lane(db, 's1', 'a1', 'r1', 11)
+      clearLink(db, 's1', 's2')
+      expect(db.prepare('SELECT carried_by FROM workflow_launches').get()).toEqual({ carried_by: 's2' })
+      // s1 started again in another process: its client runs no t1.
+      expect(noteListedTasks(db, 's1', [], 20, 'Stop')).toBe(0)
+      expect(state(db)).toEqual({ launch: { unlisted_at: null, list_seen_at: null }, lane: { ended: null, noticed_at: null } })
+      noteListedTasks(db, 's1', ['t1'], 22, 'Stop')
+      expect(state(db)).toEqual({ launch: { unlisted_at: null, list_seen_at: null }, lane: { ended: null, noticed_at: null } })
+      // Its holder's own list still judges it (D610: the run's lanes stay).
+      expect(noteListedTasks(db, 's2', [], 25, 'Stop')).toBe(1)
+      expect(state(db)).toEqual({ launch: { unlisted_at: 25, list_seen_at: 25 }, lane: { ended: null, noticed_at: null } })
+    })
+  })
+
+  it('#42, held: a list of the session that continues a /clear neither drops nor stamps a launch the earlier session made after the link, started again elsewhere (D966: its own, judged for itself)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => {
+      launch(db, 't1', 'r1', 's1', 10)
+      clearLink(db, 's1', 's2')
+      launch(db, 't2', 'r2', 's1', 15)
+      lane(db, 's1', 'a1', 'r2', 16)
+      expect(db.prepare('SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id').all()).toEqual([{ task_id: 't1', carried_by: 's2' }, { task_id: 't2', carried_by: null }])
+      expect(noteListedTasks(db, 's2', [], 20, 'Stop')).toBe(1)
+      expect(db.prepare('SELECT task_id, unlisted_at, list_seen_at FROM workflow_launches ORDER BY task_id').all())
+        .toEqual([{ task_id: 't1', unlisted_at: 20, list_seen_at: 20 }, { task_id: 't2', unlisted_at: null, list_seen_at: null }])
+      noteListedTasks(db, 's2', ['t2'], 22, 'Stop')
+      expect(db.prepare("SELECT list_seen_at FROM workflow_launches WHERE task_id = 't2'").get()).toEqual({ list_seen_at: null })
+      // s1's own list judges its own launch.
+      expect(noteListedTasks(db, 's1', [], 25, 'Stop')).toBe(1)
+      expect(state(db).lane).toEqual({ ended: ENDED_NO_STOP, noticed_at: 25 })
+    })
   })
 
   it('#36, recorded (workflow-subagent-endings, 2.1.327): the structured reply, a list without the run then one naming it again, then the stop: the summary is the reply', async () => {
