@@ -1115,10 +1115,14 @@ export function mergeHeldEvents(db: Prepares, alias: string, sourceStore: string
     // and only where the destination holds the carrier's own session row
     // (a carrier no session of this store holds would leave the launch
     // settled by no session's end: NULL, its own session's again).
-    const carrierIn = (schema: string): boolean => (db.prepare(`PRAGMA ${schema}.table_info(workflow_launches)`).all(...([] as never[])) as Array<{ name: string }>).some((c) => c.name === 'carried_by')
-    const dstCarrier = carrierIn('main')
-    const srcCarrier = dstCarrier && carrierIn(alias)
-    const cols = `task_id, run, session_id, launched_at, launch_tool_use_id, ended_at, client_status, unlisted_at, unlisted_by${srcCarrier ? ', carried_by' : ''}`
+    const columnIn = (schema: string, name: string): boolean => (db.prepare(`PRAGMA ${schema}.table_info(workflow_launches)`).all(...([] as never[])) as Array<{ name: string }>).some((c) => c.name === name)
+    const dstCarrier = columnIn('main', 'carried_by')
+    const srcCarrier = dstCarrier && columnIn(alias, 'carried_by')
+    // D913: the moment of the newest list that applied to a launch comes
+    // with it, so an older list replayed or landing after the merge does
+    // not drop a launch a newer list named (NULL where the source has none).
+    const listSeen = columnIn('main', 'list_seen_at') && columnIn(alias, 'list_seen_at')
+    const cols = `task_id, run, session_id, launched_at, launch_tool_use_id, ended_at, client_status, unlisted_at, unlisted_by${srcCarrier ? ', carried_by' : ''}${listSeen ? ', list_seen_at' : ''}`
     const inserted = db.prepare(`INSERT INTO workflow_launches (${cols}) SELECT ${cols} FROM ${alias}.workflow_launches WHERE true ON CONFLICT (task_id) DO NOTHING RETURNING task_id`)
       .all(...([] as never[])) as Array<{ task_id: string }>
     launches = inserted.length
@@ -1291,17 +1295,19 @@ export function restoreArchivedHeldRows(db: Prepares, held: unknown, launches: u
   if (Array.isArray(launches) && hasLaunches) {
     // D969: a restored launch keeps the /clear carrier its archive recorded
     // (NULL where none), never the store's stamp of a late write.
-    const carrier = (db.prepare('PRAGMA table_info(workflow_launches)').all(...([] as never[])) as Array<{ name: string }>).some((c) => c.name === 'carried_by')
-    const cols = ['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by']
+    const launchCols = (db.prepare('PRAGMA table_info(workflow_launches)').all(...([] as never[])) as Array<{ name: string }>).map((c) => c.name)
+    // D913: the moment of the newest list that applied to the launch, as
+    // the archive recorded it (NULL where it recorded none).
+    const cols = ['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by', ...(launchCols.includes('list_seen_at') ? ['list_seen_at'] : [])]
     // Kept only where this store holds the carrier session's own registry row.
-    const keep = carrier ? db.prepare("UPDATE workflow_launches SET carried_by = CASE WHEN EXISTS (SELECT 1 FROM session_registry r WHERE r.session_id = ?1 AND r.agent_id = '') THEN ?1 END WHERE task_id = ?2") : null
+    const keep = launchCols.includes('carried_by') ? db.prepare("UPDATE workflow_launches SET carried_by = CASE WHEN EXISTS (SELECT 1 FROM session_registry r WHERE r.session_id = ?1 AND r.agent_id = '') THEN ?1 END WHERE task_id = ?2") : null
     for (const raw of launches) {
       if (raw === null || typeof raw !== 'object') continue
       const r = raw as Record<string, unknown>
       if (typeof r['task_id'] !== 'string' || typeof r['run'] !== 'string' || typeof r['session_id'] !== 'string' || typeof r['launched_at'] !== 'number') continue
       if (!placed.has(r['session_id'])) { unplaced++; continue }
       const res = db.prepare(`INSERT INTO workflow_launches (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT (task_id) DO NOTHING`)
-        .run(...(cols.map((c) => r[c] ?? null) as never[])) as { changes?: number | bigint }
+        .run(...(cols.map((c) => (c === 'list_seen_at' ? (typeof r[c] === 'number' ? r[c] : null) : r[c] ?? null)) as never[])) as { changes?: number | bigint }
       if (Number(res.changes ?? 0) > 0) {
         launched++
         keep?.run(...([typeof r['carried_by'] === 'string' ? r['carried_by'] : null, r['task_id']] as never[]))

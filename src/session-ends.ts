@@ -263,7 +263,11 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[],
     const live = db.prepare('SELECT 1 FROM workflow_launches WHERE run = ? AND ended_at IS NULL AND unlisted_at IS NULL LIMIT 1')
     for (const run of new Set(stopped.map((s) => s.run))) {
       if (live.get(run) !== undefined) continue
-      settleLiveLanesOfRun(db, run, { at, by: noticer })
+      // D914, D991: a later list naming the run relists a launch stopped
+      // with its session (workflow-runs.ts noteListedTasks) and undoes this
+      // settling, so a reply a lane holds is kept for its stop (released at
+      // the run's result).
+      settleLiveLanesOfRun(db, run, { at, by: noticer, keepReply: true })
       forgetDefaultAgents(db, run)
       runs.push(run)
     }
@@ -272,7 +276,10 @@ export function stopWithSession(db: RegistryHandle, sessions: readonly string[],
   // end with the session too, as what they are: no run is guessed for them.
   // Only a subagent of a life the stop ends: one started (or started
   // again) after `at` is not settled by it.
-  for (const s of owners) retireAllSubagents(db, s, at, noticer, { startedBy: at, ...(only !== undefined ? { agents: only.lanes.filter((l) => l.session === s).map((l) => l.agent) } : {}) })
+  // D991: a lane of a run another launch keeps live is settled here too,
+  // and a later list naming its own launch again undoes that (noteListedTasks
+  // relists a launch stopped with its session): its reply is kept.
+  for (const s of owners) retireAllSubagents(db, s, at, noticer, { startedBy: at, keepRunReplies: true, ...(only !== undefined ? { agents: only.lanes.filter((l) => l.session === s).map((l) => l.agent) } : {}) })
   return runs
 }
 

@@ -24,7 +24,7 @@ import {
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
 import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS } from './run-kinds.js'
-import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, WORKFLOW_LABEL_KEY, waitingLanesOf } from './workflow-runs.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, waitingLanesOf } from './workflow-runs.js'
 import { hasLegColumns } from './persistence/leg-registry.js'
 import { registryChainOf, type RegistryHandle } from './persistence/session-registry.js'
 import { forkLinkOf } from './persistence/fork-links.js'
@@ -333,7 +333,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   const openSession = str(m['_cc_session_id'])
   const ns = namespaceOfRun(db, run, o.treeId)
   // #49: the launches and the lanes of this namespace's tree, never another's.
-  const launchRows = (db.prepare(`SELECT session_id, launched_at, ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at, rowid`).all(run) as Array<{ session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }>)
+  const launchRows = (db.prepare(`SELECT task_id, session_id, launched_at, ended_at, unlisted_at, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at, rowid`).all(run) as Array<{ task_id: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }>)
     .filter((r) => ns.session(r.session_id))
   const launchSessions = openSession !== null ? [] : [...new Set(launchRows.flatMap((r) => (r.session_id !== null ? [r.session_id] : [])))]
   // D904: a run's history crosses a fork that took it (fork-history-read.ts):
@@ -355,6 +355,9 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
   const newest = launchRows.length > 0 ? launchRows[launchRows.length - 1] : undefined
   const launches = launchRows.length
   const closes = runClosesOf(db as unknown as RunsHandle, o.treeId, run)
+  // D524: the close is the newest launch's, by the task it names, where one
+  // does; else (an earlier build's rows, naming no task) the newest close.
+  const governingClose = (newest !== undefined ? closes.filter((c) => c.metadata[WORKFLOW_TASK_KEY] === newest.task_id).at(-1) : undefined) ?? closes.at(-1)
   const moved = runMovedOf(db, run, (s) => ns.session(s))
   return {
     run,
@@ -377,7 +380,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
       brief: briefs.get(l.agent_id) ?? null,
     })),
     gaps: gapsByAgent(db, sessions, agents),
-    closedAt: closes.length > 0 ? closes[closes.length - 1]!.createdAt : null,
+    closedAt: governingClose?.createdAt ?? null,
     closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0 ? true : null,
     launches,
     notYetKnown: waitingLanesOf(db, run, ns.bounded ? (l) => ns.lane(l) : undefined),

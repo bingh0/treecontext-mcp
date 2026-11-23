@@ -316,7 +316,7 @@ const WORKFLOW_SUBAGENT_TYPE_NAME = 'workflow-subagent'
  *  workflow run, and any subagent of the type a default workflow subagent
  *  reports, a lane or not (one that started while no run was joinable is
  *  still the workflow's). Only the Agent tool's are settled. */
-export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number; agents?: readonly string[]; held?: boolean } = {}): number {
+export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: number, noticedBy = 'session-start hook', opts: { keepWorkflowLanes?: boolean; startedBy?: number; agents?: readonly string[]; held?: boolean; keepRunReplies?: boolean } = {}): number {
   if (!hasRegistry(db)) return 0
   if (opts.agents !== undefined && opts.agents.length === 0) return 0
   // `held`: the subagents the session holds (D966, migration 050): its own
@@ -339,7 +339,12 @@ export function retireAllSubagents(db: RegistryHandle, sessionId: string, at: nu
     // released with the settling (subagent-endings.ts recordReply). A
     // session killed and never started again keeps its subagents' held
     // replies until the continuity unit settles them (D528).
-    const release = registryHasColumn(db, 'reply') ? ', reply = NULL, reply_at = NULL' : ''
+    // `keepRunReplies` (D991): a lane of a known run keeps its reply, since
+    // a later list naming its launch again undoes this settling.
+    const keepOfRun = opts.keepRunReplies === true && hasWorkflowLanes(db)
+    const release = !registryHasColumn(db, 'reply') ? ''
+      : keepOfRun ? ', reply = CASE WHEN workflow_run IS NULL THEN NULL ELSE reply END, reply_at = CASE WHEN workflow_run IS NULL THEN NULL ELSE reply_at END'
+      : ', reply = NULL, reply_at = NULL'
     const r = db.prepare(
       `UPDATE session_registry SET ended = '${ENDED_NO_STOP}', noticed_at = ?, noticed_by = ?${release}
         WHERE ${whose} AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL${notWorker(db)}${keep}${life}${only}`,

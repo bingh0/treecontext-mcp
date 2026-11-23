@@ -174,6 +174,27 @@ describe('the library\'s insert is a door too (D542, D543)', () => {
     expect(closesOf(w, run)).toBe(1)
     expect(openRuns(w)).toEqual([])
   })
+
+  it('#55: a close row naming an earlier launch\'s task, written after the relaunch (as the build before the fix wrote a late result\'s), leaves the relaunch open (D524)', async () => {
+    const { w, run } = await replayed(ALONGSIDE, 33)
+    await w.store!.openRun({ run: 'tmp', by: 'harness' })
+    await w.store!.closeRun({ run: 'tmp', by: 'harness', reason: 'an earlier launch' })
+    rawDb(w, (db) => { db.prepare("UPDATE nodes SET created_at = 9e9, metadata_json = json_set(metadata_json, '$.run', ?, '$.task_id', 'an-earlier-task') WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = 'tmp'").run(run) })
+    expect(closesOf(w, run)).toBe(1)
+    expect(openRuns(w)).toEqual([run])
+  })
+
+  it('#55: a close row naming the newest launch\'s own task beside that launch with no result (as a merge leaves it: the destination\'s launch kept, the source\'s close copied) ends the run for these readers, whenever it was written (D524)', async () => {
+    const { w, run } = await replayed(ALONGSIDE, 33)
+    const task = sql<{ task_id: string; launched_at: number }>(w, 'SELECT task_id, launched_at FROM workflow_launches WHERE run = ? ORDER BY launched_at DESC LIMIT 1', run)[0]!
+    expect(sql(w, 'SELECT ended_at FROM workflow_launches WHERE task_id = ?', task.task_id)).toEqual([{ ended_at: null }])
+    await w.store!.openRun({ run: 'tmp', by: 'harness' })
+    await w.store!.closeRun({ run: 'tmp', by: 'harness', reason: 'the source store\'s result' })
+    // Written before the launch's moment: only the task it names ties it to the launch.
+    rawDb(w, (db) => { db.prepare("UPDATE nodes SET created_at = ?, metadata_json = json_set(metadata_json, '$.run', ?, '$.task_id', ?) WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = 'tmp'").run(task.launched_at - 1, run, task.task_id) })
+    expect(closesOf(w, run)).toBe(1)
+    expect(openRuns(w)).toEqual([])
+  })
 })
 
 describe('the two signals that a run is a workflow\'s, each alone', () => {

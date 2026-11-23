@@ -103,7 +103,7 @@ import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-start
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
-import { settleLiveLanesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing } from './subagent-endings.js'
+import { settleLiveLanesOfRun, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -2274,7 +2274,8 @@ export class FlatStore implements MemoryStore {
    * as its closer. The row says the workflow finished only where the
    * client said `completed`; any other status it says as the client's
    * word. A task no launch of this store names, a launch already ended (a
-   * second notification), or a run already closed records no close.
+   * second notification), an earlier launch's result after a relaunch, or
+   * a launch whose close is written records no close.
    */
   closeWorkflowRun(o: { sessionId: string; taskId: string; status: string | null; at: number }): { nodeId: string; run: string } | null {
     this.ensureOpen()
@@ -2302,10 +2303,27 @@ export class FlatStore implements MemoryStore {
       // run file of this run names is a lane of it, placed by the file,
       // before the run's live lanes are settled.
       if (live === undefined) {
+        // D914, D913: a launch of the run with no result yet (one a list
+        // dropped, or one stopped with its session) may be named again by a
+        // later list, which makes the run's lanes live again; only once every
+        // launch of the run has its result does no list undo this settling,
+        // and only then are the replies the lanes hold released.
+        const unended = this.db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND ended_at IS NULL LIMIT 1`).get(run) !== undefined
         placeFromRunFile(this.db, o.sessionId, o.at, run === runOfTask ? files : { files: new Map() })
-        settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT })
+        settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT, keepReply: unended })
+        if (!unended) releaseSettledRepliesOfRun(this.db, run)
       }
-      if (runClosesOf(this.db, this.treeId, run).length > 0) return null
+      // D524: the run closes at its governing launch's result, the newest
+      // launch's, as every reader of the run takes it: an earlier launch's
+      // result arriving after a relaunch closes nothing (the relaunch is
+      // open), and the relaunch's own result closes it again. A launch's
+      // close is written once; a close with no task (an earlier build's,
+      // written after this launch) stands for it.
+      const governing = this.db.prepare(`SELECT task_id, launched_at FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? ORDER BY launched_at DESC, rowid DESC LIMIT 1`)
+        .get(run) as { task_id: string; launched_at: number } | undefined
+      if (governing === undefined || governing.task_id !== o.taskId) return null
+      if (runClosesOf(this.db, this.treeId, run).some((c) => c.metadata[WORKFLOW_TASK_KEY] === o.taskId
+        || (typeof c.metadata[WORKFLOW_TASK_KEY] !== 'string' && c.createdAt >= governing.launched_at))) return null
       const open = runOpenOf(this.db, this.treeId, run)
       const completed = o.status === CLIENT_COMPLETED_STATUS
       const nodeId = randomUUID().replace(/-/g, '')

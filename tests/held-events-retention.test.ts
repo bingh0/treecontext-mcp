@@ -651,7 +651,7 @@ describe('a failed turn lands in the lane of the agent whose turn it was (T4)', 
   })
 })
 
-describe('a merged or restored launch keeps the /clear carrier of its source, never the destination\'s mark (D969)', () => {
+describe('a merged or restored launch keeps the /clear carrier of its source, never the destination\'s mark (D969), and the moment of the newest list that applied to it (D913)', () => {
   const marked = (s: FlatStore): void => {
     registerSelf(s.store.database as never, 'S1', MAIN, 1)
     s.store.database.prepare("UPDATE session_registry SET carried_by = 'DST2' WHERE session_id = 'S1' AND agent_id = ''").run()
@@ -660,8 +660,8 @@ describe('a merged or restored launch keeps the /clear carrier of its source, ne
     const { mergeHeldEvents } = await import('../src/persistence/held-events.js')
     const src = await open(`${name}-src`)
     try {
-      for (const [task, carried] of [['m_own', null], ['m_car', 'SRC2']] as const) {
-        src.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, carried_by) VALUES (?, ?, ?, ?, ?)').run(task, `run-${task}`, 'S1', 5, carried)
+      for (const [task, carried, seen] of [['m_own', null, 7], ['m_car', 'SRC2', null]] as const) {
+        src.store.database.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, carried_by, list_seen_at) VALUES (?, ?, ?, ?, ?, ?)').run(task, `run-${task}`, 'S1', 5, carried, seen)
       }
     } finally { await src.close() }
     const dst = await open(`${name}-dst`)
@@ -672,13 +672,13 @@ describe('a merged or restored launch keeps the /clear carrier of its source, ne
       db.prepare('ATTACH DATABASE ? AS src').run(dbOf(`${name}-src`))
       try { expect(mergeHeldEvents(db as never, 'src', `${name}-src`, dbOf(`${name}-src`)).launches).toBe(2) } finally { db.prepare('DETACH DATABASE src').run() }
     } finally { await dst.close() }
-    return raw(`${name}-dst`, 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')
+    return raw(`${name}-dst`, 'SELECT task_id, carried_by, list_seen_at FROM workflow_launches ORDER BY task_id')
   }
   it('a merge copies each launch\'s carrier as its source had it, where the destination holds the carrier\'s own session', async () => {
-    expect(await mergeTwo('m1', true)).toEqual([{ task_id: 'm_car', carried_by: 'SRC2' }, { task_id: 'm_own', carried_by: null }])
+    expect(await mergeTwo('m1', true)).toEqual([{ task_id: 'm_car', carried_by: 'SRC2', list_seen_at: null }, { task_id: 'm_own', carried_by: null, list_seen_at: 7 }])
   })
   it('a merged launch whose carrier\'s session is absent from the destination is its own session\'s again (NULL)', async () => {
-    expect(await mergeTwo('m2', false)).toEqual([{ task_id: 'm_car', carried_by: null }, { task_id: 'm_own', carried_by: null }])
+    expect(await mergeTwo('m2', false)).toEqual([{ task_id: 'm_car', carried_by: null, list_seen_at: null }, { task_id: 'm_own', carried_by: null, list_seen_at: 7 }])
   })
   const restoreTwo = async (name: string, carrierHeld: boolean): Promise<unknown> => {
     const { restoreArchivedHeldRows } = await import('../src/persistence/held-events.js')
@@ -688,17 +688,17 @@ describe('a merged or restored launch keeps the /clear carrier of its source, ne
       if (carrierHeld) registerSelf(s.store.database as never, 'SRC2', MAIN, 1)
       await prose(s, 'S1', 100)
       const r = restoreArchivedHeldRows(s.store.database as never, [], [
-        { task_id: 'r_own', run: 'run-r_own', session_id: 'S1', launched_at: 5, carried_by: null },
+        { task_id: 'r_own', run: 'run-r_own', session_id: 'S1', launched_at: 5, carried_by: null, list_seen_at: 7 },
         { task_id: 'r_car', run: 'run-r_car', session_id: 'S1', launched_at: 5, carried_by: 'SRC2' },
       ])
       expect(r.launches).toBe(2)
     } finally { await s.close() }
-    return raw(name, 'SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id')
+    return raw(name, 'SELECT task_id, carried_by, list_seen_at FROM workflow_launches ORDER BY task_id')
   }
   it('a restore from an archive keeps the carrier the archive recorded, where the store holds the carrier\'s own session', async () => {
-    expect(await restoreTwo('r1-dst', true)).toEqual([{ task_id: 'r_car', carried_by: 'SRC2' }, { task_id: 'r_own', carried_by: null }])
+    expect(await restoreTwo('r1-dst', true)).toEqual([{ task_id: 'r_car', carried_by: 'SRC2', list_seen_at: null }, { task_id: 'r_own', carried_by: null, list_seen_at: 7 }])
   })
   it('a restored launch whose carrier\'s session is absent from the store is NULL', async () => {
-    expect(await restoreTwo('r2-dst', false)).toEqual([{ task_id: 'r_car', carried_by: null }, { task_id: 'r_own', carried_by: null }])
+    expect(await restoreTwo('r2-dst', false)).toEqual([{ task_id: 'r_car', carried_by: null, list_seen_at: null }, { task_id: 'r_own', carried_by: null, list_seen_at: 7 }])
   })
 })
