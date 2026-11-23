@@ -42,7 +42,7 @@ import { originFromTranscript, isWorkerSession, transcriptSign, forkStartLine, l
 import { hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
 import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
 import { gitSelfOf } from './git-self.js'
-import { maxSupportedVersion } from '../persistence/migrations/index.js'
+import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { recordSessionProcess, inImmediate } from '../session-ends.js'
 
 /** The budget the link may wait for the store: the event's own hook comes next. */

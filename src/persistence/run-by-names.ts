@@ -21,6 +21,7 @@
 import type { Database } from './database.js'
 import { ContentDecodeError } from '../errors/index.js'
 import { warn } from '../debug.js'
+import { RUN_BY_PASS_REPORT_KEY, runByPassReportKeyOf } from './run-by-notice.js'
 import { decodeContent, encodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
@@ -44,9 +45,9 @@ const HANDOFF_LANE_PREFIX = 'handoff:'
  *  could not name (D516). Read only by the upgrade's pass. */
 export const UNNAMED_BY = 'unnamed'
 
-/** Where the upgrade's pass leaves its report for the open's output and
- *  the next session start's packet (store_config). */
-export const RUN_BY_PASS_REPORT_KEY = 'run_by_pass_report'
+// Where the upgrade's pass leaves its report, and the key of one kept for
+// a session: run-by-notice.ts, a leaf the prompt hook reads (#65).
+export { RUN_BY_PASS_REPORT_KEY, runByPassReportKeyOf }
 
 interface Row { tree_id?: number; node_id: string; session_key: string | null; created_at: number; metadata_json: string | null }
 
@@ -476,10 +477,6 @@ export function takeRunByPassReport(db: { prepare(sql: string): { get(...a: neve
   } catch { return null }
 }
 
-/** The store_config key of the pass's report kept for one session: the
- *  first session after the upgrade, whose start waited out the upgrade and
- *  was replayed after the migration (keepRunByPassReportFor). */
-export const runByPassReportKeyOf = (sessionId: string): string => `${RUN_BY_PASS_REPORT_KEY}:${sessionId}`
 
 type ConfigDb = { prepare(sql: string): { get(...a: never[]): unknown; run(...a: never[]): unknown } }
 

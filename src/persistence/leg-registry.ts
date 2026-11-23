@@ -28,10 +28,9 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { RegistryHandle, GitSelf } from './session-registry.js'
-import { hasRegistry, selfOf, agentWriterOf, laneRegistrationOf } from './session-registry.js'
+import { hasRegistry, selfOf, agentWriterOf, laneRegistrationOf, workflowRunOfLane } from './session-registry.js'
 import { hostProbe, sameProcessStart, MACHINE_PID_NAMESPACE, UNREAD_PID_NAMESPACE, UNREAD_TIME_NAMESPACE, type ProcessProbe } from './process-probe.js'
 import { RUN_META_KEY, KEY_META_KEY } from '../run-kinds.js'
-import { workflowRunOfLane } from '../workflow-runs.js'
 
 // ── Names ──────────────────────────────────────────────────────────
 

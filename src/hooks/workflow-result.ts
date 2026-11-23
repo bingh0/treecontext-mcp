@@ -30,9 +30,7 @@ import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, workflow
 import { runOpenOf } from '../runs.js'
 import { readRunCensus } from '../workflow-run-census.js'
 import { workerStillGoing } from '../worker-starts.js'
-import { prefixWithin } from '../persistence/json-cut.js'
-import { HOOK_CONTEXT_CAP } from '../first-moment.js'
-import { workflowResultLine, unseenLaunchLine, type ResultLineRun } from '../workflow-result-line.js'
+import { workflowResultLine, unseenLaunchLine, UNAVAILABLE_RESULT_LINE, fitResultLines, type ResultLineRun } from '../workflow-result-line.js'
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
 const inList = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
@@ -137,17 +135,6 @@ export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNoti
 
 /** The line when the journal cannot be read when the result arrives (D642,
  *  D588): it says only that, and gives no counts. */
-export const UNAVAILABLE_RESULT_LINE = workflowResultLine({ journal: 'unavailable' })
-
-/**
- * The prompt hook's whole added context under the client's cap on one
- * hook's injection (HOOK_CONTEXT_CAP, D325, the cap every hooks-door
- * injection keeps to): since only one notification is read per prompt,
- * callers pass at most one line; if the joined text still exceeds the
- * cap, it is truncated to `HOOK_CONTEXT_CAP - 1` with an ellipsis so
- * output never exceeds the cap.
- */
-export function fitResultLines(lines: readonly string[]): string {
-  const whole = lines.join('\n')
-  return whole.length <= HOOK_CONTEXT_CAP ? whole : `${prefixWithin(whole, HOOK_CONTEXT_CAP - 1)}…`
-}
+// The unavailable line and the fitting of the prompt hook's context live in
+// workflow-result-line.ts, a leaf the prompt hook's ordinary path reads (#65).
+export { UNAVAILABLE_RESULT_LINE, fitResultLines }

@@ -33,7 +33,7 @@ import { legsOfRun, isLiveLeg, legOwnsKey, WORKER_AGENT_ID, type LegRegistration
 import type { RegistryHandle } from './persistence/session-registry.js'
 import { ENDED_NO_STOP, OUTCOME_NO_STOP } from './subagent-endings.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND, RUN_META_KEY, KEY_META_KEY } from './run-kinds.js'
-import { activeIndexCap, TOOL_OUTPUT_PREVIEW_CAP } from './persistence/capture-constants.js'
+import { activeIndexCap, TOOL_OUTPUT_PREVIEW_CAP, HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
 import { EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { TICKET_ENV } from './ticket.js'
 
@@ -335,13 +335,9 @@ export function composeFirstMessage(f: FirstMomentFacts, prompt: string | null, 
 
 // ── The hooks door's cap (D325, D332) ──────────────────────────────
 
-/** D325: the client's cap on what one hook may inject, in characters (its
- *  additionalContext, systemMessage and plain stdout each; Claude Code's
- *  hooks reference). Above it the client writes the text to a file the
- *  store never records and the leg is never asked to read, so the hooks
- *  door keeps every injection at or under it. Counted as the client
- *  counts, in JavaScript string length. */
-export const HOOK_CONTEXT_CAP = 10_000
+/** D325: the client's cap on what one hook may inject (capture-constants.ts
+ *  owns it, so a hook's ordinary path reads it without this module, #65). */
+export { HOOK_CONTEXT_CAP }
 
 /** The line that ends a checkpoint the hooks door cut at the client's cap
  *  (D325): the checkpoint row's id and how many characters were left out,

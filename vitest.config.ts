@@ -13,7 +13,9 @@ export default defineConfig({
     reporters: ['default', 'gherkin-node-test/vitest/reporter'],
     // In-process tests must not read the developer's agent profile or
     // treecontext seams (see the file for the incident it closes).
-    setupFiles: ['tests/helpers/scrub-ambient-env.ts'],
+    // The second: the migration ladder an in-process openHookDb needs on a
+    // fresh store (tests/helpers/hook-ladder.ts says why).
+    setupFiles: ['tests/helpers/scrub-ambient-env.ts', 'tests/helpers/hook-ladder.ts'],
     // Charter scenarios that drive real subprocesses (the install wave, and
     // journal-policy's read-only capture gate) outlive the 5s default: the
     // ingestion loop alone polls on a 5s interval, so observing that it did

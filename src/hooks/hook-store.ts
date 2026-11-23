@@ -18,9 +18,9 @@
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { hostname } from 'node:os'
-import { FlatStore } from '../flat-store.js'
+import type { FlatStore } from '../flat-store.js'
 import { openNodeSqlite, setPragma, pragmaValue } from '../persistence/node-sqlite.js'
-import { maxSupportedVersion } from '../persistence/migrations/index.js'
+import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { hasLegColumns } from '../persistence/leg-registry.js'
 import { resolveHookNamespace } from '../session-beacon.js'
 import { nsLeaseLiveFor } from '../persistence/leases.js'
@@ -64,6 +64,10 @@ export async function hookStoreOn(
     return { refused: `the store is at schema ${version} and this build writes legs at schema ${maxSupportedVersion}; `
       + (version < maxSupportedVersion ? 'its server migrates it at its next open' : 'a newer treecontext writes it') }
   }
+  // #65: the journal's graph is loaded only by a hook that opens it here,
+  // never by an ordinary fire that merely imports this module; loaded
+  // before the deadline is narrowed, so its load waits on no budget.
+  const { FlatStore } = await import('../flat-store.js')
   let namespace: string | null = null
   try {
     namespace = resolveHookNamespace(dbPath, process.ppid, sessionId ?? undefined,

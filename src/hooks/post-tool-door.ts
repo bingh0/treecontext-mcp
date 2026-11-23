@@ -1,0 +1,211 @@
+/**
+ * What the hooks door does with a tool call (#65: split from
+ * post-tool-use.ts, which loads this module only for a call the door acts
+ * on, door-tools.ts toolCallNeedsDoor): a workflow's launch and its field
+ * check, a subagent's held reply, a worker's starting call, the Agent tool's
+ * subagent named, settled and pointed to. What it does is as before; only
+ * when its graph is loaded changed.
+ */
+import type { DatabaseSync as DatabaseType } from 'node:sqlite'
+import { payloadWriter, openHookDb, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT } from './shared.js'
+import { hookStoreOn } from './hook-store.js'
+import { recordHookGap } from './gap-ledger.js'
+import { workflowLaunchOf, unwaitAgentToolSubagent, type WorkflowLaunch } from '../workflow-runs.js'
+import { checkLaunch } from '../field-check.js'
+import { replyOfCall, recordReply, settleSubagent, NOTICED_BY_AGENT_RETURN } from '../subagent-endings.js'
+import { legOf, hasLegColumns, legWriterOf } from '../persistence/leg-registry.js'
+import { returnPointerLine } from '../first-moment.js'
+import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
+import { dbg } from '../debug.js'
+import { actingSessionOf } from './fork-acting.js'
+import { noteRehomed } from '../fork-move.js'
+import { laneSessionsWithMoved } from '../fork-owner.js'
+import { replaying, replayGap } from './replay-context.js'
+import { isCodexHook } from './hook-client.js'
+import { startingCallOf, noteStartingCall } from '../worker-starts.js'
+import { agentReturned, agentToolNamed, DROPPED_LAUNCH_LOST } from './post-tool-use.js'
+
+/**
+ * D284, D285, D330: the one line the main agent receives beside the Agent
+ * tool's result when the subagent it spawned was a leg: its return, the
+ * summary row in its lane, with the leg's writer, run and key, or a line
+ * saying it left none. The tool's result itself, the subagent's own final
+ * message, is the platform's and is not touched; this line rides as the
+ * PostToolUse hook's added context, which Claude Code places next to the
+ * tool result. The subagent is named by the result's `agentId` (Claude
+ * Code's hooks reference: a foreground Agent call's tool_response carries
+ * `agentId` and `content`). A subagent with no leg facts gets no line
+ * (D305: exactly as today). Read-only, on the guard budget.
+ */
+export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agentId: string, opts?: { resolveOwner?: boolean }): string | null {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })
+    if (!hasLegColumns(db)) return null
+    // The lane's present owner (D904), read on this same connection where
+    // the caller passes the event's session: one wait under a lock, never
+    // an owner read on a connection of its own stacked before this one. An
+    // owner read that fails moves nothing: the event's own session.
+    let sessionId = eventOrOwnerSession
+    if (opts?.resolveOwner) {
+      try { sessionId = actingSessionOf(db as never, dbPath, { sessionId: eventOrOwnerSession, agentId }) } catch { /* the event's own session */ }
+    }
+    const leg = legOf(db, { sessionId, agentId })
+    if (!leg || leg.kind !== 'subagent' || (leg.run === null && leg.keyCandidates.length === 0)) return null
+    // D904: a leg a fork's link moved keeps a late stop's return row under
+    // the session the stop came in.
+    const sessions = laneSessionsWithMoved(db as never, sessionId, agentId)
+    const row = db.prepare(
+      `SELECT node_id, metadata_json FROM nodes WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?
+          AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    ).get(...sessions, agentId, SUBAGENT_SUMMARY_KIND) as { node_id: string; metadata_json: string } | undefined
+    if (!row) {
+      return `treecontext: the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${agentId}) left no summary row in the store yet; `
+        + 'its key lookup says how it ended.'
+    }
+    const m = JSON.parse(row.metadata_json) as Record<string, unknown>
+    return returnPointerLine({
+      role: leg.role, writer: typeof m['_writer'] === 'string' ? m['_writer'] : legWriterOf(leg),
+      run: typeof m['run'] === 'string' ? m['run'] : null, key: typeof m['key'] === 'string' ? m['key'] : null, summaryId: row.node_id,
+    })
+  } catch {
+    return null
+  } finally { if (db) db.close() }
+}
+
+/** The door's part of one tool call (post-tool-use.ts handlePostToolUse),
+ *  after its row is staged (or, replayed, staged already). */
+export async function toolCallAtDoor(c: {
+  input: Record<string, unknown>; failed: boolean; sessionId: unknown; toolName: string; toolInput: unknown; toolOutput: unknown
+  dbPath: string; toolUseId: string | undefined; at: number
+}): Promise<void> {
+  const { input, failed, dbPath, toolUseId, at } = c
+  const session_id = c.sessionId
+  const tool_name = c.toolName
+  const tool_input = c.toolInput
+  const tool_output = c.toolOutput
+
+  // D487, D517: a workflow's launch opens its run, by the agent that
+  // launched it, at the launch's moment, through the hooks door.
+  const launch = failed ? null : workflowLaunchOf(tool_name, tool_output)
+  // D570, D656: the field check's signs at a launch (a result with no run
+  // id; a script naming no agent type), at the launch's own moment.
+  if (!failed && tool_name === 'Workflow' && typeof session_id === 'string' && session_id !== '') {
+    noteOnRegistry(dbPath, (db) => { checkLaunch(db, { toolName: tool_name, response: tool_output, toolInput: tool_input, transcriptPath: input['transcript_path'], at, run: launch?.run ?? null }); return true }, 'the field check of a launch')
+  }
+  // The one wait of the hook: nothing below applies to the Workflow tool's
+  // own call (a reply, the Agent tool's result), so the hook ends with it.
+  if (launch !== null && typeof session_id === 'string' && session_id !== '') {
+    return openWorkflowRunAt(dbPath, session_id, launch, input, toolUseId ?? null, at)
+  }
+
+  // D492, D493: a subagent's reply to its caller through its own tool
+  // call (a structured reply, the hand-back tool) is kept on its
+  // registration, the evidence its stop's summary is read from: the stop
+  // event does not carry it.
+  const { agentId: callerAgent } = payloadWriter(input)
+  const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
+  if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
+    noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: callerAgent }), agentId: callerAgent }, reply, at), 'reply held')
+  }
+
+  // D507, D530: a Bash call whose command runs `treecontext run`, made by a
+  // subagent or by a worker's own client, is a worker's starting call: it
+  // is noted on its starter's registration and the worker it started is
+  // tied to it where the evidence allows (worker-starts.ts). Only such a
+  // call costs a registry write; nothing here can fail the worker's start,
+  // which has already happened.
+  const starting = typeof session_id === 'string' && session_id !== ''
+    ? startingCallOf({ toolName: tool_name, toolInput: tool_input, response: tool_output, callId: toolUseId ?? null, at, durationMs: input['duration_ms'], failed: failed || input['is_interrupt'] === true })
+    : null
+  if (starting !== null) {
+    noteOnRegistry(dbPath, (db) => noteStartingCall(db, { sessionId: callerAgent ? actingSessionOf(db, dbPath, { sessionId: session_id as string, agentId: callerAgent }) : session_id as string, agentId: callerAgent ?? null, call: starting }), 'a worker\'s starting call noted')
+  }
+
+  // D669: the Agent tool's result names the subagent it ran (its return,
+  // or its background launch): that subagent is the Agent tool's, no
+  // workflow's, and a lane that waited for its run is a plain one again.
+  const named = failed || isCodexHook() ? null : agentToolNamed(tool_name, tool_output)
+  if (named && typeof session_id === 'string' && session_id !== '') {
+    noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, actingSessionOf(db, dbPath, { sessionId: session_id, agentId: named }), named, at), 'agent-tool subagent is no workflow\'s')
+  }
+
+  // D330: the pointer to a leg's return rides on the Agent tool's result.
+  const spawned = failed ? null : agentReturned(tool_name, tool_output)
+  // D547: the Agent tool returned, so the subagent it ran in the
+  // foreground is over; one still live sent no stop event (a turn limit,
+  // a stop the client did not report): settled now, by this event.
+  if (spawned && typeof session_id === 'string' && session_id !== '' && !isCodexHook()) {
+    noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: spawned }), agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
+  }
+  if (spawned && typeof session_id === 'string') {
+    const line = legPointerFor(dbPath, session_id, spawned, { resolveOwner: true })
+    if (line && replaying() !== null) {
+      // The moment to add a line beside the tool's result has passed.
+      replayGap({
+        hook: 'post-tool-use', sessionId: session_id, lost: `The line pointing the main agent to the summary of the leg it ran (agent ${spawned}) was not added beside the Agent tool's result.`,
+      })
+    } else if (line) {
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: line } }) + '\n')
+    }
+  }
+}
+
+/** One registry write of a subagent's ending evidence, on its own short
+ *  connection and the hook's budget; a store that cannot take it loses only
+ *  this evidence (the call's own row is staged above), said in the debug
+ *  log. */
+function noteOnRegistry(dbPath: string, write: (db: DatabaseType) => boolean, what: string): void {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath)
+    const done = write(db)
+    dbg('hook:post-tool', done ? what : `${what}: nothing to change`)
+  } catch (err) {
+    dbg('hook:post-tool', `${what} FAILED`, { error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
+/**
+ * Open a workflow's run at its launch (workflow-runs.ts), through the hooks
+ * door on the hook's own budget. A store the door may not write (another
+ * schema, a refused write) leaves the launch to the gap ledger, never
+ * silently away (D314); the launch's own tool row is staged as before.
+ */
+async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: WorkflowLaunch, input: Record<string, unknown>, callId: string | null, at: number): Promise<void> {
+  const { agentId, agentType } = payloadWriter(input)
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath)
+    const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
+    if (!opened || 'refused' in opened) {
+      const why = opened && 'refused' in opened ? opened.refused : 'the store carries no registry for legs and runs'
+      dbg('hook:post-tool', 'workflow run not opened — recorded as a capture gap', { run: launch.run, why })
+      recordHookGap(dbPath, { hook: 'post-tool-use', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error: why, lost: DROPPED_LAUNCH_LOST })
+      return
+    }
+    try {
+      const sessionTranscript = typeof input['transcript_path'] === 'string' && input['transcript_path'] !== '' ? input['transcript_path'] : null
+      const r = opened.store.openWorkflowRun({ sessionId, launch, at, agentId: agentId ?? null, agentType: agentType ?? null, launchCallId: callId, sessionTranscript })
+      dbg('hook:post-tool', 'workflow run opened', { run: launch.run, opened: r.opened, joined: r.joined })
+      // D904: a launch of the original made before the fork started and
+      // landing after the move (a held one, replayed) is the fork's: its
+      // launch row goes there and the link's moved set names it; the run's
+      // open row keeps the session the client sent.
+      if (r.launched && launch.taskId !== null) {
+        const owner = actingSessionOf(db, dbPath, { sessionId, taskId: launch.taskId, start: true })
+        if (owner !== sessionId) noteRehomed(db, owner, sessionId, { task: launch.taskId })
+      }
+    } finally {
+      await opened.store.close()
+    }
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err)
+    dbg('hook:post-tool', 'workflow run open FAILED — recorded as a capture gap', { run: launch.run, error })
+    recordHookGap(dbPath, { hook: 'post-tool-use', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error, lost: DROPPED_LAUNCH_LOST })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}

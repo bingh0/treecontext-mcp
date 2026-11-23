@@ -591,7 +591,7 @@ describe('the upgrade\'s window, told (rulings of 2026-11-20)', () => {
     const locker = await lockStore(w as never, 'writes')
     const t0 = Date.now()
     // A hook that started just now has its whole 7 s write budget left.
-    expect(passNoticeOf(w.dbPath!, 's-locked', Date.now())).toBeNull()
+    expect(await passNoticeOf(w.dbPath!, 's-locked', Date.now())).toBeNull()
     const ms = Date.now() - t0
     expect(ms, `the take waited ${ms} ms`).toBeLessThan(PASS_NOTICE_TAKE_MS + 1500)
     await killAndReap(locker)
