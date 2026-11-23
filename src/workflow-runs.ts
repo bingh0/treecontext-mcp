@@ -964,13 +964,13 @@ export function unwaitAgentToolSubagent(db: RegistryHandle, sessionId: string, a
 /** How many lanes wait for their run with `run` among the runs they could
  *  belong to (D669, R2: a lane that began to wait while the run was not
  *  one its session could hold it in is not one of the run's unknowns). */
-export function waitingLanesOf(db: RegistryHandle, run: string): number {
+export function waitingLanesOf(db: RegistryHandle, run: string, laneHere?: (lane: { session_id: string; agent_id: string }) => boolean): number {
   if (!hasWorkflowPlacement(db) || !hasWorkflowCandidates(db)) return 0
-  const r = db.prepare(
-    `SELECT COUNT(*) AS n FROM session_registry WHERE workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL
-        AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,
-  ).get(run) as { n: number }
-  return r.n
+  const where = `workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL
+        AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`
+  if (laneHere === undefined) return (db.prepare(`SELECT COUNT(*) AS n FROM session_registry WHERE ${where}`).get(run) as { n: number }).n
+  // One namespace's lanes alone (workflow-run-census.ts namespaceOfRun, D196).
+  return (db.prepare(`SELECT session_id, agent_id FROM session_registry WHERE ${where}`).all(run) as Array<{ session_id: string; agent_id: string }>).filter(laneHere).length
 }
 
 /** Whether any lane's rows wait to be stamped anew: one read of the

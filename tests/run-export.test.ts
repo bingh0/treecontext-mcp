@@ -364,6 +364,29 @@ describe('a leg that ran on another machine comes back by the handoff (D310, D34
     expect(captured[0]!.writer).toBe('imported from whole.json')
   })
 
+  it('the whole form goes on from the importer to a third store: the remote leg\'s captured row still reaches the run (#32 across hops)', async () => {
+    const laptop = await open('laptop')
+    await laptop.openRun({ run: 'r1', by: 'harness', at: 1_000 })
+    const build = await open('build')
+    const leg = await build.registerWorker({
+      door: 'library', ticket: { parent: { id: 'bp' }, run: 'r1', key: 'k', role: 'builder', checkpointer: 'builder', mintedAt: 1_999 }, process: here, at: 2_000,
+    })
+    const ref = { sessionId: leg.sessionId, agentId: WORKER_AGENT_ID }
+    const call = await build.insert('$ ls\nremote output', { leg: ref, createdAt: 2_010, metadata: { source: 'auto-capture', role: 'tool', tool_name: 'Bash' } })
+    await build.writeCheckpoint('state: remote work', { run: 'r1', key: 'k', leg: ref, at: 2_020 })
+    const hop = (s: FlatStore): string => buildHandoff(s, { run: 'r1', form: 'whole', project: 'proj', path: 'whole.json' }).text
+    const first = hop(build)
+    await build.close()
+    await laptop.importJson(first, { label: 'whole.json', handoff: { file: 'whole.json', importer: 'laptop' }, fromFile: true })
+    const second = hop(laptop)
+    await laptop.close()
+    const third = await open('third')
+    await third.importJson(second, { label: 'whole.json', handoff: { file: 'whole.json', importer: 'third' }, fromFile: true })
+    await third.close()
+    const rows = raw<{ node_id: string; leg_session: string | null; kind: string | null }>('third', RUN_ROWS_SQL, 'r1', 'r1')
+    expect(rows.filter((r) => r.kind === null).map((r) => [r.node_id, r.leg_session])).toEqual([[call.nodeId, leg.sessionId]])
+  })
+
   it('a hand-edited file cannot register a leg it is not: its claim is counted as arrived by import, never run as a registration', async () => {
     const laptop = await open('laptop')
     await laptop.openRun({ run: 'r1', by: 'harness', at: 1_000 })

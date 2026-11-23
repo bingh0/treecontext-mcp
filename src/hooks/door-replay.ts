@@ -24,7 +24,8 @@
  */
 import type { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../flat-store.js'
-import { openNodeSqlite, markAfterBegin } from '../persistence/node-sqlite.js'
+import { openNodeSqlite, markAfterBegin, checkWriteSchema } from '../persistence/node-sqlite.js'
+import { SchemaVersionError } from '../errors/index.js'
 import {
   DOOR_EVENT_KIND, HELD_EVENTS_TABLE, landingLedgerId, insertHeldEvent, settlePendingEvents, doorEventName, addToReplayReport, countCutEvent, settleCutGaps, type HeldEvent, type PendingSettled,
 } from '../persistence/held-events.js'
@@ -98,6 +99,9 @@ export class DoorReplayer {
     let yielded = false
     const tripwire = setImmediate(() => { yielded = true })
     try {
+      // D928: the replay's writes are savepoints inside this transaction,
+      // so the store's schema is checked here, under the write lock.
+      checkWriteSchema(raw)
       const ledgerId = landingLedgerId(raw, e.ledgerId ?? '', e.receivedAt)
       if (ledgerId === null || raw.prepare(`SELECT 1 FROM ${HELD_EVENTS_TABLE} WHERE ledger_id = ?`).get(ledgerId) !== undefined) {
         raw.exec('ROLLBACK')
@@ -186,7 +190,12 @@ export async function settleWaitingEvents(raw: DatabaseSync, db: Parameters<type
       ...opts, replay: (e) => replayer.replay(e),
       onSessionsDone: (sessions) => { settleCutGaps(raw, dbPath, sessions) },
     })
-    if (out.setAside > 0) { try { addToReplayReport(raw, { setAside: out.setAside }) } catch { /* counted next time */ } }
+    if (out.setAside > 0) {
+      try { addToReplayReport(raw, { setAside: out.setAside }) } catch (err) {
+        if (err instanceof SchemaVersionError) throw err
+        /* counted next time */
+      }
+    }
     return out
   } finally {
     await replayer.close()

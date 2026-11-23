@@ -665,8 +665,15 @@ export interface RunWorker {
   ended: string | null
   noticedAt: number | null
   noticedBy: string | null
-  /** Its newest summary row, by id and moment, or null. */
-  summary: { id: string; at: number } | null
+  /** Its newest summary row, by id and moment, or null. For a worker that
+   *  arrived by import, the file its summary row came from (the importer's
+   *  mark), so the row is never read as one of this store's. */
+  summary: { id: string; at: number; importedFrom?: string | null } | null
+  /** D310, D343, D957: the worker ran elsewhere and arrived by import,
+   *  flagged as an imported leg is: the file it came from as the importer
+   *  recorded it (`_handoff_file`, never the file's own claim of its
+   *  sender) and its registration row. Absent for a worker registered here. */
+  imported?: { file: string | null; nodeId: string }
 }
 
 interface RawWorker {
@@ -765,6 +772,45 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
   })
 }
 
+/** The imported registration rows of a run's workers (importedWorkersOfRun
+ *  reads its workers from them; FlatStore.runRows forwards them with the
+ *  run, #34 of the beta.5 review): each row's id, the lane the import filed
+ *  it in, and the leg its file claims, whose claimed starter names this
+ *  run. A worker in `held` (this store's own registry holds it) is left
+ *  out. */
+export function importedWorkerRowsOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): Array<{ nodeId: string; lane: string | null; leg: LegRegistration; file: string | null }> {
+  let rows: Array<{ node_id: string; metadata_json: string }>
+  try {
+    rows = db.prepare(
+      `SELECT node_id, metadata_json FROM nodes WHERE ${treeId === null ? '' : 'tree_id = ? AND '}json_extract(metadata_json, '$.kind') = ?
+         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.kind') = 'worker'
+         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?`,
+    ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ node_id: string; metadata_json: string }>
+  } catch { return [] }
+  return rows.flatMap((r) => {
+    try {
+      const m = JSON.parse(r.metadata_json) as Record<string, unknown>
+      const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
+      const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
+      const file = typeof m['_handoff_file'] === 'string' ? m['_handoff_file'] : null
+      return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ nodeId: r.node_id, leg, lane, file }] : []
+    } catch { return [] }
+  })
+}
+
+/** An imported worker's newest summary row in the lane the import filed
+ *  it in, with the file it came from as the importer recorded it. */
+function importedSummaryOf(db: RegistryHandle, lane: string): { id: string; at: number; importedFrom: string | null } | null {
+  const s = summaryOf(db, lane)
+  if (s === null) return null
+  let file: string | null = null
+  try {
+    const r = db.prepare("SELECT json_extract(metadata_json, '$._handoff_file') AS f FROM nodes WHERE node_id = ?").get(s.id) as { f: unknown } | undefined
+    file = typeof r?.f === 'string' ? r.f : null
+  } catch { file = null }
+  return { ...s, importedFrom: file }
+}
+
 /**
  * The workers of a run an import brought (unit 18's review, point 4): read
  * from the imported registration rows the way a run's imported legs are
@@ -774,26 +820,11 @@ export function workerLegsOfWorkflowRun(db: RegistryHandle, run: string): LegReg
  * store's own registry holds is read from there, never twice.
  */
 export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: number | null, held: ReadonlySet<string>): RunWorker[] {
-  let rows: Array<{ metadata_json: string }>
-  try {
-    rows = db.prepare(
-      `SELECT metadata_json FROM nodes WHERE ${treeId === null ? '' : 'tree_id = ? AND '}json_extract(metadata_json, '$.kind') = ?
-         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.kind') = 'worker'
-         AND json_extract(metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.started_by.workflow_run') = ?`,
-    ).all(...(treeId === null ? [] : [treeId]), LEG_REGISTRATION_KIND, run) as Array<{ metadata_json: string }>
-  } catch { return [] }
-  const legs = rows.flatMap((r) => {
-    try {
-      const m = JSON.parse(r.metadata_json) as Record<string, unknown>
-      const leg = legFromFacts(((m[HANDOFF_CLAIMS_KEY] ?? {}) as Record<string, unknown>)[LEG_REGISTRATION_KEY])
-      const lane = typeof m['session_id'] === 'string' ? m['session_id'] : null
-      return leg !== null && leg.startedBy && !held.has(leg.sessionId) ? [{ leg, lane }] : []
-    } catch { return [] }
-  })
+  const legs = importedWorkerRowsOfRun(db, run, treeId, held)
   const ids = new Set(legs.map((l) => l.leg.sessionId))
   const seen = new Set<string>()
   const out: RunWorker[] = []
-  for (const { leg, lane } of legs) {
+  for (const { leg, lane, nodeId, file } of legs) {
     if (seen.has(leg.sessionId)) continue
     seen.add(leg.sessionId)
     const under = leg.startedBy!.lane
@@ -803,7 +834,8 @@ export function importedWorkersOfRun(db: RegistryHandle, run: string, treeId: nu
       placedBy: leg.startedBy!.src === 'declared' ? 'declared' : (leg.startedBy!.src as TiedBy | null) ?? TIED_BY_COMMAND, call: leg.startedBy!.call, declaredParent: declared,
       parentsDiffer: leg.startedBy!.src !== 'declared' && declared !== null && declared !== under,
       startedAt: leg.startedAt, stoppedAt: leg.stoppedAt, ended: leg.ended, noticedAt: leg.noticedAt, noticedBy: leg.noticedBy,
-      summary: lane !== null ? summaryOf(db, lane) : null,
+      summary: lane !== null ? importedSummaryOf(db, lane) : null,
+      imported: { file, nodeId },
     })
   }
   return out

@@ -33,10 +33,13 @@ export function keepClientWords(db: RegistryHandle, taskId: string, words: Clien
   db.prepare('INSERT OR REPLACE INTO store_config (key, value) VALUES (?, ?)').run(CLIENT_WORDS_PREFIX + taskId, JSON.stringify(words))
 }
 
-/** The client's words kept for any launch of a run, the newest; null for none. */
-export function clientWordsOfRun(db: RegistryHandle, run: string): ClientWords | null {
+/** The client's words kept for any launch of a run, the newest; null for
+ *  none. `launchedHere` keeps to the launches of one namespace's sessions
+ *  (workflow-run-census.ts namespaceOfRun, D196); every launch by default. */
+export function clientWordsOfRun(db: RegistryHandle, run: string, launchedHere: (session: string) => boolean = () => true): ClientWords | null {
   try {
-    const tasks = (db.prepare('SELECT task_id FROM workflow_launches WHERE run = ?').all(run) as Array<{ task_id: string }>).map((r) => r.task_id)
+    const tasks = (db.prepare('SELECT task_id, session_id FROM workflow_launches WHERE run = ?').all(run) as Array<{ task_id: string; session_id: string }>)
+      .filter((r) => launchedHere(r.session_id)).map((r) => r.task_id)
     let best: ClientWords | null = null
     for (const t of tasks) {
       const r = db.prepare('SELECT value FROM store_config WHERE key = ?').get(CLIENT_WORDS_PREFIX + t) as { value: string } | undefined

@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { redirectHome } from '../helpers/home.js'
 
 vi.mock('node:sqlite', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:sqlite')>()
@@ -23,9 +24,9 @@ const { approvalsChoice } = await import('../../src/server/tool-approvals.js')
 const { installStateLocked, installStateUnreadable, readInstallState, repairInstallState, updateInstallState } = await import('../../src/server/install-state.js')
 
 const homes: string[] = []
-const prevHome = process.env['HOME']
+const restores: Array<() => void> = []
 afterEach(() => {
-  if (prevHome === undefined) delete process.env['HOME']; else process.env['HOME'] = prevHome
+  for (const restore of restores.splice(0)) restore()
   for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true })
 })
 
@@ -35,7 +36,7 @@ describe('a record that cannot be locked', () => {
     homes.push(home)
     mkdirSync(join(home, '.treecontext'))
     writeFileSync(join(home, '.treecontext', 'install-state.db'), '')
-    process.env['HOME'] = home
+    restores.push(redirectHome(home))
     expect(Object.keys(readInstallState().toolApprovals?.unknown ?? {}).sort()).toEqual(['agy', 'claude', 'codex'])
     expect(approvalsChoice('claude')).toMatchObject({ state: 'unknown', why: 'locked' })
     expect(installStateUnreadable()).toBe(true)
