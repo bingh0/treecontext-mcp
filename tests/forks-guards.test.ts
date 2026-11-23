@@ -19,7 +19,7 @@ import { registerSelf, registerSubagent } from '../src/persistence/session-regis
 import { recordForkLink, forkLinkOf, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
 import { conversationContinuing } from '../src/fork-history-read.js'
-import { actOnSessionEnd, noticeGoneSessions, settleGoneSession } from '../src/session-ends.js'
+import { actOnSessionEnd, noticeGoneSessions, recordClearLink, settleGoneSession } from '../src/session-ends.js'
 import { noteListedTasks, joinableWorkflowRunsOf } from '../src/workflow-runs.js'
 import { unlistedByOfSessionStop } from '../src/subagent-endings.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
@@ -847,7 +847,9 @@ describe('Argon\'s action probes (A1 to A3) as regression rows: after the move e
     .map((r) => `${r.task_id}@${r.session_id}:${r.ended_at !== null ? 'ended' : r.unlisted_at !== null ? `unlisted${r.unlisted_at}` : 'open'}`).join(' ')
   const A = (db: DatabaseSync): string => (db.prepare("SELECT session_id, agent_id, ended, stopped_at FROM session_registry WHERE agent_id != '' ORDER BY agent_id").all() as Array<{ session_id: string; agent_id: string; ended: string | null; stopped_at: number | null }>)
     .map((r) => `${r.agent_id}@${r.session_id}:${r.ended ?? (r.stopped_at !== null ? 'stopped' : 'live')}`).join(' ')
-  const clear = (db: DatabaseSync, to: string, from: string): void => { db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(`session_chain:${to}`, JSON.stringify(from)) }
+  // The /clear's link as the session-start hook writes it (D966: it carries
+  // what the earlier session holds open), the start having read no process.
+  const clear = (db: DatabaseSync, to: string, from: string): void => { recordClearLink(db as never, to, from, { met: null }) }
   const goneOnly = (p: number): never => ({ host: () => hostname(), exists: (x: number) => (x === p ? false : null), startMoment: () => null, startToken: () => null, pidNamespace: () => null }) as never
   it('A1a: S1 -/clear-> S2 -/branch-> S3: the resumed S1\'s start and its empty list leave what S3 took', async () => {
     const { db } = await fresh()
@@ -898,10 +900,12 @@ describe('Argon\'s action probes (A1 to A3) as regression rows: after the move e
     }
     const b = await run(await branched(null, 999_991))
     expect(b).toBe(await run(await control(null, 999_991)))
-    // As before forks, a /clear line's earlier session with no process
-    // recorded is never found gone, its successor's gone notice stopping
-    // only its own work: left open (a /clear line's rule, not a fork's).
-    expect(b).toBe('t1@S2:open | s2@S2:live')
+    // D966 amends D902: a /clear line's earlier session with no process
+    // recorded is never found gone itself (D648), but its successor's gone
+    // notice stops the work the successor carried from it, as an exit does,
+    // equal to the control where the work was launched in the session that
+    // was killed.
+    expect(b).toBe('t1@S2:unlisted400 | s2@S2:no-stop')
   })
   it('A3: the branch\'s empty list unlists what it took and settles its lanes, as a session\'s own list does', async () => {
     const { db } = await fresh()

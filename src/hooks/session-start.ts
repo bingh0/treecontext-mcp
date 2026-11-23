@@ -5,7 +5,7 @@ import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
-import { hookNowSec, buildClearPacket, localDateOf, markNudged, recordSessionLink, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
+import { hookNowSec, buildClearPacket, localDateOf, markNudged, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
 import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, selfOf, type GitSelf } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf } from './git-self.js'
@@ -22,7 +22,7 @@ import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal } from './admiss
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink } from '../session-ends.js'
 import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { markMovedFromLink, pruneMovedFrom } from '../fork-owner.js'
@@ -195,7 +195,10 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
  *  subagents not yet ended; they work on into the new session. */
 export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
   for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear' })
+    // D966: only what the session holds: a resume of a session that a /clear
+    // continued never retires what the /clear carried to its continuation
+    // (`carried_by`), and retires what a /clear carried to it.
+    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', held: true })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }
@@ -255,6 +258,9 @@ export function chainThroughPending(db: DatabaseType, dbPath: string, sessionId:
 function processStartOf(pid: number): { start: number | null; token: string | null } | null {
   try { const r = processReadings(hostProbe, pid); return { start: r.start, token: r.token } } catch { return null }
 }
+function processStartOrNull(pid: number): { start: number | null; token: string | null } {
+  return processStartOf(pid) ?? { start: null, token: null }
+}
 
 /** A start that waited out an outage (the owner's ruling of 2026-11-21),
  *  replayed by this build's drain at the start's own moment: what the live
@@ -292,7 +298,14 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
       dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
     }
   }
-  if (source === 'clear' && predecessor !== null) recordSessionLink(db, sessionId, predecessor)
+  // D966: the link carries what the predecessor holds open, in one write;
+  // the process the start met (its pid and its start as read then) tells
+  // whether the predecessor was started again elsewhere before this replay.
+  if (source === 'clear' && predecessor !== null) {
+    const then = extra?.['proc'] as { start?: number | null; token?: string | null } | null | undefined
+    const met = typeof pid === 'number' && then !== undefined && then !== null && typeof then === 'object' ? { pid, start: then.start ?? null, token: then.token ?? null } : null
+    recordClearLink(db as never, sessionId, predecessor, { met })
+  }
   if (source !== 'compact') {
     retireLeftLive(db, sessionId, predecessor, source, at)
     // A fork's start held through an outage is linked at its replay as it
@@ -786,7 +799,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           const now = new Date()
           const localDate = localDateOf(now)
           if (predecessor && held === null) {
-            try { recordSessionLink(db, sessionId, predecessor) } catch (err) {
+            // D966: the link carries what the predecessor holds open, in one
+            // write, judged against the client process this start met.
+            try { recordClearLink(db as never, sessionId, predecessor, { met: { pid: process.ppid, ...processStartOrNull(process.ppid) } }) } catch (err) {
               dbg('hook:session-start', 'session link write FAILED — chain read from the beacon alone', { error: messageOf(err) })
             }
           }

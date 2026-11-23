@@ -54,3 +54,18 @@ edit in `runs-mixed`: the exported file names its exporter as this machine's
 `user@host`, replaced by `dev@host` throughout before the import. `strings` over each finds no home directory, user or
 host name. Read by the journal-workflow-continuity binding of the upgrade's
 pass (D541, D548) and tests/run-by-pass.test.ts.
+
+## Schema 49 (commit 71e09c5, recorded 2026-11-23, Linux)
+
+`schema-49/open-clear-lines/treecontext.db`: a store written at schema 49
+by the build of commit 71e09c5, the last before migration 050, made by
+`make-open-clear-lines-store.ts` (beside it) running that commit's own
+`src` (`FlatStore`, `registerSelf`, `recordSessionProcess`,
+`recordSessionLink`, `registerSubagent`, `actOnSessionEnd`), then copied
+out with `VACUUM INTO`. It holds three `/clear` lines whose work is still
+open: S1 to S2 in one client process with a launch of S1 landing after the
+link; B1 to B2 with B1 resumed in another process and launching there; C1
+to C2 with no process recorded. The client process is given by a probe
+(host `host`); the sessions' folder is `/x`. `strings` over it finds no
+home directory, user or host name. Read by tests/persistence/migration-050.test.ts.
+

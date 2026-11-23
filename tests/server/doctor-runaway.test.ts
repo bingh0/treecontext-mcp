@@ -11,7 +11,7 @@
  * reads them.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -22,6 +22,7 @@ import { FlatStore } from '../../src/flat-store.js'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { LeaseClient, DRAIN_LEASE_TTL_SECS } from '../../src/persistence/leases.js'
 import { MAX_INGEST_ATTEMPTS } from '../../src/persistence/capture-constants.js'
+import { allBindings } from '../helpers/bindings-dir.js'
 
 const homes: string[] = []
 afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }) })
@@ -34,8 +35,8 @@ async function runawayDoctor(lease: { host: string; expire: boolean }): Promise<
     input: JSON.stringify({ session_id: 'cc-runaway', cwd: TS_ROOT, hook_event_name: 'UserPromptSubmit', prompt: 'binds this directory' }),
   })
   expect(hook.status, hook.out).toBe(0)
-  const bindings = JSON.parse(readFileSync(join(home, '.treecontext', 'bindings.json'), 'utf8')) as { projects: Record<string, { store: string }> }
-  const dbPath = join(storesDirIn(home), Object.values(bindings.projects)[0]!.store, 'treecontext.db')
+  const bindings = allBindings(join(home, '.treecontext', 'bindings.json'))
+  const dbPath = join(storesDirIn(home), Object.values(bindings)[0]!.store, 'treecontext.db')
   const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true })
   try {
     const id = store.store.insertStaging({ sessionId: 'cc-runaway', role: 'user', content: 'stuck', timestamp: Date.now() / 1000 - 3600 })

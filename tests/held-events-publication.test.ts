@@ -38,7 +38,7 @@ function store(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
   const path = join(dir, 'treecontext.db')
-  climbTo44(path, 49)
+  climbTo44(path, 50)
   return path
 }
 
