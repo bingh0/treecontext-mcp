@@ -62,14 +62,10 @@ export interface MigrationOptions {
   schemaCeiling?: number
 }
 
-/** The one line a server built for `ceiling` says when the store it
- *  serves has been migrated to `storeVersion` past it (D265): the tool
- *  reply, and the drain's warning, so the agent and the log read the
- *  same sentence. */
-export function newerSchemaLine(storeVersion: number, ceiling: number): string {
-  return `This store was migrated by a newer treecontext (schema ${storeVersion}; this build understands ${ceiling}). `
-    + 'Restart this session to use it.'
-}
+/** The one line a server says when its store is newer than its build
+ *  (D265, D928): defined once, beside SchemaVersionError, which carries it;
+ *  re-exported here for the callers that read it with the migrations. */
+export { newerSchemaLine } from '../errors/index.js'
 
 export interface MigrationReport {
   from: number

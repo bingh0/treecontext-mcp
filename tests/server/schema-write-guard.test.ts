@@ -20,7 +20,7 @@ import { newerSchemaLine } from '../../src/persistence/migrations.js'
 import { LeaseClient, DRAIN_LEASE_TTL_SECS } from '../../src/persistence/leases.js'
 import { registerSelf } from '../../src/persistence/session-registry.js'
 import { decodeContent } from '../../src/persistence/content-codec.js'
-import { SchemaVersionError } from '../../src/errors/index.js'
+import { SchemaVersionError, newerSchemaLine as errorsNewerSchemaLine } from '../../src/errors/index.js'
 import { climbTo44 } from '../helpers/store-at-44.js'
 import { claimHookGaps, ledgerPaths } from '../../src/hooks/gap-ledger.js'
 import {
@@ -62,7 +62,36 @@ function queryRaw<T>(dbPath: string, sql: string, ...params: unknown[]): T[] {
   }
 }
 
+/** The raw handle's schema read watched, as in the race row above: when
+ *  armed, the next read of `user_version` first tries an upgrade on a
+ *  second connection that does not wait. Installed before the handle's
+ *  first check, which prepares (and keeps) that read. */
+function watchSchemaRead(raw: DatabaseSync, dbPath: string): { arm: () => void; tried: Array<'raised' | 'refused'> } {
+  const prepare = raw.prepare.bind(raw)
+  let armed = false
+  const tried: Array<'raised' | 'refused'> = []
+  raw.prepare = ((sql: string) => {
+    const stmt = prepare(sql)
+    if (sql !== 'PRAGMA user_version') return stmt
+    const get = stmt.get.bind(stmt)
+    stmt.get = ((...args: never[]) => {
+      if (armed) {
+        armed = false
+        const other = new DatabaseSync(dbPath, { timeout: 0 })
+        try { setPragma(other, `user_version = ${NEXT_VERSION}`); tried.push('raised') } catch { tried.push('refused') } finally { other.close() }
+      }
+      return get(...args)
+    }) as typeof stmt.get
+    return stmt
+  }) as typeof raw.prepare
+  return { arm: () => { armed = true }, tried }
+}
+
 describe('D928: in-transaction schema check closes the upgrade window', () => {
+  it('the restart line is defined once: the migrations\' newerSchemaLine is the errors\' own, so the refusal and the tool reply cannot drift apart', () => {
+    expect(newerSchemaLine).toBe(errorsNewerSchemaLine)
+  })
+
   it('drain (#4): an upgrade after the tick\'s lock-free check leaves the staged row unclaimed for the newer build', async () => {
     const { dbPath } = tempStorePath('tc-guard-drain-')
     const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true })
@@ -528,6 +557,119 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
       const after = claimHookGaps(dbPath, { graceMs: 0 })
       expect(after.gaps.map((g) => g.hook)).toEqual(['upgrade-window'])
       after.done()
+    })
+
+    it('(b) the replay checks after its own BEGIN IMMEDIATE holds the lock: an upgrade tried at the check is refused, never slips under the replay', async () => {
+      const { dbPath, raw } = checkedStore('tc-guard-replay-race-')
+      const watch = watchSchemaRead(raw, dbPath)
+      const replayer = new DoorReplayer(raw, dbPath)
+      cleanups.push(() => replayer.close())
+      const prompt = { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'a prompt replayed while an upgrade is tried', prompt_id: 'p1' }
+      const held: HeldEvent = {
+        kind: DOOR_EVENT_KIND, sessionId: 'S1', payload: JSON.stringify(prompt), cut: null, receivedAt: 1, ledgerId: 'door-1',
+        door: { hook: 'user-prompt-submit', shape: 'whole', namespace: null, client: 'claude-code', schema: 37 },
+      }
+      // An earlier event first: the replayer's store is opened by it (that
+      // open reads the schema too), so the armed read below is the replay's
+      // own check.
+      expect(await replayer.replay({ ...held, ledgerId: 'door-0', payload: JSON.stringify({ ...prompt, prompt_id: 'p0' }) })).toBe(true)
+      watch.arm()
+      expect(await replayer.replay(held)).toBe(true)
+      expect(watch.tried).toEqual(['refused'])
+      expect(queryRaw(dbPath, 'PRAGMA user_version')).toEqual([{ user_version: maxSupportedVersion }])
+      expect(queryRaw(dbPath, 'SELECT ledger_id FROM held_events ORDER BY ledger_id')).toEqual([{ ledger_id: 'door-0' }, { ledger_id: 'door-1' }])
+    })
+
+    it('(b) a write alone on the raw handle (inCheckedWrite: the replay report, the cut-field gap) checks after its BEGIN IMMEDIATE holds the lock', () => {
+      const { dbPath, raw } = checkedStore('tc-guard-alone-race-')
+      const watch = watchSchemaRead(raw, dbPath)
+      watch.arm()
+      addToReplayReport(raw, { replayed: 1 })
+      expect(watch.tried).toEqual(['refused'])
+      countCutEvent(raw, 'S1', ['tool_response'], 10)
+      watch.arm()
+      settleCutGaps(raw, dbPath)
+      expect(watch.tried).toEqual(['refused', 'refused'])
+      expect(queryRaw(dbPath, 'PRAGMA user_version')).toEqual([{ user_version: maxSupportedVersion }])
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'door_cut:S1'")).toEqual([])
+    })
+  })
+
+  describe('a top-level SAVEPOINT on a checked connection is a checked begin (note 2 of the review of D928)', () => {
+    function checkedDb(prefix: string): { dbPath: string; db: ReturnType<typeof openNodeSqlite> } {
+      const { dbPath } = tempStorePath(prefix)
+      climbTo44(dbPath, maxSupportedVersion)
+      const db = openNodeSqlite(new DatabaseSync(dbPath))
+      db.setWriteSchemaCeiling!(maxSupportedVersion)
+      cleanups.push(() => db.close())
+      return { dbPath, db }
+    }
+
+    it('a SAVEPOINT opened on a store upgraded before it is refused, by prepare or by exec, and leaves no transaction open', () => {
+      const { dbPath, db } = checkedDb('tc-guard-sp-')
+      raiseSchemaVersion(dbPath)
+      expect(() => db.prepare('SAVEPOINT sp').run()).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+      expect(() => db.exec('SAVEPOINT sp')).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+      // Several statements led by the SAVEPOINT: none after it runs.
+      expect(() => db.exec("SAVEPOINT sp; INSERT INTO store_config (key, value) VALUES ('sp-exec', '1'); RELEASE sp")).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'sp-exec'")).toEqual([])
+    })
+
+    it('the review\'s probe: an INSERT after a top-level SAVEPOINT is never written on a newer store', () => {
+      const { dbPath, db } = checkedDb('tc-guard-sp-probe-')
+      raiseSchemaVersion(dbPath)
+      try { db.prepare('SAVEPOINT sp').run() } catch { /* refused */ }
+      try { db.prepare("INSERT INTO store_config (key, value) VALUES ('sp-probe', '1')").run() } catch { /* refused */ }
+      try { db.prepare('RELEASE sp').run() } catch { /* no such savepoint */ }
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'sp-probe'")).toEqual([])
+    })
+
+    it('the check runs once the SAVEPOINT\'s transaction holds the write lock: an upgrade tried at the check is refused', () => {
+      const { dbPath } = tempStorePath('tc-guard-sp-race-')
+      climbTo44(dbPath, maxSupportedVersion)
+      const raw = new DatabaseSync(dbPath)
+      const watch = watchSchemaRead(raw, dbPath)
+      const db = openNodeSqlite(raw)
+      db.setWriteSchemaCeiling!(maxSupportedVersion)
+      cleanups.push(() => db.close())
+      watch.arm()
+      db.prepare('SAVEPOINT sp').run()
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('sp-race', '1')").run()
+      db.prepare('RELEASE sp').run()
+      expect(watch.tried).toEqual(['refused'])
+      expect(db.inTransaction).toBe(false)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'sp-race'")).toEqual([{ key: 'sp-race' }])
+      expect(queryRaw(dbPath, 'PRAGMA user_version')).toEqual([{ user_version: maxSupportedVersion }])
+    })
+
+    it('the ordinary case: a top-level SAVEPOINT at this build\'s schema works as SQLite\'s own (RELEASE commits, ROLLBACK TO keeps the transaction), and one inside a transaction is untouched', () => {
+      const { dbPath, db } = checkedDb('tc-guard-sp-ok-')
+      db.exec('SAVEPOINT a')
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('sp-a', '1')").run()
+      db.exec('ROLLBACK TO a')
+      expect(db.inTransaction).toBe(true)
+      db.prepare("INSERT INTO store_config (key, value) VALUES ('sp-b', '1')").run()
+      db.exec('RELEASE a')
+      expect(db.inTransaction).toBe(false)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key LIKE 'sp-%'")).toEqual([{ key: 'sp-b' }])
+      db.transaction(() => {
+        db.exec('SAVEPOINT inner')
+        db.prepare("INSERT INTO store_config (key, value) VALUES ('sp-c', '1')").run()
+        db.exec('RELEASE inner')
+      })
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'sp-c'")).toEqual([{ key: 'sp-c' }])
+    })
+
+    it('a WITH-led write outside a transaction is a write: refused on a newer store', () => {
+      const { dbPath, db } = checkedDb('tc-guard-with-')
+      raiseSchemaVersion(dbPath)
+      const sql = "WITH k(key) AS (SELECT 'with-led') INSERT INTO store_config (key, value) SELECT key, '1' FROM k"
+      expect(() => db.prepare(sql).run()).toThrow(SchemaVersionError)
+      expect(() => db.exec(sql)).toThrow(SchemaVersionError)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'with-led'")).toEqual([])
     })
   })
 })
