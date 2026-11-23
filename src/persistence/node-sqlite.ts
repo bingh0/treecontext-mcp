@@ -270,14 +270,23 @@ export function inCheckedWrite<T>(db: unknown, fn: () => T): T {
  *  connection is run as its own checked write transaction. */
 const WRITES_RE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:INSERT|UPDATE|DELETE|REPLACE)\b|^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*WITH\b[\s\S]*\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE\b[\s\S]*?\bSET|DELETE\s+FROM)\b/i
 
+/** A SAVEPOINT statement leading the text: run outside a transaction it
+ *  opens one (SQLite starts it DEFERRED), which the connection makes a
+ *  checked begin. Group 1 is the statement itself, to its `;` or the end. */
+const SAVEPOINT_RE = /^((?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*SAVEPOINT\s+(?:"(?:[^"]|"")*"|\[[^\]]*\]|`[^`]*`|'(?:[^']|'')*'|[\w$]+)\s*)(?:;|$)/i
+
 class NodeSqliteStatement implements Statement {
-  constructor(private readonly stmt: StatementSync, private readonly owner: NodeSqliteDatabase, private readonly writes: boolean) {}
+  constructor(private readonly stmt: StatementSync, private readonly owner: NodeSqliteDatabase, private readonly writes: boolean, private readonly opensSavepoint: boolean) {}
 
   /** A write outside any transaction on a checked connection runs as its
    *  own checked transaction (D928): the autocommit write an upgrade could
-   *  slip under is gone. Otherwise exactly the statement. */
+   *  slip under is gone. A SAVEPOINT there opens the transaction and is
+   *  checked once it holds the write lock. Otherwise exactly the statement. */
   private guarded<T>(fn: () => T): T {
-    return this.writes && this.owner.checksAutocommitWrites() ? this.owner.transaction(fn) : fn()
+    if (!this.owner.checksAutocommitWrites()) return fn()
+    if (this.writes) return this.owner.transaction(fn)
+    if (this.opensSavepoint) return this.owner.checkedSavepoint(fn)
+    return fn()
   }
 
   run(...params: unknown[]): RunResult {
@@ -350,12 +359,48 @@ export class NodeSqliteDatabase implements Database {
   }
 
   prepare(sql: string): Statement {
-    return new NodeSqliteStatement(this.db.prepare(sql), this, WRITES_RE.test(sql))
+    return new NodeSqliteStatement(this.db.prepare(sql), this, WRITES_RE.test(sql), SAVEPOINT_RE.test(sql))
   }
 
   exec(sql: string): void {
-    if (this.checksAutocommitWrites() && WRITES_RE.test(sql)) { this.transaction(() => this.db.exec(sql)); return }
+    if (this.checksAutocommitWrites()) {
+      if (WRITES_RE.test(sql)) { this.transaction(() => this.db.exec(sql)); return }
+      // A leading SAVEPOINT opens the transaction: it alone first, checked,
+      // then the rest of the text inside the transaction it opened.
+      const sp = SAVEPOINT_RE.exec(sql)
+      if (sp !== null) {
+        this.checkedSavepoint(() => this.db.exec(sp[1]!))
+        const rest = sql.slice(sp[0].length)
+        if (rest.trim() !== '') this.db.exec(rest)
+        return
+      }
+    }
     this.db.exec(sql)
+  }
+
+  /** A SAVEPOINT run outside any transaction on a checked connection: the
+   *  transaction it opens is DEFERRED, holding no lock, so the write lock is
+   *  taken at once (a write that changes nothing: `incremental_vacuum` on a
+   *  store with auto_vacuum off, treecontext's own) and the schema checked
+   *  under it, as `transaction()` checks after BEGIN IMMEDIATE (D928). The
+   *  SAVEPOINT stays SQLite's own: its RELEASE commits, ROLLBACK TO keeps
+   *  the transaction. Refused, the transaction it opened is rolled back. */
+  checkedSavepoint<T>(open: () => T): T {
+    const out = open()
+    if (!this.db.isTransaction) return out
+    try {
+      this.db.prepare('PRAGMA main.incremental_vacuum(0)').all()
+    } catch (err) {
+      try { this.db.exec('ROLLBACK') } catch { /* already gone */ }
+      throw err
+    }
+    try {
+      checkWriteSchema(this.db)
+    } catch (err) {
+      try { this.db.exec('ROLLBACK') } catch { /* already gone */ }
+      throw markAfterBegin(err)
+    }
+    return out
   }
 
   setWriteSchemaCeiling(ceiling: number | null): void {
