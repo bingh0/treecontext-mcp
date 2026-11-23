@@ -1,0 +1,569 @@
+{
+  "exported_by": "<exporter>",
+  "exported_at": "<iso>",
+  "project": "p",
+  "treecontext_version": "0.1.0-beta.4",
+  "holds": "3 entries: the skeleton of the run \"wf_93d254d7-117\": its open, every brief, every checkpoint, every leg's first-moment row whole and summary row, and each leg's registration as data; no captured tool output",
+  "to_import": "Ask your agent to import \"run.json\" (treecontext_import with path \"run.json\"), or run in this project's directory: treecontext import run.json",
+  "form": "skeleton",
+  "run": "wf_93d254d7-117",
+  "run_by": {
+    "opened_by": {
+      "state": "named",
+      "reads": "main",
+      "by": "main"
+    },
+    "closed_by": null
+  },
+  "lanes": [
+    {
+      "agent_id": "a54e6fd6e7608b6c9",
+      "writer": "workflow-subagent@a54e6fd6e7608b6c9",
+      "session_id": "<uuid>",
+      "started_at": 0,
+      "resumed_at": null,
+      "outcome": "not yet ended",
+      "settledAt": null,
+      "settledBy": null,
+      "clientWords": null,
+      "summary": null,
+      "placed_by": "its start, the one workflow its session could hold it in",
+      "prompt": {
+        "found": false,
+        "says": "the prompt was not found"
+      }
+    },
+    {
+      "agent_id": "a734a9fe3d4f41fc6",
+      "writer": "workflow-subagent@a734a9fe3d4f41fc6",
+      "session_id": "<uuid>",
+      "started_at": 0,
+      "resumed_at": null,
+      "outcome": "not yet ended",
+      "settledAt": null,
+      "settledBy": null,
+      "clientWords": null,
+      "summary": null,
+      "placed_by": "its start, the one workflow its session could hold it in",
+      "prompt": {
+        "found": false,
+        "says": "the prompt was not found"
+      }
+    }
+  ],
+  "outcomes": {
+    "ended with a summary": 0,
+    "stopped leaving no summary": 0,
+    "ended without a stop event": 0,
+    "not yet ended": 2
+  },
+  "run_file": {
+    "mark": "extra detail",
+    "from": "the client's run file",
+    "found": false
+  },
+  "node_count": 3,
+  "version": 1,
+  "namespace": "project",
+  "run_read": {
+    "facts": {
+      "run": "wf_93d254d7-117",
+      "label": {
+        "text": "\"wworkerclear\"",
+        "mark": "the client's words"
+      },
+      "state": "open",
+      "last_heard": "<time>",
+      "opened_at": "<iso>",
+      "launched": "once"
+    },
+    "counts": {
+      "subagents": 2,
+      "ended_with_a_summary": 0,
+      "stopped_leaving_no_summary": 0,
+      "ended_without_a_stop_event": 0,
+      "not yet ended": 2,
+      "under_a_brief": 0,
+      "workers": 1
+    },
+    "counts_of": "the subagents the journal saw start; nothing is said of how many subagents the workflow's script meant to start",
+    "workers": {
+      "count": 1,
+      "not yet ended": 0,
+      "of": "the headless workers the run's lanes started through `treecontext run`, apart from its subagents, each under the lane that started it",
+      "tree": [
+        {
+          "lane": "a54e6fd6e7608b6c9",
+          "marked": "subagent",
+          "workers": [
+            {
+              "lane": "<fixed-0>",
+              "marked": "worker",
+              "role": "probe-worker",
+              "key": null,
+              "ticket_run": "wfw1f",
+              "started_by": "a54e6fd6e7608b6c9",
+              "started_by_marked": "subagent",
+              "placed_by": "its ticket alone: no lane of the run holds the call that started it, so it sits under the parent its ticket declares",
+              "placed_by_mark": "declared",
+              "parent": {
+                "declared": "a54e6fd6e7608b6c9",
+                "mark": "declared"
+              },
+              "reading": "ended with a summary",
+              "summary_pointer": "<fixed-1>"
+            }
+          ]
+        }
+      ]
+    },
+    "named": [
+      {
+        "agent_id": "a54e6fd6e7608b6c9",
+        "label": null,
+        "outcome": "not yet ended",
+        "lane_holds": "its lane is empty",
+        "saw": {
+          "start": "arrived",
+          "stop": "did not arrive",
+          "summary": "none",
+          "lane": "has no gap"
+        }
+      },
+      {
+        "agent_id": "a734a9fe3d4f41fc6",
+        "label": null,
+        "outcome": "not yet ended",
+        "lane_holds": "its lane is empty",
+        "saw": {
+          "start": "arrived",
+          "stop": "did not arrive",
+          "summary": "none",
+          "lane": "has no gap"
+        }
+      }
+    ],
+    "under_a_brief": [],
+    "ended_with_a_summary": {
+      "count": 0,
+      "listed": [],
+      "read_one": "treecontext_export with writer set to its id reads its lane; treecontext_export with node_id set to its summary pointer reads its summary"
+    }
+  },
+  "nodes": [
+    {
+      "nodeId": "<id-1>",
+      "parentId": null,
+      "depth": 0,
+      "isLeaf": true,
+      "content": "run wf_93d254d7-117 opened by main at the launch of the workflow \"wworkerclear\"",
+      "summary": "",
+      "createdAt": 0,
+      "updatedAt": 0,
+      "summaryStale": false,
+      "readOnly": false,
+      "decayExempt": false,
+      "utilityScore": 0.5,
+      "sourceLabel": null,
+      "metadata": {
+        "kind": "run-open",
+        "run": "wf_93d254d7-117",
+        "opened_via": "workflow-launch",
+        "opened_by": "main",
+        "label": "wworkerclear",
+        "task_id": "wcdymr1j5",
+        "launch_tool_use_id": "toolu_011Hzp4ESsxjtyGjiGRzv2id",
+        "transcript_dir": "/home/dev/.claude/projects/-probe-work/<uuid>/subagents/workflows/wf_93d254d7-117",
+        "session_transcript": "<fixed-3>/<uuid>.jsonl",
+        "_cc_session_id": "<uuid>",
+        "created_at": 0,
+        "_writer": "main",
+        "_writer_src": "hook",
+        "_door": "hooks",
+        "_identity": "hook"
+      },
+      "captureSeq": 1
+    },
+    {
+      "nodeId": "<id-2>",
+      "parentId": null,
+      "depth": 0,
+      "isLeaf": true,
+      "content": "treecontext: registration of the probe-worker worker of the run \"wfw1f\" with no key, through the ticket door, spawned from session a54e6fd6e7608b6c9; it was retired.",
+      "summary": "",
+      "createdAt": 0,
+      "updatedAt": 0,
+      "summaryStale": false,
+      "readOnly": false,
+      "decayExempt": false,
+      "utilityScore": 0.5,
+      "sourceLabel": null,
+      "metadata": {
+        "kind": "leg-registration",
+        "run": "wfw1f",
+        "session_id": "<fixed-0>",
+        "_writer": "treecontext",
+        "_writer_src": "store",
+        "_leg_registration": {
+          "session_id": "<fixed-0>",
+          "agent_id": "worker",
+          "role": "probe-worker",
+          "kind": "worker",
+          "door": "ticket",
+          "identity": "declared",
+          "run": "wfw1f",
+          "key": null,
+          "key_src": "declared",
+          "brief_id": null,
+          "checkpointer": null,
+          "checkpointed_by": null,
+          "start_checkpoints": [],
+          "parent_session": "a54e6fd6e7608b6c9",
+          "parent_src": "declared",
+          "parent_declared": {
+            "id": "a54e6fd6e7608b6c9",
+            "cli": null,
+            "cwd": null,
+            "worktree": null,
+            "branch": null
+          },
+          "writer": "probe-worker",
+          "host": "<fixed-4>",
+          "ended": "retired",
+          "noticed_at": null,
+          "noticed_by": null,
+          "opened_runs": [],
+          "send_backs": 0,
+          "started_by": {
+            "lane": "a54e6fd6e7608b6c9",
+            "src": "declared",
+            "call": null,
+            "workflow_run": "wf_93d254d7-117"
+          },
+          "worktree": null,
+          "branch": null,
+          "cwd": "<fixed-3>",
+          "started_at": 0,
+          "stopped_at": 0
+        }
+      }
+    },
+    {
+      "nodeId": "<fixed-1>",
+      "parentId": null,
+      "depth": 0,
+      "isLeaf": true,
+      "content": "ok",
+      "summary": "",
+      "createdAt": 0,
+      "updatedAt": 0,
+      "summaryStale": false,
+      "readOnly": false,
+      "decayExempt": false,
+      "utilityScore": 0.5,
+      "sourceLabel": null,
+      "metadata": {
+        "kind": "subagent-summary",
+        "run": "wfw1f",
+        "_cc_session_id": "<fixed-0>",
+        "_writer": "probe-worker",
+        "_writer_src": "declared",
+        "_writer_agent_id": "worker",
+        "_door": "ticket",
+        "_identity": "declared",
+        "_parent": "a54e6fd6e7608b6c9",
+        "_parent_src": "declared",
+        "_cwd": "<fixed-3>"
+      },
+      "captureSeq": 4
+    }
+  ]
+}
+
+----
+{
+  "exported_by": "<exporter>",
+  "exported_at": "<iso>",
+  "project": "p",
+  "treecontext_version": "0.1.0-beta.4",
+  "holds": "3 entries: the run \"wf_93d254d7-117\" whole, every row of every leg, captured tool output included, which can hold secrets, tokens and keys",
+  "to_import": "Ask your agent to import \"run.json\" (treecontext_import with path \"run.json\"), or run in this project's directory: treecontext import run.json",
+  "form": "whole",
+  "run": "wf_93d254d7-117",
+  "run_by": {
+    "opened_by": {
+      "state": "named",
+      "reads": "main",
+      "by": "main"
+    },
+    "closed_by": null
+  },
+  "lanes": [
+    {
+      "agent_id": "a54e6fd6e7608b6c9",
+      "writer": "workflow-subagent@a54e6fd6e7608b6c9",
+      "session_id": "<uuid>",
+      "started_at": 0,
+      "resumed_at": null,
+      "outcome": "not yet ended",
+      "settledAt": null,
+      "settledBy": null,
+      "clientWords": null,
+      "summary": null,
+      "placed_by": "its start, the one workflow its session could hold it in",
+      "prompt": {
+        "found": false,
+        "says": "the prompt was not found"
+      }
+    },
+    {
+      "agent_id": "a734a9fe3d4f41fc6",
+      "writer": "workflow-subagent@a734a9fe3d4f41fc6",
+      "session_id": "<uuid>",
+      "started_at": 0,
+      "resumed_at": null,
+      "outcome": "not yet ended",
+      "settledAt": null,
+      "settledBy": null,
+      "clientWords": null,
+      "summary": null,
+      "placed_by": "its start, the one workflow its session could hold it in",
+      "prompt": {
+        "found": false,
+        "says": "the prompt was not found"
+      }
+    }
+  ],
+  "outcomes": {
+    "ended with a summary": 0,
+    "stopped leaving no summary": 0,
+    "ended without a stop event": 0,
+    "not yet ended": 2
+  },
+  "run_file": {
+    "mark": "extra detail",
+    "from": "the client's run file",
+    "found": false
+  },
+  "node_count": 3,
+  "version": 1,
+  "namespace": "project",
+  "run_read": {
+    "facts": {
+      "run": "wf_93d254d7-117",
+      "label": {
+        "text": "\"wworkerclear\"",
+        "mark": "the client's words"
+      },
+      "state": "open",
+      "last_heard": "<time>",
+      "opened_at": "<iso>",
+      "launched": "once"
+    },
+    "counts": {
+      "subagents": 2,
+      "ended_with_a_summary": 0,
+      "stopped_leaving_no_summary": 0,
+      "ended_without_a_stop_event": 0,
+      "not yet ended": 2,
+      "under_a_brief": 0,
+      "workers": 1
+    },
+    "counts_of": "the subagents the journal saw start; nothing is said of how many subagents the workflow's script meant to start",
+    "workers": {
+      "count": 1,
+      "not yet ended": 0,
+      "of": "the headless workers the run's lanes started through `treecontext run`, apart from its subagents, each under the lane that started it",
+      "tree": [
+        {
+          "lane": "a54e6fd6e7608b6c9",
+          "marked": "subagent",
+          "workers": [
+            {
+              "lane": "<fixed-0>",
+              "marked": "worker",
+              "role": "probe-worker",
+              "key": null,
+              "ticket_run": "wfw1f",
+              "started_by": "a54e6fd6e7608b6c9",
+              "started_by_marked": "subagent",
+              "placed_by": "its ticket alone: no lane of the run holds the call that started it, so it sits under the parent its ticket declares",
+              "placed_by_mark": "declared",
+              "parent": {
+                "declared": "a54e6fd6e7608b6c9",
+                "mark": "declared"
+              },
+              "reading": "ended with a summary",
+              "summary_pointer": "<fixed-1>"
+            }
+          ]
+        }
+      ]
+    },
+    "named": [
+      {
+        "agent_id": "a54e6fd6e7608b6c9",
+        "label": null,
+        "outcome": "not yet ended",
+        "lane_holds": "its lane is empty",
+        "saw": {
+          "start": "arrived",
+          "stop": "did not arrive",
+          "summary": "none",
+          "lane": "has no gap"
+        }
+      },
+      {
+        "agent_id": "a734a9fe3d4f41fc6",
+        "label": null,
+        "outcome": "not yet ended",
+        "lane_holds": "its lane is empty",
+        "saw": {
+          "start": "arrived",
+          "stop": "did not arrive",
+          "summary": "none",
+          "lane": "has no gap"
+        }
+      }
+    ],
+    "under_a_brief": [],
+    "ended_with_a_summary": {
+      "count": 0,
+      "listed": [],
+      "read_one": "treecontext_export with writer set to its id reads its lane; treecontext_export with node_id set to its summary pointer reads its summary"
+    }
+  },
+  "nodes": [
+    {
+      "nodeId": "<id-1>",
+      "parentId": null,
+      "depth": 0,
+      "isLeaf": true,
+      "content": "run wf_93d254d7-117 opened by main at the launch of the workflow \"wworkerclear\"",
+      "summary": "",
+      "createdAt": 0,
+      "updatedAt": 0,
+      "summaryStale": false,
+      "readOnly": false,
+      "decayExempt": false,
+      "utilityScore": 0.5,
+      "sourceLabel": null,
+      "metadata": {
+        "kind": "run-open",
+        "run": "wf_93d254d7-117",
+        "opened_via": "workflow-launch",
+        "opened_by": "main",
+        "label": "wworkerclear",
+        "task_id": "wcdymr1j5",
+        "launch_tool_use_id": "toolu_011Hzp4ESsxjtyGjiGRzv2id",
+        "transcript_dir": "/home/dev/.claude/projects/-probe-work/<uuid>/subagents/workflows/wf_93d254d7-117",
+        "session_transcript": "<fixed-3>/<uuid>.jsonl",
+        "_cc_session_id": "<uuid>",
+        "created_at": 0,
+        "_writer": "main",
+        "_writer_src": "hook",
+        "_door": "hooks",
+        "_identity": "hook"
+      },
+      "captureSeq": 1
+    },
+    {
+      "nodeId": "<id-2>",
+      "parentId": null,
+      "depth": 0,
+      "isLeaf": true,
+      "content": "treecontext: registration of the probe-worker worker of the run \"wfw1f\" with no key, through the ticket door, spawned from session a54e6fd6e7608b6c9; it was retired.",
+      "summary": "",
+      "createdAt": 0,
+      "updatedAt": 0,
+      "summaryStale": false,
+      "readOnly": false,
+      "decayExempt": false,
+      "utilityScore": 0.5,
+      "sourceLabel": null,
+      "metadata": {
+        "kind": "leg-registration",
+        "run": "wfw1f",
+        "session_id": "<fixed-0>",
+        "_writer": "treecontext",
+        "_writer_src": "store",
+        "_leg_registration": {
+          "session_id": "<fixed-0>",
+          "agent_id": "worker",
+          "role": "probe-worker",
+          "kind": "worker",
+          "door": "ticket",
+          "identity": "declared",
+          "run": "wfw1f",
+          "key": null,
+          "key_src": "declared",
+          "brief_id": null,
+          "checkpointer": null,
+          "checkpointed_by": null,
+          "start_checkpoints": [],
+          "parent_session": "a54e6fd6e7608b6c9",
+          "parent_src": "declared",
+          "parent_declared": {
+            "id": "a54e6fd6e7608b6c9",
+            "cli": null,
+            "cwd": null,
+            "worktree": null,
+            "branch": null
+          },
+          "writer": "probe-worker",
+          "host": "<fixed-4>",
+          "ended": "retired",
+          "noticed_at": null,
+          "noticed_by": null,
+          "opened_runs": [],
+          "send_backs": 0,
+          "started_by": {
+            "lane": "a54e6fd6e7608b6c9",
+            "src": "declared",
+            "call": null,
+            "workflow_run": "wf_93d254d7-117"
+          },
+          "worktree": null,
+          "branch": null,
+          "cwd": "<fixed-3>",
+          "started_at": 0,
+          "stopped_at": 0
+        }
+      }
+    },
+    {
+      "nodeId": "<fixed-1>",
+      "parentId": null,
+      "depth": 0,
+      "isLeaf": true,
+      "content": "ok",
+      "summary": "",
+      "createdAt": 0,
+      "updatedAt": 0,
+      "summaryStale": false,
+      "readOnly": false,
+      "decayExempt": false,
+      "utilityScore": 0.5,
+      "sourceLabel": null,
+      "metadata": {
+        "kind": "subagent-summary",
+        "run": "wfw1f",
+        "_cc_session_id": "<fixed-0>",
+        "_writer": "probe-worker",
+        "_writer_src": "declared",
+        "_writer_agent_id": "worker",
+        "_door": "ticket",
+        "_identity": "declared",
+        "_parent": "a54e6fd6e7608b6c9",
+        "_parent_src": "declared",
+        "_cwd": "<fixed-3>"
+      },
+      "captureSeq": 4
+    }
+  ]
+}
+
+----
+{"nodes":[{"nodeId":"<id-1>","parentId":null,"depth":0,"isLeaf":true,"content":"run wf_93d254d7-117 opened by main at the launch of the workflow \"wworkerclear\"","summary":"","createdAt":0,"updatedAt":0,"summaryStale":false,"readOnly":false,"decayExempt":false,"utilityScore":0.5,"sourceLabel":null,"metadata":{"kind":"run-open","run":"wf_93d254d7-117","opened_via":"workflow-launch","opened_by":"main","label":"wworkerclear","task_id":"wcdymr1j5","launch_tool_use_id":"toolu_011Hzp4ESsxjtyGjiGRzv2id","transcript_dir":"/home/dev/.claude/projects/-probe-work/<uuid>/subagents/workflows/wf_93d254d7-117","session_transcript":"<fixed-3>/<uuid>.jsonl","_cc_session_id":"<uuid>","created_at":0,"_writer":"main","_writer_src":"hook","_door":"hooks","_identity":"hook"},"captureSeq":1},{"nodeId":"<id-2>","parentId":null,"depth":0,"isLeaf":true,"content":"treecontext: registration of the probe-worker worker of the run \"wfw1f\" with no key, through the ticket door, spawned from session a54e6fd6e7608b6c9; it was retired.","summary":"","createdAt":0,"updatedAt":0,"summaryStale":false,"readOnly":false,"decayExempt":false,"utilityScore":0.5,"sourceLabel":null,"metadata":{"kind":"leg-registration","run":"wfw1f","session_id":"<fixed-0>","_writer":"treecontext","_writer_src":"store","_leg_registration":{"session_id":"<fixed-0>","agent_id":"worker","role":"probe-worker","kind":"worker","door":"ticket","identity":"declared","run":"wfw1f","key":null,"key_src":"declared","brief_id":null,"checkpointer":null,"checkpointed_by":null,"start_checkpoints":[],"parent_session":"a54e6fd6e7608b6c9","parent_src":"declared","parent_declared":{"id":"a54e6fd6e7608b6c9","cli":null,"cwd":null,"worktree":null,"branch":null},"writer":"probe-worker","host":"<fixed-4>","ended":"retired","noticed_at":null,"noticed_by":null,"opened_runs":[],"send_backs":0,"started_by":{"lane":"a54e6fd6e7608b6c9","src":"declared","call":null,"workflow_run":"wf_93d254d7-117"},"worktree":null,"branch":null,"cwd":"<fixed-3>","started_at":0,"stopped_at":0}}},{"nodeId":"<fixed-1>","parentId":null,"depth":0,"isLeaf":true,"content":"ok","summary":"","createdAt":0,"updatedAt":0,"summaryStale":false,"readOnly":false,"decayExempt":false,"utilityScore":0.5,"sourceLabel":null,"metadata":{"kind":"subagent-summary","run":"wfw1f","_cc_session_id":"<fixed-0>","_writer":"probe-worker","_writer_src":"declared","_writer_agent_id":"worker","_door":"ticket","_identity":"declared","_parent":"a54e6fd6e7608b6c9","_parent_src":"declared","_cwd":"<fixed-3>"},"captureSeq":4}],"total":3,"innerRuns":[]}
+----
+{"nodes":[{"nodeId":"<id-1>","parentId":null,"depth":0,"isLeaf":true,"content":"run wf_93d254d7-117 opened by main at the launch of the workflow \"wworkerclear\"","summary":"","createdAt":0,"updatedAt":0,"summaryStale":false,"readOnly":false,"decayExempt":false,"utilityScore":0.5,"sourceLabel":null,"metadata":{"kind":"run-open","run":"wf_93d254d7-117","opened_via":"workflow-launch","opened_by":"main","label":"wworkerclear","task_id":"wcdymr1j5","launch_tool_use_id":"toolu_011Hzp4ESsxjtyGjiGRzv2id","transcript_dir":"/home/dev/.claude/projects/-probe-work/<uuid>/subagents/workflows/wf_93d254d7-117","session_transcript":"<fixed-3>/<uuid>.jsonl","_cc_session_id":"<uuid>","created_at":0,"_writer":"main","_writer_src":"hook","_door":"hooks","_identity":"hook"},"captureSeq":1},{"nodeId":"<id-2>","parentId":null,"depth":0,"isLeaf":true,"content":"treecontext: registration of the probe-worker worker of the run \"wfw1f\" with no key, through the ticket door, spawned from session a54e6fd6e7608b6c9; it was retired.","summary":"","createdAt":0,"updatedAt":0,"summaryStale":false,"readOnly":false,"decayExempt":false,"utilityScore":0.5,"sourceLabel":null,"metadata":{"kind":"leg-registration","run":"wfw1f","session_id":"<fixed-0>","_writer":"treecontext","_writer_src":"store","_leg_registration":{"session_id":"<fixed-0>","agent_id":"worker","role":"probe-worker","kind":"worker","door":"ticket","identity":"declared","run":"wfw1f","key":null,"key_src":"declared","brief_id":null,"checkpointer":null,"checkpointed_by":null,"start_checkpoints":[],"parent_session":"a54e6fd6e7608b6c9","parent_src":"declared","parent_declared":{"id":"a54e6fd6e7608b6c9","cli":null,"cwd":null,"worktree":null,"branch":null},"writer":"probe-worker","host":"<fixed-4>","ended":"retired","noticed_at":null,"noticed_by":null,"opened_runs":[],"send_backs":0,"started_by":{"lane":"a54e6fd6e7608b6c9","src":"declared","call":null,"workflow_run":"wf_93d254d7-117"},"worktree":null,"branch":null,"cwd":"<fixed-3>","started_at":0,"stopped_at":0}}},{"nodeId":"<fixed-1>","parentId":null,"depth":0,"isLeaf":true,"content":"ok","summary":"","createdAt":0,"updatedAt":0,"summaryStale":false,"readOnly":false,"decayExempt":false,"utilityScore":0.5,"sourceLabel":null,"metadata":{"kind":"subagent-summary","run":"wfw1f","_cc_session_id":"<fixed-0>","_writer":"probe-worker","_writer_src":"declared","_writer_agent_id":"worker","_door":"ticket","_identity":"declared","_parent":"a54e6fd6e7608b6c9","_parent_src":"declared","_cwd":"<fixed-3>"},"captureSeq":4}],"total":3,"innerRuns":[]}
