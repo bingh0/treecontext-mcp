@@ -554,11 +554,16 @@ export function subagentOf(db: RegistryHandle, sessionId: string, agentId: strin
   return r ? toRow(r) : null
 }
 
+/** The live subagents a session holds (D240, D646): its own not carried
+ *  on, and those a /clear carried to it (D966, carried_by; R-10 of the
+ *  second outside review), never a worker. A store below migration 050
+ *  reads the session's own. */
 export function liveSubagents(db: RegistryHandle, sessionId: string): RegistryRow[] {
   if (!hasRegistry(db)) return []
+  const held = registryHasColumn(db, CARRIER_COLUMN)
   return (db.prepare(
-    `SELECT * FROM session_registry WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''} ORDER BY started_at, agent_id`,
-  ).all(sessionId) as RawRow[]).map(toRow)
+    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'} AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''} ORDER BY started_at, agent_id`,
+  ).all(...(held ? [sessionId, sessionId] : [sessionId])) as RawRow[]).map(toRow)
 }
 
 /** The writer a self row names: the main checkout, or its worktree. */
@@ -750,6 +755,16 @@ export function chainLaneStateOf(db: RegistryHandle, sessionId: string, agentId:
 export function laneRegistrationOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
   if (!registryHasColumn(db, CARRIER_COLUMN)) return chainLaneStateOf(db, sessionId, agentId)
   return registrationHeldOf(db, sessionId, agentId)
+}
+
+/** The session a subagent's registration is kept under, for an event of it
+ *  in `sessionId` (D987): the lane's (laneRegistrationOf: its own, or the
+ *  one a /clear carried), else `sessionId`. The session its leg, its cap
+ *  refusals and its key are read and written at; the main agent's own (an
+ *  empty agent id) is `sessionId`'s. */
+export function registrationSessionOf(db: RegistryHandle, sessionId: string, agentId: string | null | undefined): string {
+  if (!agentId) return sessionId
+  try { return laneRegistrationOf(db, sessionId, agentId)?.sessionId ?? sessionId } catch { return sessionId }
 }
 
 /**

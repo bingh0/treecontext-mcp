@@ -43,7 +43,7 @@ import { laneWriterOfAgent, INTERNAL_SUMMARY_KIND, CLIENT_WRITER } from '../pers
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { workerLaneOf, legWriterOf } from '../persistence/leg-registry.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
-import { legTraceOf } from '../persistence/session-registry.js'
+import { legTraceOf, registrationSessionOf } from '../persistence/session-registry.js'
 import { DOOR_KEY, IDENTITY_KEY } from '../runs.js'
 import { claimHookGaps, hookGapText, outageGapsByLane, outageGapText } from '../hooks/gap-ledger.js'
 import { noteOutage } from '../persistence/outage.js'
@@ -1440,9 +1440,16 @@ export class IngestionLoop {
 
 /** D904: the session a staged subagent row's lane is at now, where a fork's
  *  link moved it after the row was staged under the original's id; the
- *  row's own session otherwise (fork-owner.ts ownerOf). The row keeps the
- *  session it was staged with. */
+ *  row's own session otherwise (fork-owner.ts ownerOf); and, D987, the
+ *  session its registration is kept under there (registrationSessionOf: a
+ *  lane a /clear carried keeps the session that started it). The row keeps
+ *  the session it was staged with. */
 function laneSessionOfRow(db: unknown, row: { sessionId: string | null; agentId: string | null }): string | null {
   if (!row.sessionId || !row.agentId) return row.sessionId
-  try { return ownerOf(db as never, { sessionId: row.sessionId, agentId: row.agentId }) } catch { return row.sessionId }
+  let owner: string
+  try { owner = ownerOf(db as never, { sessionId: row.sessionId, agentId: row.agentId }) } catch { return row.sessionId }
+  // D987 (R-11 of the second outside review): and there at the registration
+  // the store holds for it, its own or the one a /clear carried, as the
+  // stop-time read does (cap-refusals.ts resolveStagedCapRefusals).
+  return registrationSessionOf(db as never, owner, row.agentId)
 }

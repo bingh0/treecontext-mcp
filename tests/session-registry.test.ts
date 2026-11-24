@@ -20,6 +20,7 @@ import {
 } from '../src/persistence/session-registry.js'
 import { registerWorkerLeg } from '../src/persistence/leg-registry.js'
 import { placementsOf } from '../src/persistence/lane-scope.js'
+import { joinWorkflowRun } from '../src/workflow-runs.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 
 let tmpDir: string
@@ -75,6 +76,33 @@ describe('resolveWriter (D190)', () => {
       registerSelf(db, 's2', WT, 200)
       expect(resolveWriter(db, 's2')).toEqual({ src: 'self', writer: 'worktree:feature-login', worktree: 'feature-login', branch: 'login-form' })
     })
+  })
+})
+
+// R-10 of the second outside review: after a /clear the continuing session
+// holds the workflow lane its predecessor started (D489, D966: carried_by),
+// so that lane is the continuing session's live subagent (D240) and its
+// workflow lane (D646); the earlier session, should it be resumed, no longer
+// counts it as its own.
+describe('a lane a /clear carried is the continuing session\'s live subagent (R-10, D240, D646, D966)', () => {
+  it('a tool-door insert in S2 while the carried lane runs is read as that lane\'s, never exact main; S1 no longer counts it', async () => {
+    const { recordClearLink } = await import('../src/session-ends.js')
+    const s = await open()
+    await s.close()
+    withRaw((db) => {
+      registerSelf(db, 'S1', MAIN, 1)
+      db.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t1', 'wf-run', 'S1', 2)").run()
+      registerSubagent(db, 'S1', 'A', 'workflow-subagent', MAIN, 3)
+      joinWorkflowRun(db as never, 'S1', 'A', 'wf-run', 'start', 3)
+      registerSelf(db, 'S2', MAIN, 10)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = 'A'").get()).toEqual({ carried_by: 'S2' })
+      expect(liveSubagents(db, 'S2').map((a) => [a.sessionId, a.agentId])).toEqual([['S1', 'A']])
+      expect(liveSubagents(db, 'S1')).toEqual([])
+      expect(resolveWriter(db, 'S2')).toMatchObject({ src: 'provisional', agentId: 'A' })
+    })
+    const s2 = await open()
+    try { expect([s2.hasLiveWorkflowLane('S2'), s2.hasLiveWorkflowLane('S1')]).toEqual([true, false]) } finally { await s2.close() }
   })
 })
 

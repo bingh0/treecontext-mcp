@@ -1,0 +1,56 @@
+[
+ {
+  "name": "R-10: live subagents by session only",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  const held = registryHasColumn(db, CARRIER_COLUMN)\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "replace": "  const held = false\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "R-11",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-10: live subagents by session only, the stamp",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  const held = registryHasColumn(db, CARRIER_COLUMN)\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "replace": "  const held = false\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "test": "tests/session-registry.test.ts",
+  "filter": "R-10",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: echo lane by fork owner only",
+  "file": "src/server/ingestion.ts",
+  "find": "  return registrationSessionOf(db as never, owner, row.agentId)\n",
+  "replace": "  return owner\n",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "the drain's echo heal settles its key",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: cap verdict at the echo's session",
+  "file": "src/flat-store.ts",
+  "find": "({ sessionId: registrationSessionOf(this.db, session, agentId), agentId })",
+  "replace": "({ sessionId: session, agentId })",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "its first over-cap write is refused pending on its own registration",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: writing leg at the echo's session",
+  "file": "src/flat-store.ts",
+  "find": "legOf(this.db, { sessionId: registrationSessionOf(this.db, session, agentId), agentId })",
+  "replace": "legOf(this.db, { sessionId: session, agentId })",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "the drain's echo heal settles its key",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: staged refusals pending only at the echo's session",
+  "file": "src/persistence/cap-refusals.ts",
+  "find": "  const carried = registryHasColumn(db, CARRIER_COLUMN)\n  const pending",
+  "replace": "  const carried = false\n  const pending",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "its first over-cap write is refused pending on its own registration",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ }
+]

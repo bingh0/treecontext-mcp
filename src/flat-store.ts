@@ -60,7 +60,7 @@ import { readFindings, type FieldFinding } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, CURATED_TEXT_CLASSES_SQL, isCuratedNoteClass } from './persistence/curated-index.js'
-import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
+import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, registrationSessionOf, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
   retireLeg, retirePhantoms, settleLegKey, legWriterOf, workerLaneOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
@@ -1344,8 +1344,12 @@ export class FlatStore implements MemoryStore {
       },
     })
     const agentOf = (m: Record<string, unknown>): string => (typeof m['_writer_agent_id'] === 'string' ? m['_writer_agent_id'] : '')
+    // D987 (R-11): a subagent's refusals are kept at its registration, under
+    // the session that started it where a /clear carried its lane; the main
+    // agent's at the session's own self.
+    const regAt = (agentId: string): { sessionId: string; agentId: string } => ({ sessionId: registrationSessionOf(this.db, session, agentId), agentId })
     if (stamp !== 'provisional' && stamp !== 'concurrent' && stamp !== 'ambiguous') {
-      const ref = { sessionId: session, agentId: agentOf(meta) }
+      const ref = regAt(agentOf(meta))
       const have = capRefusalsOf(this.db, ref)
       if (have === null) return accept(false, true)
       if (confirmedCapRefusal(have, run, key)) return accept(true, true)
@@ -1359,18 +1363,18 @@ export class FlatStore implements MemoryStore {
     let candidates: CapCandidate[] = listed
     if (stamp === 'provisional') {
       const agent = agentOf(meta)
-      const row = this.db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?').get(session, agent) as { agent_type: string | null } | undefined
+      const row = this.db.prepare('SELECT agent_type FROM session_registry WHERE session_id = ? AND agent_id = ?').get(regAt(agent).sessionId, agent) as { agent_type: string | null } | undefined
       candidates = [{ agent_id: agent, agent_type: row?.agent_type ?? null }]
     } else if (stamp === 'concurrent') {
       candidates = [...listed, { agent_id: '', agent_type: null }]
     }
     const settled = candidates.every((c) => {
-      const have = capRefusalsOf(this.db, { sessionId: session, agentId: c.agent_id })
+      const have = capRefusalsOf(this.db, regAt(c.agent_id))
       return have === null || confirmedCapRefusal(have, run, key) !== null
     })
     if (settled && candidates.length > 0) return accept(true, false)
-    const holder = stamp === 'provisional' ? { sessionId: session, agentId: candidates[0]!.agent_id }
-      : { sessionId: session, agentId: capRefusalsOf(this.db, { sessionId: session, agentId: '' }) !== null ? '' : (candidates[0]?.agent_id ?? '') }
+    const holder = stamp === 'provisional' ? regAt(candidates[0]!.agent_id)
+      : capRefusalsOf(this.db, { sessionId: session, agentId: '' }) !== null ? { sessionId: session, agentId: '' } : regAt(candidates[0]?.agent_id ?? '')
     const held = capRefusalsOf(this.db, holder)?.find((e) => e.run === run && e.key === key && !isConfirmedRefusal(e))
     const pendingId = held?.id ?? id
     if (held) {
@@ -1391,7 +1395,9 @@ export class FlatStore implements MemoryStore {
     if (typeof agentId !== 'string' || agentId === '' || !hasLegColumns(this.db)) return null
     const session = sessionOf(meta)
     if (session === NO_SESSION) return null
-    const leg = legOf(this.db, { sessionId: session, agentId })
+    // D987 (R-11): at its registration, a carried lane's under the session
+    // that started it.
+    const leg = legOf(this.db, { sessionId: registrationSessionOf(this.db, session, agentId), agentId })
     return leg && leg.kind !== null ? leg : null
   }
 
