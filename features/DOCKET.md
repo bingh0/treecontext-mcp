@@ -7164,3 +7164,19 @@ D1067 2026-11-24 [I] amends D968
   serves: N33
   touches: D968 D966 D969
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on findings F-6 (Gemini 4 Carbon) and F-13's clock-skew half (Gemini 4 Neon) of the third outside review, as the triage recommended (persistence/migrations/050_clear_carrier.ts edited in place; no new migration). Not done: a one-time repair for stores that already ran 050, which needs an earlier failed registration and open work at the upgrade; F-16 (the 052 trigger with an unregistered successor) is as `D969` rules, F-17 (a /clear cycle) needs a hand-written store. For the owner: an upgrade to schema 50 now carries a /clear line's open work to its last session even when a registration in between had failed or the clock had stepped back; stores already upgraded keep what they have
+
+D1068 2026-11-24 [I]
+  trig:  a user reports work put under the wrong session after a fork's link was found wrong while the session that held the work was cleared and resumed elsewhere [I]
+  resp:  a link that took work and is found within the fork's prompt window (`FORK_PROMPT_WINDOW_S`) to be a `/branch` of another session moves the work back to the holder of each row's line as it stands then (`D969`); where, in that window, the session that held it was cleared and then resumed in another terminal, the work goes back to the resumed session, not to the one its `/clear` continued in, and that is not promised [I]
+  ->     fence-deferred moved-back-across-clear-and-resume
+  serves: N33
+  touches: D896 D969 D966 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-13 of the third outside review (Gemini 4 Carbon), as its triage recommended: not reachable as the finding states it (no entry point turns a followed event link into a copy), and its one real route needs a /clear and a resume inside ten seconds; recorded on the fence beside "both the original and its branch live after a /resume", with no code (fork-move.ts moveBack unchanged). For the owner: a rare mix-up the journal does not promise to get right
+
+D1069 2026-11-24 [I]
+  trig:  a user reports a refused checkpoint not matched to its writer after a `/branch` typed while the checkpoint was being refused [I]
+  resp:  a pending refusal of a workflow subagent's checkpoint for the cap (`D299`, `D359`) is resolved by its client's echo under the echo's session and the lane's; an echo that comes under the branch's id after a `/branch` typed between the refusal and the echo, with the refusal kept on the original's row, leaves it unresolved, and that is not promised [I]
+  ->     fence-deferred cap-refusal-echo-across-branch
+  serves: N33
+  touches: D299 D359 D904 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-14 of the third outside review (Gemini 4 Carbon): real, but the window is the milliseconds between the server's reply and the call's PostToolUse; the triage's one-line fix (persistence/cap-refusals.ts resolveCapRefusal also looking in movedFromOf of the lane) is not taken in this pass, which records it on the fence as the unit brief says. For the owner: a rare race that only loses the note of which call was refused

@@ -411,6 +411,22 @@ re-decided, and the previous text is in git history.
   not promised; the resume itself leaves the branch's work where it went
   and tells the original so (D894). Reopens when a user reports work lost
   or counted twice in that state. (D896 amends D873, 2026-11-21)
+- **A link found wrong, between a /clear and a /resume** — when the
+  journal first links a session to the wrong original and then, within
+  ten seconds, finds it is a /branch of another, the work it had moved
+  goes back to the session that held it, as that session's line stands
+  then. If in those ten seconds the session that held it was also
+  /cleared and then resumed in another terminal, the work goes back to
+  the resumed session rather than to the one its /clear continued in.
+  Not promised; no real use is known to reach it. Reopens when a user
+  reports work under the wrong session that way. (D1068, 2026-11-24)
+- **A refused checkpoint with a /branch in the same instant** — when a
+  workflow subagent's checkpoint is refused for its size, and the
+  developer types /branch in the few milliseconds between the refusal
+  and the client's report of it, the refusal is not matched to its
+  writer: the journal does not record which subagent's call was refused,
+  and the refusal does not settle that subagent's key. Not promised.
+  Reopens when a user reports it. (D1069, 2026-11-24)
 - **Forks beyond the recordings** — two copies made of one session, a
   fork of a fork beyond what the fork rulings give, and forks of
   workflows larger than the recorded three subagents are best effort,
