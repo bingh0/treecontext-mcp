@@ -110,11 +110,11 @@
  {
   "name": "R-14: unplaced lanes of the session alone",
   "file": "src/workflow-runs.ts",
-  "find": "  const line = registryChainOf(db, sessionId)\n  const from = movedFromOf(db, line)",
-  "replace": "  const line = [sessionId]\n  const from = movedFromOf(db, line)",
+  "find": "  const line = registryChainOf(db, sessionId)\n  // C F-9, D904: what the original's",
+  "replace": "  const line = [sessionId]\n  // C F-9, D904: what the original's",
   "test": "tests/forks-guards.test.ts",
   "filter": "kept on the chain",
-  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24; re-aimed by fx3-readers (C F-9 put a comment between the two lines)"
  },
  {
   "name": "R-13: replay carry ignores the trigger's stamp",

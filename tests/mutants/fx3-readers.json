@@ -66,7 +66,7 @@
   "name": "C F-9: unplaced lanes of a branch from moved rows' sessions only",
   "file": "src/workflow-runs.ts",
   "find": "...origins.flatMap((o) => registryChainOf(db, o))",
-  "replace": "",
+  "replace": "...origins.filter(() => false)",
   "test": "tests/workflow-placement.test.ts",
   "filter": "C F-9",
   "note": "fx3-readers item 5 (C F-9, D904): unplacedOf takes the fork origin's /clear line"
