@@ -52,5 +52,68 @@
   "test": "tests/checkpoint-cap.test.ts",
   "filter": "its first over-cap write is refused pending on its own registration",
   "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: fork move reads the chain",
+  "file": "src/fork-move.ts",
+  "find": "  const whose = carrier ? heldBySql() : `session_id IN (${inList(line.length)})`\n  const whoseBind = carrier ? [origin, origin] : line",
+  "replace": "  const whose = `session_id IN (${inList(line.length)})`\n  const whoseBind = line",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9: a /branch of the continuing session",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: moved launch not carried on",
+  "file": "src/fork-move.ts",
+  "find": "set.run(fork, ...(carrier ? [forkHolder] : []), r.task_id, r.session_id)",
+  "replace": "set.run(fork, ...(carrier ? [null] : []), r.task_id, r.session_id)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: moved lane not carried on",
+  "file": "src/fork-move.ts",
+  "find": ".run(to, ...(carrier ? [holder] : []), from, agentId)",
+  "replace": ".run(to, ...(carrier ? [null] : []), from, agentId)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: merged lane not carried on",
+  "file": "src/fork-move.ts",
+  "find": "    if (c === CARRIER_COLUMN) return holder",
+  "replace": "    if (c === CARRIER_COLUMN) return null",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: re-homed launch not carried on",
+  "file": "src/fork-move.ts",
+  "find": ".run(fork, ...(carrier ? [lineHolderOf(db, fork)] : []), item.task, from)",
+  "replace": ".run(fork, ...(carrier ? [null] : []), item.task, from)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-14: joinable along the chain",
+  "file": "src/workflow-runs.ts",
+  "find": "  const held = hasCarrier(db)\n  const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)",
+  "replace": "  const held = false\n  const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-14: each session joins",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-14: unplaced lanes of the session alone",
+  "file": "src/workflow-runs.ts",
+  "find": "  const line = registryChainOf(db, sessionId)\n  const from = movedFromOf(db, line)",
+  "replace": "  const line = [sessionId]\n  const from = movedFromOf(db, line)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "kept on the chain",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
  }
 ]

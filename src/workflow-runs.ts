@@ -323,25 +323,29 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
 
 /**
  * The workflow runs a new subagent of a session may belong to, oldest
- * launch first: those launched in the session or in a session it continues
- * across a /clear (D489) whose launch has neither had its result nor been
- * dropped from the client's list of background tasks. A run of a launch
- * the client stopped without a notification (TaskStop, `x` in its view) is
- * then no longer one, though nothing has closed it (D610 reads it).
+ * launch first: those whose launch the session holds (D1020: its own not
+ * carried on, and those a /clear carried to it, D966; a store below
+ * migration 050, those launched in the session or in a session it
+ * continues across a /clear, D489) whose launch has neither had its result
+ * nor been dropped from the client's list of background tasks. A run of a
+ * launch the client stopped without a notification (TaskStop, `x` in its
+ * view) is then no longer one, though nothing has closed it (D610 reads it).
  */
 export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string): string[] {
   if (!hasLaunches(db)) return []
-  const chain = registryChainOf(db, sessionId)
+  const held = hasCarrier(db)
+  const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
   const rows = db.prepare(
-    `SELECT run, MIN(launched_at) AS at FROM workflow_launches WHERE session_id IN (${inList(chain.length)})
+    `SELECT run, MIN(launched_at) AS at FROM workflow_launches WHERE ${held ? heldBySql() : `session_id IN (${inList(scope.length)})`}
         AND ended_at IS NULL AND unlisted_at IS NULL GROUP BY run ORDER BY at, run`,
-  ).all(...chain) as Array<{ run: string }>
+  ).all(...scope) as Array<{ run: string }>
   return rows.map((r) => r.run)
 }
 
 /** The sessions whose launches a notification arriving in `sessionId` may
- *  name: the session and those it continues across a /clear (D489), the
- *  same chain joinableWorkflowRunsOf reads. */
+ *  name: the session and those it continues across a /clear (D489); a
+ *  store below migration 050 reads the same chain for
+ *  joinableWorkflowRunsOf. */
 export function launchSessionsOf(db: ReadHandle, sessionId: string): string[] {
   return registryChainOf(db as RegistryHandle, sessionId)
 }
@@ -353,6 +357,7 @@ export function launchSessionsOf(db: ReadHandle, sessionId: string): string[] {
  *  launch is never this session's to close or describe. */
 export function workflowRunOfTask(db: ReadHandle, taskId: string, sessionId: string): string | null {
   if (!hasLaunches(db)) return null
+  // The chain, not the holder (R-14): a task id is unique and its result arrives in the process that runs it; the holder would lose a replayed result of an ended, uncarried launch.
   const chain = launchSessionsOf(db, sessionId)
   const r = db.prepare(`SELECT run FROM workflow_launches WHERE task_id = ? AND session_id IN (${inList(chain.length)})`).get(taskId, ...chain) as { run: string } | undefined
   return r?.run ?? null
@@ -363,6 +368,7 @@ export function workflowRunOfTask(db: ReadHandle, taskId: string, sessionId: str
  *  outside the notifying session's /clear chain. Such a result is not this
  *  session's, never one whose launch the journal did not see. */
 export function workflowOfOtherSession(db: ReadHandle, sessionId: string, taskId: string, run: string | null): boolean {
+  // The chain, not the holder (R-14): a resumed earlier session runs in another process, so its work's notification never arrives here.
   const chain = launchSessionsOf(db, sessionId)
   const outside = `session_id NOT IN (${inList(chain.length)})`
   if (hasLaunches(db)) {
@@ -615,6 +621,7 @@ export function placementOf(e: PlacementEvidence): { run: string; by: PlacedBy }
 /** The runs a launch of the session or a session it continues opened. */
 export function launchedRunsOf(db: RegistryHandle, sessionId: string): Set<string> {
   if (!hasLaunches(db)) return new Set()
+  // The chain, not the holder (R-14): placement is by evidence that names the run, and an ended launch of the line still names its run.
   const chain = registryChainOf(db, sessionId)
   return new Set((db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE session_id IN (${inList(chain.length)})`).all(...chain) as Array<{ run: string }>).map((r) => r.run))
 }
@@ -698,6 +705,7 @@ interface LaneReg { session_id: string; workflow_run: string | null; workflow_pl
 
 /** A subagent's registration along the /clear chain, whatever its lane. */
 function registrationOf(db: RegistryHandle, sessionId: string, agentId: string): LaneReg | null {
+  // The chain, not the holder (R-14): an agent id is unique, and its stop arrives in the process that runs it.
   const q = db.prepare("SELECT session_id, workflow_run, workflow_placed_by, kind FROM session_registry WHERE session_id = ? AND agent_id = ? AND agent_id != ''")
   for (const s of registryChainOf(db, sessionId)) {
     const r = q.get(s, agentId) as LaneReg | undefined
@@ -873,6 +881,7 @@ function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: 
   // Neon 5B, D904: and the sessions a fork's link moved this line's work
   // from, where a lane that waited for its run and stopped before the
   // /branch stays (none where no link moved work: the /clear line alone).
+  // The chain, not the holder (R-14): a waiting lane that stopped before the /clear is never carried, and is placed here or nowhere.
   const line = registryChainOf(db, sessionId)
   const from = movedFromOf(db, line).filter((s) => !line.includes(s))
   const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'

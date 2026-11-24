@@ -508,8 +508,10 @@ describe('the mover: what a branch\'s link moves, in one transaction, and what i
   it('open launches and every lane of a moved run but one ended by its own stop, and the live Agent-tool subagents; never the ended ones, the stopped-with-session ones or the selves', async () => {
     const { db } = await fresh()
     registerSelf(db as never, 'S0', self, 90)
-    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+    // The /clear's link as the start records it (D966: what S0 holds goes
+    // with its line, written later or not; R-9 of the second outside review).
     registerSelf(db as never, 'S1', self, 100)
+    recordClearLink(db as never, 'S1', 'S0', { met: null })
     // r0 launched in S0 before the /clear, still open: the original's conversation.
     launch(db, 't0', 'r0', 'S0', 95); lane(db, 'S0', 'z1', 'r0', 96)
     launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111); lane(db, 'S1', 'a3', 'r1', 112)
@@ -527,7 +529,7 @@ describe('the mover: what a branch\'s link moves, in one transaction, and what i
     expect(Object.fromEntries(['t0', 't1', 'te', 'ts'].map((k) => [k, ownerOfTask(db, k)]))).toEqual({ t0: 'S2', t1: 'S2', te: 'S1', ts: 'S1' })
     // a3 ended by its own stop: finished, it stays where its stop and summary are.
     expect(Object.fromEntries(['z1', 'a2', 'a3', 'g1', 'g2'].map((k) => [k, ownerOfLane(db, k)]))).toEqual({ z1: ['S2'], a2: ['S2'], a3: ['S1'], g1: ['S2'], g2: ['S1'] })
-    expect(link.moved!.tasks).toEqual(expect.arrayContaining([{ task: 't0', from: 'S0' }, { task: 't1', from: 'S1' }]))
+    expect(link.moved!.tasks).toEqual(expect.arrayContaining([{ task: 't0', from: 'S0', carried: 'S1' }, { task: 't1', from: 'S1' }]))
     expect(link.moved!.lanes.map((l) => `${l.agent}<${l.from}`).sort()).toEqual(['a2<S1', 'g1<S1', 'z1<S0'])
     // the selves stay, and the run read says where it was launched and that the branch took it.
     expect(db.prepare("SELECT session_id FROM session_registry WHERE agent_id = '' ORDER BY session_id").all()).toEqual([{ session_id: 'S0' }, { session_id: 'S1' }, { session_id: 'S2' }])
@@ -937,11 +939,11 @@ describe('round seven: the mover, the late link and the readers', () => {
     const { ownerOf } = await import('../src/fork-owner.js')
     const { db } = await fresh()
     registerSelf(db as never, 'S0', self, 90); launch(db, 't1', 'r1', 'S0', 95); lane(db, 'S0', 'a2', 'r1', 96)
-    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
     registerSelf(db as never, 'S1', self, 100)
+    recordClearLink(db as never, 'S1', 'S0', { met: null })
     end(db, 'S1', 'resume', 120)
     const link = branch(db, 'S2', 'S1', 121)
-    expect(link.moved!.lanes).toEqual([{ agent: 'a2', from: 'S0' }])
+    expect(link.moved!.lanes).toEqual([{ agent: 'a2', from: 'S0', carried: 'S1' }])
     expect(ownerOf(db as never, { sessionId: 'S0', agentId: 'a2' })).toBe('S2')
     expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'a2' })).toBe('S2')
   })
@@ -1055,8 +1057,9 @@ describe('round eight: rows for the fixes that had none', () => {
     const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
     const { db, path } = await fresh()
     registerSelf(db as never, 'S0', self, 90); launch(db, 't1', 'r1', 'S0', 95)
-    db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
-    registerSelf(db as never, 'S1', self, 100); lane(db, 'S1', 'a2', 'r1', 101)
+    registerSelf(db as never, 'S1', self, 100)
+    recordClearLink(db as never, 'S1', 'S0', { met: null })
+    lane(db, 'S1', 'a2', 'r1', 101)
     end(db, 'S1', 'resume', 120)
     db.exec('BEGIN IMMEDIATE')
     forkPreStepAtReplay(db as never, path, { session_id: 'S2', hook_event_name: 'Stop', background_tasks: [{ id: 't1', type: 'workflow', status: 'running' }] }, 130)
@@ -1111,5 +1114,91 @@ describe('round eight: the resumed original\'s line', () => {
     const lines = wentWithForkLines(db as never, 'S1')
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('"r1"')
+  })
+})
+
+/** S1 launches t-old (run-old); a /clear continues it in S2 (t-old carried);
+ *  S1 is resumed elsewhere at 150 (its mark cleared) and launches t-new
+ *  (run-new) with its lane A-new. The second outside review's R-9 and R-14. */
+async function clearedThenResumed(): Promise<DatabaseSync> {
+  const { markStartedAgain } = await import('../src/session-ends.js')
+  const { db } = await fresh()
+  registerSelf(db as never, 'S1', self, 100)
+  launch(db, 't-old', 'run-old', 'S1', 110)
+  registerSelf(db as never, 'S2', self, 120)
+  recordClearLink(db as never, 'S2', 'S1', { met: null })
+  markStartedAgain(db as never, 'S1', 150, 'resume')
+  launch(db, 't-new', 'run-new', 'S1', 160); lane(db, 'S1', 'A-new', 'run-new', 161)
+  expect(db.prepare("SELECT task_id, session_id, carried_by FROM workflow_launches ORDER BY task_id").all().map((r) => ({ ...r }))).toEqual([
+    { task_id: 't-new', session_id: 'S1', carried_by: null }, { task_id: 't-old', session_id: 'S1', carried_by: 'S2' },
+  ])
+  return db
+}
+const carrierOf = (db: DatabaseSync, table: 'workflow_launches' | 'session_registry', where: string, id: string): unknown =>
+  db.prepare(`SELECT session_id, carried_by FROM ${table} WHERE ${where} = ?`).get(id)
+
+describe('the second outside review: a /clear line\'s readers read what each session holds (R-9, R-14; D966, D969)', () => {
+  it('R-9: a /branch of the continuing session takes what it holds (t-old), never the resumed earlier session\'s own work begun after the link', async () => {
+    const db = await clearedThenResumed()
+    try {
+      end(db, 'S2', 'resume', 190)
+      const link = branch(db, 'S3', 'S2', 200)
+      expect(movedTasks(link)).toEqual(['t-old'])
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-old') as object }).toEqual({ session_id: 'S3', carried_by: null })
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-new') as object }).toEqual({ session_id: 'S1', carried_by: null })
+      expect({ ...carrierOf(db, 'session_registry', 'agent_id', 'A-new') as object }).toEqual({ session_id: 'S1', carried_by: null })
+    } finally { db.close() }
+  })
+
+  it('R-14: each session joins the runs it holds: S2 the carried run-old, the resumed S1 its own run-new', async () => {
+    const db = await clearedThenResumed()
+    try {
+      expect(joinableWorkflowRunsOf(db as never, 'S2')).toEqual(['run-old'])
+      expect(joinableWorkflowRunsOf(db as never, 'S1')).toEqual(['run-new'])
+    } finally { db.close() }
+  })
+
+  it('R-14, kept on the chain: a waiting lane of the earlier session that stopped before the /clear (never carried) is placed by the continuing session\'s run file', async () => {
+    const { placeFromRunFile } = await import('../src/workflow-runs.js')
+    const { db } = await fresh()
+    try {
+      registerSelf(db as never, 'S1', self, 100); launch(db, 't1', 'r1', 'S1', 105)
+      registerSubagent(db as never, 'S1', 'w1', 'Explore', self, 106)
+      db.prepare("UPDATE session_registry SET workflow_wait = 1, workflow_candidates = '[\"r1\"]', stopped_at = 110 WHERE agent_id = 'w1'").run()
+      registerSelf(db as never, 'S2', self, 120)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+      expect({ ...carrierOf(db, 'session_registry', 'agent_id', 'w1') as object }).toEqual({ session_id: 'S1', carried_by: null })
+      const read = { files: new Map([['r1', { run: 'r1', started: new Set(['w1']), whole: true }]]) } as never
+      expect(placeFromRunFile(db as never, 'S2', 200, read)).toBe(1)
+      expect(db.prepare("SELECT session_id, workflow_run FROM session_registry WHERE agent_id = 'w1'").get()).toEqual({ session_id: 'S1', workflow_run: 'r1' })
+    } finally { db.close() }
+  })
+
+  it('R-9 part 2: what a fork takes or re-homes goes to the holder of the fork\'s line where the fork\'s conversation has moved on at a /clear, as moveBack writes it', async () => {
+    const { moveOpenWork, noteRehomed } = await import('../src/fork-move.js')
+    const { db } = await fresh()
+    try {
+      registerSelf(db as never, 'S1', self, 100)
+      launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a1', 'r1', 111)
+      registerSubagent(db as never, 'S1', 'm1', 'workflow-subagent', self, 112)
+      end(db, 'S1', 'resume', 120)
+      registerSelf(db as never, 'F', self, 121)
+      registerSubagent(db as never, 'F', 'm1', 'workflow-subagent', self, 125)
+      // The fork's conversation moved on to F2 (its own row names the holder).
+      registerSelf(db as never, 'F2', self, 130)
+      recordClearLink(db as never, 'F2', 'F', { met: null })
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'F' AND agent_id = ''").get()).toEqual({ carried_by: 'F2' })
+      const moved = moveOpenWork(db as never, 'F', 'S1', 121, 121)
+      expect(moved.tasks.map((t) => t.task)).toEqual(['t1'])
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't1') as object }).toEqual({ session_id: 'F', carried_by: 'F2' })
+      expect({ ...carrierOf(db, 'session_registry', 'agent_id', 'a1') as object }).toEqual({ session_id: 'F', carried_by: 'F2' })
+      // Merged into the fork's own row of the same agent.
+      expect(db.prepare("SELECT session_id, carried_by FROM session_registry WHERE agent_id = 'm1'").all().map((r) => ({ ...r }))).toEqual([{ session_id: 'F', carried_by: 'F2' }])
+      // A launch of the original begun before the fork started, landing late, re-homed.
+      recordForkLink(db as never, 'F', { origin: 'S1', kind: 'branch', at: 121, startedAt: 121, start: 'seen', sign: 'test', moved } as ForkLink)
+      launch(db, 't-late', 'r2', 'S1', 118)
+      noteRehomed(db as never, 'F', 'S1', { task: 't-late' })
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-late') as object }).toEqual({ session_id: 'F', carried_by: 'F2' })
+    } finally { db.close() }
   })
 })

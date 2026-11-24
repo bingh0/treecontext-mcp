@@ -73,6 +73,10 @@ describe('a session start held by an outage (the owner\'s ruling of 2026-11-21)'
     expect(readPendingLines(w.dbPath!)).toEqual([])
     expect(selfOf(w, b)).toHaveLength(1)
     expect(rowsOf(w.dbPath!, 'SELECT value FROM store_config WHERE key = ?', `session_chain:${b}`).map((r) => JSON.parse(String(r['value'])) as string)).toEqual([a])
+    // The /clear carried the live lane to b (D966): b's tool calls are read as
+    // that lane's until b's own agent is seen after it started (D240; R-10 of
+    // the second outside review). The developer's first prompt in b is that.
+    runHook(w, 'user-prompt-submit', { session_id: b, hook_event_name: 'UserPromptSubmit', prompt: 'carry on' })
     const client = await mcpOver(w as never, { ccSessionId: b })
     const reply = JSON.stringify(parseTool(await client.callTool({ name: 'treecontext_query', arguments: { query: 'anything at all', top_k: 3 } })))
     expect(reply).toContain('1 subagent lane of this session\'s chain has no summary')
