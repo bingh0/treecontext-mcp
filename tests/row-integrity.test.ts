@@ -57,6 +57,11 @@ type Events = Array<Record<string, unknown>>
 interface Session { file: string; events: Events; fired: Map<number, ReplayedEvent> }
 
 const TOOL_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
+/** The start's read of the joinable runs, found by what it reads (the open,
+ *  listed launches, grouped by run), never by its first words: the select's
+ *  aliases and its holder clause change with the store's schema. */
+const readsJoinableRuns = (sql: string): boolean =>
+  /\bFROM workflow_launches\b/.test(sql) && /\bended_at IS NULL\b/.test(sql) && /\bunlisted_at IS NULL\b/.test(sql) && /\bGROUP BY (\w+\.)?run\b/.test(sql)
 
 /** Which run the client's own record puts each subagent of a recording in:
  *  the run its stop's transcript path names, else the one run file that
@@ -867,7 +872,7 @@ describe('a start\'s hook beside a second launch of its message: the open marks 
     const staged = {
       prepare(sql: string) {
         const st = hookDb.prepare(sql)
-        if (!sql.startsWith('SELECT run, MIN(launched_at)')) return st
+        if (!readsJoinableRuns(sql)) return st
         return {
           get: st.get.bind(st), run: st.run.bind(st),
           all: (...p: unknown[]) => {
@@ -1040,7 +1045,7 @@ describe('a run of an earlier turn still open when a new turn launches another (
     const staged = {
       prepare(sql: string) {
         const st = hookDb.prepare(sql)
-        if (!sql.startsWith('SELECT run, MIN(launched_at)')) return st
+        if (!readsJoinableRuns(sql)) return st
         return {
           get: st.get.bind(st), run: st.run.bind(st),
           all: (...p: unknown[]) => {
