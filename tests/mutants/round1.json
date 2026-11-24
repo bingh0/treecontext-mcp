@@ -38,11 +38,11 @@
  {
   "name": "f45: fork takes others' carried rows",
   "file": "src/fork-move.ts",
-  "find": "  const notOthers = carrier ? ` AND (${CARRIER_COLUMN} IS NULL OR ${CARRIER_COLUMN} = ?)` : ''\n  const carrierBind = carrier ? [origin] : []",
-  "replace": "  const notOthers = ''\n  const carrierBind: string[] = []",
+  "find": "  const whose = carrier ? heldBySql() : `session_id IN (${inList(line.length)})`",
+  "replace": "  const whose = carrier ? `(session_id = ? OR ${CARRIER_COLUMN} = ?)` : `session_id IN (${inList(line.length)})`",
   "test": "tests/session-ends.test.ts",
   "filter": "D966",
-  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
+  "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23; find/replace restated by fx2-carrier (2026-11-24) after R-9 replaced the chain-and-notOthers select with heldBySql()"
  },
  {
   "name": "f45: move back drops the carrier",
