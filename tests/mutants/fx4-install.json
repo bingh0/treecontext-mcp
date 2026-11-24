@@ -52,5 +52,23 @@
   "test": "tests/server/idle-compaction-concurrent.test.ts",
   "filter": "recorded again meanwhile",
   "note": "fx4-install, B-1.6 (D1084): the entry goes only while it is the one read (same moment)"
+ },
+ {
+  "name": "B-1.4: the corrupt database's own journal no longer goes with the backup",
+  "file": "src/server/install-state.ts",
+  "find": "if (journalIno !== null && inodeOf(journal) === journalIno)",
+  "replace": "if (false)",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "stale journal",
+  "note": "fx4-install, second pass (review item 2): the narrowing of D1082 must still move the stale journal it saw"
+ },
+ {
+  "name": "B-1.6: an entry the take-back could not undo is dropped from the record",
+  "file": "src/server/idle-compaction.ts",
+  "find": "        if (Object.hasOwn(remaining, file)) continue\n",
+  "replace": "        /* no skip */\n",
+  "test": "tests/server/idle-compaction-concurrent.test.ts",
+  "filter": "cannot be read now",
+  "note": "fx4-install, second pass (review item 3): a settings file uninstall cannot read stays recorded for a later run"
  }
 ]

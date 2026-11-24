@@ -6990,11 +6990,11 @@ D975 2026-11-23 [V]
 
 D976 2026-11-23 [V]
   trig:  install, uninstall or a `treecontext config` command changes install's record, or doctor reads it [V]
-  resp:  install's record is a small SQLite database beside where `install-state.json` is; every change is one transaction that waits up to `10 seconds` for another writer's, and each coupled change is one: an approvals choice clearing unknown and setting or clearing off, Codex's hooks with the list of files wired, the idle-compaction clear, and the repair that sets unknown for every recorded client; a record that cannot be read gives every client's approvals choice as unknown, never on, and a database that is not one is moved aside, said loudly, and replaced by such a record; the journal mode leaves no file beside the database on a read-only open, and a transaction a killed writer left is rolled back by the first open that may write, a read-only command's too, which rewrites the database to its committed state, the only way any reader can read it; a database that is not one is replaced in one step, its bytes kept under a name no other takes and a complete record built under a temporary name renamed over it, so no reader finds the record missing; once a database has existed for a home a durable mark beside it says so, and from then a missing or empty database reads as unknown for every client and the older file is never imported again; the database is made `0600`, and a link or anything not a regular file at its name is refused for reading and writing; deleting both the database and its mark resets install's record: the next command reads `install-state.json` again as on a first run, so an off chosen since the upgrade is forgotten where the older file said on; only install, uninstall and the config commands write it, and no hook reads or writes it [V]
+  resp:  install's record is a small SQLite database beside where `install-state.json` is; every change is one transaction that waits up to `10 seconds` for another writer's, and each coupled change is one: an approvals choice clearing unknown and setting or clearing off, Codex's hooks with the list of files wired, the idle-compaction clear, and the repair that sets unknown for every recorded client; a record that cannot be read gives every client's approvals choice as unknown, never on, and a database that is not one is moved aside, said loudly, and replaced by such a record; the journal mode leaves no file beside the database on a read-only open, and a transaction a killed writer left is rolled back by the first open that may write, a read-only command's too, which rewrites the database to its committed state, the only way any reader can read it; a database that is not one is replaced in one step, its bytes kept under a name no other takes and a complete record built under a temporary name renamed over it, so no reader finds the record missing; once a database has existed for a home a durable mark beside it says so (left after the first transaction commits, and by the repair of a database that is not one before it empties the name, never before a commit), and from then a missing or empty database reads as unknown for every client and the older file is never imported again; the database is made `0600`, and a link or anything not a regular file at its name is refused for reading and writing; deleting both the database and its mark resets install's record: the next command reads `install-state.json` again as on a first run, so an off chosen since the upgrade is forgotten where the older file said on; only install, uninstall and the config commands write it, and no hook reads or writes it [V]
   sib:   none -- an off the developer chose forgotten, or an approval install wrote that uninstall cannot find, because two commands changed the record at once, is what this prevents, not a behaviour
   serves: N9
   touches: D970 D361 D390
-# the owner's ruling 3 (as `D970`); he accepted that SQLite locks internally: the system holds that lock and drops it when its process dies, so there is no holder to judge and nothing to take over; `src/server/install-state.ts`; the reset by deleting both the database and its mark, and the rollback by a read-only command, are the coordinator's decisions under the owner's delegation (`D878`), 2026-11-23
+# the owner's ruling 3 (as `D970`); he accepted that SQLite locks internally: the system holds that lock and drops it when its process dies, so there is no holder to judge and nothing to take over; `src/server/install-state.ts`; the reset by deleting both the database and its mark, and the rollback by a read-only command, are the coordinator's decisions under the owner's delegation (`D878`), 2026-11-23; the mark's place after the first commit is `D1080`'s (2026-11-24)
 
 D977 2026-11-23 [I] amends D976
   trig:  install's record cannot be locked: a filesystem that locks no file (some network mounts), or another command holding it past the wait [I]
@@ -7207,3 +7207,46 @@ D1069 2026-11-24 [I]
   serves: N33
   touches: D299 D359 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-14 of the third outside review (Gemini 4 Carbon): real, but the window is the milliseconds between the server's reply and the call's PostToolUse; the triage's one-line fix (persistence/cap-refusals.ts resolveCapRefusal also looking in movedFromOf of the lane) is not taken in this pass, which records it on the fence as the unit brief says. For the owner: a rare race that only loses the note of which call was refused
+
+D1080 2026-11-24 [I] amends D976
+  pre:   install's record is made for the first time (from `install-state.json` of an older build, or empty) and the process is killed between the database's first write and its commit [I]
+  trig:  a command writes install's record [I]
+  resp:  the mark that says a database has existed for the home is left after the transaction commits, never before: a writer killed at its first commit leaves no mark, so the next writer imports `install-state.json` again, whole, as on a first run; the repair of a database that is not one keeps its own mark, left before the name is emptied [I]
+  sib:   none -- a home whose older install-state.json was never imported, its entries read as lost because a mark stood beside a rolled-back first database, is what this prevents, not a behaviour
+  serves: N9
+  touches: D976 D975 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding B-1.2 of the second outside review (Gemini 4 Neon), as its triage recommended (`src/server/install-state.ts`, `transact`); a failure to write the mark after a commit reports a failure for an update that did commit, rare, and the next transaction writes the mark
+
+D1081 2026-11-24 [I] amends D976
+  pre:   install's record database exists at its name with no `record` table in it, and no mark stands beside it [I]
+  trig:  a command reads install's record [I]
+  resp:  it reads as absent, as a home with no record yet: `install-state.json` answers, if there is one; with the mark beside it, a database with no table still reads as unknown for every client, never as on [I]
+  sib:   none -- an empty database file, left by a writer killed before its first commit, hiding a home's older install-state.json behind unknown for every client for ever, is what this prevents, not a behaviour
+  serves: N9
+  touches: D976 D975 D1080 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding B-1.3 of the second outside review (Gemini 4 Neon), as its triage recommended; the reviewer's alternative (build the database under a temporary name and link it into place) was not taken: `readDb` in `src/server/install-state.ts`. For the owner: an install record that was never written, and whose file was left empty, counts as "no record yet"
+
+D1082 2026-11-24 [I] amends D976
+  pre:   a repair of a database that is not one has judged it and is about to move it aside, while another writer makes a record at the emptied name [I]
+  trig:  the repair moves the journal beside the corrupt database [I]
+  resp:  the journal goes with the backup only if it is the file (the inode) seen before the name was emptied; a journal a writer opened later at the empty name is a new file and its own, and stays [I]
+  sib:   none -- a live writer's journal moved from under it, its COMMIT then failing or its update lost, is what this prevents, not a behaviour
+  serves: N9
+  touches: D976 D979 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding B-1.4 of the second outside review (Gemini 4 Neon), as the triage recommended (`replaceCorrupt`); left as the triage left it: a filesystem that reuses an inode number at once could fool the check
+
+D1083 2026-11-24 [I] amends D979
+  trig:  a command repoints a project's binding (`repointBindings`) in a home where an older build's `bindings.json` stands unchanged [I]
+  resp:  the repoint keeps the frozen copy of `bindings.json` (D979) before its first publish, as every other writer of the bindings does [I]
+  sib:   none -- doctor unable to say that an older treecontext is still writing, because the first copy was taken after the repoint changed the file, is what this prevents, not a behaviour
+  serves: N9 N23
+  touches: D979 D975
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding B-1.5 of the second outside review (Gemini 4 Neon), as the triage recommended (`src/server/bindings.ts`)
+
+D1084 2026-11-24 [I] amends D976
+  trig:  uninstall takes back the idle-compaction settings it wrote, while another command changes the install record [I]
+  resp:  the take-back starts from the record as it stands inside its transaction and deletes each entry it took back only while the entry is the one it read (its `at`), so an entry another command recorded meanwhile, or recorded again for the same file, stays; a file that cannot be read now stays in the record for a later run; the same at main [I]
+  sib:   none -- a settings file recorded by another command in that moment dropped from the record, its idle-compaction line then left behind by a later uninstall, is what this prevents, not a behaviour
+  serves: N9
+  touches: D976 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding B-1.6 of the second outside review (Gemini 4 Neon), as the triage recommended (`removeIdleCompactionWritten` in `src/server/idle-compaction.ts`)

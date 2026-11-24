@@ -66,4 +66,17 @@ describe('B-1.6: the idle-compaction take-back writes only what it read', () => 
     expect(readInstallState().idleCompaction?.[a]).toBeDefined()
     expect(readInstallState().idleCompaction![a]!.at).not.toBe(before)
   })
+
+  test('B-1.6: a recorded settings file that cannot be read now is said so, and stays in the record for a later run', async () => {
+    const { dir, a, recordIdleCompactionWrite, removeIdleCompactionWritten, readInstallState } = await setup()
+    const b = join(dir, 'b-settings.json')
+    writeFileSync(b, 'these bytes are not json {{{')
+    recordIdleCompactionWrite(b)
+    const out = removeIdleCompactionWritten(false)
+    expect(out).toContainEqual({ file: a, removed: true })
+    expect(out).toContainEqual({ file: b, removed: false, left: 'the file cannot be read now' })
+    const rec = readInstallState().idleCompaction ?? {}
+    expect(rec[b]).toBeDefined()
+    expect(rec[a]).toBeUndefined()
+  })
 })

@@ -208,6 +208,25 @@ describe('B-1.4: a repair of a corrupt record meeting a live writer', () => {
   }, 120_000)
 })
 
+describe('B-1.4: the corrupt record\'s own stale journal', () => {
+  test('B-1.4: a journal beside a corrupt record goes with its backup, and none is left beside the fresh record', async () => {
+    const home = dir()
+    corruptRecord(home)
+    // A first byte of zero: SQLite reads it as no hot journal and leaves it where it is (a journal with any other
+    // first byte it plays, finds invalid and deletes, on the very open that judges the record corrupt).
+    writeFileSync(`${recordPath(home)}-journal`, Buffer.concat([Buffer.alloc(8), Buffer.from('a stale journal of the corrupt database')]))
+    const r = await driver(home, ['-', 'repair'])
+    expect(r.code, r.stdout).toBe(0)
+    const files = readdirSync(join(home, '.treecontext'))
+    const backup = files.filter((f) => f.startsWith('install-state.db.corrupt-') && !f.endsWith('-journal'))
+    expect(backup).toHaveLength(1)
+    expect(files).toContain(`${backup[0]}-journal`)
+    expect(readFileSync(join(home, '.treecontext', `${backup[0]}-journal`)).subarray(8).toString()).toBe('a stale journal of the corrupt database')
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(false)
+    expect(readRecord(home)).not.toBeNull()
+  }, 60_000)
+})
+
 describe('a record that cannot be read', () => {
   test('a database that is not one reads as unknown for every client, never as on', async () => {
     const home = dir()
