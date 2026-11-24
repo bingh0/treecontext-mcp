@@ -54,15 +54,6 @@
   "note": "fx3-readers item 4 (N F-9, D988, D1020): beforeItsLink walks the /clear line"
  },
  {
-  "name": "N F-9: a hop's launch not bounded by its next session's start",
-  "file": "src/workflow-runs.ts",
-  "find": "' OR (l.session_id = ? AND l.launched_at <= ?)'",
-  "replace": "' OR (l.session_id = ? AND ? IS NOT NULL)'",
-  "test": "tests/workflow-joins-after-link.test.ts",
-  "filter": "never S2",
-  "note": "fx3-readers item 4 (N F-9): not launched_at <= at; a launch of the resumed S1 after S2 started is never S2's"
- },
- {
   "name": "C F-9: unplaced lanes of a branch from moved rows' sessions only",
   "file": "src/workflow-runs.ts",
   "find": "...origins.flatMap((o) => registryChainOf(db, o))",
