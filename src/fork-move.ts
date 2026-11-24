@@ -36,7 +36,7 @@
  * (session-ends.ts, workflow-runs.ts, session-registry.ts: unchanged).
  */
 import { recordForkLink, forkLinkOf, movedNow, walksFork, type ForkLink, type MovedSet } from './persistence/fork-links.js'
-import { hasRegistry, hasCarrier, lineHolderOf, registryChainOf, registryHasColumn, CARRIER_COLUMN, type RegistryHandle } from './persistence/session-registry.js'
+import { hasRegistry, hasCarrier, heldBySql, lineHolderOf, registryChainOf, registryHasColumn, CARRIER_COLUMN, type RegistryHandle } from './persistence/session-registry.js'
 import { sessionStopNoticerOf } from './subagent-endings.js'
 
 const inList = (n: number): string => Array(n).fill('?').join(', ')
@@ -123,19 +123,24 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
   const line = registryChainOf(db, origin).filter((s) => s !== fork)
   if (line.length === 0) return out
   const runs = new Set<string>()
-  // D966: a row a /clear carried to a session other than the origin is that
-  // session's (a later /clear of the origin's line), never the fork's; a
-  // moved row is the fork's own, its carrier cleared (kept in the moved set,
-  // so a link found wrong puts it back).
+  // D966, D969: the fork takes what its origin holds (heldBySql: its own not
+  // carried on, and the rows a /clear carried to it), never a row a /clear
+  // carried to another session, nor the work an earlier session of the
+  // origin's line began after its link, resumed elsewhere (R-9 of the second
+  // outside review); a store below 050 reads the origin's /clear chain. A
+  // moved row is the fork's own, carried only where the fork's own line has
+  // moved on (lineHolderOf, as moveBack writes it; kept in the moved set, so
+  // a link found wrong puts it back).
   const carrier = hasCarrier(db)
-  const notOthers = carrier ? ` AND (${CARRIER_COLUMN} IS NULL OR ${CARRIER_COLUMN} = ?)` : ''
-  const carrierBind = carrier ? [origin] : []
+  const whose = carrier ? heldBySql() : `session_id IN (${inList(line.length)})`
+  const whoseBind = carrier ? [origin, origin] : line
+  const forkHolder = carrier ? lineHolderOf(db, fork) : null
   if (hasTable(db, 'workflow_launches')) {
     const rows = db.prepare(
       `SELECT task_id, session_id, run, launched_at, unlisted_at, unlisted_by${carrier ? `, ${CARRIER_COLUMN} AS carried` : ', NULL AS carried'} FROM workflow_launches
-        WHERE session_id IN (${inList(line.length)}) AND ended_at IS NULL AND launched_at <= ?${notOthers}`,
-    ).all(...line, bound, ...carrierBind) as Array<{ task_id: string; session_id: string; run: string; launched_at: number; unlisted_at: number | null; unlisted_by: string | null; carried: string | null }>
-    const set = db.prepare(`UPDATE workflow_launches SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = NULL` : ''} WHERE task_id = ? AND session_id = ?`)
+        WHERE ${whose} AND ended_at IS NULL AND launched_at <= ?`,
+    ).all(...whoseBind, bound) as Array<{ task_id: string; session_id: string; run: string; launched_at: number; unlisted_at: number | null; unlisted_by: string | null; carried: string | null }>
+    const set = db.prepare(`UPDATE workflow_launches SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE task_id = ? AND session_id = ?`)
     // Neon 6A: a launch a newer launch of its run passed over (the run was
     // relaunched by the fork's start) is no open work: the run's newest
     // launch by then decides.
@@ -143,7 +148,7 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
     for (const r of rows) {
       if (r.unlisted_at !== null && sessionStopNoticerOf(r.unlisted_by) !== null) continue
       if (newer.get(r.run, r.launched_at, bound) !== undefined) continue
-      set.run(fork, r.task_id, r.session_id)
+      set.run(fork, ...(carrier ? [forkHolder] : []), r.task_id, r.session_id)
       out.tasks.push({ task: r.task_id, from: r.session_id, ...(r.carried !== null ? { carried: r.carried } : {}) })
       runs.add(r.run)
     }
@@ -164,8 +169,8 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
   const liveTool = `${lanesCol ? 'workflow_run IS NULL AND ' : ''}stopped_at IS NULL${ended ? ' AND ended IS NULL' : ''} AND ${life} <= ?`
   const lanes = db.prepare(
     `SELECT session_id, agent_id${carrier ? `, ${CARRIER_COLUMN} AS carried` : ', NULL AS carried'} FROM session_registry
-      WHERE session_id IN (${inList(line.length)}) AND agent_id != ''${notWorker} AND (${ofRuns} OR (${liveTool}))${notOthers}`,
-  ).all(...line, ...(lanesCol && runList.length > 0 ? [...runList, bound] : []), bound, ...carrierBind) as Array<{ session_id: string; agent_id: string; carried: string | null }>
+      WHERE ${whose} AND agent_id != ''${notWorker} AND (${ofRuns} OR (${liveTool}))`,
+  ).all(...whoseBind, ...(lanesCol && runList.length > 0 ? [...runList, bound] : []), bound) as Array<{ session_id: string; agent_id: string; carried: string | null }>
   for (const l of lanes) {
     const merged = moveRow(db, l.session_id, l.agent_id, fork, at)
     out.lanes.push({ agent: l.agent_id, from: l.session_id, ...(merged ? { merged: true } : {}), ...(l.carried !== null ? { carried: l.carried } : {}) })
@@ -177,10 +182,12 @@ export function moveOpenWork(db: RegistryHandle, fork: string, origin: string, b
  *  holds that agent id; true where it merged. */
 export function moveRow(db: RegistryHandle, from: string, agentId: string, to: string, at: number = Date.now() / 1000): boolean {
   const there = db.prepare('SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ?').get(to, agentId) as Record<string, unknown> | undefined
-  // D966: the row moved is the receiving session's own: no /clear carrier.
+  // D966: the row moved is the receiving session's own, carried only where
+  // that session's line has moved on at a /clear (lineHolderOf, R-9).
   const carrier = registryHasColumn(db, CARRIER_COLUMN)
+  const holder = carrier ? lineHolderOf(db, to) : null
   if (there === undefined) {
-    db.prepare(`UPDATE session_registry SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = NULL` : ''} WHERE session_id = ? AND agent_id = ?`).run(to, from, agentId)
+    db.prepare(`UPDATE session_registry SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE session_id = ? AND agent_id = ?`).run(to, ...(carrier ? [holder] : []), from, agentId)
     return false
   }
   const here = db.prepare('SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ?').get(from, agentId) as Record<string, unknown> | undefined
@@ -195,7 +202,7 @@ export function moveRow(db: RegistryHandle, from: string, agentId: string, to: s
   const life = new Set(['stopped_at', 'ended', 'noticed_at', 'noticed_by', 'reply', 'reply_at', 'client_error', 'resumed_at'])
   const gainedRun = there['workflow_run'] == null && here['workflow_run'] != null
   const merged = cols.map((c) => {
-    if (c === CARRIER_COLUMN) return null
+    if (c === CARRIER_COLUMN) return holder
     if (c === 'started_at' && typeof here[c] === 'number' && typeof there[c] === 'number') return Math.min(here[c] as number, there[c] as number)
     if (life.has(c)) return there[c] ?? null
     if (c === 'workflow_wait' && (there['workflow_run'] ?? here['workflow_run']) != null) return null
@@ -242,7 +249,11 @@ export function noteRehomed(db: RegistryHandle, fork: string, from: string, item
   const moved = movedNow(link)
   if (link === null || moved === null) return
   if (item.task !== undefined && hasTable(db, 'workflow_launches')) {
-    db.prepare(`UPDATE workflow_launches SET session_id = ?${hasCarrier(db) ? `, ${CARRIER_COLUMN} = NULL` : ''} WHERE task_id = ? AND session_id = ?`).run(fork, item.task, from)
+    // R-9: carried on where the fork's own line has moved on at a /clear
+    // (a launch of the origin held across the fork's life up to its /clear).
+    const carrier = hasCarrier(db)
+    db.prepare(`UPDATE workflow_launches SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE task_id = ? AND session_id = ?`)
+      .run(fork, ...(carrier ? [lineHolderOf(db, fork)] : []), item.task, from)
     if (!moved.tasks.some((t) => t.task === item.task)) moved.tasks.push({ task: item.task, from })
   }
   if (item.agent !== undefined && !moved.lanes.some((l) => l.agent === item.agent)) moved.lanes.push({ agent: item.agent, from })

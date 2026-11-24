@@ -1157,8 +1157,14 @@ describe('a session ending settles the work it carries across a /clear, by one r
   it('D969, the accepted side: a late event of the earlier session\'s own main agent (its last turn\'s Stop, written after the link) clears the mark, and a late lane after it stays with that session, open where it has no process', async () => {
     await withDb(async (db) => {
       session(db, 'S1', 1); cleared(db, 'S1', 9); session(db, 'S2', 10, { pid: 702, clears: 'S1' })
+      // D988 (R-12 of the second outside review, migration 052): "after the
+      // link" is the events' order. A reply whose moment came before S2
+      // started, written late, is no life after the link and leaves the mark;
+      // one after S2's start clears it.
       db.prepare("INSERT INTO staging (session_id, role, content, timestamp) VALUES ('S1', 'assistant', 'the last turn''s reply', 8)").run()
-      await lane(db, 'S1', 'late', 8, true)
+      expect((db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get() as { carried_by: unknown }).carried_by).toBe('S2')
+      db.prepare("INSERT INTO staging (session_id, role, content, timestamp) VALUES ('S1', 'assistant', 'a reply of its own after the link', 12)").run()
+      await lane(db, 'S1', 'late', 13, true)
       exit(db, 'S2', 20)
       expect(noticeGoneSessions(db, { session: 'S9', at: 30, probe: alive() }).gone).toEqual([])
       expect(laneEnd(db, 'late')).toBeNull()

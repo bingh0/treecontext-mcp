@@ -23,13 +23,12 @@ import { join } from 'node:path'
 import { expect } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { type Registry } from 'gherkin-node-test/vitest'
-import { openCaptureWorld, drainStaging, rawJournal, type CaptureWorld } from '../capture-harness.js'
+import { openCaptureWorld, drainStaging, rawJournal, runHook, type CaptureWorld } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '../standins.js'
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { mcpOver, parseTool } from '../world.js'
 import { buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.js'
-import { recordClearLink } from '../../../src/session-ends.js'
 import { briefsForPacket } from '../../../src/brief-policy.js'
 import { openRunsOf, composeRunsSection } from '../../../src/packet-runs.js'
 
@@ -42,7 +41,10 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   /** The session the result arrived in, and the launch's session. */
   resultSession?: string
   launchSession?: string
-  killedSession?: string
+  /** The session the main agent's note is written in when it is not the
+   *  launch's, and the rest of the recording replayed after the note. */
+  noteSession?: string
+  afterNote?: () => Promise<void>
   /** The line the prompt hook emitted beside the result, or null. */
   beside?: string | null
   /** What an agent's read of the run returned (the export tool's reply). */
@@ -752,10 +754,16 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   // D556, D631, D662: the count line, rows 0|0 and 3|3. The lanes that
   // have one: workflow-1-subagent-1-call (2.1.328, one subagent ending
   // with its reply), the session the main agent searches from when none
-  // lacks one. The 3 not
-  // yet ended: session-killed-with-workflow-running (2.1.328) up to the
-  // kill, its 3 subagents started and none stopped (replayed second, so no
-  // later start of another session judges them).
+  // lacks one. The 3 not yet ended: terminal-clear-stop-restart (2.1.327)
+  // up to the continuing session's first reply, its 3 workflow subagents
+  // started before the /clear and none stopped, carried across it by the
+  // client's own link (D489, D966); the main agent searches from the
+  // continuing session, whose chain holds them. A killed session's lanes
+  // linked by hand to another recording's session are a state the client
+  // cannot make: a killed session sends no /clear. The recording is
+  // replayed up to its workflow's launch here and the rest after the main
+  // agent's note (the next step), so the note is written before any
+  // subagent is live and is the main agent's beyond doubt (D240).
   reg.define(/^a session whose chain holds (0|3) subagent lanes that have no summary, (0|3) of them not yet ended, among lanes that have one$/, async (w: WorkflowReadingWorld, without: unknown, live: unknown) => {
     expect(without).toBe(live)
     await openCaptureWorld(w)
@@ -766,34 +774,58 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     const withSummary = done.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id']))
     w.lanesWithout = []
     if (Number(without) > 0) {
-      const killed = recordedSession('2.1.328', 'session-killed-with-workflow-running.ndjson')
-      const second = killed.findIndex((e, i) => i > 1 && e['hook_event_name'] === 'SessionStart')
-      clientRunFilesBeside(w, '2.1.328', 'session-killed-with-workflow-running.ndjson')
-      replayRecordedSession(w, killed, { lines: (l) => l < second - 1 })
-      w.lanesWithout = killed.slice(0, second).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
-      expect(killed.slice(0, second).filter((e) => e['hook_event_name'] === 'SubagentStop')).toHaveLength(0)
-      expect(liveOf(w, sessionOf(killed))).toEqual(expect.arrayContaining(w.lanesWithout))
-      w.killedSession = sessionOf(killed)
+      const cleared = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+      const clear = cleared.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'clear')
+      const firstStop = cleared.findIndex((e, i) => i > clear && e['hook_event_name'] === 'Stop' && !e['agent_id'])
+      clientRunFilesBeside(w, '2.1.327', 'terminal-clear-stop-restart.ndjson')
+      const launch = cleared.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Workflow')
+      expect(launch).toBeLessThan(clear)
+      replayRecordedSession(w, cleared, { lines: (l) => l < launch })
+      w.lanesWithout = cleared.slice(0, clear).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
+      expect(cleared.slice(0, firstStop + 1).filter((e) => e['hook_event_name'] === 'SubagentStop' && w.lanesWithout!.includes(String(e['agent_id'])))).toHaveLength(0)
+      w.noteSession = String(cleared[0]!['session_id'])
+      w.launchSession = String(cleared[clear]!['session_id'])
+      w.afterNote = async () => {
+        replayRecordedSession(w, cleared, { lines: (l) => l >= launch && l <= firstStop })
+        await drainStaging(w)
+        expect(liveOf(w, w.noteSession!)).toEqual(expect.arrayContaining(w.lanesWithout!))
+        // The client's /clear carried them: the continuing session holds them.
+        const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+        try {
+          expect((db.prepare("SELECT agent_id FROM session_registry WHERE carried_by = ? AND agent_id != '' ORDER BY agent_id").all(w.launchSession!) as Array<{ agent_id: string }>).map((x) => x.agent_id)).toEqual([...w.lanesWithout!].sort())
+        } finally { db.close() }
+      }
     }
     await drainStaging(w)
-    if (w.killedSession !== undefined) {
-      // The count line counts the caller's own session chain (the 2026-11-20
-      // ruling): the main agent's session is the one that continued the
-      // session whose workflow was killed, so those lanes are in its chain.
-      const db = new DatabaseSync(w.dbPath!)
-      try { recordClearLink(db as never, w.launchSession!, w.killedSession) } finally { db.close() }
-    }
     expect(w.lanesWithout).toHaveLength(Number(without))
     expect(withSummary).toHaveLength(1)
     expect(rawJournal(w).filter((r) => r.metadata['kind'] === 'subagent-summary').map((r) => r.metadata['_writer_agent_id'])).toEqual(withSummary)
   })
 
+  // The note is the main agent's as the journal settles it: written through
+  // the tools, in the session that later launches the workflow (3|3) or
+  // the one that ran it (0|0), with no subagent live, and its PostToolUse
+  // echo fired as Claude Code fires it, with no agent fields, then drained.
   reg.define(/^the main agent's own note "login form wired" is the only row in the store that mentions "login"$/, async (w: WorkflowReadingWorld) => {
     expect(rawJournal(w).filter((r) => mentions(r.content, 'login'))).toEqual([])
-    const client = await mcpOver(w, { ccSessionId: w.launchSession! })
-    const r = parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content: 'login form wired' } }))
+    const session = w.noteSession ?? w.launchSession!
+    const client = await mcpOver(w, { ccSessionId: session })
+    const input = { content: 'login form wired' }
+    const res = await client.callTool({ name: 'treecontext_insert', arguments: input })
+    const r = parseTool(res)
     expect(r).toMatchObject({ writer: 'main', writer_src: 'self' })
-    expect(rawJournal(w).filter((n) => mentions(n.content, 'login')).map((n) => n.content)).toEqual(['login form wired'])
+    runHook(w, 'post-tool-use', {
+      session_id: session, transcript_path: join(w.proj!, 'transcript.jsonl'), hook_event_name: 'PostToolUse', permission_mode: 'default',
+      tool_name: 'mcp__treecontext__treecontext_insert', tool_input: input, tool_response: (res as { content: unknown }).content,
+    })
+    await drainStaging(w)
+    // The echo's own capture records the call; it is not a note.
+    const notes = rawJournal(w).filter((n) => mentions(n.content, 'login') && n.metadata['tool_name'] !== 'mcp__treecontext__treecontext_insert')
+    expect(notes.map((n) => n.content)).toEqual(['login form wired'])
+    expect(notes[0]!.nodeId).toBe(r['node_id'])
+    expect(notes[0]!.metadata['_writer_agent_id']).toBeUndefined()
+    expect(notes[0]!.metadata['_writer_src']).toBe('echo')
+    await w.afterNote?.()
   })
 
   reg.define(/^the main agent makes an ordinary search for "login"$/, async (w: WorkflowReadingWorld) => {

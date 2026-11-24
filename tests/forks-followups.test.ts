@@ -21,7 +21,7 @@ import { createServer } from '../src/server/server.js'
 import { resolveStagedCapRefusals } from '../src/persistence/cap-refusals.js'
 import { capRefusalsOf } from '../src/persistence/leg-registry.js'
 import { parseToolResult } from './helpers/mcp-result.js'
-import { actOnSessionEnd } from '../src/session-ends.js'
+import { actOnSessionEnd, recordClearLink } from '../src/session-ends.js'
 import { settleFromStagedEchoes } from '../src/hooks/subagent-stop.js'
 import { clearPacketHistoryOf } from '../src/fork-history-read.js'
 import { endingOf, lanesOfRun, recordReply, OUTCOME_WITH_SUMMARY } from '../src/subagent-endings.js'
@@ -205,7 +205,9 @@ describe('Neon 3 (second reading), finding 41: an event under a session of the o
       lanes(db, 'S0', 101)
       end(db, 'S0', 'clear', 110)
       registerSelf(db as never, 'S1', MAIN, 111)
-      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+      // The /clear's link as the start records it: S0's open work goes with
+      // its line (D966), which the branch of S1 then takes (D969, R-9).
+      recordClearLink(db as never, 'S1', 'S0', { met: null })
       end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)
       for (const from of ['S0', 'S1']) {
         expect(ownerOf(db as never, { sessionId: from, taskId: 't1' }), from).toBe('S2')
@@ -327,7 +329,9 @@ describe('Neon 9 (second reading): a lane moved by a /branch after a /clear has 
       db.prepare("UPDATE session_registry SET workflow_wait = 1 WHERE agent_id = 'w1'").run()
       end(db, 'S0', 'clear', 110)
       registerSelf(db as never, 'S1', MAIN, 111)
-      db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:S1', ?)").run(JSON.stringify('S0'))
+      // The /clear's link as the start records it: S0's open work goes with
+      // its line (D966), which the branch of S1 then takes (D969, R-9).
+      recordClearLink(db as never, 'S1', 'S0', { met: null })
       db.prepare('INSERT INTO nodes (node_id, tree_id, content, metadata_json, session_key, created_at, updated_at) VALUES (?, (SELECT MIN(tree_id) FROM trees), ?, ?, ?, ?, ?)')
         .run('w1-call', 'Tool: Bash', JSON.stringify({ source: 'auto-capture', role: 'assistant', tool_name: 'Bash', _writer: 'Explore', _writer_agent_id: 'w1' }), 'S1', 115, 115)
       end(db, 'S1', 'resume', 120); branch(db, 'S2', 'S1', 121)

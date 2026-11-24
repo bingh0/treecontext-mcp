@@ -462,8 +462,20 @@ export function lineHolderOf(db: RegistryHandle, session: string): string | null
  * walk stops there. Rows already carried, stopped or moved by a fork are
  * left as they are. The caller holds the replay's transaction. Returns
  * how many rows it carried.
+ *
+ * Two more steps keep the events' order (R-13 and R-5 of the second outside
+ * review). On the first hop, a row of `sessionId` begun by that successor's
+ * start that the INSERT triggers stamped with the line's present holder (the
+ * session was resumed and cleared again since) is that successor's too: the
+ * first link carried everything open by then, so such a row was written
+ * after it, and D988 gives it to the first successor. And where the replayed
+ * event is the session's own start (`ownStart`) at or before the first
+ * successor's start, the link was written while the start waited, judging
+ * no process and no resume of it: the session's own row names the end of
+ * the walk, as the link would have marked it (D969), so its later writes go
+ * with its line.
  */
-export function carryAfterReplay(db: RegistryHandle, sessionId: string, at: number): number {
+export function carryAfterReplay(db: RegistryHandle, sessionId: string, at: number, o: { ownStart?: boolean } = {}): number {
   if (!hasRegistry(db) || !hasCarrier(db)) return 0
   // The successors of a session: links are keyed by the successor, so a
   // range of the key (its index) read for the predecessor's value.
@@ -484,10 +496,33 @@ export function carryAfterReplay(db: RegistryHandle, sessionId: string, at: numb
       if (s && s.started_at >= at && (s.started_at < start || (s.started_at === start && id < (to ?? id)))) { to = id; start = s.started_at }
     }
     if (to === null) break
+    if (from === sessionId) n += recarryTriggerStamped(db, sessionId, to, start)
     n += carryHeldWork(db, from, to, start)
     line.push(to)
     from = to
   }
+  if (o.ownStart === true && line.length > 1) {
+    const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
+    const first = startOf.get(line[1]!) as { started_at: number } | undefined
+    if (first !== undefined) {
+      db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE session_id = ? AND agent_id = '' AND ${life} <= ?`).run(line.at(-1)!, sessionId, first.started_at)
+    }
+  }
+  return n
+}
+
+/** carryAfterReplay's first hop (R-13): the open rows of `sessionId` begun
+ *  by `bound` (the first successor's start) that a trigger stamped with the
+ *  line's present holder, where that holder is not `to`, carried to `to`. */
+function recarryTriggerStamped(db: RegistryHandle, sessionId: string, to: string, bound: number): number {
+  const holder = lineHolderOf(db, sessionId)
+  if (holder === null || holder === to) return 0
+  let n = (db.prepare(`UPDATE workflow_launches SET ${CARRIER_COLUMN} = ? WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND ended_at IS NULL AND launched_at <= ?`)
+    .run(to, sessionId, holder, bound) as { changes?: number }).changes ?? 0
+  const ended = registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''
+  const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
+  n += (db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND agent_id != '' AND stopped_at IS NULL${ended} AND ${life} <= ?`)
+    .run(to, sessionId, holder, bound) as { changes?: number }).changes ?? 0
   return n
 }
 
@@ -499,7 +534,7 @@ export function carryAfterReplay(db: RegistryHandle, sessionId: string, at: numb
  *  it, as its own start does. A subagent's event (an agent id) does not.
  *  When the store cannot tell whether the conversation moved on, its later
  *  work is left with it, open, never stopped by another session's end.
- *  Migration 050. */
+ *  Migration 050; migration 052 replaces both with lifeClearsMark052Ddl(). */
 export const LIFE_CLEARS_MARK_DDL = [
   `CREATE TRIGGER IF NOT EXISTS trg_staging_main_life AFTER INSERT ON staging
      WHEN NEW.session_id IS NOT NULL AND COALESCE(NEW.agent_id, '') = ''
@@ -513,6 +548,43 @@ export const LIFE_CLEARS_MARK_DDL = [
        UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = NEW.session_id AND agent_id = '' AND ${CARRIER_COLUMN} IS NOT NULL;
      END`,
 ]
+
+/** Migration 052 (R-12 of the second outside review; D969 with D988's
+ *  "after the link means the events' order"): the same two triggers, the
+ *  mark cleared only by an event whose moment (a staged row's `timestamp`,
+ *  a held event's `received_at`) is later than the start of the latest
+ *  successor linked from the event's session (`session_chain:<successor>`
+ *  naming it). An event from before that link (replayed after an outage or
+ *  the upgrade's window, delayed on the write lock, restored from the
+ *  archive, merged from another store) is no life after it. The latest
+ *  successor linked from the session, never the line's present holder: a
+ *  holder further down the line started later, and an event between the
+ *  two starts is the session's life after its own link. Only a session
+ *  whose own row carries a mark reads its links. */
+const laterThanItsLink = (moment: string): string =>
+  `${moment} > IFNULL((SELECT MAX(r.started_at) FROM store_config c JOIN session_registry r
+        ON r.session_id = substr(c.key, ${SESSION_LINK_PREFIX.length + 1}) AND r.agent_id = ''
+       WHERE c.key >= '${SESSION_LINK_PREFIX}' AND c.key < '${SESSION_LINK_PREFIX.slice(0, -1)}${String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)}'
+         AND c.value = json_quote(NEW.session_id)), -1e308)`
+export function lifeClearsMark052Ddl(): string[] {
+  const marked = `EXISTS (SELECT 1 FROM session_registry m WHERE m.session_id = NEW.session_id AND m.agent_id = '' AND m.${CARRIER_COLUMN} IS NOT NULL)`
+  return [
+  `CREATE TRIGGER trg_staging_main_life AFTER INSERT ON staging
+     WHEN NEW.session_id IS NOT NULL AND COALESCE(NEW.agent_id, '') = '' AND ${marked}
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = NEW.session_id AND agent_id = '' AND ${CARRIER_COLUMN} IS NOT NULL
+         AND ${laterThanItsLink('NEW.timestamp')};
+     END`,
+  `CREATE TRIGGER trg_held_events_main_life AFTER INSERT ON held_events
+     WHEN COALESCE(NEW.agent_id, '') = ''
+       AND NOT (NEW.kind = 'session-end' AND json_valid(NEW.payload) AND json_extract(NEW.payload, '$.reason') = 'clear')
+       AND ${marked}
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = NEW.session_id AND agent_id = '' AND ${CARRIER_COLUMN} IS NOT NULL
+         AND ${laterThanItsLink('NEW.received_at')};
+     END`,
+  ]
+}
 
 /** A launch, or a subagent of a kind a /clear leaves live, written under a
  *  session whose conversation has moved on (its own row names the holder of
@@ -554,11 +626,16 @@ export function subagentOf(db: RegistryHandle, sessionId: string, agentId: strin
   return r ? toRow(r) : null
 }
 
+/** The live subagents a session holds (D240, D646): its own not carried
+ *  on, and those a /clear carried to it (D966, carried_by; R-10 of the
+ *  second outside review), never a worker. A store below migration 050
+ *  reads the session's own. */
 export function liveSubagents(db: RegistryHandle, sessionId: string): RegistryRow[] {
   if (!hasRegistry(db)) return []
+  const held = registryHasColumn(db, CARRIER_COLUMN)
   return (db.prepare(
-    `SELECT * FROM session_registry WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''} ORDER BY started_at, agent_id`,
-  ).all(sessionId) as RawRow[]).map(toRow)
+    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'} AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''} ORDER BY started_at, agent_id`,
+  ).all(...(held ? [sessionId, sessionId] : [sessionId])) as RawRow[]).map(toRow)
 }
 
 /** The writer a self row names: the main checkout, or its worktree. */
@@ -750,6 +827,16 @@ export function chainLaneStateOf(db: RegistryHandle, sessionId: string, agentId:
 export function laneRegistrationOf(db: RegistryHandle, sessionId: string, agentId: string): WorkflowLaneState | null {
   if (!registryHasColumn(db, CARRIER_COLUMN)) return chainLaneStateOf(db, sessionId, agentId)
   return registrationHeldOf(db, sessionId, agentId)
+}
+
+/** The session a subagent's registration is kept under, for an event of it
+ *  in `sessionId` (D987): the lane's (laneRegistrationOf: its own, or the
+ *  one a /clear carried), else `sessionId`. The session its leg, its cap
+ *  refusals and its key are read and written at; the main agent's own (an
+ *  empty agent id) is `sessionId`'s. */
+export function registrationSessionOf(db: RegistryHandle, sessionId: string, agentId: string | null | undefined): string {
+  if (!agentId) return sessionId
+  try { return laneRegistrationOf(db, sessionId, agentId)?.sessionId ?? sessionId } catch { return sessionId }
 }
 
 /**

@@ -17,7 +17,7 @@
  * registry.
  */
 import { extractRefusalId, isInsertEchoTool } from '../server/echo-correlation.js'
-import { SELF_AGENT_ID, laneRegistrationOf, type RegistryHandle } from './session-registry.js'
+import { SELF_AGENT_ID, CARRIER_COLUMN, registrationSessionOf, registryHasColumn, type RegistryHandle } from './session-registry.js'
 import { ownerOf } from '../fork-owner.js'
 import {
   capRefusalsOf, setCapRefusals, settleLegKey, hasLegColumns, isConfirmedRefusal, legOf,
@@ -89,7 +89,11 @@ export function resolveStagedCapRefusals(db: RegistryHandle, sessionIds: string 
   const sessions = typeof sessionIds === 'string' ? [sessionIds] : [...new Set(sessionIds)]
   if (sessions.length === 0) return 0
   const inList = sessions.map(() => '?').join(', ')
-  const pending = db.prepare(`SELECT 1 FROM session_registry WHERE session_id IN (${inList}) AND cap_refused LIKE '%"pending"%' LIMIT 1`).get(...sessions)
+  // R-11: and on a lane a /clear carried to one of them (D966), kept under
+  // the session that started it.
+  const carried = registryHasColumn(db, CARRIER_COLUMN)
+  const pending = db.prepare(`SELECT 1 FROM session_registry WHERE (session_id IN (${inList})${carried ? ` OR ${CARRIER_COLUMN} IN (${inList})` : ''}) AND cap_refused LIKE '%"pending"%' LIMIT 1`)
+    .get(...sessions, ...(carried ? sessions : []))
   if (!pending) return 0
   let rows: Array<{ content: string; tool_name: string; preview_len: number | null; agent_id: string | null; session_id: string }>
   try {
@@ -107,12 +111,8 @@ export function resolveStagedCapRefusals(db: RegistryHandle, sessionIds: string 
     // D904: the caller's registration read at its present owner; D966: and
     // there at the registration the store holds for it (its own, or the one
     // a /clear carried to that session).
-    const laneSessionId = r.agent_id !== null && r.agent_id !== '' ? heldSessionOf(db, ownerOf(db, { sessionId, agentId: r.agent_id }), r.agent_id) : sessionId
+    const laneSessionId = r.agent_id !== null && r.agent_id !== '' ? registrationSessionOf(db, ownerOf(db, { sessionId, agentId: r.agent_id }), r.agent_id) : sessionId
     if (id && resolveCapRefusal(db, { sessionId, refusalId: id, agentId: r.agent_id, laneSessionId }).moved) n++
   }
   return n
-}
-
-function heldSessionOf(db: RegistryHandle, session: string, agentId: string): string {
-  try { return laneRegistrationOf(db, session, agentId)?.sessionId ?? session } catch { return session }
 }

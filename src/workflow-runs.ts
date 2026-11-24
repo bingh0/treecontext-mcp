@@ -48,7 +48,7 @@ import { forgetDefaultAgents } from './field-check-marks.js'
 import { WORKFLOW_TOOL_NAME, TASK_NOTIFICATION_OPEN, workflowLaunchOf, type WorkflowLaunch } from './door-tools.js'
 import { movedFromOf } from './fork-owner.js'
 import { forkLinkOf, movedNow } from './persistence/fork-links.js'
-import { registryChainOf, registrationHeldOf, hasCarrier, heldBySql, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, registrationHeldOf, hasCarrier, heldBySql, CARRIER_COLUMN, SESSION_LINK_PREFIX, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
@@ -323,25 +323,42 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
 
 /**
  * The workflow runs a new subagent of a session may belong to, oldest
- * launch first: those launched in the session or in a session it continues
- * across a /clear (D489) whose launch has neither had its result nor been
- * dropped from the client's list of background tasks. A run of a launch
- * the client stopped without a notification (TaskStop, `x` in its view) is
- * then no longer one, though nothing has closed it (D610 reads it).
+ * launch first: those whose launch the session holds (D1020: its own not
+ * carried on, and those a /clear carried to it, D966; a store below
+ * migration 050, those launched in the session or in a session it
+ * continues across a /clear, D489) whose launch has neither had its result
+ * nor been dropped from the client's list of background tasks. A run of a
+ * launch the client stopped without a notification (TaskStop, `x` in its
+ * view) is then no longer one, though nothing has closed it (D610 reads it).
+ *
+ * `at`, the moment of the event that asks (a start, a launch's open), read
+ * in the events' order (D988): a launch of the session that a /clear carried
+ * on is still the session's for an event whose moment came before that
+ * link's successor started (the first successor linked from the session
+ * that started at or after the launch), as for a start that waited beside
+ * the store while the link was recorded and is replayed after it.
  */
-export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string): string[] {
+export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string, at?: number): string[] {
   if (!hasLaunches(db)) return []
-  const chain = registryChainOf(db, sessionId)
+  const held = hasCarrier(db)
+  const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
+  const prefixEnd = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
+  const beforeItsLink = held && at !== undefined
+    ? ` OR (l.session_id = ? AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
+          JOIN session_registry r ON r.session_id = substr(c.key, ${SESSION_LINK_PREFIX.length + 1}) AND r.agent_id = ''
+         WHERE c.key >= ? AND c.key < ? AND c.value = ? AND r.started_at >= l.launched_at), -1e308))`
+    : ''
   const rows = db.prepare(
-    `SELECT run, MIN(launched_at) AS at FROM workflow_launches WHERE session_id IN (${inList(chain.length)})
-        AND ended_at IS NULL AND unlisted_at IS NULL GROUP BY run ORDER BY at, run`,
-  ).all(...chain) as Array<{ run: string }>
+    `SELECT l.run AS run, MIN(l.launched_at) AS at FROM workflow_launches l WHERE (${held ? heldBySql('l.') : `l.session_id IN (${inList(scope.length)})`}${beforeItsLink})
+        AND l.ended_at IS NULL AND l.unlisted_at IS NULL GROUP BY l.run ORDER BY at, run`,
+  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
   return rows.map((r) => r.run)
 }
 
 /** The sessions whose launches a notification arriving in `sessionId` may
- *  name: the session and those it continues across a /clear (D489), the
- *  same chain joinableWorkflowRunsOf reads. */
+ *  name: the session and those it continues across a /clear (D489); a
+ *  store below migration 050 reads the same chain for
+ *  joinableWorkflowRunsOf. */
 export function launchSessionsOf(db: ReadHandle, sessionId: string): string[] {
   return registryChainOf(db as RegistryHandle, sessionId)
 }
@@ -353,6 +370,7 @@ export function launchSessionsOf(db: ReadHandle, sessionId: string): string[] {
  *  launch is never this session's to close or describe. */
 export function workflowRunOfTask(db: ReadHandle, taskId: string, sessionId: string): string | null {
   if (!hasLaunches(db)) return null
+  // The chain, not the holder (R-14): a task id is unique and its result arrives in the process that runs it; the holder would lose a replayed result of an ended, uncarried launch.
   const chain = launchSessionsOf(db, sessionId)
   const r = db.prepare(`SELECT run FROM workflow_launches WHERE task_id = ? AND session_id IN (${inList(chain.length)})`).get(taskId, ...chain) as { run: string } | undefined
   return r?.run ?? null
@@ -363,6 +381,7 @@ export function workflowRunOfTask(db: ReadHandle, taskId: string, sessionId: str
  *  outside the notifying session's /clear chain. Such a result is not this
  *  session's, never one whose launch the journal did not see. */
 export function workflowOfOtherSession(db: ReadHandle, sessionId: string, taskId: string, run: string | null): boolean {
+  // The chain, not the holder (R-14): a resumed earlier session runs in another process, so its work's notification never arrives here.
   const chain = launchSessionsOf(db, sessionId)
   const outside = `session_id NOT IN (${inList(chain.length)})`
   if (hasLaunches(db)) {
@@ -615,6 +634,7 @@ export function placementOf(e: PlacementEvidence): { run: string; by: PlacedBy }
 /** The runs a launch of the session or a session it continues opened. */
 export function launchedRunsOf(db: RegistryHandle, sessionId: string): Set<string> {
   if (!hasLaunches(db)) return new Set()
+  // The chain, not the holder (R-14): placement is by evidence that names the run, and an ended launch of the line still names its run.
   const chain = registryChainOf(db, sessionId)
   return new Set((db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE session_id IN (${inList(chain.length)})`).all(...chain) as Array<{ run: string }>).map((r) => r.run))
 }
@@ -664,7 +684,7 @@ export function markWaiting(db: RegistryHandle, sessionId: string, agentId: stri
  * read of the launches in a hook's budget).
  */
 export function placeAtStart(db: RegistryHandle, sessionId: string, agentId: string, agentType: string | null, at: number, named: boolean): string[] {
-  const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && named) ? joinableWorkflowRunsOf(db, sessionId) : []
+  const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && named) ? joinableWorkflowRunsOf(db, sessionId, at) : []
   if (agentType === WORKFLOW_SUBAGENT_TYPE) {
     if (open.length === 1) {
       if (hasWorkflowPlacement(db)) {
@@ -698,6 +718,7 @@ interface LaneReg { session_id: string; workflow_run: string | null; workflow_pl
 
 /** A subagent's registration along the /clear chain, whatever its lane. */
 function registrationOf(db: RegistryHandle, sessionId: string, agentId: string): LaneReg | null {
+  // The chain, not the holder (R-14): an agent id is unique, and its stop arrives in the process that runs it.
   const q = db.prepare("SELECT session_id, workflow_run, workflow_placed_by, kind FROM session_registry WHERE session_id = ? AND agent_id = ? AND agent_id != ''")
   for (const s of registryChainOf(db, sessionId)) {
     const r = q.get(s, agentId) as LaneReg | undefined
@@ -873,6 +894,7 @@ function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: 
   // Neon 5B, D904: and the sessions a fork's link moved this line's work
   // from, where a lane that waited for its run and stopped before the
   // /branch stays (none where no link moved work: the /clear line alone).
+  // The chain, not the holder (R-14): a waiting lane that stopped before the /clear is never carried, and is placed here or nowhere.
   const line = registryChainOf(db, sessionId)
   const from = movedFromOf(db, line).filter((s) => !line.includes(s))
   const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'

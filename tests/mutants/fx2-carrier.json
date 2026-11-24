@@ -1,0 +1,254 @@
+[
+ {
+  "name": "R-10: live subagents by session only",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  const held = registryHasColumn(db, CARRIER_COLUMN)\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "replace": "  const held = false\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "R-11",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-10: live subagents by session only, the stamp",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  const held = registryHasColumn(db, CARRIER_COLUMN)\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "replace": "  const held = false\n  return (db.prepare(\n    `SELECT * FROM session_registry WHERE ${held ? heldBySql() : 'session_id = ?'}",
+  "test": "tests/session-registry.test.ts",
+  "filter": "R-10",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: echo lane by fork owner only",
+  "file": "src/server/ingestion.ts",
+  "find": "  return registrationSessionOf(db as never, owner, row.agentId)\n",
+  "replace": "  return owner\n",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "the drain's echo heal settles its key",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: cap verdict at the echo's session",
+  "file": "src/flat-store.ts",
+  "find": "({ sessionId: registrationSessionOf(this.db, session, agentId), agentId })",
+  "replace": "({ sessionId: session, agentId })",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "its first over-cap write is refused pending on its own registration",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: writing leg at the echo's session",
+  "file": "src/flat-store.ts",
+  "find": "legOf(this.db, { sessionId: registrationSessionOf(this.db, session, agentId), agentId })",
+  "replace": "legOf(this.db, { sessionId: session, agentId })",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "the drain's echo heal settles its key",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-11: staged refusals pending only at the echo's session",
+  "file": "src/persistence/cap-refusals.ts",
+  "find": "  const carried = registryHasColumn(db, CARRIER_COLUMN)\n  const pending",
+  "replace": "  const carried = false\n  const pending",
+  "test": "tests/checkpoint-cap.test.ts",
+  "filter": "its first over-cap write is refused pending on its own registration",
+  "note": "fx2-carrier, cause 1 (R-10 with R-11 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: fork move reads the chain",
+  "file": "src/fork-move.ts",
+  "find": "  const whose = carrier ? heldBySql() : `session_id IN (${inList(line.length)})`\n  const whoseBind = carrier ? [origin, origin] : line",
+  "replace": "  const whose = `session_id IN (${inList(line.length)})`\n  const whoseBind = line",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9: a /branch of the continuing session",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: moved launch not carried on",
+  "file": "src/fork-move.ts",
+  "find": "set.run(fork, ...(carrier ? [forkHolder] : []), r.task_id, r.session_id)",
+  "replace": "set.run(fork, ...(carrier ? [null] : []), r.task_id, r.session_id)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: moved lane not carried on",
+  "file": "src/fork-move.ts",
+  "find": ".run(to, ...(carrier ? [holder] : []), from, agentId)",
+  "replace": ".run(to, ...(carrier ? [null] : []), from, agentId)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: merged lane not carried on",
+  "file": "src/fork-move.ts",
+  "find": "    if (c === CARRIER_COLUMN) return holder",
+  "replace": "    if (c === CARRIER_COLUMN) return null",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-9: re-homed launch not carried on",
+  "file": "src/fork-move.ts",
+  "find": ".run(fork, ...(carrier ? [lineHolderOf(db, fork)] : []), item.task, from)",
+  "replace": ".run(fork, ...(carrier ? [null] : []), item.task, from)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-9 part 2",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-14: joinable along the chain",
+  "file": "src/workflow-runs.ts",
+  "find": "  const held = hasCarrier(db)\n  const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)",
+  "replace": "  const held = false\n  const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "R-14: each session joins",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-14: unplaced lanes of the session alone",
+  "file": "src/workflow-runs.ts",
+  "find": "  const line = registryChainOf(db, sessionId)\n  const from = movedFromOf(db, line)",
+  "replace": "  const line = [sessionId]\n  const from = movedFromOf(db, line)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "kept on the chain",
+  "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-13: replay carry ignores the trigger's stamp",
+  "file": "src/persistence/session-registry.ts",
+  "find": "    if (from === sessionId) n += recarryTriggerStamped(db, sessionId, to, start)",
+  "replace": "    if (from === sessionId) n += 0",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "R-13",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-13: re-carry takes work begun after the first successor",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND ended_at IS NULL AND launched_at <= ?`)",
+  "replace": "WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND ended_at IS NULL AND launched_at <= ? + 1e9`)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "cleared, resumed, cleared again",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-13: re-carry of lanes dropped",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  n += (db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND agent_id != ''",
+  "replace": "  n += 0 * (db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND agent_id = 'none'",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "R-13",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-5: replayed start leaves its session unmarked",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  if (o.ownStart === true && line.length > 1) {",
+  "replace": "  if (false && o.ownStart === true && line.length > 1) {",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "R-5",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-5: mark set although started again elsewhere",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHERE session_id = ? AND agent_id = '' AND ${life} <= ?`).run(line.at(-1)!, sessionId, first.started_at)",
+  "replace": "WHERE session_id = ? AND agent_id = ''`).run(line.at(-1)!, sessionId)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "started again elsewhere",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-5: the replayer never says it is the session's own start",
+  "file": "src/hooks/door-replay.ts",
+  "find": "      carryAfterReplay(raw as never, e.sessionId, e.receivedAt, { ownStart })",
+  "replace": "      carryAfterReplay(raw as never, e.sessionId, e.receivedAt, { ownStart: false && ownStart })",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "through the replayer",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: the main-life triggers unguarded",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  `${moment} > IFNULL((SELECT MAX(r.started_at)",
+  "replace": "  `${moment} > -1e308 OR ${moment} > IFNULL((SELECT MAX(r.started_at)",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "leaves the mark",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: compared with the first successor's start",
+  "file": "src/persistence/session-registry.ts",
+  "find": "(SELECT MAX(r.started_at) FROM store_config c",
+  "replace": "(SELECT MIN(r.started_at) FROM store_config c",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "cleared twice",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: compared with the holder's start",
+  "file": "src/persistence/session-registry.ts",
+  "find": "         AND c.value = json_quote(NEW.session_id)), -1e308)`",
+  "replace": "         AND c.value = json_quote(NEW.session_id) AND 0) + 0, (SELECT h.started_at FROM session_registry s0 JOIN session_registry h ON h.session_id = s0.carried_by AND h.agent_id = '' WHERE s0.session_id = NEW.session_id AND s0.agent_id = ''))`",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "never the holder",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: the upgrade keeps 050's triggers",
+  "file": "src/persistence/migrations/052_main_life_after_link.ts",
+  "find": "    const [staging, held] = lifeClearsMark052Ddl()\n",
+  "replace": "    const [staging, held] = lifeClearsMark052Ddl()\n    return\n",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "at the upgrade",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-14: joinable ignores the event's moment",
+  "file": "src/workflow-runs.ts",
+  "find": "  const beforeItsLink = held && at !== undefined\n",
+  "replace": "  const beforeItsLink = false && held && at !== undefined\n",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "in the events' order",
+  "note": "fx2-carrier, cause 2 (R-14 with D988: a start replayed after the link), 2026-11-24"
+ },
+ {
+  "name": "R-13: re-carry of a lane ignores its life",
+  "file": "src/persistence/session-registry.ts",
+  "find": "stopped_at IS NULL${ended} AND ${life} <= ?`)\n    .run(to, sessionId, holder, bound)",
+  "replace": "stopped_at IS NULL${ended} AND ${life} <= ? + 1e9`)\n    .run(to, sessionId, holder, bound)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "a replayed launch and lane of 150",
+  "note": "fx2-carrier second pass: a survivor of its review"
+ },
+ {
+  "name": "R-5: own start marks the first successor, not the end of the walk",
+  "file": "src/persistence/session-registry.ts",
+  "find": ".run(line.at(-1)!, sessionId, first.started_at)",
+  "replace": ".run(line[1]!, sessionId, first.started_at)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "cleared again before the start is replayed",
+  "note": "fx2-carrier second pass: a survivor of its review"
+ },
+ {
+  "name": "R-5: every replayed event counts as the own start",
+  "file": "src/hooks/door-replay.ts",
+  "find": "const ownStart = input['hook_event_name'] === 'SessionStart' && !input['agent_id']",
+  "replace": "const ownStart = true || input['hook_event_name'] === 'SessionStart' && !input['agent_id']",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "is not the session's own start never marks it",
+  "note": "fx2-carrier second pass: a survivor of its review"
+ },
+ {
+  "name": "R-14: joinable before the link of any successor",
+  "file": "src/workflow-runs.ts",
+  "find": "AND r.started_at >= l.launched_at), -1e308))",
+  "replace": "), -1e308))",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "two successors",
+  "note": "fx2-carrier second pass: a survivor of its review"
+ }
+]

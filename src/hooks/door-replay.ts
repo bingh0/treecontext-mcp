@@ -123,7 +123,10 @@ export class DoorReplayer {
       if (yielded) throw new Error('the replay waited on the event loop inside its transaction; rolled back')
       // D988: a /clear linked while this event waited applies to what its
       // replay wrote as it would have at the event's moment, before the link.
-      carryAfterReplay(raw as never, e.sessionId, e.receivedAt)
+      // R-5: a replay of the session's own start also marks it (its own
+      // row was not there when the link was written).
+      const ownStart = input['hook_event_name'] === 'SessionStart' && !input['agent_id'] && input['session_id'] === e.sessionId
+      carryAfterReplay(raw as never, e.sessionId, e.receivedAt, { ownStart })
       // D912: a write of the event the hook's code met failing is the
       // event's: rolled back whole, an attempt spent.
       if (ctx.failed !== undefined) throw new Error(ctx.failed)

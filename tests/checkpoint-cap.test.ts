@@ -26,6 +26,9 @@ import { composeFirstMessage, composeSendBackMessage, firstMomentMetadata, sendB
 import { keyLookupReply } from '../src/key-lookup.js'
 import { sendBackDecision } from '../src/ticket-door.js'
 import { owesSendBack, settleFromStagedEchoes } from '../src/hooks/subagent-stop.js'
+import { joinWorkflowRun } from '../src/workflow-runs.js'
+import { recordClearLink } from '../src/session-ends.js'
+import { IngestionLoop } from '../src/server/ingestion.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 
 let tmpDir: string
@@ -344,6 +347,65 @@ describe('one leg live: a stamp that is provisional (D359)', () => {
     const leg = regLeg({ sessionId: 's1', agentId: 'a-builder' })!
     expect([leg.keySrc, legOwnsKey(leg), owesSendBack(leg, false), owesSendBack(leg, true)]).toEqual(['own', true, true, false])
     expect(capRefusalOf(leg)).toMatchObject({ size: 20_000, src: 'echo' })
+  })
+})
+
+// R-10 with R-11 of the second outside review: a leg of a workflow lane
+// whose session a /clear continued is held by the continuing session
+// (D489, D966); its writes there are its own (D240: one leg live, the stamp
+// provisional), and its refusal and its key are read at its registration,
+// under the session that started it (D987), at the insert and at the echo.
+// R-10 alone (the stamp names the leg, the refusal is looked up at the
+// continuing session) would accept the first over-cap write unrefused; R-11
+// alone (the stamp reads exact main) would refuse the main agent instead.
+function carriedLeg(): LegRef {
+  const db = new DatabaseSync(path())
+  try {
+    registerSelf(db, 's1', MAIN, 100)
+    registerSubagent(db, 's1', 'a-builder', 'builder', MAIN, 200)
+    registerSubagentLeg(db, { sessionId: 's1', agentId: 'a-builder', role: 'builder' }, { run: 'r1', key: 'login-form', keySrc: 'inferred', checkpointer: 'builder' }, { at: 200 })
+    joinWorkflowRun(db as never, 's1', 'a-builder', 'wf-run', 'start', 200)
+    registerSelf(db, 's2', MAIN, 300)
+    recordClearLink(db as never, 's2', 's1', { met: null })
+    expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 's1' AND agent_id = 'a-builder'").get()).toEqual({ carried_by: 's2' })
+    return { sessionId: 's1', agentId: 'a-builder' }
+  } finally { db.close() }
+}
+
+describe('a leg a /clear carried writes in the continuing session (R-10, R-11, D240, D987, D359)', () => {
+  it('its first over-cap write is refused pending on its own registration, its echo moves it there and settles its key, its second write is accepted and marked', async () => {
+    const s = await open()
+    carriedLeg()
+    const { c, close } = await connect(s, 's2')
+    const one = await put(c, text(20_000, 'A'))
+    expect(one.r).toMatchObject({ refused: true, writer_pending: true, candidates: [{ agent_id: 'a-builder', agent_type: 'builder' }] })
+    expect(refusedOf('s1', 'a-builder')).toEqual([expect.objectContaining({ src: 'pending', id: one.r['refusal_id'] })])
+    expect(refusedOf('s2', '')).toEqual([])
+    stageEcho(s, 's2', { agentId: 'a-builder', agentType: 'builder' }, replyText(one.r))
+    const two = await put(c, text(20_000, 'B'))
+    await close(); await s.close()
+    expect(two.r['refused']).toBeUndefined()
+    expect(meta(two.r['node_id'] as string)[OVER_CAP_KEY]).toEqual({ size: 20_000, cap: CHECKPOINT_CAP_CHARS, second: true })
+    expect(refusedOf('s1', 'a-builder')).toEqual([expect.objectContaining({ src: 'echo', id: one.r['refusal_id'] })])
+    expect(refusedOf('s2', '')).toEqual([])
+    expect(registration('s1', 'a-builder')['key_src']).toBe('own')
+  })
+
+  it('its checkpoint written in the continuing session: the store stamps its supersession at the insert, and the drain\'s echo heal settles its key at its registration', async () => {
+    const s = await open()
+    carriedLeg()
+    const { c, close } = await connect(s, 's2')
+    const one = await put(c, 'the login form is built')
+    expect(one.r['refused']).toBeUndefined()
+    // At the insert, the leg is found at its registration (writingLegOf):
+    // its supersession is the store's (D331), not left for the echo.
+    expect(meta(one.r['node_id'] as string)).toMatchObject({ _writer_src: 'provisional', _supersedes_src: 'store' })
+    expect(registration('s1', 'a-builder')['key_src']).toBe('inferred')
+    stageEcho(s, 's2', { agentId: 'a-builder', agentType: 'builder' }, replyText(one.r))
+    await new IngestionLoop(s, { batchSize: 50, hookGapGraceMs: 0 }).ingestBatch()
+    await close(); await s.close()
+    expect(registration('s1', 'a-builder')['key_src']).toBe('own')
+    expect(meta(one.r['node_id'] as string)).toMatchObject({ _writer_src: 'echo', _writer_agent_id: 'a-builder' })
   })
 })
 
