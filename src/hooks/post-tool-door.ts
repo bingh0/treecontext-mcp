@@ -20,6 +20,7 @@ import { dbg } from '../debug.js'
 import { actingSessionOf } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
 import { laneSessionsWithMoved } from '../fork-owner.js'
+import { registrationSessionOf } from '../persistence/session-registry.js'
 import { replaying, replayGap } from './replay-context.js'
 import { isCodexHook } from './hook-client.js'
 import { startingCallOf, noteStartingCall } from '../worker-starts.js'
@@ -50,11 +51,15 @@ export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agent
     if (opts?.resolveOwner) {
       try { sessionId = actingSessionOf(db as never, dbPath, { sessionId: eventOrOwnerSession, agentId }) } catch { /* the event's own session */ }
     }
-    const leg = legOf(db, { sessionId, agentId })
+    // D987: the leg is the subagent's registration the store holds for this
+    // session (its own, or the one a /clear carried to it, C F-11); its
+    // summary sits under the event's session or under that registration's.
+    const reg = registrationSessionOf(db as never, sessionId, agentId)
+    const leg = legOf(db, { sessionId: reg, agentId })
     if (!leg || leg.kind !== 'subagent' || (leg.run === null && leg.keyCandidates.length === 0)) return null
     // D904: a leg a fork's link moved keeps a late stop's return row under
     // the session the stop came in.
-    const sessions = laneSessionsWithMoved(db as never, sessionId, agentId)
+    const sessions = [...new Set([sessionId, ...laneSessionsWithMoved(db as never, reg, agentId)])]
     const row = db.prepare(
       `SELECT node_id, metadata_json FROM nodes WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?
           AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,

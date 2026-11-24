@@ -16,5 +16,14 @@
   "test": "tests/packet-runs.test.ts",
   "filter": "C F-15",
   "note": "fx3-readers item 1 (C F-15): forkTellLineOf, a copy of the resumed S1 linked at its first prompt"
+ },
+ {
+  "name": "C F-11: leg pointer reads the event's session's row only",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "const reg = registrationSessionOf(db as never, sessionId, agentId)",
+  "replace": "const reg = sessionId",
+  "test": "tests/workflow-result-line-hook.test.ts",
+  "filter": "C F-11",
+  "note": "fx3-readers item 2 (C F-11, D987): legPointerFor reads the leg at the registration a /clear carried to the event's session"
  }
 ]
