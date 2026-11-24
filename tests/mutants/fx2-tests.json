@@ -20,8 +20,8 @@
  {
   "name": "E-3: session end ignores its session's mark",
   "file": "src/hooks/held-event.ts",
-  "find": "if (sessionsWaiting(dbPath, [sessionId])) {\n          throw new Error('an earlier event of its session waits beside the store')\n        }",
-  "replace": "if (false) {\n          throw new Error('an earlier event of its session waits beside the store')\n        }",
+  "find": "if (sessionsWaiting(dbPath, [sessionId])) throw new Error('an earlier event of its session waits beside the store')",
+  "replace": "if (false) throw new Error('an earlier event of its session waits beside the store')",
   "test": "tests/session-ends.test.ts",
   "filter": "held beside the store",
   "note": "fx2-tests, second outside review (Argon E), triage-E"
@@ -116,36 +116,36 @@
   "note": "fx2-tests, E-10: copyGivenHolds asserts the via"
  },
  {
-  "name": "E4: mergeHeldEvents drops carried_by",
+  "name": "E4: stores merge copies no carried_by (Argon's row, re-aimed at the current line)",
   "file": "src/persistence/held-events.ts",
-  "find": "carried_by = COALESCE(workflow_launches.carried_by, excluded.carried_by),",
-  "replace": "carried_by = NULL,",
+  "find": "const srcCarrier = dstCarrier && columnIn(alias, 'carried_by')",
+  "replace": "const srcCarrier = false",
   "test": "tests/held-events-retention.test.ts",
-  "note": "fx2-tests, second outside review (Argon E), triage-E"
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
  },
  {
-  "name": "E5: mergeHeldEvents drops list_seen_at",
+  "name": "E5: stores merge copies no list_seen_at",
   "file": "src/persistence/held-events.ts",
-  "find": "list_seen_at = CASE",
-  "replace": "list_seen_at = NULL, ended_at = CASE",
+  "find": "const listSeen = columnIn('main', 'list_seen_at') && columnIn(alias, 'list_seen_at')",
+  "replace": "const listSeen = false",
   "test": "tests/held-events-retention.test.ts",
-  "note": "fx2-tests, second outside review (Argon E), triage-E"
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
  },
  {
-  "name": "E6: restoreArchivedHeldRows drops carried_by",
+  "name": "E6: the archive restore drops carried_by",
   "file": "src/persistence/held-events.ts",
-  "find": "l.unlisted_by ?? null, l.carried_by ?? null, l.list_seen_at ?? null",
-  "replace": "l.unlisted_by ?? null, null, l.list_seen_at ?? null",
+  "find": "typeof r['carried_by'] === 'string' ? r['carried_by'] : null, r['task_id']",
+  "replace": "null, r['task_id']",
   "test": "tests/held-events-retention.test.ts",
-  "note": "fx2-tests, second outside review (Argon E), triage-E"
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
  },
  {
-  "name": "E7: restoreArchivedHeldRows drops list_seen_at",
+  "name": "E7: the archive restore drops list_seen_at",
   "file": "src/persistence/held-events.ts",
-  "find": "l.unlisted_by ?? null, l.carried_by ?? null, l.list_seen_at ?? null",
-  "replace": "l.unlisted_by ?? null, l.carried_by ?? null, null",
+  "find": "(c === 'list_seen_at' ? (typeof r[c] === 'number' ? r[c] : null) : r[c] ?? null)",
+  "replace": "(c === 'list_seen_at' ? null : r[c] ?? null)",
   "test": "tests/held-events-retention.test.ts",
-  "note": "fx2-tests, second outside review (Argon E), triage-E"
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
  },
  {
   "name": "E8c: trg_session_registry_placed disabled",
