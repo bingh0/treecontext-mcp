@@ -79,5 +79,48 @@
   "test": "tests/server/schema-write-guard.test.ts",
   "filter": "B-3.5",
   "note": "fx4-stop, 2026-11-24 item 5 (B-3.5)"
+ },
+ {
+  "name": "G-1: the early read counts launches already ended, a finished workflow's session takes the lock",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE ${ofChain} AND ended_at IS NULL LIMIT 1`).get(...scopeArgs) === undefined) return 0",
+  "replace": "WHERE ${ofChain} LIMIT 1`).get(...scopeArgs) === undefined) return 0",
+  "test": "tests/workflow-runs.test.ts",
+  "filter": "G-1",
+  "note": "fx4-stop second pass: review fx4-stop: a session whose workflow has ended takes the write lock at every later Stop"
+ },
+ {
+  "name": "G-1: the early read sees another session's open launch",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE ${ofChain} AND ended_at IS NULL LIMIT 1`).get(...scopeArgs) === undefined) return 0",
+  "replace": "WHERE ended_at IS NULL LIMIT 1`).get() === undefined) return 0",
+  "test": "tests/workflow-runs.test.ts",
+  "filter": "G-1",
+  "note": "fx4-stop second pass: review fx4-stop: an ordinary Stop takes the lock while any other session runs a workflow"
+ },
+ {
+  "name": "B-3.5: a transaction's opening through iterate() unchecked",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "if (this.writes || this.opens !== null) return this.guarded(",
+  "replace": "if (this.writes) return this.guarded(",
+  "test": "tests/server/schema-write-guard.test.ts",
+  "filter": "B-3.5",
+  "note": "fx4-stop second pass: review fx4-stop: the opens half of the iterate() guard"
+ },
+ {
+  "name": "G-6: the payload's over-cap report named as text",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "reportSrc === 'payload' ? 'last_assistant_message' : 'text'",
+  "replace": "'text'",
+  "test": "tests/handback-cut-boundary.test.ts",
+  "note": "fx4-stop second pass: review fx4-stop: the payload source of G-6 part (1)"
+ },
+ {
+  "name": "G-6: a report exactly at the cap marked as cut",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "report !== null && report.length > STORE_SAFETY_CAP",
+  "replace": "report !== null && report.length >= STORE_SAFETY_CAP",
+  "test": "tests/handback-cut-boundary.test.ts",
+  "note": "fx4-stop second pass: review fx4-stop: the boundary of G-6 part (1)"
  }
 ]

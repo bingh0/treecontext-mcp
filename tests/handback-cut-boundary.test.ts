@@ -220,3 +220,40 @@ it('G-6: an over-cap report from the transcript\'s hand-back, not held, keeps it
     expect(text.length).toBe(REPLY_HOLD_CAP)
   })
 })
+
+// G-6, the payload's source and the cap's boundary (review of fx4-stop): a
+// report that comes only from the stop's `last_assistant_message` (the
+// subagent's transcript holds no hand-back and no text) is named by that
+// field when over the cap, and one of exactly the cap is kept whole and
+// unmarked. The start runs through the hook from the recorded shape; the
+// over-cap message is made by hand.
+it.each([
+  ['one over the cap is cut and names last_assistant_message', 1],
+  ['exactly the cap is kept whole and unmarked', 0],
+] as const)('G-6: a report from the stop payload, %s', async (_name, over) => {
+  const { handleSubagentStart } = await import('../src/hooks/subagent-start.js')
+  const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
+  const { IngestionLoop: Loop } = await import('../src/server/ingestion.js')
+  const { decodeContent } = await import('../src/persistence/content-codec.js')
+  const { REPLY_HOLD_CAP, replyCutMark } = await import('../src/subagent-endings.js')
+  const { writeFileSync } = await import('node:fs')
+  await sandbox('handback-payload-', async ({ root, path, db, s, ev }) => {
+    const { start, stop } = shapes(ev)
+    const fields = { session_id: 'S1', agent_id: 'A', agent_type: 'reviewer', cwd: root, transcript_path: join(root, 's.jsonl'), agent_transcript_path: join(root, 'a.jsonl') }
+    await handleSubagentStart({ ...start, ...fields })
+    writeFileSync(fields.agent_transcript_path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'review the item' } }) + '\n')
+    const big = 'q'.repeat(REPLY_HOLD_CAP + over)
+    await handleSubagentStop({ ...stop, ...fields, last_assistant_message: big })
+    await new Loop(s, { storePath: path }).ingestBatch()
+    const row = db.prepare("SELECT content FROM nodes WHERE metadata_json->>'$.kind'='subagent-summary'").get()!
+    const text = decodeContent(row.content as Uint8Array)
+    expect(text.length).toBe(REPLY_HOLD_CAP)
+    if (over === 1) {
+      const mark = replyCutMark({ last_assistant_message: big.length })
+      expect(mark).toContain('last_assistant_message held')
+      expect(text.slice(-mark.length - 2)).toBe(`q\n${mark}`)
+    } else {
+      expect(text).toBe(big)
+    }
+  })
+})

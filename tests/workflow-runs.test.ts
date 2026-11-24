@@ -572,6 +572,38 @@ describe('an ordinary Stop\'s list takes no write lock where no launch is open (
     } finally { spy.mockRestore() }
     expect(rows<{ by: string }>(w.dbPath!, 'SELECT unlisted_by AS by FROM workflow_launches')).toEqual([{ by: 'Stop' }])
   })
+
+  it('a session whose workflow has ended takes no write lock at a later Stop (recorded: the launch, then its result)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    const ordinary = recordedSession('2.1.319', 'manual-compaction.ndjson')
+    const stop = ordinary.find((e) => e['hook_event_name'] === 'Stop' && Array.isArray(e['background_tasks']) && (e['background_tasks'] as unknown[]).length === 0)!
+    replayRecordedSession(w, r.events, { lines: (l) => l <= r.results[0]! })
+    expect(rows<{ ended: number | null }>(w.dbPath!, 'SELECT ended_at AS ended FROM workflow_launches')).toEqual([{ ended: expect.any(Number) }])
+    const spy = vi.spyOn(DatabaseSync.prototype, 'exec')
+    try {
+      noteBackgroundTasks(w.dbPath!, { ...stop, session_id: r.session }, Date.now() / 1000 + 1)
+      expect(begins(spy)).toBe(0)
+    } finally { spy.mockRestore() }
+  })
+
+  it('a session beside another session\'s open launch takes no write lock at its Stop (recorded: both sessions)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    const events = recordedSession('2.1.319', 'manual-compaction.ndjson')
+    const stopLine = events.findIndex((e) => e['hook_event_name'] === 'Stop' && Array.isArray(e['background_tasks']) && (e['background_tasks'] as unknown[]).length === 0)
+    replayRecordedSession(w, events, { lines: (l) => l < stopLine })
+    replayRecordedSession(w, r.events, { lines: (l) => l <= r.launches[0]! })
+    expect(rows<{ ended: number | null }>(w.dbPath!, 'SELECT ended_at AS ended FROM workflow_launches')).toEqual([{ ended: null }])
+    expect(String(events[stopLine]!['session_id'])).not.toBe(r.session)
+    const spy = vi.spyOn(DatabaseSync.prototype, 'exec')
+    try {
+      noteBackgroundTasks(w.dbPath!, events[stopLine]!)
+      expect(begins(spy)).toBe(0)
+    } finally { spy.mockRestore() }
+  })
 })
 
 describe('the close through the hook, and the open that fails closed (V3)', () => {

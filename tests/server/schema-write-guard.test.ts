@@ -681,8 +681,17 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
       expect(() => [...db.prepare(sql).iterate('iter-newer')]).toThrow(SchemaVersionError)
       expect(db.inTransaction).toBe(false)
       expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key LIKE 'iter-%' ORDER BY key")).toEqual([{ key: 'iter-ok' }])
-      // A read through iterate() stays lazy and unchecked (D928: reads keep working).
+      // A read through iterate() on the newer store still returns its rows
+      // (D928: reads keep working). Whether the rows come lazily or whole is
+      // not asserted: no state of the store tells the two apart.
       expect([...db.prepare("SELECT key FROM store_config WHERE key = 'iter-ok'").iterate()]).toEqual([{ key: 'iter-ok' }])
+    })
+
+    it('B-3.5: a transaction\'s opening through iterate() is refused on a newer store and leaves none open', () => {
+      const { dbPath, db } = checkedDb('tc-guard-iterate-begin-')
+      raiseSchemaVersion(dbPath)
+      expect(() => [...db.prepare('BEGIN IMMEDIATE').iterate()]).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
     })
   })
 
