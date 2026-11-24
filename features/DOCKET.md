@@ -7254,7 +7254,7 @@ D1084 2026-11-24 [I] amends D976
 D1090 2026-11-24 [I] amends D564
   pre:   a store was made read-only while no treecontext process had it open, a hook then read it (which leaves its `-shm` and `-wal` at the store's read-only mode, outliving every connection), and the store was made writable again [I]
   trig:  a hook or a server opens the store for writing [I]
-  resp:  a `-shm` or `-wal` of the same user that lacks owner write is given owner write back before the open, while the store file itself has it, so capture resumes and the events kept beside the store are replayed; no other permission is changed and another user's file is left as it is (`S11`); a sidecar that still refuses writes is reported as the store read-only for this session, in the words its own mode would be (`D163`) [I]
+  resp:  a `-shm` or `-wal` of the same user that lacks owner write is given the store file's own mode before the open, while the store file itself has owner write, so capture resumes and the events kept beside the store are replayed; a sidecar never carries a permission the store file does not, and another user's file is left as it is (`S11`); a sidecar that still refuses writes is reported as the store read-only for this session, in the words its own mode would be (`D163`) [I]
   sib:   none -- capture held without end after the store was made writable again, with nothing saying why, is what this prevents, not a behaviour
   serves: N33 N34
   touches: D564 D163
