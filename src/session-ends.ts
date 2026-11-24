@@ -171,17 +171,19 @@ function holdersOfOpenWork(db: RegistryHandle): string[] {
  * session-registry.ts carryHeldWork). `met` is the client process the
  * successor's start met (its pid, and its start as read then): a /clear
  * keeps the client's process, so
- *  - where the predecessor's recorded process is that one, nothing started
- *    it again elsewhere: all it holds is carried, also what its conversation
- *    began between the /clear and a link written late (a start held through
- *    an outage); and where the successor's own start recorded no process,
- *    it takes that one, marked as taken at the /clear (`proc_from`, D967),
- *    so it is found gone by the ordinary path (D528);
+ *  - where the predecessor's recorded process is that one and it is not
+ *    recorded as started again after the successor's start, nothing started
+ *    it again: all it holds is carried, also what its conversation began
+ *    between the /clear and a link written late (a start held through an
+ *    outage); and where the successor's own start recorded no process, it
+ *    takes that one, marked as taken at the /clear (`proc_from`, D967), so
+ *    it is found gone by the ordinary path (D528);
  *  - where the predecessor's recorded process is another (it was started
- *    again in another process before the link was written), or, with no
- *    process to compare, it was recorded as started again after the
- *    successor's start, only the work begun by the successor's start is
- *    carried: what it began after is its own.
+ *    again in another process before the link was written), or it was
+ *    recorded as started again after the successor's start, in whatever
+ *    process (a /resume typed in the same terminal starts it again in the
+ *    one the /clear kept, D1066), only the work begun by the successor's
+ *    start is carried: what it began after is its own.
  * A link already recorded with the same predecessor carries nothing again.
  */
 export function recordClearLink(db: RegistryHandle, successor: string, predecessor: string, o: { met?: { pid: number; start: number | null; token: string | null } | null; probe?: ProcessProbe } = {}): void {
@@ -210,7 +212,10 @@ export function recordClearLink(db: RegistryHandle, successor: string, predecess
         same = p.host !== probe.host() || p.pid !== met.pid ? false
           : sameProcessStart({ start: p.proc_start, token: p.proc_start_token }, { start: met.start, token: met.token })
       }
-      const startedElsewhere = same === false || (same === null && p?.resumed_at != null && p.resumed_at > at)
+      // N F-3 (D1066): a start again recorded after the successor's start
+      // bounds the carry whatever the process: a /resume typed in the same
+      // terminal starts the earlier session again in that very process.
+      const startedElsewhere = same === false || (p?.resumed_at != null && p.resumed_at > at)
       carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)
       if (same === true && p !== undefined && s !== undefined && s.pid === null && registryHasColumn(db, PROC_FROM_COLUMN)) {
         db.prepare(

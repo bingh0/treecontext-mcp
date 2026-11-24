@@ -1016,6 +1016,19 @@ describe('a session ending settles the work it carries across a /clear, by one r
       expect(open(db)).toEqual([])
     })
   })
+  it('N F-3 (D1066): a link written late after the earlier session was resumed in the same client process before the link (a /resume typed in that terminal) carries only what had begun by the /clear: what it began after its resume is its own, and its own row stays unmarked', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1, { pid: 702 }); launch(db, 'S1', 5, 't1')
+      cleared(db, 'S1', 9)
+      // S2's start is held; the developer types /resume in the same
+      // terminal (P, 702, the same start), picks S1 and launches t2.
+      resume(db, 'S1', 15, 702); launch(db, 'S1', 16, 't2')
+      // The held start replayed: it met P, the process S1's row records.
+      session(db, 'S2', 10, { clears: 'S1', met: 702 })
+      expect([holder(db, 't1'), holder(db, 't2')]).toEqual([{ session_id: 'S1', carried_by: 'S2' }, { session_id: 'S1', carried_by: null }])
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get()).toEqual({ carried_by: null })
+    })
+  })
   it('Neon 5: a lane a dead continuation carries, its earlier session resumed, is settled when the continuation is found gone, never left live for ever', async () => {
     const { retireLeftLive } = await import('../src/hooks/session-start.js')
     await withDb(async (db) => {

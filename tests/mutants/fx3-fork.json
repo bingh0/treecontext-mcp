@@ -52,5 +52,14 @@
   "test": "tests/forks-followups-events.test.ts",
   "filter": "C F-5",
   "note": "fx3-fork, item 2 (Carbon F-5 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "N F-3: a resume after the successor's start bounds the late carry only with no process to compare",
+  "file": "src/session-ends.ts",
+  "find": "const startedElsewhere = same === false || (p?.resumed_at != null && p.resumed_at > at)",
+  "replace": "const startedElsewhere = same === false || (same === null && p?.resumed_at != null && p.resumed_at > at)",
+  "test": "tests/session-ends.test.ts",
+  "filter": "N F-3",
+  "note": "fx3-fork, item 3 (Neon F-3 of the third outside review), 2026-11-24"
  }
 ]
