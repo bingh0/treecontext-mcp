@@ -194,4 +194,17 @@ describe('migration 050: each /clear line carried in the order of its links (C F
       expect(carrierOf(db, 't1')).toBe('S3')
     } finally { db.close() }
   })
+
+  it('C F-6, two successors of one session: S1 cleared to S2 (20), resumed, cleared again to S3 (50), no process recorded: S1\'s work from before the first /clear goes to S2, its work between the two to S3', async () => {
+    const db = await at49((raw) => {
+      self(raw, 'S1', 10); launch(raw, 't-early', 'S1', 15)
+      self(raw, 'S2', 20); link(raw, 'S2', 'S1')
+      launch(raw, 't-mid', 'S1', 30)
+      self(raw, 'S3', 50); link(raw, 'S3', 'S1')
+    })
+    try {
+      expect(carrierOf(db, 't-early')).toBe('S2')
+      expect(carrierOf(db, 't-mid')).toBe('S3')
+    } finally { db.close() }
+  })
 })

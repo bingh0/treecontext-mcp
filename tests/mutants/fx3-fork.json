@@ -88,5 +88,14 @@
   "test": "tests/persistence/migration-050.test.ts",
   "filter": "in the order of its links",
   "note": "fx3-fork, item 4 (Carbon F-6 and Neon F-13 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "C F-6: 050 carries two successors of one session latest first",
+  "file": "src/persistence/migrations/050_clear_carrier.ts",
+  "find": "for (const l of later.values()) l.sort(byStart)",
+  "replace": "for (const l of later.values()) l.sort((a, b) => byStart(b, a))",
+  "test": "tests/persistence/migration-050.test.ts",
+  "filter": "two successors of one session",
+  "note": "fx3-fork fourth pass, review item 2: S1 cleared to S2, resumed, cleared to S3, upgraded from 49, 2026-11-24"
  }
 ]
