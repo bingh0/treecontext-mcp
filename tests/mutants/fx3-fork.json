@@ -18,6 +18,15 @@
   "note": "fx3-fork, item 1: the ordinary /clear-then-/branch case (an ended lane of the earlier session), 2026-11-24"
  },
  {
+  "name": "C F-3: fork-event origin without the named row's stored carrier",
+  "file": "src/hooks/fork-event.ts",
+  "find": "work.carried ?? lineHolderOf(db, work.session) ?? work.session",
+  "replace": "lineHolderOf(db, work.session) ?? work.session",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "C F-3",
+  "note": "fx3-fork fourth pass, review item 1: a lane carried to S2, S1 resumed with new work, a /branch of S2 named by that lane, 2026-11-24"
+ },
+ {
   "name": "C F-5: a resumed original's start after the link keeps no life of its own",
   "file": "src/fork-owner.ts",
   "find": "return startedAfterLink(db, s, link.link, q) ? { holder, link: link.session } : null",
