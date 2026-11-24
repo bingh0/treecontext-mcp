@@ -3,7 +3,7 @@
   "name": "R-2: replayed stop failure swallowed",
   "file": "src/hooks/subagent-stop.ts",
   "find": "    if (replaying() !== null) throw error\n",
-  "replace": "",
+  "replace": "    void 0 /* mutant */\n",
   "test": "tests/upgrade-window-ledger.test.ts",
   "filter": "staged report the store refuses",
   "note": "fx2-door item 1 (R-2, D912): run()'s catch rethrows under a replay"
@@ -66,7 +66,7 @@
   "name": "R-3: replayed registry note swallowed",
   "file": "src/hooks/post-tool-door.ts",
   "find": "    if (replaying() !== null) throw err\n",
-  "replace": "",
+  "replace": "    void 0 /* mutant */\n",
   "test": "tests/upgrade-window-ledger.test.ts",
   "filter": "registry note the store refuses",
   "note": "fx2-door item 1 (R-3, D912)"
@@ -75,7 +75,7 @@
   "name": "R-3: live registry note lost silently",
   "file": "src/hooks/post-tool-door.ts",
   "find": "    recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })\n",
-  "replace": "",
+  "replace": "    void 0 /* mutant */\n",
   "test": "tests/workflow-outage.test.ts",
   "filter": "Agent tool's return",
   "note": "fx2-door item 1 (R-3 live half, D1010)"
@@ -147,7 +147,7 @@
   "name": "R-4: landed end keeps fork markers",
   "file": "src/server/ingestion.ts",
   "find": "          for (const e of ends) { try { forgetForkMarkers(storePath, e.sessionId) } catch { /* left beside the store */ } }\n",
-  "replace": "",
+  "replace": "          void 0 /* mutant */\n",
   "test": "tests/forks-recordings.test.ts",
   "filter": "outage",
   "note": "fx2-door item 3 (R-4 fix 2)"
