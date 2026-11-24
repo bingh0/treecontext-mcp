@@ -198,7 +198,10 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
     // D966: only what the session holds: a resume of a session that a /clear
     // continued never retires what the /clear carried to its continuation
     // (`carried_by`), and retires what a /clear carried to it.
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', held: true })
+    // N F-12, D1041: only what began by the start's moment: a start replayed
+    // late never retires a subagent the session it continues started after
+    // it (that session resumed elsewhere before the drain, D966, D988).
+    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', held: true, startedBy: at })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }

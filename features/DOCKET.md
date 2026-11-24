@@ -7146,3 +7146,12 @@ D1040 2026-11-24 [I] amends D904
   serves: N33 N34 N35
   touches: D904 D889 D905 D564 D966 D988 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on findings F-1, F-2 and F-10 of the outside review of area F by Gemini 4 Carbon and F-1, F-7 and F-10 of Gemini 4 Neon's, as their triage recommended (hooks/session-start.ts reads the origin with originFromTranscript and passes it to the wait checks and the held line's `extra`; persistence/held-events.ts inFamilyOrder makes the fork and its origin one family); ownership is not worked out after the fact (no second writer of a fork's moved set, no fork hops in the late carry). For the owner: a /branch typed while the journal is still catching up after an outage now waits too and is told its start is written late
+
+D1041 2026-11-24 [I] amends D969
+  pre:   a `/clear`'s start waited out an outage beside the store, and before the drain wrote it the session the `/clear` continues was resumed elsewhere and started a subagent [I]
+  trig:  the drain writes the `/clear`'s start at its own moment [I]
+  resp:  the start retires only the subagents whose latest life began by its moment (`D988`), of the session and of the one it continues, as a live start would have; a subagent the earlier session started after that moment is its own (`D966`) and is left live, its own stop or its session's next start settling it [I]
+  sib:   none -- a subagent of a resumed session read as ended before it began, by a `/clear` start written late, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D966 D969 D988 D564
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-12 of the outside review of area F by Gemini 4 Neon, as its triage recommended (hooks/session-start.ts retireLeftLive bounds the retirement by the start's moment, `startedBy`). For the owner: a /clear written late after an outage no longer marks as ended a subagent that the earlier session started after the /clear

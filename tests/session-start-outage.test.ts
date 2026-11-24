@@ -602,3 +602,60 @@ describe('a /clear start waits behind its predecessor\'s predecessor (E-4)', () 
     expect(starts).toEqual([c])
   }, 240_000)
 })
+
+/* C F-12 and N F-12 of the outside reviews of area F (Carbon, Neon), through the real hooks: a /clear start held by an
+ * outage and what happens on either side of it before the drain. */
+describe('a held /clear start and the sessions on either side of it before the drain', () => {
+  it('C F-12: the /clear successor exits before the drain: its end waits behind its held start and, replayed after it, stops what the /clear carried to it', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    const lastStart = wo.events.reduce((m, e, i) => (e['hook_event_name'] === 'SubagentStart' ? i : m), -1)
+    fire(w, wiredLines(wo, 0, wo.outageFrom - 1))
+    await lockWrites(w)
+    fire(w, wiredLines(wo, wo.outageFrom - 1, lastStart + 1))
+    const a = String(rowsOf(w.dbPath!, "SELECT session_id FROM session_registry WHERE agent_id = '' ORDER BY started_at LIMIT 1")[0]!['session_id'])
+    const b = `${a}-after-clear`
+    runHook(w, 'session-start', { session_id: b, hook_event_name: 'SessionStart', source: 'clear' })
+    await unlock(w)
+    runHook(w, 'session-end' as never, { session_id: b, hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
+    // The exit did not land live: it waits behind b's held start, b not registered yet.
+    const pend = readPendingLines(w.dbPath!).map(heldEventOfLine)
+    expect([pend.at(-1)!.sessionId, pend.at(-1)!.kind]).toEqual([b, 'session-end'])
+    expect(selfOf(w, b)).toEqual([])
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    const launch = rowsOf(w.dbPath!, 'SELECT carried_by, ended_at, unlisted_at FROM workflow_launches WHERE task_id = ?', wo.task)
+    expect(launch).toHaveLength(1)
+    expect(launch[0]!['carried_by']).toBe(b)
+    expect(launch[0]!['ended_at'] !== null || launch[0]!['unlisted_at'] !== null).toBe(true)
+    const lanes = rowsOf(w.dbPath!, "SELECT stopped_at, ended FROM session_registry WHERE agent_id != ''")
+    expect(lanes).toHaveLength(2)
+    for (const l of lanes) expect(l['stopped_at'] !== null || l['ended'] !== null).toBe(true)
+    expect(rowsOf(w.dbPath!, "SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''", b)).toEqual([{ ended: 'session-end' }])
+  }, LONG)
+
+  it('N F-12: the session the /clear continues is resumed elsewhere and starts an Agent-tool subagent before the drain: the replayed /clear start retires only what began by its moment, so that subagent stays live', async () => {
+    const w = world()
+    await openWorkflow(w, 1) // the world and the locker's slot; none of the recording's events are fired
+    const a = 'n-f12-a'
+    const b = 'n-f12-b'
+    runHook(w, 'session-start', { session_id: a, hook_event_name: 'SessionStart', source: 'startup' })
+    runHook(w, 'user-prompt-submit', { session_id: a, hook_event_name: 'UserPromptSubmit', prompt: 'hello' })
+    runHook(w, 'subagent-start', { session_id: a, hook_event_name: 'SubagentStart', agent_id: 'g1', agent_type: 'Explore' })
+    await lockWrites(w)
+    runHook(w, 'session-start', { session_id: b, hook_event_name: 'SessionStart', source: 'clear' })
+    expect(held(w)).toEqual([['session-start', b, 'whole', a]])
+    await unlock(w)
+    // a resumed in another terminal: its events land live, none waits.
+    runHook(w, 'session-start', { session_id: a, hook_event_name: 'SessionStart', source: 'resume' })
+    runHook(w, 'user-prompt-submit', { session_id: a, hook_event_name: 'UserPromptSubmit', prompt: 'look around' })
+    runHook(w, 'subagent-start', { session_id: a, hook_event_name: 'SubagentStart', agent_id: 'g2', agent_type: 'Explore' })
+    expect(held(w).map((e) => [e[0], e[1]])).toEqual([['session-start', b]])
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    const lane = (agent: string): Record<string, unknown> => rowsOf(w.dbPath!, 'SELECT ended, noticed_by FROM session_registry WHERE agent_id = ?', agent)[0]!
+    // g1, live at a's resume, was retired by that start; g2 began after the /clear's moment and is a's own.
+    expect(lane('g1')['ended']).not.toBeNull()
+    expect(lane('g2')).toEqual({ ended: null, noticed_by: null })
+  }, LONG)
+})
