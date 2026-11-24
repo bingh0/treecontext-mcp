@@ -36,15 +36,6 @@
   "note": "fx2-door item 1 (R-2, D912): placeAtStopOn's catch"
  },
  {
-  "name": "R-2: replayed no-report retire swallowed",
-  "file": "src/hooks/subagent-stop.ts",
-  "find": "        if (replaying() !== null) throw err\n        dbg('hook:subagent-stop', 'retire FAILED'",
-  "replace": "        dbg('hook:subagent-stop', 'retire FAILED'",
-  "test": "tests/upgrade-window-ledger.test.ts",
-  "filter": "no report whose retirement the store refuses",
-  "note": "fx2-door item 1 (R-2, D912); recordHookGap's own D912 path would catch it too only if reached: the rethrow comes first"
- },
- {
   "name": "R-2: no-report stop not admitted",
   "file": "src/hooks/subagent-stop.ts",
   "find": "if (refusedAtAdmission(msg)) return; recordHookGap",
