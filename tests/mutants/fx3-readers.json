@@ -25,5 +25,23 @@
   "test": "tests/workflow-result-line-hook.test.ts",
   "filter": "C F-11",
   "note": "fx3-readers item 2 (C F-11, D987): legPointerFor reads the leg at the registration a /clear carried to the event's session"
+ },
+ {
+  "name": "N F-8a: the same-turn loop reads the session's own starts",
+  "file": "src/flat-store.ts",
+  "find": "for (const a of ownLiveSubagents(this.db, o.sessionId)) {",
+  "replace": "for (const a of liveSubagents(this.db, o.sessionId)) {",
+  "test": "tests/workflow-joins-after-link.test.ts",
+  "filter": "N F-8a",
+  "note": "fx3-readers item 3 (N F-8a, D669): a start before its launch and the recorded launch-start-launch shape, both replayed after the /clear was linked"
+ },
+ {
+  "name": "C F-7: the same-turn loop takes a lane a /clear carried",
+  "file": "src/flat-store.ts",
+  "find": "for (const a of ownLiveSubagents(this.db, o.sessionId)) {",
+  "replace": "for (const a of liveSubagents(this.db, o.sessionId)) {",
+  "test": "tests/workflow-joins-after-link.test.ts",
+  "filter": "C F-7",
+  "note": "fx3-readers item 3 (C F-7 by N F-8a's fix): a launch after a lost prompt of the continuing session counts no carried lane"
  }
 ]

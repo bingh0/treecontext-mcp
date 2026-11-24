@@ -60,7 +60,7 @@ import { readFindings, type FieldFinding } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, CURATED_TEXT_CLASSES_SQL, isCuratedNoteClass } from './persistence/curated-index.js'
-import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, registrationSessionOf, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
+import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, ownLiveSubagents, registrationSessionOf, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
   retireLeg, retirePhantoms, settleLegKey, legWriterOf, workerLaneOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
@@ -2084,8 +2084,9 @@ export class FlatStore implements MemoryStore {
         // placed by their stop's transcript path or the client's run file.
         const sameTurn = new Set(joinable.filter((r) => r !== o.launch.run && this.launchedSince(o.sessionId, r, turnStart)))
         const alone = joinable.length === 1 && sameTurn.size === 0
-        // The session's live subagents (never a worker, never the self).
-        for (const a of liveSubagents(this.db, o.sessionId)) {
+        // The session's own live subagents (never a worker, never the
+        // self): the starts of its turn, not what it holds (N F-8a).
+        for (const a of ownLiveSubagents(this.db, o.sessionId)) {
           if (a.startedAt < turnStart) continue
           const lane = workflowLaneStateOf(this.db, o.sessionId, a.agentId)
           if (a.agentType === WORKFLOW_SUBAGENT_TYPE) {
