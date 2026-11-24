@@ -160,5 +160,50 @@
   "test": "tests/forks-guards.test.ts",
   "filter": "15A",
   "note": "fx2-door item 4 (R-8: the test owed)"
+ },
+ {
+  "name": "second pass: a held start not a client's records its process",
+  "file": "src/hooks/session-start.ts",
+  "find": ", self, host: hostProbe.host(), recordable: recordableOrNot(process.ppid) }",
+  "replace": ", self, host: hostProbe.host(), recordable: true }",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "a startup under a write lock",
+  "note": "D1011 resp: a start the hook could not tell was a client's records no process"
+ },
+ {
+  "name": "second pass: an earlier build's held line trusts the pid it re-reads",
+  "file": "src/hooks/session-start.ts",
+  "find": "      recordSessionProcess(db, sessionId, pid, { at, source, ...(same ? {} : { recordable: () => false }) })",
+  "replace": "      recordSessionProcess(db, sessionId, pid, { at, source })",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "earlier build",
+  "note": "D1011 resp, last clause: a held line with no receipt reading keeps the re-read, never the wrong process"
+ },
+ {
+  "name": "second pass: a live reply note lost leaves no gap",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "'reply held',\n      gapOf(",
+  "replace": "'reply held', null && gapOf(",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "structured reply",
+  "note": "D1010: a structured reply not kept on its registration"
+ },
+ {
+  "name": "second pass: a live worker starting-call note lost leaves no gap",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "'a worker\\'s starting call noted',\n      gapOf(",
+  "replace": "'a worker\\'s starting call noted', null && gapOf(",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "worker's starting call",
+  "note": "D1010: a worker not tied to its call"
+ },
+ {
+  "name": "second pass: a live no-report retire's failure leaves no gap",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "        recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId, agentType: agentType ?? null, at, error: msg, lost: STOP_LOST.retireOnly })",
+  "replace": "        if (replaying() !== null || refusedAtAdmission(msg)) recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId, agentType: agentType ?? null, at, error: msg, lost: STOP_LOST.retireOnly })",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "retirement the store refuses",
+  "note": "D564: a no-report stop not recorded for a reason other than an outage is a gap"
  }
 ]

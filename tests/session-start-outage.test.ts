@@ -95,6 +95,8 @@ describe('a session start held by an outage (the owner\'s ruling of 2026-11-21)'
     expect(reg).toHaveLength(1)
     expect(Number(reg[0]!['started_at'])).toBeGreaterThanOrEqual(Math.floor(t0) - 1)
     expect(Number(reg[0]!['started_at'])).toBeLessThan(t0 + 15)
+    // its parent is the test runner, no client the hook can tell: no process is recorded (D1011)
+    expect(pidOf(w, s)).toBeNull()
   }, LONG)
 
   it('a startup under a lock that keeps readers out too: the start waits, and is told the journal could not be read either', async () => {
@@ -278,6 +280,26 @@ describe.skipIf(process.platform !== 'linux')('the client\'s process of a held s
     runHook(w, 'session-start', recordedStart(w, wo.events, 'next-session', 'startup'))
     expect(rowsOf(w.dbPath!, "SELECT ended, noticed_by FROM session_registry WHERE session_id = ? AND agent_id = ''", 'pid-used-again'))
       .toEqual([{ ended: SESSION_GONE, noticed_by: sessionGoneNoticer('next-session') }])
+  }, LONG)
+
+  it('a held line of an earlier build (no host, no receipt reading of the process), its pid used again since: the pid it re-reads is another process than the one the start met, so none is recorded', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    await lockWrites(w)
+    await startUnderAClient(w, recordedStart(w, wo.events, 'earlier-build-line', 'startup'))
+    for (const f of listPendingFiles(w.dbPath!)) {
+      const e = JSON.parse(f.text) as { door?: { extra?: Record<string, unknown> & { proc?: { start: number | null; token: string | null } } } }
+      if (!e.door?.extra?.proc) continue
+      delete e.door.extra['host']
+      delete e.door.extra['recordable']
+      e.door.extra.proc = { ...e.door.extra.proc, start: (e.door.extra.proc.start ?? 0) - 3600, token: 'another-boot:1' }
+      expect(rewritePending(f.path, JSON.stringify(e))).toBe(true)
+    }
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(selfOf(w, 'earlier-build-line')).toHaveLength(1)
+    expect(pidOf(w, 'earlier-build-line')).toBeNull()
   }, LONG)
 
   it('the client killed before the drain: the process the start met is recorded as read then, and the next session\'s start finds the session gone and settles it (D528)', async () => {

@@ -452,6 +452,24 @@ describe('R-2 (live): a plain subagent\'s stop with no report met by a lock outa
   }, LONG)
 })
 
+describe('R-2 (live): a no-report stop whose retirement the store refuses for a reason that is no outage', () => {
+  it('no report: the refusal of the stop\'s retirement is a gap with the retire-only words, never a silent log line (D564)', async () => {
+    const w = world()
+    await openWorkflow(w, 1)
+    runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' })
+    runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', agent_id: 'anoreportrefused', agent_type: 'general-purpose' })
+    const db = new DatabaseSync(w.dbPath!)
+    try {
+      db.exec("CREATE TRIGGER no_retire BEFORE UPDATE OF stopped_at ON session_registry WHEN NEW.agent_id = 'anoreportrefused' AND NEW.stopped_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused for the test'); END")
+    } finally { db.close() }
+    runHook(w, 'subagent-stop', { hook_event_name: 'SubagentStop', agent_id: 'anoreportrefused', agent_type: 'general-purpose', last_assistant_message: '', stop_hook_active: false })
+    expect(waiting(w)).toEqual([])
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => [g.hook, g.lost])).toEqual([
+      ['subagent-stop', 'It stopped with no report, and its stop was not recorded, so it reads as live until its session next starts.'],
+    ])
+  }, LONG)
+})
+
 describe('R-3: a lock met after the event\'s own row landed: each later open takes what is left of the hook\'s budget, and a registry note it loses is a gap', () => {
   /** A recorded line fired through the installed hook with a lock taken
    *  right after its staged row landed; the hook's wall time. */
@@ -478,6 +496,30 @@ describe('R-3: a lock met after the event\'s own row landed: each later open tak
     expect(gaps).toEqual([
       ['post-tool-use', `The subagent ${agent} the Agent tool's result names was not marked as the Agent tool's, so it may still read as waiting for a workflow's run.`],
       ['post-tool-use', `The subagent ${agent} the Agent tool ran was not settled at its return, so it reads as live until its session next starts.`],
+    ])
+  }, LONG)
+
+  it('R-3: a subagent\'s structured reply (2.1.327 workflow-subagent-endings, line 20): the registration note it could not keep is one gap, with the reply\'s own words', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'workflow-subagent-endings.ndjson')
+    expect(events[20]!['tool_name']).toBe('StructuredOutput')
+    replayRecordedSession(w, events, { lines: (l) => l < 20 })
+    firedAfterRow(w, events, 20)
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => [g.hook, g.lost])).toEqual([
+      ['post-tool-use', 'The reply it gave through its StructuredOutput call was not kept on its registration, so its stop has no reply to write as its summary; the call\'s own row holds it.'],
+    ])
+  }, LONG)
+
+  it('R-3: a worker\'s starting call (2.1.330 workflow-1-subagent-1-worker, line 18): the note on its registration it could not keep is one gap', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.330', 'workflow-1-subagent-1-worker.ndjson')
+    expect(events[18]!['tool_name']).toBe('Bash')
+    replayRecordedSession(w, events, { lines: (l) => l < 18 })
+    firedAfterRow(w, events, 18)
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => [g.hook, g.lost])).toEqual([
+      ['post-tool-use', 'Its Bash call that started a headless worker was not noted on its registration, so the worker is not tied to the call that started it.'],
     ])
   }, LONG)
 
