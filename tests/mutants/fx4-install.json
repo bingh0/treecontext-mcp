@@ -16,5 +16,14 @@
   "test": "tests/server/install-state.test.ts",
   "filter": "B-1.3",
   "note": "fx4-install, B-1.3 (D1081): no table and no mark reads as absent, so install-state.json answers"
+ },
+ {
+  "name": "B-1.4: the repair moves whatever journal is beside the name",
+  "file": "src/server/install-state.ts",
+  "find": "if (journalIno !== null && inodeOf(journal) === journalIno)",
+  "replace": "if (true)",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "B-1.4",
+  "note": "fx4-install, B-1.4 (D1082): the journal moves only if it is the inode seen before the rename"
  }
 ]

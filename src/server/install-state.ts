@@ -394,6 +394,11 @@ function replaceCorrupt(file: string, judged: number | null): void {
   const fresh = `${file}.fresh-${process.pid}-${rand()}`
   const backup = backupName(file)
   createDbFile(fresh)
+  // The journal beside the corrupt database, as it is before the name is
+  // emptied: only that file goes with the backup (B-1.4). One a writer opens
+  // later, at the empty name, is a new file and its own.
+  const journal = `${file}-journal`
+  let journalIno: number | null = null
   try {
     const db = new DatabaseSync(fresh, { timeout: RECORD_BUSY_MS })
     try {
@@ -405,6 +410,7 @@ function replaceCorrupt(file: string, judged: number | null): void {
     }
     // Before the name is ever empty: from here a missing database reads as unknown.
     markMade()
+    journalIno = inodeOf(journal)
     try {
       renameSync(file, backup)
     } catch (e) {
@@ -419,8 +425,10 @@ function replaceCorrupt(file: string, judged: number | null): void {
       return
     }
     // A journal beside a database that was not one would be played onto the
-    // fresh one: it goes with the backup.
-    try { renameSync(`${file}-journal`, `${backup}-journal`) } catch { /* none */ }
+    // fresh one: it goes with the backup, if it is still the one seen before the move.
+    if (journalIno !== null && inodeOf(journal) === journalIno) {
+      try { renameSync(journal, `${backup}-journal`) } catch { /* gone */ }
+    }
     try {
       linkSync(fresh, file)
     } catch (e) {

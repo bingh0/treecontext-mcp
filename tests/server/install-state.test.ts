@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { execFile, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, test } from 'vitest'
 import { writeAtomic } from '../../src/server/install-state.js'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
@@ -168,6 +169,42 @@ describe('B-1.2: a writer killed at the COMMIT of the first transaction on an up
     const rec = readRecord<{ createdFiles?: object; idleCompaction?: object }>(home)!
     expect(rec.createdFiles).toHaveProperty('/older/build')
     expect(rec.idleCompaction).toHaveProperty('/fake/settings.json')
+  }, 120_000)
+})
+
+describe('B-1.4: a repair of a corrupt record meeting a live writer', () => {
+  test('B-1.4: a writer that made the record at the empty name while a repair was paused after its move keeps its journal, and its COMMIT succeeds', async () => {
+    const home = dir()
+    corruptRecord(home)
+    const pause = join(home, 'pause')
+    mkdirSync(pause)
+    // The repair (a real process): paused just after it renamed the corrupt record aside.
+    const repair = driver(home, ['-', 'repair'], { PAUSE_DIR: pause })
+    const deadline = Date.now() + 60_000
+    while (!existsSync(join(pause, 'paused'))) {
+      if (Date.now() > deadline) throw new Error('repair never paused')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    expect(existsSync(recordPath(home))).toBe(false)
+    // Another writer at that moment, as transact does: create the name, BEGIN IMMEDIATE, write.
+    writeFileSync(recordPath(home), '', { mode: 0o600 })
+    const db = new DatabaseSync(recordPath(home))
+    db.exec('PRAGMA journal_mode = DELETE')
+    db.exec('BEGIN IMMEDIATE')
+    db.exec('CREATE TABLE IF NOT EXISTS record (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL, imported_from TEXT, legacy TEXT)')
+    db.prepare('INSERT INTO record (id, doc) VALUES (1, ?)').run(JSON.stringify({ createdFiles: { '/writer': { at: 'x' } } }))
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(true)
+    writeFileSync(join(pause, 'resume'), '')
+    // The repair goes on, and its next attempt waits on this writer's lock: let it get there.
+    await new Promise((r) => setTimeout(r, 1500))
+    // The writer's journal is still at its name, and no journal went with the backup.
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(true)
+    expect(readdirSync(join(home, '.treecontext')).filter((f) => f.startsWith('install-state.db.corrupt-') && f.endsWith('-journal'))).toEqual([])
+    expect(() => db.exec('COMMIT')).not.toThrow()
+    try { db.close() } catch { /* closed */ }
+    const r = await repair
+    expect(r.code, r.stdout).toBe(0)
+    expect(readRecord<{ createdFiles?: object }>(home)?.createdFiles).toHaveProperty('/writer')
   }, 120_000)
 })
 
