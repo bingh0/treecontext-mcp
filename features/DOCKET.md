@@ -7137,3 +7137,12 @@ D1020 2026-11-24 [I] amends D489
   serves: N33 N35
   touches: D489 D669 D966 D969 D988 D1006
 # the coordinator's brief for the first pass of the second outside review's fixes (unit fx2-carrier), finding R-14 as triaged: decided as the triage recommended under the owner's delegation (D878), as D1006 ruled for lists (workflow-runs.ts joinableWorkflowRunsOf); the events' order added by the builder, after tests/upgrade-window.test.ts showed a replayed start counted after the link. For the owner: after a /clear, a new subagent joins only the workflows its own session holds; a resumed earlier session and its successor never count each other's workflows
+
+D1065 2026-11-24 [I] amends D904
+  pre:   a subagent of the Agent tool, live at a session's `/branch`, was moved to the branch (`D904`) and ended there, and the original session was resumed in another terminal after the link [I]
+  trig:  the resumed original starts that subagent again under its id (a SubagentStart of the original, made after the link) [I]
+  resp:  the subagent is the original's again from that start: its one registration goes back from the branch to the original and is resumed there, one lane (`D609`), never a second registration beside the branch's; the branch's link keeps the move and says the row went back, when, and to which session, so a link found wrong later does not move it again; a start under the original's id made before the link (a late hook, a start held through an outage and replayed, judged by its moment) is still the branch's, as `D904` rules [I]
+  sib:   none -- the branch's end settling a subagent the resumed original is running, or the original's end missing it, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D904 D608 D609 D637
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-5 of the third outside review (Gemini 4 Carbon), as its triage recommended ("move back as one lane"; not the finding's own fix, which made a second registration): fork-owner.ts takenBackBy, fork-move.ts takeBackAtStart, hooks/subagent-start.ts. A workflow subagent cannot be started again under its id (recording 2.1.328 workflow-subagent-resume-refused), so no code covers it; finding F-8 needs none. For the owner: a subagent the branch finished, picked up again by the resumed original, is the original's from then on

@@ -8,7 +8,7 @@
  * The hook layer supplies what the leaf cannot import: a replay's recorded
  * moment, and the words a "resume" end is recorded with.
  */
-import { ownerOf, type OwnerQuery } from '../fork-owner.js'
+import { ownerOf, takenBackBy, type OwnerQuery } from '../fork-owner.js'
 import type { RegistryHandle } from '../persistence/session-registry.js'
 import { replaying } from './replay-context.js'
 import { sessionEndNoticer } from '../session-ends.js'
@@ -18,6 +18,14 @@ import { sessionEndNoticer } from '../session-ends.js'
 export function actingSessionOf(db: RegistryHandle, _dbPath: string, q: OwnerQuery): string {
   const at = q.at ?? replaying()?.at
   return ownerOf(db, { ...q, ...(at !== undefined ? { at } : {}), resumeEndNoticer: sessionEndNoticer('resume') })
+}
+
+/** C F-5: the fork that gives a subagent's one row back to the session a
+ *  start after the link came in (fork-owner.ts takenBackBy), or null: a
+ *  hook's entry point, with the replay's moment and the "resume" words. */
+export function takenBackAt(db: RegistryHandle, _dbPath: string, q: OwnerQuery): { holder: string; link: string } | null {
+  const at = q.at ?? replaying()?.at
+  return takenBackBy(db, { ...q, ...(at !== undefined ? { at } : {}), resumeEndNoticer: sessionEndNoticer('resume') })
 }
 
 /** actingSessionOf on its own short connection: a hook with no connection

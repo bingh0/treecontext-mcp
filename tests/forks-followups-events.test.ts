@@ -190,3 +190,52 @@ describe('Neon 10 (second reading): a start of the original made before its firs
     expect(placedForked).toEqual(placedPlain)
   }, 120_000)
 })
+
+describe('the third outside review, C F-5: a subagent the branch finished, started again by the resumed original after the link, is the original\'s again, one lane (D609, D904)', () => {
+  /** S1 has a background Agent-tool subagent a1 live at its /branch into S2
+   *  (moved); a1 ends in the branch; S1 is resumed in another terminal at
+   *  T0 + 30 (its start again, recordSessionProcess). */
+  const branchedFinishedResumed = async (resume = true): Promise<CaptureWorld> => {
+    const w = await world()
+    const { retireSubagent } = await import('../src/persistence/session-registry.js')
+    const { recordSessionProcess } = await import('../src/session-ends.js')
+    onStore(w, (db) => {
+      registerSelf(db as never, 'S1', self, T0)
+      registerSubagent(db as never, 'S1', 'a1', 'Explore', self, T0 + 5)
+      end(db, 'S1', 'resume', T0 + 10)
+      registerSelf(db as never, 'S2', self, T0 + 11)
+      const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 11, startedAt: T0 + 11, start: 'seen', sign: 'test' } as ForkLink)
+      expect(link.moved?.lanes.map((l) => `${l.agent}<-${l.from}`)).toEqual(['a1<-S1'])
+      retireSubagent(db as never, 'S2', 'a1', T0 + 20)
+      if (resume) recordSessionProcess(db as never, 'S1', 999_999_999, { at: T0 + 30, source: 'resume', recordable: () => false })
+    })
+    return w
+  }
+  const rowsOf = (w: CaptureWorld): Array<Record<string, unknown>> =>
+    sql<Record<string, unknown>>(w, "SELECT session_id, stopped_at, ended FROM session_registry WHERE agent_id = 'a1' ORDER BY session_id").map((r) => ({ ...r }))
+
+  it('C F-5 live: the resumed original\'s SubagentStart takes the one row back to the original, live there, and the branch\'s exit leaves it so', async () => {
+    const w = await branchedFinishedResumed()
+    dispatch(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
+    expect(rowsOf(w)).toEqual([{ session_id: 'S1', stopped_at: null, ended: null }])
+    // The link's moved set says the row went back, and to whom.
+    onStore(w, (db) => { expect(forkLinkOf(db as never, 'S2')?.moved?.lanes).toEqual([{ agent: 'a1', from: 'S1', returned: { at: expect.any(Number), to: 'S1' } }]) })
+    onStore(w, (db) => { end(db, 'S2', 'prompt_input_exit', T0 + 50) })
+    expect(rowsOf(w)).toEqual([{ session_id: 'S1', stopped_at: null, ended: null }])
+  }, 120_000)
+
+  it('C F-5 live, control: with the original not resumed since its /branch, a start under its id is a late one of before the move: the branch keeps the row', async () => {
+    const w = await branchedFinishedResumed(false)
+    dispatch(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
+    expect(rowsOf(w)).toEqual([{ session_id: 'S2', stopped_at: null, ended: null }])
+  }, 120_000)
+
+  it('C F-5 at a replay, by the start\'s moment: one made after the link goes back to the original; one made before it (a late start of the original) stays with the branch', async () => {
+    const after = await branchedFinishedResumed()
+    await replay(after, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' }, T0 + 40, 'f5-after')
+    expect(rowsOf(after)).toEqual([{ session_id: 'S1', stopped_at: null, ended: null }])
+    const before = await branchedFinishedResumed()
+    await replay(before, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' }, T0 + 8, 'f5-before')
+    expect(rowsOf(before)).toEqual([{ session_id: 'S2', stopped_at: null, ended: null }])
+  }, 120_000)
+})

@@ -49,8 +49,8 @@ import { hookNowSec } from '../checkpoints.js'
 import { hasLegColumns } from '../persistence/leg-registry.js'
 import { briefsInEffect } from '../runs.js'
 import { dbg } from '../debug.js'
-import { actingSessionOf } from './fork-acting.js'
-import { noteRehomed } from '../fork-move.js'
+import { actingSessionOf, takenBackAt } from './fork-acting.js'
+import { noteRehomed, takeBackAtStart } from '../fork-move.js'
 import { isCodexHook } from './hook-client.js'
 import { replaying, replayGap } from './replay-context.js'
 import { outageWaitOf, admitsByWrite } from './door-wait.js'
@@ -215,7 +215,13 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>, a
       // by "resume" and was not resumed since), registers at the fork: its
       // lane is the fork's. With no link that took work, `lane` is the
       // event's session.
-      const lane = actingSessionOf(db, dbPath, { sessionId, agentId, start: true })
+      const acting = actingSessionOf(db, dbPath, { sessionId, agentId, start: true })
+      // C F-5: a subagent a fork holds, started again by this session after
+      // the link (resumed, it took the subagent up again), is this session's
+      // again: its one row comes back here (takeBackAtStart, below) and is
+      // resumed here, never a second registration (D609).
+      const back = acting !== sessionId ? takenBackAt(db, dbPath, { sessionId, agentId, start: true }) : null
+      const lane = back !== null ? sessionId : acting
       // The registration is the start's bookkeeping (admission.ts): an
       // outage that refuses what follows it (the mark of a resume, the
       // placement, the leg) keeps the whole start, and its replay finds this
@@ -223,7 +229,10 @@ export async function handleSubagentStart(preParsed?: Record<string, unknown>, a
       // event), never a second.
       const db0 = db
       const own = ownRegistration()
-      const began = bookkeeping(() => startOrResume(db0, { sessionId: lane, agentId, agentType: agentType ?? null, where, at, ...(own !== undefined ? { own } : {}) }))
+      const began = bookkeeping(() => {
+        if (back !== null) takeBackAtStart(db0, back, sessionId, agentId, at)
+        return startOrResume(db0, { sessionId: lane, agentId, agentType: agentType ?? null, where, at, ...(own !== undefined ? { own } : {}) })
+      })
       if (replaying() === null && began.began !== 'again') registrationLanded = began.began
       registered = true
       if (lane !== sessionId && began.began === 'started') noteRehomed(db, lane, sessionId, { agent: agentId })

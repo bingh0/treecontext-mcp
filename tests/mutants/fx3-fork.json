@@ -16,5 +16,41 @@
   "test": "tests/forks-guards.test.ts",
   "filter": "C F-3",
   "note": "fx3-fork, item 1: the ordinary /clear-then-/branch case (an ended lane of the earlier session), 2026-11-24"
+ },
+ {
+  "name": "C F-5: a resumed original's start after the link keeps no life of its own",
+  "file": "src/fork-owner.ts",
+  "find": "return startedAfterLink(db, s, link.link, q) ? { holder, link: link.session } : null",
+  "replace": "return false ? { holder, link: link.session } : null",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "C F-5",
+  "note": "fx3-fork, item 2 (Carbon F-5 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "C F-5: a replayed start is taken back whatever its moment",
+  "file": "src/fork-owner.ts",
+  "find": "if (q.at !== undefined) return q.at >= (link.startedAt ?? link.at)",
+  "replace": "if (q.at !== undefined) return true",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "C F-5",
+  "note": "fx3-fork, item 2 (Carbon F-5 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "C F-5: a live start is taken back with the original not resumed since its /branch",
+  "file": "src/fork-owner.ts",
+  "find": "return !endedByBranch || (typeof self.resumed_at === 'number' && self.resumed_at >= link.at)",
+  "replace": "return true",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "C F-5",
+  "note": "fx3-fork, item 2 (Carbon F-5 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "C F-5: the start resumes under the original without taking the row back (two registrations)",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "if (back !== null) takeBackAtStart(db0, back, sessionId, agentId, at)",
+  "replace": "if (back !== null && agentId === '') takeBackAtStart(db0, back, sessionId, agentId, at)",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "C F-5",
+  "note": "fx3-fork, item 2 (Carbon F-5 of the third outside review), 2026-11-24"
  }
 ]
