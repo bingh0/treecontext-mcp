@@ -1158,6 +1158,15 @@ describe('the second outside review: a /clear line\'s readers read what each ses
     } finally { db.close() }
   })
 
+  it('R-14 in the events\' order (D988): for an event of S1 whose moment came before S2 started (a start replayed after the link), the launch the link carried is still S1\'s to join; for one after, it is not', async () => {
+    const db = await clearedThenResumed()
+    try {
+      expect(joinableWorkflowRunsOf(db as never, 'S1', 115)).toEqual(['run-old', 'run-new'])
+      expect(joinableWorkflowRunsOf(db as never, 'S1', 161)).toEqual(['run-new'])
+      expect(joinableWorkflowRunsOf(db as never, 'S2', 115)).toEqual(['run-old'])
+    } finally { db.close() }
+  })
+
   it('R-14, kept on the chain: a waiting lane of the earlier session that stopped before the /clear (never carried) is placed by the continuing session\'s run file', async () => {
     const { placeFromRunFile } = await import('../src/workflow-runs.js')
     const { db } = await fresh()

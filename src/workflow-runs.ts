@@ -48,7 +48,7 @@ import { forgetDefaultAgents } from './field-check-marks.js'
 import { WORKFLOW_TOOL_NAME, TASK_NOTIFICATION_OPEN, workflowLaunchOf, type WorkflowLaunch } from './door-tools.js'
 import { movedFromOf } from './fork-owner.js'
 import { forkLinkOf, movedNow } from './persistence/fork-links.js'
-import { registryChainOf, registrationHeldOf, hasCarrier, heldBySql, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { registryChainOf, registrationHeldOf, hasCarrier, heldBySql, CARRIER_COLUMN, SESSION_LINK_PREFIX, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 
@@ -330,15 +330,28 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
  * nor been dropped from the client's list of background tasks. A run of a
  * launch the client stopped without a notification (TaskStop, `x` in its
  * view) is then no longer one, though nothing has closed it (D610 reads it).
+ *
+ * `at`, the moment of the event that asks (a start, a launch's open), read
+ * in the events' order (D988): a launch of the session that a /clear carried
+ * on is still the session's for an event whose moment came before that
+ * link's successor started (the first successor linked from the session
+ * that started at or after the launch), as for a start that waited beside
+ * the store while the link was recorded and is replayed after it.
  */
-export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string): string[] {
+export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string, at?: number): string[] {
   if (!hasLaunches(db)) return []
   const held = hasCarrier(db)
   const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
+  const prefixEnd = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
+  const beforeItsLink = held && at !== undefined
+    ? ` OR (l.session_id = ? AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
+          JOIN session_registry r ON r.session_id = substr(c.key, ${SESSION_LINK_PREFIX.length + 1}) AND r.agent_id = ''
+         WHERE c.key >= ? AND c.key < ? AND c.value = ? AND r.started_at >= l.launched_at), -1e308))`
+    : ''
   const rows = db.prepare(
-    `SELECT run, MIN(launched_at) AS at FROM workflow_launches WHERE ${held ? heldBySql() : `session_id IN (${inList(scope.length)})`}
-        AND ended_at IS NULL AND unlisted_at IS NULL GROUP BY run ORDER BY at, run`,
-  ).all(...scope) as Array<{ run: string }>
+    `SELECT l.run AS run, MIN(l.launched_at) AS at FROM workflow_launches l WHERE (${held ? heldBySql('l.') : `l.session_id IN (${inList(scope.length)})`}${beforeItsLink})
+        AND l.ended_at IS NULL AND l.unlisted_at IS NULL GROUP BY l.run ORDER BY at, run`,
+  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
   return rows.map((r) => r.run)
 }
 
@@ -671,7 +684,7 @@ export function markWaiting(db: RegistryHandle, sessionId: string, agentId: stri
  * read of the launches in a hook's budget).
  */
 export function placeAtStart(db: RegistryHandle, sessionId: string, agentId: string, agentType: string | null, at: number, named: boolean): string[] {
-  const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && named) ? joinableWorkflowRunsOf(db, sessionId) : []
+  const open = agentType === WORKFLOW_SUBAGENT_TYPE || (agentType && named) ? joinableWorkflowRunsOf(db, sessionId, at) : []
   if (agentType === WORKFLOW_SUBAGENT_TYPE) {
     if (open.length === 1) {
       if (hasWorkflowPlacement(db)) {

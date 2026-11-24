@@ -205,5 +205,14 @@
   "test": "tests/persistence/migration-052.test.ts",
   "filter": "at the upgrade",
   "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-14: joinable ignores the event's moment",
+  "file": "src/workflow-runs.ts",
+  "find": "  const beforeItsLink = held && at !== undefined\n",
+  "replace": "  const beforeItsLink = false && held && at !== undefined\n",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "in the events' order",
+  "note": "fx2-carrier, cause 2 (R-14 with D988: a start replayed after the link), 2026-11-24"
  }
 ]

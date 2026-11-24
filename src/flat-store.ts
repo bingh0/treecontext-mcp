@@ -2073,7 +2073,7 @@ export class FlatStore implements MemoryStore {
         opened = true
       }
       let joined = 0
-      const joinable = hasWorkflowLanes(this.db) ? joinableWorkflowRunsOf(this.db, o.sessionId) : []
+      const joinable = hasWorkflowLanes(this.db) ? joinableWorkflowRunsOf(this.db, o.sessionId, o.at) : []
       const turnStart = joinable.includes(o.launch.run) ? turnStartOf(this.db, o.sessionId, o.at) : null
       if (turnStart !== null) {
         // D669: another workflow launched in this same turn (one message
