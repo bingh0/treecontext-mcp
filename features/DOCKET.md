@@ -7110,3 +7110,21 @@ D1006 2026-11-23 [I] amends D913
   serves: N33 N35
   touches: D913 D966 D610
 # the coordinator's brief for the fifth pass of the beta.5 fix round (unit fx-notes2), note N2 of the review of fx-lists: the ruling the builder of the fourth pass proposed (workflow-runs.ts noteListedTasks)
+
+D1010 2026-11-24 [I] amends D564
+  pre:   a subagent's tool call that the journal notes on the subagent's registration (its structured reply or hand-back, a call that started a headless worker, the Agent tool's result naming or returning its subagent) has its own row in the store [I]
+  trig:  the store stops taking writes before that note is written, and stays so for the rest of the hook's budget [I]
+  resp:  the note not written is a capture-gap row in the lane it belongs to, saying what was not noted and what that leaves (a reply its stop cannot use as its summary, a worker not tied to its call, a subagent still read as waiting for a run or as live), never only a line in the debug log; the call's own row is kept as it landed and the event is not kept whole again; the note and every later write of the hook end within what is left of the hook's one budget, never a fresh wait each [I]
+  sib:   none -- a subagent's reply, settlement or worker tie lost with no trace because the store stopped taking writes between the call's row and its note is what this prevents, not a behaviour
+  serves: N33 N34 N37
+  touches: D564 D314 D492 D507 D547 D669 D912
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding R-3 of the second outside review (Gemini 4 Argon), as its triage recommended: post-tool-door.ts noteOnRegistry logged a failed note only, its comment saying the store "loses only this evidence"; a field check's sighting at a launch stays a debug-log line (a diagnostic of the client, not the session's record). The same finding's replay half is D912's ("a registry note"): replayed, a note that fails rolls the replay back. For the owner: a failed registry note after the call's row landed now leaves a capture-gap row; it was a debug-log line
+
+D1011 2026-11-24 [I] amends D528
+  pre:   a session's start is kept whole beside the store through an outage, and its client's process exits before the drain writes that start, or its process number is used again by another process by then [I]
+  trig:  the drain writes the start, and the next session starts in that checkout on the same machine [I]
+  resp:  the session's process is the one that sent the start, recorded as the start's hook read it when the start arrived (its machine, number, start moment and numbering of processes), never read again at the drain; so the next start finds the session gone and settles it and its open work as `D528` rules, whether its client died before the drain or its number now belongs to another process, which is never taken for the session's; a start the hook could not tell was a client's records no process, as a start written at once does; a start kept by an earlier build of beta.5, which kept no such reading, is judged by its process read again at the drain, as before [I]
+  sib:   none -- a session killed during an outage read as live for good, its run and subagents open in every later count, because its start was written after its client had died, is what this prevents, not a behaviour
+  serves: N33 N34 N35
+  touches: D528 D297 D317 D564 D951
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding R-1 of the second outside review (Gemini 4 Argon), as its triage recommended: sessionStartWhole read the client's process again at the replay and recorded none where its start had changed or could not be read, the coordinator's reading of the owner's ruling of 2026-11-21 ("recorded as no process, never as the wrong one"); the reading taken at the start's receipt is that process and no other, so recording it is never the wrong one (hooks/session-start.ts holdStart keeps it in the held line's `extra`, session-ends.ts recordSessionProcess takes it). For the owner: a held start's process is now the one read at its receipt; that changes what the replay of a start whose client died, or whose number was used again, records (tests/session-start-outage.test.ts, the client's process of a held start)

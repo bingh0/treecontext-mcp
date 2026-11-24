@@ -506,6 +506,9 @@ export function writeStaging(dbPath: string, entry: StagingEntry, andThen?: (db:
     dbg('hook', 'staging write ok', { role: entry.role, toolName: entry.toolName ?? null, dbPath, bytes: entry.content.length })
     if (andThen) {
       try { andThen(db) } catch (err) {
+        // D912: replayed, the write after the row (a stop's retirement) is
+        // the replay's: the row and it roll back together, an attempt spent.
+        if (replaying() !== null) throw err
         dbg('hook', 'post-staging write FAILED', { error: err instanceof Error ? err.message : String(err), dbPath })
       }
     }

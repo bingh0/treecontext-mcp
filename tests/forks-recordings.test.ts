@@ -8,13 +8,15 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { openCaptureWorld, drainStaging, hookJson, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayPerSession, startSessionClient, type SessionClient } from './journal/standins.js'
 import { forkLinkOf } from '../src/persistence/fork-links.js'
 import { forkStartLine } from '../src/forks.js'
 import { workflowLaunchOf, taskNotificationOf } from '../src/workflow-runs.js'
-import { takeForkTell } from '../src/hooks/fork-event.js'
+import { takeForkTell, forkPendingPath } from '../src/hooks/fork-event.js'
+import { forkTellPath } from '../src/hooks/fork-quick.js'
+import { lockWrites, unlock, drain, type WorkflowOutageWorld } from './journal/steps/journal-workflow-outage.steps.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -122,4 +124,42 @@ describe('rec5e: a /fork copy, linked at its first prompt as the field has it (D
     expect(sql(w, 'SELECT session_id FROM workflow_launches WHERE run = ?', run)).toEqual([{ session_id: s1 }])
     expect(sql(w, 'SELECT COUNT(*) AS n FROM session_registry WHERE session_id = ? AND agent_id != \'\'', s2)).toEqual([{ n: 0 }])
   })
+})
+
+describe('R-4: a /fork copy whose every later event waits out an outage, its end too (rec5e, D905)', () => {
+  it('outage: a lock taken after the copy\'s start holds its prompt, its stop and its end; the drain reads its transcript again at the replayed prompt, links it as a copy, and lets its markers go once its end lands', async () => {
+    const w = world() as WorkflowOutageWorld
+    await openCaptureWorld(w)
+    w.wo = { locker: null } as unknown as NonNullable<WorkflowOutageWorld['wo']>
+    const events = recordedSession(V, 'terminal-fork-copy-takes-a-turn-then-stopped.ndjson')
+    const s1 = String(events[0]!['session_id'])
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'fork')
+    const s2 = String(events[start]!['session_id'])
+    const prompt = events.findIndex((e, i) => i > start && e['hook_event_name'] === 'UserPromptSubmit' && e['session_id'] === s2)
+    const end = events.findIndex((e, i) => i > start && e['hook_event_name'] === 'SessionEnd' && e['session_id'] === s2)
+    expect([start < prompt, prompt < end]).toEqual([true, true])
+    const clients: Record<string, SessionClient> = {}
+    for (const id of new Set(events.map((e) => String(e['session_id'])))) clients[id] = startSessionClient(w)
+    let path = ''
+    for (let i = 0; i <= end; i++) {
+      if (i === start + 1) await lockWrites(w)
+      if (i === start) path = join(w.proj!, String(events[i]!['transcript_path']).split('/').pop()!)
+      // TEST-MADE from the README's words, as rec5e: the copy's provenance
+      // row (via "background") written before its first prompt.
+      if (i === prompt) writeFileSync(path, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: s2, sessions: [{ type: 'claude_code_session', id: s1, via: 'background' }] })}\n`)
+      replayPerSession(w, events, clients, { lines: (l) => l === i, env: clockAt(base + i) })
+    }
+    await unlock(w)
+    // The end only waited: the markers its replays read stay beside the store.
+    expect(existsSync(forkPendingPath(w.dbPath!, s2))).toBe(true)
+    await drain(w.dbPath!)
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    let link
+    try { link = forkLinkOf(db as never, s2) } finally { db.close() }
+    expect(link).toMatchObject({ origin: s1, kind: 'copy', via: 'background' })
+    // None of the copy's markers outlives its landed end (F9's caveat): the
+    // pending one its link took away, and the line to tell that the link at
+    // the replayed prompt left, no prompt of the ended copy ever to tell it.
+    expect([existsSync(forkPendingPath(w.dbPath!, s2)), existsSync(forkTellPath(w.dbPath!, s2))]).toEqual([false, false])
+  }, 180_000)
 })

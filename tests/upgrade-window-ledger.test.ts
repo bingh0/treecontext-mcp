@@ -7,11 +7,13 @@
  * the one line the developer is told. Recorded payloads through the
  * commands install wires, except where a unit is named.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, type CaptureWorld } from './journal/capture-harness.js'
+import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, runHook, type CaptureWorld } from './journal/capture-harness.js'
+import { homeEnv } from './helpers/home.js'
+import { markSessionOutage } from '../src/persistence/held-marks.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
@@ -58,6 +60,48 @@ async function windowWorld(lines?: (l: number) => boolean): Promise<CaptureWorld
   storeAtSchema(w.dbPath!, 37)
   clientRunFilesBeside(w, ONE[0], ONE[1])
   replayRecordedSession(w, recordedSession(ONE[0], ONE[1]), lines ? { lines } : {})
+  return w
+}
+
+/** A window world of another recording: the store at 37, the recording
+ *  (its chosen lines) replayed through the installed hooks, every event of
+ *  its session waiting, then opened (migrated) by this build. */
+async function windowOf(version: string, file: string, lines?: (l: number) => boolean): Promise<CaptureWorld> {
+  const w = world()
+  openCaptureSandbox(w)
+  storeAtSchema(w.dbPath!, 37)
+  clientRunFilesBeside(w, version, file)
+  replayRecordedSession(w, recordedSession(version, file), lines ? { lines } : {})
+  await adoptCaptureStore(w)
+  return w
+}
+
+/** The waiting door event of a hook and agent, read again. */
+const waitingOf = (w: CaptureWorld, hook: string, agent: string): HeldEvent | undefined =>
+  readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).find((e) => e.kind === DOOR_EVENT_KIND && e.door?.hook === hook && e.agentId === agent)
+
+/** A door event kept whole beside the store as an outage's, in-process (the
+ *  payload a live hook would have kept). */
+function pendOutageEvent(w: CaptureWorld, hook: string, input: Record<string, unknown>, at: number): void {
+  const sessionId = String(input['session_id'])
+  markSessionWaiting(w.dbPath!, sessionId)
+  const id = markSessionOutage(w.dbPath!, sessionId, 'database is locked', Date.now())
+  const kept = pendHeldEvent(w.dbPath!, {
+    kind: DOOR_EVENT_KIND, sessionId, agentId: typeof input['agent_id'] === 'string' ? input['agent_id'] : null,
+    agentType: typeof input['agent_type'] === 'string' ? input['agent_type'] : null, payload: JSON.stringify(input), cut: null,
+    receivedAt: at, ledgerId: eventLedgerId(DOOR_EVENT_KIND, input, at),
+    door: { hook, shape: 'whole', namespace: null, client: 'claude-code', schema: null, outage: 'database is locked', outageId: id },
+  })
+  expect(kept).toBe('whole')
+}
+
+/** A plain subagent (general-purpose) registered live in a capture world. */
+async function plainSubagentWorld(agent: string): Promise<CaptureWorld> {
+  const w = world()
+  await openCaptureWorld(w)
+  runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' })
+  runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', agent_id: agent, agent_type: 'general-purpose' })
+  expect(q(w, 'SELECT 1 FROM session_registry WHERE agent_id = ? AND stopped_at IS NULL', agent)).toHaveLength(1)
   return w
 }
 
@@ -118,6 +162,144 @@ describe('a replayed event whose other write fails (D912)', () => {
     w.store!.store.database.exec('DROP TRIGGER no_lane')
     await ticks(w, 6)
     expect(q(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', AGENT)).toHaveLength(1)
+    expect(gapTexts(w)).toEqual([])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+
+  // R-2: every write the replayed stop's code makes is the replay's; none is
+  // caught and logged inside the hook code while the replay commits.
+  it('R-2: a workflow lane\'s stop whose summary the store refuses at replay rolls back and spends an attempt, never staged as a plain subagent\'s report; it lands as the lane\'s once taken', async () => {
+    const w = await windowWorld()
+    await adoptCaptureStore(w)
+    w.store!.store.database.exec(`CREATE TRIGGER no_summary BEFORE INSERT ON nodes WHEN json_extract(NEW.metadata_json, '$.kind') = 'subagent-summary' AND json_extract(NEW.metadata_json, '$._writer_agent_id') = '${AGENT}' BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`)
+    await ticks(w, 1)
+    expect(waitingOf(w, 'subagent-stop', AGENT)?.attempts).toBe(1)
+    expect(q(w, 'SELECT 1 FROM staging WHERE agent_id = ? AND kind = ?', AGENT, 'subagent-summary')).toEqual([])
+    expect(q(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', AGENT)).toEqual([{ stopped_at: null }])
+    expect(gapTexts(w)).toEqual([])
+    w.store!.store.database.exec('DROP TRIGGER no_summary')
+    await ticks(w, 6)
+    expect(q<{ stopped: number }>(w, 'SELECT stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = ?', AGENT)).toEqual([{ stopped: 1 }])
+    expect(q<{ run: string | null }>(w, "SELECT json_extract(metadata_json, '$.run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", AGENT))
+      .toEqual([{ run: expect.stringMatching(/^wf_/) }])
+    expect(gapTexts(w)).toEqual([])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+
+  it('R-2: a subagent\'s stop whose list of background tasks the store refuses at replay rolls back and spends an attempt; the list lands with it once taken', async () => {
+    // Its session's main-agent stops, which carry a list too, left out: the
+    // subagent's stop is the one list the refusal meets.
+    const w = await windowWorld((l) => l <= 18 && l !== 14)
+    await adoptCaptureStore(w)
+    w.store!.store.database.exec("CREATE TRIGGER no_list BEFORE UPDATE OF list_seen_at ON workflow_launches BEGIN SELECT RAISE(ABORT, 'refused for the test'); END")
+    await ticks(w, 1)
+    expect(waitingOf(w, 'subagent-stop', AGENT)?.attempts).toBe(1)
+    expect(q(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', AGENT)).toEqual([{ stopped_at: null }])
+    expect(q(w, 'SELECT list_seen_at FROM workflow_launches')).toEqual([{ list_seen_at: null }])
+    w.store!.store.database.exec('DROP TRIGGER no_list')
+    await ticks(w, 6)
+    expect(q<{ seen: number }>(w, 'SELECT list_seen_at IS NOT NULL AS seen FROM workflow_launches')).toEqual([{ seen: 1 }])
+    expect(q<{ stopped: number }>(w, 'SELECT stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = ?', AGENT)).toEqual([{ stopped: 1 }])
+    expect(gapTexts(w)).toEqual([])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+
+  it('R-2: a named-type subagent\'s stop whose placement by its transcript path the store refuses at replay rolls back and spends an attempt, never a report staged outside its run (2.1.328 workflow-named-agent-type)', async () => {
+    const file = 'workflow-named-agent-type.ndjson'
+    const events = recordedSession('2.1.328', file)
+    expect(events[20]!['hook_event_name']).toBe('SubagentStop')
+    const agent = String(events[20]!['agent_id'])
+    const w = await windowOf('2.1.328', file, (l) => l <= 20)
+    w.store!.store.database.exec(`CREATE TRIGGER no_place BEFORE UPDATE OF workflow_run ON session_registry WHEN NEW.agent_id = '${agent}' AND NEW.workflow_run IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`)
+    await ticks(w, 1)
+    expect(waitingOf(w, 'subagent-stop', agent)?.attempts).toBe(1)
+    expect(q(w, 'SELECT workflow_run, stopped_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ workflow_run: null, stopped_at: null }])
+    expect(q(w, 'SELECT 1 FROM staging WHERE agent_id = ? AND kind = ?', agent, 'subagent-summary')).toEqual([])
+    w.store!.store.database.exec('DROP TRIGGER no_place')
+    await ticks(w, 6)
+    expect(q<{ placed: number; stopped: number }>(w, 'SELECT workflow_run IS NOT NULL AS placed, stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ placed: 1, stopped: 1 }])
+    expect(gapTexts(w)).toEqual([])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+
+  it('R-2: a plain subagent\'s stop whose staged report the store refuses at replay rolls back and spends an attempt, the pending event kept; staged once taken', async () => {
+    const agent = 'aplainreport'
+    const w = await plainSubagentWorld(agent)
+    for (const [k, v] of Object.entries(homeEnv(w.home!))) vi.stubEnv(k, v)
+    defers.push(() => vi.unstubAllEnvs())
+    pendOutageEvent(w, 'subagent-stop', {
+      hook_event_name: 'SubagentStop', session_id: w.sessionId, cwd: w.proj, agent_id: agent, agent_type: 'general-purpose',
+      last_assistant_message: 'the report R-2', stop_hook_active: false,
+    }, Date.now() / 1000 - 30)
+    w.store!.store.database.exec(`CREATE TRIGGER no_report BEFORE INSERT ON staging WHEN NEW.agent_id = '${agent}' BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`)
+    await ticks(w, 1)
+    expect(waitingOf(w, 'subagent-stop', agent)?.attempts).toBe(1)
+    expect(q(w, 'SELECT 1 FROM held_events WHERE kind = ?', DOOR_EVENT_KIND)).toEqual([])
+    expect(gapTexts(w)).toEqual([])
+    w.store!.store.database.exec('DROP TRIGGER no_report')
+    await ticks(w, 3)
+    expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", agent)).toHaveLength(1)
+    expect(q<{ stopped: number }>(w, 'SELECT stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ stopped: 1 }])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+
+  it('R-2: a plain subagent\'s stop whose report is staged and whose retirement the store refuses at replay rolls both back and spends an attempt', async () => {
+    const agent = 'aplainretire'
+    const w = await plainSubagentWorld(agent)
+    for (const [k, v] of Object.entries(homeEnv(w.home!))) vi.stubEnv(k, v)
+    defers.push(() => vi.unstubAllEnvs())
+    pendOutageEvent(w, 'subagent-stop', {
+      hook_event_name: 'SubagentStop', session_id: w.sessionId, cwd: w.proj, agent_id: agent, agent_type: 'general-purpose',
+      last_assistant_message: 'the report R-2', stop_hook_active: false,
+    }, Date.now() / 1000 - 30)
+    w.store!.store.database.exec(`CREATE TRIGGER no_retire BEFORE UPDATE OF stopped_at ON session_registry WHEN NEW.agent_id = '${agent}' AND NEW.stopped_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`)
+    await ticks(w, 1)
+    expect(waitingOf(w, 'subagent-stop', agent)?.attempts).toBe(1)
+    expect(q(w, 'SELECT 1 FROM staging WHERE agent_id = ?', agent)).toEqual([])
+    w.store!.store.database.exec('DROP TRIGGER no_retire')
+    await ticks(w, 3)
+    expect(q<{ stopped: number }>(w, 'SELECT stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ stopped: 1 }])
+    expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", agent)).toHaveLength(1)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+
+  it('R-2: a plain subagent\'s stop with no report whose retirement the store refuses at replay rolls back and spends an attempt; retired once taken', async () => {
+    const agent = 'aplainnoreport'
+    const w = await plainSubagentWorld(agent)
+    for (const [k, v] of Object.entries(homeEnv(w.home!))) vi.stubEnv(k, v)
+    defers.push(() => vi.unstubAllEnvs())
+    pendOutageEvent(w, 'subagent-stop', {
+      hook_event_name: 'SubagentStop', session_id: w.sessionId, cwd: w.proj, agent_id: agent, agent_type: 'general-purpose',
+      last_assistant_message: '', stop_hook_active: false,
+    }, Date.now() / 1000 - 30)
+    w.store!.store.database.exec(`CREATE TRIGGER no_retire BEFORE UPDATE OF stopped_at ON session_registry WHEN NEW.agent_id = '${agent}' AND NEW.stopped_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`)
+    await ticks(w, 1)
+    expect(waitingOf(w, 'subagent-stop', agent)?.attempts).toBe(1)
+    expect(q(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ stopped_at: null }])
+    w.store!.store.database.exec('DROP TRIGGER no_retire')
+    await ticks(w, 3)
+    expect(q<{ stopped: number }>(w, 'SELECT stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ stopped: 1 }])
+    expect(gapTexts(w)).toEqual([])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, 300_000)
+
+  it('R-3: a workflow subagent\'s structured reply whose registry note the store refuses at replay rolls back and spends an attempt; held once taken, and its stop\'s summary is the reply (2.1.327 workflow-subagent-endings)', async () => {
+    const file = 'workflow-subagent-endings.ndjson'
+    const events = recordedSession('2.1.327', file)
+    expect(events[20]!['tool_name']).toBe('StructuredOutput')
+    const agent = String(events[20]!['agent_id'])
+    expect(events[22]!['hook_event_name']).toBe('SubagentStop')
+    const w = await windowOf('2.1.327', file, (l) => l <= 22)
+    w.store!.store.database.exec("CREATE TRIGGER no_reply BEFORE UPDATE OF reply ON session_registry WHEN NEW.reply IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused for the test'); END")
+    await ticks(w, 1)
+    expect(waitingOf(w, 'post-tool-use', agent)?.attempts).toBe(1)
+    expect(q(w, 'SELECT reply FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ reply: null }])
+    expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', String(events[20]!['tool_use_id']))).toEqual([])
+    expect(gapTexts(w)).toEqual([])
+    w.store!.store.database.exec('DROP TRIGGER no_reply')
+    await ticks(w, 6)
+    const summary = q<{ content: string }>(w, "SELECT content FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", agent)
+    expect(summary.map((r) => decodeContent(r.content as never))).toEqual([JSON.stringify(events[20]!['tool_input'])])
     expect(gapTexts(w)).toEqual([])
     expect(readPendingLines(w.dbPath!)).toEqual([])
   }, 300_000)

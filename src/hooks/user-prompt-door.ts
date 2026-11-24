@@ -8,7 +8,7 @@
  * what it does is as before.
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import { resolveDbPath, openHookDb, HOOK_STARTED_AT } from './shared.js'
+import { resolveDbPath, openHookDb, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION, sessionStopNoticerOf, sessionsContinuing } from '../subagent-endings.js'
@@ -173,7 +173,9 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
   // result with the line that says the journal is unavailable (D642).
   let workflow = false
   try {
-    db = openHookDb(dbPath)
+    // What is left of the hook's budget: the prompt's row was written on a
+    // connection closed by now, never a fresh 7 s stacked on it (R-3).
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
     // D862 as the round-two ruling reads it: a notification naming a task
     // whose launch already stopped with its session (an exit, a kill found
     // later) adds the client's words to that run, whichever session it
@@ -263,7 +265,8 @@ function fieldCheckAtResult(dbPath: string, sessionId: string, read: ReadNotific
   const { done, usage } = read
   let db: DatabaseType | null = null
   try {
-    db = openHookDb(dbPath)
+    // After the close's connection: what is left of the hook's budget (R-3).
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
     const run = workflowRunOfTask(db, done.taskId, actingSessionOf(db, dbPath, { sessionId, taskId: done.taskId }))
     // A message appearing to hold more than one notification, where the
     // first is a workflow's (its launch is known, or its tail usage says so).

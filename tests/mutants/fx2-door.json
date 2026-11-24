@@ -1,0 +1,209 @@
+[
+ {
+  "name": "R-2: replayed stop failure swallowed",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    if (replaying() !== null) throw error\n",
+  "replace": "    void 0 /* mutant */\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "staged report the store refuses",
+  "note": "fx2-door item 1 (R-2, D912): run()'s catch rethrows under a replay"
+ },
+ {
+  "name": "R-2: replayed list failure swallowed",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "  try { noteListAtStop(input) } catch (err) { if (replaying() !== null) throw err }",
+  "replace": "  try { noteListAtStop(input) } catch { /* best-effort */ }",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "list of background tasks the store refuses",
+  "note": "fx2-door item 1 (R-2, D912)"
+ },
+ {
+  "name": "R-2: replayed lane stop staged as a plain report",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    // plain subagent's report in its place.\n    if (replaying() !== null) throw err\n",
+  "replace": "    // plain subagent's report in its place.\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "workflow lane's stop whose summary",
+  "note": "fx2-door item 1 (R-2, D912): workflowLaneStop's catch"
+ },
+ {
+  "name": "R-2: replayed placement swallowed",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    // whole, an attempt spent, never a report staged outside its run.\n    if (replaying() !== null) throw err\n",
+  "replace": "    // whole, an attempt spent, never a report staged outside its run.\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "placement by its transcript path the store refuses",
+  "note": "fx2-door item 1 (R-2, D912): placeAtStopOn's catch"
+ },
+ {
+  "name": "R-2: no-report stop not admitted",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "        recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId",
+  "replace": "        void (dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "no report",
+  "note": "fx2-door item 1 (R-2 live half, D564): the retire's failure reaches recordHookGap, which notes the outage's refusal for admission"
+ },
+ {
+  "name": "R-2: replayed retirement after the row swallowed",
+  "file": "src/hooks/shared.ts",
+  "find": "        // the replay's: the row and it roll back together, an attempt spent.\n        if (replaying() !== null) throw err\n",
+  "replace": "        // the replay's: the row and it roll back together, an attempt spent.\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "whose retirement the store refuses at replay rolls both back",
+  "note": "fx2-door item 1 (R-2, D912): writeStaging's andThen"
+ },
+ {
+  "name": "R-3: replayed registry note swallowed",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (gap !== null) recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })",
+  "replace": "    void gap",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "registry note the store refuses",
+  "note": "fx2-door item 1 (R-3, D912)"
+ },
+ {
+  "name": "R-3: live registry note lost silently",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (gap !== null) recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })",
+  "replace": "    void gap",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "Agent tool's return",
+  "note": "fx2-door item 1 (R-3 live half, D1010)"
+ },
+ {
+  "name": "R-3: registry note opens a fresh budget",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })\n    const done = write(db)",
+  "replace": "    db = openHookDb(dbPath)\n    const done = write(db)",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "Agent tool's return",
+  "note": "fx2-door item 1 (R-3 budget half): the second note's open is the one that stacks"
+ },
+ {
+  "name": "R-3: field check at a result opens a fresh budget",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "    // After the close's connection: what is left of the hook's budget (R-3).\n    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })",
+  "replace": "    db = openHookDb(dbPath)",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "workflow's result \\(2.1.328",
+  "note": "fx2-door item 1 (R-3 budget half)"
+ },
+ {
+  "name": "R-1: held start's receipt reading dropped",
+  "file": "src/hooks/session-start.ts",
+  "find": "{ readings: receipt.readings }",
+  "replace": "{}",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "process of a held start",
+  "note": "fx2-door item 2 (R-1, D1011)"
+ },
+ {
+  "name": "R-1: receipt reading not kept at the hold",
+  "file": "src/hooks/session-start.ts",
+  "find": ", self, host: hostProbe.host(), recordable: recordableOrNot(process.ppid) }",
+  "replace": ", self }",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "client killed before the drain",
+  "note": "fx2-door item 2 (R-1, D1011): a held line with no receipt reading falls back to the re-read"
+ },
+ {
+  "name": "R-1: given readings ignored",
+  "file": "src/session-ends.ts",
+  "find": "  const r = given !== undefined ? given : ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }",
+  "replace": "  const r = ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "pid at the replay belongs to another process",
+  "note": "fx2-door item 2 (R-1, D1011): only the pid used again tells a re-read from the receipt reading (a dead pid reads gone either way)"
+ },
+ {
+  "name": "R-1: replayed process record swallowed",
+  "file": "src/hooks/session-start.ts",
+  "find": "    if (receipt !== null) recordSessionProcess(db, sessionId, pid, { at, source, ...(receipt.recordable ? { readings: receipt.readings } : { recordable: () => false }) })",
+  "replace": "    if (receipt !== null) { try { recordSessionProcess(db, sessionId, pid, { at, source, ...(receipt.recordable ? { readings: receipt.readings } : { recordable: () => false }) }) } catch { /* logged */ } }",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "D912",
+  "note": "fx2-door item 1's sweep (D912): a held start's process record is the replay's"
+ },
+ {
+  "name": "R-4: held end forgets fork markers",
+  "file": "src/hooks/session-end.ts",
+  "find": "    if (acted) { try { forgetForkMarkers(dbPath, sessionId) } catch { /* left beside the store */ } }",
+  "replace": "    try { forgetForkMarkers(dbPath, sessionId) } catch { /* left beside the store */ }",
+  "test": "tests/forks-recordings.test.ts",
+  "filter": "outage",
+  "note": "fx2-door item 3 (R-4 fix 1)"
+ },
+ {
+  "name": "R-4: landed end keeps fork markers",
+  "file": "src/server/ingestion.ts",
+  "find": "          for (const e of ends) { try { forgetForkMarkers(storePath, e.sessionId) } catch { /* left beside the store */ } }\n",
+  "replace": "          void 0 /* mutant */\n",
+  "test": "tests/forks-recordings.test.ts",
+  "filter": "outage",
+  "note": "fx2-door item 3 (R-4 fix 2)"
+ },
+ {
+  "name": "R-4: replay never retries the transcript",
+  "file": "src/hooks/fork-event.ts",
+  "find": "    const retry = pending !== null && pending.kind === 'unknown' && transcriptRetryDue(pending, Date.now())",
+  "replace": "    const retry = false as boolean",
+  "test": "tests/forks-recordings.test.ts",
+  "filter": "outage",
+  "note": "fx2-door item 3 (R-4 fix 3)"
+ },
+ {
+  "name": "R-8: a waiting start is no guard",
+  "file": "src/hooks/fork-event.ts",
+  "find": "      if (e?.sessionId === sessionId && e.door?.hook === 'session-start') return true",
+  "replace": "      if (e?.sessionId === sessionId && e.door?.hook === 'session-start' && e.door?.extra?.['source'] === 'clear') return true",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "15A",
+  "note": "fx2-door item 4 (R-8: the test owed)"
+ },
+ {
+  "name": "second pass: a held start not a client's records its process",
+  "file": "src/hooks/session-start.ts",
+  "find": ", self, host: hostProbe.host(), recordable: recordableOrNot(process.ppid) }",
+  "replace": ", self, host: hostProbe.host(), recordable: true }",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "a startup under a write lock",
+  "note": "D1011 resp: a start the hook could not tell was a client's records no process"
+ },
+ {
+  "name": "second pass: an earlier build's held line trusts the pid it re-reads",
+  "file": "src/hooks/session-start.ts",
+  "find": "      recordSessionProcess(db, sessionId, pid, { at, source, ...(same ? {} : { recordable: () => false }) })",
+  "replace": "      recordSessionProcess(db, sessionId, pid, { at, source })",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "earlier build",
+  "note": "D1011 resp, last clause: a held line with no receipt reading keeps the re-read, never the wrong process"
+ },
+ {
+  "name": "second pass: a live reply note lost leaves no gap",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "'reply held',\n      gapOf(",
+  "replace": "'reply held', null && gapOf(",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "structured reply",
+  "note": "D1010: a structured reply not kept on its registration"
+ },
+ {
+  "name": "second pass: a live worker starting-call note lost leaves no gap",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "'a worker\\'s starting call noted',\n      gapOf(",
+  "replace": "'a worker\\'s starting call noted', null && gapOf(",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "worker's starting call",
+  "note": "D1010: a worker not tied to its call"
+ },
+ {
+  "name": "second pass: a live no-report retire's failure leaves no gap",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "        recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId, agentType: agentType ?? null, at, error: msg, lost: STOP_LOST.retireOnly })",
+  "replace": "        if (replaying() !== null || refusedAtAdmission(msg)) recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId, agentType: agentType ?? null, at, error: msg, lost: STOP_LOST.retireOnly })",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "retirement the store refuses",
+  "note": "D564: a no-report stop not recorded for a reason other than an outage is a gap"
+ }
+]

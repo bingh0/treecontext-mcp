@@ -20,8 +20,12 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   const dbPath = (() => { try { return resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined) } catch { return null } })()
   const acted = await holdEvent(input, SESSION_END_KIND, 'session-end', { act: actOnSessionEnd })
   if (sessionId !== null && dbPath !== null) {
-    // F9's caveat: the fork pre-step's markers of an ended session go with it.
-    try { forgetForkMarkers(dbPath, sessionId) } catch { /* left beside the store */ }
+    // F9's caveat: the fork pre-step's markers of an ended session go with
+    // it, once its end has acted: an end held beside the store has not, and
+    // the replays of the session's earlier events that wait with it still
+    // read them; the drain lets them go when it lands the end (ingestion.ts,
+    // R-4).
+    if (acted) { try { forgetForkMarkers(dbPath, sessionId) } catch { /* left beside the store */ } }
     // A fork's prompt id waiting for its original's end goes with the
     // fork's own end, which dropped its prompt row (N-C), once that end has
     // acted: an end held beside the store has not, and the drain lets the

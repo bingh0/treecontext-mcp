@@ -261,6 +261,14 @@ function processStartOf(pid: number): { start: number | null; token: string | nu
 function processStartOrNull(pid: number): { start: number | null; token: string | null } {
   return processStartOf(pid) ?? { start: null, token: null }
 }
+/** The whole reading of a held start's client at receipt (R-1); null where
+ *  unread. */
+function receiptReadingOf(pid: number): { start: number | null; token: string | null; ns: string | null } | null {
+  try { const r = processReadings(hostProbe, pid); return { start: r.start, token: r.token, ns: r.ns } } catch { return null }
+}
+function recordableOrNot(pid: number): boolean {
+  try { return recordableClientProcess(pid) } catch { return false }
+}
 
 /** A start that waited out an outage (the owner's ruling of 2026-11-21),
  *  replayed by this build's drain at the start's own moment: what the live
@@ -286,16 +294,25 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
   }
   const pid = extra?.['pid']
   if (typeof pid === 'number') {
-    // The process is the one the start met only where its start, read then
-    // (extra.proc), is the one the pid has now: a client that exited and a
-    // pid used again before the replay is recorded as no process, never as
-    // the wrong one, and so is one whose start cannot be told.
-    const then = extra?.['proc'] as { start?: number | null; token?: string | null } | null | undefined
-    const now = processReadings(hostProbe, pid)
-    const same = then !== undefined && then !== null && typeof then === 'object'
-      && sameProcessStart({ start: then.start ?? null, token: then.token ?? null }, { start: now.start, token: now.token }) === true
-    try { recordSessionProcess(db, sessionId, pid, { at, source, ...(same ? {} : { recordable: () => false }) }) } catch (err) {
-      dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
+    // R-1: the client's process as the hook read it when the start was
+    // received, its parent then (host, start, token, numbering): recorded as
+    // read, never read again, so a client that exited before this replay is
+    // the session's process all the same, and a later start finds the
+    // session gone (D528); a pid used again since is another process, its
+    // start told apart from the one recorded, so it is never taken for it.
+    // A client the receipt could not tell is recorded as none, as live.
+    // Its write is the replay's (D912): a failure rolls the start back.
+    const receipt = receiptProcessOf(extra)
+    if (receipt !== null) recordSessionProcess(db, sessionId, pid, { at, source, ...(receipt.recordable ? { readings: receipt.readings } : { recordable: () => false }) })
+    else {
+      // A held line of an earlier build, with no receipt reading: the process
+      // is the one the start met only where its start, read then (extra.proc),
+      // is the one the pid has now, else none, never the wrong one.
+      const then = extra?.['proc'] as { start?: number | null; token?: string | null } | null | undefined
+      const now = processReadings(hostProbe, pid)
+      const same = then !== undefined && then !== null && typeof then === 'object'
+        && sameProcessStart({ start: then.start ?? null, token: then.token ?? null }, { start: now.start, token: now.token }) === true
+      recordSessionProcess(db, sessionId, pid, { at, source, ...(same ? {} : { recordable: () => false }) })
     }
   }
   // D966: the link carries what the predecessor holds open, in one write;
@@ -316,6 +333,17 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
       dbg('hook:session-start', 'the upgrade pass\'s notice could not be kept — told at the next start', { error: messageOf(err) })
     }
   }
+}
+
+/** The client's process a held start read at its receipt (holdStart), or
+ *  null for a held line of an earlier build, which kept no such reading. */
+function receiptProcessOf(extra: Record<string, unknown> | undefined): { recordable: boolean; readings: { host: string | null; start: number | null; token: string | null; ns: string | null } } | null {
+  const host = extra?.['host']
+  const recordable = extra?.['recordable']
+  if (typeof host !== 'string' || typeof recordable !== 'boolean') return null
+  const p = extra?.['proc'] as { start?: number | null; token?: string | null; ns?: string | null } | null | undefined
+  const proc = p !== undefined && p !== null && typeof p === 'object' ? p : {}
+  return { recordable, readings: { host, start: proc.start ?? null, token: proc.token ?? null, ns: proc.ns ?? null } }
 }
 
 /** The session and every session it continues, by the store's links and
@@ -511,7 +539,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     const holdStart = (refusal: string, wait: DoorWait | null): void => {
       try {
         const self = gitSelfOf(cwd ?? process.cwd())
-        const extra = { predecessor, source, pid: process.ppid, proc: processStartOf(process.ppid), self }
+        // R-1: the client's process read now, while it is this hook's parent,
+        // whole (host, start, token, numbering), and whether it is a client
+        // at all: the replay records it as read here.
+        const extra = { predecessor, source, pid: process.ppid, proc: receiptReadingOf(process.ppid), self, host: hostProbe.host(), recordable: recordableOrNot(process.ppid) }
         const kept = wait?.outage !== undefined
           ? waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra })
           : holdAtOutage(dbPath, input, { hook: 'session-start', at, refusal, wait, extra })
