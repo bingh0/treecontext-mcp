@@ -25,6 +25,7 @@ import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { readPendingLines, heldEventOfLine } from '../src/persistence/held-events.js'
+import { SCHEMA_HEAD } from '../src/persistence/schema-head.js'
 import { runHook, type HookRun } from './journal/capture-harness.js'
 import { openWorkflow, fire, lockWrites, unlock, drain, wiredLines, rowsOf, summariesNow, type WorkflowOutageWorld } from './journal/steps/journal-workflow-outage.steps.js'
 
@@ -260,5 +261,40 @@ describe('a fork\'s start waits behind its origin\'s waiting events (C F-1, D904
     fire(w, wiredLines(wo, lastStart + 1, wo.resultLine + 1), { sessionId: c })
     for (let i = 0; i < 4; i++) await loop.ingestBatch()
     expect(runState(w, (s) => (s === a ? 'a' : s === c ? 'c' : s)).summaries).toEqual([...wo.agents].sort())
+  }, LONG)
+
+  /* The upgrade's window stood in for by the store's version set one below this build's and back (as
+   * tests/handback-cut-boundary.test.ts does): the hooks read the version only, and no hook migrates a store. */
+  it('the upgrade\'s window holds the original\'s launch, the store is migrated, a /branch before the drain: the branch registers at once and its settling waits at the door behind the original\'s events, its replay never ahead of a put-back line of theirs, and its link takes the run', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    const lastStart = lastStartOf(wo)
+    fire(w, wiredLines(wo, 0, wo.outageFrom - 1))
+    await drain(w.dbPath!)
+    const a = firstSession(w)
+    const version = (v: number): void => { const db = new DatabaseSync(w.dbPath!); try { db.exec(`PRAGMA user_version = ${v}`) } finally { db.close() } }
+    version(SCHEMA_HEAD - 1)
+    fire(w, wiredLines(wo, wo.outageFrom - 1, lastStart + 1))
+    version(SCHEMA_HEAD)
+    const c = `${a}-branch`
+    forkOf(w, a, c, 'P-branch')
+    expect(startsWaiting(w)).toEqual([[c, 'door', a]])
+    expect(rowsOf(w.dbPath!, "SELECT 1 AS n FROM session_registry WHERE session_id = ? AND agent_id = ''", c)).toEqual([{ n: 1 }])
+    expect(forkLink(w, c)).toBeNull()
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(w.dbPath!)), ownsDatabase: true })
+    defers.push(() => store.close())
+    const loop = new IngestionLoop(store, { batchSize: 50, storePath: w.dbPath!, hookGapGraceMs: 0 })
+    store.store.database.exec(`CREATE TRIGGER no_a BEFORE INSERT ON held_events WHEN NEW.session_id = '${a}' BEGIN SELECT RAISE(ABORT, 'the origin fails this tick'); END`)
+    await loop.ingestBatch()
+    expect(forkLink(w, c)).toBeNull()
+    store.store.database.exec('DROP TRIGGER no_a')
+    for (let i = 0; i < 4; i++) await loop.ingestBatch()
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(forkLink(w, c)!.moved?.tasks).toHaveLength(1)
+    fire(w, wiredLines(wo, lastStart + 1, wo.resultLine + 1), { sessionId: c })
+    for (let i = 0; i < 4; i++) await loop.ingestBatch()
+    const after = runState(w, (s) => (s === a ? 'a' : s === c ? 'c' : s))
+    expect(after.summaries).toEqual([...wo.agents].sort())
+    expect(after.launch).toEqual([{ session: 'c', carried: null, ended: true }])
   }, LONG)
 })

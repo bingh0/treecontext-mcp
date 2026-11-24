@@ -1,0 +1,110 @@
+[
+ {
+  "name": "C F-1: a fork's start waits behind its origin",
+  "file": "src/hooks/session-start.ts",
+  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
+  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "C F-1:",
+  "note": "fx3-start, 2026-11-24 item 1 (C F-1, D1040)"
+ },
+ {
+  "name": "C F-2: a fork's start waits behind its origin, the launch held too",
+  "file": "src/hooks/session-start.ts",
+  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
+  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "C F-2 shape",
+  "note": "fx3-start, 2026-11-24 item 1 (C F-2)"
+ },
+ {
+  "name": "C F-10: a fork's start waits behind its origin's reordered pair",
+  "file": "src/hooks/session-start.ts",
+  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
+  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "C F-10:",
+  "note": "fx3-start, 2026-11-24 item 1 (C F-10)"
+ },
+ {
+  "name": "N F-7: a fork's start waits behind its origin, then a /clear and a resume of the branch",
+  "file": "src/hooks/session-start.ts",
+  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
+  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "N F-7:",
+  "note": "fx3-start, 2026-11-24 item 1 (N F-7)"
+ },
+ {
+  "name": "N F-10: two branches each wait behind the one before",
+  "file": "src/hooks/session-start.ts",
+  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
+  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "N F-10:",
+  "note": "fx3-start, 2026-11-24 item 1 (N F-10)"
+ },
+ {
+  "name": "C F-1: a copy's start waits behind its origin too",
+  "file": "src/hooks/session-start.ts",
+  "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
+  "replace": "const forkOrigin = null as string | null",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "a copy (/fork",
+  "note": "fx3-start, 2026-11-24 item 1 (a copy waits for order)"
+ },
+ {
+  "name": "N F-1: a whole-held fork start names its origin for the family order",
+  "file": "src/hooks/session-start.ts",
+  "find": "const extra = { predecessor, origin: forkOrigin, source,",
+  "replace": "const extra = { predecessor, source,",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "N F-1:",
+  "note": "fx3-start, 2026-11-24 item 1 (N F-1)"
+ },
+ {
+  "name": "N F-1: the family order unions a fork start with its origin",
+  "file": "src/persistence/held-events.ts",
+  "find": "    if (typeof origin === 'string' && origin !== '') union(`s:${origin}`, s)\n",
+  "replace": "\n",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "N F-1:",
+  "note": "fx3-start, 2026-11-24 item 1 (N F-1, the union in inFamilyOrder)"
+ },
+ {
+  "name": "C F-1: a fork start's settling waits at the door behind its origin",
+  "file": "src/hooks/session-start.ts",
+  "find": "const wait = doorWaitOf(dbPath, sessionId, waitAlso)",
+  "replace": "const wait = doorWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "upgrade's window holds the original's launch",
+  "note": "fx3-start, 2026-11-24 item 1 (the door wait)"
+ },
+ {
+  "name": "C F-1: a fork start waiting at the door names its origin for the family order",
+  "file": "src/hooks/session-start.ts",
+  "find": "extra: { predecessor, origin: forkOrigin, source } })",
+  "replace": "extra: { predecessor, source } })",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "upgrade's window holds the original's launch",
+  "note": "fx3-start, 2026-11-24 item 1 (the door line's extra)"
+ },
+ {
+  "name": "N F-12: a replayed /clear retires only what began by its moment",
+  "file": "src/hooks/session-start.ts",
+  "find": "{ keepWorkflowLanes: source === 'clear', held: true, startedBy: at }",
+  "replace": "{ keepWorkflowLanes: source === 'clear', held: true }",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "N F-12:",
+  "note": "fx3-start, 2026-11-24 item 2 (N F-12, D1041)"
+ },
+ {
+  "name": "C F-12 guard: a /clear start waits behind its predecessor",
+  "file": "src/hooks/session-start.ts",
+  "find": "const waitAlso = [predecessor, forkOrigin].filter((s): s is string => s !== null)",
+  "replace": "const waitAlso = [forkOrigin].filter((s): s is string => s !== null)",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "C F-12:",
+  "note": "fx3-start, 2026-11-24 item 3 (C F-12 not reachable: the order the verdict rests on)"
+ }
+]
