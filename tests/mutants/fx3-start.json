@@ -11,38 +11,38 @@
  {
   "name": "C F-2: a fork's start waits behind its origin, the launch held too",
   "file": "src/hooks/session-start.ts",
-  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
-  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
+  "replace": "const forkOrigin = null as string | null",
   "test": "tests/fork-start-outage.test.ts",
   "filter": "C F-2 shape",
-  "note": "fx3-start, 2026-11-24 item 1 (C F-2)"
+  "note": "fx3-start, 2026-11-24 item 1 (C F-2): the origin not read, both waits and both extras as before the fix"
  },
  {
   "name": "C F-10: a fork's start waits behind its origin's reordered pair",
   "file": "src/hooks/session-start.ts",
-  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
-  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
+  "replace": "const forkOrigin = null as string | null",
   "test": "tests/fork-start-outage.test.ts",
   "filter": "C F-10:",
-  "note": "fx3-start, 2026-11-24 item 1 (C F-10)"
+  "note": "fx3-start, 2026-11-24 item 1 (C F-10): the origin not read, both waits and both extras as before the fix"
  },
  {
   "name": "N F-7: a fork's start waits behind its origin, then a /clear and a resume of the branch",
   "file": "src/hooks/session-start.ts",
-  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
-  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
+  "replace": "const forkOrigin = null as string | null",
   "test": "tests/fork-start-outage.test.ts",
   "filter": "N F-7:",
-  "note": "fx3-start, 2026-11-24 item 1 (N F-7)"
+  "note": "fx3-start, 2026-11-24 item 1 (N F-7): the origin not read, both waits and both extras as before the fix"
  },
  {
   "name": "N F-10: two branches each wait behind the one before",
   "file": "src/hooks/session-start.ts",
-  "find": "doorWait = outageWaitOf(dbPath, sessionId, waitAlso)",
-  "replace": "doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])",
+  "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
+  "replace": "const forkOrigin = null as string | null",
   "test": "tests/fork-start-outage.test.ts",
   "filter": "N F-10:",
-  "note": "fx3-start, 2026-11-24 item 1 (N F-10)"
+  "note": "fx3-start, 2026-11-24 item 1 (N F-10): the origin not read, both waits and both extras as before the fix"
  },
  {
   "name": "C F-1: a copy's start waits behind its origin too",

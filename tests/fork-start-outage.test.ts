@@ -119,7 +119,7 @@ describe('a fork\'s start waits behind its origin\'s waiting events (C F-1, D904
   it('C F-2 shape: the outage meets the launch, the /clear start waits behind it, the lock lets go, the /clear successor is branched before the drain: the run reaches the branch and closes there', async () => {
     const w = world()
     const r = await forkOfHeldClear(w, 'branch', true)
-    expect(startsWaiting(w).map((s) => s[0])).toEqual([r.b, r.c])
+    expect(startsWaiting(w)).toEqual([[r.b, 'whole', null], [r.c, 'whole', r.b]])
     await drain(w.dbPath!)
     expect(forkLink(w, r.c)!.moved?.tasks).toHaveLength(1)
     fire(w, wiredLines(r.wo, r.lastStart + 1, r.wo.resultLine + 1), { sessionId: r.c })
