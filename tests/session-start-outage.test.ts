@@ -606,7 +606,7 @@ describe('a /clear start waits behind its predecessor\'s predecessor (E-4)', () 
 /* C F-12 and N F-12 of the outside reviews of area F (Carbon, Neon), through the real hooks: a /clear start held by an
  * outage and what happens on either side of it before the drain. */
 describe('a held /clear start and the sessions on either side of it before the drain', () => {
-  it('C F-12: the /clear successor exits before the drain: its end waits behind its held start and, replayed after it, stops what the /clear carried to it', async () => {
+  it('C F-12: the outage meets the launch, the store takes writes again, a /clear and the successor\'s exit before the drain: the /clear start waits behind its predecessor\'s events, its end waits behind its held start and, replayed after it, stops what the /clear carried to it', async () => {
     const w = world()
     const wo = await openWorkflow(w, 2)
     const lastStart = wo.events.reduce((m, e, i) => (e['hook_event_name'] === 'SubagentStart' ? i : m), -1)
@@ -615,8 +615,10 @@ describe('a held /clear start and the sessions on either side of it before the d
     fire(w, wiredLines(wo, wo.outageFrom - 1, lastStart + 1))
     const a = String(rowsOf(w.dbPath!, "SELECT session_id FROM session_registry WHERE agent_id = '' ORDER BY started_at LIMIT 1")[0]!['session_id'])
     const b = `${a}-after-clear`
-    runHook(w, 'session-start', { session_id: b, hook_event_name: 'SessionStart', source: 'clear' })
+    // The store takes writes again before the /clear; the drain has not run.
     await unlock(w)
+    runHook(w, 'session-start', { session_id: b, hook_event_name: 'SessionStart', source: 'clear' })
+    expect(held(w).filter((e) => e[0] === 'session-start')).toEqual([['session-start', b, 'whole', a]])
     runHook(w, 'session-end' as never, { session_id: b, hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
     // The exit did not land live: it waits behind b's held start, b not registered yet.
     const pend = readPendingLines(w.dbPath!).map(heldEventOfLine)
