@@ -151,6 +151,36 @@ function isPlainFilePath(path: string): boolean {
   return path !== '' && path !== ':memory:' && !path.startsWith('file:')
 }
 
+/**
+ * G-7 (open note 5): a store made read-only while no connection has it open
+ * has no -shm; a read-only connection then creates its -shm and -wal at the
+ * store's own read-only mode, and they outlive it (SQLite removes them only
+ * at a close that checkpointed, which a read-only connection never makes).
+ * Made writable again, the store refused every write through them, with no
+ * word why. So before a read-write open (the -shm is opened at the first
+ * read, after the open is too late for this connection), a sidecar of this
+ * user's that lacks owner write is given owner write back, while the store
+ * file itself has it. It adds owner write and nothing else: never a mode the
+ * store file does not carry, never another user's file (S11: broader
+ * permissions are not this opener's to change). Best effort; a sidecar left
+ * as it was is reported by the hooks' storeRefusesWrites.
+ */
+export function repairSidecarModes(dbPath: string): void {
+  if (!isPlainFilePath(dbPath) || process.platform === 'win32') return
+  let own: boolean | null = null
+  for (const side of [`${dbPath}-shm`, `${dbPath}-wal`]) {
+    try {
+      const st = statSync(side, { throwIfNoEntry: false })
+      if (st === undefined || (st.mode & 0o200) !== 0) continue
+      if (process.getuid !== undefined && st.uid !== process.getuid()) continue
+      own ??= ((statSync(dbPath, { throwIfNoEntry: false })?.mode ?? 0) & 0o200) !== 0
+      if (!own) return
+      chmodSync(side, (st.mode & 0o777) | 0o200)
+      dbg('sqlite', 'sidecar given owner write back', { sidecar: side })
+    } catch { /* left as it was: the store's refusal says so */ }
+  }
+}
+
 /** The one raw opener. Every site that holds a DatabaseSync directly
  *  (hooks, doctor probes, the stores tools) opens through here so the
  *  open options are spelled once.
@@ -165,6 +195,7 @@ export function openRaw(path: string, opts: OpenRawOptions = {}): DatabaseSync {
   if ((opts.mustExist || opts.readOnly) && isPlainFilePath(path) && !existsSync(path)) {
     throw cantOpen(path)
   }
+  if (!opts.readOnly) repairSidecarModes(path)
   const ctor: { readOnly?: boolean; timeout?: number } = {}
   if (opts.readOnly) ctor.readOnly = true
   ctor.timeout = opts.timeoutMs ?? DEFAULT_RAW_TIMEOUT_MS

@@ -34,5 +34,32 @@
   "test": "tests/upgrade-window-ledger.test.ts",
   "filter": "G-3",
   "note": "fx4-hold, item 3 (G-3 of Neon's second outside review), 2026-11-24"
+ },
+ {
+  "name": "G-7: sidecar modes not repaired",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "  if (!opts.readOnly) repairSidecarModes(path)\n",
+  "replace": "",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "G-7",
+  "note": "fx4-hold, item 4 (G-7 of Neon's second outside review), 2026-11-24"
+ },
+ {
+  "name": "G-7: sidecar repaired whatever the store file's mode",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "      if (!own) return\n",
+  "replace": "",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "G-7",
+  "note": "fx4-hold, item 4 (G-7): while the store file is read-only the sidecars stay as they are, so the turn at 0444 is held as read-only; 2026-11-24"
+ },
+ {
+  "name": "G-7: a sidecar that refuses writes not said",
+  "file": "src/hooks/shared.ts",
+  "find": "      try { fs.accessSync(side, fs.constants.W_OK) } catch (err) {",
+  "replace": "      try { void side } catch (err) {",
+  "test": "tests/hooks-door.test.ts",
+  "filter": "G-7",
+  "note": "fx4-hold, item 4 (G-7 of Neon's second outside review), 2026-11-24"
  }
 ]

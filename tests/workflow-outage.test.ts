@@ -8,7 +8,7 @@
  * made by the test as the comment of each says.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -843,6 +843,41 @@ describe('an outage met first by an event that is not a capture (2.1.328 main-tu
     expect(gapLedgerPaths(db).some((p) => existsSync(p))).toBe(false)
     await drain(db)
     expect(rowsOf(db, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.role') = 'user'")).toHaveLength(1)
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
+  }, LONG)
+
+  // G-7 (Neon's second outside review, triage-G-notes; open note 5): a store
+  // made read-only while no treecontext process has it open has no -shm; the
+  // first hook's read-only read makes one (and a -wal) at the store's own
+  // read-only mode, and they outlive it. Made writable again, the store kept
+  // refusing every write through them, and nothing said why. A read-write
+  // open gives a sidecar of this user's that lacks owner write that write
+  // back, while the store file has it, so the next turn lands and the drain
+  // replays what waited.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('G-7: a store made read-only with no -shm, a turn, then made writable again: the next turn lands, and the drain replays the one that waited', async () => {
+    const w = cw()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    const events = recordedSession('2.1.328', 'main-turn-refused.ndjson')
+    const prompt = events.find((e) => e['hook_event_name'] === 'UserPromptSubmit')!
+    fireInstalled(w, events.find((e) => e['hook_event_name'] === 'SessionStart')!)
+    await w.store!.close()
+    delete w.store
+    expect(existsSync(`${db}-shm`), 'no treecontext process has the store open').toBe(false)
+    chmodSync(db, 0o444)
+    try {
+      fireInstalled(w, prompt)
+    } finally { chmodSync(db, 0o600) }
+    expect(readPendingLines(db).map((l) => heldEventOfLine(l).door?.outage)).toEqual([expect.stringMatching(/readonly/i)])
+    expect(statSync(`${db}-shm`).mode & 0o200, 'the read left a -shm without owner write').toBe(0)
+    const staged = Number(rowsOf(db, 'SELECT COUNT(*) AS n FROM staging')[0]!['n'])
+    // Another session's turn, whose events wait behind no outage of its own.
+    fireInstalled(w, { ...prompt, session_id: 'a-session-after-the-chmod-back', prompt: 'the turn after' })
+    expect(readPendingLines(db)).toHaveLength(1)
+    expect(Number(rowsOf(db, 'SELECT COUNT(*) AS n FROM staging')[0]!['n'])).toBe(staged + 1)
+    await drain(db)
+    expect(readPendingLines(db)).toEqual([])
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.role') = 'user'")).toHaveLength(2)
     expect(rowsOf(db, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
   }, LONG)
 })

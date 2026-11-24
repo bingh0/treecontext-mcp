@@ -256,6 +256,20 @@ describe('the send-back decision at a leg stop (D279, D281, D295, D326)', () => 
     } finally { chmodSync(p, 0o644) }
     expect(storeRefusesWrites(join(tmpDir, 'nope', 'x.db'))).toMatch(/^the store is unavailable/)
   })
+  // G-7: a read-only connection's -shm or -wal that the opener could not give
+  // write back (another user's, say) refuses every write as the store would.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sidecar that refuses writes is said so as the store\'s own refusal (G-7)', () => {
+    const p = join(tmpDir, 'side.db')
+    writeFileSync(p, '')
+    for (const side of [`${p}-shm`, `${p}-wal`]) {
+      writeFileSync(side, '')
+      chmodSync(side, 0o444)
+      try {
+        expect(storeRefusesWrites(p)).toBe('the store is read-only for this session')
+      } finally { chmodSync(side, 0o644) }
+    }
+    expect(storeRefusesWrites(p)).toBeNull()
+  })
 })
 
 describe("a subagent whose stop never came, known at the session's next start (D328 as D547 amends it)", () => {

@@ -680,6 +680,13 @@ export function storeRefusesWrites(dbPath: string): string | null {
   try {
     fs.accessSync(dbPath, fs.constants.W_OK)
     fs.accessSync(dirname(dbPath), fs.constants.W_OK)
+    // A sidecar a read-only connection left that the opener could not give
+    // write back (node-sqlite.ts repairSidecarModes) refuses every write too.
+    for (const side of [`${dbPath}-shm`, `${dbPath}-wal`]) {
+      try { fs.accessSync(side, fs.constants.W_OK) } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      }
+    }
     return null
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
