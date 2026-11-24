@@ -19,7 +19,7 @@ import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomen
 import { isCodexHook } from './hook-client.js'
 import { doorWaitOf, outageWaitOf, admitsByWrite, type DoorWait } from './door-wait.js'
 import { waitAtDoor, waitingLine, holdAtOutage } from './door-hold.js'
-import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal } from './admission.js'
+import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal, OUTAGE_RE } from './admission.js'
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
@@ -650,12 +650,35 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       self = gitSelfOf(cwd ?? process.cwd())
       if (hasRegistry(db)) {
         const at = Date.now() / 1000
-        let worktree: string | null
-        try { worktree = registerSelf(db, sessionId, self, at, maxSupportedVersion) } catch (err) {
+        // D528 with D190: the registration and the client's process are one
+        // write, the start's admission write (G-5). Apart, a lock taken
+        // between them left the process of the session's earlier life
+        // recorded (a resumed session's dead one), and the next session's
+        // start found the running session gone. Now a refusal keeps the
+        // whole start for its replay, which records the process it met.
+        let worktree: string | null = null
+        let recorded = true
+        try {
+          inImmediate(db, () => {
+            worktree = registerSelf(db, sessionId, self!, at, maxSupportedVersion)
+            // The wrapper execs into node, so the hook's parent is the client.
+            try { recorded = recordSessionProcess(db, sessionId, process.ppid, { at, source }) } catch (err) {
+              // An outage's refusal is the start's: nothing of it lands.
+              if (OUTAGE_RE.test(messageOf(err))) throw err
+              recorded = true
+              dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
+            }
+          })
+        } catch (err) {
           // The start's first write refused by an outage (admission.ts):
           // nothing of it landed; it is kept whole and read as held below.
           if (refusedAtAdmission(messageOf(err))) holdStart(takeAdmissionRefusal()!, doorWait)
           throw err
+        }
+        if (!recorded) {
+          // Local facts, for the debug log only, never the store.
+          const id = processIdentityOf(process.ppid)
+          dbg('hook:session-start', 'the hook\'s parent is not a client this build recognises — no client process recorded, so this session is never found gone', { pid: process.ppid, exe: id?.exe ?? null, argv0: id?.argv[0] ?? null })
         }
         self = { ...self, worktree }
         placed = true
@@ -667,18 +690,6 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           if (named.length > 0) dbg('hook:session-start', 'runs named now the session is identified', { rows: named.length })
         } catch (err) {
           dbg('hook:session-start', 'the runs of this session not yet named could not be read — named at its echo or a later start', { error: messageOf(err) })
-        }
-        // D528: the client's process, so a later start can tell this session
-        // gone from one idle in another terminal (session-ends.ts). The
-        // wrapper execs into node, so the hook's parent is the client.
-        try {
-          if (!recordSessionProcess(db, sessionId, process.ppid, { at, source })) {
-            // Local facts, for the debug log only, never the store.
-            const id = processIdentityOf(process.ppid)
-            dbg('hook:session-start', 'the hook\'s parent is not a client this build recognises — no client process recorded, so this session is never found gone', { pid: process.ppid, exe: id?.exe ?? null, argv0: id?.argv[0] ?? null })
-          }
-        } catch (err) {
-          dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
         }
         // A fork's start records where it came from, by the prompt id it
         // shares with a /branch's end, else its transcript, else as a fork

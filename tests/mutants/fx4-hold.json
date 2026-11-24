@@ -16,5 +16,14 @@
   "test": "tests/upgrade-window-ledger.test.ts",
   "filter": "G-10",
   "note": "fx4-hold, item 1 (G-10 of Neon's second outside review), 2026-11-24"
+ },
+ {
+  "name": "G-5: registration and process not one write",
+  "file": "src/hooks/session-start.ts",
+  "find": "          inImmediate(db, () => {\n            worktree = registerSelf(db, sessionId, self!, at, maxSupportedVersion)",
+  "replace": "          ((f: () => void) => f())(() => {\n            worktree = registerSelf(db, sessionId, self!, at, maxSupportedVersion)",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "G-5",
+  "note": "fx4-hold, item 2 (G-5 path B of Neon's second outside review), 2026-11-24"
  }
 ]

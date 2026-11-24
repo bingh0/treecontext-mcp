@@ -215,7 +215,7 @@ const findingsOf = (w: WorkflowOutageWorld): ReturnType<typeof readFindings> => 
  * after the hook returns, as the client does. Returns the client's pid, the
  * hook's output, and a kill for the client.
  */
-async function startUnderAClient(w: WorkflowOutageWorld, payload: Record<string, unknown>): Promise<{ pid: number; out: HookRun; kill: () => Promise<void> }> {
+async function startUnderAClient(w: WorkflowOutageWorld, payload: Record<string, unknown>, extraEnv: Record<string, string> = {}): Promise<{ pid: number; out: HookRun; kill: () => Promise<void> }> {
   const dir = mkdtempSync(join(tmpdir(), 'tc-client-'))
   defers.push(() => rmSync(dir, { recursive: true, force: true }))
   const exe = join(dir, 'claude')
@@ -229,7 +229,7 @@ const r = spawnSync(node, JSON.parse(args), { input: fs.readFileSync(input), env
 fs.writeFileSync(out, JSON.stringify({ status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' }))
 setInterval(() => {}, 1000)
 `)
-  const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') })
+  const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json'), ...extraEnv })
   const client = spawn(exe, [script, process.execPath, JSON.stringify(tsxArgv(join(TS_ROOT, 'src', 'hooks', 'session-start.ts'))), input, out, JSON.stringify(env), TS_ROOT], { stdio: 'ignore' })
   const kill = async (): Promise<void> => {
     if (client.exitCode !== null || client.signalCode !== null) return
@@ -323,6 +323,42 @@ describe.skipIf(process.platform !== 'linux')('the client\'s process of a held s
     expect(rowsOf(w.dbPath!, "SELECT ended, noticed_by FROM session_registry WHERE session_id = ? AND agent_id = ''", 'killed-client'))
       .toEqual([{ ended: SESSION_GONE, noticed_by: sessionGoneNoticer('next-session') }])
     expect(rowsOf(w.dbPath!, "SELECT ended IS NOT NULL AS settled FROM session_registry WHERE session_id = 'killed-client' AND agent_id = 'akilledclientsub'")).toEqual([{ settled: 1 }])
+  }, LONG)
+})
+
+/** A preload that lets a hook's first statement matching a pattern land
+ *  and then takes the store's write lock on a second connection, held till
+ *  the hook exits (tests/helpers/lock-after-sql.mjs). */
+const LOCK_AFTER_SQL = new URL('./helpers/lock-after-sql.mjs', import.meta.url).href
+const lockAfter = (w: WorkflowOutageWorld, sql: RegExp): Record<string, string> => {
+  const mark = join(w.home!, `lock-mark-${Math.random().toString(36).slice(2)}`)
+  return { NODE_OPTIONS: `--import=${LOCK_AFTER_SQL}`, TC_LOCK_AFTER_SQL: sql.source, TC_LOCK_DB: w.dbPath!, TC_LOCK_MARK: mark }
+}
+
+// G-5, path B (Neon's second outside review, triage-G-notes): a resumed
+// session's start registers it and records the client process it runs
+// under now. Were those two writes apart, a lock taken between them (by any
+// writer: a backup, another build's ladder, a long drain batch) would leave
+// the process of the session's earlier life recorded, a dead one, and the
+// next session's start would find the running session gone and settle its
+// work (D528). They are one write: the lock can only come before both,
+// which keeps the start whole (session-start-outage above), or after both.
+describe.skipIf(process.platform !== 'linux')('a resumed start registers the session and records its process as one write (G-5)', () => {
+  it('a resumed start\'s process: a write lock taken the moment its registration lands leaves the new client\'s process recorded, so the next session\'s start never finds the running session gone', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    const s = 'resumed-under-a-new-client'
+    const first = await startUnderAClient(w, recordedStart(w, wo.events, s, 'startup'))
+    expect(pidOf(w, s)).toBe(first.pid)
+    // The session's earlier life ends with its client.
+    await first.kill()
+    const env = lockAfter(w, /^\s*INSERT INTO session_registry \(session_id, agent_id, agent_type, worktree/)
+    const again = await startUnderAClient(w, recordedStart(w, wo.events, s, 'resume'), env)
+    expect(existsSync(env['TC_LOCK_MARK']!), 'the lock was taken once the registration landed').toBe(true)
+    expect(held(w)).toEqual([])
+    expect(pidOf(w, s)).toBe(again.pid)
+    runHook(w, 'session-start', recordedStart(w, wo.events, 'next-session', 'startup'))
+    expect(rowsOf(w.dbPath!, "SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''", s)).toEqual([{ ended: null }])
   }, LONG)
 })
 
