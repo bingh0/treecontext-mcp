@@ -15,6 +15,7 @@ import { forkLinkOf } from '../src/persistence/fork-links.js'
 import { forkStartLine } from '../src/forks.js'
 import { workflowLaunchOf, taskNotificationOf } from '../src/workflow-runs.js'
 import { takeForkTell, forkPendingPath } from '../src/hooks/fork-event.js'
+import { forkTellPath } from '../src/hooks/fork-quick.js'
 import { lockWrites, unlock, drain, type WorkflowOutageWorld } from './journal/steps/journal-workflow-outage.steps.js'
 
 const defers: Array<() => unknown> = []
@@ -156,6 +157,9 @@ describe('R-4: a /fork copy whose every later event waits out an outage, its end
     let link
     try { link = forkLinkOf(db as never, s2) } finally { db.close() }
     expect(link).toMatchObject({ origin: s1, kind: 'copy', via: 'background' })
-    expect(existsSync(forkPendingPath(w.dbPath!, s2))).toBe(false)
+    // None of the copy's markers outlives its landed end (F9's caveat): the
+    // pending one its link took away, and the line to tell that the link at
+    // the replayed prompt left, no prompt of the ended copy ever to tell it.
+    expect([existsSync(forkPendingPath(w.dbPath!, s2)), existsSync(forkTellPath(w.dbPath!, s2))]).toEqual([false, false])
   }, 180_000)
 })
