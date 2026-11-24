@@ -233,9 +233,33 @@ function moveBack(db: RegistryHandle, fork: string, moved: MovedSet): void {
   }
   if (!hasRegistry(db)) return
   for (const l of moved.lanes) {
-    if (l.merged === true) continue
+    if (l.merged === true || l.returned !== undefined) continue
     const taken = db.prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(l.from, l.agent)
     if (taken === undefined) db.prepare(`UPDATE session_registry SET session_id = ?${carrier ? `, ${CARRIER_COLUMN} = ?` : ''} WHERE session_id = ? AND agent_id = ?`).run(l.from, ...(carrier ? [holderOf(l.from, l.carried)] : []), fork, l.agent)
+  }
+}
+
+/** C F-5: the one row of `agentId` that `holder` holds goes back to `to`,
+ *  the session whose start after the link took the subagent up again
+ *  (fork-owner.ts takenBackBy), and the moved set of the link at `fork`,
+ *  which took it from `to`'s line, says so (`returned`), so a link found
+ *  wrong later does not move it again. In one savepoint. */
+export function takeBackAtStart(db: RegistryHandle, back: { holder: string; link: string }, to: string, agentId: string, at: number): void {
+  const exec = (sql: string): void => { db.prepare(sql).run() }
+  exec('SAVEPOINT fork_take_back')
+  try {
+    moveRow(db, back.holder, agentId, to, at)
+    const link = forkLinkOf(db, back.link)
+    const moved = movedNow(link)
+    if (link !== null && moved !== null) {
+      const line = new Set(registryChainOf(db, to))
+      const lanes = moved.lanes.map((l) => (l.agent === agentId && line.has(l.from) && l.returned === undefined ? { ...l, returned: { at, to } } : l))
+      recordForkLink(db, back.link, { ...link, moved: { ...moved, lanes } })
+    }
+    exec('RELEASE fork_take_back')
+  } catch (err) {
+    try { exec('ROLLBACK TO fork_take_back'); exec('RELEASE fork_take_back') } catch { /* rolled back */ }
+    throw err
   }
 }
 

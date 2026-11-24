@@ -7164,3 +7164,46 @@ D1050 2026-11-24 [I] amends D903
   serves: N33 N35
   touches: D903 D904 D966 D969 D987
 # the coordinator's brief for the third pass of the second outside review's fixes (unit fx3-readers), finding C F-4 as triaged: decided as the triage recommended under the owner's delegation (D878) ("look in both continuations": yes); closes the release gate's open question the code named (the two readers that took different successors on purpose); tests/search-aside.test.ts and tests/forks-guards.test.ts changed their one-successor expectations on purpose
+
+D1065 2026-11-24 [I] amends D904
+  pre:   a subagent of the Agent tool, live at a session's `/branch`, was moved to the branch (`D904`) and ended there, and the original session was resumed in another terminal after the link [I]
+  trig:  the resumed original starts that subagent again under its id (a SubagentStart of the original, made after the link) [I]
+  resp:  the subagent is the original's again from that start: its one registration goes back from the branch to the original and is resumed there, one lane (`D609`), never a second registration beside the branch's; the branch's link keeps the move and says the row went back, when, and to which session, so a link found wrong later does not move it again; a start under the original's id made before the link (a late hook, a start held through an outage and replayed, judged by its moment) is still the branch's, as `D904` rules [I]
+  sib:   none -- the branch's end settling a subagent the resumed original is running, or the original's end missing it, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D904 D608 D609 D637
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-5 of the third outside review (Gemini 4 Carbon), as its triage recommended ("move back as one lane"; not the finding's own fix, which made a second registration): fork-owner.ts takenBackBy, fork-move.ts takeBackAtStart, hooks/subagent-start.ts. A workflow subagent cannot be started again under its id (recording 2.1.328 workflow-subagent-resume-refused), so no code covers it; finding F-8 needs none. For the owner: a subagent the branch finished, picked up again by the resumed original, is the original's from then on
+
+D1066 2026-11-24 [I] amends D966
+  pre:   a session was cleared, and the `/clear`'s link is written late (the continuing session's start was held beside the store), and before it is written the earlier session is started again in the same client process the `/clear` kept (a `/resume` typed in that terminal) and begins work of its own [I]
+  trig:  the held start is written and the link is recorded [I]
+  resp:  where the earlier session is recorded as started again after its successor's start, only the work begun by the successor's start is carried, whatever process it was started again in; what it began after its resume is its own, and its conversation is not marked as moved on; a recorded process that is the one the successor's start met carries all it holds only where no start again after the successor's is recorded [I]
+  sib:   none -- a resumed session's own new workflow carried to the session it was cleared into, so its later subagents wait instead of joining and that session's end stops it, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D966 D968 D969 D967
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-3 of the third outside review (Gemini 4 Neon), as its triage recommended: D966's reading R1 ("its work is left alone means what the resumed session starts after its resume") already rules it; the same-process clause assumed a recorded process means the session was not started again, which a recorded resume disproves (session-ends.ts recordClearLink). Migration 050's own same-process clause (`D968`) is left as it is: it can only meet this state on a store that ran an unreleased build of beta.5 (beta.4, schema 37, recorded no session's process, so 050 bounds every such carry already). For the owner: when a session is resumed with /resume in the same terminal after it was cleared, what it starts after the resume is its own, also if the journal only records the /clear later
+
+D1067 2026-11-24 [I] amends D968
+  pre:   a store at schema 49 holds `/clear` lines whose earlier sessions have open work, and in one of them a successor's own registration is missing (its start's registration failed and its link was written all the same), or the recorded starts of a line's sessions are out of its order (the clock stepped back between two `/clear`s) [I]
+  trig:  a build of schema 50 migrates it [I]
+  resp:  each line is carried once in the order of its links, from its first session on, each link after the link into its earlier session, never in the order of the recorded starts; a successor with no registration of its own is carried to all its earlier session holds, as the live link carries it, and the next link of the line carries it on; the bound of each other link is as `D968` rules; a store that already ran the migration keeps what it holds, with no repair [I]
+  sib:   none -- a dead session's run read as open for good, its work stranded with a session that is no longer the line's holder, is what this prevents, not a behaviour
+  serves: N33
+  touches: D968 D966 D969
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on findings F-6 (Gemini 4 Carbon) and F-13's clock-skew half (Gemini 4 Neon) of the third outside review, as the triage recommended (persistence/migrations/050_clear_carrier.ts edited in place; no new migration). Not done: a one-time repair for stores that already ran 050, which needs an earlier failed registration and open work at the upgrade; F-16 (the 052 trigger with an unregistered successor) is as `D969` rules, F-17 (a /clear cycle) needs a hand-written store. For the owner: an upgrade to schema 50 now carries a /clear line's open work to its last session even when a registration in between had failed or the clock had stepped back; stores already upgraded keep what they have
+
+D1068 2026-11-24 [I]
+  trig:  a user reports work put under the wrong session after a fork's link was found wrong while the session that held the work was cleared and resumed elsewhere [I]
+  resp:  a link that took work and is found within the fork's prompt window (`FORK_PROMPT_WINDOW_S`) to be a `/branch` of another session moves the work back to the holder of each row's line as it stands then (`D969`); where, in that window, the session that held it was cleared and then resumed in another terminal, the work goes back to the resumed session, not to the one its `/clear` continued in, and that is not promised [I]
+  ->     fence-deferred moved-back-across-clear-and-resume
+  serves: N33
+  touches: D896 D969 D966 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-13 of the third outside review (Gemini 4 Carbon), as its triage recommended: not reachable as the finding states it (no entry point turns a followed event link into a copy), and its one real route needs a /clear and a resume inside ten seconds; recorded on the fence beside "both the original and its branch live after a /resume", with no code (fork-move.ts moveBack unchanged). For the owner: a rare mix-up the journal does not promise to get right
+
+D1069 2026-11-24 [I]
+  trig:  a user reports a refused checkpoint not matched to its writer after a `/branch` typed while the checkpoint was being refused [I]
+  resp:  a pending refusal of a workflow subagent's checkpoint for the cap (`D299`, `D359`) is resolved by its client's echo under the echo's session and the lane's; an echo that comes under the branch's id after a `/branch` typed between the refusal and the echo, with the refusal kept on the original's row, leaves it unresolved, and that is not promised [I]
+  ->     fence-deferred cap-refusal-echo-across-branch
+  serves: N33
+  touches: D299 D359 D904 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-14 of the third outside review (Gemini 4 Carbon): real, but the window is the milliseconds between the server's reply and the call's PostToolUse; the triage's one-line fix (persistence/cap-refusals.ts resolveCapRefusal also looking in movedFromOf of the lane) is not taken in this pass, which records it on the fence as the unit brief says. For the owner: a rare race that only loses the note of which call was refused

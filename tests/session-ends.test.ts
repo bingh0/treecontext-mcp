@@ -1016,6 +1016,59 @@ describe('a session ending settles the work it carries across a /clear, by one r
       expect(open(db)).toEqual([])
     })
   })
+  it('N F-3 (D1066): a link written late after the earlier session was resumed in the same client process before the link (a /resume typed in that terminal) carries only what had begun by the /clear: what it began after its resume is its own, and its own row stays unmarked', async () => {
+    await withDb(async (db) => {
+      session(db, 'S1', 1, { pid: 702 }); launch(db, 'S1', 5, 't1')
+      cleared(db, 'S1', 9)
+      // S2's start is held; the developer types /resume in the same
+      // terminal (P, 702, the same start), picks S1 and launches t2.
+      resume(db, 'S1', 15, 702); launch(db, 'S1', 16, 't2')
+      // The held start replayed: it met P, the process S1's row records.
+      session(db, 'S2', 10, { clears: 'S1', met: 702 })
+      expect([holder(db, 't1'), holder(db, 't2')]).toEqual([{ session_id: 'S1', carried_by: 'S2' }, { session_id: 'S1', carried_by: null }])
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get()).toEqual({ carried_by: null })
+    })
+  })
+  it('N F-3 (D1066) through the held start\'s replay (sessionStartWhole): the earlier session resumed in the very client process the start met, before the replay, keeps what it began after its resume; what it began by the /clear goes to the continuation', async () => {
+    const { sessionStartWhole } = await import('../src/hooks/session-start.js')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const { redirectHome } = await import('./helpers/home.js')
+    const { dirname } = await import('node:path')
+    const { hostname } = await import('node:os')
+    const home = mkdtempSync(join(tmpdir(), 'carried-home-'))
+    const proj = mkdtempSync(join(tmpdir(), 'carried-proj-'))
+    const undo = redirectHome(home)
+    const bindings = process.env['TREECONTEXT_BINDINGS_FILE']
+    process.env['TREECONTEXT_BINDINGS_FILE'] = join(home, '.treecontext', 'bindings.json')
+    try {
+      const dbPath = resolveDbPath(proj)
+      mkdirSync(dirname(dbPath), { recursive: true })
+      const { FlatStore } = await import('../src/flat-store.js')
+      const { openNodeSqlite } = await import('../src/persistence/node-sqlite.js')
+      await (await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 })).close()
+      const db = new DatabaseSync(dbPath)
+      defers.push(() => db.close())
+      // S1 runs in P (this live process), launches t1 and /clears to S2,
+      // whose start is held; /resume in the same terminal picks S1 (P again)
+      // and S1 launches t2; then S2's held start is replayed, meeting P.
+      const start = hostProbe.startMoment(process.pid)
+      const token = hostProbe.startToken?.(process.pid) ?? null
+      expect(start).not.toBeNull()
+      db.prepare("INSERT INTO session_registry(session_id, agent_id, started_at, host, pid, proc_start, proc_start_token) VALUES ('S1', '', 1, ?, ?, ?, ?)").run(hostname(), process.pid, start, token)
+      launch(db, 'S1', 5, 't1')
+      cleared(db, 'S1', 9)
+      recordSessionProcess(db as never, 'S1', process.pid, { at: 15, source: 'resume', recordable: () => true })
+      launch(db, 'S1', 16, 't2')
+      sessionStartWhole({ session_id: 'S2', cwd: proj, source: 'clear', hook_event_name: 'SessionStart' },
+        { predecessor: 'S1', source: 'clear', pid: process.pid, proc: { start, token }, self: { worktree: null, branch: null, cwd: proj, toplevel: null, commonDir: null } }, 10)
+      expect(db.prepare("SELECT pid, resumed_at FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get()).toEqual({ pid: process.pid, resumed_at: 15 })
+      expect([holder(db, 't1'), holder(db, 't2')]).toEqual([{ session_id: 'S1', carried_by: 'S2' }, { session_id: 'S1', carried_by: null }])
+    } finally {
+      undo()
+      if (bindings === undefined) delete process.env['TREECONTEXT_BINDINGS_FILE']; else process.env['TREECONTEXT_BINDINGS_FILE'] = bindings
+      rmSync(home, { recursive: true, force: true }); rmSync(proj, { recursive: true, force: true })
+    }
+  })
   it('Neon 5: a lane a dead continuation carries, its earlier session resumed, is settled when the continuation is found gone, never left live for ever', async () => {
     const { retireLeftLive } = await import('../src/hooks/session-start.js')
     await withDb(async (db) => {

@@ -65,7 +65,7 @@
  {
   "name": "f45: migration carries nothing",
   "file": "src/persistence/migrations/050_clear_carrier.ts",
-  "find": "      carryHeldWork(db as never, pred, l.succ, l.same === 1 ? null : l.start)",
+  "find": "      carryHeldWork(db as never, l.pred, l.succ, l.same === 1 ? null : l.start)",
   "replace": "      void carryHeldWork",
   "test": "tests/persistence/migration-050.test.ts",
   "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"

@@ -102,7 +102,7 @@ function movedHolder(db: RegistryHandle, s: string, kind: 'lane' | 'task', id: s
       for (const f of forksOf(db, c)) {
         const m = movedNow(f.link)
         if (m === null) continue
-        const named = kind === 'lane' ? m.lanes.some((l) => l.agent === id && line.has(l.from)) : m.tasks.some((t) => t.task === id && line.has(t.from))
+        const named = kind === 'lane' ? m.lanes.some((l) => l.agent === id && line.has(l.from) && l.returned === undefined) : m.tasks.some((t) => t.task === id && line.has(t.from))
         if (named && f.session !== from) next = f.session
       }
     }
@@ -174,6 +174,56 @@ function rehomed(db: RegistryHandle, s: string, at: number | undefined, resumeEn
   const newest = takers.at(-1)!
   if (typeof self.resumed_at === 'number' && self.resumed_at >= newest.link.at) return null
   return newest.session
+}
+
+/**
+ * C F-5 of the third outside review: a start under `q.sessionId` of a
+ * subagent whose row a link moved from that session's /clear line to a
+ * fork, made AFTER that link, is no late event of the original (D904's
+ * "an event that still comes under the original's id after the move"): it
+ * is the original's own new life, resumed and starting that subagent again
+ * (the Agent tool's SendMessage to a subagent the branch finished). It is
+ * the session its start came in that holds the subagent from then, in its
+ * ONE row (D609: never a second registration beside the fork's), as the
+ * R-13 re-carry holds a lane resumed across a /clear. Returns the fork
+ * holding the row now, which gives it back (fork-move.ts takeBackAtStart),
+ * and the fork whose link moved it from that line, or null: not such a start, or one made before the link. At a replay the
+ * start's recorded moment says so (at or after the fork's start); live, the
+ * session's own state: it was not ended by "resume" (the /branch), or it
+ * was resumed at or after the link.
+ */
+export function takenBackBy(db: RegistryHandle, q: OwnerQuery): { holder: string; link: string } | null {
+  const s = q.sessionId
+  const agent = typeof q.agentId === 'string' && q.agentId !== '' ? q.agentId : null
+  if (q.start !== true || agent === null) return null
+  try {
+    if (!hasRegistry(db) || cachedHandle(db).prepare('SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, agent) !== undefined) return null
+    if (!anyForkLinked(db)) return null
+    const holder = movedHolder(db, s, 'lane', agent)
+    if (holder === null) return null
+    const line = new Set(registryChainOf(db, s))
+    let link: { session: string; link: ForkLink } | null = null
+    for (const c of candidateOrigins(db, s)) {
+      for (const f of forksOf(db, c)) {
+        if (movedNow(f.link)?.lanes.some((l) => l.agent === agent && line.has(l.from) && l.returned === undefined) === true) link = f
+      }
+    }
+    if (link === null) return null
+    return startedAfterLink(db, s, link.link, q) ? { holder, link: link.session } : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether a start of `s` was made after `link` moved its work (takenBackBy). */
+function startedAfterLink(db: RegistryHandle, s: string, link: ForkLink, q: OwnerQuery): boolean {
+  if (q.at !== undefined) return q.at >= (link.startedAt ?? link.at)
+  if (!registryHasColumn(db, 'ended')) return false
+  const resumed = registryHasColumn(db, 'resumed_at') ? ', resumed_at' : ''
+  const self = db.prepare(`SELECT ended, noticed_by${resumed} FROM session_registry WHERE session_id = ? AND agent_id = ''`).get(s) as { ended: string | null; noticed_by: string | null; resumed_at?: number | null } | undefined
+  if (self === undefined) return false
+  const endedByBranch = self.ended === 'session-end' && q.resumeEndNoticer !== undefined && self.noticed_by === q.resumeEndNoticer
+  return !endedByBranch || (typeof self.resumed_at === 'number' && self.resumed_at >= link.at)
 }
 
 /** A lane reference whose registry acts read the lane's present owner

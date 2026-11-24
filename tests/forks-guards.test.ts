@@ -1305,3 +1305,70 @@ describe('C F-4: cleared, resumed and cleared again: the readers look in both co
     })
   }
 })
+
+describe('the third outside review, C F-3: an event-linked /branch takes its origin from the stored holder of the work its event names (D903, D969)', () => {
+  it('C F-3: a /branch of the resumed earlier session (its start unseen) links to that session, never to its /clear successor: its own work moves, the successor keeps what the /clear carried', async () => {
+    const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
+    const db = await clearedThenResumed()
+    const path = (db.prepare('PRAGMA database_list').get() as { file: string }).file
+    try {
+      // The /branch ends S1 with the reason "resume" (its held end bounds the move, moveBoundOf).
+      db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S1', ?, 190)").run(JSON.stringify({ session_id: 'S1', reason: 'resume', hook_event_name: 'SessionEnd' }))
+      end(db, 'S1', 'resume', 190)
+      db.exec('BEGIN IMMEDIATE')
+      const ev = { session_id: 'B', hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'A-new', agent_type: 'workflow-subagent' }
+      forkPreStepAtReplay(db as never, path, ev, 200)
+      db.exec('COMMIT')
+      expect(forkLinkOf(db as never, 'B')).toMatchObject({ kind: 'event', origin: 'S1', followed: true })
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-new') as object }).toEqual({ session_id: 'B', carried_by: null })
+      expect(ownerOfLane(db, 'A-new')).toEqual(['B'])
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-old') as object }).toEqual({ session_id: 'S1', carried_by: 'S2' })
+    } finally { db.close() }
+  })
+
+  it('C F-3, the ordinary case: a /branch of the continuing session whose event names a lane that ended in the earlier session before the /clear links to the holder of that line, the continuing session', async () => {
+    const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
+    const { db, path } = await fresh()
+    try {
+      registerSelf(db as never, 'S1', self, 100)
+      lane(db, 'S1', 'a-old', 'r0', 105)
+      db.prepare("UPDATE session_registry SET stopped_at = 108 WHERE agent_id = 'a-old'").run()
+      registerSelf(db as never, 'S2', self, 120)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+      launch(db, 't2', 'r2', 'S2', 130)
+      expect({ ...carrierOf(db, 'session_registry', 'agent_id', 'a-old') as object }).toEqual({ session_id: 'S1', carried_by: null })
+      db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S2', ?, 190)").run(JSON.stringify({ session_id: 'S2', reason: 'resume', hook_event_name: 'SessionEnd' }))
+      end(db, 'S2', 'resume', 190)
+      db.exec('BEGIN IMMEDIATE')
+      const ev = { session_id: 'B', hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'a-old', agent_type: 'workflow-subagent' }
+      forkPreStepAtReplay(db as never, path, ev, 200)
+      db.exec('COMMIT')
+      expect(forkLinkOf(db as never, 'B')).toMatchObject({ kind: 'event', origin: 'S2' })
+      expect(ownerOfTask(db, 't2')).toBe('B')
+    } finally { db.close() }
+  })
+
+  it('C F-3, the carried row: a /branch of the continuing session whose event names a lane the /clear carried to it links to the carrier, never to the resumed earlier session, whose own new work stays', async () => {
+    const { forkPreStepAtReplay } = await import('../src/hooks/fork-event.js')
+    const { markStartedAgain } = await import('../src/session-ends.js')
+    const { db, path } = await fresh()
+    try {
+      registerSelf(db as never, 'S1', self, 100)
+      launch(db, 't-old', 'run-old', 'S1', 105); lane(db, 'S1', 'A-old', 'run-old', 106)
+      registerSelf(db as never, 'S2', self, 120)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+      expect({ ...carrierOf(db, 'session_registry', 'agent_id', 'A-old') as object }).toEqual({ session_id: 'S1', carried_by: 'S2' })
+      markStartedAgain(db as never, 'S1', 150, 'resume')
+      launch(db, 't-new', 'run-new', 'S1', 160); lane(db, 'S1', 'A-new', 'run-new', 161)
+      db.prepare("INSERT INTO held_events (kind, session_id, payload, received_at) VALUES ('session-end', 'S2', ?, 190)").run(JSON.stringify({ session_id: 'S2', reason: 'resume', hook_event_name: 'SessionEnd' }))
+      end(db, 'S2', 'resume', 190)
+      db.exec('BEGIN IMMEDIATE')
+      const ev = { session_id: 'B', hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'A-old', agent_type: 'workflow-subagent' }
+      forkPreStepAtReplay(db as never, path, ev, 200)
+      db.exec('COMMIT')
+      expect(forkLinkOf(db as never, 'B')).toMatchObject({ kind: 'event', origin: 'S2', followed: true })
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-new') as object }).toEqual({ session_id: 'S1', carried_by: null })
+      expect(ownerOfLane(db, 'A-new')).toEqual(['S1'])
+    } finally { db.close() }
+  })
+})

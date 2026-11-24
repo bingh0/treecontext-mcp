@@ -115,9 +115,18 @@ export interface MovedSet {
   at: number
   /** `carried`: the session a /clear had carried the row to (D966), put back with it. */
   tasks: Array<{ task: string; from: string; carried?: string }>
-  /** `merged`: the fork held a row of that agent id already; the two are one row now. */
-  lanes: Array<{ agent: string; from: string; merged?: true; carried?: string }>
+  /** `merged`: the fork held a row of that agent id already; the two are one row now.
+   *  `returned`: the session `from` started that subagent again after the
+   *  link (C F-5: it was resumed and took it up again), so its one row went
+   *  back to that session then, and the fork holds it no more. */
+  lanes: Array<{ agent: string; from: string; merged?: true; carried?: string; returned?: { at: number; to: string } }>
   back?: { at: number; why: string }
+}
+
+function returnedOf(v: unknown): { returned?: { at: number; to: string } } {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return {}
+  const o = v as Record<string, unknown>
+  return typeof o['at'] === 'number' && typeof o['to'] === 'string' ? { returned: { at: o['at'], to: o['to'] } } : {}
 }
 
 function movedOf(v: unknown): MovedSet | null {
@@ -129,7 +138,7 @@ function movedOf(v: unknown): MovedSet | null {
     at: typeof o['at'] === 'number' ? o['at'] : 0,
     tasks: objs(o['tasks']).flatMap((y) => (typeof y['task'] === 'string' && typeof y['from'] === 'string' ? [{ task: y['task'], from: y['from'], ...(typeof y['carried'] === 'string' ? { carried: y['carried'] } : {}) }] : [])),
     lanes: objs(o['lanes']).flatMap((y) => (typeof y['agent'] === 'string' && typeof y['from'] === 'string'
-      ? [{ agent: y['agent'], from: y['from'], ...(y['merged'] === true ? { merged: true as const } : {}), ...(typeof y['carried'] === 'string' ? { carried: y['carried'] } : {}) }]
+      ? [{ agent: y['agent'], from: y['from'], ...(y['merged'] === true ? { merged: true as const } : {}), ...(typeof y['carried'] === 'string' ? { carried: y['carried'] } : {}), ...returnedOf(y['returned']) }]
       : [])),
     ...(back && typeof back['at'] === 'number' && typeof back['why'] === 'string' ? { back: { at: back['at'], why: back['why'] } } : {}),
   }
