@@ -43,15 +43,21 @@ if (process.env['PAUSE_DIR']) {
     const deadline = Date.now() + 30_000
     while (!existsSync(join(pause, 'resume')) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
   }
+  // PAUSE_AT=before-move: just before the name is moved aside (a rename of
+  // install-state.db to its .corrupt- backup), the moment after this repair judged
+  // the record corrupt and before it acts on that judgement.
   // PAUSE_AT=before-swap: just before the fresh record takes the database's
   // name (a rename or a link onto it); otherwise just after the first rename
   // onto or away from that name.
   const beforeSwap = process.env['PAUSE_AT'] === 'before-swap'
+  const beforeMove = process.env['PAUSE_AT'] === 'before-move'
+  const moving = (a: string, b: string): boolean => String(a).endsWith('install-state.db') && String(b).includes('.corrupt-')
   const swapping = (a: string, b: string): boolean => String(a).includes('.fresh-') && String(b).endsWith('install-state.db')
   fs.renameSync = ((a: string, b: string) => {
     if (!done && beforeSwap && swapping(a, b)) wait()
+    if (!done && beforeMove && moving(a, b)) wait()
     rename(a, b)
-    if (!done && !beforeSwap && (String(a).endsWith('install-state.db') || String(b).endsWith('install-state.db'))) wait()
+    if (!done && !beforeSwap && !beforeMove && (String(a).endsWith('install-state.db') || String(b).endsWith('install-state.db'))) wait()
   }) as typeof fs.renameSync
   fs.linkSync = ((a: string, b: string) => {
     if (!done && beforeSwap && swapping(a, b)) wait()

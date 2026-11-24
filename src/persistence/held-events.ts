@@ -1300,15 +1300,17 @@ export function addToReplayReport(db: Prepares, add: Partial<Pick<DoorReplayRepo
  *  already in a transaction, or has none to begin, runs `fn` as it is. */
 function inOneWrite<T>(db: Prepares, fn: () => T): T {
   return inCheckedWrite(db, () => {
-    const h = db as unknown as { exec?: (sql: string) => void; isTransaction?: boolean }
-    if (typeof h.exec !== 'function' || h.isTransaction !== false) return fn()
+    // A raw DatabaseSync says `isTransaction`; the wrapper of node-sqlite.ts says `inTransaction`.
+    const h = db as unknown as { exec?: (sql: string) => void; isTransaction?: boolean; inTransaction?: boolean }
+    const open = (): boolean | undefined => h.isTransaction ?? h.inTransaction
+    if (typeof h.exec !== 'function' || open() !== false) return fn()
     h.exec('BEGIN IMMEDIATE')
     try {
       const out = fn()
       h.exec('COMMIT')
       return out
     } catch (err) {
-      if ((h as { isTransaction?: boolean }).isTransaction === true) { try { h.exec('ROLLBACK') } catch { /* already gone */ } }
+      if (open() === true) { try { h.exec('ROLLBACK') } catch { /* already gone */ } }
       throw err
     }
   })

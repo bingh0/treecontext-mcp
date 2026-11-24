@@ -1,0 +1,246 @@
+[
+ {
+  "name": "E-2: inOneWrite ignores inTransaction",
+  "file": "src/persistence/held-events.ts",
+  "find": "h.isTransaction ?? h.inTransaction",
+  "replace": "h.isTransaction",
+  "test": "tests/held-events-recovery.test.ts",
+  "filter": "one write, by handle kind",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-1: replay skips the link's carry",
+  "file": "src/hooks/door-replay.ts",
+  "find": "carryAfterReplay(raw as never, e.sessionId, e.receivedAt)",
+  "replace": "void carryAfterReplay",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "D988",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-3: session end ignores its session's mark",
+  "file": "src/hooks/held-event.ts",
+  "find": "if (sessionsWaiting(dbPath, [sessionId])) throw new Error('an earlier event of its session waits beside the store')",
+  "replace": "if (false) throw new Error('an earlier event of its session waits beside the store')",
+  "test": "tests/session-ends.test.ts",
+  "filter": "held beside the store",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-4: also origins' chains not walked",
+  "file": "src/hooks/door-wait.ts",
+  "find": "...also.flatMap((s) => conversationChainWith(lookup, s))]",
+  "replace": "...also]",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "predecessor's predecessor",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-5: declared parent never vetoes",
+  "file": "src/worker-starts.ts",
+  "find": "if (!parentOk(p.x.starter, declaredIdOf(w.parent_declared))) continue",
+  "replace": "if (false) continue",
+  "test": "tests/worker-starts-review.test.ts",
+  "filter": "declared parent",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-6: carried-forward link not followed to the repoint (resolver)",
+  "file": "src/server/bindings.ts",
+  "find": "return { store: predecessors ? followRepointedPredecessors(fp, adopted, predecessors) : adopted }",
+  "replace": "return { store: adopted }",
+  "test": "tests/server/bindings-files.test.ts",
+  "filter": "A1 through the resolver",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-6: carried-forward link not followed (design scenario D973)",
+  "file": "src/server/bindings.ts",
+  "find": "return { store: predecessors ? followRepointedPredecessors(fp, adopted, predecessors) : adopted }",
+  "replace": "return { store: adopted }",
+  "test": "tests/features-design/store-bindings.test.ts",
+  "filter": "carried forward after a repoint",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-6: loser does not check the winner's carry",
+  "file": "src/server/bindings.ts",
+  "find": "return { store: w && w.source === 'carried-forward' && w.from ? followRepointedPredecessors(fp, w.store, w.from) : p.store }",
+  "replace": "return { store: p.store }",
+  "test": "tests/server/bindings-files.test.ts",
+  "filter": "A1 through the resolver",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-6: resolver does not settle its carried-forward link",
+  "file": "src/server/bindings.ts",
+  "find": "const store = settled.store\n",
+  "replace": "const store = decision.store\n",
+  "test": "tests/server/bindings-files.test.ts",
+  "filter": "A1 through the resolver",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-7: a healthy record moved aside is not put back",
+  "file": "src/server/install-state.ts",
+  "find": "if (inodeOf(backup) !== judged) {",
+  "replace": "if (false) {",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "moves it aside puts it back",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-8: a lock met at the first statement reads as unreadable",
+  "file": "src/server/install-state.ts",
+  "find": "const table = db.prepare(\"SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'record'\").get()",
+  "replace": "let table: unknown; try { table = db.prepare(\"SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'record'\").get() } catch { return { unknown: 'unreadable' } }",
+  "test": "tests/server/install-state-locked-real.test.ts",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-9: copy line names no origin",
+  "file": "src/forks.ts",
+  "find": "return `treecontext: this session was forked from session ${link.origin}, as its transcript shows",
+  "replace": "return `treecontext: this session was forked, as its transcript shows",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "and at no later event",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-10: the copy link keeps no via",
+  "file": "src/forks.ts",
+  "find": "const via = read.via !== undefined ? { via: read.via } : {}",
+  "replace": "const via = {}",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is killed, and the next session started in that checkout finds its process gone",
+  "note": "fx2-tests, E-10: copyGivenHolds asserts the via"
+ },
+ {
+  "name": "E4: stores merge copies no carried_by (Argon's row, re-aimed at the current line)",
+  "file": "src/persistence/held-events.ts",
+  "find": "const srcCarrier = dstCarrier && columnIn(alias, 'carried_by')",
+  "replace": "const srcCarrier = false",
+  "test": "tests/held-events-retention.test.ts",
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
+ },
+ {
+  "name": "E5: stores merge copies no list_seen_at",
+  "file": "src/persistence/held-events.ts",
+  "find": "const listSeen = columnIn('main', 'list_seen_at') && columnIn(alias, 'list_seen_at')",
+  "replace": "const listSeen = false",
+  "test": "tests/held-events-retention.test.ts",
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
+ },
+ {
+  "name": "E6: the archive restore drops carried_by",
+  "file": "src/persistence/held-events.ts",
+  "find": "typeof r['carried_by'] === 'string' ? r['carried_by'] : null, r['task_id']",
+  "replace": "null, r['task_id']",
+  "test": "tests/held-events-retention.test.ts",
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
+ },
+ {
+  "name": "E7: the archive restore drops list_seen_at",
+  "file": "src/persistence/held-events.ts",
+  "find": "(c === 'list_seen_at' ? (typeof r[c] === 'number' ? r[c] : null) : r[c] ?? null)",
+  "replace": "(c === 'list_seen_at' ? null : r[c] ?? null)",
+  "test": "tests/held-events-retention.test.ts",
+  "note": "Argon's E4 to E7 named lines this head no longer has; aimed at the lines that do the same work"
+ },
+ {
+  "name": "E8c: trg_session_registry_placed disabled",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker' AND NEW.stopped_at IS NULL AND NEW.ended IS NULL",
+  "replace": "WHEN 0",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E8d: trg_held_events_main_life disabled",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHEN COALESCE(NEW.agent_id, '') = ''\n       AND NOT (NEW.kind = 'session-end' AND json_valid(NEW.payload) AND json_extract(NEW.payload, '$.reason') = 'clear')",
+  "replace": "WHEN 0",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E8e: trg_staging_main_life disabled",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHEN NEW.session_id IS NOT NULL AND COALESCE(NEW.agent_id, '') = ''",
+  "replace": "WHEN 0",
+  "test": "tests/session-ends.test.ts",
+  "filter": "D966",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E10b: moveOpenWork ignores resumed_at life bound",
+  "file": "src/fork-move.ts",
+  "find": "const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'",
+  "replace": "const life = 'started_at'",
+  "test": "tests/forks-guards.test.ts",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E11c: noteRehomed skips recordForkLink",
+  "file": "src/fork-move.ts",
+  "find": "recordForkLink(db, fork, { ...link, moved })",
+  "replace": "void recordForkLink",
+  "test": "tests/forks-entry.test.ts",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E12: movedFromOf skips sessions between on the origin's clear line",
+  "file": "src/fork-owner.ts",
+  "find": "const between = at > 0 ? originLine.slice(0, at + 1).reverse() : [f]",
+  "replace": "const between = [f]",
+  "test": "tests/forks-followups.test.ts",
+  "filter": "9",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E14b: transaction skips the schema ceiling check",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "const check = mode !== 'deferred' && !opts?.bypassSchemaCheck && this.writeSchemaCeiling !== null",
+  "replace": "const check = false",
+  "test": "tests/server/schema-write-guard.test.ts",
+  "filter": "BEGIN IMMEDIATE",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E15: noteListedTasks skips the list_seen_at monotonic guard",
+  "file": "src/workflow-runs.ts",
+  "find": "const newer = seen ? ` AND COALESCE(${WORKFLOW_LAUNCH_LIST_SEEN_COLUMN}, -1) < ?` : ''",
+  "replace": "const newer = ''",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "42",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E16: noteListedTasks settles lanes on a continuation session's list",
+  "file": "src/workflow-runs.ts",
+  "find": "const runs = new Set(dropped.filter((d) => d.session_id === sessionId).map((d) => d.run))",
+  "replace": "const runs = new Set(dropped.map((d) => d.run))",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "M15",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E18: workflowRunOfStarter drops the parent_session fallback",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "if (w) { cur = w.started_by ?? w.parent_session; continue }",
+  "replace": "if (w) { cur = w.started_by; continue }",
+  "test": "tests/worker-tie-reads.test.ts",
+  "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-2b: inOneWrite's rollback reads isTransaction only",
+  "file": "src/persistence/held-events.ts",
+  "find": "if (open() === true) { try { h.exec('ROLLBACK') }",
+  "replace": "if (h.isTransaction === true) { try { h.exec('ROLLBACK') }",
+  "test": "tests/held-events-recovery.test.ts",
+  "filter": "one write, by handle kind",
+  "note": "fx2-tests second pass (review item 2)"
+ }
+]

@@ -378,3 +378,63 @@ describe('an event kept in the temp directory and a later one kept beside the st
     expect(readPendingLines(db)).toEqual([])
   }, LONG)
 })
+
+/** Take the report through `handle`, with another connection counting a loss between the take's two deletes. */
+function takeWithInterleave(path: string, handle: { prepare(sql: string): unknown }, extra: Record<string, unknown>): [number, number] {
+  const other = new DatabaseSync(path)
+  try {
+    const seed = new DatabaseSync(path)
+    try { countNotKeptGap(seed as never, 'g1') } finally { seed.close() }
+    const interleave = {
+      prepare(sql: string) {
+        if (sql.startsWith('DELETE FROM store_config WHERE key >= ?')) { try { countNotKeptGap(other as never, 'g2') } catch { /* held: waits its turn */ } }
+        return handle.prepare(sql)
+      },
+      ...extra,
+    }
+    takeReplayReport(interleave as never, 'S1')
+    countNotKeptGap(other as never, 'g2')
+    const notes = (other.prepare("SELECT key FROM store_config WHERE key LIKE 'gap\\_counted:%' ESCAPE '\\'").all() as unknown[]).length
+    const report = other.prepare("SELECT json_extract(value, '$.notKept') AS n FROM store_config WHERE key = 'door_replay_report'").get() as { n: number } | undefined
+    return [notes, report?.n ?? 0]
+  } finally { other.close() }
+}
+
+describe('takeReplayReport\'s one write, by handle kind (E-2)', () => {
+  it('a raw DatabaseSync (the hook\'s handle): the note and its count stay together', () => {
+    const path = store('e2-').path
+    const db = new DatabaseSync(path)
+    try {
+      expect(takeWithInterleave(path, db, { exec: (s: string) => db.exec(s), get isTransaction() { return db.isTransaction } })).toEqual([1, 1])
+    } finally { db.close() }
+  })
+
+  it('a NodeSqliteDatabase handle: the two deletes are not one write (the hook passes a raw handle; this one is the test-only twin)', () => {
+    const path = store('e2-').path
+    const db = openNodeSqlite(path)
+    try {
+      const h = db as unknown as { exec(s: string): void; inTransaction: boolean }
+      expect(takeWithInterleave(path, db as never, { exec: (s: string) => h.exec(s), get inTransaction() { return h.inTransaction } })).toEqual([1, 1])
+    } finally { db.close() }
+  })
+
+  it('a NodeSqliteDatabase handle whose take throws inside the write: the transaction is rolled back, and a second write gets through', () => {
+    const path = store('e2-').path
+    const db = openNodeSqlite(path)
+    try {
+      const h = db as unknown as { exec(s: string): void; inTransaction: boolean }
+      const failing = {
+        prepare(sql: string) {
+          if (sql.startsWith('DELETE FROM store_config WHERE key >= ?')) throw new Error('the second delete failed')
+          return (db as unknown as { prepare(s: string): unknown }).prepare(sql)
+        },
+        exec: (s: string) => h.exec(s),
+        get inTransaction() { return h.inTransaction },
+      }
+      expect(() => takeReplayReport(failing as never, 'S1')).toThrow('the second delete failed')
+      expect(h.inTransaction).toBe(false)
+      const other = new DatabaseSync(path)
+      try { expect(() => countNotKeptGap(other as never, 'g9')).not.toThrow() } finally { other.close() }
+    } finally { db.close() }
+  })
+})

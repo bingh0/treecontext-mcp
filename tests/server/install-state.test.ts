@@ -222,6 +222,36 @@ describe('an off, or an unknown, never reads as on (D976)', () => {
     }, 60_000)
   }
 
+  // E-7, real processes (the inode guard of replaceCorrupt): repair 1 judges the record corrupt and pauses
+  // before it moves the name aside; repair 2 runs whole (moves the corrupt file aside, makes a healthy record)
+  // and a command writes the developer's state into it; repair 1 then moves aside what is at the name, a
+  // healthy record it did not judge, and must put it back. Two processes, not a mocked rename: the other
+  // repair's backup keeps the corrupt inode alive, as in the product, so the new record has another inode.
+  test('a repair that judged a corrupt record and finds a healthy one at the name when it moves it aside puts it back', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'), { recursive: true })
+    writeFileSync(join(home, '.treecontext', 'install-state.made'), 'made\n')
+    corruptRecord(home)
+    const pause = join(home, 'pause')
+    mkdirSync(pause)
+    const first = driver(home, ['-', 'repair', '0'], { PAUSE_DIR: pause, PAUSE_AT: 'before-move' })
+    const deadline = Date.now() + 30_000
+    while (!existsSync(join(pause, 'paused'))) {
+      if (Date.now() > deadline) throw new Error('the repair never reached its move aside')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    const other = await driver(home, ['-', 'repair', '0'])
+    expect(other.code, other.stdout).toBe(0)
+    const writer = await driver(home, ['-', '0', '2'])
+    expect(writer.code, writer.stdout).toBe(0)
+    writeFileSync(join(pause, 'resume'), '')
+    expect((await first).code).toBe(0)
+    const rec = readRecord<{ createdFiles?: Record<string, unknown>; toolApprovals?: { off?: object } }>(home)!
+    // The writer's two updates are in the record at the name: the healthy record was put back, whole.
+    expect(Object.keys(rec.createdFiles ?? {})).toEqual(['/w0/f1'])
+    expect(rec.toolApprovals?.off).toHaveProperty('claude')
+  }, 60_000)
+
   test('a database lost after one existed reads as unknown for every client, and install-state.json is never imported again', async () => {
     const home = dir()
     const { readInstallState, updateInstallState } = await import('../../src/server/install-state.js')
