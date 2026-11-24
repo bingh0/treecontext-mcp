@@ -1,0 +1,11 @@
+[
+ {
+  "name": "B-1.2: the mark written before the first commit",
+  "file": "src/server/install-state.ts",
+  "find": "db.exec('COMMIT')",
+  "replace": "markMade(); db.exec('COMMIT')",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "B-1.2",
+  "note": "fx4-install, B-1.2 (D1080): the mark is left after the first COMMIT, never before"
+ }
+]

@@ -92,8 +92,9 @@ export function legacyInstallStatePath(): string {
 
 /**
  * The record's durable mark that a database has existed for this home
- * (D976): written, exclusively, before the first import commits, and kept
- * beside the database so it outlives the database's own loss. Once it is
+ * (D976, B-1.2): written, exclusively, after the first transaction commits
+ * (a repair of a corrupt database writes it before the name is emptied),
+ * and kept beside the database so it outlives the database's own loss. Once it is
  * there an absent or empty database reads as unknown for every client and
  * install-state.json is never imported again: an off, or an unknown, is
  * never read back as on.
@@ -504,14 +505,17 @@ function transact(fn: (state: InstallState) => InstallState | false | void): voi
           }
           stored = parsed === null ? JSON.stringify(state) : row.doc
         }
-        // Before the commit: from here on a missing database is never "first run".
-        markMade()
         const next = fn(state)
         if (next !== false) {
           const text = JSON.stringify(next ?? state)
           if (text !== stored) db.prepare('UPDATE record SET doc = ? WHERE id = 1').run(text)
         }
         db.exec('COMMIT')
+        // After the commit, never before (B-1.2): a writer killed or failing
+        // at its first COMMIT leaves no mark, so the next one still imports
+        // install-state.json. Idempotent: a crash between the COMMIT and
+        // here is healed by the next transaction, which finds the row.
+        markMade()
       } catch (e) {
         try { db.exec('ROLLBACK') } catch { /* not in a transaction */ }
         throw e

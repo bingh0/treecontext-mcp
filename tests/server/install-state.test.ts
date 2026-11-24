@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { writeAtomic } from '../../src/server/install-state.js'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
 import { markClaudeCodeInstalled, redirectHome } from '../helpers/home.js'
-import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordPath, writeRecord } from '../helpers/install-record.js'
+import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordMarkPath, recordPath, writeRecord } from '../helpers/install-record.js'
 
 // Install's record as a small SQLite database (D976; the owner's rulings of
 // 2026-11-22 and 2026-11-23 on findings 46 and 66 of the beta.5 gate review,
@@ -126,6 +126,48 @@ describe('a writer killed inside its transaction', () => {
     const rec = readRecord<Rec>(home)!
     expect(Object.keys(rec.createdFiles ?? {}).sort()).toEqual(['/before', '/w1/f1'])
     expect(rec.toolApprovals?.off?.['codex']).toBeDefined()
+  }, 120_000)
+})
+
+describe('B-1.2: a writer killed at the COMMIT of the first transaction on an upgraded home', () => {
+  const LEGACY = {
+    toolApprovals: {
+      off: { agy: { at: '2026-11-01T00:00:00.000Z', how: 'config' } },
+      written: { claude: { '/fake/settings.json': { items: ['mcp__treecontext__treecontext_status'], at: '2026-11-01T00:00:00.000Z' } } },
+    },
+    idleCompaction: { '/fake/settings.json': { value: false, at: '2026-11-01T00:00:00.000Z' } },
+    createdFiles: { '/older/build': { at: '2026-11-01T00:00:00.000Z' } },
+  }
+
+  test('B-1.2: the mark is not left before the commit, so the next writer still imports install-state.json', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'))
+    writeFileSync(legacyRecordPath(home), JSON.stringify(LEGACY, null, 2) + '\n')
+    const killed = await driver(home, ['-', '0', '1'], { KILL_AT: 'commit' })
+    expect(killed.signal).toBe('SIGKILL')
+    // Nothing committed: no mark.
+    expect(existsSync(recordMarkPath(home))).toBe(false)
+    const next = await driver(home, ['-', '1', '1'])
+    expect(next.code, next.stdout).toBe(0)
+    const rec = readRecord<{ toolApprovals?: { off?: object; written?: object }; idleCompaction?: object; createdFiles?: object }>(home)!
+    expect(rec.idleCompaction).toHaveProperty('/fake/settings.json')
+    expect(rec.createdFiles).toHaveProperty('/older/build')
+    expect(rec.toolApprovals?.written).toHaveProperty('claude')
+    expect(rec.toolApprovals?.off).toHaveProperty('agy')
+    expect(existsSync(recordMarkPath(home))).toBe(true)
+  }, 120_000)
+
+  test('B-1.2 control: a killed later transaction (record already committed) loses nothing', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'))
+    writeFileSync(legacyRecordPath(home), JSON.stringify(LEGACY, null, 2) + '\n')
+    const first = await driver(home, ['-', '0', '1'])
+    expect(first.code, first.stdout).toBe(0)
+    const killed = await driver(home, ['-', '1', '2'], { KILL_AT: 'commit' })
+    expect(killed.signal).toBe('SIGKILL')
+    const rec = readRecord<{ createdFiles?: object; idleCompaction?: object }>(home)!
+    expect(rec.createdFiles).toHaveProperty('/older/build')
+    expect(rec.idleCompaction).toHaveProperty('/fake/settings.json')
   }, 120_000)
 })
 
