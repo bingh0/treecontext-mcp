@@ -7207,3 +7207,12 @@ D1069 2026-11-24 [I]
   serves: N33
   touches: D299 D359 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-14 of the third outside review (Gemini 4 Carbon): real, but the window is the milliseconds between the server's reply and the call's PostToolUse; the triage's one-line fix (persistence/cap-refusals.ts resolveCapRefusal also looking in movedFromOf of the lane) is not taken in this pass, which records it on the fence as the unit brief says. For the owner: a rare race that only loses the note of which call was refused
+
+D1090 2026-11-24 [I] amends D564
+  pre:   a store was made read-only while no treecontext process had it open, a hook then read it (which leaves its `-shm` and `-wal` at the store's read-only mode, outliving every connection), and the store was made writable again [I]
+  trig:  a hook or a server opens the store for writing [I]
+  resp:  a `-shm` or `-wal` of the same user that lacks owner write is given owner write back before the open, while the store file itself has it, so capture resumes and the events kept beside the store are replayed; no other permission is changed and another user's file is left as it is (`S11`); a sidecar that still refuses writes is reported as the store read-only for this session, in the words its own mode would be (`D163`) [I]
+  sib:   none -- capture held without end after the store was made writable again, with nothing saying why, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D564 D163
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding G-7 of the outside review of area G by Gemini 4 Neon (open note 5), as its triage recommended: persistence/node-sqlite.ts repairSidecarModes before every read-write open (openRaw), hooks/shared.ts storeRefusesWrites checks the sidecars. Same at main (its Stop guard opened read-only); beta.5 reached it at the first prompt. For the owner: a journal made read-only and then writable again starts recording again by itself, instead of staying stuck until someone fixes two hidden files by hand

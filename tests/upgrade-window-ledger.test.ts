@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { dirname, join } from 'node:path'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { homeEnv } from './helpers/home.js'
+import { lockStore, killAndReap } from './journal/run-world.js'
 import { markSessionOutage } from '../src/persistence/held-marks.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
@@ -21,7 +22,7 @@ import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import {
-  DOOR_EVENT_KIND, HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, HELD_LAND_ATTEMPTS, SET_ASIDE_MAX_BYTES, DOOR_PENDING_CUT_CAP,
+  DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, HELD_LAND_ATTEMPTS, SET_ASIDE_MAX_BYTES, DOOR_PENDING_CUT_CAP,
   readPendingLines, heldEventOfLine, pendHeldEvent, eventLedgerId, takeReplayReport, doorReplayLine, addToReplayReport, setAsideLines,
 } from '../src/persistence/held-events.js'
 import { agentStampOf, registerSubagent } from '../src/persistence/session-registry.js'
@@ -424,6 +425,35 @@ describe('what the developer is told, and what a gap row says (U4)', () => {
     expect(doorReplayLine(takeReplayReport(db, 'someone-else')!)).toMatch(/^treecontext: 3 events[^.]* that waited for this version's upgrade were replayed in order\. 3 could not be, 1 set aside after repeated failures, 2 not kept past the waiting ledger's ceiling\. 4 capture-gap rows say what was lost\.$/)
     expect(takeReplayReport(db)).toBeNull()
   }, 300_000)
+
+  // G-3 (Neon's second outside review, triage-G-hot): a start the store
+  // refused at its registration is held, and says why it waits instead of
+  // the report; the report stays for the next start that can tell it. The
+  // refusal is injected into the real hook process (tests/helpers/refuse-sql.mjs):
+  // a lock that refuses the registration and is gone by the packet's read a
+  // few milliseconds later cannot be timed with a real one. The coordinator
+  // took that stand-in as the triage recommended (D878's delegation).
+  it('G-3: a start held at its registration leaves the report untold, and the next start tells it (recorded payload, installed hooks, the refusal injected)', async () => {
+    const w = await windowWorld()
+    await adoptCaptureStore(w)
+    await ticks(w, 6)
+    const reportKey = (): unknown[] => q(w, 'SELECT 1 FROM store_config WHERE key = ?', DOOR_REPLAY_REPORT_KEY)
+    expect(reportKey()).toHaveLength(1)
+    const start = recordedSession(ONE[0], ONE[1])
+    const starts = (l: number): boolean => start[l]!['hook_event_name'] === 'SessionStart'
+    const mark = join(w.home!, 'refused')
+    const refuse = { NODE_OPTIONS: `--import=${new URL('./helpers/refuse-sql.mjs', import.meta.url).href}`, TC_REFUSE_SQL: /^\s*INSERT INTO session_registry \(session_id, agent_id, agent_type, worktree/.source, TC_REFUSE_MARK: mark }
+    const told = (r: ReturnType<typeof replayRecordedSession>): string => String((JSON.parse(r[0]!.stdout[0]!.trim().split('\n').at(-1)!) as Record<string, unknown>)['systemMessage'])
+    const heldStart = replayRecordedSession(w, start, { lines: starts, sessionId: 'held-at-registration', env: refuse })
+    expect(existsSync(mark), 'the registration was refused').toBe(true)
+    expect(told(heldStart)).toContain('could not be written at this session\'s start')
+    expect(told(heldStart)).not.toContain('replayed')
+    expect(reportKey()).toHaveLength(1)
+    const next = replayRecordedSession(w, start, { lines: starts, sessionId: 'the-next-start' })
+    // The held start itself still waits, and the next start says so too.
+    expect(told(next)).toMatch(/\ntreecontext: \d+ events of 1 session[^.]* that waited for this version's upgrade were replayed in order\.\ntreecontext: 1 event that arrived while this store waited/)
+    expect(reportKey()).toEqual([])
+  }, 300_000)
 })
 
 describe('stores merge refuses a source whose waiting events are not yet replayed', () => {
@@ -696,6 +726,44 @@ describe('the replay through the hooks\' own code (D11, D12, D15)', () => {
     await ticks(w, 6)
     expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(1)
     expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", launch['tool_use_id'])).toHaveLength(1)
+  }, 300_000)
+
+  // G-10 (Neon's second outside review, triage-G-hot): the main agent's
+  // launch at a store below this build's schema stages its row before its
+  // door waits. When the store refuses that row (a write lock another
+  // process holds past the hook's budget; readers free, as the ladder's
+  // BEGIN IMMEDIATE leaves them), the launch is kept whole for the replay
+  // (D564), never cut to a 500-character gap. The control: no lock, the row
+  // staged at 37 and the door alone waiting. The recorded launch through the
+  // installed hook, the lock a real process, the store migrated and drained
+  // by this build.
+  it('G-10: the main agent\'s workflow launch whose staged row a write lock refuses in the window is kept whole: no gap, its row and its run land once at the replay (recorded payload, installed hooks)', async () => {
+    const events = recordedSession(ONE[0], ONE[1])
+    const line = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const launch = events[line]!
+    const run = String((launch['tool_response'] as Record<string, unknown>)['runId'])
+    for (const locked of [false, true]) {
+      const w = world()
+      openCaptureSandbox(w)
+      storeAtSchema(w.dbPath!, 37)
+      clientRunFilesBeside(w, ONE[0], ONE[1])
+      const locker = locked ? await lockStore(w as never, 'writes') : null
+      const t0 = Date.now()
+      replayRecordedSession(w, events, { lines: (l) => l === line })
+      const ms = Date.now() - t0
+      if (locker !== null) await killAndReap(locker)
+      if (locked) expect(ms).toBeGreaterThan(6_000)
+      const kept = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).filter((e) => e.kind === DOOR_EVENT_KIND)
+      expect(kept.map((e) => [e.door?.hook, e.door?.shape])).toEqual([['post-tool-use', locked ? 'whole' : 'door']])
+      expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(locked ? 0 : 1)
+      await adoptCaptureStore(w)
+      await ticks(w, 6)
+      expect(readPendingLines(w.dbPath!)).toEqual([])
+      expect(gapTexts(w)).toEqual([])
+      expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(1)
+      expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", launch['tool_use_id'])).toHaveLength(1)
+      expect(q(w, 'SELECT 1 FROM workflow_launches WHERE run = ?', run)).toHaveLength(1)
+    }
   }, 300_000)
 })
 

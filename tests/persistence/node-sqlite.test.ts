@@ -1,11 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, rmSync, existsSync, realpathSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, realpathSync, symlinkSync, writeFileSync, chmodSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   openNodeSqlite, openRaw, pragmaRows, pragmaValue, setPragma, isBusyError, isCantOpenError,
-  hasFts5, sqliteVersion, primaryCode, DEFAULT_PRAGMAS, SQLITE_BUSY, SQLITE_CANTOPEN,
+  hasFts5, sqliteVersion, primaryCode, DEFAULT_PRAGMAS, SQLITE_BUSY, SQLITE_CANTOPEN, repairSidecarModes,
 } from '../../src/persistence/node-sqlite.js'
 
 // D278: the node:sqlite adapter. What better-sqlite3 gave for free —
@@ -232,5 +232,49 @@ describe('node:sqlite adapter (D278)', () => {
     expect(v).toBeInstanceOf(Uint8Array)
     expect(Buffer.from(v as Uint8Array)).toEqual(Buffer.from([1, 2, 3]))
     db.close()
+  })
+})
+
+// G-7 (D1090): before a read-write open, a -shm or -wal of this user's that
+// lacks owner write is given the store file's own mode, while the store file
+// has owner write; never another user's file, never while the store file is
+// read-only. Plain files stand in for the store and its sidecars: the repair
+// reads only their modes and owners (the end-to-end case, a store made
+// read-only and then writable through the installed hooks, is
+// workflow-outage's "G-7").
+describe.skipIf(process.platform === 'win32')('repairSidecarModes (G-7, D1090)', () => {
+  let dir: string
+  let store: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'tc-nsq-side-'))
+    store = join(dir, 's.db')
+    for (const f of [store, `${store}-shm`, `${store}-wal`]) writeFileSync(f, '')
+    chmodSync(`${store}-shm`, 0o444)
+    chmodSync(`${store}-wal`, 0o444)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const modes = (): number[] => [`${store}-shm`, `${store}-wal`].map((f) => statSync(f).mode & 0o777)
+
+  it('both sidecars at 0444 beside a 0600 store: each is given the store file\'s own mode, 0600', () => {
+    chmodSync(store, 0o600)
+    repairSidecarModes(store)
+    expect(modes()).toEqual([0o600, 0o600])
+  })
+
+  it('both sidecars another user\'s: left as they are', () => {
+    chmodSync(store, 0o600)
+    const uid = statSync(store).uid
+    vi.spyOn(process, 'getuid').mockReturnValue(uid + 1)
+    repairSidecarModes(store)
+    expect(modes()).toEqual([0o444, 0o444])
+  })
+
+  it('the store file itself at 0444: the sidecars are left as they are', () => {
+    chmodSync(store, 0o444)
+    repairSidecarModes(store)
+    expect(modes()).toEqual([0o444, 0o444])
   })
 })
