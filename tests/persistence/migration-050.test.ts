@@ -151,6 +151,25 @@ describe('migration 050: each /clear line carried in the order of its links (C F
     } finally { db.close() }
   })
 
+  it('C F-6, the live link it matches: through the session-start hook\'s writer, S1\'s open work is carried through the unregistered S2 to S3', async () => {
+    const { registerSelf, lineHolderOf } = await import('../../src/persistence/session-registry.js')
+    const { recordClearLink } = await import('../../src/session-ends.js')
+    const dir = mkdtempSync(join(tmpdir(), 'tc-m050-live-'))
+    dirs.push(dir)
+    const path = join(dir, 'treecontext.db')
+    await (await open(path)).close()
+    const db = new DatabaseSync(path)
+    try {
+      registerSelf(db as never, 'S1', where, 10); launch(db, 't1', 'S1', 10.5); registerSubagent(db as never, 'S1', 'a1', 'workflow-subagent', where, 11)
+      recordClearLink(db as never, 'S2', 'S1')
+      registerSelf(db as never, 'S3', where, 30)
+      recordClearLink(db as never, 'S3', 'S2')
+      expect(carrierOf(db, 't1')).toBe('S3')
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE agent_id = 'a1'").get()).toEqual({ carried_by: 'S3' })
+      expect(lineHolderOf(db as never, 'S1')).toBe('S3')
+    } finally { db.close() }
+  })
+
   it('C F-6, the hops in the order of the line: S1 -> S2 -> S3 (unregistered) -> S4: S1\'s work reaches S4, though a start-ordered pass meets the unregistered hop first', async () => {
     const db = await at49((raw) => {
       self(raw, 'S1', 1); launch(raw, 't1', 'S1', 5)
