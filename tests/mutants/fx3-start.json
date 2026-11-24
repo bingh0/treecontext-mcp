@@ -106,5 +106,23 @@
   "test": "tests/session-start-outage.test.ts",
   "filter": "C F-12:",
   "note": "fx3-start, 2026-11-24 item 3 (C F-12 not reachable: the order the verdict rests on)"
+ },
+ {
+  "name": "N1: a resume of a branch does not wait behind its origin",
+  "file": "src/hooks/session-start.ts",
+  "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
+  "replace": "const forkOrigin = originOfForkStart(input, sessionId)",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "resume of a branch",
+  "note": "fx3-start fourth pass, note N1: the fork-only gate of the origin read, behaviour half"
+ },
+ {
+  "name": "N1: a start that is not a fork reads no origin from its transcript",
+  "file": "src/hooks/session-start.ts",
+  "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
+  "replace": "const forkOrigin = originOfForkStart(input, sessionId)",
+  "test": "tests/fork-start-outage.test.ts",
+  "filter": "reads no origin from its transcript",
+  "note": "fx3-start fourth pass, note N1: the fork-only gate, the read half (property 3)"
  }
 ]

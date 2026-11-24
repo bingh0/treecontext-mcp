@@ -629,10 +629,10 @@ describe('a held /clear start and the sessions on either side of it before the d
     const launch = rowsOf(w.dbPath!, 'SELECT carried_by, ended_at, unlisted_at FROM workflow_launches WHERE task_id = ?', wo.task)
     expect(launch).toHaveLength(1)
     expect(launch[0]!['carried_by']).toBe(b)
-    expect(launch[0]!['ended_at'] !== null || launch[0]!['unlisted_at'] !== null).toBe(true)
+    expect([launch[0]!['ended_at'] === null, launch[0]!['unlisted_at'] !== null]).toEqual([true, true])
     const lanes = rowsOf(w.dbPath!, "SELECT stopped_at, ended FROM session_registry WHERE agent_id != ''")
     expect(lanes).toHaveLength(2)
-    for (const l of lanes) expect(l['stopped_at'] !== null || l['ended'] !== null).toBe(true)
+    for (const l of lanes) expect([l['stopped_at'], l['ended']]).toEqual([null, 'no-stop'])
     expect(rowsOf(w.dbPath!, "SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''", b)).toEqual([{ ended: 'session-end' }])
   }, LONG)
 

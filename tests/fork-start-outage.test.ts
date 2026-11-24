@@ -263,6 +263,40 @@ describe('a fork\'s start waits behind its origin\'s waiting events (C F-1, D904
     expect(runState(w, (s) => (s === a ? 'a' : s === c ? 'c' : s)).summaries).toEqual([...wo.agents].sort())
   }, LONG)
 
+  /* Property 3 (review note N1): only a fork start reads its transcript for an origin. */
+  it('a resume of a branch does not wait behind its origin\'s waiting events: its transcript names the origin, but the start is not a fork\'s, so it registers at once and nothing waits', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    const lastStart = lastStartOf(wo)
+    fire(w, wiredLines(wo, 0, wo.outageFrom - 1))
+    await lockWrites(w)
+    fire(w, wiredLines(wo, wo.outageFrom - 1, lastStart + 1))
+    await unlock(w)
+    const a = firstSession(w)
+    expect(readPendingLines(w.dbPath!).length).toBeGreaterThan(0)
+    const c = `${a}-branch`
+    const transcript = join(w.proj!, `${c}.jsonl`)
+    writeFileSync(transcript, JSON.stringify({ type: 'derived-from', v: 1, sessionId: c, sessions: [{ type: 'claude_code_session', id: a, via: 'branch' }] }) + '\n')
+    runHook(w, 'session-start', { session_id: c, hook_event_name: 'SessionStart', source: 'resume', transcript_path: transcript })
+    expect(startsWaiting(w)).toEqual([])
+    expect(rowsOf(w.dbPath!, "SELECT 1 AS n FROM session_registry WHERE session_id = ? AND agent_id = ''", c)).toEqual([{ n: 1 }])
+  }, LONG)
+
+  it('a start that is not a fork reads no origin from its transcript: a /clear start held behind its predecessor names no origin in its held line, whatever its transcript holds', async () => {
+    const w = world()
+    const r0 = await openWorkflow(w, 2)
+    fire(w, wiredLines(r0, 0, r0.outageFrom - 1))
+    await lockWrites(w)
+    fire(w, wiredLines(r0, r0.outageFrom - 1, lastStartOf(r0) + 1))
+    await unlock(w)
+    const a = firstSession(w)
+    const b = `${a}-after-clear`
+    const transcript = join(w.proj!, `${b}.jsonl`)
+    writeFileSync(transcript, JSON.stringify({ type: 'derived-from', v: 1, sessionId: b, sessions: [{ type: 'claude_code_session', id: `${a}-elsewhere`, via: 'branch' }] }) + '\n')
+    runHook(w, 'session-start', { session_id: b, hook_event_name: 'SessionStart', source: 'clear', transcript_path: transcript })
+    expect(startsWaiting(w)).toEqual([[b, 'whole', null]])
+  }, LONG)
+
   /* The upgrade's window stood in for by the store's version set one below this build's and back (as
    * tests/handback-cut-boundary.test.ts does): the hooks read the version only, and no hook migrates a store. */
   it('the upgrade\'s window holds the original\'s launch, the store is migrated, a /branch before the drain: the branch registers at once and its settling waits at the door behind the original\'s events, its replay never ahead of a put-back line of theirs, and its link takes the run', async () => {
