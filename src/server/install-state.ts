@@ -278,9 +278,9 @@ type DbRead = { state: InstallState } | { unknown: 'unreadable' | 'locked' } | '
 
 /**
  * The record as the database holds it: 'absent' only where no database
- * has ever existed for this home (an older build's install-state.json
- * then answers); unknown when the database is missing after one existed,
- * is empty, is no database, is refused (a link), cannot be locked, or its
+ * has ever existed for this home, or one has no record table and no mark
+ * (an older build's install-state.json then answers); unknown when the
+ * database is missing after one existed, is empty beside the mark, is no database, is refused (a link), cannot be locked, or its
  * record does not parse. Read only: opened read-only, no file is made
  * beside it. A transaction a killed writer left (a hot journal) is rolled
  * back by a read-write open, as SQLite does on any open that may write:
@@ -294,7 +294,10 @@ function readDb(): DbRead {
   if (kind === 'refused') return { unknown: 'unreadable' }
   const select = (db: DatabaseSync): DbRead => {
     const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'record'").get()
-    if (table === undefined) return { unknown: 'unreadable' }
+    // No table and no mark (B-1.3): no transaction ever committed here (the mark
+    // follows the first COMMIT), so this is a first transaction in flight or
+    // killed, and the older install-state.json is exactly what will be imported.
+    if (table === undefined) return madeBefore() ? { unknown: 'unreadable' } : 'absent'
     const row = db.prepare('SELECT doc FROM record WHERE id = 1').get() as { doc: string } | undefined
     const state = row === undefined ? null : parseDoc(row.doc)
     return state === null ? { unknown: 'unreadable' } : { state }

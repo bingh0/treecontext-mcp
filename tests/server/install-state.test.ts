@@ -306,12 +306,38 @@ describe('an off, or an unknown, never reads as on (D976)', () => {
     expect(unknownClients(readRecord(home)!)).toEqual(['agy', 'claude', 'codex'])
   })
 
-  test('an empty database file is not an absent one', async () => {
+  test('an empty database file beside the mark is not an absent one', async () => {
     const home = dir()
     const { readInstallState } = await import('../../src/server/install-state.js')
     corruptRecord(home, '')
+    // A database has existed here (its mark): an empty file is a record lost, never a first run.
+    writeFileSync(recordMarkPath(home), 'made\n')
     expect(unknownClients(asHome(home, () => readInstallState()))).toEqual(['agy', 'claude', 'codex'])
   })
+
+  test('B-1.3: an empty database file with no mark beside it (a first transaction never committed) reads as absent: install-state.json answers', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'), { recursive: true })
+    writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/older/build': { at: 'x' } } }))
+    corruptRecord(home, '')
+    const { readInstallState, installStateUnreadable } = await import('../../src/server/install-state.js')
+    expect(asHome(home, () => installStateUnreadable())).toBe(false)
+    expect(asHome(home, () => readInstallState()).createdFiles).toHaveProperty('/older/build')
+    // And with no install-state.json either: nothing recorded, nothing unknown.
+    rmSync(legacyRecordPath(home))
+    expect(asHome(home, () => readInstallState()).toolApprovals).toBeUndefined()
+  })
+
+  test('B-1.3: a writer killed at its first COMMIT leaves a database that reads as install-state.json, not as unknown', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'))
+    writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/older/build': { at: 'x' } } }))
+    const killed = await driver(home, ['-', '0', '1'], { KILL_AT: 'commit' })
+    expect(killed.signal).toBe('SIGKILL')
+    const { readInstallState, installStateUnreadable } = await import('../../src/server/install-state.js')
+    expect(asHome(home, () => installStateUnreadable())).toBe(false)
+    expect(asHome(home, () => readInstallState()).createdFiles).toHaveProperty('/older/build')
+  }, 120_000)
 
   test('a record row that does not parse gives every client unknown, its text kept beside the database', async () => {
     const home = dir()
