@@ -24,7 +24,7 @@ import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink } from '../session-ends.js'
-import { linkForkAtStart, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
+import { linkForkAtStart, originFromTranscript, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { inImmediate } from '../session-ends.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
@@ -359,6 +359,12 @@ export function chainWith(db: DatabaseType, sessionId: string, predecessor: stri
   return chain
 }
 
+/** The session a fork's transcript names as its origin (originFromTranscript,
+ *  the file the link reads too), or null: never read from the store. */
+function originOfForkStart(input: Record<string, unknown>, sessionId: string): string | null {
+  try { return originFromTranscript(input['transcript_path'], sessionId).origin } catch { return null }
+}
+
 /** D904: a fork's start linked AFTER the start's own retirement, which
  *  settles what was left live under its id (none of a new session's): the
  *  link moves the original's open work to it, and nothing of a start then
@@ -511,6 +517,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       }
     }
 
+    // C F-1, D904, D1040: a fork's start waits behind the events of the
+    // session its transcript names (no store read; the link reads the same
+    // row, D905), as a /clear's start waits behind its predecessor's: the
+    // fork edge the other events of the conversation are walked by is what
+    // this start writes, so nothing else would hold it behind them.
+    const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null
+    const waitAlso = [predecessor, forkOrigin].filter((s): s is string => s !== null)
+
     try {
       writeSessionBeacon(dbPath, process.ppid, sessionId, cwd ?? process.cwd(), { rewrite: true })
       dbg('hook:session-start', 'beacon written', { pid: process.ppid, sessionId })
@@ -542,7 +556,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // R-1: the client's process read now, while it is this hook's parent,
         // whole (host, start, token, numbering), and whether it is a client
         // at all: the replay records it as read here.
-        const extra = { predecessor, source, pid: process.ppid, proc: receiptReadingOf(process.ppid), self, host: hostProbe.host(), recordable: recordableOrNot(process.ppid) }
+        const extra = { predecessor, origin: forkOrigin, source, pid: process.ppid, proc: receiptReadingOf(process.ppid), self, host: hostProbe.host(), recordable: recordableOrNot(process.ppid) }
         const kept = wait?.outage !== undefined
           ? waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'whole', at, wait, extra })
           : holdAtOutage(dbPath, input, { hook: 'session-start', at, refusal, wait, extra })
@@ -559,7 +573,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       }
     }
     try {
-      doorWait = outageWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])
+      doorWait = outageWaitOf(dbPath, sessionId, waitAlso)
       if (doorWait?.outage !== undefined) holdStart(doorWait.outage, doorWait)
     } catch (err) {
       dbg('hook:session-start', 'the outage check FAILED — the start meets the store as before', { error: messageOf(err) })
@@ -698,8 +712,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           // At a store this build's door cannot act on yet (door-wait.ts),
           // what this start settles waits behind the events its session
           // (or the one it continues) received earlier.
-          const wait = doorWaitOf(dbPath, sessionId, predecessor ? [predecessor] : [])
-          if (wait !== null) waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'door', at, wait, extra: { predecessor, source } })
+          const wait = doorWaitOf(dbPath, sessionId, waitAlso)
+          if (wait !== null) waitAtDoor(dbPath, input, { hook: 'session-start', shape: 'door', at, wait, extra: { predecessor, origin: forkOrigin, source } })
           else {
             retireLeftLive(db, sessionId, predecessor, source, at)
             linkFork()

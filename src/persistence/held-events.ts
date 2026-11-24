@@ -741,6 +741,11 @@ function inFamilyOrder(db: Prepares, events: HeldEvent[]): Array<{ e: HeldEvent;
     // link the store holds only once that start is replayed: one family.
     const pred = e.door?.hook === 'session-start' ? e.door.extra?.['predecessor'] : undefined
     if (typeof pred === 'string' && pred !== '') union(`s:${pred}`, s)
+    // C F-1, N F-1: a fork's start still waiting names its transcript's
+    // origin, whose edge the store holds only once that start is replayed:
+    // one family too, so the fork never links ahead of the origin's events.
+    const origin = e.door?.hook === 'session-start' ? e.door.extra?.['origin'] : undefined
+    if (typeof origin === 'string' && origin !== '') union(`s:${origin}`, s)
     if (e.sessionId !== '' && !chained.has(e.sessionId)) {
       chained.add(e.sessionId)
       // Argon 10, D904: the conversation behind the session, a fork that
