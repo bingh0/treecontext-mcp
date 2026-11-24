@@ -37,9 +37,8 @@ import { readSessionBeacon, writeSessionBeacon, sessionsDir } from '../session-b
 import { readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
 import { forkLinkOf, forksOf, type ForkLink } from '../persistence/fork-links.js'
 import { recordForkLinkMoving } from '../fork-move.js'
-import { sessionsContinuing } from '../subagent-endings.js'
 import { originFromTranscript, isWorkerSession, transcriptSign, forkStartLine, linkForkAtStart } from '../forks.js'
-import { hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
+import { hasCarrier, hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
 import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
 import { gitSelfOf } from './git-self.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
@@ -228,7 +227,10 @@ export function forkTellLineOf(dbPath: string, sessionId: string): string | null
       if (link.kind === 'copy') {
         const line = registryChainOf(db, link.origin)
         try {
-          stays = (db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE session_id IN (${line.map(() => '?').join(', ')}) AND ended_at IS NULL AND unlisted_at IS NULL ORDER BY launched_at`).all(...line) as Array<{ run: string }>).map((r) => r.run)
+          // The runs the original's line HOLDS (D966 R1, C F-15): a launch a
+          // /clear carried to another continuation stays there, not here.
+          const holder = hasCarrier(db) ? 'COALESCE(carried_by, session_id)' : 'session_id'
+          stays = (db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE ${holder} IN (${line.map(() => '?').join(', ')}) AND ended_at IS NULL AND unlisted_at IS NULL ORDER BY launched_at`).all(...line) as Array<{ run: string }>).map((r) => r.run)
         } catch { stays = [] }
       }
       return forkStartLine(link, stays)
@@ -334,8 +336,22 @@ function workNamed(db: DatabaseType, sessionId: string, n: Named): { session: st
 /** The newest session of `session`'s /clear line going forward (the
  *  session a /branch would have ended), never `fork`. */
 function newestOfLine(db: DatabaseType, session: string, fork: string): string {
-  const line = sessionsContinuing(db, session).filter((s) => s !== fork)
-  return line[line.length - 1] ?? session
+  // The one reader that needs a single answer: the old walk of one
+  // successor (the first the store returns), kept for a store below 050
+  // (C F-4, D1050; with the carrier the origin is the stored holder, C F-3).
+  const line = [session]
+  try {
+    const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
+    for (let cur = session, hops = 0; hops < 64; hops++) {
+      const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
+      if (!next) break
+      cur = next.key.slice('session_chain:'.length)
+      if (line.includes(cur)) break
+      line.push(cur)
+    }
+  } catch { /* no links */ }
+  const kept = line.filter((s) => s !== fork)
+  return kept[kept.length - 1] ?? session
 }
 
 /** Link the event's session as a fork where its event shows where it came from. */

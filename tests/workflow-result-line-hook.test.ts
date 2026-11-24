@@ -272,6 +272,45 @@ describe('the states earlier units brought in', () => {
     expect(added).toContain(`writer "${summary!.writer}", run "r1"`)
   }, 120_000)
 
+  it('C F-11: a briefed background leg started while a workflow runs, carried by a /clear, gets its pointer beside its return under the continuing session (D535, D987)', async () => {
+    // COMPOSED, said as such: the developer's brief written through the
+    // library; terminal-clear-stop-restart (2.1.327), its first session's
+    // turn with a workflow launched; inside that turn, after the workflow's
+    // subagents started, agent-tool-background-return's Agent call and
+    // SubagentStart under that session (a named type started while a
+    // workflow runs waits for it, D669, so the /clear carries it); the rest
+    // of the turn and the recorded /clear; then the background leg's calls,
+    // its stop and its notification under the continuing session, as the
+    // client sends a carried subagent's events (D489). The Agent call's
+    // PostToolUse (its background launch) is LEFT OUT, as lost: its hook
+    // unwaits the subagent (D669, post-tool-door.ts), and the client sends it
+    // at once after the start, before any /clear can come. So the carried
+    // state is reached only where that note failed (its gap says "may still
+    // read as waiting") or the event was lost; this test is that case.
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.writeBrief('find the callers', { run: 'r1', key: 'login-form', role: 'general-purpose', by: 'main' })
+    const clear = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const bg = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
+    const s1 = String(clear[0]!['session_id']), s2 = String(clear[27]!['session_id'])
+    const [result] = resultLines(bg)
+    const startLine = bg.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const agent = String(bg[startLine]!['agent_id'])
+    const launchLine = bg.findIndex((e, i) => i > startLine && e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent')
+    expect(launchLine).toBe(startLine + 1)
+    const call = bg.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Agent')
+    replayRecordedSession(w, clear, { lines: (l) => l <= 19 })
+    replayRecordedSession(w, bg, { lines: (l) => l === call || l === startLine, sessionId: s1 })
+    replayRecordedSession(w, clear, { lines: (l) => l >= 20 && l <= 27 })
+    expect(q(w, 'SELECT session_id, carried_by, workflow_wait, ended FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ session_id: s1, carried_by: s2, workflow_wait: 1, ended: null }])
+    const fired = replayRecordedSession(w, bg, { lines: (l) => l > 8 && l <= result!, sessionId: s2 })
+    const added = addedContext(fired, result!)
+    const [summary] = q<{ id: string; writer: string }>(w, "SELECT node_id AS id, json_extract(metadata_json, '$._writer') AS writer FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", agent)
+    expect(summary).toBeDefined()
+    expect(added).toContain(summary!.id)
+    expect(added).toContain(`writer "${summary!.writer}", run "r1"`)
+  }, 120_000)
+
   it('a workflow subagent registered under its role\'s brief is named with the brief\'s run and key, though it ended with a summary', async () => {
     // COMPOSED, said as such: the developer's brief for the role "reviewer",
     // written through the library, then workflow-named-agent-type (2.1.328:

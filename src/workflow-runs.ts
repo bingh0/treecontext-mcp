@@ -336,23 +336,51 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
  * on is still the session's for an event whose moment came before that
  * link's successor started (the first successor linked from the session
  * that started at or after the launch), as for a start that waited beside
- * the store while the link was recorded and is replayed after it.
+ * the store while the link was recorded and is replayed after it. So is a
+ * launch of a session before it on its /clear line that the line's links
+ * carried to it (N F-9, D988 "on down the line", D1020): one made by the
+ * start of that session's next on the line (what that link carried, D966),
+ * a hop at a time, and the walk stops at a hop whose next session's start
+ * the store does not hold (it cannot tell what that link carried). Such a
+ * launch counts only while a session continuing this one holds it: a
+ * session cleared, resumed and cleared again has two continuations, and
+ * the hop's bound alone would also take a launch the other one holds.
  */
 export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string, at?: number): string[] {
   if (!hasLaunches(db)) return []
   const held = hasCarrier(db)
   const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
   const prefixEnd = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
+  const hops = held && at !== undefined ? carriedDownTheLine(db, sessionId) : []
+  // A hop's launch counts only while a session continuing this one holds it: the other continuation of a session cleared twice holds its own (D1020).
+  const onward = hops.length > 0 ? sessionsContinuing(db, sessionId) : []
+  const hopHeld = hops.length > 0 ? ` AND l.${CARRIER_COLUMN} IN (${inList(onward.length)})` : ''
   const beforeItsLink = held && at !== undefined
-    ? ` OR (l.session_id = ? AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
+    ? ` OR ((l.session_id = ?${hops.length > 0 ? ` OR ((${hops.map(() => '(l.session_id = ? AND l.launched_at <= ?)').join(' OR ')})${hopHeld})` : ''}) AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
           JOIN session_registry r ON r.session_id = substr(c.key, ${SESSION_LINK_PREFIX.length + 1}) AND r.agent_id = ''
          WHERE c.key >= ? AND c.key < ? AND c.value = ? AND r.started_at >= l.launched_at), -1e308))`
     : ''
   const rows = db.prepare(
     `SELECT l.run AS run, MIN(l.launched_at) AS at FROM workflow_launches l WHERE (${held ? heldBySql('l.') : `l.session_id IN (${inList(scope.length)})`}${beforeItsLink})
         AND l.ended_at IS NULL AND l.unlisted_at IS NULL GROUP BY l.run ORDER BY at, run`,
-  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
+  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, ...hops.flatMap((h) => [h.session, h.by]), ...onward, at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
   return rows.map((r) => r.run)
+}
+
+/** The sessions before `sessionId` on its /clear line, each with the start
+ *  of its next session on the line: a launch of it made by then is one that
+ *  link carried on towards `sessionId` (N F-9). Stops at a hop whose next
+ *  session has no self row. */
+function carriedDownTheLine(db: RegistryHandle, sessionId: string): Array<{ session: string; by: number }> {
+  const chain = registryChainOf(db, sessionId)
+  const start = db.prepare("SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''")
+  const out: Array<{ session: string; by: number }> = []
+  for (let i = 1; i < chain.length; i++) {
+    const next = start.get(chain[i - 1]!) as { started_at: number } | undefined
+    if (next === undefined) break
+    out.push({ session: chain[i]!, by: next.started_at })
+  }
+  return out
 }
 
 /** The sessions whose launches a notification arriving in `sessionId` may
@@ -896,7 +924,13 @@ function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: 
   // /branch stays (none where no link moved work: the /clear line alone).
   // The chain, not the holder (R-14): a waiting lane that stopped before the /clear is never carried, and is placed here or nowhere.
   const line = registryChainOf(db, sessionId)
-  const from = movedFromOf(db, line).filter((s) => !line.includes(s))
+  // C F-9, D904: what the original's conversation (its line of /clears) had
+  // open by the fork's start is the branch's to place, whatever session the
+  // moved launch came from (a run relaunched after the /clear moves only
+  // its new launch): the fork origin's /clear line too. Not in movedFromOf:
+  // its per-agent callers must not gain the origin's whole line.
+  const origins = line.flatMap((s) => { const l = forkLinkOf(db, s); return l !== null && movedNow(l) !== null && l.origin !== null ? [l.origin] : [] })
+  const from = [...new Set([...movedFromOf(db, line), ...origins.flatMap((o) => registryChainOf(db, o))])].filter((s) => !line.includes(s))
   const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'
   type Unplaced = { session_id: string; agent_id: string; run: string | null; workflow_wait: number | null; workflow_candidates: string | null }
   const own = db.prepare(
@@ -989,6 +1023,7 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
     const named = [...read.files.values()].filter((f): f is RunFileRead => f !== null && f.started.has(u.agent_id)).map((f) => f.run)
     // Neon 2 (second reading): a lane left in a session work was moved
     // from may be placed in a run that session launched too.
+    // (N F-15, not reached: a live lane moved to a branch whose candidate run ended before the /branch waits only after a lost SubagentStop.)
     const runsOf = line.includes(u.session_id) ? launched : new Set([...launched, ...launchedRunsOf(db, u.session_id)])
     const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched: runsOf })
     if (u.run !== null) {

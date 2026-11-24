@@ -638,6 +638,19 @@ export function liveSubagents(db: RegistryHandle, sessionId: string): RegistryRo
   ).all(...(held ? [sessionId, sessionId] : [sessionId])) as RawRow[]).map(toRow)
 }
 
+/** The live subagents a session STARTED (N F-8a): its own registrations,
+ *  never a worker, whatever a later /clear stored as their holder. For a
+ *  reader scoped to the session's own turn (a launch's same-turn loop,
+ *  D669): a start of the turn is the session's own, also when a link
+ *  recorded before its replay carried it on; a row a /clear carried TO the
+ *  session began before any of its turns (C F-7). */
+export function ownLiveSubagents(db: RegistryHandle, sessionId: string): RegistryRow[] {
+  if (!hasRegistry(db)) return []
+  return (db.prepare(
+    `SELECT * FROM session_registry WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}${registryHasColumn(db, 'ended') ? ' AND ended IS NULL' : ''} ORDER BY started_at, agent_id`,
+  ).all(sessionId) as RawRow[]).map(toRow)
+}
+
 /** The writer a self row names: the main checkout, or its worktree. */
 export function selfWriterOf(self: Pick<RegistryRow, 'worktree'> | null): string {
   return self?.worktree ? `${WORKTREE_WRITER_PREFIX}${self.worktree}` : MAIN_WRITER

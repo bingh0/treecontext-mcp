@@ -1,0 +1,119 @@
+[
+ {
+  "name": "C F-15: packet runs by launching session",
+  "file": "src/field-check.ts",
+  "find": "hasCarrier(db) ? 'COALESCE(l.carried_by, l.session_id)' : 'l.session_id'",
+  "replace": "'l.session_id'",
+  "test": "tests/packet-runs.test.ts",
+  "filter": "C F-15",
+  "note": "fx3-readers item 1 (C F-15, D966 R1, D1006, D1020): readWorkflowRuns filters by the holder; S3's /clear packet and the copy-at-start line"
+ },
+ {
+  "name": "C F-15: a copy told late names runs by launching session",
+  "file": "src/hooks/fork-event.ts",
+  "find": "const holder = hasCarrier(db) ? 'COALESCE(carried_by, session_id)' : 'session_id'",
+  "replace": "const holder = 'session_id'",
+  "test": "tests/packet-runs.test.ts",
+  "filter": "C F-15",
+  "note": "fx3-readers item 1 (C F-15): forkTellLineOf, a copy of the resumed S1 linked at its first prompt"
+ },
+ {
+  "name": "C F-11: leg pointer reads the event's session's row only",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "const reg = registrationSessionOf(db as never, sessionId, agentId)",
+  "replace": "const reg = sessionId",
+  "test": "tests/workflow-result-line-hook.test.ts",
+  "filter": "C F-11",
+  "note": "fx3-readers item 2 (C F-11, D987): legPointerFor reads the leg at the registration a /clear carried to the event's session"
+ },
+ {
+  "name": "N F-8a: the same-turn loop reads the session's own starts",
+  "file": "src/flat-store.ts",
+  "find": "for (const a of ownLiveSubagents(this.db, o.sessionId)) {",
+  "replace": "for (const a of liveSubagents(this.db, o.sessionId)) {",
+  "test": "tests/workflow-joins-after-link.test.ts",
+  "filter": "N F-8a",
+  "note": "fx3-readers item 3 (N F-8a, D669): a start before its launch and the recorded launch-start-launch shape, both replayed after the /clear was linked"
+ },
+ {
+  "name": "C F-7: the same-turn loop takes a lane a /clear carried",
+  "file": "src/flat-store.ts",
+  "find": "for (const a of ownLiveSubagents(this.db, o.sessionId)) {",
+  "replace": "for (const a of liveSubagents(this.db, o.sessionId)) {",
+  "test": "tests/workflow-joins-after-link.test.ts",
+  "filter": "C F-7",
+  "note": "fx3-readers item 3 (C F-7 by N F-8a's fix): a launch after a lost prompt of the continuing session counts no carried lane"
+ },
+ {
+  "name": "N F-9: joinable before its link along the chain",
+  "file": "src/workflow-runs.ts",
+  "find": "const hops = held && at !== undefined ? carriedDownTheLine(db, sessionId) : []",
+  "replace": "const hops: Array<{ session: string; by: number }> = []",
+  "test": "tests/workflow-joins-after-link.test.ts",
+  "filter": "two /clears",
+  "note": "fx3-readers item 4 (N F-9, D988, D1020): beforeItsLink walks the /clear line"
+ },
+ {
+  "name": "C F-9: unplaced lanes of a branch from moved rows' sessions only",
+  "file": "src/workflow-runs.ts",
+  "find": "...origins.flatMap((o) => registryChainOf(db, o))",
+  "replace": "...origins.filter(() => false)",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "C F-9",
+  "note": "fx3-readers item 5 (C F-9, D904): unplacedOf takes the fork origin's /clear line"
+ },
+ {
+  "name": "C F-4: restamp walks one /clear successor",
+  "file": "src/subagent-endings.ts",
+  "find": "for (const k of later.all(JSON.stringify(cur)) as Array<{ key: string }>) {",
+  "replace": "for (const k of (later.all(JSON.stringify(cur)) as Array<{ key: string }>).slice(0, 1)) {",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "restamp: the lane's rows under the second successor",
+  "note": "fx3-readers item 6 (C F-4, D1050): sessionsContinuing walks every successor; the test tries both orders of the successors' ids"
+ },
+ {
+  "name": "C F-4: ownerOf's candidate origins walk one /clear successor",
+  "file": "src/fork-owner.ts",
+  "find": "for (const k of later.all(JSON.stringify(queue[i]!)) as Array<{ key: string }>) {",
+  "replace": "for (const k of (later.all(JSON.stringify(queue[i]!)) as Array<{ key: string }>).slice(0, 1)) {",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "ownerOf: a late event under S1",
+  "note": "fx3-readers item 6 (C F-4, D1050): candidateOrigins"
+ },
+ {
+  "name": "C F-4: the store-wide lanes walk one /clear successor",
+  "file": "src/subagent-endings.ts",
+  "find": "for (const n of next.get(JSON.stringify(out[i]!)) ?? []) if",
+  "replace": "for (const n of (next.get(JSON.stringify(out[i]!)) ?? []).slice(0, 1)) if",
+  "test": "tests/search-aside.test.ts",
+  "filter": "SECOND /clear successor",
+  "note": "fx3-readers item 6 (C F-4, D1050): chainReader"
+ },
+ {
+  "name": "C F-4: a run's history walks one /clear successor",
+  "file": "src/fork-history-read.ts",
+  "find": "const clears = (later.all(JSON.stringify(cur)) as Array<{ key: string }>).map((k) => k.key.slice('session_chain:'.length))",
+  "replace": "const clears = (later.all(JSON.stringify(cur)) as Array<{ key: string }>).slice(0, 1).map((k) => k.key.slice('session_chain:'.length))",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "a run's history from S1 reads both continuations",
+  "note": "fx3-readers item 6 (C F-4, D1050): runConversationFrom"
+ },
+ {
+  "name": "N F-9: a hop's launch held by the other continuation",
+  "file": "src/workflow-runs.ts",
+  "find": "  const hopHeld = hops.length > 0 ? ` AND l.${CARRIER_COLUMN} IN (${inList(onward.length)})` : ''",
+  "replace": "  const hopHeld = hops.length > 0 ? ` AND (l.${CARRIER_COLUMN} IN (${inList(onward.length)}) OR 1)` : ''",
+  "test": "tests/workflow-joins-after-link.test.ts",
+  "filter": "OTHER continuation",
+  "note": "fx3-readers fourth pass (review BACK 1, D1020): a hop's launch counts only while a session continuing this one holds it; S2b, the second continuation of S1, never joins the R0 that S2 holds"
+ },
+ {
+  "name": "N F-8a: the same-turn loop takes the session's stopped starts",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHERE session_id = ? AND agent_id != '' AND stopped_at IS NULL${notWorker(db)}",
+  "replace": "WHERE session_id = ? AND agent_id != ''${notWorker(db)}",
+  "test": "tests/workflow-joins-after-link.test.ts",
+  "filter": "started and stopped earlier in the turn",
+  "note": "fx3-readers fourth pass (review rows, D671): ownLiveSubagents' live filter; a foreground reviewer that stopped before the launch is not marked waiting"
+ }
+]

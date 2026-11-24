@@ -715,3 +715,56 @@ describe('C1, C2: what a run file must be before its silence rules a lane out, a
       .toEqual([{ run: 'r-leg', wrun: 'wf_B' }])
   })
 })
+
+describe('C F-9: a branch\'s result places a waiting lane that stopped before the /clear before it (D904)', () => {
+  // The store's writers in the order the hooks make them: R1 runs in S0 and
+  // a named-type subagent started then waits for it (placeAtStart's count)
+  // and stops; the /clear to S1 (S1 registered, its link); the run is
+  // stopped (S1's list drops it) and relaunched in S1 (resumeFromRunId: the same run id, a new
+  // task id, workflow-stopped-and-relaunched); a /branch of S1 moves its
+  // open work (recordForkLinkMoving); the run's result in the branch with
+  // its run file naming the lane. The control: no relaunch, the S0 launch
+  // carried to S1 and moved.
+  async function run(relaunch: boolean): Promise<{ wait: unknown; moved: string[]; placed: string | null }> {
+    const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+    await openCaptureWorld(w)
+    const { FlatStore } = await import('../src/flat-store.js')
+    const { openNodeSqlite } = await import('../src/persistence/node-sqlite.js')
+    const { registerSelf, retireSubagent } = await import('../src/persistence/session-registry.js')
+    const { recordClearLink } = await import('../src/session-ends.js')
+    const { startOrResume } = await import('../src/subagent-endings.js')
+    const { placeAtStart, noteListedTasks } = await import('../src/workflow-runs.js')
+    const { recordForkLinkMoving } = await import('../src/fork-move.js')
+    const store = await FlatStore.open({ database: openNodeSqlite(join(w.proj!, 'f9.db')) })
+    defers.push(() => store.close())
+    const db = store.store.database
+    const where = { worktree: null, branch: 'main', cwd: w.proj!, toplevel: w.proj!, commonDir: w.proj! }
+    const wfDir = join(w.proj!, 'S0', 'subagents', 'workflows', 'R1')
+    mkdirSync(wfDir, { recursive: true })
+    const sT = join(w.proj!, 'S0.jsonl'); writeFileSync(sT, '')
+    registerSelf(db, 'S0', where, 5)
+    store.openWorkflowRun({ sessionId: 'S0', launch: { run: 'R1', taskId: 'T0', label: 'r1', transcriptDir: wfDir }, at: 5.5, agentId: null, agentType: null, launchCallId: 'c0', sessionTranscript: sT })
+    startOrResume(db, { sessionId: 'S0', agentId: 'Aw', agentType: 'reviewer', where, at: 6 })
+    placeAtStart(db, 'S0', 'Aw', 'reviewer', 6, true)
+    const wait = db.prepare("SELECT workflow_wait, workflow_run FROM session_registry WHERE session_id = 'S0' AND agent_id = 'Aw'").get()
+    retireSubagent(db, 'S0', 'Aw', 8)
+    registerSelf(db, 'S1', where, 10)
+    recordClearLink(db, 'S1', 'S0')
+    // The stop of the run first: S1's next list no longer names T0 (the
+    // client's TaskStop; workflow-stopped-and-relaunched), then the relaunch.
+    if (relaunch) noteListedTasks(db, 'S1', [], 11, 'stop hook')
+    if (relaunch) store.openWorkflowRun({ sessionId: 'S1', launch: { run: 'R1', taskId: 'T1', label: 'r1', transcriptDir: wfDir }, at: 12, agentId: null, agentType: null, launchCallId: 'c1', sessionTranscript: sT })
+    registerSelf(db, 'S2', where, 20)
+    const link = recordForkLinkMoving(db, 'S2', { origin: 'S1', kind: 'branch', sign: 'prompt_id', at: 20, startedAt: 20, start: 'seen' })
+    writeFileSync(join(wfDir, 'journal.jsonl'), [JSON.stringify({ type: 'launched' }), JSON.stringify({ type: 'started', agentId: 'Aw' })].join('\n') + '\n')
+    store.closeWorkflowRun({ sessionId: 'S2', taskId: relaunch ? 'T1' : 'T0', status: 'completed', at: 25 })
+    const row = db.prepare("SELECT workflow_run FROM session_registry WHERE session_id = 'S0' AND agent_id = 'Aw'").get() as { workflow_run: string | null }
+    return { wait, moved: link.moved?.tasks.map((t) => `${t.task}<-${t.from}`) ?? [], placed: row.workflow_run }
+  }
+  it('control, no relaunch: the moved launch came from S0, and the S0 lane is placed in R1', async () => {
+    expect(await run(false)).toEqual({ wait: { workflow_wait: 1, workflow_run: null }, moved: ['T0<-S0'], placed: 'R1' })
+  })
+  it('the run relaunched in S1 after the /clear (only T1 moved, from S1): the S0 lane is placed in R1 all the same', async () => {
+    expect(await run(true)).toEqual({ wait: { workflow_wait: 1, workflow_run: null }, moved: ['T1<-S1'], placed: 'R1' })
+  })
+})

@@ -320,18 +320,22 @@ function movedSessionsOf(db: RegistryHandle, r: Pick<RawReg, 'session_id' | 'age
   return from.flatMap((f) => sessionsContinuing(db, f))
 }
 
-/** A session and the sessions that continue it across a /clear, oldest
- *  first (the links checkpoints.ts records), at most 64. */
+/** A session and the sessions that continue it across a /clear, the
+ *  session first, then breadth first, at most 64 (the links checkpoints.ts
+ *  records). A session cleared, resumed and cleared again has two
+ *  successors: both are walked, each with its own line (C F-4, D1050,
+ *  amending D903's one successor): a reader looks up rows by an agent or
+ *  task id, which a row of the other continuation never matches. */
 export function sessionsContinuing(db: RegistryHandle, sessionId: string): string[] {
   const out = [sessionId]
   try {
-    const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
-    for (let cur = sessionId, hops = 0; hops < 64; hops++) {
-      const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
-      if (!next) break
-      cur = next.key.slice('session_chain:'.length)
-      if (out.includes(cur)) break
-      out.push(cur)
+    const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ? ORDER BY key")
+    for (let i = 0; i < out.length && out.length < 64; i++) {
+      const cur = out[i]!
+      for (const k of later.all(JSON.stringify(cur)) as Array<{ key: string }>) {
+        const n = k.key.slice('session_chain:'.length)
+        if (!out.includes(n) && out.length < 64) out.push(n)
+      }
     }
   } catch { /* no links */ }
   return out
@@ -363,61 +367,44 @@ const SUMMARY_ROW_SQL = `instr(metadata_json, ?) > 0 AND json_extract(metadata_j
 
 /** Every /clear link of the store read once per reader (lazily, on first
  *  lookup; one scan of `store_config` however many lanes and sessions are
- *  asked), as sessionsContinuing walks them one by one: a lane's sessions
- *  for the store-wide and the session-scoped (count line) reads. Of a
- *  session with two successors (cleared, resumed, cleared again) it takes
- *  the last link the scan returns, the one reading the store-wide list has
- *  always followed, so the count line and the list agree. */
+ *  asked), walked as sessionsContinuing walks them: a lane's sessions for
+ *  the store-wide and the session-scoped (count line) reads, every
+ *  successor of a session cleared, resumed and cleared again (C F-4,
+ *  D1050), so the count line, the list and the run read agree. */
 function chainReader(db: RegistryHandle): (sessionId: string) => string[] {
-  let next: Map<string, string> | null = null
+  let next: Map<string, string[]> | null = null
   const memo = new Map<string, string[]>()
   return (sessionId) => {
     const hit = memo.get(sessionId)
     if (hit) return hit
     if (next === null) {
-      next = new Map<string, string>()
+      next = new Map<string, string[]>()
       try {
-        for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%'").all() as Array<{ key: string; value: string }>) {
-          next.set(r.value, r.key.slice('session_chain:'.length))
+        for (const r of db.prepare("SELECT key, value FROM store_config WHERE key LIKE 'session_chain:%' ORDER BY key").all() as Array<{ key: string; value: string }>) {
+          const list = next.get(r.value) ?? []
+          list.push(r.key.slice('session_chain:'.length))
+          next.set(r.value, list)
         }
       } catch { /* no links */ }
     }
     const out = [sessionId]
-    for (let cur = sessionId, hops = 0; hops < 64; hops++) {
-      const n = next.get(JSON.stringify(cur))
-      if (n === undefined || out.includes(n)) break
-      out.push(n)
-      cur = n
+    for (let i = 0; i < out.length && out.length < 64; i++) {
+      for (const n of next.get(JSON.stringify(out[i]!)) ?? []) if (!out.includes(n) && out.length < 64) out.push(n)
     }
     memo.set(sessionId, out)
     return out
   }
 }
 
-/* The two readers follow different /clear successors on purpose, for now: this one
- * the first (as sessionsContinuing and endingOf do), chainReader the last. A session
- * with two /clear successors is an open question recorded for the release gate. */
 /** Lazy, memoized sessionsContinuing using one prepared statement, for
- *  session-scoped and single-run reads. */
+ *  session-scoped and single-run reads: every successor, breadth first,
+ *  as sessionsContinuing and chainReader (C F-4, D1050). */
 function continuingReader(db: RegistryHandle): (sessionId: string) => string[] {
-  let later: { get(...a: unknown[]): unknown } | null | undefined
   const memo = new Map<string, string[]>()
   return (sessionId) => {
     const hit = memo.get(sessionId)
     if (hit) return hit
-    if (later === undefined) {
-      try { later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?") } catch { later = null }
-    }
-    const out = [sessionId]
-    if (later !== null) {
-      for (let cur = sessionId, hops = 0; hops < 64; hops++) {
-        const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
-        if (!next) break
-        cur = next.key.slice('session_chain:'.length)
-        if (out.includes(cur)) break
-        out.push(cur)
-      }
-    }
+    const out = sessionsContinuing(db, sessionId)
     memo.set(sessionId, out)
     return out
   }

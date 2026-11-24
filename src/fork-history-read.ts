@@ -302,8 +302,7 @@ export function clearPacketHistoryOf(db: RegistryHandle, chain: readonly string[
 }
 
 /** Neon 10: the sessions a run's history is read in, from `sessionId`
- *  forward: its /clear successor (the first the store returns, as the
- *  /clear-only read chooses) and the forks whose link moved a launch of
+ *  forward: its /clear successors (every one, breadth first, C F-4) and the forks whose link moved a launch of
  *  THIS run, never a sibling branch that took other work or a copy; each
  *  once, at most 64. With no fork this is the /clear walk. */
 export function runConversationFrom(db: RegistryHandle, run: string, sessionId: string): string[] {
@@ -311,12 +310,13 @@ export function runConversationFrom(db: RegistryHandle, run: string, sessionId: 
   let tasks: Set<string>
   try { tasks = new Set((db.prepare('SELECT task_id FROM workflow_launches WHERE run = ?').all(run) as Array<{ task_id: string }>).map((r) => r.task_id)) } catch { tasks = new Set() }
   try {
-    const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?")
+    const later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ? ORDER BY key")
     for (let i = 0; i < out.length && out.length < 64; i++) {
       const cur = out[i]!
-      const clear = later.get(JSON.stringify(cur)) as { key: string } | undefined
+      // Every /clear successor, breadth first (C F-4, D1050).
+      const clears = (later.all(JSON.stringify(cur)) as Array<{ key: string }>).map((k) => k.key.slice('session_chain:'.length))
       const forks = forksOf(db, cur).filter((f) => movedNow(f.link)?.tasks.some((t) => tasks.has(t.task)) === true).map((f) => f.session)
-      for (const n of [...(clear ? [clear.key.slice('session_chain:'.length)] : []), ...forks]) {
+      for (const n of [...clears, ...forks]) {
         if (!out.includes(n) && out.length < 64) out.push(n)
       }
     }

@@ -19,7 +19,7 @@ import { registerSelf, registerSubagent } from '../src/persistence/session-regis
 import { recordForkLink, forkLinkOf, walkedForksOf, type ForkLink } from '../src/persistence/fork-links.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
 import { conversationContinuing } from '../src/fork-history-read.js'
-import { actOnSessionEnd, noticeGoneSessions, recordClearLink, settleGoneSession } from '../src/session-ends.js'
+import { actOnSessionEnd, noticeGoneSessions, recordClearLink, settleGoneSession, markStartedAgain } from '../src/session-ends.js'
 import { noteListedTasks, joinableWorkflowRunsOf } from '../src/workflow-runs.js'
 import { unlistedByOfSessionStop } from '../src/subagent-endings.js'
 import { sessionsContinuing } from '../src/subagent-endings.js'
@@ -428,21 +428,21 @@ describe('N-C: the upgrade by prompt id is bounded in time, never collides, and 
 })
 
 describe('item 4: a session with no fork walks its /clear successors exactly as before the fork unit', () => {
-  it('a session cleared, resumed and cleared again: one successor, the first the store returns', async () => {
+  it('a session cleared, resumed and cleared again: both successors, breadth first, each with its own line (D1050 amends D903\'s one successor)', async () => {
     const { db } = await fresh()
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:A1', ?)").run(JSON.stringify('S0'))
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:B1', ?)").run(JSON.stringify('S0'))
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:A2', ?)").run(JSON.stringify('A1'))
-    expect(sessionsContinuing(db as never, 'S0')).toEqual(['S0', 'A1', 'A2'])
+    expect(sessionsContinuing(db as never, 'S0')).toEqual(['S0', 'A1', 'B1', 'A2'])
   })
-  it('the store-wide read of the lanes follows the one successor its read chose before the unit (the last row it scans)', async () => {
+  it('the store-wide read of the lanes follows both successors, as every reader now does (D1050)', async () => {
     const { subagentLanesOfStore } = await import('../src/subagent-endings.js')
     const { db } = await fresh()
     registerSelf(db as never, 'S0', self, 100)
     lane(db, 'S0', 'w1', 'r1', 101)
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:A1', ?)").run(JSON.stringify('S0'))
     db.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:B1', ?)").run(JSON.stringify('S0'))
-    expect(subagentLanesOfStore(db as never).find((l) => l.agent_id === 'w1')!.sessions).toEqual(['S0', 'B1'])
+    expect(subagentLanesOfStore(db as never).find((l) => l.agent_id === 'w1')!.sessions).toEqual(['S0', 'A1', 'B1'])
   })
 })
 
@@ -1254,4 +1254,54 @@ describe('the second outside review: a /clear line\'s readers read what each ses
       expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-late') as object }).toEqual({ session_id: 'F', carried_by: 'F2' })
     } finally { db.close() }
   })
+})
+
+describe('C F-4: cleared, resumed and cleared again: the readers look in both continuations (D1050, amending D903)', () => {
+  // S1 is cleared into one successor, resumed (its own conversation again,
+  // D969), starts a workflow subagent, and is cleared again into another,
+  // which holds the subagent from then (D966). Each order of the two
+  // successors' ids is tried, so a reader that takes one successor (the
+  // first row the store's scan returns) misses the lane in one of them.
+  const setup = (db: DatabaseSync, first: string, second: string): void => {
+    registerSelf(db as never, 'S1', self, 100)
+    registerSelf(db as never, first, self, 110)
+    recordClearLink(db as never, first, 'S1', { met: null })
+    markStartedAgain(db as never, 'S1', 120, 'resume')
+    registerSubagent(db as never, 'S1', 'w1', 'workflow-subagent', self, 125)
+    db.prepare("UPDATE session_registry SET workflow_wait = 1 WHERE session_id = 'S1' AND agent_id = 'w1'").run()
+    registerSelf(db as never, second, self, 130)
+    recordClearLink(db as never, second, 'S1', { met: null })
+  }
+  it('a run\'s history from S1 reads both continuations', async () => {
+    const { runConversationFrom } = await import('../src/fork-history-read.js')
+    const { db } = await fresh()
+    setup(db, 'Sa', 'Sz')
+    launch(db, 't1', 'r1', 'S1', 124)
+    expect(runConversationFrom(db as never, 'r1', 'S1')).toEqual(['S1', 'Sa', 'Sz'])
+  })
+  for (const [first, second] of [['Sa', 'Sz'], ['Sz', 'Sa']] as const) {
+    it(`restamp: the lane's rows under the second successor (${second}, the first ${first}) take its run once it is placed`, async () => {
+      const { restampPlacedLanes, placeFromRunFile } = await import('../src/workflow-runs.js')
+      const { db } = await fresh()
+      setup(db, first, second)
+      expect(db.prepare("SELECT session_id, carried_by FROM session_registry WHERE agent_id = 'w1'").get()).toEqual({ session_id: 'S1', carried_by: second })
+      db.prepare("INSERT INTO nodes (node_id, tree_id, content, metadata_json, session_key, created_at, updated_at) VALUES ('w1-call', (SELECT MIN(tree_id) FROM trees), 'Tool: Bash', ?, ?, 135, 135)")
+        .run(JSON.stringify({ source: 'auto-capture', role: 'assistant', tool_name: 'Bash', _writer: 'workflow-subagent@w1', _writer_agent_id: 'w1', _writer_src: 'hook' }), second)
+      launch(db, 't1', 'r1', 'S1', 124)
+      expect(placeFromRunFile(db as never, second, 140, { files: new Map([['r1', { run: 'r1', started: new Set(['w1']), whole: true }]]) } as never)).toBe(1)
+      restampPlacedLanes(db as never)
+      const m = JSON.parse((db.prepare("SELECT metadata_json AS m FROM nodes WHERE node_id = 'w1-call'").get() as { m: string }).m) as Record<string, unknown>
+      expect(m['_writer_run']).toBe('r1')
+    })
+    it(`ownerOf: a late event under S1 naming the lane a /branch of the second successor (${second}) moved reads it at the branch`, async () => {
+      const { ownerOf } = await import('../src/fork-owner.js')
+      const { db } = await fresh()
+      setup(db, first, second)
+      end(db, second, 'resume', 150)
+      registerSelf(db as never, 'S4', self, 151)
+      branch(db, 'S4', second, 151)
+      expect(ownerOfLane(db, 'w1')).toEqual(['S4'])
+      expect(ownerOf(db as never, { sessionId: 'S1', agentId: 'w1' })).toBe('S4')
+    })
+  }
 })
