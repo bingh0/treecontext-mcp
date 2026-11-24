@@ -102,7 +102,7 @@
   "name": "N F-9: a hop's launch held by the other continuation",
   "file": "src/workflow-runs.ts",
   "find": "  const hopHeld = hops.length > 0 ? ` AND l.${CARRIER_COLUMN} IN (${inList(onward.length)})` : ''",
-  "replace": "  const hopHeld = ''",
+  "replace": "  const hopHeld = hops.length > 0 ? ` AND (l.${CARRIER_COLUMN} IN (${inList(onward.length)}) OR 1)` : ''",
   "test": "tests/workflow-joins-after-link.test.ts",
   "filter": "OTHER continuation",
   "note": "fx3-readers fourth pass (review BACK 1, D1020): a hop's launch counts only while a session continuing this one holds it; S2b, the second continuation of S1, never joins the R0 that S2 holds"
