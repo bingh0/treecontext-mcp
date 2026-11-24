@@ -47,11 +47,11 @@
  {
   "name": "G-7: sidecar repaired whatever the store file's mode",
   "file": "src/persistence/node-sqlite.ts",
-  "find": "      if (!own) return\n",
-  "replace": "      void own\n",
-  "test": "tests/workflow-outage.test.ts",
+  "find": "      if ((own & 0o200) === 0) return\n",
+  "replace": "      own |= 0o200\n",
+  "test": "tests/persistence/node-sqlite.test.ts",
   "filter": "G-7",
-  "note": "fx4-hold, item 4 (G-7): while the store file is read-only the sidecars stay as they are, so the turn at 0444 is held as read-only; 2026-11-24"
+  "note": "fx4-hold, item 4 (G-7): while the store file is read-only the sidecars stay as they are, so the turn at 0444 is held as read-only; 2026-11-24; second pass: re-aimed at the store-mode line, and at the direct unit test"
  },
  {
   "name": "G-7: a sidecar that refuses writes not said",
@@ -61,5 +61,50 @@
   "test": "tests/hooks-door.test.ts",
   "filter": "G-7",
   "note": "fx4-hold, item 4 (G-7 of Neon's second outside review), 2026-11-24"
+ },
+ {
+  "name": "G-5: the process write's outage refusal swallowed, the registration committed alone",
+  "file": "src/hooks/session-start.ts",
+  "find": "              if (OUTAGE_RE.test(messageOf(err))) throw err\n",
+  "replace": "              void OUTAGE_RE\n",
+  "test": "tests/session-start-outage.test.ts",
+  "filter": "G-5",
+  "note": "fx4-hold second pass, review item 1, 2026-11-24"
+ },
+ {
+  "name": "G-7: the repair gives the -shm only",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "  for (const side of [`${dbPath}-shm`, `${dbPath}-wal`]) {\n    try {\n      const st = statSync(side",
+  "replace": "  for (const side of [`${dbPath}-shm`]) {\n    try {\n      const st = statSync(side",
+  "test": "tests/persistence/node-sqlite.test.ts",
+  "filter": "G-7",
+  "note": "fx4-hold second pass, review item 2, 2026-11-24"
+ },
+ {
+  "name": "G-7: the repair acts on another user's sidecar",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "      if (process.getuid !== undefined && st.uid !== process.getuid()) continue\n",
+  "replace": "      void 0\n",
+  "test": "tests/persistence/node-sqlite.test.ts",
+  "filter": "G-7",
+  "note": "fx4-hold second pass, review item 2, 2026-11-24"
+ },
+ {
+  "name": "G-7: the repair widens the sidecar to 0666",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "      chmodSync(side, own)\n",
+  "replace": "      chmodSync(side, 0o666)\n",
+  "test": "tests/persistence/node-sqlite.test.ts",
+  "filter": "G-7",
+  "note": "fx4-hold second pass, review item 2, 2026-11-24"
+ },
+ {
+  "name": "G-7: the repair adds owner write to the sidecar's own mode, not the store's",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "      chmodSync(side, own)\n",
+  "replace": "      chmodSync(side, (st.mode & 0o777) | 0o200)\n",
+  "test": "tests/persistence/node-sqlite.test.ts",
+  "filter": "G-7",
+  "note": "fx4-hold second pass, review item 2, 2026-11-24: the owner's ruling, the store file's own mode"
  }
 ]

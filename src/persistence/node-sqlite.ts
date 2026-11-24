@@ -159,23 +159,24 @@ function isPlainFilePath(path: string): boolean {
  * Made writable again, the store refused every write through them, with no
  * word why. So before a read-write open (the -shm is opened at the first
  * read, after the open is too late for this connection), a sidecar of this
- * user's that lacks owner write is given owner write back, while the store
- * file itself has it. It adds owner write and nothing else: never a mode the
- * store file does not carry, never another user's file (S11: broader
- * permissions are not this opener's to change). Best effort; a sidecar left
- * as it was is reported by the hooks' storeRefusesWrites.
+ * user's that lacks owner write is given the store file's own mode, while
+ * the store file has owner write: never a mode the store file does not
+ * carry (a sidecar left 0444 beside a 0600 store becomes 0600, not 0644),
+ * never another user's file (S11: broader permissions are not this opener's
+ * to change). Best effort; a sidecar left as it was is reported by the
+ * hooks' storeRefusesWrites.
  */
 export function repairSidecarModes(dbPath: string): void {
   if (!isPlainFilePath(dbPath) || process.platform === 'win32') return
-  let own: boolean | null = null
+  let own: number | null = null
   for (const side of [`${dbPath}-shm`, `${dbPath}-wal`]) {
     try {
       const st = statSync(side, { throwIfNoEntry: false })
       if (st === undefined || (st.mode & 0o200) !== 0) continue
       if (process.getuid !== undefined && st.uid !== process.getuid()) continue
-      own ??= ((statSync(dbPath, { throwIfNoEntry: false })?.mode ?? 0) & 0o200) !== 0
-      if (!own) return
-      chmodSync(side, (st.mode & 0o777) | 0o200)
+      own ??= (statSync(dbPath, { throwIfNoEntry: false })?.mode ?? 0) & 0o777
+      if ((own & 0o200) === 0) return
+      chmodSync(side, own)
       dbg('sqlite', 'sidecar given owner write back', { sidecar: side })
     } catch { /* left as it was: the store's refusal says so */ }
   }
