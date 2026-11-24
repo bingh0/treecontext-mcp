@@ -22,7 +22,7 @@ import { DOOR_EVENT_KIND } from '../src/persistence/held-events.js'
 import { maxSupportedVersion } from '../src/persistence/migrations/index.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
-import { registerSelf } from '../src/persistence/session-registry.js'
+import { registerSelf, retireSubagent } from '../src/persistence/session-registry.js'
 import { recordClearLink, markStartedAgain } from '../src/session-ends.js'
 import { startOrResume } from '../src/subagent-endings.js'
 import { placeAtStart, WORKFLOW_SUBAGENT_TYPE } from '../src/workflow-runs.js'
@@ -112,6 +112,49 @@ describe('N F-8a: the same-turn loop of a launch reads the session\'s OWN starts
       expect(JSON.parse(String(lane['workflow_candidates'])).sort()).toEqual(['R1', 'R2'])
     })
   })
+})
+
+describe('N F-8a: the same-turn loop takes only the session\'s LIVE subagents', () => {
+  // The writers the hooks call, in the order a live session makes them: the
+  // turn's prompt, then what began in it, then the Workflow call's launch
+  // (alone in its turn, so a start of the turn would be joined or marked
+  // waiting, D669, D671).
+  async function setup(before: (db: never, where: Record<string, unknown>) => void): Promise<{ db: DatabaseSync; launch: () => void }> {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-joins-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const store = await FlatStore.open({ database: openNodeSqlite(join(dir, 's.db')) })
+    defers.push(() => store.close())
+    const db = store.store.database
+    const where = { worktree: null, branch: 'main', cwd: dir, toplevel: dir, commonDir: dir }
+    registerSelf(db, 'S1', where, 5)
+    store.store.insertStaging({ sessionId: 'S1', role: 'user', content: 'p1', timestamp: 10 })
+    before(db as never, where)
+    return {
+      db: db as unknown as DatabaseSync,
+      launch: () => { store.openWorkflowRun({ sessionId: 'S1', launch: { run: 'R1', taskId: 'T1', label: 'wf', transcriptDir: null }, at: 14, agentId: null, agentType: null, launchCallId: 'c1', sessionTranscript: null }) },
+    }
+  }
+  const rowOf = (db: DatabaseSync, agent: string): unknown => db.prepare('SELECT workflow_run, workflow_wait FROM session_registry WHERE agent_id = ?').get(agent)
+  it('a named-type Agent-tool subagent that started and stopped earlier in the turn is left as it is', async () => {
+    const { db, launch } = await setup((d, where) => {
+      startOrResume(d, { sessionId: 'S1', agentId: 'Ar', agentType: 'reviewer', where: where as never, at: 11 })
+      placeAtStart(d, 'S1', 'Ar', 'reviewer', 11, true)
+      retireSubagent(d, 'S1', 'Ar', 12)
+    })
+    launch()
+    expect(rowOf(db, 'Ar')).toEqual({ workflow_run: null, workflow_wait: null })
+  })
+  it('control: the same subagent still live at the launch may be its script\'s, and waits for its run (D671)', async () => {
+    const { db, launch } = await setup((d, where) => {
+      startOrResume(d, { sessionId: 'S1', agentId: 'Ar', agentType: 'reviewer', where: where as never, at: 11 })
+      placeAtStart(d, 'S1', 'Ar', 'reviewer', 11, true)
+    })
+    launch()
+    expect(rowOf(db, 'Ar')).toEqual({ workflow_run: null, workflow_wait: 1 })
+  })
+  // The worker filter is defensive: markWaiting refuses a worker's row, and
+  // only a ticket whose role is the client's own workflow-subagent type
+  // would reach the join.
 })
 
 describe('C F-7: a launch after a /clear never takes a lane the /clear carried (only reached after a capture gap)', () => {
@@ -216,5 +259,23 @@ describe('N F-9\'s bounds: joinableWorkflowRunsOf down the /clear line', () => {
     expect(joinable('S2', 25)).toEqual(['R1'])
     expect(joinable('S2', 40)).toEqual([])
     expect(joinable('S3', 41)).toEqual(['R1'])
+  })
+  it('a launch the OTHER continuation of a session cleared twice holds is never the second continuation\'s (D1020)', async () => {
+    // S1 launches R0; its /clear to S2 carries R0 to S2. S1 is resumed and
+    // cleared again to S2b, and S2b's /clear to S4 is linked before the
+    // drain. S2b's start at 36 asks: R0 is S2's, not S2b's.
+    const { db, joinable } = await line()
+    registerSelf(db as never, 'S1', MAIN, 0)
+    open(db, 'S1', 'R0', 10)
+    registerSelf(db as never, 'S2', MAIN, 20)
+    recordClearLink(db as never, 'S2', 'S1', { met: null })
+    markStartedAgain(db as never, 'S1', 28, 'resume')
+    registerSelf(db as never, 'S2b', MAIN, 35)
+    recordClearLink(db as never, 'S2b', 'S1', { met: null })
+    registerSelf(db as never, 'S4', MAIN, 50)
+    recordClearLink(db as never, 'S4', 'S2b', { met: null })
+    expect(db.prepare("SELECT carried_by FROM workflow_launches WHERE run = 'R0'").get()).toEqual({ carried_by: 'S2' })
+    expect(joinable('S2b', 36)).toEqual([])
+    expect(joinable('S2', 25)).toEqual(['R0'])
   })
 })

@@ -341,7 +341,10 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
  * carried to it (N F-9, D988 "on down the line", D1020): one made by the
  * start of that session's next on the line (what that link carried, D966),
  * a hop at a time, and the walk stops at a hop whose next session's start
- * the store does not hold (it cannot tell what that link carried).
+ * the store does not hold (it cannot tell what that link carried). Such a
+ * launch counts only while a session continuing this one holds it: a
+ * session cleared, resumed and cleared again has two continuations, and
+ * the hop's bound alone would also take a launch the other one holds.
  */
 export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string, at?: number): string[] {
   if (!hasLaunches(db)) return []
@@ -349,15 +352,18 @@ export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string, at
   const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
   const prefixEnd = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
   const hops = held && at !== undefined ? carriedDownTheLine(db, sessionId) : []
+  // A hop's launch counts only while a session continuing this one holds it: the other continuation of a session cleared twice holds its own (D1020).
+  const onward = hops.length > 0 ? sessionsContinuing(db, sessionId) : []
+  const hopHeld = hops.length > 0 ? ` AND l.${CARRIER_COLUMN} IN (${inList(onward.length)})` : ''
   const beforeItsLink = held && at !== undefined
-    ? ` OR ((l.session_id = ?${hops.map(() => ' OR (l.session_id = ? AND l.launched_at <= ?)').join('')}) AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
+    ? ` OR ((l.session_id = ?${hops.length > 0 ? ` OR ((${hops.map(() => '(l.session_id = ? AND l.launched_at <= ?)').join(' OR ')})${hopHeld})` : ''}) AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
           JOIN session_registry r ON r.session_id = substr(c.key, ${SESSION_LINK_PREFIX.length + 1}) AND r.agent_id = ''
          WHERE c.key >= ? AND c.key < ? AND c.value = ? AND r.started_at >= l.launched_at), -1e308))`
     : ''
   const rows = db.prepare(
     `SELECT l.run AS run, MIN(l.launched_at) AS at FROM workflow_launches l WHERE (${held ? heldBySql('l.') : `l.session_id IN (${inList(scope.length)})`}${beforeItsLink})
         AND l.ended_at IS NULL AND l.unlisted_at IS NULL GROUP BY l.run ORDER BY at, run`,
-  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, ...hops.flatMap((h) => [h.session, h.by]), at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
+  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, ...hops.flatMap((h) => [h.session, h.by]), ...onward, at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
   return rows.map((r) => r.run)
 }
 
