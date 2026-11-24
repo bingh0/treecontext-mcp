@@ -1,0 +1,83 @@
+[
+ {
+  "name": "G-1: list of tasks takes the write lock with no open launch",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (db.prepare(`SELECT 1 FROM workflow_launches WHERE ${ofChain} AND ended_at IS NULL LIMIT 1`).get(...scopeArgs) === undefined) return 0\n",
+  "replace": "",
+  "test": "tests/workflow-runs.test.ts",
+  "filter": "G-1",
+  "note": "fx4-stop, 2026-11-24 item 1 (G-1 part 1, D1100): the early read removed, every list takes BEGIN IMMEDIATE"
+ },
+ {
+  "name": "G-1: the early read judges launches already ended open",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (db.prepare(`SELECT 1 FROM workflow_launches WHERE ${ofChain} AND ended_at IS NULL LIMIT 1`).get(...scopeArgs) === undefined) return 0\n",
+  "replace": "  if (db.prepare(`SELECT 1 FROM workflow_launches WHERE ${ofChain} AND ended_at IS NOT NULL LIMIT 1`).get(...scopeArgs) === undefined) return 0\n",
+  "test": "tests/workflow-runs.test.ts",
+  "filter": "G-1",
+  "note": "fx4-stop item 1: the control (an open launch still unlisted by an empty list) catches a read that lets nothing through"
+ },
+ {
+  "name": "G-2: transcript fallback cleared by a newer prompt",
+  "file": "src/hooks/stop.ts",
+  "find": "return source === 'transcript' || turnSince === undefined",
+  "replace": "return turnSince === undefined",
+  "test": "tests/hooks/stop-payload.test.ts",
+  "filter": "G-2",
+  "note": "fx4-stop, 2026-11-24 item 2 (G-2, D1101)"
+ },
+ {
+  "name": "G-2: the stop's guard not told the text's source",
+  "file": "src/hooks/stop.ts",
+  "find": "guardRead(dbPath, session_id, capped, askable, text?.source)",
+  "replace": "guardRead(dbPath, session_id, capped, askable)",
+  "test": "tests/hooks/stop-payload.test.ts",
+  "filter": "G-2",
+  "note": "fx4-stop item 2: the live stop passes the source through guardRead"
+ },
+ {
+  "name": "G-2: identical replies from the payload folded into one",
+  "file": "src/hooks/stop.ts",
+  "find": "return source === 'transcript' || turnSince === undefined",
+  "replace": "return true",
+  "test": "tests/hooks/stop-payload.test.ts",
+  "filter": "G-2",
+  "note": "fx4-stop item 2 (D1101): two turns ending with the same words from the payload are two rows"
+ },
+ {
+  "name": "B-2.2: a worker whose stop read failed is asked a bookmark",
+  "file": "src/hooks/stop.ts",
+  "find": "    return { stale, due: null, worker }\n",
+  "replace": "    return { stale, due: worker === null ? dueOn(db, leg.sessionId) : null, worker }\n",
+  "test": "tests/hooks/stop-worker-guard.test.ts",
+  "filter": "B-2.2",
+  "note": "fx4-stop, 2026-11-24 item 3 (B-2.2): the fallback to the bookmark check put back"
+ },
+ {
+  "name": "G-6: an over-cap report not held is cut unmarked",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "const replyCut = reportSrc === 'reply' ? stop.reply!.cut : report !== null && report.length > STORE_SAFETY_CAP",
+  "replace": "const replyCut = reportSrc === 'reply' ? stop.reply!.cut : false",
+  "test": "tests/handback-cut-boundary.test.ts",
+  "filter": "G-6",
+  "note": "fx4-stop, 2026-11-24 item 4 (G-6 part 1)"
+ },
+ {
+  "name": "G-6: the text mark read from a held reply that is not there",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "const textMark = replyCut !== null && !(reportSrc === 'reply' && stop.reply!.tool === 'StructuredOutput')",
+  "replace": "const textMark = replyCut !== null && stop.reply!.tool !== 'StructuredOutput'",
+  "test": "tests/handback-cut-boundary.test.ts",
+  "filter": "G-6",
+  "note": "fx4-stop item 4: the reviewer's form, which dereferences a held reply on exactly the path fixed"
+ },
+ {
+  "name": "B-3.5: a write through iterate() runs unchecked",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "if (this.writes || this.opens !== null) return this.guarded(",
+  "replace": "if (false) return this.guarded(",
+  "test": "tests/server/schema-write-guard.test.ts",
+  "filter": "B-3.5",
+  "note": "fx4-stop, 2026-11-24 item 5 (B-3.5)"
+ }
+]
