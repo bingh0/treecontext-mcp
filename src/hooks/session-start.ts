@@ -967,8 +967,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       }
       // The upgrade's window, told once (door-wait.ts): how many events
       // waited and were replayed, how many could not be, and the gap rows.
+      // A held start says why it waits instead, so the report stays for the
+      // next start that can tell it (G-3).
       let told: string | null = null
-      try { if (hasHeldEvents(db)) { const r = takeReplayReport(db, sessionId); if (r !== null) told = doorReplayLine(r) } } catch (err) {
+      try { if (held === null && hasHeldEvents(db)) { const r = takeReplayReport(db, sessionId); if (r !== null) told = doorReplayLine(r) } } catch (err) {
         dbg('hook:session-start', 'the upgrade window\'s report could not be read — told at a later start', { error: messageOf(err) })
       }
       // While events still wait for this version's door, one line says so;

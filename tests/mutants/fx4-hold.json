@@ -25,5 +25,14 @@
   "test": "tests/session-start-outage.test.ts",
   "filter": "G-5",
   "note": "fx4-hold, item 2 (G-5 path B of Neon's second outside review), 2026-11-24"
+ },
+ {
+  "name": "G-3: held start takes the replay report",
+  "file": "src/hooks/session-start.ts",
+  "find": "      try { if (held === null && hasHeldEvents(db)) {",
+  "replace": "      try { if (hasHeldEvents(db)) {",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "G-3",
+  "note": "fx4-hold, item 3 (G-3 of Neon's second outside review), 2026-11-24"
  }
 ]
