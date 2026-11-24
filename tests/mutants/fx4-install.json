@@ -34,5 +34,23 @@
   "test": "tests/server/bindings-internals.test.ts",
   "filter": "B-1.5",
   "note": "fx4-install, B-1.5 (D1083): a repoint keeps the frozen copy before its first publish"
+ },
+ {
+  "name": "B-1.6: the take-back writes only what it read",
+  "file": "src/server/idle-compaction.ts",
+  "find": "const cur = { ...current.idleCompaction }",
+  "replace": "const cur: NonNullable<InstallState['idleCompaction']> = { ...remaining }",
+  "test": "tests/server/idle-compaction-concurrent.test.ts",
+  "filter": "B-1.6",
+  "note": "fx4-install, B-1.6 (D1084): the take-back starts from the record as it stands in the transaction"
+ },
+ {
+  "name": "B-1.6: the take-back drops an entry recorded again meanwhile",
+  "file": "src/server/idle-compaction.ts",
+  "find": "if (cur[file]?.at === rec.at) delete cur[file]",
+  "replace": "delete cur[file]",
+  "test": "tests/server/idle-compaction-concurrent.test.ts",
+  "filter": "recorded again meanwhile",
+  "note": "fx4-install, B-1.6 (D1084): the entry goes only while it is the one read (same moment)"
  }
 ]

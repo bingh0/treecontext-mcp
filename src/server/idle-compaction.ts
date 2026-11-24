@@ -362,9 +362,18 @@ export function removeIdleCompactionWritten(dryRun: boolean): IdleCompactionRemo
     }
   }
   if (!dryRun && Object.keys(recorded).length > 0) {
+    // Writes only what it read (B-1.6): from the record as it stands in the
+    // transaction, drop each entry this call took back, and only while it is
+    // still the entry read above (same moment): an entry another install
+    // recorded meanwhile, or recorded again for the same file, stays.
     updateInstallState((current) => {
+      const cur = { ...current.idleCompaction }
+      for (const [file, rec] of Object.entries(recorded)) {
+        if (Object.hasOwn(remaining, file)) continue
+        if (cur[file]?.at === rec.at) delete cur[file]
+      }
       const next: InstallState = { ...current }
-      if (Object.keys(remaining).length > 0) next.idleCompaction = remaining
+      if (Object.keys(cur).length > 0) next.idleCompaction = cur
       else delete next.idleCompaction
       return next
     })
