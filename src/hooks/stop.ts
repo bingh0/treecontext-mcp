@@ -131,7 +131,7 @@ function guardRead(
     try { leg = workerLaneOf(db, sessionId) } catch { leg = null }
     if (leg) {
       handedOn = true
-      return workerGuard(db, leg, sessionId, stale, checkpoint)
+      return workerGuard(db, leg, stale)
     }
     return { stale, due: checkpoint ? dueOn(db, sessionId) : null, worker: null }
   } catch {
@@ -152,16 +152,17 @@ function dueOn(db: DatabaseSync, sessionId: string): CheckpointDue | null {
 }
 
 /** The guard's read of a worker's lane (D295), on the guard's connection,
- *  which it closes: a read that fails is no worker, as before, and the
- *  bookmark check then reads as for any stop. */
-async function workerGuard(db: DatabaseSync, leg: LegRegistration, sessionId: string, stale: boolean, checkpoint: boolean): Promise<Guard> {
+ *  which it closes. Once the lane is found the stop is a worker's: a read
+ *  that fails after it loses the stop's worker handling (as before) but
+ *  never asks a headless worker for a bookmark (B-2.2). */
+async function workerGuard(db: DatabaseSync, leg: LegRegistration, stale: boolean): Promise<Guard> {
   try {
     let worker: WorkerAtStop | null = null
     try {
       const { workerAtStopOf } = await import('./stop-worker.js')
       worker = workerAtStopOf(db, leg)
     } catch { worker = null }
-    return { stale, due: checkpoint && worker === null ? dueOn(db, sessionId) : null, worker }
+    return { stale, due: null, worker }
   } catch {
     return { stale: false, due: null, worker: null }
   } finally { db.close() }
