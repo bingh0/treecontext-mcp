@@ -115,5 +115,95 @@
   "test": "tests/forks-guards.test.ts",
   "filter": "kept on the chain",
   "note": "fx2-carrier, cause 2 (R-9 and R-14 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-13: replay carry ignores the trigger's stamp",
+  "file": "src/persistence/session-registry.ts",
+  "find": "    if (from === sessionId) n += recarryTriggerStamped(db, sessionId, to, start)\n",
+  "replace": "",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "R-13",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-13: re-carry takes work begun after the first successor",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND ended_at IS NULL AND launched_at <= ?`)",
+  "replace": "WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND ended_at IS NULL AND launched_at <= ? + 1e9`)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "cleared, resumed, cleared again",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-13: re-carry of lanes dropped",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  n += (db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND agent_id != ''",
+  "replace": "  n += 0 * (db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE session_id = ? AND ${CARRIER_COLUMN} = ? AND agent_id = 'none'",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "R-13",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-5: replayed start leaves its session unmarked",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  if (o.ownStart === true && line.length > 1) {",
+  "replace": "  if (false && o.ownStart === true && line.length > 1) {",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "R-5",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-5: mark set although started again elsewhere",
+  "file": "src/persistence/session-registry.ts",
+  "find": "WHERE session_id = ? AND agent_id = '' AND ${life} <= ?`).run(line.at(-1)!, sessionId, first.started_at)",
+  "replace": "WHERE session_id = ? AND agent_id = ''`).run(line.at(-1)!, sessionId)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "started again elsewhere",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-5: the replayer never says it is the session's own start",
+  "file": "src/hooks/door-replay.ts",
+  "find": "      carryAfterReplay(raw as never, e.sessionId, e.receivedAt, { ownStart })",
+  "replace": "      carryAfterReplay(raw as never, e.sessionId, e.receivedAt, { ownStart: false && ownStart })",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "through the replayer",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: the main-life triggers unguarded",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  `${moment} > IFNULL((SELECT MAX(r.started_at)",
+  "replace": "  `${moment} > -1e308 OR ${moment} > IFNULL((SELECT MAX(r.started_at)",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "leaves the mark",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: compared with the first successor's start",
+  "file": "src/persistence/session-registry.ts",
+  "find": "(SELECT MAX(r.started_at) FROM store_config c",
+  "replace": "(SELECT MIN(r.started_at) FROM store_config c",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "cleared twice",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: compared with the holder's start",
+  "file": "src/persistence/session-registry.ts",
+  "find": "         AND c.value = json_quote(NEW.session_id)), -1e308)`",
+  "replace": "         AND c.value = json_quote(NEW.session_id) AND 0) + 0, (SELECT h.started_at FROM session_registry s0 JOIN session_registry h ON h.session_id = s0.carried_by AND h.agent_id = '' WHERE s0.session_id = NEW.session_id AND s0.agent_id = ''))`",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "never the holder",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
+ },
+ {
+  "name": "R-12: the upgrade keeps 050's triggers",
+  "file": "src/persistence/migrations/052_main_life_after_link.ts",
+  "find": "    const [staging, held] = lifeClearsMark052Ddl()\n",
+  "replace": "    const [staging, held] = lifeClearsMark052Ddl()\n    return\n",
+  "test": "tests/persistence/migration-052.test.ts",
+  "filter": "at the upgrade",
+  "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
  }
 ]

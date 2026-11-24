@@ -17,7 +17,7 @@
  */
 
 /** The highest schema version this build understands (the ladder's head). */
-export const SCHEMA_HEAD = 51
+export const SCHEMA_HEAD = 52
 
 /** What a hook's bootstrap uses of the ladder. */
 export interface HookLadder {
