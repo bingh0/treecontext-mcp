@@ -56,8 +56,8 @@
  {
   "name": "R-3: replayed registry note swallowed",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "    if (replaying() !== null) throw err\n",
-  "replace": "    void 0 /* mutant */\n",
+  "find": "    if (gap !== null) recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })",
+  "replace": "    void gap",
   "test": "tests/upgrade-window-ledger.test.ts",
   "filter": "registry note the store refuses",
   "note": "fx2-door item 1 (R-3, D912)"
@@ -65,8 +65,8 @@
  {
   "name": "R-3: live registry note lost silently",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "    recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })\n",
-  "replace": "    void 0 /* mutant */\n",
+  "find": "    if (gap !== null) recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })",
+  "replace": "    void gap",
   "test": "tests/workflow-outage.test.ts",
   "filter": "Agent tool's return",
   "note": "fx2-door item 1 (R-3 live half, D1010)"

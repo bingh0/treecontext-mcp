@@ -178,9 +178,8 @@ function noteOnRegistry(dbPath: string, write: (db: DatabaseType) => boolean, wh
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
     dbg('hook:post-tool', `${what} FAILED`, { error })
-    if (gap === null) return
-    if (replaying() !== null) throw err
-    recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })
+    // A gap live; replayed, recordHookGap makes it the replay's failure (D912).
+    if (gap !== null) recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
   }
