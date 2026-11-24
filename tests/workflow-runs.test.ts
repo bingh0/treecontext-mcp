@@ -6,7 +6,7 @@
  * the commands install wires, wherever a recording holds the case; the
  * library-level cases name the store's own inputs.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -534,6 +534,43 @@ describe('a stale list never unlists a live workflow for good (V2)', () => {
     expect(lanesOf(w, runOf(r.events))).toEqual([String(r.events[starts[0]!]!['agent_id']), String(r.events[starts[1]!]!['agent_id'])].sort())
     expect(rows<{ agent_id: string; by: string }>(w.dbPath!, 'SELECT agent_id, workflow_placed_by AS by FROM session_registry WHERE workflow_run IS NOT NULL ORDER BY started_at'))
       .toEqual([{ agent_id: String(r.events[starts[0]!]!['agent_id']), by: 'stop-path' }, { agent_id: String(r.events[starts[1]!]!['agent_id']), by: 'start' }])
+  })
+})
+
+describe('an ordinary Stop\'s list takes no write lock where no launch is open (G-1, D1100)', () => {
+  // Every recorded Stop carries `background_tasks` (159 of 159, 103 of them
+  // `[]`): an ordinary session's list must not take the store's write lock
+  // when nothing it could judge is open.
+  const begins = (spy: { mock: { calls: unknown[][] } }): number => spy.mock.calls.filter((c) => /^\s*BEGIN\s+IMMEDIATE/i.test(String(c[0]))).length
+
+  it('a recorded ordinary session\'s Stop with an empty list opens no write transaction for it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.319', 'manual-compaction.ndjson')
+    const stopLine = events.findIndex((e) => e['hook_event_name'] === 'Stop' && Array.isArray(e['background_tasks']) && (e['background_tasks'] as unknown[]).length === 0)
+    expect(stopLine).toBeGreaterThan(0)
+    replayRecordedSession(w, events, { lines: (l) => l < stopLine })
+    expect(rows(w.dbPath!, 'SELECT 1 FROM workflow_launches')).toEqual([])
+    const spy = vi.spyOn(DatabaseSync.prototype, 'exec')
+    try {
+      noteBackgroundTasks(w.dbPath!, events[stopLine]!)
+      expect(begins(spy)).toBe(0)
+    } finally { spy.mockRestore() }
+  })
+
+  it('the same empty list still takes it, and unlists, where a launch of the session is open', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const r = recorded('workflow-launch-and-result.ndjson')
+    const ordinary = recordedSession('2.1.319', 'manual-compaction.ndjson')
+    const stop = ordinary.find((e) => e['hook_event_name'] === 'Stop' && Array.isArray(e['background_tasks']) && (e['background_tasks'] as unknown[]).length === 0)!
+    replayRecordedSession(w, r.events, { lines: (l) => l <= r.launches[0]! })
+    const spy = vi.spyOn(DatabaseSync.prototype, 'exec')
+    try {
+      noteBackgroundTasks(w.dbPath!, { ...stop, session_id: r.session }, Date.now() / 1000 + 1)
+      expect(begins(spy)).toBe(1)
+    } finally { spy.mockRestore() }
+    expect(rows<{ by: string }>(w.dbPath!, 'SELECT unlisted_by AS by FROM workflow_launches')).toEqual([{ by: 'Stop' }])
   })
 })
 

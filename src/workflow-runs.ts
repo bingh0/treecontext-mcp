@@ -501,7 +501,11 @@ export function noteListedTasks(db: RegistryHandle, sessionId: string, listed: r
   const held = hasCarrier(db)
   const scopeArgs = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
   const ofChain = held ? heldBySql() : `session_id IN (${inList(scopeArgs.length)})`
-  const named = `task_id IN (${inList(listed.length)})`
+  // G-1 (D1100): with no launch of its own open, a list judges nothing; an
+  // ordinary Stop (`background_tasks: []`) takes no write lock for it. A
+  // launch it could judge was written by an earlier hook of its session.
+  if (db.prepare(`SELECT 1 FROM workflow_launches WHERE ${ofChain} AND ended_at IS NULL LIMIT 1`).get(...scopeArgs) === undefined) return 0
+  const named =`task_id IN (${inList(listed.length)})`
   const notNamed = listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''
   const seen = hasListSeen(db)
   // D913: only a list newer than the one the launch last answered to.

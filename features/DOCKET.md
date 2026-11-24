@@ -7207,3 +7207,11 @@ D1069 2026-11-24 [I]
   serves: N33
   touches: D299 D359 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding F-14 of the third outside review (Gemini 4 Carbon): real, but the window is the milliseconds between the server's reply and the call's PostToolUse; the triage's one-line fix (persistence/cap-refusals.ts resolveCapRefusal also looking in movedFromOf of the lane) is not taken in this pass, which records it on the fence as the unit brief says. For the owner: a rare race that only loses the note of which call was refused
+
+D1100 2026-11-24 [I]
+  trig:  a stop or a subagent's stop carries the client's list of background tasks while no workflow launch the session holds is open [I]
+  resp:  the list judges nothing: the hook writes nothing for it and takes no write lock for it; a list met while a launch the session holds is open is applied as before (`D487`, `D913`) [I]
+  sib:   none -- an ordinary stop taking the store's write lock every turn for an empty list is what this removes, not a behaviour
+  serves: N33
+  touches: D487 D913 D564 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding G-1 part (1) of the outside review of area G (Gemini 4 Neon), as its triage recommended: every recorded Claude Code Stop carries `background_tasks` (159 of 159, 103 of them `[]`), and each took a `BEGIN IMMEDIATE` on the store for nothing (workflow-runs.ts noteListedTasks now reads first). Part (2), the second guard read of a stop kept whole on a store another process holds exclusively, is left as a gate note: it costs one more 1 s guard within the hook's budget and needs a count of the guard's opens to be bound. For the owner: an ordinary turn's end no longer waits on, or takes, the store's write lock for the list of background tasks
