@@ -480,8 +480,12 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     if (reportSrc) dbg('hook:subagent-stop', 'report read', { from: reportSrc, chars: report!.length })
     // A held reply cut to its cap (R8) is marked: on the summary row the
     // door writes, and, for a reply that is not JSON, in the text a staged
-    // report carries (a structured reply stays valid JSON there).
-    const replyCut = reportSrc === 'reply' ? stop.reply!.cut : null
+    // report carries (a structured reply stays valid JSON there). A report
+    // read anywhere else that is over the store's cap is cut below all the
+    // same, and named the same way, by the field it came from (G-6).
+    const replyCut = reportSrc === 'reply' ? stop.reply!.cut : report !== null && report.length > STORE_SAFETY_CAP
+      ? { [reportSrc === 'handback' ? 'message' : reportSrc === 'payload' ? 'last_assistant_message' : 'text']: report.length }
+      : null
     // The mark has its room before the prefix is taken: appended after a
     // full-size prefix and cut back to the cap, it was cut off again, and a
     // reader could not tell a report at the cap from one that lost its end.
@@ -491,7 +495,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // leg's). The door's summary rows carry it as `reply_cut` beside the
     // text (retireWorkflowLane, retireHooksLeg); a structured reply staged
     // keeps none, staging having no field for it (a gate note).
-    const textMark = replyCut !== null && stop.reply!.tool !== 'StructuredOutput'
+    const textMark = replyCut !== null && !(reportSrc === 'reply' && stop.reply!.tool === 'StructuredOutput')
     const cutNote = textMark ? `\n${replyCutMark(replyCut!)}` : ''
     const marked = report
       ? `${textMark ? prefixWithin(report, Math.max(0, STORE_SAFETY_CAP - cutNote.length)) : report}${cutNote}`.substring(0, STORE_SAFETY_CAP)
