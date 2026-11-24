@@ -95,7 +95,7 @@
   "find": "{ readings: receipt.readings }",
   "replace": "{}",
   "test": "tests/session-start-outage.test.ts",
-  "filter": "process of a held start",
+  "filter": "the client killed before the drain",
   "note": "fx2-door item 2 (R-1, D1011)"
  },
  {

@@ -11,7 +11,7 @@
  {
   "name": "E-1: replay skips the link's carry",
   "file": "src/hooks/door-replay.ts",
-  "find": "carryAfterReplay(raw as never, e.sessionId, e.receivedAt)",
+  "find": "carryAfterReplay(raw as never, e.sessionId, e.receivedAt, { ownStart })",
   "replace": "void carryAfterReplay",
   "test": "tests/subagent-endings.test.ts",
   "filter": "D988",
@@ -159,7 +159,7 @@
  {
   "name": "E8d: trg_held_events_main_life disabled",
   "file": "src/persistence/session-registry.ts",
-  "find": "WHEN COALESCE(NEW.agent_id, '') = ''\n       AND NOT (NEW.kind = 'session-end' AND json_valid(NEW.payload) AND json_extract(NEW.payload, '$.reason') = 'clear')",
+  "find": "WHEN COALESCE(NEW.agent_id, '') = ''\n       AND NOT (NEW.kind = 'session-end' AND json_valid(NEW.payload) AND json_extract(NEW.payload, '$.reason') = 'clear')\n       AND ${marked}",
   "replace": "WHEN 0",
   "test": "tests/session-ends.test.ts",
   "filter": "D966",
@@ -168,7 +168,7 @@
  {
   "name": "E8e: trg_staging_main_life disabled",
   "file": "src/persistence/session-registry.ts",
-  "find": "WHEN NEW.session_id IS NOT NULL AND COALESCE(NEW.agent_id, '') = ''",
+  "find": "WHEN NEW.session_id IS NOT NULL AND COALESCE(NEW.agent_id, '') = '' AND ${marked}",
   "replace": "WHEN 0",
   "test": "tests/session-ends.test.ts",
   "filter": "D966",
