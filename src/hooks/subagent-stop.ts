@@ -556,16 +556,17 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // With no report there was no staging write to retire on; a staging
     // write that failed recorded its gap, and its retirement waits for the
     // session's next start (one budget per stop, never a second).
-    // That retire is the stop's only write, its own row (never bookkeeping):
-    // refused by an outage before anything landed, the whole stop waits
-    // beside the store (admitted); else a gap says the stop was not
-    // recorded; replayed, recordHookGap makes it the replay's failure (D912).
+    // That retire is the stop's only write, its own row (never bookkeeping),
+    // and its failure goes to recordHookGap, which tells the three cases
+    // apart: refused by an outage before anything landed, no gap and the
+    // whole stop waits beside the store (admitted); replayed, the replay's
+    // failure (D912); else a gap says the stop was not recorded.
     if (andRetire && !retired && !content) {
       let w: DatabaseType | null = null
       try { w = openHookDb(dbPath); andRetire(w) } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         dbg('hook:subagent-stop', 'retire FAILED', { error: msg })
-        if (refusedAtAdmission(msg)) return; recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId, agentType: agentType ?? null, at, error: msg, lost: STOP_LOST.retireOnly })
+        recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId, agentType: agentType ?? null, at, error: msg, lost: STOP_LOST.retireOnly })
       } finally { if (w) w.close() }
     }
   } catch (error) {

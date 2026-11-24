@@ -38,11 +38,11 @@
  {
   "name": "R-2: no-report stop not admitted",
   "file": "src/hooks/subagent-stop.ts",
-  "find": "if (refusedAtAdmission(msg)) return; recordHookGap",
-  "replace": "if (false) return; void recordHookGap",
+  "find": "        recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId",
+  "replace": "        void (dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId",
   "test": "tests/workflow-outage.test.ts",
   "filter": "no report",
-  "note": "fx2-door item 1 (R-2 live half, D564)"
+  "note": "fx2-door item 1 (R-2 live half, D564): the retire's failure reaches recordHookGap, which notes the outage's refusal for admission"
  },
  {
   "name": "R-2: replayed retirement after the row swallowed",
