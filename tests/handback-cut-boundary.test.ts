@@ -183,3 +183,77 @@ it("a workflow lane's report held cut, staged because the door refused it, keeps
     expect(text).toBe(`${'z'.repeat(REPLY_HOLD_CAP - mark.length - 1)}\n${mark}`)
   })
 })
+
+// G-6 (the outside review of area G, part (1) as triaged): a report not
+// held on the registration (its PostToolUse refused as a gap, or its start
+// never registered, D334) is read from the subagent's transcript at its
+// stop; one over the store's cap is cut there too, and the cut is named in
+// its text, the same mark a held reply's cut carries. The subagent starts
+// through the SubagentStart hook from the recorded start's shape; its
+// transcript holds the recorded hand-back call's shape with an over-cap
+// message, and no PostToolUse for it reaches the hooks.
+it('G-6: an over-cap report from the transcript\'s hand-back, not held, keeps its cut mark', async () => {
+  const { handleSubagentStart } = await import('../src/hooks/subagent-start.js')
+  const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
+  const { IngestionLoop: Loop } = await import('../src/server/ingestion.js')
+  const { decodeContent } = await import('../src/persistence/content-codec.js')
+  const { REPLY_HOLD_CAP, replyOf, replyCutMark } = await import('../src/subagent-endings.js')
+  const { writeFileSync } = await import('node:fs')
+  await sandbox('handback-unheld-', async ({ root, path, db, s, ev }) => {
+    const { call, start, stop } = shapes(ev)
+    const fields = { session_id: 'S1', agent_id: 'A', agent_type: 'reviewer', cwd: root, transcript_path: join(root, 's.jsonl'), agent_transcript_path: join(root, 'a.jsonl') }
+    await handleSubagentStart({ ...start, ...fields })
+    const big = 'z'.repeat(REPLY_HOLD_CAP + 5)
+    writeFileSync(fields.agent_transcript_path, [
+      { type: 'user', message: { role: 'user', content: 'review the item' } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: call.tool_use_id, name: 'SubagentHandback', input: { ...call.tool_input as object, message: big } }] } },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+    expect(replyOf(db, { sessionId: 'S1', agentId: 'A' })).toBeNull()
+    await handleSubagentStop({ ...stop, ...fields })
+    await new Loop(s, { storePath: path }).ingestBatch()
+    const row = db.prepare("SELECT content FROM nodes WHERE metadata_json->>'$.kind'='subagent-summary'").get()!
+    const text = decodeContent(row.content as Uint8Array)
+    const mark = replyCutMark({ message: big.length })
+    // Compared by its tail and its length (a diff of 262,144 characters
+    // is no help to a reader of a failure).
+    expect(text.slice(-mark.length - 2)).toBe(`z\n${mark}`)
+    expect(text.length).toBe(REPLY_HOLD_CAP)
+  })
+})
+
+// G-6, the payload's source and the cap's boundary (review of fx4-stop): a
+// report that comes only from the stop's `last_assistant_message` (the
+// subagent's transcript holds no hand-back and no text) is named by that
+// field when over the cap, and one of exactly the cap is kept whole and
+// unmarked. The start runs through the hook from the recorded shape; the
+// over-cap message is made by hand.
+it.each([
+  ['one over the cap is cut and names last_assistant_message', 1],
+  ['exactly the cap is kept whole and unmarked', 0],
+] as const)('G-6: a report from the stop payload, %s', async (_name, over) => {
+  const { handleSubagentStart } = await import('../src/hooks/subagent-start.js')
+  const { handleSubagentStop } = await import('../src/hooks/subagent-stop.js')
+  const { IngestionLoop: Loop } = await import('../src/server/ingestion.js')
+  const { decodeContent } = await import('../src/persistence/content-codec.js')
+  const { REPLY_HOLD_CAP, replyCutMark } = await import('../src/subagent-endings.js')
+  const { writeFileSync } = await import('node:fs')
+  await sandbox('handback-payload-', async ({ root, path, db, s, ev }) => {
+    const { start, stop } = shapes(ev)
+    const fields = { session_id: 'S1', agent_id: 'A', agent_type: 'reviewer', cwd: root, transcript_path: join(root, 's.jsonl'), agent_transcript_path: join(root, 'a.jsonl') }
+    await handleSubagentStart({ ...start, ...fields })
+    writeFileSync(fields.agent_transcript_path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'review the item' } }) + '\n')
+    const big = 'q'.repeat(REPLY_HOLD_CAP + over)
+    await handleSubagentStop({ ...stop, ...fields, last_assistant_message: big })
+    await new Loop(s, { storePath: path }).ingestBatch()
+    const row = db.prepare("SELECT content FROM nodes WHERE metadata_json->>'$.kind'='subagent-summary'").get()!
+    const text = decodeContent(row.content as Uint8Array)
+    expect(text.length).toBe(REPLY_HOLD_CAP)
+    if (over === 1) {
+      const mark = replyCutMark({ last_assistant_message: big.length })
+      expect(mark).toContain('last_assistant_message held')
+      expect(text.slice(-mark.length - 2)).toBe(`q\n${mark}`)
+    } else {
+      expect(text).toBe(big)
+    }
+  })
+})

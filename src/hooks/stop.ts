@@ -53,7 +53,7 @@ import { TURN_INTERRUPTED_KIND, interruptedTurnText } from '../persistence/captu
  * or not — processed rows are retained ~24h) and skip identical content.
  * Best-effort: any error means "not a duplicate".
  */
-export function isStaleRecapture(dbPath: string, sessionId: string | undefined, text: string): boolean {
+export function isStaleRecapture(dbPath: string, sessionId: string | undefined, text: string, source: TextSource = 'payload'): boolean {
   if (!sessionId) return false
   let db: DatabaseSync | null = null
   try {
@@ -64,7 +64,7 @@ export function isStaleRecapture(dbPath: string, sessionId: string | undefined, 
     // 16s, converting a duplicate-capture risk into total capture loss
     // (pass-2 review 2026-08-15).
     db = openHookDb(dbPath, { readonly: true, timeoutMs: STOP_GUARD_TIMEOUT_MS })
-    return staleOn(db, sessionId, text)
+    return staleOn(db, sessionId, text, source)
   } catch {
     return false
   } finally {
@@ -72,11 +72,16 @@ export function isStaleRecapture(dbPath: string, sessionId: string | undefined, 
   }
 }
 
-function staleOn(db: DatabaseSync, sessionId: string, text: string): boolean {
+type TextSource = 'payload' | 'transcript'
+
+function staleOn(db: DatabaseSync, sessionId: string, text: string, source: TextSource): boolean {
   // A re-fired Stop repeats the main agent's own previous response with no
   // new turn between: stale only when the newest main reply staged for the
   // session reads the same AND no developer turn (a prompt, a task
-  // notification) was staged after it. A subagent's report is not the main
+  // notification) was staged after it. Text read from the transcript (the
+  // fallback, D249) is stale whatever came after: at Stop time the
+  // transcript still ends at the previous turn, whose prompt is always
+  // staged after its reply (G-2, D1101). A subagent's report is not the main
   // agent's turn (its row carries the agent id), and the same words in a
   // later turn ("Waiting for the workflow.") are a new reply. A staging
   // table from before the writer columns (027) cannot tell a subagent's
@@ -93,7 +98,7 @@ function staleOn(db: DatabaseSync, sessionId: string, text: string): boolean {
     try { row = newest(true) } catch { row = newest(false) }
     if (row === undefined || row.content !== text) return false
     const turnSince = db.prepare("SELECT 1 FROM staging WHERE session_id = ? AND role = 'user' AND id > ? LIMIT 1").get(sessionId, row.id)
-    return turnSince === undefined
+    return source === 'transcript' || turnSince === undefined
   } catch {
     return false
   }
@@ -105,7 +110,7 @@ function staleOn(db: DatabaseSync, sessionId: string, text: string): boolean {
 type Guard = { stale: boolean; due: CheckpointDue | null; worker: WorkerAtStop | null }
 
 function guardRead(
-  dbPath: string, sessionId: string, text: string | null, checkpoint: boolean,
+  dbPath: string, sessionId: string, text: string | null, checkpoint: boolean, source: TextSource = 'payload',
 ): Guard | Promise<Guard> {
   let db: DatabaseSync | null = null
   let handedOn = false
@@ -117,7 +122,7 @@ function guardRead(
     // and every read after it one short try (the guard's reads never
     // stack past the platform's kill with the write behind).
     db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()
-    const stale = text !== null && staleOn(db, sessionId, text)
+    const stale = text !== null && staleOn(db, sessionId, text, source)
     // A worker's stop (D295) is read on the same guard connection, so a
     // locked store costs the worker read no wait of its own. Its lane first:
     // only a worker's stop loads the rest of what it reads (stop-worker.ts,
@@ -126,7 +131,7 @@ function guardRead(
     try { leg = workerLaneOf(db, sessionId) } catch { leg = null }
     if (leg) {
       handedOn = true
-      return workerGuard(db, leg, sessionId, stale, checkpoint)
+      return workerGuard(db, leg, stale)
     }
     return { stale, due: checkpoint ? dueOn(db, sessionId) : null, worker: null }
   } catch {
@@ -147,16 +152,17 @@ function dueOn(db: DatabaseSync, sessionId: string): CheckpointDue | null {
 }
 
 /** The guard's read of a worker's lane (D295), on the guard's connection,
- *  which it closes: a read that fails is no worker, as before, and the
- *  bookmark check then reads as for any stop. */
-async function workerGuard(db: DatabaseSync, leg: LegRegistration, sessionId: string, stale: boolean, checkpoint: boolean): Promise<Guard> {
+ *  which it closes. Once the lane is found the stop is a worker's: a read
+ *  that fails after it loses the stop's worker handling (as before) but
+ *  never asks a headless worker for a bookmark (B-2.2). */
+async function workerGuard(db: DatabaseSync, leg: LegRegistration, stale: boolean): Promise<Guard> {
   try {
     let worker: WorkerAtStop | null = null
     try {
       const { workerAtStopOf } = await import('./stop-worker.js')
       worker = workerAtStopOf(db, leg)
     } catch { worker = null }
-    return { stale, due: checkpoint && worker === null ? dueOn(db, sessionId) : null, worker }
+    return { stale, due: null, worker }
   } catch {
     return { stale: false, due: null, worker: null }
   } finally { db.close() }
@@ -447,14 +453,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 async function stopAt(input: Record<string, unknown>, dbPath: string, at: number, capped: string | null, text: ReturnType<typeof turnText>): Promise<void> {
   {
     const session_id = typeof input['session_id'] === 'string' ? input['session_id'] : null
-    void text
     // Never block twice (D163): a stop the platform marks as already
     // continuing because of this hook is never asked again.
     const askable = input.stop_hook_active !== true
     // Synchronous for any stop but a worker's (guardRead), so an ordinary
     // stop stages its row in the same turn as before.
     const read = session_id
-      ? guardRead(dbPath, session_id, capped, askable)
+      ? guardRead(dbPath, session_id, capped, askable, text?.source)
       : { stale: false, due: null, worker: null }
     const guard = read instanceof Promise ? await read : read
     if (guard.worker && typeof session_id === 'string') {

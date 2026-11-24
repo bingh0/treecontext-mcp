@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { type CaptureWorld, openCaptureWorld, runHook, drainStaging, rawJournal } from '../journal/capture-harness.js'
+import { recordedSession } from '../journal/standins.js'
 
 type W = CaptureWorld & { cleanups: Array<() => unknown> }
 function mkWorld(): W {
@@ -89,6 +90,49 @@ describe('the Stop hook captures the turn that just ended (D249)', () => {
       runHook(w, 'stop', sandboxed(w, { ...payloads()[0]!, last_assistant_message: '  \n' }, 'the transcript text'))
       await drainStaging(w)
       expect(responses(w).map((r) => r.content)).toEqual(['the transcript text'])
+    } finally { await done(w) }
+  })
+
+  // G-2 (D1101): the turn's prompt is staged between the two Stops, as the
+  // client sends it. The prompt is a recorded UserPromptSubmit (2.1.319)
+  // under the 2.1.293 Stop's session id.
+  const prompted = (w: W, session: unknown): void => {
+    const prompt = recordedSession('2.1.319', 'manual-compaction.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit')!
+    runHook(w, 'user-prompt-submit', { ...prompt, session_id: session, cwd: w.proj })
+  }
+  const mainReplies = (w: W): string[] => {
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      return (raw.prepare(`SELECT content FROM staging WHERE role = 'assistant' AND tool_name IS NULL ORDER BY id`).all() as Array<{ content: string }>).map((r) => r.content)
+    } finally { raw.close() }
+  }
+
+  it('G-2: a transcript fallback after the next prompt re-reads the previous reply and stages nothing new', async () => {
+    const w = mkWorld()
+    try {
+      await openCaptureWorld(w)
+      const p = { ...payloads()[0]! }
+      delete p['last_assistant_message']
+      prompted(w, p['session_id'])
+      runHook(w, 'stop', sandboxed(w, p, 'Done.'))
+      // The next turn: its prompt staged, and at its Stop the transcript
+      // still ends at the turn before (D249's note).
+      prompted(w, p['session_id'])
+      runHook(w, 'stop', sandboxed(w, p, 'Done.'))
+      expect(mainReplies(w)).toEqual(['Done.'])
+    } finally { await done(w) }
+  })
+
+  it('G-2: two turns whose payloads carry the same reply are two rows (D1101 amends D249\'s note)', async () => {
+    const w = mkWorld()
+    try {
+      await openCaptureWorld(w)
+      const p: Record<string, unknown> = { ...payloads()[0]!, last_assistant_message: 'Done.' }
+      prompted(w, p['session_id'])
+      runHook(w, 'stop', sandboxed(w, p, 'an earlier turn'))
+      prompted(w, p['session_id'])
+      runHook(w, 'stop', sandboxed(w, p, 'Done.'))
+      expect(mainReplies(w)).toEqual(['Done.', 'Done.'])
     } finally { await done(w) }
   })
 

@@ -1090,9 +1090,12 @@ describe('the client\'s lists of background tasks in either order, each applied 
       expect(state(db)).toEqual({ launch: { unlisted_at: 25, list_seen_at: 25 }, lane: { ended: null, noticed_at: null } })
       // The relist: s1, started again, lists t1 after its holder dropped it
       // at 25. The launch is s2's, so s1's list never reopens it (nor its
-      // run's lanes).
-      noteListedTasks(db, 's1', ['t1'], 27, 'Stop')
+      // run's lanes). s1 holds a launch of its own by then (t3), so its list
+      // is read past the early return of a list with nothing open (D1100).
+      launch(db, 't3', 'r3', 's1', 26)
+      noteListedTasks(db, 's1', ['t1', 't3'], 27, 'Stop')
       expect(state(db)).toEqual({ launch: { unlisted_at: 25, list_seen_at: 25 }, lane: { ended: null, noticed_at: null } })
+      expect(db.prepare("SELECT list_seen_at FROM workflow_launches WHERE task_id = 't3'").get()).toEqual({ list_seen_at: 27 })
     })
   })
 

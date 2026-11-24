@@ -7216,3 +7216,19 @@ D1090 2026-11-24 [I] amends D564
   serves: N33 N34
   touches: D564 D163
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding G-7 of the outside review of area G by Gemini 4 Neon (open note 5), as its triage recommended: persistence/node-sqlite.ts repairSidecarModes before every read-write open (openRaw), hooks/shared.ts storeRefusesWrites checks the sidecars. Same at main (its Stop guard opened read-only); beta.5 reached it at the first prompt. For the owner: a journal made read-only and then writable again starts recording again by itself, instead of staying stuck until someone fixes two hidden files by hand
+
+D1100 2026-11-24 [I]
+  trig:  a stop or a subagent's stop carries the client's list of background tasks while no workflow launch the session holds is open [I]
+  resp:  the list judges nothing: the hook writes nothing for it and takes no write lock for it; a list met while a launch the session holds is open is applied as before (`D487`, `D913`) [I]
+  sib:   none -- an ordinary stop taking the store's write lock every turn for an empty list is what this removes, not a behaviour
+  serves: N33
+  touches: D487 D913 D564 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding G-1 part (1) of the outside review of area G (Gemini 4 Neon), as its triage recommended: every recorded Claude Code Stop carries `background_tasks` (159 of 159, 103 of them `[]`), and each took a `BEGIN IMMEDIATE` on the store for nothing (workflow-runs.ts noteListedTasks now reads first). Part (2), the second guard read of a stop kept whole on a store another process holds exclusively, is left as a gate note: it costs one more 1 s guard within the hook's budget and needs a count of the guard's opens to be bound. For the owner: an ordinary turn's end no longer waits on, or takes, the store's write lock for the list of background tasks
+
+D1101 2026-11-24 [I] amends D249
+  trig:  the platform signals the turn has ended, and the session's newest staged reply of the main agent reads the same as this turn's text [I]
+  resp:  where the text is the payload's own `last_assistant_message`, it is a new reply when a turn of the developer (a prompt, a task notification) was staged after the earlier one, so two consecutive turns that end with identical words record two rows, and a re-fired stop with no turn between stages nothing; where the text was read from the transcript (no non-blank message in the payload), it stages nothing new whatever was staged after, since at stop time the transcript still ends at the turn before [I]
+  sib:   none -- a re-fired stop's duplicate reply row, and the previous turn's reply staged again by the transcript fallback past the 300 s window, is what this prevents, not a behaviour
+  serves: N3
+  touches: D249 D3 D16 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding G-2 of the outside review of area G (Gemini 4 Neon), as its triage recommended: D249's builder note said "two consecutive turns with identical text record one row, as they did before"; a beta.5 change (the newer-prompt clause of the stale guard, hooks/stop.ts staleOn) made them two rows on the payload path, which is kept as the right behaviour and recorded here, and the clause no longer applies to the transcript fallback, which no recorded Claude Code build reaches (159 of 159 recorded Stops carry the message). For the owner: two turns that each end with the same words, such as "Done.", are now both in the journal

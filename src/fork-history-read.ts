@@ -63,7 +63,8 @@ export function conversationChainOf(db: RegistryHandle, sessionId: string): stri
 
 /** A session and the sessions continuing it, oldest first: its /clear
  *  successor (the one the store returns first, as the /clear-only read
- *  chooses), then the forks that took its work in the order they were
+ *  chooses; no caller in src: the product's readers walk every successor,
+ *  D1050, so do not take this one up as it stands), then the forks that took its work in the order they were
  *  linked (the successor rule, D903); breadth first, each once, at most 64. */
 export function conversationContinuing(db: RegistryHandle, sessionId: string): string[] {
   const out = [sessionId]

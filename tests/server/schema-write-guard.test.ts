@@ -671,6 +671,28 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
       expect(() => db.exec(sql)).toThrow(SchemaVersionError)
       expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key = 'with-led'")).toEqual([])
     })
+
+    it('B-3.5: an INSERT ... RETURNING through iterate() is refused on a newer store, and runs as before on this build\'s', () => {
+      const { dbPath, db } = checkedDb('tc-guard-iterate-')
+      const sql = "INSERT INTO store_config (key, value) VALUES (?, '1') RETURNING key"
+      expect([...db.prepare(sql).iterate('iter-ok')]).toEqual([{ key: 'iter-ok' }])
+      expect(db.inTransaction).toBe(false)
+      raiseSchemaVersion(dbPath)
+      expect(() => [...db.prepare(sql).iterate('iter-newer')]).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+      expect(queryRaw(dbPath, "SELECT key FROM store_config WHERE key LIKE 'iter-%' ORDER BY key")).toEqual([{ key: 'iter-ok' }])
+      // A read through iterate() on the newer store still returns its rows
+      // (D928: reads keep working). Whether the rows come lazily or whole is
+      // not asserted: no state of the store tells the two apart.
+      expect([...db.prepare("SELECT key FROM store_config WHERE key = 'iter-ok'").iterate()]).toEqual([{ key: 'iter-ok' }])
+    })
+
+    it('B-3.5: a transaction\'s opening through iterate() is refused on a newer store and leaves none open', () => {
+      const { dbPath, db } = checkedDb('tc-guard-iterate-begin-')
+      raiseSchemaVersion(dbPath)
+      expect(() => [...db.prepare('BEGIN IMMEDIATE').iterate()]).toThrow(SchemaVersionError)
+      expect(db.inTransaction).toBe(false)
+    })
   })
 
   describe('a transaction opened by hand, and the lock the opening takes (notes 1 to 4 of the review of the notes pass of D928)', () => {

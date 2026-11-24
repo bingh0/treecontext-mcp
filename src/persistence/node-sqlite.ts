@@ -354,6 +354,9 @@ class NodeSqliteStatement implements Statement {
   }
 
   iterate(...params: unknown[]): IterableIterator<Record<string, unknown>> {
+    // B-3.5: a write (or a transaction's opening) is run whole inside the
+    // check, as run/get/all are; a read stays lazy and unchecked.
+    if (this.writes || this.opens !== null) return this.guarded(() => [...this.stmt.iterate(...(params as never[]))])[Symbol.iterator]() as IterableIterator<Record<string, unknown>>
     return this.stmt.iterate(...(params as never[])) as IterableIterator<Record<string, unknown>>
   }
 }
