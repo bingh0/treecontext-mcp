@@ -17,7 +17,7 @@ import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.j
 import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
-import { resolveDbPath } from '../src/hooks/shared.js'
+import { resolveDbPath, HOOK_DB_TIMEOUT_MS } from '../src/hooks/shared.js'
 import { claimHookGaps, gapLedgerPaths, recordHookGap } from '../src/hooks/gap-ledger.js'
 import { admitByWrite, admissionRefusal, refusedAtAdmission, takeAdmissionRefusal } from '../src/hooks/admission.js'
 import { readTicket, mintTicket } from '../src/ticket.js'
@@ -430,6 +430,77 @@ describe('admission counts only the event\'s own row: a hook\'s bookkeeping ahea
     expect(r.stdout).toBe('')
     expect(waiting(w)).toEqual([])
     expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => [g.hook, g.lost])).toEqual([['stop', expect.stringContaining('was owed its one send-back')]])
+  }, LONG)
+})
+
+describe('R-2 (live): a plain subagent\'s stop with no report met by a lock outage', () => {
+  it('no report: the stop is kept whole beside the store, no gap, and the drain records it, the subagent no longer live', async () => {
+    const w = world()
+    await openWorkflow(w, 1)
+    runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' })
+    runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', agent_id: 'anoreportlive', agent_type: 'general-purpose' })
+    expect(rowsOf(w.dbPath!, "SELECT 1 FROM session_registry WHERE agent_id = 'anoreportlive'")).toHaveLength(1)
+    await lockWrites(w)
+    runHook(w, 'subagent-stop', { hook_event_name: 'SubagentStop', agent_id: 'anoreportlive', agent_type: 'general-purpose', last_assistant_message: '', stop_hook_active: false })
+    await unlock(w)
+    expect(waiting(w)).toEqual([{ hook: 'subagent-stop', outage: expect.stringMatching(/locked/i) }])
+    expect(gapLedgerPaths(w.dbPath!).some((p) => existsSync(p))).toBe(false)
+    await drain(w.dbPath!)
+    expect(rowsOf(w.dbPath!, "SELECT stopped_at IS NOT NULL AS stopped FROM session_registry WHERE agent_id = 'anoreportlive'")).toEqual([{ stopped: 1 }])
+    expect(rowsOf(w.dbPath!, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'")).toEqual([])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+  }, LONG)
+})
+
+describe('R-3: a lock met after the event\'s own row landed: each later open takes what is left of the hook\'s budget, and a registry note it loses is a gap', () => {
+  /** A recorded line fired through the installed hook with a lock taken
+   *  right after its staged row landed; the hook's wall time. */
+  const firedAfterRow = (w: CaptureWorld, events: Array<Record<string, unknown>>, line: number): number => {
+    const env = lockAfter(w as WorkflowOutageWorld, /^\s*INSERT INTO staging/)
+    const t0 = Date.now()
+    replayRecordedSession(w, events, { lines: (l) => l === line, env })
+    const ms = Date.now() - t0
+    expect(lockTaken(env), 'the row landed before the lock').toBe(true)
+    return ms
+  }
+
+  it('R-3: the Agent tool\'s return (2.1.328 agent-tool-turn-limit-6, line 23): the unwait and the settlement it could not note are two gaps, and the hook ends within one budget', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'agent-tool-turn-limit-6.ndjson')
+    expect(events[23]!['tool_name']).toBe('Agent')
+    const agent = String((events[23]!['tool_response'] as Record<string, unknown>)['agentId'])
+    replayRecordedSession(w, events, { lines: (l) => l < 23 })
+    const ms = firedAfterRow(w, events, 23)
+    expect(ms, `the hook took ${ms} ms`).toBeLessThan(HOOK_DB_TIMEOUT_MS + 3500)
+    expect(waiting(w as WorkflowOutageWorld)).toEqual([])
+    const gaps = claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => [g.hook, g.lost])
+    expect(gaps).toEqual([
+      ['post-tool-use', `The subagent ${agent} the Agent tool's result names was not marked as the Agent tool's, so it may still read as waiting for a workflow's run.`],
+      ['post-tool-use', `The subagent ${agent} the Agent tool ran was not settled at its return, so it reads as live until its session next starts.`],
+    ])
+  }, LONG)
+
+  it('R-3: a workflow\'s launch (2.1.328 workflow-1-subagent-1-call, line 10): its field check and its run\'s open share one budget', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    expect(events[10]!['tool_name']).toBe('Workflow')
+    replayRecordedSession(w, events, { lines: (l) => l < 10 })
+    const ms = firedAfterRow(w, events, 10)
+    expect(ms, `the hook took ${ms} ms`).toBeLessThan(HOOK_DB_TIMEOUT_MS + 3500)
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => g.lost)).toEqual([expect.stringContaining('Its workflow\'s run was not opened')])
+  }, LONG)
+
+  it('R-3: a workflow\'s result (2.1.328 workflow-1-subagent-1-call, line 19): its run\'s close and the field check at it share one budget', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    expect(events[19]!['hook_event_name']).toBe('UserPromptSubmit')
+    replayRecordedSession(w, events, { lines: (l) => l < 19 })
+    const ms = firedAfterRow(w, events, 19)
+    expect(ms, `the hook took ${ms} ms`).toBeLessThan(HOOK_DB_TIMEOUT_MS + 3500)
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => g.lost)).toEqual([expect.stringContaining('was not closed at its result')])
   }, LONG)
 })
 

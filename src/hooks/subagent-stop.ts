@@ -283,7 +283,10 @@ function waited(input: Record<string, unknown>): boolean {
  *  this build's drain replays a stop that waited, replay-context.ts). */
 export async function handleSubagentStop(input: Record<string, unknown>, atEntry?: number): Promise<void> {
   await run(input, atEntry)
-  try { noteListAtStop(input) } catch { /* best-effort */ }
+  // Live, best effort (the list's own catch keeps an outage's refusal for
+  // admission); replayed, the list is the replay's to land or roll back
+  // (D912 names it), never dropped here.
+  try { noteListAtStop(input) } catch (err) { if (replaying() !== null) throw err }
 }
 
 /** The stop's placement (workflow-runs.ts placeAtStop), on its own short
@@ -310,6 +313,9 @@ function placeAtStopOn(dbPath: string, ref: LegRef, transcript: string, at: numb
     // The stop's first write refused by an outage (admission.ts): the whole
     // stop waits, its placement with it.
     if (refusedAtAdmission(err instanceof Error ? err.message : String(err))) return
+    // D912: replayed, a placement that fails is the replay's: rolled back
+    // whole, an attempt spent, never a report staged outside its run.
+    if (replaying() !== null) throw err
     dbg('hook:subagent-stop', 'placement by the transcript path FAILED — the lane stays as it was', { error: err instanceof Error ? err.message : String(err) })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
@@ -357,6 +363,7 @@ const STOP_LOST = {
   sendBack: 'It was owed its one send-back for the missing checkpoint and was not sent back.',
   retire: 'Its summary row and its retirement were not recorded, so it reads as live until its session next starts. Its report is kept below as far as the prefix reaches.',
   open: 'Nothing of its stop was recorded: the store could not be opened for writing.',
+  retireOnly: 'It stopped with no report, and its stop was not recorded, so it reads as live until its session next starts.',
 } as const
 
 async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promise<void> {
@@ -549,13 +556,23 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // With no report there was no staging write to retire on; a staging
     // write that failed recorded its gap, and its retirement waits for the
     // session's next start (one budget per stop, never a second).
+    // That retire is the stop's only write, its own row (never bookkeeping):
+    // refused by an outage before anything landed, the whole stop waits
+    // beside the store (admitted); else a gap says the stop was not
+    // recorded; replayed, it is the replay's (D912).
     if (andRetire && !retired && !content) {
       let w: DatabaseType | null = null
       try { w = openHookDb(dbPath); andRetire(w) } catch (err) {
-        dbg('hook:subagent-stop', 'retire FAILED', { error: err instanceof Error ? err.message : String(err) })
+        const msg = err instanceof Error ? err.message : String(err)
+        if (replaying() !== null) throw err
+        dbg('hook:subagent-stop', 'retire FAILED', { error: msg })
+        if (refusedAtAdmission(msg)) return; recordHookGap(dbPath, { hook: 'subagent-stop', sessionId: ref!.sessionId, agentId: lane!.agentId, agentType: agentType ?? null, at, error: msg, lost: STOP_LOST.retireOnly })
       } finally { if (w) w.close() }
     }
   } catch (error) {
+    // D912: a replayed stop's failure is its replay's (rolled back whole, an
+    // attempt spent); a live hook's is logged and its exit code stays 0.
+    if (replaying() !== null) throw error
     if (error instanceof Error) console.error(`[treecontext-hook] subagent-stop error: ${error.message}`)
   }
 }
@@ -583,6 +600,9 @@ async function workflowLaneStop(dbPath: string, ref: LaneRef, content: string | 
     // Refused by an outage before anything of the stop landed (admission.ts):
     // the whole stop waits beside the store; nothing is staged in its place.
     if (refusedAtAdmission(err instanceof Error ? err.message : String(err))) return true
+    // D912: replayed, the lane's stop is the replay's; never staged as a
+    // plain subagent's report in its place.
+    if (replaying() !== null) throw err
     dbg('hook:subagent-stop', 'workflow lane stop FAILED — the report is staged', { error: err instanceof Error ? err.message : String(err) })
     return false
   } finally {

@@ -834,6 +834,39 @@ describe('the link decision (round six: D906, Argon 9, 13, 14, 15)', () => {
       db.close()
     } finally { undo() }
   })
+  // R-8: the guard reads ANY start of the session waiting beside the store,
+  // whatever its source, not only a /clear's: a /branch held by an outage is
+  // linked by its own start's replay (D899), never as a fork of an unseen one.
+  it('Argon 15A (R-8): a /branch whose start waits beside the store (an outage) is never linked as a fork of an unseen start by a live event naming its original\'s subagent', async () => {
+    const { linkForkAtEvent } = await import('../src/hooks/fork-event.js')
+    const { resolveDbPath } = await import('../src/hooks/shared.js')
+    const { pendHeldEvent, eventLedgerId, DOOR_EVENT_KIND } = await import('../src/persistence/held-events.js')
+    const { mkdirSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const home = mkdtempSync(join(tmpdir(), 'tc-fguard-home-')); dirs.push(home)
+    const proj = mkdtempSync(join(tmpdir(), 'tc-fguard-proj-')); dirs.push(proj)
+    const undo = inHome(home)
+    try {
+      const dbPath = resolveDbPath(proj)
+      mkdirSync(dirname(dbPath), { recursive: true })
+      const st = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(dbPath)), ownsDatabase: true, retentionInterval: 1_000_000 }); await st.close()
+      const db = new DatabaseSync(dbPath)
+      registerSelf(db as never, 'S1', self, 100)
+      launch(db, 't1', 'r1', 'S1', 110); lane(db, 'S1', 'a2', 'r1', 111)
+      // S2's start, a /branch of S1, kept whole beside the store by an outage.
+      const start = { hook_event_name: 'SessionStart', session_id: 'S2', cwd: proj, source: 'fork' }
+      expect(pendHeldEvent(dbPath, {
+        kind: DOOR_EVENT_KIND, sessionId: 'S2', agentId: null, agentType: null, payload: JSON.stringify(start), cut: null, receivedAt: 120, ledgerId: eventLedgerId(DOOR_EVENT_KIND, start, 120),
+        door: { hook: 'session-start', shape: 'whole', namespace: null, client: 'claude-code', schema: null, outage: 'database is locked', extra: { predecessor: null, source: 'fork' } },
+      })).toBe('whole')
+      // S1's subagent stops under S2's id before the drain (the client sends the late stop under the branch).
+      linkForkAtEvent({ session_id: 'S2', cwd: proj, hook_event_name: 'SubagentStop', agent_id: 'a2', agent_type: 'workflow-subagent', last_assistant_message: 'done' })
+      expect(forkLinkOf(db as never, 'S2')).toBeNull()
+      expect(db.prepare("SELECT 1 FROM session_registry WHERE session_id = 'S2' AND agent_id = ''").all()).toEqual([])
+      expect(ownerOfTask(db, 't1')).toBe('S1')
+      db.close()
+    } finally { undo() }
+  })
   it('Argon 15B: below the worker schema no worker-linked marker is written, so the event after the upgrade looks again', async () => {
     const src = readFileSync(join(process.cwd(), 'src/hooks/fork-event.ts'), 'utf8')
     const body = src.slice(src.indexOf('function linkWorkerClientSession'), src.indexOf('/** What an event names of a session'))

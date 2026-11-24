@@ -503,12 +503,23 @@ export function recordableClientProcess(pid: number, identity: (pid: number) => 
  * session that had ended or been found gone and starts again (a resume) is
  * live again: its end is cleared in the same statement. Returns whether a
  * process was recorded.
+ *
+ * `readings`: the process as read when the start was received, by the hook
+ * whose parent it was (a start held through an outage, replayed later by
+ * the server, R-1): recorded as read then, never read again, so a client
+ * that exited before the replay is still the session's process and a later
+ * start finds the session gone; a pid used again since is another process,
+ * its start told apart from the one recorded.
  */
-export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid: number, o: { probe?: ProcessProbe; recordable?: (pid: number) => boolean; at?: number; source?: string } = {}): boolean {
+export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid: number, o: {
+  probe?: ProcessProbe; recordable?: (pid: number) => boolean; at?: number; source?: string
+  readings?: { host: string | null; start: number | null; token: string | null; ns: string | null }
+} = {}): boolean {
   if (!hasRegistry(db) || !registryHasColumn(db, 'pid') || !registryHasColumn(db, 'ended')) return false
   const probe = o.probe ?? hostProbe
-  const ok = (o.recordable ?? recordableClientProcess)(pid)
-  const r = ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }
+  const given = o.readings
+  const ok = given !== undefined || (o.recordable ?? recordableClientProcess)(pid)
+  const r = given !== undefined ? given : ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }
   const ns = registryHasColumn(db, 'proc_ns')
   // A session started again under its id (a resume, a /restart; never a
   // compaction, which is the same life going on): its latest life begins
@@ -528,7 +539,7 @@ export function recordSessionProcess(db: RegistryHandle, sessionId: string, pid:
         noticed_at = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_at END,
         noticed_by = CASE WHEN ended IN (?, ?) THEN NULL ELSE noticed_by END
       WHERE session_id = ? AND agent_id = ''`,
-  ).run(ok ? probe.host() : null, ok ? pid : null, r.start, r.token, ...(ns ? [r.ns] : []), ...(again ? [o.at!, o.at!] : []),
+  ).run(given !== undefined ? given.host : ok ? probe.host() : null, ok ? pid : null, r.start, r.token, ...(ns ? [r.ns] : []), ...(again ? [o.at!, o.at!] : []),
     SESSION_ENDED_BY_EVENT, SESSION_GONE, SESSION_ENDED_BY_EVENT, SESSION_GONE, SESSION_ENDED_BY_EVENT, SESSION_GONE, sessionId)
   return ok
 }

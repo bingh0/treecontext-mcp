@@ -7,7 +7,7 @@
  * when its graph is loaded changed.
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import { payloadWriter, openHookDb, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT } from './shared.js'
+import { payloadWriter, openHookDb, STOP_GUARD_TIMEOUT_MS, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
 import { hookStoreOn } from './hook-store.js'
 import { recordHookGap } from './gap-ledger.js'
 import { workflowLaunchOf, unwaitAgentToolSubagent, type WorkflowLaunch } from '../workflow-runs.js'
@@ -91,7 +91,7 @@ export async function toolCallAtDoor(c: {
   // D570, D656: the field check's signs at a launch (a result with no run
   // id; a script naming no agent type), at the launch's own moment.
   if (!failed && tool_name === 'Workflow' && typeof session_id === 'string' && session_id !== '') {
-    noteOnRegistry(dbPath, (db) => { checkLaunch(db, { toolName: tool_name, response: tool_output, toolInput: tool_input, transcriptPath: input['transcript_path'], at, run: launch?.run ?? null }); return true }, 'the field check of a launch')
+    noteOnRegistry(dbPath, (db) => { checkLaunch(db, { toolName: tool_name, response: tool_output, toolInput: tool_input, transcriptPath: input['transcript_path'], at, run: launch?.run ?? null }); return true }, 'the field check of a launch', null)
   }
   // The one wait of the hook: nothing below applies to the Workflow tool's
   // own call (a reply, the Agent tool's result), so the hook ends with it.
@@ -103,10 +103,13 @@ export async function toolCallAtDoor(c: {
   // call (a structured reply, the hand-back tool) is kept on its
   // registration, the evidence its stop's summary is read from: the stop
   // event does not carry it.
-  const { agentId: callerAgent } = payloadWriter(input)
+  const { agentId: callerAgent, agentType: callerType } = payloadWriter(input)
+  // What a registry note that fails loses is a gap of this event (R-3).
+  const gapOf = (lost: string): NoteGap => ({ sessionId: typeof session_id === 'string' ? session_id : null, agentId: callerAgent ?? null, agentType: callerType ?? null, at, lost })
   const reply = failed || isCodexHook() ? null : replyOfCall(tool_name, tool_input)
   if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {
-    noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: callerAgent }), agentId: callerAgent }, reply, at), 'reply held')
+    noteOnRegistry(dbPath, (db) => recordReply(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: callerAgent }), agentId: callerAgent }, reply, at), 'reply held',
+      gapOf(`The reply it gave through its ${tool_name} call was not kept on its registration, so its stop has no reply to write as its summary; the call's own row holds it.`))
   }
 
   // D507, D530: a Bash call whose command runs `treecontext run`, made by a
@@ -119,7 +122,8 @@ export async function toolCallAtDoor(c: {
     ? startingCallOf({ toolName: tool_name, toolInput: tool_input, response: tool_output, callId: toolUseId ?? null, at, durationMs: input['duration_ms'], failed: failed || input['is_interrupt'] === true })
     : null
   if (starting !== null) {
-    noteOnRegistry(dbPath, (db) => noteStartingCall(db, { sessionId: callerAgent ? actingSessionOf(db, dbPath, { sessionId: session_id as string, agentId: callerAgent }) : session_id as string, agentId: callerAgent ?? null, call: starting }), 'a worker\'s starting call noted')
+    noteOnRegistry(dbPath, (db) => noteStartingCall(db, { sessionId: callerAgent ? actingSessionOf(db, dbPath, { sessionId: session_id as string, agentId: callerAgent }) : session_id as string, agentId: callerAgent ?? null, call: starting }), 'a worker\'s starting call noted',
+      gapOf(`Its ${tool_name} call that started a headless worker was not noted on its registration, so the worker is not tied to the call that started it.`))
   }
 
   // D669: the Agent tool's result names the subagent it ran (its return,
@@ -127,7 +131,8 @@ export async function toolCallAtDoor(c: {
   // workflow's, and a lane that waited for its run is a plain one again.
   const named = failed || isCodexHook() ? null : agentToolNamed(tool_name, tool_output)
   if (named && typeof session_id === 'string' && session_id !== '') {
-    noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, actingSessionOf(db, dbPath, { sessionId: session_id, agentId: named }), named, at), 'agent-tool subagent is no workflow\'s')
+    noteOnRegistry(dbPath, (db) => unwaitAgentToolSubagent(db, actingSessionOf(db, dbPath, { sessionId: session_id, agentId: named }), named, at), 'agent-tool subagent is no workflow\'s',
+      gapOf(`The subagent ${named} the Agent tool's result names was not marked as the Agent tool's, so it may still read as waiting for a workflow's run.`))
   }
 
   // D330: the pointer to a leg's return rides on the Agent tool's result.
@@ -136,7 +141,8 @@ export async function toolCallAtDoor(c: {
   // foreground is over; one still live sent no stop event (a turn limit,
   // a stop the client did not report): settled now, by this event.
   if (spawned && typeof session_id === 'string' && session_id !== '' && !isCodexHook()) {
-    noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: spawned }), agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return')
+    noteOnRegistry(dbPath, (db) => settleSubagent(db, { sessionId: actingSessionOf(db, dbPath, { sessionId: session_id, agentId: spawned }), agentId: spawned }, { at, by: NOTICED_BY_AGENT_RETURN }), 'agent-tool subagent settled at its return',
+      gapOf(`The subagent ${spawned} the Agent tool ran was not settled at its return, so it reads as live until its session next starts.`))
   }
   if (spawned && typeof session_id === 'string') {
     const line = legPointerFor(dbPath, session_id, spawned, { resolveOwner: true })
@@ -151,18 +157,30 @@ export async function toolCallAtDoor(c: {
   }
 }
 
+/** What a registry note that could not be written loses, for its gap row. */
+interface NoteGap { sessionId: string | null; agentId: string | null; agentType: string | null; at: number; lost: string }
+
 /** One registry write of a subagent's ending evidence, on its own short
- *  connection and the hook's budget; a store that cannot take it loses only
- *  this evidence (the call's own row is staged above), said in the debug
- *  log. */
-function noteOnRegistry(dbPath: string, write: (db: DatabaseType) => boolean, what: string): void {
+ *  connection and what is left of the hook's budget (the call's row's
+ *  connection is closed by now, so a fresh 7 s would stack, R-3). A store
+ *  that cannot take it after the call's own row landed loses this evidence:
+ *  a capture-gap row says what (D564, D314; the coordinator's decision under
+ *  D878 on R-3), never only the debug log. A field check's sighting (`gap`
+ *  null) is a diagnostic of the client, its loss said in the debug log.
+ *  Replayed, a note that fails is the replay's (D912 names "a registry
+ *  note"): rolled back whole, an attempt spent. */
+function noteOnRegistry(dbPath: string, write: (db: DatabaseType) => boolean, what: string, gap: NoteGap | null): void {
   let db: DatabaseType | null = null
   try {
-    db = openHookDb(dbPath)
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
     const done = write(db)
     dbg('hook:post-tool', done ? what : `${what}: nothing to change`)
   } catch (err) {
-    dbg('hook:post-tool', `${what} FAILED`, { error: err instanceof Error ? err.message : String(err) })
+    const error = err instanceof Error ? err.message : String(err)
+    dbg('hook:post-tool', `${what} FAILED`, { error })
+    if (gap === null) return
+    if (replaying() !== null) throw err
+    recordHookGap(dbPath, { hook: 'post-tool-use', ...gap, error })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
   }
@@ -178,7 +196,9 @@ async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: Work
   const { agentId, agentType } = payloadWriter(input)
   let db: DatabaseType | null = null
   try {
-    db = openHookDb(dbPath)
+    // What is left of the hook's budget: the call's row and the field
+    // check's note were written on connections closed by now (R-3).
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
     const opened = await hookStoreOn(db, dbPath, sessionId, HOOK_STARTED_AT)
     if (!opened || 'refused' in opened) {
       const why = opened && 'refused' in opened ? opened.refused : 'the store carries no registry for legs and runs'

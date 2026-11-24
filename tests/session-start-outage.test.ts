@@ -25,6 +25,7 @@ import { IngestionLoop } from '../src/server/ingestion.js'
 import { DOOR_EVENT_KIND, PENDING_HARD_BYTES, heldEventOfLine, pendHeldEvent, readPendingLines } from '../src/persistence/held-events.js'
 import { listPendingFiles, publishPending, rewritePending } from '../src/persistence/pending-events.js'
 import { HOOK_DB_TIMEOUT_MS } from '../src/hooks/shared.js'
+import { SESSION_GONE, sessionGoneNoticer } from '../src/session-ends.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { runHook, type HookRun } from './journal/capture-harness.js'
 import { lockStore, killAndReap } from './journal/run-world.js'
@@ -250,24 +251,74 @@ describe.skipIf(process.platform !== 'linux')('the client\'s process of a held s
     expect(pidOf(w, 'under-a-client')).toBe(c.pid)
   }, LONG)
 
-  it('the pid at the replay belongs to another process than the one the start met (its start told apart): no process is recorded', async () => {
+  // R-1 (D528): the process recorded is the one that sent the start, as the
+  // hook read it then, its parent; a pid used again since is another
+  // process, whose start is not the one recorded, so it is never taken for
+  // the session's: the next start finds the session gone.
+  it('the pid at the replay belongs to another process than the one the start met (its start told apart): the process the start met is recorded as read then, and the next start finds the session gone, never taking the pid\'s new process for it', async () => {
     const w = world()
     const wo = await openWorkflow(w, 2)
     fire(w, wiredLines(wo, 0, 12))
     await lockWrites(w)
-    await startUnderAClient(w, recordedStart(w, wo.events, 'pid-used-again', 'startup'))
+    const c = await startUnderAClient(w, recordedStart(w, wo.events, 'pid-used-again', 'startup'))
     // The held line as a start met by an earlier process of that pid would
     // have written it: another start of the process (composed in its file).
     for (const f of listPendingFiles(w.dbPath!)) {
-      const e = JSON.parse(f.text) as { door?: { extra?: { proc?: { start: number | null; token: string | null } } } }
+      const e = JSON.parse(f.text) as { door?: { extra?: { proc?: { start: number | null; token: string | null; ns?: string | null } } } }
       if (!e.door?.extra?.proc) continue
-      e.door.extra.proc = { start: (e.door.extra.proc.start ?? 0) - 3600, token: 'another-boot:1' }
+      // Its numbering of processes as read then, kept: the same machine.
+      e.door.extra.proc = { ...e.door.extra.proc, start: (e.door.extra.proc.start ?? 0) - 3600, token: 'another-boot:1' }
       expect(rewritePending(f.path, JSON.stringify(e))).toBe(true)
     }
     await unlock(w)
     await drain(w.dbPath!)
     expect(selfOf(w, 'pid-used-again')).toHaveLength(1)
-    expect(pidOf(w, 'pid-used-again')).toBeNull()
+    expect(pidOf(w, 'pid-used-again')).toBe(c.pid)
+    expect(rowsOf(w.dbPath!, "SELECT proc_start_token FROM session_registry WHERE session_id = ? AND agent_id = ''", 'pid-used-again')).toEqual([{ proc_start_token: 'another-boot:1' }])
+    runHook(w, 'session-start', recordedStart(w, wo.events, 'next-session', 'startup'))
+    expect(rowsOf(w.dbPath!, "SELECT ended, noticed_by FROM session_registry WHERE session_id = ? AND agent_id = ''", 'pid-used-again'))
+      .toEqual([{ ended: SESSION_GONE, noticed_by: sessionGoneNoticer('next-session') }])
+  }, LONG)
+
+  it('the client killed before the drain: the process the start met is recorded as read then, and the next session\'s start finds the session gone and settles it (D528)', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    await lockWrites(w)
+    const c = await startUnderAClient(w, recordedStart(w, wo.events, 'killed-client', 'startup'))
+    // A subagent of the held session, started under the lock: it waits behind the start.
+    runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', session_id: 'killed-client', agent_id: 'akilledclientsub', agent_type: 'general-purpose' })
+    await c.kill()
+    await unlock(w)
+    await drain(w.dbPath!)
+    expect(pidOf(w, 'killed-client')).toBe(c.pid)
+    expect(rowsOf(w.dbPath!, "SELECT ended FROM session_registry WHERE session_id = 'killed-client'")).toEqual([{ ended: null }, { ended: null }])
+    runHook(w, 'session-start', recordedStart(w, wo.events, 'next-session', 'startup'))
+    expect(rowsOf(w.dbPath!, "SELECT ended, noticed_by FROM session_registry WHERE session_id = ? AND agent_id = ''", 'killed-client'))
+      .toEqual([{ ended: SESSION_GONE, noticed_by: sessionGoneNoticer('next-session') }])
+    expect(rowsOf(w.dbPath!, "SELECT ended IS NOT NULL AS settled FROM session_registry WHERE session_id = 'killed-client' AND agent_id = 'akilledclientsub'")).toEqual([{ settled: 1 }])
+  }, LONG)
+})
+
+describe('a held start\'s writes at its replay are the replay\'s (D912)', () => {
+  it('D912: the client\'s process the store refuses to record at the replay rolls the start back and spends an attempt; recorded once taken', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    fire(w, wiredLines(wo, 0, 12))
+    await lockWrites(w)
+    runHook(w, 'session-start', recordedStart(w, wo.events, 'refused-process', 'startup'))
+    await unlock(w)
+    const raw = new DatabaseSync(w.dbPath!)
+    try { raw.exec("CREATE TRIGGER no_process BEFORE UPDATE OF pid ON session_registry WHEN NEW.session_id = 'refused-process' BEGIN SELECT RAISE(ABORT, 'refused for the test'); END") } finally { raw.close() }
+    await new IngestionLoop(w.store!, { batchSize: 50, storePath: w.dbPath!, hookGapGraceMs: 0 }).ingestBatch()
+    const start = readPendingLines(w.dbPath!).map(heldEventOfLine).find((e) => e.kind === DOOR_EVENT_KIND && e.sessionId === 'refused-process')
+    expect(start?.attempts).toBe(1)
+    expect(selfOf(w, 'refused-process')).toEqual([])
+    const raw2 = new DatabaseSync(w.dbPath!)
+    try { raw2.exec('DROP TRIGGER no_process') } finally { raw2.close() }
+    await drain(w.dbPath!)
+    expect(selfOf(w, 'refused-process')).toHaveLength(1)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
   }, LONG)
 })
 

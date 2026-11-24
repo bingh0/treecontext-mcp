@@ -709,7 +709,7 @@ export class IngestionLoop {
         const afterLanding = async (): Promise<void> => {
           const ends = resumeEnds.splice(0)
           if (ends.length === 0) return
-          const { awaitsPromptPath, markResumeEndLinks, forgetAwaitsPrompt } = await import('../hooks/fork-event.js')
+          const { awaitsPromptPath, markResumeEndLinks, forgetAwaitsPrompt, forgetForkMarkers } = await import('../hooks/fork-event.js')
           for (const e of ends) {
             let p: Record<string, unknown> = {}
             try { p = JSON.parse(e.payload) as Record<string, unknown> } catch { continue }
@@ -723,6 +723,11 @@ export class IngestionLoop {
           // prompt id's marker goes, after the batch's "resume" ends above
           // (session-end.ts lets it go at once only for an end that acted).
           for (const e of ends) { try { forgetAwaitsPrompt(storePath, e.sessionId) } catch { /* left beside the store */ } }
+          // R-4: the fork pre-step's markers of a session whose end waited
+          // beside the store go once that end has landed (F9's caveat), never
+          // at the live end that only waited: the replays of the session's
+          // earlier events, landed before its end in family order, read them.
+          for (const e of ends) { try { forgetForkMarkers(storePath, e.sessionId) } catch { /* left beside the store */ } }
         }
         const grace = this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}
         const raw = (this.ctx.store.database as { raw?: DatabaseSync }).raw

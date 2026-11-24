@@ -258,10 +258,17 @@ export function forkPreStepAtReplay(db: DatabaseType, dbPath: string, input: Rec
     const sessionId = input['session_id']
     if (typeof sessionId !== 'string' || sessionId === '' || isCodexHook()) return
     const named = namedBy(input)
-    if (named.agent === null && named.notified === null && named.listed.length === 0) return
     const pending = readPending(dbPath, sessionId)
+    // R-4: a fork whose origin is not known yet (D905: its start's
+    // transcript held no provenance row) has its transcript read again at a
+    // replayed event as at a live one, under the marker's own bound
+    // (transcriptRetryDue), whatever the event names: a fork whose later
+    // events all waited out an outage, ended inside it, is still told apart.
+    const retry = pending !== null && pending.kind === 'unknown' && transcriptRetryDue(pending, Date.now())
+    if (!retry && named.agent === null && named.notified === null && named.listed.length === 0) return
     if (pending === null && readChecked(dbPath, sessionId) === 'known') return
-    linkOn(db, dbPath, sessionId, input, named, { pending: pending !== null, retry: false, cwd: typeof input['cwd'] === 'string' ? input['cwd'] : undefined, replay: true, at })
+    if (retry) markForkPending(dbPath, sessionId, pending.kind, { ...pending, reads: pending.reads + 1, last: Date.now() })
+    linkOn(db, dbPath, sessionId, input, named, { pending: pending !== null, retry, cwd: typeof input['cwd'] === 'string' ? input['cwd'] : undefined, replay: true, at })
   } catch (err) {
     dbg('hook:fork', 'a replayed event could not link its fork — a later event may', { error: err instanceof Error ? err.message : String(err) })
   }
