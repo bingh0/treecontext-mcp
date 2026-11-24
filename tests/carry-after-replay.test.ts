@@ -128,9 +128,9 @@ describe('a /clear linked before the earlier session\'s held start: the start re
     } finally { raw.close() }
   })
 
-  it('a replayed start of the earlier session after its successor started (started again elsewhere) leaves it unmarked (D966)', async () => {
+  it('a replayed start of the earlier session after its successor started leaves it unmarked; so does an old start replayed once it was started again elsewhere after the link (D966)', async () => {
     const { registerSelf } = await import('../src/persistence/session-registry.js')
-    const { recordClearLink } = await import('../src/session-ends.js')
+    const { recordClearLink, markStartedAgain } = await import('../src/session-ends.js')
     const raw = await store()
     try {
       registerSelf(raw as never, 'S2', MAIN, 110)
@@ -139,6 +139,18 @@ describe('a /clear linked before the earlier session\'s held start: the start re
       carryAfterReplay(raw as never, 'S1', 120, { ownStart: true })
       expect(carriedOf(raw, 'S1', '')).toBeNull()
     } finally { raw.close() }
+    const raw2 = await store()
+    try {
+      registerSelf(raw2 as never, 'S1', MAIN, 90)
+      registerSelf(raw2 as never, 'S2', MAIN, 110)
+      recordClearLink(raw2 as never, 'S2', 'S1', { met: null })
+      // S1 resumed in another terminal at 150, recorded live; then a start
+      // of S1 from 100, held through an outage, is replayed.
+      markStartedAgain(raw2 as never, 'S1', 150, 'resume')
+      expect(carriedOf(raw2, 'S1', '')).toBeNull()
+      carryAfterReplay(raw2 as never, 'S1', 100, { ownStart: true })
+      expect(carriedOf(raw2, 'S1', '')).toBeNull()
+    } finally { raw2.close() }
   })
 })
 
