@@ -195,10 +195,10 @@ describe('the third outside review, C F-5: a subagent the branch finished, start
   /** S1 has a background Agent-tool subagent a1 live at its /branch into S2
    *  (moved); a1 ends in the branch; S1 is resumed in another terminal at
    *  T0 + 30 (its start again, recordSessionProcess). */
-  const branchedFinishedResumed = async (resume = true): Promise<CaptureWorld> => {
+  const branchedFinishedResumed = async (resume: boolean | 'door' = true): Promise<CaptureWorld> => {
     const w = await world()
     const { retireSubagent } = await import('../src/persistence/session-registry.js')
-    const { recordSessionProcess } = await import('../src/session-ends.js')
+    const { recordSessionProcess, markStartedAgain } = await import('../src/session-ends.js')
     onStore(w, (db) => {
       registerSelf(db as never, 'S1', self, T0)
       registerSubagent(db as never, 'S1', 'a1', 'Explore', self, T0 + 5)
@@ -207,7 +207,8 @@ describe('the third outside review, C F-5: a subagent the branch finished, start
       const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 11, startedAt: T0 + 11, start: 'seen', sign: 'test' } as ForkLink)
       expect(link.moved?.lanes.map((l) => `${l.agent}<-${l.from}`)).toEqual(['a1<-S1'])
       retireSubagent(db as never, 'S2', 'a1', T0 + 20)
-      if (resume) recordSessionProcess(db as never, 'S1', 999_999_999, { at: T0 + 30, source: 'resume', recordable: () => false })
+      if (resume === 'door') markStartedAgain(db as never, 'S1', T0 + 30, 'resume')
+      else if (resume) recordSessionProcess(db as never, 'S1', 999_999_999, { at: T0 + 30, source: 'resume', recordable: () => false })
     })
     return w
   }
@@ -228,6 +229,13 @@ describe('the third outside review, C F-5: a subagent the branch finished, start
     const w = await branchedFinishedResumed(false)
     dispatch(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
     expect(rowsOf(w)).toEqual([{ session_id: 'S2', stopped_at: null, ended: null }])
+  }, 120_000)
+
+  it('C F-5 live, the resume replayed from the door: a resume of the original that waited at an older store\'s door is replayed (sessionStartDoor: its latest start, the branch\'s "resume" end left as it was); a start under its id after that is the original\'s again', async () => {
+    const w = await branchedFinishedResumed('door')
+    onStore(w, (db) => { expect(db.prepare("SELECT ended, resumed_at FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get()).toMatchObject({ ended: 'session-end', resumed_at: T0 + 30 }) })
+    dispatch(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
+    expect(rowsOf(w)).toEqual([{ session_id: 'S1', stopped_at: null, ended: null }])
   }, 120_000)
 
   it('C F-5 at a replay, by the start\'s moment: one made after the link goes back to the original; one made before it (a late start of the original) stays with the branch', async () => {

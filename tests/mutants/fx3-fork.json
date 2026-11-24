@@ -54,6 +54,15 @@
   "note": "fx3-fork, item 2 (Carbon F-5 of the third outside review), 2026-11-24"
  },
  {
+  "name": "C F-5: a live start after a resume replayed from the door is not taken back",
+  "file": "src/fork-owner.ts",
+  "find": "(typeof self.resumed_at === 'number' && self.resumed_at >= link.at)",
+  "replace": "false",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "C F-5",
+  "note": "fx3-fork fourth pass, review's unlit guard: the resume's start replayed by sessionStartDoor (markStartedAgain) leaves the branch's 'resume' end, 2026-11-24"
+ },
+ {
   "name": "C F-5: the start resumes under the original without taking the row back (two registrations)",
   "file": "src/hooks/subagent-start.ts",
   "find": "if (back !== null) takeBackAtStart(db0, back, sessionId, agentId, at)",
