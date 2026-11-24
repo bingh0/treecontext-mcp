@@ -211,6 +211,18 @@ describe('repointBindings', () => {
     })
   })
 
+  it('B-1.5: a repoint as the first write of this build keeps the frozen copy: an older build writing afterwards is named (D979)', () => {
+    use(() => {
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: { '1111111111111111': { store: 'src-store', updatedAt: 1, source: 'path' } } }))
+      expect(repointBindings('src-store', 'dst-store')).toEqual({ changed: 1, persisted: true, health: 'ok' })
+      writeFileSync(bindingsPath, JSON.stringify({ version: 1, projects: {
+        '1111111111111111': { store: 'src-store', updatedAt: 1, source: 'path' },
+        '2222222222222222': { store: 'old-build-store', updatedAt: 2, source: 'path' },
+      } }))
+      expect(frozenBindingsChange()?.changed).toEqual([{ fingerprint: '2222222222222222', store: 'old-build-store', shadowed: false }])
+    })
+  })
+
   itPosix('a bindings directory another user can write is named with its mode, and left as it is', () => {
     use(() => {
       writeBindingFile(bindingsPath, 'aaaaaaaaaaaaaaa3', { store: 'x', updatedAt: 1, source: 'path' })

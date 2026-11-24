@@ -957,6 +957,7 @@ export function repointBindings(
       if (raw['store'] !== from || withFile.has(fp) || !/^[0-9a-f]{16}$/.test(fp)) continue
       try {
         if (!ensureDir(dir)) return { changed, persisted: false, health: 'symlink' }
+        keepFrozenCopy(dir) // D979: before a repoint's first publish
         if (publishExclusive(dir, entryPath(dir, fp), entryBody({ ...raw, store: to })) === 'published') changed++
         again = true
       } catch (err) {
