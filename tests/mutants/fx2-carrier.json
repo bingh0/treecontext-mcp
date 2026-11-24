@@ -214,5 +214,41 @@
   "test": "tests/forks-guards.test.ts",
   "filter": "in the events' order",
   "note": "fx2-carrier, cause 2 (R-14 with D988: a start replayed after the link), 2026-11-24"
+ },
+ {
+  "name": "R-13: re-carry of a lane ignores its life",
+  "file": "src/persistence/session-registry.ts",
+  "find": "stopped_at IS NULL${ended} AND ${life} <= ?`)\n    .run(to, sessionId, holder, bound)",
+  "replace": "stopped_at IS NULL${ended} AND ${life} <= ? + 1e9`)\n    .run(to, sessionId, holder, bound)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "a replayed launch and lane of 150",
+  "note": "fx2-carrier second pass: a survivor of its review"
+ },
+ {
+  "name": "R-5: own start marks the first successor, not the end of the walk",
+  "file": "src/persistence/session-registry.ts",
+  "find": ".run(line.at(-1)!, sessionId, first.started_at)",
+  "replace": ".run(line[1]!, sessionId, first.started_at)",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "cleared again before the start is replayed",
+  "note": "fx2-carrier second pass: a survivor of its review"
+ },
+ {
+  "name": "R-5: every replayed event counts as the own start",
+  "file": "src/hooks/door-replay.ts",
+  "find": "const ownStart = input['hook_event_name'] === 'SessionStart' && !input['agent_id']",
+  "replace": "const ownStart = true || input['hook_event_name'] === 'SessionStart' && !input['agent_id']",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "is not the session's own start never marks it",
+  "note": "fx2-carrier second pass: a survivor of its review"
+ },
+ {
+  "name": "R-14: joinable before the link of any successor",
+  "file": "src/workflow-runs.ts",
+  "find": "AND r.started_at >= l.launched_at), -1e308))",
+  "replace": "), -1e308))",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "two successors",
+  "note": "fx2-carrier second pass: a survivor of its review"
  }
 ]

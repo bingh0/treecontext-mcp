@@ -1167,6 +1167,17 @@ describe('the second outside review: a /clear line\'s readers read what each ses
     } finally { db.close() }
   })
 
+  it('R-14 in the events\' order, two successors (D988): a launch carried by the second /clear is still S1\'s to join for an event before that successor started, though the first successor started before it', async () => {
+    const db = await clearedThenResumed()
+    try {
+      registerSelf(db as never, 'S3', self, 200)
+      recordClearLink(db as never, 'S3', 'S1', { met: null })
+      expect({ ...carrierOf(db, 'workflow_launches', 'task_id', 't-new') as object }).toEqual({ session_id: 'S1', carried_by: 'S3' })
+      expect(joinableWorkflowRunsOf(db as never, 'S1', 170)).toEqual(['run-new'])
+      expect(joinableWorkflowRunsOf(db as never, 'S1', 210)).toEqual([])
+    } finally { db.close() }
+  })
+
   it('R-14, kept on the chain: a waiting lane of the earlier session that stopped before the /clear (never carried) is placed by the continuing session\'s run file', async () => {
     const { placeFromRunFile } = await import('../src/workflow-runs.js')
     const { db } = await fresh()

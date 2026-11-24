@@ -92,12 +92,14 @@ describe('cleared, resumed, cleared again: work begun before the first successor
       // what it began after S2: never moved back.
       raw.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t350', 'run-350', 'S1', 350)").run()
       raw.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('t150', 'run-150', 'S1', 150)").run()
+      registerSubagent(raw as never, 'S1', 'A350', 'workflow-subagent', MAIN, 350)
       registerSubagent(raw as never, 'S1', 'A150', 'workflow-subagent', MAIN, 150)
       expect([launchOf(raw, 't150'), carriedOf(raw, 'S1', 'A150')]).toEqual([{ session_id: 'S1', carried_by: 'S3' }, 'S3'])
       carryAfterReplay(raw as never, 'S1', 150)
       expect(launchOf(raw, 't150')).toEqual({ session_id: 'S1', carried_by: 'S2' })
       expect(carriedOf(raw, 'S1', 'A150')).toBe('S2')
       expect(launchOf(raw, 't350')).toEqual({ session_id: 'S1', carried_by: 'S3' })
+      expect(carriedOf(raw, 'S1', 'A350')).toBe('S3')
       expect(carriedOf(raw, 'S1', '')).toBe('S3')
     } finally { raw.close() }
   })
@@ -125,6 +127,23 @@ describe('a /clear linked before the earlier session\'s held start: the start re
       // A write of S1 that is no replay (a hook delayed on the lock): carried at its write.
       raw.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('tL', 'run-L', 'S1', 105)").run()
       expect(launchOf(raw, 'tL')).toEqual({ session_id: 'S1', carried_by: 'S2' })
+    } finally { raw.close() }
+  })
+
+  it('a successor cleared again before the start is replayed: the earlier session\'s own row names the end of the line, as the second link would have carried its mark (D969)', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { recordClearLink } = await import('../src/session-ends.js')
+    const raw = await store()
+    try {
+      registerSelf(raw as never, 'S2', MAIN, 110)
+      recordClearLink(raw as never, 'S2', 'S1', { met: null })
+      registerSelf(raw as never, 'S3', MAIN, 130)
+      recordClearLink(raw as never, 'S3', 'S2', { met: null })
+      registerSelf(raw as never, 'S1', MAIN, 100)
+      carryAfterReplay(raw as never, 'S1', 100, { ownStart: true })
+      expect(carriedOf(raw, 'S1', '')).toBe('S3')
+      raw.prepare("INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES ('tL', 'run-L', 'S1', 105)").run()
+      expect(launchOf(raw, 'tL')).toEqual({ session_id: 'S1', carried_by: 'S3' })
     } finally { raw.close() }
   })
 
@@ -195,6 +214,25 @@ describe('through the replayer of held events (R-13, R-5)', () => {
     onStore(w, (db) => {
       expect(carriedOf(db, 'S1', 'a50')).toBe('S2')
       expect(carriedOf(db, 'S1', '')).toBe('S3')
+    })
+  })
+
+  it('R-5: a replayed event that is not the session\'s own start never marks it: the earlier session showed life after its link, and a subagent\'s start of its from before the link, replayed, is carried alone', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { recordClearLink } = await import('../src/session-ends.js')
+    const w = await world()
+    onStore(w, (db) => {
+      registerSelf(db as never, 'S1', MAIN, T0)
+      registerSelf(db as never, 'S2', MAIN, T0 + 100)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+      expect(carriedOf(db, 'S1', '')).toBe('S2')
+    })
+    await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'go on' }, T0 + 120, 'r5-prompt')
+    onStore(w, (db) => { expect(carriedOf(db, 'S1', '')).toBeNull() })
+    await replay(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a50', agent_type: 'workflow-subagent' }, T0 + 50, 'r5-sub')
+    onStore(w, (db) => {
+      expect(carriedOf(db, 'S1', 'a50')).toBe('S2')
+      expect(carriedOf(db, 'S1', '')).toBeNull()
     })
   })
 
