@@ -1032,7 +1032,7 @@ describe('a session cleared, resumed and cleared again reads its lanes as the wh
     registerSubagent(db as never, 'S0', 'w1', 'workflow-subagent', where, 2)
     db.prepare("UPDATE session_registry SET workflow_run = 'r1' WHERE session_id = 'S0' AND agent_id = 'w1'").run()
     retireSubagent(db as never, 'S0', 'w1', 3)
-    // S0 was cleared into A1; resumed and cleared again into B1: two successors, the store-wide read takes the last.
+    // S0 was cleared into A1; resumed and cleared again into B1: two successors, every reader walks both (D1050).
     chainLink(db, 'A1', 'S0')
     chainLink(db, 'B1', 'S0')
     await store.insert('the lane\'s closing summary', {
@@ -1043,10 +1043,10 @@ describe('a session cleared, resumed and cleared again reads its lanes as the wh
     expect(store.subagentLanes('S0').map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
     const reply = await query({ query: 'closing' })
     expect(String(reply['lanes_with_no_summary'] ?? '')).not.toMatch(/has no summary|have no summary/)
-    // The run read and endingOf follow the FIRST successor, as at 71e09c5 (on purpose for now; an open question
-    // for the release gate): they agree with each other, and say the lane stopped leaving no summary.
-    expect(lanesOfRun(db as never, 'r1').map((l) => l.outcome)).toEqual([OUTCOME_NO_SUMMARY])
-    expect(endingOf(db as never, 'S0', 'w1')?.outcome).toBe(OUTCOME_NO_SUMMARY)
+    // The run read and endingOf look in both successors too (C F-4, D1050 closes the question this row
+    // once left open for the release gate): every reader agrees, the lane ended with its summary.
+    expect(lanesOfRun(db as never, 'r1').map((l) => l.outcome)).toEqual([OUTCOME_WITH_SUMMARY])
+    expect(endingOf(db as never, 'S0', 'w1')?.outcome).toBe(OUTCOME_WITH_SUMMARY)
   })
 })
 

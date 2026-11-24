@@ -70,5 +70,41 @@
   "test": "tests/workflow-placement.test.ts",
   "filter": "C F-9",
   "note": "fx3-readers item 5 (C F-9, D904): unplacedOf takes the fork origin's /clear line"
+ },
+ {
+  "name": "C F-4: restamp walks one /clear successor",
+  "file": "src/subagent-endings.ts",
+  "find": "for (const k of later.all(JSON.stringify(cur)) as Array<{ key: string }>) {",
+  "replace": "for (const k of (later.all(JSON.stringify(cur)) as Array<{ key: string }>).slice(0, 1)) {",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "restamp: the lane's rows under the second successor",
+  "note": "fx3-readers item 6 (C F-4, D1050): sessionsContinuing walks every successor; the test tries both orders of the successors' ids"
+ },
+ {
+  "name": "C F-4: ownerOf's candidate origins walk one /clear successor",
+  "file": "src/fork-owner.ts",
+  "find": "for (const k of later.all(JSON.stringify(queue[i]!)) as Array<{ key: string }>) {",
+  "replace": "for (const k of (later.all(JSON.stringify(queue[i]!)) as Array<{ key: string }>).slice(0, 1)) {",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "ownerOf: a late event under S1",
+  "note": "fx3-readers item 6 (C F-4, D1050): candidateOrigins"
+ },
+ {
+  "name": "C F-4: the store-wide lanes walk one /clear successor",
+  "file": "src/subagent-endings.ts",
+  "find": "for (const n of next.get(JSON.stringify(out[i]!)) ?? []) if",
+  "replace": "for (const n of (next.get(JSON.stringify(out[i]!)) ?? []).slice(0, 1)) if",
+  "test": "tests/search-aside.test.ts",
+  "filter": "SECOND /clear successor",
+  "note": "fx3-readers item 6 (C F-4, D1050): chainReader"
+ },
+ {
+  "name": "C F-4: a run's history walks one /clear successor",
+  "file": "src/fork-history-read.ts",
+  "find": "const clears = (later.all(JSON.stringify(cur)) as Array<{ key: string }>).map((k) => k.key.slice('session_chain:'.length))",
+  "replace": "const clears = (later.all(JSON.stringify(cur)) as Array<{ key: string }>).slice(0, 1).map((k) => k.key.slice('session_chain:'.length))",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "a run's history from S1 reads both continuations",
+  "note": "fx3-readers item 6 (C F-4, D1050): runConversationFrom"
  }
 ]

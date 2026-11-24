@@ -70,20 +70,21 @@ function anyForkLinked(db: RegistryHandle): boolean {
 }
 
 /** The sessions a link that moved work of `s`'s /clear line can have as
- *  its origin: every session continuing a session of that line. */
+ *  its origin: every session continuing a session of that line, each
+ *  successor of a session cleared, resumed and cleared again breadth
+ *  first (C F-4, D1050). */
 function candidateOrigins(db: RegistryHandle, s: string): string[] {
   const out = new Set<string>()
-  let later: { get(...a: unknown[]): unknown } | null = null
-  try { later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ?") } catch { later = null }
+  let later: { all(...a: unknown[]): unknown[] } | null = null
+  try { later = db.prepare("SELECT key FROM store_config WHERE key LIKE 'session_chain:%' AND value = ? ORDER BY key") } catch { later = null }
   for (const x of registryChainOf(db, s)) {
     out.add(x)
-    let cur = x
-    for (let i = 0; i < MAX_HOPS && later !== null; i++) {
-      const next = later.get(JSON.stringify(cur)) as { key: string } | undefined
-      if (!next) break
-      cur = next.key.slice('session_chain:'.length)
-      if (out.has(cur)) break
-      out.add(cur)
+    const queue = [x]
+    for (let i = 0; i < queue.length && i < MAX_HOPS && later !== null; i++) {
+      for (const k of later.all(JSON.stringify(queue[i]!)) as Array<{ key: string }>) {
+        const n = k.key.slice('session_chain:'.length)
+        if (!out.has(n)) { out.add(n); queue.push(n) }
+      }
     }
   }
   return [...out]

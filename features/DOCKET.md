@@ -7137,3 +7137,12 @@ D1020 2026-11-24 [I] amends D489
   serves: N33 N35
   touches: D489 D669 D966 D969 D988 D1006
 # the coordinator's brief for the first pass of the second outside review's fixes (unit fx2-carrier), finding R-14 as triaged: decided as the triage recommended under the owner's delegation (D878), as D1006 ruled for lists (workflow-runs.ts joinableWorkflowRunsOf); the events' order added by the builder, after tests/upgrade-window.test.ts showed a replayed start counted after the link. For the owner: after a /clear, a new subagent joins only the workflows its own session holds; a resumed earlier session and its successor never count each other's workflows
+
+D1050 2026-11-24 [I] amends D903
+  pre:   a session was cleared into a continuing session, resumed (its own conversation again, `D969`), and cleared again, so two sessions each continue it across a `/clear` [I]
+  trig:  a reader walks forward from the session for rows of an agent or a task: a lane's sessions (its summary, its census, its ending), the restamp of a lane placed late, a leg's return, the owner of an event naming moved work (`D904`), a run's history [I]
+  resp:  every `/clear` successor is walked, breadth first, each with its own line, within the walk's bound: the rows a lane or a launch wrote sit under the continuation that held it (`D966`), and a row of the other continuation never matches its agent or task id; every such reader takes the same walk, so the run read, the census, the count line and the list agree; the one reader that needs a single session, the origin a late fork link names on a store that keeps no holder, keeps the old walk of one successor (with the carrier the origin is the stored holder) [I]
+  sib:   none -- a lane's rows under the second continuation left out of its run, its export and its census, and a fork of the second continuation missed by the owner of a late event, the first successor chosen by the store's scan, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D903 D904 D966 D969 D987
+# the coordinator's brief for the third pass of the second outside review's fixes (unit fx3-readers), finding C F-4 as triaged: decided as the triage recommended under the owner's delegation (D878) ("look in both continuations": yes); closes the release gate's open question the code named (the two readers that took different successors on purpose); tests/search-aside.test.ts and tests/forks-guards.test.ts changed their one-successor expectations on purpose
