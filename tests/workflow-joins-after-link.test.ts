@@ -23,7 +23,7 @@ import { maxSupportedVersion } from '../src/persistence/migrations/index.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { registerSelf } from '../src/persistence/session-registry.js'
-import { recordClearLink } from '../src/session-ends.js'
+import { recordClearLink, markStartedAgain } from '../src/session-ends.js'
 import { startOrResume } from '../src/subagent-endings.js'
 import { placeAtStart, WORKFLOW_SUBAGENT_TYPE } from '../src/workflow-runs.js'
 
@@ -146,5 +146,75 @@ describe('C F-7: a launch after a /clear never takes a lane the /clear carried (
   })
   it('carried lane after a lost prompt: joined 0, the lane still waits for a launch of its own session', async () => {
     expect(await setup(false)).toEqual({ joined: 0, a1: { session_id: 'S1', carried_by: 'S2', workflow_run: null, workflow_wait: 1 } })
+  })
+})
+
+describe('N F-9: a start of the middle session of two /clears, replayed after the second link, joins the run its session held at its moment (D988, D1020)', () => {
+  async function run(hops: 1 | 2): Promise<CaptureWorld> {
+    const w = await world()
+    sessions(w, true)
+    if (hops === 2) onStore(w, (db) => {
+      registerSelf(db as never, 'S3', MAIN, T0 + 40)
+      recordClearLink(db as never, 'S3', 'S2', { met: null })
+    })
+    await replay(w, 'user-prompt-submit', 'whole', prompt('S1'), T0 + 1, 'p1')
+    await replay(w, 'post-tool-use', 'door', launch('S1', 'R1', 'T1'), T0 + 10, 'l1')
+    await replay(w, 'user-prompt-submit', 'whole', prompt('S2'), T0 + 21, 'p2')
+    await replay(w, 'subagent-start', 'whole', subStart('S2', 'A2'), T0 + 25, 'a2')
+    return w
+  }
+  it('control, one /clear: the subagent of S2 joins the run S1 launched and the /clear carried to S2', async () => {
+    const w = await run(1)
+    expect(launchOf(w, 'T1')).toEqual({ session_id: 'S1', carried_by: 'S2' })
+    expect(laneOf(w, 'A2')).toMatchObject({ session_id: 'S2', workflow_run: 'R1' })
+  })
+  it('two /clears, the second linked before the drain: the same start joins R1, carried on to S3 with it', async () => {
+    const w = await run(2)
+    expect(launchOf(w, 'T1')).toEqual({ session_id: 'S1', carried_by: 'S3' })
+    expect(laneOf(w, 'A2')).toMatchObject({ session_id: 'S2', carried_by: 'S3', workflow_run: 'R1' })
+  })
+})
+
+describe('N F-9\'s bounds: joinableWorkflowRunsOf down the /clear line', () => {
+  // The store's own writers in the order the hooks make them live; the
+  // question asked is the replayed start's (`at`).
+  async function line(): Promise<{ db: DatabaseSync; joinable: (s: string, at: number) => string[] }> {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-joins-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const store = await FlatStore.open({ database: openNodeSqlite(join(dir, 's.db')) })
+    defers.push(() => store.close())
+    const db = store.store.database
+    const { joinableWorkflowRunsOf } = await import('../src/workflow-runs.js')
+    return { db: db as unknown as DatabaseSync, joinable: (s, at) => joinableWorkflowRunsOf(db, s, at) }
+  }
+  const open = (db: DatabaseSync, session: string, run: string, at: number): void => {
+    db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(`t-${run}`, run, session, at)
+  }
+  it('a launch of S1 made after S2 started (S1 resumed elsewhere, D966 R1) is never S2\'s, at any moment', async () => {
+    const { db, joinable } = await line()
+    registerSelf(db as never, 'S1', MAIN, 0)
+    registerSelf(db as never, 'S2', MAIN, 20)
+    recordClearLink(db as never, 'S2', 'S1', { met: null })
+    markStartedAgain(db as never, 'S1', 28, 'resume')
+    open(db, 'S1', 'R-late', 30)
+    registerSelf(db as never, 'S2b', MAIN, 35)
+    recordClearLink(db as never, 'S2b', 'S1', { met: null })
+    registerSelf(db as never, 'S3', MAIN, 40)
+    recordClearLink(db as never, 'S3', 'S2', { met: null })
+    expect(db.prepare("SELECT carried_by FROM workflow_launches WHERE run = 'R-late'").get()).toEqual({ carried_by: 'S2b' })
+    expect(joinable('S2', 25)).toEqual([])
+    expect(joinable('S2b', 36)).toEqual(['R-late'])
+  })
+  it('a start at or after the second successor\'s start is S3\'s moment, not S2\'s: S2 joins nothing then', async () => {
+    const { db, joinable } = await line()
+    registerSelf(db as never, 'S1', MAIN, 0)
+    open(db, 'S1', 'R1', 10)
+    registerSelf(db as never, 'S2', MAIN, 20)
+    recordClearLink(db as never, 'S2', 'S1', { met: null })
+    registerSelf(db as never, 'S3', MAIN, 40)
+    recordClearLink(db as never, 'S3', 'S2', { met: null })
+    expect(joinable('S2', 25)).toEqual(['R1'])
+    expect(joinable('S2', 40)).toEqual([])
+    expect(joinable('S3', 41)).toEqual(['R1'])
   })
 })

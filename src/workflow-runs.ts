@@ -336,23 +336,45 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
  * on is still the session's for an event whose moment came before that
  * link's successor started (the first successor linked from the session
  * that started at or after the launch), as for a start that waited beside
- * the store while the link was recorded and is replayed after it.
+ * the store while the link was recorded and is replayed after it. So is a
+ * launch of a session before it on its /clear line that the line's links
+ * carried to it (N F-9, D988 "on down the line", D1020): one made by the
+ * start of that session's next on the line (what that link carried, D966),
+ * a hop at a time, and the walk stops at a hop whose next session's start
+ * the store does not hold (it cannot tell what that link carried).
  */
 export function joinableWorkflowRunsOf(db: RegistryHandle, sessionId: string, at?: number): string[] {
   if (!hasLaunches(db)) return []
   const held = hasCarrier(db)
   const scope = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)
   const prefixEnd = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
+  const hops = held && at !== undefined ? carriedDownTheLine(db, sessionId) : []
   const beforeItsLink = held && at !== undefined
-    ? ` OR (l.session_id = ? AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
+    ? ` OR ((l.session_id = ?${hops.map(() => ' OR (l.session_id = ? AND l.launched_at <= ?)').join('')}) AND l.${CARRIER_COLUMN} IS NOT NULL AND ? < IFNULL((SELECT MIN(r.started_at) FROM store_config c
           JOIN session_registry r ON r.session_id = substr(c.key, ${SESSION_LINK_PREFIX.length + 1}) AND r.agent_id = ''
          WHERE c.key >= ? AND c.key < ? AND c.value = ? AND r.started_at >= l.launched_at), -1e308))`
     : ''
   const rows = db.prepare(
     `SELECT l.run AS run, MIN(l.launched_at) AS at FROM workflow_launches l WHERE (${held ? heldBySql('l.') : `l.session_id IN (${inList(scope.length)})`}${beforeItsLink})
         AND l.ended_at IS NULL AND l.unlisted_at IS NULL GROUP BY l.run ORDER BY at, run`,
-  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
+  ).all(...scope, ...(beforeItsLink !== '' ? [sessionId, ...hops.flatMap((h) => [h.session, h.by]), at, SESSION_LINK_PREFIX, prefixEnd, JSON.stringify(sessionId)] : [])) as Array<{ run: string }>
   return rows.map((r) => r.run)
+}
+
+/** The sessions before `sessionId` on its /clear line, each with the start
+ *  of its next session on the line: a launch of it made by then is one that
+ *  link carried on towards `sessionId` (N F-9). Stops at a hop whose next
+ *  session has no self row. */
+function carriedDownTheLine(db: RegistryHandle, sessionId: string): Array<{ session: string; by: number }> {
+  const chain = registryChainOf(db, sessionId)
+  const start = db.prepare("SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''")
+  const out: Array<{ session: string; by: number }> = []
+  for (let i = 1; i < chain.length; i++) {
+    const next = start.get(chain[i - 1]!) as { started_at: number } | undefined
+    if (next === undefined) break
+    out.push({ session: chain[i]!, by: next.started_at })
+  }
+  return out
 }
 
 /** The sessions whose launches a notification arriving in `sessionId` may
