@@ -39,7 +39,7 @@ import { forkLinkOf, forksOf, type ForkLink } from '../persistence/fork-links.js
 import { recordForkLinkMoving } from '../fork-move.js'
 import { sessionsContinuing } from '../subagent-endings.js'
 import { originFromTranscript, isWorkerSession, transcriptSign, forkStartLine, linkForkAtStart } from '../forks.js'
-import { hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
+import { hasCarrier, hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
 import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
 import { gitSelfOf } from './git-self.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
@@ -228,7 +228,10 @@ export function forkTellLineOf(dbPath: string, sessionId: string): string | null
       if (link.kind === 'copy') {
         const line = registryChainOf(db, link.origin)
         try {
-          stays = (db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE session_id IN (${line.map(() => '?').join(', ')}) AND ended_at IS NULL AND unlisted_at IS NULL ORDER BY launched_at`).all(...line) as Array<{ run: string }>).map((r) => r.run)
+          // The runs the original's line HOLDS (D966 R1, C F-15): a launch a
+          // /clear carried to another continuation stays there, not here.
+          const holder = hasCarrier(db) ? 'COALESCE(carried_by, session_id)' : 'session_id'
+          stays = (db.prepare(`SELECT DISTINCT run FROM workflow_launches WHERE ${holder} IN (${line.map(() => '?').join(', ')}) AND ended_at IS NULL AND unlisted_at IS NULL ORDER BY launched_at`).all(...line) as Array<{ run: string }>).map((r) => r.run)
         } catch { stays = [] }
       }
       return forkStartLine(link, stays)

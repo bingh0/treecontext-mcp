@@ -1,0 +1,20 @@
+[
+ {
+  "name": "C F-15: packet runs by launching session",
+  "file": "src/field-check.ts",
+  "find": "hasCarrier(db) ? 'COALESCE(l.carried_by, l.session_id)' : 'l.session_id'",
+  "replace": "'l.session_id'",
+  "test": "tests/packet-runs.test.ts",
+  "filter": "C F-15",
+  "note": "fx3-readers item 1 (C F-15, D966 R1, D1006, D1020): readWorkflowRuns filters by the holder; S3's /clear packet and the copy-at-start line"
+ },
+ {
+  "name": "C F-15: a copy told late names runs by launching session",
+  "file": "src/hooks/fork-event.ts",
+  "find": "const holder = hasCarrier(db) ? 'COALESCE(carried_by, session_id)' : 'session_id'",
+  "replace": "const holder = 'session_id'",
+  "test": "tests/packet-runs.test.ts",
+  "filter": "C F-15",
+  "note": "fx3-readers item 1 (C F-15): forkTellLineOf, a copy of the resumed S1 linked at its first prompt"
+ }
+]

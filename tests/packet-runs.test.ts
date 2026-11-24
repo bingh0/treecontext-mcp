@@ -19,10 +19,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openCaptureWorld, runHook, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
+import { openCaptureWorld, runHook, hookJson, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, replayPerSession, startSessionClient } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { composeRunsSection, heardAt, type PacketRun } from '../src/packet-runs.js'
 import { openRunsOf } from '../src/packet-runs.js'
@@ -559,5 +559,68 @@ describe('a packet of exactly its limit is over it and gives way (D630), tested 
     expect(budgetedOf(under).length).toBe(limit - 1)
     expect(under).toMatch(/^Brief in effect:/m)
     expect(under).not.toMatch(/^Briefs in effect:/m)
+  }, 240_000)
+})
+
+// ── C F-15: a run another session holds is not this conversation's (D966 R1, D1006, D1020) ──
+
+describe('C F-15: after a /clear, the earlier session resumed in a second terminal and cleared again', () => {
+  // Terminal 1: S1 runs a workflow and is cleared to S2, which holds the run
+  // from then (the link's carrier). Terminal 2: S1 resumed (its recorded
+  // resume start, under S1's id), then cleared to S3, then a /fork copy of
+  // S1 linked at its first prompt and another whose provenance row its
+  // start reads. Every event is a recorded one (2.1.327 clear-stop-restart,
+  // 2.1.330 fork-copy), its session id put in where a second terminal needs
+  // one; the copies' provenance rows are TEST-MADE from the README's words,
+  // as rec5e makes them (tests/forks-recordings.test.ts).
+  it('S3\'s /clear packet and both copies\' lines leave out the run S2 holds; S2\'s packet names it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const clear = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const copy = recordedSession('2.1.330', 'terminal-fork-copy-takes-a-turn-then-stopped.ndjson')
+    const s1 = sessionOf(clear)
+    const s2 = String(clear[27]!['session_id'])
+    const first = startSessionClient(w), second = startSessionClient(w)
+    const ctx = (r: Array<{ stdout: string[] }>): string => {
+      for (const o of r.flatMap((x) => x.stdout)) {
+        const c = (hookJson(o)?.['hookSpecificOutput'] as Record<string, unknown> | undefined)?.['additionalContext']
+        if (typeof c === 'string') return c
+      }
+      return ''
+    }
+    replayPerSession(w, clear, { [s1]: first }, { lines: (l) => l < 27 })
+    const packetS2 = ctx(replayPerSession(w, clear, { [s2]: first }, { lines: (l) => l === 27 }))
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    let run: string
+    try {
+      const l = db.prepare('SELECT run, session_id, carried_by FROM workflow_launches').get() as { run: string; session_id: string; carried_by: string | null }
+      expect([l.session_id, l.carried_by]).toEqual([s1, s2])
+      run = l.run
+    } finally { db.close() }
+    expect(packetS2).toContain(`Workflow run "${run}"`)
+    // Terminal 2: the resume of S1, its /clear to S3.
+    const resume = clear.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'resume')
+    replayPerSession(w, clear, { [s2]: second }, { lines: (l) => l === resume, sessionId: s1 })
+    replayPerSession(w, clear, { [s1]: second }, { lines: (l) => l === 26 })
+    const packetS3 = ctx(replayPerSession(w, clear, { [s2]: second }, { lines: (l) => l === 27, sessionId: 'cleared-again-0003' }))
+    expect(packetS3).not.toContain(`"${run}"`)
+    // A copy of the resumed S1 linked at its first prompt (rec5e's shape).
+    const start = copy.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'fork')
+    const cId = String(copy[start]!['session_id'])
+    const prompt = copy.findIndex((e, i) => i > start && e['hook_event_name'] === 'UserPromptSubmit' && e['session_id'] === cId)
+    const path = join(w.proj!, String(copy[start]!['transcript_path']).split('/').pop()!)
+    const derived = (id: string): void => { writeFileSync(path, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: [{ type: 'claude_code_session', id: s1, via: 'background' }] })}\n`) }
+    const third = startSessionClient(w)
+    replayPerSession(w, copy, { [cId]: third }, { lines: (l) => l === start })
+    derived(cId)
+    const told = ctx(replayPerSession(w, copy, { [cId]: third }, { lines: (l) => l === prompt })).split('\n')[0]!
+    expect(told).toContain(`forked from session ${s1}`)
+    expect(told).not.toContain(`"${run}"`)
+    // A copy whose provenance row is there when its start reads it.
+    const fourth = startSessionClient(w)
+    derived('copy-at-start-0004')
+    const atStart = ctx(replayPerSession(w, copy, { [cId]: fourth }, { lines: (l) => l === start, sessionId: 'copy-at-start-0004' })).split('\n')[0]!
+    expect(atStart).toContain(`forked from session ${s1}`)
+    expect(atStart).not.toContain(`"${run}"`)
   }, 240_000)
 })

@@ -74,7 +74,7 @@
  */
 import { dirname } from 'node:path'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
-import { hasWorkflowCandidates, hasWorkflowLanes, hasWorkflowPlacement, registryChainOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
+import { hasCarrier, hasWorkflowCandidates, hasWorkflowLanes, hasWorkflowPlacement, registryChainOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { readClientFile, sessionStopNoticerOf } from './subagent-endings.js'
 import { runFileMissingBesideSubagents, runFileFound, workflowRunOfTranscriptPath, readTaskNotificationOf, WORKFLOW_TASK_KEY, type NotificationUsage } from './workflow-runs.js'
 import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
@@ -575,9 +575,13 @@ export function readWorkflowRuns(db: RegistryHandle & ConfigHandle, only?: { ses
   const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }
   out.any = out.findings.length > 0
   let launches: Array<{ run: string; task_id: string; session_id: string | null; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }> = []
+  // A filter by session reads the session HOLDING the launch (D966 R1,
+  // D1006, D1020): a launch a /clear carried on is its continuation's, also
+  // after the earlier session is resumed elsewhere and cleared again (C F-15).
+  const holder = only?.session === undefined ? 'NULL' : hasCarrier(db) ? 'COALESCE(l.carried_by, l.session_id)' : 'l.session_id'
   try {
     launches = db.prepare(
-      `SELECT l.run AS run, l.task_id AS task_id, ${only?.session !== undefined ? 'l.session_id' : 'NULL'} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at, l.unlisted_by AS unlisted_by FROM workflow_launches l
+      `SELECT l.run AS run, l.task_id AS task_id, ${holder} AS session_id, l.launched_at AS launched_at, l.ended_at AS ended_at, l.unlisted_at AS unlisted_at, l.unlisted_by AS unlisted_by FROM workflow_launches l
         WHERE l.launched_at = (SELECT MAX(launched_at) FROM workflow_launches WHERE run = l.run) ORDER BY l.launched_at, l.run`,
     ).all() as typeof launches
   } catch { return out }
