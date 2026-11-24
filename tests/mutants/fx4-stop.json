@@ -3,7 +3,7 @@
   "name": "G-1: list of tasks takes the write lock with no open launch",
   "file": "src/workflow-runs.ts",
   "find": "  if (db.prepare(`SELECT 1 FROM workflow_launches WHERE ${ofChain} AND ended_at IS NULL LIMIT 1`).get(...scopeArgs) === undefined) return 0\n",
-  "replace": "",
+  "replace": "  // the early read removed\n",
   "test": "tests/workflow-runs.test.ts",
   "filter": "G-1",
   "note": "fx4-stop, 2026-11-24 item 1 (G-1 part 1, D1100): the early read removed, every list takes BEGIN IMMEDIATE"
