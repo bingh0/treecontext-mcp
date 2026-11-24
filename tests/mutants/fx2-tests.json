@@ -107,6 +107,15 @@
   "note": "fx2-tests, second outside review (Argon E), triage-E"
  },
  {
+  "name": "E-10: the copy link keeps no via",
+  "file": "src/forks.ts",
+  "find": "const via = read.via !== undefined ? { via: read.via } : {}",
+  "replace": "const via = {}",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is killed, and the next session started in that checkout finds its process gone",
+  "note": "fx2-tests, E-10: copyGivenHolds asserts the via"
+ },
+ {
   "name": "E4: mergeHeldEvents drops carried_by",
   "file": "src/persistence/held-events.ts",
   "find": "carried_by = COALESCE(workflow_launches.carried_by, excluded.carried_by),",
