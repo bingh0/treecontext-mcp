@@ -152,7 +152,15 @@ describe('what tells an outage from a store that takes writes (D564: "locked or 
     await s.close()
     const other = new DatabaseSync(path)
     try {
-      const e = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson').find((x) => x['hook_event_name'] === 'Stop' && x['last_assistant_message'] !== 'DONE')!
+      const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+      const e = events.find((x) => x['hook_event_name'] === 'Stop' && x['last_assistant_message'] !== 'DONE')!
+      // The session's workflow launch, open, recorded by the hook's door
+      // half (its captured row is not this test's): a list with no open
+      // launch of its session takes no write lock at all (D1100).
+      const launch = events.find((x) => x['hook_event_name'] === 'PostToolUse' && x['tool_name'] === 'Workflow')!
+      const { handlePostToolUse } = await import('../src/hooks/post-tool-use.js')
+      await handlePostToolUse({ ...launch, session_id: 'S1', cwd: root }, 'door')
+      expect(rowsOf(path, 'SELECT COUNT(*) AS n FROM workflow_launches WHERE ended_at IS NULL')).toEqual([{ n: 1 }])
       const prepare = DatabaseSync.prototype.prepare
       let locked = false
       vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
