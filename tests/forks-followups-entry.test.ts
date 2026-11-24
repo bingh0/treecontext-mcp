@@ -159,7 +159,7 @@ describe('the review\'s held-end gap: a fork\'s prompt-id marker stays while its
       }
     })
   }
-  it('the original\'s "resume" end and then the fork\'s exit, both held, landed by the drain in that order: the fork is a branch, the work read there, the fork to be told', async () => {
+  it('the original\'s "resume" end and then the fork\'s exit, both held, landed by the drain in that order: the fork is a branch, the work read there, and the fork\'s markers gone with its end as live', async () => {
     const w = await world()
     waiting(w)
     // The door is closed for both sessions (an outage, an upgrade window):
@@ -174,8 +174,10 @@ describe('the review\'s held-end gap: a fork\'s prompt-id marker stays while its
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
     expect(sql(w, "SELECT session_id FROM workflow_launches WHERE task_id = 't1'")).toEqual([{ session_id: 'S2' }])
     expect(onStore(w, (db) => ownerOf(db as never, { sessionId: 'S1', taskId: 't1' }))).toBe('S2')
-    expect(takeForkTell(w.dbPath!, 'S2')).toBe(true)
-    // Its own end landed after: the marker went then.
+    // Its own end landed after: its markers went then, the prompt id's and
+    // the line its original's end left to tell it, as its live end lets them
+    // go (F9's caveat; R-4: the drain forgets them for each end it lands).
+    expect(takeForkTell(w.dbPath!, 'S2')).toBe(false)
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
   }, 120_000)
   it('the same two ends live, in that order: the work moved at the original\'s end, the prompt-id marker gone at the fork\'s', async () => {
@@ -186,6 +188,9 @@ describe('the review\'s held-end gap: a fork\'s prompt-id marker stays while its
     dispatch(w, 'session-end', { session_id: 'S2', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' })
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2'))).toMatchObject({ kind: 'branch', origin: 'S1' })
     expect(existsSync(awaitsPromptPath(w.dbPath!, 'P7'))).toBe(false)
+    // The fork's own end lets its markers go (F9's caveat), the line its
+    // original's end left to tell it among them: the held twin above agrees.
+    expect(takeForkTell(w.dbPath!, 'S2')).toBe(false)
   }, 120_000)
   it('control, no fork: two held ends landed by the drain write no fork marker and move nothing', async () => {
     const w = await world()
