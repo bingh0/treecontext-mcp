@@ -30,7 +30,7 @@
   "name": "B-1.5: a repoint keeps no frozen copy",
   "file": "src/server/bindings.ts",
   "find": "keepFrozenCopy(dir) // D979: before a repoint's first publish",
-  "replace": "",
+  "replace": "/* no frozen copy */",
   "test": "tests/server/bindings-internals.test.ts",
   "filter": "B-1.5",
   "note": "fx4-install, B-1.5 (D1083): a repoint keeps the frozen copy before its first publish"
