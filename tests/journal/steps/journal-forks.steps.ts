@@ -1218,6 +1218,8 @@ function withoutSession(rows: Array<Record<string, unknown>>, drop: string): Arr
 function copyGivenHolds(w: ForksWorld): void {
   const fk = fkOf(w)
   expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy' })
+  // The client's word on how the copy came to be (the provenance row's via), not only the link's origin and kind.
+  expect(sql(w, "SELECT json_extract(value, '$.via') AS via FROM store_config WHERE key = ?", FORK_LINK_PREFIX + fk.sessions['S2']!)).toEqual([{ via: 'background' }])
   for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
   fk.snapshot = snapshotOf(w, fk.sessions['S1']!)
 }
@@ -1392,6 +1394,9 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const at = fk.at['linked']!
     const line = forkStartLine(linkOf(w, fk.sessions['S2']!), [fk.run!.run])
     expect(fk.told![at]!.split('\n')[0]).toBe(line)
+    // The wording is pinned here by a literal, not only by the formatter that wrote it.
+    expect(line).toContain(`forked from session ${fk.sessions['S1']!}`)
+    expect(line).toContain('as its transcript shows')
     for (const [i, ctx] of Object.entries(fk.told!)) if (Number(i) !== at) expect(ctx.split('\n'), `event ${i}`).not.toContain(line)
   })
 

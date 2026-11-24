@@ -22,7 +22,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
-import { DOOR_EVENT_KIND, PENDING_HARD_BYTES, heldEventOfLine, pendHeldEvent, readPendingLines } from '../src/persistence/held-events.js'
+import { DOOR_EVENT_KIND, PENDING_HARD_BYTES, heldEventOfLine, markSessionWaiting, pendHeldEvent, readPendingLines } from '../src/persistence/held-events.js'
 import { listPendingFiles, publishPending, rewritePending } from '../src/persistence/pending-events.js'
 import { HOOK_DB_TIMEOUT_MS } from '../src/hooks/shared.js'
 import { mcpOver, parseTool } from './journal/world.js'
@@ -507,4 +507,21 @@ describe('a resume held behind an earlier outage of its session (#62, D373, D908
       rmSync(dir, { recursive: true, force: true })
     }
   }, LONG)
+})
+
+/* The race below is not reproducible here: A's waiting is a mark made by hand (a stand-in for a lock that ended between
+ * A's end's deadline and B's start); the events are the 2.1.330 recording's, through the installed hooks. */
+describe('a /clear start waits behind its predecessor\'s predecessor (E-4)', () => {
+  it('B linked to A, A waiting (hand mark), B unmarked: C\'s /clear start continuing B waits whole', async () => {
+    const w = world()
+    await openWorkflow(w, 2)
+    fireTwo(w, (l) => l <= 28)
+    await drain(w.dbPath!)
+    const a = sid(0); const b = sid(28); const c = sid(43)
+    expect(rowsOf(w.dbPath!, 'SELECT value FROM store_config WHERE key = ?', `session_chain:${b}`).map((r) => JSON.parse(String(r['value'])))).toEqual([a])
+    markSessionWaiting(w.dbPath!, a)
+    fireTwo(w, (l) => l === 42 || l === 43)
+    const starts = readPendingLines(w.dbPath!).map(heldEventOfLine).filter((e) => e.kind === DOOR_EVENT_KIND && e.door?.hook === 'session-start').map((e) => e.sessionId)
+    expect(starts).toEqual([c])
+  }, 240_000)
 })

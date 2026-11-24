@@ -1706,17 +1706,13 @@ export function resolveStoreName(cwd: string, opts?: ResolveOptions): ResolveRes
     // returns the adopted store — unpersisted degradation, as
     // everywhere else in this file.
     const p = persist({ store: decision.store, updatedAt: Date.now(), source: 'carried-forward', from: predecessors })
-    if (!p.won) {
-      // Another writer carried it forward first: its binding is checked
-      // against its predecessors as this one's would be (it may have been
-      // killed before its own check).
-      const w = p.winner
-      const store = w && w.source === 'carried-forward' && w.from ? followRepointedPredecessors(fp, w.store, w.from) : p.store
-      return { storeName: store, fingerprint: fp, source: store === decision.store ? 'carried-forward' : 'binding' }
-    }
-    // Checked against its predecessors before it is announced: a repoint may
-    // have moved them between this resolution's read and its link (A1).
-    const store = followRepointedPredecessors(fp, decision.store, predecessors)
+    // Checked against its predecessors (or the winner's against its own)
+    // before it is announced: a repoint may have moved them between this
+    // resolution's read and its link (A1). One function for the resolver and
+    // publishFirstBinding, so the follow cannot drift between them.
+    const settled = settleCarriedForward(fp, decision.store, predecessors, p)
+    const store = settled.store
+    if (!p.won) return { storeName: store, fingerprint: fp, source: store === decision.store ? 'carried-forward' : 'binding' }
     opts?.onSuccession?.({
       kind: 'adopted', store, fromIdentitySource: decision.fromIdentitySource,
     })
@@ -1756,12 +1752,25 @@ export function publishFirstBinding(fp: string, store: string, from?: string[]):
   if (found.entry && found.from === 'file') return { store: found.entry.store, won: false }
   const entry: BindingEntry = { store, updatedAt: Date.now(), source: from ? 'carried-forward' : 'path', ...(from ? { from } : {}) }
   const r = publishBinding(view, fp, { version: 1, ...entry })
-  if (r.outcome === 'lost') {
-    const w = r.winner
-    return { store: w.source === 'carried-forward' && w.from ? followRepointedPredecessors(fp, w.store, w.from) : w.store, won: false }
-  }
+  if (r.outcome === 'lost') return { store: settleCarriedForward(fp, store, from, { store: r.winner.store, won: false, winner: r.winner }).store, won: false }
   if (r.outcome !== 'won') return { store, won: false }
-  return { store: from ? followRepointedPredecessors(fp, store, from) : store, won: true }
+  return { store: settleCarriedForward(fp, store, from, { store, won: true }).store, won: true }
+}
+
+/**
+ * What a carried-forward link answers with once it is published (A1): the
+ * store it carried, followed to where a repoint moved the predecessors it
+ * was read from in the meantime; when another writer's binding won, that
+ * binding's store, followed the same way for its own predecessors (it may
+ * have been killed before its own check).
+ */
+function settleCarriedForward(fp: string, adopted: string, predecessors: string[] | undefined,
+  p: { store: string; won: boolean; winner?: BindingEntry }): { store: string } {
+  if (!p.won) {
+    const w = p.winner
+    return { store: w && w.source === 'carried-forward' && w.from ? followRepointedPredecessors(fp, w.store, w.from) : p.store }
+  }
+  return { store: predecessors ? followRepointedPredecessors(fp, adopted, predecessors) : adopted }
 }
 
 /** `projectRoot` is passed in rather than re-derived: it costs a
