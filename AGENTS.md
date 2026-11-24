@@ -523,7 +523,8 @@ shards is listed in `vitest.config.ts`.
 - Run the whole suite once before handing work back.
 - During a stage run target-only mutants for what changed. Before a release
   run the full mutation table.
-  The table is `tests/mutants.json` and the runner is
+  The table is the files of `tests/mutants/` (a unit adds its own file)
+  and the runner is
   `node scripts/mutation-check.mjs` (`--changed <ref>` for a stage, no
   argument for the table). Every mutant runs against its named target only,
   after an unmutated control of that target. The run stops at the first

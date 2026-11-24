@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Mutation check: a green test counts only if a doctored source turns it red.
 //
-// The table is tests/mutants.json: one row per mutant, naming the source
+// The table is every tests/mutants/*.json file (a unit adds a file of its
+// own, so two branches never edit one file): one row per mutant, naming the source
 // file, the exact text to find (once) and its replacement, and the TARGET
 // that must turn red: a test file, and optionally a `-t` name filter.
 //
@@ -30,7 +31,7 @@
 //   --list           print the selection and its order, run nothing
 //   --slow <s>       a control slower than this is reported as a slow target (default 30)
 // Exit: 0 every selected mutant RED; 1 a survivor or an unclear verdict; 2 usage or table error.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync, readdirSync } from 'node:fs'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
@@ -38,7 +39,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(root)
-const TABLE = 'tests/mutants.json'
+const TABLE = 'tests/mutants'
 const STATE_DIR = 'node_modules/.cache/mutation-check'
 const TIMES = join(STATE_DIR, 'times.ndjson')
 const DONE = join(STATE_DIR, 'red.json')
@@ -56,13 +57,14 @@ const slowAt = Number(value('--slow') ?? 30)
 const names = args
 if (names.some((n) => n.startsWith('--'))) usage(`unknown option ${names.find((n) => n.startsWith('--'))}`)
 
-const table = JSON.parse(readFileSync(TABLE, 'utf8'))
+const table = readdirSync(TABLE).filter((f) => f.endsWith('.json')).sort()
+  .flatMap((f) => JSON.parse(readFileSync(join(TABLE, f), 'utf8')).map((m) => ({ ...m, from: f })))
 const seen = new Set()
 for (const m of table) {
-  for (const k of ['name', 'file', 'find', 'replace', 'test']) if (typeof m[k] !== 'string' || m[k] === '') usage(`${TABLE}: a row lacks "${k}": ${JSON.stringify(m).slice(0, 120)}`)
-  if (seen.has(m.name)) usage(`${TABLE}: two rows are named "${m.name}"`)
+  for (const k of ['name', 'file', 'find', 'replace', 'test']) if (typeof m[k] !== 'string' || m[k] === '') usage(`${TABLE}/${m.from}: a row lacks "${k}": ${JSON.stringify(m).slice(0, 120)}`)
+  if (seen.has(m.name)) usage(`${TABLE}/${m.from}: two rows are named "${m.name}"`)
   seen.add(m.name)
-  if (m.find === m.replace) usage(`${TABLE}: "${m.name}" replaces its text with itself`)
+  if (m.find === m.replace) usage(`${TABLE}/${m.from}: "${m.name}" replaces its text with itself`)
 }
 for (const n of names) if (!seen.has(n)) usage(`no mutant is named "${n}"`)
 
