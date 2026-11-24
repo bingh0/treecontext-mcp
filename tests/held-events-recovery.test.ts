@@ -417,4 +417,24 @@ describe('takeReplayReport\'s one write, by handle kind (E-2)', () => {
       expect(takeWithInterleave(path, db as never, { exec: (s: string) => h.exec(s), get inTransaction() { return h.inTransaction } })).toEqual([1, 1])
     } finally { db.close() }
   })
+
+  it('a NodeSqliteDatabase handle whose take throws inside the write: the transaction is rolled back, and a second write gets through', () => {
+    const path = store('e2-').path
+    const db = openNodeSqlite(path)
+    try {
+      const h = db as unknown as { exec(s: string): void; inTransaction: boolean }
+      const failing = {
+        prepare(sql: string) {
+          if (sql.startsWith('DELETE FROM store_config WHERE key >= ?')) throw new Error('the second delete failed')
+          return (db as unknown as { prepare(s: string): unknown }).prepare(sql)
+        },
+        exec: (s: string) => h.exec(s),
+        get inTransaction() { return h.inTransaction },
+      }
+      expect(() => takeReplayReport(failing as never, 'S1')).toThrow('the second delete failed')
+      expect(h.inTransaction).toBe(false)
+      const other = new DatabaseSync(path)
+      try { expect(() => countNotKeptGap(other as never, 'g9')).not.toThrow() } finally { other.close() }
+    } finally { db.close() }
+  })
 })

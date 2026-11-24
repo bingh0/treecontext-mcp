@@ -233,5 +233,14 @@
   "replace": "if (w) { cur = w.started_by; continue }",
   "test": "tests/worker-tie-reads.test.ts",
   "note": "fx2-tests, second outside review (Argon E), triage-E"
+ },
+ {
+  "name": "E-2b: inOneWrite's rollback reads isTransaction only",
+  "file": "src/persistence/held-events.ts",
+  "find": "if (open() === true) { try { h.exec('ROLLBACK') }",
+  "replace": "if (h.isTransaction === true) { try { h.exec('ROLLBACK') }",
+  "test": "tests/held-events-recovery.test.ts",
+  "filter": "one write, by handle kind",
+  "note": "fx2-tests second pass (review item 2)"
  }
 ]
