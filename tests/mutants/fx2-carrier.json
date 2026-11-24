@@ -119,8 +119,8 @@
  {
   "name": "R-13: replay carry ignores the trigger's stamp",
   "file": "src/persistence/session-registry.ts",
-  "find": "    if (from === sessionId) n += recarryTriggerStamped(db, sessionId, to, start)\n",
-  "replace": "",
+  "find": "    if (from === sessionId) n += recarryTriggerStamped(db, sessionId, to, start)",
+  "replace": "    if (from === sessionId) n += 0",
   "test": "tests/carry-after-replay.test.ts",
   "filter": "R-13",
   "note": "fx2-carrier, cause 3 (R-13, R-12, R-5 of the second outside review), 2026-11-24"
