@@ -61,5 +61,23 @@
   "test": "tests/session-ends.test.ts",
   "filter": "N F-3",
   "note": "fx3-fork, item 3 (Neon F-3 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "C F-6: 050 skips an unregistered successor",
+  "file": "src/persistence/migrations/050_clear_carrier.ts",
+  "find": "LEFT JOIN session_registry s ON s.session_id = substr(c.key",
+  "replace": "JOIN session_registry s ON s.session_id = substr(c.key",
+  "test": "tests/persistence/migration-050.test.ts",
+  "filter": "C F-6, an unregistered hop",
+  "note": "fx3-fork, item 4 (Carbon F-6 and Neon F-13 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "C F-6: 050 carries the hops in the order of their successors' starts",
+  "file": "src/persistence/migrations/050_clear_carrier.ts",
+  "find": "for (const l of inChainOrder(links)) {",
+  "replace": "for (const l of [...links].sort((a, b) => (a.start ?? -Infinity) - (b.start ?? -Infinity) || (a.succ < b.succ ? -1 : 1))) {",
+  "test": "tests/persistence/migration-050.test.ts",
+  "filter": "in the order of its links",
+  "note": "fx3-fork, item 4 (Carbon F-6 and Neon F-13 of the third outside review), 2026-11-24"
  }
 ]
