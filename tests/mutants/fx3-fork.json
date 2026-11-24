@@ -1,0 +1,20 @@
+[
+ {
+  "name": "C F-3: fork-event origin by the /clear walk, not the stored holder",
+  "file": "src/hooks/fork-event.ts",
+  "find": "work.carried ?? lineHolderOf(db, work.session) ?? work.session",
+  "replace": "newestOfLine(db, work.session, sessionId)",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "C F-3",
+  "note": "fx3-fork, item 1 (Carbon F-3 of the third outside review), 2026-11-24"
+ },
+ {
+  "name": "C F-3: fork-event origin by the row's carrier or session, without the line holder",
+  "file": "src/hooks/fork-event.ts",
+  "find": "work.carried ?? lineHolderOf(db, work.session) ?? work.session",
+  "replace": "work.carried ?? work.session",
+  "test": "tests/forks-guards.test.ts",
+  "filter": "C F-3",
+  "note": "fx3-fork, item 1: the ordinary /clear-then-/branch case (an ended lane of the earlier session), 2026-11-24"
+ }
+]

@@ -39,7 +39,7 @@ import { forkLinkOf, forksOf, type ForkLink } from '../persistence/fork-links.js
 import { recordForkLinkMoving } from '../fork-move.js'
 import { sessionsContinuing } from '../subagent-endings.js'
 import { originFromTranscript, isWorkerSession, transcriptSign, forkStartLine, linkForkAtStart } from '../forks.js'
-import { hasRegistry, registerSelf, registryChainOf } from '../persistence/session-registry.js'
+import { CARRIER_COLUMN, hasCarrier, hasRegistry, lineHolderOf, registerSelf, registryChainOf } from '../persistence/session-registry.js'
 import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
 import { gitSelfOf } from './git-self.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
@@ -312,21 +312,23 @@ function namedBy(input: Record<string, unknown>): Named {
 
 /** The session of another session's work an event names, and whether it
  *  is work to follow; null where it names none of another session's. */
-function workNamed(db: DatabaseType, sessionId: string, n: Named): { session: string; follow: boolean; what: string } | null {
+function workNamed(db: DatabaseType, sessionId: string, n: Named): { session: string; carried: string | null; follow: boolean; what: string } | null {
   const own = new Set(registryChainOf(db, sessionId))
   const other = (s: string | undefined): s is string => typeof s === 'string' && s !== '' && !own.has(s) && !isWorkerSession(db, s)
   const launches = (() => { try { return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_launches'").get() !== undefined } catch { return false } })()
+  // C F-3: with the carrier, who holds the named row now (D966, D969).
+  const carried = hasCarrier(db) ? `, ${CARRIER_COLUMN} AS carried` : ', NULL AS carried'
   if (n.agent !== null && hasRegistry(db)) {
-    const r = db.prepare("SELECT session_id FROM session_registry WHERE agent_id = ? AND session_id != ? ORDER BY started_at DESC LIMIT 1").get(n.agent, sessionId) as { session_id: string } | undefined
-    if (other(r?.session_id)) return { session: r.session_id, follow: true, what: `the subagent ${n.agent}` }
+    const r = db.prepare(`SELECT session_id${carried} FROM session_registry WHERE agent_id = ? AND session_id != ? ORDER BY started_at DESC LIMIT 1`).get(n.agent, sessionId) as { session_id: string; carried: string | null } | undefined
+    if (other(r?.session_id)) return { session: r.session_id, carried: r.carried, follow: true, what: `the subagent ${n.agent}` }
   }
   if (n.notified !== null && launches) {
-    const r = db.prepare('SELECT session_id FROM workflow_launches WHERE task_id = ? AND session_id != ? ORDER BY launched_at DESC LIMIT 1').get(n.notified, sessionId) as { session_id: string } | undefined
-    if (other(r?.session_id)) return { session: r.session_id, follow: true, what: `the task ${n.notified} (a workflow's notification)` }
+    const r = db.prepare(`SELECT session_id${carried} FROM workflow_launches WHERE task_id = ? AND session_id != ? ORDER BY launched_at DESC LIMIT 1`).get(n.notified, sessionId) as { session_id: string; carried: string | null } | undefined
+    if (other(r?.session_id)) return { session: r.session_id, carried: r.carried, follow: true, what: `the task ${n.notified} (a workflow's notification)` }
   }
   if (n.listed.length > 0 && launches) {
-    const r = db.prepare(`SELECT session_id, task_id FROM workflow_launches WHERE task_id IN (${n.listed.map(() => '?').join(', ')}) AND session_id != ? ORDER BY launched_at DESC LIMIT 1`).get(...n.listed, sessionId) as { session_id: string; task_id: string } | undefined
-    if (other(r?.session_id)) return { session: r.session_id, follow: false, what: `the task ${r.task_id} (its list of background tasks)` }
+    const r = db.prepare(`SELECT session_id, task_id${carried} FROM workflow_launches WHERE task_id IN (${n.listed.map(() => '?').join(', ')}) AND session_id != ? ORDER BY launched_at DESC LIMIT 1`).get(...n.listed, sessionId) as { session_id: string; task_id: string; carried: string | null } | undefined
+    if (other(r?.session_id)) return { session: r.session_id, carried: r.carried, follow: false, what: `the task ${r.task_id} (its list of background tasks)` }
   }
   return null
 }
@@ -457,10 +459,16 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   }
   const work = workNamed(db, sessionId, named)
   if (work === null) return
-  // Neon 4, D903: the origin is the newest session of the /clear line that
-  // holds the named work's row (a /clear before the /branch: the session
-  // the /branch ended), never the fork itself.
-  const origin = newestOfLine(db, work.session, sessionId)
+  // Neon 4, D903: the origin is the newest session of the conversation that
+  // held the named work (a /clear before the /branch: the session the
+  // /branch ended), never the fork itself. C F-3: with the carrier that
+  // session is stored (D966, D969): the one a /clear carried the row to,
+  // else the holder of its session's line now, else its own session, as
+  // moveBack reads it. Never the /clear walk forward: a session resumed
+  // after its /clear holds its own line again, and the walk would name the
+  // other terminal's continuation. A store below 050 keeps the walk.
+  const origin = hasCarrier(db) ? work.carried ?? lineHolderOf(db, work.session) ?? work.session : newestOfLine(db, work.session, sessionId)
+  if (origin === sessionId || registryChainOf(db, sessionId).includes(origin) || isWorkerSession(db, origin)) return
   if (link !== null && link.kind === 'event') {
     // Linked already by a list (evidence only): this event names work to
     // follow; the link takes what the origin has open now. A list and a
