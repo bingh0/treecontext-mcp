@@ -113,8 +113,8 @@
   "find": "  const r = given !== undefined ? given : ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }",
   "replace": "  const r = ok ? processReadings(probe, pid) : { start: null, token: null, ns: null }",
   "test": "tests/session-start-outage.test.ts",
-  "filter": "client killed before the drain",
-  "note": "fx2-door item 2 (R-1, D1011)"
+  "filter": "pid at the replay belongs to another process",
+  "note": "fx2-door item 2 (R-1, D1011): only the pid used again tells a re-read from the receipt reading (a dead pid reads gone either way)"
  },
  {
   "name": "R-1: replayed process record swallowed",
