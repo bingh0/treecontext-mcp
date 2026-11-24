@@ -918,7 +918,13 @@ function unplacedOf(db: RegistryHandle, sessionId: string): Array<{ session_id: 
   // /branch stays (none where no link moved work: the /clear line alone).
   // The chain, not the holder (R-14): a waiting lane that stopped before the /clear is never carried, and is placed here or nowhere.
   const line = registryChainOf(db, sessionId)
-  const from = movedFromOf(db, line).filter((s) => !line.includes(s))
+  // C F-9, D904: what the original's conversation (its line of /clears) had
+  // open by the fork's start is the branch's to place, whatever session the
+  // moved launch came from (a run relaunched after the /clear moves only
+  // its new launch): the fork origin's /clear line too. Not in movedFromOf:
+  // its per-agent callers must not gain the origin's whole line.
+  const origins = line.flatMap((s) => { const l = forkLinkOf(db, s); return l !== null && movedNow(l) !== null && l.origin !== null ? [l.origin] : [] })
+  const from = [...new Set([...movedFromOf(db, line), ...origins.flatMap((o) => registryChainOf(db, o))])].filter((s) => !line.includes(s))
   const cand = hasWorkflowCandidates(db) ? 'workflow_candidates' : 'NULL AS workflow_candidates'
   type Unplaced = { session_id: string; agent_id: string; run: string | null; workflow_wait: number | null; workflow_candidates: string | null }
   const own = db.prepare(
@@ -1011,6 +1017,7 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
     const named = [...read.files.values()].filter((f): f is RunFileRead => f !== null && f.started.has(u.agent_id)).map((f) => f.run)
     // Neon 2 (second reading): a lane left in a session work was moved
     // from may be placed in a run that session launched too.
+    // (N F-15, not reached: a live lane moved to a branch whose candidate run ended before the /branch waits only after a lost SubagentStop.)
     const runsOf = line.includes(u.session_id) ? launched : new Set([...launched, ...launchedRunsOf(db, u.session_id)])
     const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched: runsOf })
     if (u.run !== null) {

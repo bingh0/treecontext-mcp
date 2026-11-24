@@ -61,5 +61,14 @@
   "test": "tests/workflow-joins-after-link.test.ts",
   "filter": "never S2",
   "note": "fx3-readers item 4 (N F-9): not launched_at <= at; a launch of the resumed S1 after S2 started is never S2's"
+ },
+ {
+  "name": "C F-9: unplaced lanes of a branch from moved rows' sessions only",
+  "file": "src/workflow-runs.ts",
+  "find": "...origins.flatMap((o) => registryChainOf(db, o))",
+  "replace": "",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "C F-9",
+  "note": "fx3-readers item 5 (C F-9, D904): unplacedOf takes the fork origin's /clear line"
  }
 ]
