@@ -56,8 +56,8 @@
  {
   "name": "f45: resume retires by session",
   "file": "src/hooks/session-start.ts",
-  "find": "{ keepWorkflowLanes: source === 'clear', held: true }",
-  "replace": "{ keepWorkflowLanes: source === 'clear' }",
+  "find": "{ keepWorkflowLanes: source === 'clear', held: true, startedBy: at }",
+  "replace": "{ keepWorkflowLanes: source === 'clear', startedBy: at }",
   "test": "tests/session-ends.test.ts",
   "filter": "D966",
   "note": "finding 45 (the stored /clear carrier); from the unit review, 2026-11-23"
