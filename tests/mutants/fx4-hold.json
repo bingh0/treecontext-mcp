@@ -1,0 +1,20 @@
+[
+ {
+  "name": "G-10: door-shaped tool event staged without admission",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "          if (admitsByWrite()) admitByWrite()\n          await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)",
+  "replace": "          await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "G-10",
+  "note": "fx4-hold, item 1 (G-10 of Neon's second outside review), 2026-11-24"
+ },
+ {
+  "name": "G-10: a door-shaped tool event's refusal waits at the door, not whole",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "        if (refusal !== null) holdAtOutage(dbPath, input, { hook: 'post-tool-use', at, refusal, wait })\n        else waitAtDoor",
+  "replace": "        void holdAtOutage; waitAtDoor",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "G-10",
+  "note": "fx4-hold, item 1 (G-10 of Neon's second outside review), 2026-11-24"
+ }
+]

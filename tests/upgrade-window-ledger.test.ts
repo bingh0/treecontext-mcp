@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { dirname, join } from 'node:path'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { homeEnv } from './helpers/home.js'
+import { lockStore, killAndReap } from './journal/run-world.js'
 import { markSessionOutage } from '../src/persistence/held-marks.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
@@ -696,6 +697,44 @@ describe('the replay through the hooks\' own code (D11, D12, D15)', () => {
     await ticks(w, 6)
     expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(1)
     expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", launch['tool_use_id'])).toHaveLength(1)
+  }, 300_000)
+
+  // G-10 (Neon's second outside review, triage-G-hot): the main agent's
+  // launch at a store below this build's schema stages its row before its
+  // door waits. When the store refuses that row (a write lock another
+  // process holds past the hook's budget; readers free, as the ladder's
+  // BEGIN IMMEDIATE leaves them), the launch is kept whole for the replay
+  // (D564), never cut to a 500-character gap. The control: no lock, the row
+  // staged at 37 and the door alone waiting. The recorded launch through the
+  // installed hook, the lock a real process, the store migrated and drained
+  // by this build.
+  it('G-10: the main agent\'s workflow launch whose staged row a write lock refuses in the window is kept whole: no gap, its row and its run land once at the replay (recorded payload, installed hooks)', async () => {
+    const events = recordedSession(ONE[0], ONE[1])
+    const line = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const launch = events[line]!
+    const run = String((launch['tool_response'] as Record<string, unknown>)['runId'])
+    for (const locked of [false, true]) {
+      const w = world()
+      openCaptureSandbox(w)
+      storeAtSchema(w.dbPath!, 37)
+      clientRunFilesBeside(w, ONE[0], ONE[1])
+      const locker = locked ? await lockStore(w as never, 'writes') : null
+      const t0 = Date.now()
+      replayRecordedSession(w, events, { lines: (l) => l === line })
+      const ms = Date.now() - t0
+      if (locker !== null) await killAndReap(locker)
+      if (locked) expect(ms).toBeGreaterThan(6_000)
+      const kept = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).filter((e) => e.kind === DOOR_EVENT_KIND)
+      expect(kept.map((e) => [e.door?.hook, e.door?.shape])).toEqual([['post-tool-use', locked ? 'whole' : 'door']])
+      expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(locked ? 0 : 1)
+      await adoptCaptureStore(w)
+      await ticks(w, 6)
+      expect(readPendingLines(w.dbPath!)).toEqual([])
+      expect(gapTexts(w)).toEqual([])
+      expect(q(w, 'SELECT 1 FROM staging WHERE tool_use_id = ?', launch['tool_use_id'])).toHaveLength(1)
+      expect(q(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", launch['tool_use_id'])).toHaveLength(1)
+      expect(q(w, 'SELECT 1 FROM workflow_launches WHERE run = ?', run)).toHaveLength(1)
+    }
   }, 300_000)
 })
 

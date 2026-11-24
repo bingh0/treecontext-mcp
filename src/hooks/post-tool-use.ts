@@ -437,10 +437,19 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       wait = outageable ? outageWaitOf(dbPath, sessionId) : doorWaitOf(dbPath, sessionId)
       const waits = wait !== null && wait.outage !== undefined ? 'whole' : wait !== null ? shape : null
       if (wait !== null && waits !== null) {
-        if (waits === 'door') await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)
+        // The main agent's row is staged now, its door waiting: admitted by
+        // that row's own write (admission.ts), so a store that refuses it
+        // keeps the event whole, never a gap (D564; G-10).
+        let refusal: string | null = null
+        if (waits === 'door') {
+          if (admitsByWrite()) admitByWrite()
+          await handlePostToolUse(input, 'stage', at)?.catch(() => undefined)
+          refusal = takeAdmissionRefusal()
+        }
         // Keeping it loads the ledger's graph, only now (door-hold.ts, #65).
-        const { waitAtDoor } = await import('./door-hold.js')
-        waitAtDoor(dbPath, input, { hook: 'post-tool-use', shape: waits, at, wait })
+        const { waitAtDoor, holdAtOutage } = await import('./door-hold.js')
+        if (refusal !== null) holdAtOutage(dbPath, input, { hook: 'post-tool-use', at, refusal, wait })
+        else waitAtDoor(dbPath, input, { hook: 'post-tool-use', shape: waits, at, wait })
         process.exit(0)
         return
       }
