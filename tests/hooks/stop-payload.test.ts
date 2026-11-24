@@ -127,7 +127,7 @@ describe('the Stop hook captures the turn that just ended (D249)', () => {
     const w = mkWorld()
     try {
       await openCaptureWorld(w)
-      const p = { ...payloads()[0]!, last_assistant_message: 'Done.' }
+      const p: Record<string, unknown> = { ...payloads()[0]!, last_assistant_message: 'Done.' }
       prompted(w, p['session_id'])
       runHook(w, 'stop', sandboxed(w, p, 'an earlier turn'))
       prompted(w, p['session_id'])
