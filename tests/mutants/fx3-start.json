@@ -50,7 +50,7 @@
   "find": "const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null",
   "replace": "const forkOrigin = null as string | null",
   "test": "tests/fork-start-outage.test.ts",
-  "filter": "a copy (/fork",
+  "filter": "of the held /clear successor waits behind it for order",
   "note": "fx3-start, 2026-11-24 item 1 (a copy waits for order)"
  },
  {
