@@ -4,11 +4,12 @@ import { join } from 'node:path'
 import { execFile, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, test } from 'vitest'
 import { writeAtomic } from '../../src/server/install-state.js'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
 import { markClaudeCodeInstalled, redirectHome } from '../helpers/home.js'
-import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordPath, writeRecord } from '../helpers/install-record.js'
+import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordMarkPath, recordPath, writeRecord } from '../helpers/install-record.js'
 
 // Install's record as a small SQLite database (D976; the owner's rulings of
 // 2026-11-22 and 2026-11-23 on findings 46 and 66 of the beta.5 gate review,
@@ -127,6 +128,103 @@ describe('a writer killed inside its transaction', () => {
     expect(Object.keys(rec.createdFiles ?? {}).sort()).toEqual(['/before', '/w1/f1'])
     expect(rec.toolApprovals?.off?.['codex']).toBeDefined()
   }, 120_000)
+})
+
+describe('B-1.2: a writer killed at the COMMIT of the first transaction on an upgraded home', () => {
+  const LEGACY = {
+    toolApprovals: {
+      off: { agy: { at: '2026-11-01T00:00:00.000Z', how: 'config' } },
+      written: { claude: { '/fake/settings.json': { items: ['mcp__treecontext__treecontext_status'], at: '2026-11-01T00:00:00.000Z' } } },
+    },
+    idleCompaction: { '/fake/settings.json': { value: false, at: '2026-11-01T00:00:00.000Z' } },
+    createdFiles: { '/older/build': { at: '2026-11-01T00:00:00.000Z' } },
+  }
+
+  test('B-1.2: the mark is not left before the commit, so the next writer still imports install-state.json', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'))
+    writeFileSync(legacyRecordPath(home), JSON.stringify(LEGACY, null, 2) + '\n')
+    const killed = await driver(home, ['-', '0', '1'], { KILL_AT: 'commit' })
+    expect(killed.signal).toBe('SIGKILL')
+    // Nothing committed: no mark.
+    expect(existsSync(recordMarkPath(home))).toBe(false)
+    const next = await driver(home, ['-', '1', '1'])
+    expect(next.code, next.stdout).toBe(0)
+    const rec = readRecord<{ toolApprovals?: { off?: object; written?: object }; idleCompaction?: object; createdFiles?: object }>(home)!
+    expect(rec.idleCompaction).toHaveProperty('/fake/settings.json')
+    expect(rec.createdFiles).toHaveProperty('/older/build')
+    expect(rec.toolApprovals?.written).toHaveProperty('claude')
+    expect(rec.toolApprovals?.off).toHaveProperty('agy')
+    expect(existsSync(recordMarkPath(home))).toBe(true)
+  }, 120_000)
+
+  test('B-1.2 control: a killed later transaction (record already committed) loses nothing', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'))
+    writeFileSync(legacyRecordPath(home), JSON.stringify(LEGACY, null, 2) + '\n')
+    const first = await driver(home, ['-', '0', '1'])
+    expect(first.code, first.stdout).toBe(0)
+    const killed = await driver(home, ['-', '1', '2'], { KILL_AT: 'commit' })
+    expect(killed.signal).toBe('SIGKILL')
+    const rec = readRecord<{ createdFiles?: object; idleCompaction?: object }>(home)!
+    expect(rec.createdFiles).toHaveProperty('/older/build')
+    expect(rec.idleCompaction).toHaveProperty('/fake/settings.json')
+  }, 120_000)
+})
+
+describe('B-1.4: a repair of a corrupt record meeting a live writer', () => {
+  test('B-1.4: a writer that made the record at the empty name while a repair was paused after its move keeps its journal, and its COMMIT succeeds', async () => {
+    const home = dir()
+    corruptRecord(home)
+    const pause = join(home, 'pause')
+    mkdirSync(pause)
+    // The repair (a real process): paused just after it renamed the corrupt record aside.
+    const repair = driver(home, ['-', 'repair'], { PAUSE_DIR: pause })
+    const deadline = Date.now() + 60_000
+    while (!existsSync(join(pause, 'paused'))) {
+      if (Date.now() > deadline) throw new Error('repair never paused')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    expect(existsSync(recordPath(home))).toBe(false)
+    // Another writer at that moment, as transact does: create the name, BEGIN IMMEDIATE, write.
+    writeFileSync(recordPath(home), '', { mode: 0o600 })
+    const db = new DatabaseSync(recordPath(home))
+    db.exec('PRAGMA journal_mode = DELETE')
+    db.exec('BEGIN IMMEDIATE')
+    db.exec('CREATE TABLE IF NOT EXISTS record (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL, imported_from TEXT, legacy TEXT)')
+    db.prepare('INSERT INTO record (id, doc) VALUES (1, ?)').run(JSON.stringify({ createdFiles: { '/writer': { at: 'x' } } }))
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(true)
+    writeFileSync(join(pause, 'resume'), '')
+    // The repair goes on, and its next attempt waits on this writer's lock: let it get there.
+    await new Promise((r) => setTimeout(r, 1500))
+    // The writer's journal is still at its name, and no journal went with the backup.
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(true)
+    expect(readdirSync(join(home, '.treecontext')).filter((f) => f.startsWith('install-state.db.corrupt-') && f.endsWith('-journal'))).toEqual([])
+    expect(() => db.exec('COMMIT')).not.toThrow()
+    try { db.close() } catch { /* closed */ }
+    const r = await repair
+    expect(r.code, r.stdout).toBe(0)
+    expect(readRecord<{ createdFiles?: object }>(home)?.createdFiles).toHaveProperty('/writer')
+  }, 120_000)
+})
+
+describe('B-1.4: the corrupt record\'s own stale journal', () => {
+  test('B-1.4: a journal beside a corrupt record goes with its backup, and none is left beside the fresh record', async () => {
+    const home = dir()
+    corruptRecord(home)
+    // A first byte of zero: SQLite reads it as no hot journal and leaves it where it is (a journal with any other
+    // first byte it plays, finds invalid and deletes, on the very open that judges the record corrupt).
+    writeFileSync(`${recordPath(home)}-journal`, Buffer.concat([Buffer.alloc(8), Buffer.from('a stale journal of the corrupt database')]))
+    const r = await driver(home, ['-', 'repair'])
+    expect(r.code, r.stdout).toBe(0)
+    const files = readdirSync(join(home, '.treecontext'))
+    const backup = files.filter((f) => f.startsWith('install-state.db.corrupt-') && !f.endsWith('-journal'))
+    expect(backup).toHaveLength(1)
+    expect(files).toContain(`${backup[0]}-journal`)
+    expect(readFileSync(join(home, '.treecontext', `${backup[0]}-journal`)).subarray(8).toString()).toBe('a stale journal of the corrupt database')
+    expect(existsSync(`${recordPath(home)}-journal`)).toBe(false)
+    expect(readRecord(home)).not.toBeNull()
+  }, 60_000)
 })
 
 describe('a record that cannot be read', () => {
@@ -264,12 +362,38 @@ describe('an off, or an unknown, never reads as on (D976)', () => {
     expect(unknownClients(readRecord(home)!)).toEqual(['agy', 'claude', 'codex'])
   })
 
-  test('an empty database file is not an absent one', async () => {
+  test('an empty database file beside the mark is not an absent one', async () => {
     const home = dir()
     const { readInstallState } = await import('../../src/server/install-state.js')
     corruptRecord(home, '')
+    // A database has existed here (its mark): an empty file is a record lost, never a first run.
+    writeFileSync(recordMarkPath(home), 'made\n')
     expect(unknownClients(asHome(home, () => readInstallState()))).toEqual(['agy', 'claude', 'codex'])
   })
+
+  test('B-1.3: an empty database file with no mark beside it (a first transaction never committed) reads as absent: install-state.json answers', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'), { recursive: true })
+    writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/older/build': { at: 'x' } } }))
+    corruptRecord(home, '')
+    const { readInstallState, installStateUnreadable } = await import('../../src/server/install-state.js')
+    expect(asHome(home, () => installStateUnreadable())).toBe(false)
+    expect(asHome(home, () => readInstallState()).createdFiles).toHaveProperty('/older/build')
+    // And with no install-state.json either: nothing recorded, nothing unknown.
+    rmSync(legacyRecordPath(home))
+    expect(asHome(home, () => readInstallState()).toolApprovals).toBeUndefined()
+  })
+
+  test('B-1.3: a writer killed at its first COMMIT leaves a database that reads as install-state.json, not as unknown', async () => {
+    const home = dir()
+    mkdirSync(join(home, '.treecontext'))
+    writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/older/build': { at: 'x' } } }))
+    const killed = await driver(home, ['-', '0', '1'], { KILL_AT: 'commit' })
+    expect(killed.signal).toBe('SIGKILL')
+    const { readInstallState, installStateUnreadable } = await import('../../src/server/install-state.js')
+    expect(asHome(home, () => installStateUnreadable())).toBe(false)
+    expect(asHome(home, () => readInstallState()).createdFiles).toHaveProperty('/older/build')
+  }, 120_000)
 
   test('a record row that does not parse gives every client unknown, its text kept beside the database', async () => {
     const home = dir()

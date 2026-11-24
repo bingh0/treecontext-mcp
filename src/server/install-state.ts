@@ -92,8 +92,9 @@ export function legacyInstallStatePath(): string {
 
 /**
  * The record's durable mark that a database has existed for this home
- * (D976): written, exclusively, before the first import commits, and kept
- * beside the database so it outlives the database's own loss. Once it is
+ * (D976, B-1.2): written, exclusively, after the first transaction commits
+ * (a repair of a corrupt database writes it before the name is emptied),
+ * and kept beside the database so it outlives the database's own loss. Once it is
  * there an absent or empty database reads as unknown for every client and
  * install-state.json is never imported again: an off, or an unknown, is
  * never read back as on.
@@ -277,9 +278,9 @@ type DbRead = { state: InstallState } | { unknown: 'unreadable' | 'locked' } | '
 
 /**
  * The record as the database holds it: 'absent' only where no database
- * has ever existed for this home (an older build's install-state.json
- * then answers); unknown when the database is missing after one existed,
- * is empty, is no database, is refused (a link), cannot be locked, or its
+ * has ever existed for this home, or one has no record table and no mark
+ * (an older build's install-state.json then answers); unknown when the
+ * database is missing after one existed, is empty beside the mark, is no database, is refused (a link), cannot be locked, or its
  * record does not parse. Read only: opened read-only, no file is made
  * beside it. A transaction a killed writer left (a hot journal) is rolled
  * back by a read-write open, as SQLite does on any open that may write:
@@ -293,7 +294,10 @@ function readDb(): DbRead {
   if (kind === 'refused') return { unknown: 'unreadable' }
   const select = (db: DatabaseSync): DbRead => {
     const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'record'").get()
-    if (table === undefined) return { unknown: 'unreadable' }
+    // No table and no mark (B-1.3): no transaction ever committed here (the mark
+    // follows the first COMMIT), so this is a first transaction in flight or
+    // killed, and the older install-state.json is exactly what will be imported.
+    if (table === undefined) return madeBefore() ? { unknown: 'unreadable' } : 'absent'
     const row = db.prepare('SELECT doc FROM record WHERE id = 1').get() as { doc: string } | undefined
     const state = row === undefined ? null : parseDoc(row.doc)
     return state === null ? { unknown: 'unreadable' } : { state }
@@ -390,6 +394,11 @@ function replaceCorrupt(file: string, judged: number | null): void {
   const fresh = `${file}.fresh-${process.pid}-${rand()}`
   const backup = backupName(file)
   createDbFile(fresh)
+  // The journal beside the corrupt database, as it is before the name is
+  // emptied: only that file goes with the backup (B-1.4). One a writer opens
+  // later, at the empty name, is a new file and its own.
+  const journal = `${file}-journal`
+  let journalIno: number | null = null
   try {
     const db = new DatabaseSync(fresh, { timeout: RECORD_BUSY_MS })
     try {
@@ -401,6 +410,7 @@ function replaceCorrupt(file: string, judged: number | null): void {
     }
     // Before the name is ever empty: from here a missing database reads as unknown.
     markMade()
+    journalIno = inodeOf(journal)
     try {
       renameSync(file, backup)
     } catch (e) {
@@ -415,8 +425,10 @@ function replaceCorrupt(file: string, judged: number | null): void {
       return
     }
     // A journal beside a database that was not one would be played onto the
-    // fresh one: it goes with the backup.
-    try { renameSync(`${file}-journal`, `${backup}-journal`) } catch { /* none */ }
+    // fresh one: it goes with the backup, if it is still the one seen before the move.
+    if (journalIno !== null && inodeOf(journal) === journalIno) {
+      try { renameSync(journal, `${backup}-journal`) } catch { /* gone */ }
+    }
     try {
       linkSync(fresh, file)
     } catch (e) {
@@ -504,14 +516,17 @@ function transact(fn: (state: InstallState) => InstallState | false | void): voi
           }
           stored = parsed === null ? JSON.stringify(state) : row.doc
         }
-        // Before the commit: from here on a missing database is never "first run".
-        markMade()
         const next = fn(state)
         if (next !== false) {
           const text = JSON.stringify(next ?? state)
           if (text !== stored) db.prepare('UPDATE record SET doc = ? WHERE id = 1').run(text)
         }
         db.exec('COMMIT')
+        // After the commit, never before (B-1.2): a writer killed or failing
+        // at its first COMMIT leaves no mark, so the next one still imports
+        // install-state.json. Idempotent: a crash between the COMMIT and
+        // here is healed by the next transaction, which finds the row.
+        markMade()
       } catch (e) {
         try { db.exec('ROLLBACK') } catch { /* not in a transaction */ }
         throw e

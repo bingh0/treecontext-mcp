@@ -1,0 +1,74 @@
+[
+ {
+  "name": "B-1.2: the mark written before the first commit",
+  "file": "src/server/install-state.ts",
+  "find": "db.exec('COMMIT')",
+  "replace": "markMade(); db.exec('COMMIT')",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "B-1.2",
+  "note": "fx4-install, B-1.2 (D1080): the mark is left after the first COMMIT, never before"
+ },
+ {
+  "name": "B-1.3: a schema-less database with no mark reads unknown",
+  "file": "src/server/install-state.ts",
+  "find": "if (table === undefined) return madeBefore() ? { unknown: 'unreadable' } : 'absent'",
+  "replace": "if (table === undefined) return { unknown: 'unreadable' }",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "B-1.3",
+  "note": "fx4-install, B-1.3 (D1081): no table and no mark reads as absent, so install-state.json answers"
+ },
+ {
+  "name": "B-1.4: the repair moves whatever journal is beside the name",
+  "file": "src/server/install-state.ts",
+  "find": "if (journalIno !== null && inodeOf(journal) === journalIno)",
+  "replace": "if (true)",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "B-1.4",
+  "note": "fx4-install, B-1.4 (D1082): the journal moves only if it is the inode seen before the rename"
+ },
+ {
+  "name": "B-1.5: a repoint keeps no frozen copy",
+  "file": "src/server/bindings.ts",
+  "find": "keepFrozenCopy(dir) // D979: before a repoint's first publish",
+  "replace": "/* no frozen copy */",
+  "test": "tests/server/bindings-internals.test.ts",
+  "filter": "B-1.5",
+  "note": "fx4-install, B-1.5 (D1083): a repoint keeps the frozen copy before its first publish"
+ },
+ {
+  "name": "B-1.6: the take-back writes only what it read",
+  "file": "src/server/idle-compaction.ts",
+  "find": "const cur = { ...current.idleCompaction }",
+  "replace": "const cur: NonNullable<InstallState['idleCompaction']> = { ...remaining }",
+  "test": "tests/server/idle-compaction-concurrent.test.ts",
+  "filter": "B-1.6",
+  "note": "fx4-install, B-1.6 (D1084): the take-back starts from the record as it stands in the transaction"
+ },
+ {
+  "name": "B-1.6: the take-back drops an entry recorded again meanwhile",
+  "file": "src/server/idle-compaction.ts",
+  "find": "if (cur[file]?.at === rec.at) delete cur[file]",
+  "replace": "delete cur[file]",
+  "test": "tests/server/idle-compaction-concurrent.test.ts",
+  "filter": "recorded again meanwhile",
+  "note": "fx4-install, B-1.6 (D1084): the entry goes only while it is the one read (same moment)"
+ },
+ {
+  "name": "B-1.4: the corrupt database's own journal no longer goes with the backup",
+  "file": "src/server/install-state.ts",
+  "find": "if (journalIno !== null && inodeOf(journal) === journalIno)",
+  "replace": "if (false)",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "stale journal",
+  "note": "fx4-install, second pass (review item 2): the narrowing of D1082 must still move the stale journal it saw"
+ },
+ {
+  "name": "B-1.6: an entry the take-back could not undo is dropped from the record",
+  "file": "src/server/idle-compaction.ts",
+  "find": "        if (Object.hasOwn(remaining, file)) continue\n",
+  "replace": "        /* no skip */\n",
+  "test": "tests/server/idle-compaction-concurrent.test.ts",
+  "filter": "cannot be read now",
+  "note": "fx4-install, second pass (review item 3): a settings file uninstall cannot read stays recorded for a later run"
+ }
+]
