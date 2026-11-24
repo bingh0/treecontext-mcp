@@ -360,6 +360,34 @@ describe.skipIf(process.platform !== 'linux')('a resumed start registers the ses
     runHook(w, 'session-start', recordedStart(w, wo.events, 'next-session', 'startup'))
     expect(rowsOf(w.dbPath!, "SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''", s)).toEqual([{ ended: null }])
   }, LONG)
+
+  // The other half: the store refuses the process write itself, inside the
+  // one transaction, with an outage's refusal (here a full disk). The
+  // refusal is injected into the real hook process (tests/helpers/
+  // refuse-sql.mjs) at the moment no real disk can be filled to: the
+  // registration's INSERT has run, the process UPDATE has not.
+  it('a resumed start\'s process: the store refusing the process write with an outage holds the whole start, the registration included, and its replay records the new client\'s process', async () => {
+    const w = world()
+    const wo = await openWorkflow(w, 2)
+    const s = 'resumed-with-its-process-refused'
+    const first = await startUnderAClient(w, recordedStart(w, wo.events, s, 'startup'))
+    expect(pidOf(w, s)).toBe(first.pid)
+    await first.kill()
+    const before = rowsOf(w.dbPath!, "SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ''", s)
+    const mark = join(w.home!, `refuse-mark-${Math.random().toString(36).slice(2)}`)
+    const env = {
+      NODE_OPTIONS: `--import=${new URL('./helpers/refuse-sql.mjs', import.meta.url).href}`,
+      TC_REFUSE_SQL: /^\s*UPDATE session_registry SET host = \?, pid = \?[\s\S]*ended = CASE WHEN ended IN/.source,
+      TC_REFUSE_MESSAGE: 'database or disk is full', TC_REFUSE_ERRCODE: '13', TC_REFUSE_MARK: mark,
+    }
+    const again = await startUnderAClient(w, recordedStart(w, wo.events, s, 'resume'), env)
+    expect(existsSync(mark), 'the process write was refused').toBe(true)
+    expect(held(w)).toEqual([['session-start', s, 'whole', null]])
+    expect(rowsOf(w.dbPath!, "SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ''", s), 'nothing of the live start landed').toEqual(before)
+    await drain(w.dbPath!)
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(pidOf(w, s)).toBe(again.pid)
+  }, LONG)
 })
 
 describe('a held start\'s writes at its replay are the replay\'s (D912)', () => {
