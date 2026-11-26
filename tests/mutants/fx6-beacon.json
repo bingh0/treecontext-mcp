@@ -1,0 +1,56 @@
+[
+ {
+  "name": "D1170: the warm server follows a marker that names another session whatever the store shows",
+  "file": "src/server/server.ts",
+  "find": "      if (!cachedGaveWay(cachedPidResolution.ccSessionId, now.cc_session_id)) return cachedPidResolution\n",
+  "replace": "",
+  "test": "tests/session-identity.test.ts",
+  "filter": "G-4: a session that starts and ends under the same client",
+  "note": "fx6-beacon, G-4 (gate finding B-1), D1170 [I], 2026-11-26"
+ },
+ {
+  "name": "D1170: the store is read for it while the marker still names the cached session",
+  "file": "src/server/server.ts",
+  "find": "      if (now === null || now.cc_session_id === cachedPidResolution.ccSessionId) return cachedPidResolution\n",
+  "replace": "      if (now === null) return cachedPidResolution\n",
+  "test": "tests/session-identity.test.ts",
+  "filter": "on the mismatch path only",
+  "note": "fx6-beacon, G-4, D1170 [I] (property 3: one read on the mismatch path only), 2026-11-26"
+ },
+ {
+  "name": "D1170: a session's recorded end does not let the server follow the marker",
+  "file": "src/session-ends.ts",
+  "find": "AND agent_id = '' AND ended IS NOT NULL) OR \"\n",
+  "replace": "AND agent_id = '' AND ended IS NOT NULL AND 0) OR \"\n",
+  "test": "tests/session-identity.test.ts",
+  "filter": "a /resume typed inside the running client",
+  "note": "fx6-beacon, G-4 and B-3, D1170 [I], 2026-11-26"
+ },
+ {
+  "name": "D1170: a /clear link does not let the server follow the marker",
+  "file": "src/session-ends.ts",
+  "find": "SESSION_LINK_PREFIX + named, JSON.stringify(session)",
+  "replace": "SESSION_LINK_PREFIX + named + '-', JSON.stringify(session)",
+  "test": "tests/session-identity.test.ts",
+  "filter": "a /clear whose end the store does not hold yet",
+  "note": "fx6-beacon, G-4, D1170 [I], 2026-11-26"
+ },
+ {
+  "name": "D1170: a branch link does not let the server follow the marker",
+  "file": "src/session-ends.ts",
+  "find": "FORK_LINK_PREFIX + named, session)",
+  "replace": "FORK_LINK_PREFIX + named + '-', session)",
+  "test": "tests/session-identity.test.ts",
+  "filter": "a /branch whose end the store does not hold yet",
+  "note": "fx6-beacon, G-4, D1170 [I], 2026-11-26"
+ },
+ {
+  "name": "D1170: a copy's link lets the server follow the marker away from the original",
+  "file": "src/session-ends.ts",
+  "find": "\n           AND json_extract(value, '$.origin') = ? AND json_extract(value, '$.kind') = 'branch')) AS over",
+  "replace": "\n           AND json_extract(value, '$.origin') = ?)) AS over",
+  "test": "tests/session-identity.test.ts",
+  "filter": "a copy (/fork) under the same client process",
+  "note": "fx6-beacon, G-4, D1170 [I] (D893: after a /fork the original keeps its notes), 2026-11-26"
+ }
+]
