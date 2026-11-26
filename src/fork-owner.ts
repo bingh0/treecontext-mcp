@@ -282,7 +282,7 @@ function cachedHandle(db: RegistryHandle): RegistryHandle {
  *  sessions a fork's link moved the lane from. An agent id is unique only
  *  within this lane: another, unrelated session's helper may carry the
  *  same local id. */
-export function laneSessionsOfNote(raw: RegistryHandle, sessionId: string, agentId: string, opts: { forward?: boolean } = {}): string[] {
+export function laneSessionsOfNote(raw: RegistryHandle, sessionId: string, agentId: string, opts: { forward?: boolean } = {}): LaneSpan {
   const db = cachedHandle(raw)
   // The ordinary case, in one read: no /clear before the note's session,
   // no fork link at it and no fork of it, so no lane can have moved to or
@@ -290,30 +290,91 @@ export function laneSessionsOfNote(raw: RegistryHandle, sessionId: string, agent
   if (opts.forward !== true) {
     try {
       const links = db.prepare('SELECT 1 FROM store_config WHERE key IN (?, ?, ?) LIMIT 1').get(SESSION_LINK_PREFIX + sessionId, FORK_LINK_PREFIX + sessionId, FORKS_OF_PREFIX + sessionId)
-      if (links === undefined) return [sessionId]
-    } catch { return [sessionId] }
+      if (links === undefined) return { sessions: [sessionId], before: {} }
+    } catch { return { sessions: [sessionId], before: {} } }
   }
   const starts = [sessionId]
   const owner = ownerOf(db, { sessionId, agentId })
   if (owner !== sessionId) starts.push(owner)
-  const out: string[] = []
+  const out: LaneSpan = { sessions: [], before: {} }
   for (const st of starts) {
     for (const c of opts.forward === true ? candidateOrigins(db, st) : registryChainOf(db, st)) {
-      for (const s of laneSessionsWithMoved(db, c, agentId)) if (!out.includes(s)) out.push(s)
+      mergeLaneSpan(out, laneSpanWithMoved(db, c, agentId))
     }
   }
   return out
 }
 
+/** D1141: where a lane's rows sit (D904, D1140): its sessions and, for
+ *  each session of a /branch that held it before it was taken back, the
+ *  take-back's moment. The lane holds such a session's rows written
+ *  before that moment, and only those: one bound for the whole lane. A
+ *  session the lane reaches by another way too (its own, one a link moved
+ *  it from) has no bound. */
+export interface LaneSpan { sessions: string[]; before: Record<string, number> }
+
+/** A span of the sessions given, none of them bounded. */
+export function plainSpan(sessions: readonly string[]): LaneSpan {
+  return { sessions: [...new Set(sessions)], before: {} }
+}
+
+/** Adds `add` to `into` (in place): a session either reaches without a
+ *  bound has none; of two bounds, the later. */
+export function mergeLaneSpan(into: LaneSpan, add: LaneSpan): LaneSpan {
+  for (const s of add.sessions) {
+    const b = Object.hasOwn(add.before, s) ? add.before[s] : undefined
+    if (!into.sessions.includes(s)) {
+      into.sessions.push(s)
+      if (b !== undefined) into.before[s] = b
+    } else if (Object.hasOwn(into.before, s)) {
+      if (b === undefined) delete into.before[s]
+      else into.before[s] = Math.max(into.before[s]!, b)
+    }
+  }
+  return into
+}
+
+/** Whether a row (its session, its moment) is in the span (D1141). */
+export function inLaneSpan(span: LaneSpan, session: string | null | undefined, createdAt: unknown): boolean {
+  if (typeof session !== 'string' || !span.sessions.includes(session)) return false
+  if (!Object.hasOwn(span.before, session)) return true
+  return typeof createdAt === 'number' && createdAt < span.before[session]!
+}
+
+/** D1141, in SQL: a row of a span's bounded session written at or after
+ *  its take-back is not the lane's. One parameter, the span's `before` as
+ *  JSON (spanBeforeJson); `{}` cuts nothing. */
+export function takenBackCutSql(sessionCol = 'session_key', atCol = 'created_at'): string {
+  return `NOT EXISTS (SELECT 1 FROM json_each(?) tb WHERE tb.key = ${sessionCol} AND ${atCol} >= tb.value)`
+}
+
+/** The parameter of takenBackCutSql. */
+export function spanBeforeJson(span: LaneSpan): string {
+  return JSON.stringify(span.before)
+}
+
 /** D904: the sessions a subagent lane's rows may sit in: its present
  *  session, then every session a fork's link moved the lane from (a late
  *  stop under the original's id keeps its return row there). With no fork
- *  link, the present session alone, as before forks. */
-export function laneSessionsWithMoved(db: RegistryHandle, sessionId: string, agentId: string): string[] {
+ *  link, the present session alone, as before forks. D1140, D1141: and the
+ *  sessions of a /branch that held it before it was taken back, bounded by
+ *  the take-back. */
+export function laneSpanWithMoved(db: RegistryHandle, sessionId: string, agentId: string): LaneSpan {
   let from: string[] = []
   try { from = movedFromOf(db, [sessionId], agentId) } catch { from = [] }
-  const out = [sessionId, ...from]
-  for (const h of returnedFromOf(db, sessionId, agentId)) if (!out.includes(h.session)) out.push(h.session)
+  const out = plainSpan([sessionId, ...from])
+  for (const h of returnedFromOf(db, sessionId, agentId)) mergeLaneSpan(out, { sessions: [h.session], before: { [h.session]: h.takenBackAt } })
+  return out
+}
+
+/** A span with each unbounded session's /clear successors taken in
+ *  (`continuing`, the session first); a bounded session stands alone, as
+ *  returnedLanesOf already took in the branch's successors, each bounded. */
+export function continuedSpan(span: LaneSpan, continuing: (s: string) => string[]): LaneSpan {
+  const out: LaneSpan = { sessions: [], before: {} }
+  for (const s of span.sessions) {
+    mergeLaneSpan(out, Object.hasOwn(span.before, s) ? { sessions: [s], before: { [s]: span.before[s]! } } : plainSpan(continuing(s)))
+  }
   return out
 }
 
@@ -361,25 +422,31 @@ export function returnedLanesOf(db: RegistryHandle, sessionId: string): Map<stri
 
 /** D1140: the lanes of a list, each one's `sessions` (where its rows may
  *  sit) taking in the sessions of the /branch that held it before it was
- *  taken back (returnedLanesOf), read once per session of the list; the
- *  lanes as given where no fork was ever linked (one read of the index). */
-export function withReturnedHistory<L extends { session_id: string; agent_id: string; sessions: readonly string[] }>(db: RegistryHandle, lanes: L[]): L[] {
+ *  taken back (returnedLanesOf), read once per session of the list, and
+ *  D1141: `before`, each such session's take-back, the lane holding its
+ *  rows written before it only; the lanes as given where no fork was ever
+ *  linked (one read of the index). */
+export function withReturnedHistory<L extends { session_id: string; agent_id: string; sessions: readonly string[]; before?: Readonly<Record<string, number>> }>(db: RegistryHandle, lanes: L[]): L[] {
   try { if (lanes.length === 0 || !anyForkLinked(db)) return lanes } catch { return lanes }
-  const bySession = new Map<string, Map<string, Array<{ session: string }>>>()
+  const bySession = new Map<string, Map<string, Array<{ session: string } & BranchHeld>>>()
   return lanes.map((l) => {
     let back = bySession.get(l.session_id)
     if (back === undefined) { back = returnedLanesOf(db, l.session_id); bySession.set(l.session_id, back) }
-    const add = (back.get(l.agent_id) ?? []).map((h) => h.session).filter((s) => !l.sessions.includes(s))
-    return add.length === 0 ? l : { ...l, sessions: [...l.sessions, ...add] }
+    const held = back.get(l.agent_id) ?? []
+    if (held.length === 0) return l
+    const span = mergeLaneSpan({ sessions: [...l.sessions], before: { ...l.before } }, { sessions: held.map((h) => h.session), before: Object.fromEntries(held.map((h) => [h.session, h.takenBackAt])) })
+    return Object.keys(span.before).length === 0 && span.sessions.length === l.sessions.length ? l : { ...l, sessions: span.sessions, before: span.before }
   })
 }
 
-/** D1140: the mark of each row (its session, its writer's agent id) that
- *  a subagent wrote while a /branch held its lane, before the lane was
- *  taken back (null for every other row): read from the `returned` note of
- *  the branch's link, through the row's session's /clear line back to the
- *  branch. Keyed reads only; none at all where no fork was ever linked. */
-export function branchHeldMarksOf(db: RegistryHandle, rows: ReadonlyArray<{ sessionKey: string | null | undefined; agentId: unknown }>): Array<BranchHeld | null> {
+/** D1140: the mark of each row (its session, its writer's agent id, its
+ *  moment) that a subagent wrote while a /branch held its lane, before the
+ *  lane was taken back (null for every other row; D1141: a row of the
+ *  branch written at or after the take-back is the branch's own, never
+ *  marked): read from the `returned` note of the branch's link, through
+ *  the row's session's /clear line back to the branch. Keyed reads only;
+ *  none at all where no fork was ever linked. */
+export function branchHeldMarksOf(db: RegistryHandle, rows: ReadonlyArray<{ sessionKey: string | null | undefined; agentId: unknown; createdAt: unknown }>): Array<BranchHeld | null> {
   const none = rows.map(() => null)
   try {
     if (!rows.some((r) => typeof r.agentId === 'string' && typeof r.sessionKey === 'string') || !anyForkLinked(db)) return none
@@ -397,6 +464,10 @@ export function branchHeldMarksOf(db: RegistryHandle, rows: ReadonlyArray<{ sess
       bySession.set(session, m)
       return m
     }
-    return rows.map((r) => (typeof r.agentId === 'string' && typeof r.sessionKey === 'string' ? marksOf(r.sessionKey).get(r.agentId) ?? null : null))
+    return rows.map((r) => {
+      if (typeof r.agentId !== 'string' || typeof r.sessionKey !== 'string') return null
+      const mark = marksOf(r.sessionKey).get(r.agentId)
+      return mark !== undefined && typeof r.createdAt === 'number' && r.createdAt < mark.takenBackAt ? mark : null
+    })
   } catch { return none }
 }

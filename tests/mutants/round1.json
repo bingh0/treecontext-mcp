@@ -179,8 +179,8 @@
  {
   "name": "notes2: a leg's sessions leave out the /clear continuation",
   "file": "src/runs.ts",
-  "find": "return [...new Set([...sessionsContinuing(h, leg.sessionId), ...laneSessionsWithMoved(h, leg.sessionId, leg.agentId)])]",
-  "replace": "return [...new Set([leg.sessionId, ...laneSessionsWithMoved(h, leg.sessionId, leg.agentId)])]",
+  "find": "return mergeLaneSpan(plainSpan(sessionsContinuing(h, leg.sessionId)), laneSpanWithMoved(h, leg.sessionId, leg.agentId))",
+  "replace": "return mergeLaneSpan(plainSpan([leg.sessionId]), laneSpanWithMoved(h, leg.sessionId, leg.agentId))",
   "test": "tests/key-lookup.test.ts",
   "filter": "under the continuing session",
   "note": "leftover notes, fifth pass (fx-notes2): the mutation rung its review did not reach"

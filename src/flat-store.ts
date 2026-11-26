@@ -97,7 +97,7 @@ import {
 } from './workflow-runs.js'
 import { registryChainOf, hasWorkflowPlacement, registryHasColumn } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
-import { ownerOf, laneSessionsWithMoved, movedFromOf, branchHeldMarksOf, withReturnedHistory, type BranchHeld, type LaneRef } from './fork-owner.js'
+import { ownerOf, laneSpanWithMoved, movedFromOf, branchHeldMarksOf, withReturnedHistory, continuedSpan, takenBackCutSql, spanBeforeJson, plainSpan, type BranchHeld, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
@@ -1257,9 +1257,17 @@ export class FlatStore implements MemoryStore {
         WHERE tree_id = ? AND session_key IN (${sessions.map(() => '?').join(',')})
           AND json_extract(metadata_json, '$._writer_agent_id') IN (${agents.map(() => '?').join(',')}) GROUP BY s, agent`,
     ).all(this.treeId, ...sessions, ...agents) as Array<{ s: string; agent: string; n: number }>
+    // D1141: a session of a /branch that held a lane before it was taken
+    // back counts the rows written before the take-back only.
+    const bounded = this.db.prepare(
+      `SELECT COUNT(*) AS n FROM nodes WHERE tree_id = ? AND session_key = ? AND json_extract(metadata_json, '$._writer_agent_id') = ? AND created_at < ?`,
+    )
     for (const l of lanes) {
-      const own = new Set(l.sessions)
-      out.set(l.agent_id, rows.filter((r) => r.agent === l.agent_id && own.has(r.s)).reduce((n, r) => n + Number(r.n), 0))
+      const before = l.before ?? {}
+      const own = new Set(l.sessions.filter((s) => !Object.hasOwn(before, s)))
+      let n = rows.filter((r) => r.agent === l.agent_id && own.has(r.s)).reduce((k, r) => k + Number(r.n), 0)
+      for (const [s, at] of Object.entries(before)) if (l.sessions.includes(s)) n += Number((bounded.get(this.treeId, s, l.agent_id, at) as { n: number }).n)
+      out.set(l.agent_id, n)
     }
     return out
   }
@@ -2424,11 +2432,14 @@ export class FlatStore implements MemoryStore {
     const worker = leg.kind === 'worker'
     // D904: a subagent leg a fork's link moved keeps a late stop's return
     // row under the session the stop came in.
-    const sessions = worker ? [ref.sessionId] : laneSessionsWithMoved(this.db, ref.sessionId, ref.agentId)
+    // D1141: of a /branch that held it before it was taken back, the rows
+    // written before the take-back.
+    const span = worker ? plainSpan([ref.sessionId]) : laneSpanWithMoved(this.db, ref.sessionId, ref.agentId)
+    const sessions = span.sessions
     const r = this.db.prepare(
       `SELECT node_id FROM nodes WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$.kind') = ?
-          ${worker ? '' : "AND json_extract(metadata_json, '$._writer_agent_id') = ?"} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    ).get(...(worker ? [...sessions, SUBAGENT_SUMMARY_KIND] : [...sessions, SUBAGENT_SUMMARY_KIND, ref.agentId])) as { node_id: string } | undefined
+          ${worker ? '' : "AND json_extract(metadata_json, '$._writer_agent_id') = ?"} AND ${takenBackCutSql()} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    ).get(...(worker ? [...sessions, SUBAGENT_SUMMARY_KIND] : [...sessions, SUBAGENT_SUMMARY_KIND, ref.agentId]), spanBeforeJson(span)) as { node_id: string } | undefined
     return r?.node_id ?? null
   }
 
@@ -3422,7 +3433,7 @@ export class FlatStore implements MemoryStore {
       }
       // D1140: a hit a subagent wrote while a /branch held its lane, before
       // the lane was taken back, says so.
-      const marks = branchHeldMarksOf(this.db, results.map((r) => ({ sessionKey: hitInfo.get(r.nodeId)?.sessionKey, agentId: r.metadata?.['_writer_agent_id'] })))
+      const marks = branchHeldMarksOf(this.db, results.map((r) => ({ sessionKey: hitInfo.get(r.nodeId)?.sessionKey, agentId: r.metadata?.['_writer_agent_id'], createdAt: r.createdAt })))
       results.forEach((r, i) => { if (marks[i]) r.heldByBranch = marks[i] })
     }
 
@@ -4152,7 +4163,7 @@ export class FlatStore implements MemoryStore {
     const nodes = rows.map((r) => exportNode(r))
     // D1140: a row of a lane taken back from a /branch, written while the
     // branch held it, says so.
-    const marks = branchHeldMarksOf(this.db, rows.map((r, i) => ({ sessionKey: r['_sk'] as string | null, agentId: nodes[i]!.metadata?.['_writer_agent_id'] })))
+    const marks = branchHeldMarksOf(this.db, rows.map((r, i) => ({ sessionKey: r['_sk'] as string | null, agentId: nodes[i]!.metadata?.['_writer_agent_id'], createdAt: r['created_at'] })))
     return { nodes: nodes.map((n, i) => (marks[i] ? { ...n, heldByBranch: marks[i] } : n)), total }
   }
 
@@ -4303,12 +4314,12 @@ export class FlatStore implements MemoryStore {
       // another session of the tree (a copy's lane) is not this lane's.
       const summariesOf = this.db.prepare(
         `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key IN (SELECT value FROM json_each(?))
-           AND json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ?`,
+           AND json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${takenBackCutSql()}`,
       )
       for (const l of this.db.prepare("SELECT session_id, agent_id FROM session_registry WHERE workflow_run = ? AND agent_id != ''").all(run) as Array<{ session_id: string; agent_id: string }>) {
         if (!ns.lane(l)) continue
-        const sessions = [...new Set(laneSessionsWithMoved(this.db, l.session_id, l.agent_id).flatMap((s) => sessionsContinuing(this.db, s)))]
-        for (const r of summariesOf.all(this.treeId, JSON.stringify(sessions), SUBAGENT_SUMMARY_KIND, l.agent_id) as Array<{ node_id: string }>) add(r.node_id)
+        const span = continuedSpan(laneSpanWithMoved(this.db, l.session_id, l.agent_id), (s) => sessionsContinuing(this.db, s))
+        for (const r of summariesOf.all(this.treeId, JSON.stringify(span.sessions), SUBAGENT_SUMMARY_KIND, l.agent_id, spanBeforeJson(span)) as Array<{ node_id: string }>) add(r.node_id)
       }
     }
     // #33 across hops: a workflow lane's summary an import brought, whose

@@ -31,7 +31,7 @@ import {
   type LegRegistration, type PhantomPass,
 } from './persistence/leg-registry.js'
 import { agentWriterOf, workflowLaneStateOf, laneRegistrationOf, ENDED_NO_STOP, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
-import { ownerOf } from './fork-owner.js'
+import { ownerOf, takenBackCutSql, spanBeforeJson, inLaneSpan } from './fork-owner.js'
 import { OUTCOME_NO_STOP } from './subagent-endings.js'
 import type { ProcessProbe } from './persistence/process-probe.js'
 import { SUBAGENT_SUMMARY_KIND } from './handoff.js'
@@ -156,10 +156,12 @@ export function importedLegsNotRegistered(
 function laneWhere(db: RunReadHandle, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): string {
   return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID
     ? 'session_key = ?'
-    : `session_key IN (${legSessionsOf(db, leg).map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?`
+    : `session_key IN (${legSessionsOf(db, leg).sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${takenBackCutSql()}`
 }
 function laneParams(db: RunReadHandle, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>): unknown[] {
-  return leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? [leg.sessionId] : [...legSessionsOf(db, leg), leg.agentId]
+  if (leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID) return [leg.sessionId]
+  const span = legSessionsOf(db, leg)
+  return [...span.sessions, leg.agentId, spanBeforeJson(span)]
 }
 
 /** The checkpoints a leg wrote in its own lane under a run's key (D279,
@@ -168,9 +170,9 @@ export function checkpointsWrittenBy(
   db: RunReadHandle, treeId: number | null, leg: Pick<LegRegistration, 'kind' | 'agentId' | 'sessionId'>, run: string, key: string,
 ): CheckpointRecord[] {
   const worker = leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID
-  const sessions = new Set(worker ? [leg.sessionId] : legSessionsOf(db, leg))
+  const span = worker ? null : legSessionsOf(db, leg)
   return checkpointsUnder(db, treeId, run, key)
-    .filter((c) => !c.imported && c.sessionKey !== null && (worker ? c.sessionKey === leg.sessionId : sessions.has(c.sessionKey) && c.writerAgentId === leg.agentId))
+    .filter((c) => !c.imported && c.sessionKey !== null && (span === null ? c.sessionKey === leg.sessionId : inLaneSpan(span, c.sessionKey, c.createdAt) && c.writerAgentId === leg.agentId))
 }
 
 /** D312: the moment of the newest row in a leg's lane, or null. */

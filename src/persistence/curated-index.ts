@@ -136,6 +136,11 @@ const NOT_HANDOFF_SQL = "(session_key IS NULL OR substr(session_key, 1, 8) != 'h
  *  id): a JSON array of session keys (fork-owner.ts laneSessionsOfNote).
  *  The unary `+` keeps the planner on idx_nodes_note_fp. */
 const IN_LANE_SESSIONS_SQL = '+session_key IN (SELECT value FROM json_each(?))'
+/** D1141: the lane's span's bound (fork-owner.ts takenBackCutSql, spelled
+ *  here: this module imports no fork reader): a /branch's session that
+ *  held the lane before it was taken back, its rows from the take-back on
+ *  are not the lane's. One parameter, the span's `before` as JSON. */
+const BEFORE_TAKE_BACK_SQL = 'NOT EXISTS (SELECT 1 FROM json_each(?) tb WHERE tb.key = session_key AND created_at >= tb.value)'
 
 /** D802's three lookups, each spelling idx_nodes_note_fp's predicate (047)
  *  so the planner seeks it. Persistence.subagentHolder: a subagent's own
@@ -143,7 +148,7 @@ const IN_LANE_SESSIONS_SQL = '+session_key IN (SELECT value FROM json_each(?))'
  *  lane's sessions as a JSON array, a node id to leave out or null). */
 export const SUBAGENT_HOLDER_SQL =
   `SELECT node_id FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL} AND ${NOT_HANDOFF_SQL}
-     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${IN_LANE_SESSIONS_SQL} AND ${NOT_GUESSED_SQL} AND node_id != COALESCE(?, '')
+     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${IN_LANE_SESSIONS_SQL} AND ${BEFORE_TAKE_BACK_SQL} AND ${NOT_GUESSED_SQL} AND node_id != COALESCE(?, '')
    ORDER BY created_at, rowid LIMIT 1`
 
 /** Persistence.mainTwinBesideSlot: the session's own agent's note beside a
@@ -158,5 +163,5 @@ export const MAIN_TWIN_SQL =
  *  JSON array). */
 export const LANE_TWINS_SQL =
   `SELECT node_id, dedup_class AS cls, metadata_json FROM nodes WHERE tree_id = ? AND fingerprint = ? AND dedup_class IN ${LANE_NOTE_CLASSES_SQL}
-     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${IN_LANE_SESSIONS_SQL} AND ${NOT_GUESSED_SQL}
+     AND json_extract(metadata_json, '$._writer_agent_id') = ? AND ${IN_LANE_SESSIONS_SQL} AND ${BEFORE_TAKE_BACK_SQL} AND ${NOT_GUESSED_SQL}
    ORDER BY created_at, rowid`

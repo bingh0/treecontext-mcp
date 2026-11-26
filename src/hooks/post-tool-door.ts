@@ -19,7 +19,7 @@ import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
 import { dbg } from '../debug.js'
 import { actingSessionOf } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
-import { laneSessionsWithMoved } from '../fork-owner.js'
+import { laneSpanWithMoved, mergeLaneSpan, plainSpan, takenBackCutSql, spanBeforeJson } from '../fork-owner.js'
 import { registrationSessionOf } from '../persistence/session-registry.js'
 import { replaying, replayGap } from './replay-context.js'
 import { isCodexHook } from './hook-client.js'
@@ -59,11 +59,13 @@ export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agent
     if (!leg || leg.kind !== 'subagent' || (leg.run === null && leg.keyCandidates.length === 0)) return null
     // D904: a leg a fork's link moved keeps a late stop's return row under
     // the session the stop came in.
-    const sessions = [...new Set([sessionId, ...laneSessionsWithMoved(db as never, reg, agentId)])]
+    // D1141: a /branch's session that held it before it was taken back,
+    // its rows before the take-back only.
+    const span = mergeLaneSpan(plainSpan([sessionId]), laneSpanWithMoved(db as never, reg, agentId))
     const row = db.prepare(
-      `SELECT node_id, metadata_json FROM nodes WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?
-          AND json_extract(metadata_json, '$.kind') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    ).get(...sessions, agentId, SUBAGENT_SUMMARY_KIND) as { node_id: string; metadata_json: string } | undefined
+      `SELECT node_id, metadata_json FROM nodes WHERE session_key IN (${span.sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?
+          AND json_extract(metadata_json, '$.kind') = ? AND ${takenBackCutSql()} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    ).get(...span.sessions, agentId, SUBAGENT_SUMMARY_KIND, spanBeforeJson(span)) as { node_id: string; metadata_json: string } | undefined
     if (!row) {
       return `treecontext: the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${agentId}) left no summary row in the store yet; `
         + 'its key lookup says how it ended.'

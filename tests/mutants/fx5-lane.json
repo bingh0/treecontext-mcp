@@ -2,7 +2,7 @@
  {
   "name": "D1140: a lane's sessions leave out the branch that held it",
   "file": "src/fork-owner.ts",
-  "find": "  for (const h of returnedFromOf(db, sessionId, agentId)) if (!out.includes(h.session)) out.push(h.session)\n",
+  "find": "  for (const h of returnedFromOf(db, sessionId, agentId)) mergeLaneSpan(out, { sessions: [h.session], before: { [h.session]: h.takenBackAt } })\n",
   "replace": "  void returnedFromOf\n",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "legSummaryOf",
@@ -11,8 +11,8 @@
  {
   "name": "D1140: a lane's ending reads no summary of the branch's time",
   "file": "src/subagent-endings.ts",
-  "find": ", ...returnedFromOf(db, r.session_id, r.agent_id).map((h) => h.session)]",
-  "replace": "]",
+  "find": "  const back = returnedFromOf(db, r.session_id, r.agent_id)\n",
+  "replace": "  const back = returnedFromOf(db, r.session_id, r.agent_id).filter(() => false)\n",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "legSummaryOf",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
@@ -56,8 +56,8 @@
  {
   "name": "D1140: a mark read off another session's link (any row of the agent marked)",
   "file": "src/fork-owner.ts",
-  "find": "return rows.map((r) => (typeof r.agentId === 'string' && typeof r.sessionKey === 'string' ? marksOf(r.sessionKey).get(r.agentId) ?? null : null))",
-  "replace": "return rows.map((r) => (typeof r.agentId === 'string' && typeof r.sessionKey === 'string' ? marksOf('S2').get(r.agentId) ?? null : null))",
+  "find": "      const mark = marksOf(r.sessionKey).get(r.agentId)\n",
+  "replace": "      const mark = marksOf('S2').get(r.agentId)\n",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "trail by its agent id",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
@@ -106,5 +106,122 @@
   "test": "tests/forks-followups-events.test.ts",
   "filter": "list of lanes",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "R9 review row 1: a lane moved and never taken back marked",
+  "file": "src/fork-owner.ts",
+  "find": "if (l.returned !== undefined && !m.has(l.agent)) m.set(l.agent, { branch: s, takenBackAt: l.returned.at, takenBackBy: l.returned.to })",
+  "replace": "if (!m.has(l.agent)) m.set(l.agent, { branch: s, takenBackAt: l.returned?.at ?? Infinity, takenBackBy: l.returned?.to ?? 'S1' })",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "never takes back",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "R9 review row 2: a mark read at the row's own session only, not its /clear line",
+  "file": "src/fork-owner.ts",
+  "find": "      for (const s of registryChainOf(db, session)) {\n        const link = forkLinkOf(db, s)",
+  "replace": "      for (const s of [session]) {\n        const link = forkLinkOf(db, s)",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "branch's side before",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "R9 review row 3: the branch's sessions without its /clear successors",
+  "file": "src/fork-owner.ts",
+  "find": "for (const s of candidateOrigins(db, f.session)) {",
+  "replace": "for (const s of [f.session]) {",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "branch's side before",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "R9 review row 4: the taker's line cut to its own session",
+  "file": "src/fork-owner.ts",
+  "find": "    const line = new Set(candidateOrigins(db, sessionId))\n    for (const c of line) {",
+  "replace": "    const line = new Set([sessionId])\n    for (const c of line) {",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "original's side after",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1141: a row of the branch written after the take-back marked",
+  "file": "src/fork-owner.ts",
+  "find": "return mark !== undefined && typeof r.createdAt === 'number' && r.createdAt < mark.takenBackAt ? mark : null",
+  "replace": "return mark !== undefined ? mark : null",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "BACK 1",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1141: a lane's span takes the branch's sessions with no bound",
+  "file": "src/fork-owner.ts",
+  "find": "mergeLaneSpan(out, { sessions: [h.session], before: { [h.session]: h.takenBackAt } })",
+  "replace": "mergeLaneSpan(out, plainSpan([h.session]))",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "BACK 1",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1141: the SQL cut of a span's bound cuts nothing",
+  "file": "src/fork-owner.ts",
+  "find": "  return `NOT EXISTS (SELECT 1 FROM json_each(?) tb WHERE tb.key = ${sessionCol} AND ${atCol} >= tb.value)`",
+  "replace": "  return `(? IS NOT NULL OR ${sessionCol} = ${atCol})`",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "BACK 1",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1141: the list of lanes takes the branch's sessions with no bound",
+  "file": "src/fork-owner.ts",
+  "find": "before: Object.fromEntries(held.map((h) => [h.session, h.takenBackAt])) })",
+  "replace": "before: {} })",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "BACK 1",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1141: a lane's row count counts the branch's rows after the take-back",
+  "file": "src/flat-store.ts",
+  "find": "n += Number((bounded.get(this.treeId, s, l.agent_id, at) as { n: number }).n)",
+  "replace": "n += Number((bounded.get(this.treeId, s, l.agent_id, at + 1e9) as { n: number }).n)",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "BACK 1",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1141: a lane's ending reads the branch's summary after the take-back",
+  "file": "src/subagent-endings.ts",
+  "find": "before: Object.fromEntries(back.map((h) => [h.session, h.takenBackAt])) })",
+  "replace": "before: {} })",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "BACK 1",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1141: the twin lookup of a lane takes the branch's notes after the take-back",
+  "file": "src/persistence/curated-index.ts",
+  "find": "const BEFORE_TAKE_BACK_SQL = 'NOT EXISTS (SELECT 1 FROM json_each(?) tb WHERE tb.key = session_key AND created_at >= tb.value)'",
+  "replace": "const BEFORE_TAKE_BACK_SQL = '? IS NOT NULL'",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "bound on twins",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1140, D1141: the twin marks leave out the branch's notes of before the take-back",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "JSON.stringify(span.sessions), JSON.stringify(span.before)) as Array",
+  "replace": "JSON.stringify(span.sessions.filter((s) => !Object.hasOwn(span.before, s))), JSON.stringify(span.before)) as Array",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "review BACK 4",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+ },
+ {
+  "name": "D1140, D1141: a lane's own note lookup leaves out the branch's notes of before the take-back",
+  "file": "src/persistence/store.ts",
+  "find": "JSON.stringify(span.sessions), JSON.stringify(span.before), exceptNodeId ?? null)",
+  "replace": "JSON.stringify(span.sessions.filter((s) => !Object.hasOwn(span.before, s))), JSON.stringify(span.before), exceptNodeId ?? null)",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "review BACK 4",
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
  }
 ]

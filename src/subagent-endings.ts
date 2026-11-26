@@ -44,7 +44,7 @@ import { FORK_LINK_PREFIX, forkLinksOf, movedNow, parseForkLink, type ForkLink }
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
-import { movedFromOf, returnedFromOf } from './fork-owner.js'
+import { movedFromOf, returnedFromOf, mergeLaneSpan, plainSpan, takenBackCutSql, spanBeforeJson, type LaneSpan } from './fork-owner.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
 
@@ -243,14 +243,16 @@ function continuesAcrossClear(r: Pick<RawReg, 'workflow_run' | 'workflow_wait' |
   return (r.workflow_run ?? null) !== null || r.workflow_wait === 1 || (r.carried_by ?? null) !== null
 }
 
-/** The newest summary row a subagent's lane holds, by its moment. */
-function newestSummaryAt(db: RegistryHandle, sessionIds: readonly string[], agentId: string): { at: number; nodeId: string } | null {
+/** The newest summary row a subagent's lane holds, by its moment (D1141:
+ *  of a /branch's session that held it before it was taken back, written
+ *  before the take-back). */
+function newestSummaryAt(db: RegistryHandle, span: LaneSpan, agentId: string): { at: number; nodeId: string } | null {
   try {
     const r = db.prepare(
-      `SELECT node_id, created_at FROM nodes WHERE session_key IN (${sessionIds.map(() => '?').join(', ')})
-          AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ?
+      `SELECT node_id, created_at FROM nodes WHERE session_key IN (${span.sessions.map(() => '?').join(', ')})
+          AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ? AND ${takenBackCutSql()}
         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    ).get(...sessionIds, agentId, SUBAGENT_SUMMARY_KIND) as { node_id: string; created_at: number } | undefined
+    ).get(...span.sessions, agentId, SUBAGENT_SUMMARY_KIND, spanBeforeJson(span)) as { node_id: string; created_at: number } | undefined
     return r ? { at: r.created_at, nodeId: r.node_id } : null
   } catch { return null }
 }
@@ -306,20 +308,22 @@ export function endingOf(db: RegistryHandle, sessionId: string, agentId: string)
 /** The sessions a lane's rows may sit in: its registration's session and,
  *  for a workflow lane, the sessions that continue it across a /clear,
  *  whose ids its later events carry (D489). */
-function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
-  return [...(continuesAcrossClear(r) ? sessionsContinuing(db, r.session_id) : [r.session_id]), ...movedSessionsOf(db, r)]
+function laneSessionsOf(db: RegistryHandle, r: RawReg): LaneSpan {
+  return mergeLaneSpan(plainSpan(continuesAcrossClear(r) ? sessionsContinuing(db, r.session_id) : [r.session_id]), movedSessionsOf(db, r))
 }
 
 /** D904: the sessions a lane a fork's link moved was moved from, each with
  *  the sessions continuing it across a /clear: a late stop under the
  *  original's id writes the lane's summary there. Empty with no fork link,
  *  so a lane reads as before forks. */
-function movedSessionsOf(db: RegistryHandle, r: Pick<RawReg, 'session_id' | 'agent_id'>): string[] {
+function movedSessionsOf(db: RegistryHandle, r: Pick<RawReg, 'session_id' | 'agent_id'>): LaneSpan {
   let from: string[] = []
   try { from = movedFromOf(db, [r.session_id], r.agent_id) } catch { from = [] }
   // D1140: a lane taken back from a /branch (C F-5) reads the branch's
-  // sessions too, where its rows of the branch's time are.
-  return [...from.flatMap((f) => sessionsContinuing(db, f)), ...returnedFromOf(db, r.session_id, r.agent_id).map((h) => h.session)]
+  // sessions too, where its rows of the branch's time are; D1141: only
+  // those written before the take-back.
+  const back = returnedFromOf(db, r.session_id, r.agent_id)
+  return mergeLaneSpan(plainSpan(from.flatMap((f) => sessionsContinuing(db, f))), { sessions: back.map((h) => h.session), before: Object.fromEntries(back.map((h) => [h.session, h.takenBackAt])) })
 }
 
 /** A session and the sessions that continue it across a /clear, the
@@ -576,6 +580,10 @@ export interface StoreLane {
   /** The sessions its rows may sit in (its own, and for a workflow lane
    *  those that continue it across a /clear). */
   sessions: readonly string[]
+  /** D1141: each session of a /branch that held the lane before it was
+   *  taken back (fork-owner.ts withReturnedHistory), with the take-back's
+   *  moment: the lane's rows there are those written before it. */
+  before?: Readonly<Record<string, number>>
   run: string | null
   started_at: number
   resumed_at: number | null

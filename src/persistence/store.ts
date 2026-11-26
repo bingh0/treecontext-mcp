@@ -866,8 +866,10 @@ export class Persistence {
    *  insert's transaction. */
   subagentHolder(treeId: number, agentId: string, fingerprint: string, session: string, exceptNodeId?: string): string | undefined {
     this.sSubagentHolder ??= this.db.prepare(SUBAGENT_HOLDER_SQL)
-    const sessions = JSON.stringify(laneSessionsOfNote(this.db as never, session, agentId))
-    const row = this.sSubagentHolder.get(treeId, fingerprint, agentId, sessions, exceptNodeId ?? null) as { node_id: string } | undefined
+    // D1141: of a /branch's session that held the lane before it was taken
+    // back, the notes written before the take-back.
+    const span = laneSessionsOfNote(this.db as never, session, agentId)
+    const row = this.sSubagentHolder.get(treeId, fingerprint, agentId, JSON.stringify(span.sessions), JSON.stringify(span.before), exceptNodeId ?? null) as { node_id: string } | undefined
     return row?.node_id
   }
 

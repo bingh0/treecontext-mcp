@@ -613,9 +613,9 @@ describe('D802, its review: twins name their first, folds an echo proves wrong a
       const db = new DatabaseSync(path, { readOnly: true })
       try {
         const plan = (sql: string, ...p: Array<string | number | null>): string => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...p) as Array<{ detail: string }>).map((r) => r.detail).join(' | ')
-        expect(plan(SUBAGENT_HOLDER_SQL, 1, 'fp', 'a1', '["s1"]', null)).toContain('idx_nodes_note_fp')
+        expect(plan(SUBAGENT_HOLDER_SQL, 1, 'fp', 'a1', '["s1"]', '{}', null)).toContain('idx_nodes_note_fp')
         expect(plan(MAIN_TWIN_SQL, 1, 'fp')).toContain('idx_nodes_note_fp')
-        expect(plan(LANE_TWINS_SQL, 1, 'fp', 'a1', '["s1"]')).toContain('idx_nodes_note_fp')
+        expect(plan(LANE_TWINS_SQL, 1, 'fp', 'a1', '["s1"]', '{}')).toContain('idx_nodes_note_fp')
       } finally { db.close() }
     })
   })
