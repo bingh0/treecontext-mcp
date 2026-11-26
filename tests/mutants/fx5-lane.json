@@ -3,7 +3,7 @@
   "name": "D1140: a lane's sessions leave out the branch that held it",
   "file": "src/fork-owner.ts",
   "find": "  for (const h of returnedFromOf(db, sessionId, agentId)) if (!out.includes(h.session)) out.push(h.session)\n",
-  "replace": "",
+  "replace": "  void returnedFromOf\n",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "legSummaryOf",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
