@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
-import { actOnSessionEnd, sessionReadOf } from './session-ends.js'
+import { actOnSessionEnd, sessionGaveWayTo, sessionReadOf } from './session-ends.js'
 import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, GAP_EVENT_KEPT_KEY, GAP_KEPT_AFTER_ALL_NOTE, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNLISTED_SETTLED_AFTER_SECS, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
 import type { MemoryStore, ImportResult } from './memory-store.js'
@@ -2369,6 +2369,14 @@ export class FlatStore implements MemoryStore {
       if (!inserted) throw new Error(`The close row of the workflow run "${run}" was refused`)
       return { nodeId, run }
     }, { mode: 'immediate' })
+  }
+
+  /** D1170, G-4: whether the store shows `session` over or continued by
+   *  `named` (session-ends.ts sessionGaveWayTo); null where it cannot be
+   *  read for it. */
+  sessionGaveWayTo(session: string, named: string): boolean | null {
+    this.ensureOpen()
+    return sessionGaveWayTo(this.db, session, named)
   }
 
   /** One session's own registration as a reader reads it (session-ends.ts

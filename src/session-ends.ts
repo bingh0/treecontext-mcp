@@ -76,7 +76,7 @@ import { forgetDefaultAgents } from './field-check-marks.js'
 import { neverIdentifiedRunRowsOfSession, releaseRunByPassReportOf } from './persistence/run-by-names.js'
 import { WHY_SESSION_ENDED } from './run-by.js'
 import { branchAtResumeEnd } from './forks.js'
-import { forkLinkOf, forksOf, deleteForkPrompt, type ForkLink } from './persistence/fork-links.js'
+import { forkLinkOf, forksOf, deleteForkPrompt, FORK_LINK_PREFIX, type ForkLink } from './persistence/fork-links.js'
 
 /** `ended` on a session's own registration: its end event arrived. */
 export const SESSION_ENDED_BY_EVENT = 'session-end'
@@ -708,6 +708,35 @@ export function noticeGoneSessions(db: RegistryHandle & { exec?: (sql: string) =
     if (inImmediate(db, () => settleGoneSession(db, j, { noticingSession: o.session, at: o.at }))) pass.gone.push(j.session)
   }
   return pass
+}
+
+// ── A session given way to another under its client's process (G-4) ──
+
+/**
+ * D1170: whether the store shows `session` over or continued by `named`,
+ * the session its client's process marker now names: its own registration
+ * has an end recorded (its end event, or a later start that found it
+ * gone), or `named` is linked to it by a /clear (`session_chain:<named>`)
+ * or as its branch (`session_fork:<named>`, kind `branch`). The warm
+ * server (server.ts resolveCcSession) follows the marker only then; a
+ * session the store shows going on keeps the tools' writes, whatever
+ * other session (a `claude agents` screen's) rewrote the marker under the
+ * same client process. A copy (/fork) continues nothing: the original
+ * goes on (D893). One read, one statement. Null where the store cannot be
+ * read for it (the caller keeps what it had).
+ */
+export function sessionGaveWayTo(db: RegistryHandle, session: string, named: string): boolean | null {
+  try {
+    const ended = hasRegistry(db) && registryHasColumn(db, 'ended')
+      ? "EXISTS (SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = '' AND ended IS NOT NULL) OR "
+      : ''
+    const r = db.prepare(
+      `SELECT (${ended}EXISTS (SELECT 1 FROM store_config WHERE key = ? AND value = ?)
+         OR EXISTS (SELECT 1 FROM store_config WHERE key = ? AND json_valid(value)
+           AND json_extract(value, '$.origin') = ? AND json_extract(value, '$.kind') = 'branch')) AS over`,
+    ).get(...(ended ? [session] : []), SESSION_LINK_PREFIX + named, JSON.stringify(session), FORK_LINK_PREFIX + named, session) as { over: number } | undefined
+    return r === undefined ? null : r.over === 1
+  } catch { return null }
 }
 
 // ── A session's read (D519, D528, D649) ─────────────────────────────
