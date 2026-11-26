@@ -1393,6 +1393,8 @@ describe('D1101 (amends D249, ratified D1136): two turns that end with the same 
       const ask2 = await s.insert('again', row('user', T + 2))
       expect([ask2.deduplicated, ask2.nodeId], 'a prompt still folds into its identical prompt across another').toEqual([true, ask.nodeId])
       await s.insert('a prompt of another session', row('user', T + 1, { session_id: 's2' }))
+      // A message of the subagent's own lane between: still its fold (D509).
+      await s.insert('a message in the subagent\'s lane', row('user', T + 1, sub))
       const subB = await s.insert('No issues found.', row('assistant', T + 2, sub))
       expect([subB.deduplicated, subB.nodeId], 'a subagent\'s reply is not the main agent\'s turn').toEqual([true, subA.nodeId])
       const tool2 = await s.insert('Bash: ls\nOutput: a', row('assistant', T + 2, { tool_name: 'Bash' }))
