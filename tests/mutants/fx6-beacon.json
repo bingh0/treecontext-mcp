@@ -50,7 +50,7 @@
   "find": "\n           AND json_extract(value, '$.origin') = ? AND json_extract(value, '$.kind') = 'branch')) AS over",
   "replace": "\n           AND json_extract(value, '$.origin') = ?)) AS over",
   "test": "tests/session-identity.test.ts",
-  "filter": "a copy (/fork) under the same client process",
+  "filter": "under the same client process continues nothing",
   "note": "fx6-beacon, G-4, D1170 [I] (D893: after a /fork the original keeps its notes), 2026-11-26"
  }
 ]
