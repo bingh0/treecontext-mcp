@@ -52,5 +52,50 @@
   "test": "tests/dedup-rulings.test.ts",
   "filter": "a prompt folded into an earlier identical one",
   "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
+ },
+ {
+  "name": "D1175: only a developer turn's slid anchor lies between, never a repeated tool row's",
+  "file": "src/flat-store.ts",
+  "find": "           AND n.dedup_class = 'auto' AND json_extract(n.metadata_json, '$.role') = 'user' LIMIT 1`,\n",
+  "replace": "           LIMIT 1`,\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "only a developer turn counts",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: only a captured row of role user is a turn, never a note that reads role user",
+  "file": "src/flat-store.ts",
+  "find": "         AND dedup_class = 'auto' AND json_extract(metadata_json, '$.role') = 'user'`,\n",
+  "replace": "         AND json_extract(metadata_json, '$.role') = 'user'`,\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "only a developer turn counts",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge keeps the two replies its source kept apart",
+  "file": "src/flat-store.ts",
+  "find": "      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, copiedHere)) {\n",
+  "replace": "      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at)) {\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge keeps the two replies its source kept apart",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge's rows count as copied here, for the next reply of the source",
+  "file": "src/flat-store.ts",
+  "find": "      copiedHere.add(nodeId)\n",
+  "replace": "      void copiedHere\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge keeps the two replies its source kept apart",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge keeps apart only a main reply; a subagent's reply folds into its copy as before",
+  "file": "src/flat-store.ts",
+  "find": "      return !(keptApart?.has(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))\n",
+  "replace": "      return !(keptApart?.has(into.nodeId) === true)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge keeps every other fold",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
  }
 ]

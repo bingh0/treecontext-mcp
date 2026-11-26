@@ -36,6 +36,7 @@ import { copyFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { recordForkLink } from '../src/persistence/fork-links.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
+import { MERGE_SRC_ALIAS } from '../src/persistence/merge-source.js'
 import { SUBAGENT_HOLDER_SQL, MAIN_TWIN_SQL, LANE_TWINS_SQL } from '../src/persistence/curated-index.js'
 import { foldMemoryOf, FOLDS_KEPT } from '../src/persistence/fold-memory.js'
 
@@ -1409,6 +1410,86 @@ describe('D1101 (amends D249, ratified D1136): two turns that end with the same 
       const main3 = await s.insert('Waiting.', row('assistant', T + 5))
       expect([main3.deduplicated, main3.nodeId]).toEqual([true, main2.nodeId])
     } finally { await s.close() }
+  })
+
+  it('only a developer turn counts: a repeated tool row (its anchor slid between) or a note of role user between two main replies leaves the second folded', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const a = await s.insert('Done.', row('assistant', T))
+      // A tool row with no id, repeated: it folds and slides its anchor to T + 2.
+      const t1 = await s.insert('Bash: ls\nOutput: a', row('assistant', T + 1, { tool_name: 'Bash' }))
+      const t2 = await s.insert('Bash: ls\nOutput: a', row('assistant', T + 2, { tool_name: 'Bash' }))
+      expect([t2.deduplicated, t2.nodeId]).toEqual([true, t1.nodeId])
+      const b = await s.insert('Done.', row('assistant', T + 3))
+      expect([b.deduplicated, b.nodeId], 'a slid anchor of a row that is no turn').toEqual([true, a.nodeId])
+      // A note (no auto-capture source) whose metadata reads role user, in the session.
+      const note = await s.insert('a note that reads like a prompt', { createdAt: T + 4, metadata: { role: 'user', session_id: 's1' } })
+      expect(note.deduplicated).toBe(false)
+      const c = await s.insert('Done.', row('assistant', T + 5))
+      expect([c.deduplicated, c.nodeId], 'a note is no turn').toEqual([true, a.nodeId])
+    } finally { await s.close() }
+    expect(autoRows(path)).toEqual(['Done.', 'Bash: ls\nOutput: a'])
+  })
+
+  it('a merge keeps the two replies its source kept apart, the folded prompt between them not copied: a namespace and a store', async () => {
+    const journal = async (s: FlatStore): Promise<void> => {
+      await s.insert('go on', row('user', T))
+      await s.insert('Done.', row('assistant', T + 1))
+      await s.insert('go on', row('user', T + 2))
+      await s.insert('Done.', row('assistant', T + 3))
+      // A second copy of the last Stop, no turn between: folds in the source.
+      await s.insert('Done.', row('assistant', T + 4))
+    }
+    const path = tmpPath()
+    const side = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
+    try { await journal(side) } finally { await side.close() }
+    const project = await open(path)
+    try {
+      const m = project.mergeFromNamespace('side', { label: 'm' })
+      expect([m.importedCount, m.skippedDuplicate], 'the namespace merge').toEqual([3, 0])
+      // A row the project held already, the same reply: the copy still folds into it.
+      const again = await project.insert('Done.', row('assistant', T + 5))
+      expect(again.deduplicated).toBe(true)
+    } finally { await project.close() }
+    const srcPath = tmpPath()
+    const src = await open(srcPath)
+    try { await journal(src) } finally { await src.close() }
+    const dstPath = tmpPath()
+    const dstDb = openNodeSqlite(new DatabaseSync(dstPath))
+    const dst = await FlatStore.open({ database: dstDb, ownsDatabase: false, retentionInterval: 1_000_000 })
+    try {
+      dstDb.prepare(`ATTACH DATABASE ? AS ${MERGE_SRC_ALIAS}`).run(srcPath)
+      try {
+        const r = dst.mergeFromAttachedStore({ label: 'm', sourceStore: 'src' })
+        expect(r.perNamespace.map((n) => [n.imported, n.skippedDuplicate]), 'the store merge').toEqual([[3, 0]])
+      } finally { dstDb.prepare(`DETACH DATABASE ${MERGE_SRC_ALIAS}`).run() }
+    } finally { await dst.close() }
+    expect(autoRows(dstPath)).toEqual(['go on', 'Done.', 'Done.'])
+  })
+
+  it('a merge keeps every other fold: a subagent\'s reply the source kept apart (an anchor beta.4 keyed by the session) folds into its copy as before; a reply the destination holds already folds', async () => {
+    const path = tmpPath()
+    const project = await open(path)
+    try { await project.insert('Waiting.', row('assistant', T)) } finally { await project.close() }
+    const sub = { _writer_agent_id: 'a1' }
+    const side = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
+    let x1: string
+    try { x1 = (await side.insert('No issues found.', row('assistant', T, sub))).nodeId } finally { await side.close() }
+    // The subagent row's anchor as beta.4 wrote it: keyed by its session alone (D509).
+    const db = new DatabaseSync(path)
+    try { expect(db.prepare("UPDATE dedup_anchors SET session_key = 's1' WHERE node_id = ?").run(x1).changes).toBe(1) } finally { db.close() }
+    const side2 = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
+    try {
+      const x2 = await side2.insert('No issues found.', row('assistant', T + 1, sub))
+      expect(x2.deduplicated, 'the source keeps the two apart').toBe(false)
+      await side2.insert('Waiting.', row('assistant', T + 2))
+    } finally { await side2.close() }
+    const p2 = await open(path)
+    try {
+      const m = p2.mergeFromNamespace('side', { label: 'm' })
+      expect([m.importedCount, m.skippedDuplicate], 'the subagent\'s second reply and the main reply fold').toEqual([1, 2])
+    } finally { await p2.close() }
   })
 
   it('an import holds the same: a file of a reply, a prompt and the same reply lands three rows; past the window two replies are two rows as before', async () => {

@@ -243,15 +243,15 @@ export interface ExportedNode {
   heldByBranch?: BranchHeld
 }
 
-/** What a capture-gap row's reader adds once its event was kept after all
- *  (held-events.ts GAP_EVENT_KEPT_KEY): the row's own text, written when the
- *  event was taken as lost, is never rewritten. */
 /** D1101: a reply of a session's own agent (role `assistant`, no tool, in
  *  the session's own lane, not a subagent's): the row a turn ends with. */
 function isMainReply(meta: Record<string, unknown> | null, laneKey: string): boolean {
   return meta?.['role'] === 'assistant' && !meta['tool_name'] && laneKey === sessionOf(meta)
 }
 
+/** What a capture-gap row's reader adds once its event was kept after all
+ *  (held-events.ts GAP_EVENT_KEPT_KEY): the row's own text, written when the
+ *  event was taken as lost, is never rewritten. */
 function keptAfterAllNote(meta: Record<string, unknown> | null, text: string): string {
   return meta?.['source'] === 'capture-gap' && meta[GAP_EVENT_KEPT_KEY] === true && !text.endsWith(GAP_KEPT_AFTER_ALL_NOTE) ? `\n${GAP_KEPT_AFTER_ALL_NOTE}` : ''
 }
@@ -656,10 +656,18 @@ export class FlatStore implements MemoryStore {
     sourceLabel: string | null | undefined,
     meta: Record<string, unknown> | null,
     createdAt: number,
+    keptApart?: ReadonlySet<string>,
   ): boolean {
     const cls = dedupClassOf(sourceLabel, meta)
     if (cls === 'auto') {
-      return this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt) !== undefined
+      const into = this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt)
+      if (into === undefined) return false
+      // D1175: a merge copies a source journal whose own fold already ran.
+      // A main agent's reply it kept apart from an identical one is a turn
+      // of its own, not folded into that row's copy made by this merge; the
+      // folded prompt that told the two apart may not be in the copy (its
+      // moment lives only in the source's slid anchor).
+      return !(keptApart?.has(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))
     }
     // Owner rulings 16 and D802: a note is a duplicate only of a row of its
     // own lane whose writer is known (noteFoldOf).
@@ -4738,6 +4746,8 @@ export class FlatStore implements MemoryStore {
         .all(treeId) as Array<{ src: string }>
       for (const p of pointers) carried.add(p.src)
     }
+    // D1175: the rows this merge has copied in, by their id here.
+    const copiedHere = new Set<string>()
     const workflowCloseRows = new Set<string>()
     {
       const viaOf = new Map<string, boolean>()
@@ -4808,7 +4818,7 @@ export class FlatStore implements MemoryStore {
           continue
         }
       }
-      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at)) {
+      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, copiedHere)) {
         skippedDuplicate++
         continue
       }
@@ -4844,6 +4854,7 @@ export class FlatStore implements MemoryStore {
       if (dedupClassOf(r.source_label, meta) === 'auto') {
         this.persistence.upsertAnchor(treeId, anchorKeyOf(meta), fp, nodeId, r.created_at)
       }
+      copiedHere.add(nodeId)
       if (!opts.preserveIds) carried.add(r.node_id)
       imported++
     }
