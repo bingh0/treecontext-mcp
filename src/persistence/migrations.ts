@@ -81,7 +81,7 @@ export interface MigrationReport {
   /**
    * Completion-comparison verdict recorded for that backup while backup
    * and migrated store were still twins. Absent when no backup was taken,
-   * when the run kept an earlier attempt's backup (not this run's twin —
+   * when the run kept a backup a concurrent starter published (not this run's twin —
    * no comparison is honest), or when either side could not be counted —
    * the sidecar is then not written and the backup carries "no migration
    * verdict".
@@ -318,6 +318,31 @@ function quarantineSuspectBackup(backupPath: string, reason: string): string | n
 }
 
 /**
+ * Move a valid pre-existing backup, and its verdict sidecar if it has one,
+ * aside under an "earlier" name (D1160), so a fresh copy of the store as it is
+ * can be published at `backupPath`. Nothing is deleted: the earlier copy may
+ * hold rows the store no longer does (a restore after a go-back).
+ */
+function setAsideEarlierBackup(backupPath: string): string | null {
+  const earlierPath = `${backupPath}.earlier-${Date.now()}-${randomBytes(4).toString('hex')}`
+  try {
+    renameSync(backupPath, earlierPath)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return null
+    throw err
+  }
+  try {
+    renameSync(verdictPathFor(backupPath), verdictPathFor(earlierPath))
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') throw err
+  }
+  dbg('migration', 'existing backup is the store as it was, not as it is — kept aside as the earlier copy', {
+    backupPath, earlierPath,
+  })
+  return earlierPath
+}
+
+/**
  * Remove an orphaned verdict sidecar sitting at `verdictPathFor(backupPath)`
  * when no backup exists at `backupPath`. Leaves any sidecar beside an
  * existing backup untouched. Only `ENOENT` is ignored: an unremovable
@@ -420,9 +445,22 @@ function prepareMigrationBackup(db: Database, current: number): BackupPrepResult
   for (let attempt = 0; attempt < MAX_BACKUP_PUBLISH_ATTEMPTS; attempt++) {
     if (pathExists(backupPath)) {
       const check = validateMigrationBackup(backupPath, current, expectNodesTable)
-      if (check.ok) {
-        dbg('migration', 'backup already exists and validated — keeping the earlier one', { backupPath })
+      if (check.ok && attempt > 0) {
+        // Published by a concurrent starter while this run was copying: taken
+        // moments ago from this same store, so it is the copy of the store as
+        // it is. Kept, with no verdict (not this run's twin).
+        dbg('migration', 'backup published by a concurrent starter validated — keeping it', { backupPath })
         return { kind: 'kept', backupPath }
+      }
+      if (check.ok) {
+        // A copy from an earlier run is a copy of the store as it was THEN.
+        // The store may have been written since (a go-back to the earlier
+        // build, a server not yet restarted), so it is not the store as it
+        // is now, and no migration runs without that (D256, D1160). Set
+        // aside under a name that says so, nothing deleted; a fresh copy
+        // takes its place below.
+        setAsideEarlierBackup(backupPath)
+        continue
       }
       if (check.busy) {
         throw new StoreBusyError(
@@ -612,8 +650,8 @@ export function runMigrations(
   // missed, and refuses an existing destination, which is the
   // COPYFILE_EXCL serialization for free: a concurrent starter's
   // already-exists failure collapses into the already-ruled
-  // kept-earlier-backup semantics (no verdict, doctor labels it, the
-  // retry rule). The snapshot is compacted as a side effect; the
+  // kept-backup semantics (no verdict, doctor labels it, the
+  // retry rule); a copy from an EARLIER run is set aside first (D1160). The snapshot is compacted as a side effect; the
   // verdict compares row counts, not bytes.
   let backupPath: string | undefined
   let backupTakenThisRun = false
@@ -766,7 +804,7 @@ export function runMigrations(
   // that window must not cost the verdict.
   //
   // Only a backup copied THIS run is the migrated store's twin. A kept
-  // earlier backup is a previous attempt's pre-migration state; judging it
+  // backup (a concurrent starter's, D1160) is not; judging it
   // against today's store compares strangers, and a false 'failed' verdict
   // advises restoring a stale copy — following that advice IS data loss.
   // The kept backup stays at "no migration verdict" (sweep refuses, doctor

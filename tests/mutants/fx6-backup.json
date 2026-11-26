@@ -1,0 +1,65 @@
+[
+ {
+  "name": "D1160: an earlier copy is kept and no fresh one taken",
+  "file": "src/persistence/migrations.ts",
+  "find": "        setAsideEarlierBackup(backupPath)\n        continue\n",
+  "replace": "        return { kind: 'kept', backupPath }\n",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "go back by restoring",
+  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ },
+ {
+  "name": "D1160: an earlier copy is kept and no fresh one taken (busy-store attempt)",
+  "file": "src/persistence/migrations.ts",
+  "find": "        setAsideEarlierBackup(backupPath)\n        continue\n",
+  "replace": "        return { kind: 'kept', backupPath }\n",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "met a busy store",
+  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ },
+ {
+  "name": "D1162: a concurrent starter's copy is set aside too",
+  "file": "src/persistence/migrations.ts",
+  "find": "      if (check.ok && attempt > 0) {",
+  "replace": "      if (check.ok && attempt > 99) {",
+  "test": "tests/persistence/migration-backup-always.test.ts",
+  "filter": "concurrent starter",
+  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ },
+ {
+  "name": "D1160: the earlier copy's verdict stays at the backup name",
+  "file": "src/persistence/migrations.ts",
+  "find": "    renameSync(verdictPathFor(backupPath), verdictPathFor(earlierPath))\n",
+  "replace": "    void earlierPath\n",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "go back by restoring",
+  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ },
+ {
+  "name": "D1161: the doctor's leftover list leaves out the earlier copy",
+  "file": "src/persistence/backup-verdict.ts",
+  "find": "      : EARLIER_BACKUP_RE.test(name)\n        ? 'earlier'",
+  "replace": "      : /^$/.test(name)\n        ? 'earlier'",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "go back by restoring",
+  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ },
+ {
+  "name": "D1161: doctor words an earlier copy as an incomplete temp file",
+  "file": "src/server/installer.ts",
+  "find": "} else if (leftover.kind === 'earlier') {",
+  "replace": "} else if (leftover.kind === 'earlier-x') {",
+  "test": "tests/features-design/backup-lifecycle.test.ts",
+  "filter": "retry that finds an earlier backup",
+  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ },
+ {
+  "name": "D1163: migration 045 renumbers under its own unique index",
+  "file": "src/persistence/migrations/045_capture_seq.ts",
+  "find": "      db.exec('DROP INDEX IF EXISTS idx_nodes_capture_seq')\n",
+  "replace": "      void 0\n",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "migration 045 applies twice",
+  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ }
+]

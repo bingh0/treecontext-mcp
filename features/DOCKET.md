@@ -7449,3 +7449,31 @@ D1141 2026-11-26 [I] amends D1140
   serves: N33 N35
   touches: D1140 D1065 D609 D802 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the two owner questions of the fx5-lane review (round9/review-fx5-lane.md): if the branch resumes the subagent again after the take-back (no recording shows the client allowing it), what it does then is the branch's own lane, best effort, on the fence beside D1068; twin notes span the one lane within the same bound. Built as a lane's span (fork-owner.ts LaneSpan: laneSpanWithMoved, laneSessionsOfNote, `before` on the lane list), read by laneRowCounts, legSummaryOf, endingOf, the run export's summaries, the leg and key readers (runs.ts legSessionsOf, key-lookup.ts), post-tool-door legPointerFor, the note lookup (store.ts subagentHolder) and the twin marks (writer-heal.ts markLaneTwins, curated-index.ts), and by branchHeldMarksOf through the row's moment
+
+D1160 2026-11-26 [V] amends D256
+  resp:  when a valid pre-migration backup from an earlier run already sits at the backup name of a store about to migrate, the earlier copy is moved aside under `<backup>.earlier-<ms>-<8hex>` with its verdict sidecar, nothing deleted, and a fresh `VACUUM INTO` copy of the store as it is takes the usual name and gets its completion verdict as for any run; the old rule that kept the earlier copy and took none ran a migration with no copy of the store as it is when the store had been written since (a restore of the copy to go back to the earlier build, a server not yet restarted) [V]
+  ->     structural
+  serves: N12
+  touches: D256 D59 D995
+# the owner's words in D256 ("the goal is to always have a backup before any migration or schema update. if it didn't happen, that's a mistake or oversight"), applied to finding A-1 of the Fable gate (rounds 10, probes/zz-probe-gateA-backup-kept.test.ts). Built in prepareMigrationBackup (migrations.ts, setAsideEarlierBackup). The design scenario "a retry that finds an earlier backup sets it aside and copies the store as it is" (features/design/backup-lifecycle.feature) replaces "a retry that kept an earlier backup records no verdict"; its "kept byte for byte" holds under the earlier name
+
+D1161 2026-11-26 [I] amends D995
+  resp:  a copy set aside under D1160 is listed by `treecontext doctor` in its migration-backups section as an earlier pre-migration copy, with its size and age and a fix line saying it is safe to remove by hand after checking it is not needed; nothing deletes it, the sweep, rm and prune do not see it (it is no recognized backup), and its verdict sidecar goes with it [I]
+  ->     structural
+  serves: N12
+  touches: D995 D1160 D878
+# the coordinator's decision under the owner's delegation (`D878`): the gate's proposed fix named the doctor listing (listMigrationLeftovers, kind `earlier`, EARLIER_BACKUP_RE); the same disk-use note as the suspect file's. Repeated go-backs leave one earlier copy each; reclaiming them is by hand
+
+D1162 2026-11-26 [I]
+  resp:  a copy a concurrent starter publishes at the backup name while this run copies the store is kept and gets no verdict, as before: it was taken moments ago from this same store, so it is a copy of the store as it is, and this run does not set it aside in turn [I]
+  ->     structural
+  serves: N12
+  touches: D1160 D256 D878
+# the coordinator's decision under the owner's delegation (`D878`): only a copy found at the first look is an earlier run's; a copy found after this run's own publish lost the race is the winner's. Without it two starters would set each other's copies aside in turn
+
+D1163 2026-11-26 [I]
+  resp:  migration `045` applied a second time (the schema marker set back by hand) to a store where a row has no capture number applies: the unique index on the capture number is dropped before the one pass that numbers every row by its rowid, and built again after it; the store ends with one number per row [I]
+  ->     structural
+  serves: N3
+  touches: D878
+# the coordinator's decision under the owner's delegation (`D878`), finding A-2 of the Fable gate (note; not reachable from a published build): the pass renumbered every row by rowid under the standing unique index and collided with the numbers given since. Test: tests/persistence/migration-backup-earlier.test.ts

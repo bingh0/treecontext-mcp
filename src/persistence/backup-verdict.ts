@@ -28,6 +28,9 @@ export const MIGRATION_BACKUP_RE = /^treecontext\.db\.pre-migration-v(\d+)\.bak$
 /** Exact filename of a quarantined suspect backup produced by quarantineSuspectBackup (D995). */
 export const SUSPECT_BACKUP_RE = /^treecontext\.db\.pre-migration-v(\d+)\.bak\.suspect-\d+-[0-9a-f]{8}$/
 
+/** Exact filename of a valid backup set aside by a later migration run under its earlier name (D1160). */
+export const EARLIER_BACKUP_RE = /^treecontext\.db\.pre-migration-v(\d+)\.bak\.earlier-\d+-[0-9a-f]{8}$/
+
 /** Exact filename of a pre-migration VACUUM INTO temp file produced by prepareMigrationBackup (D995). */
 export const BACKUP_TMP_RE = /^treecontext\.db\.pre-migration-v(\d+)\.bak\.\d+\.[0-9a-f]{12}\.tmp$/
 
@@ -46,7 +49,7 @@ export interface ReadVerdictOptions {
 }
 
 export interface MigrationLeftover {
-  kind: 'suspect' | 'tmp'
+  kind: 'suspect' | 'earlier' | 'tmp'
   fileName: string
   path: string
   sizeBytes: number
@@ -314,6 +317,8 @@ export function listMigrationLeftovers(storeDir: string): MigrationLeftover[] {
   for (const name of names.sort()) {
     const kind: MigrationLeftover['kind'] | null = SUSPECT_BACKUP_RE.test(name)
       ? 'suspect'
+      : EARLIER_BACKUP_RE.test(name)
+        ? 'earlier'
       : BACKUP_TMP_RE.test(name)
         ? 'tmp'
         : null

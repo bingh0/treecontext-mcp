@@ -3,10 +3,11 @@ Feature: Migration-backup lifecycle
   A backup is verified once, at the completion of the migration run that
   copied it, while it and the live store are still twins — the verdict
   recorded then is what the sweep trusts later, because sweep-time content
-  comparison breaks against eviction and ordinary drift. A retry that kept
-  an earlier attempt's backup records no verdict: that file is no one's
-  twin, and a guessed verdict whose warning advises restoring a stale copy
-  would be worse than none. And a backup leaves the world three ways:
+  comparison breaks against eviction and ordinary drift. A retry that finds
+  an earlier run's backup sets it aside under an earlier name, deleting
+  nothing, and takes a fresh copy of the store as it is: the earlier file is
+  no one's twin, and a store written since (a go-back, a server not yet
+  restarted) is not what it holds. A backup leaves the world three ways:
   swept after verification, taken by stores rm or stores prune along with
   its store, or — when its verdict is success and its live store is
   already gone — taken by an explicit stores rm of the shell that holds
@@ -33,13 +34,14 @@ Feature: Migration-backup lifecycle
     And a success verdict is recorded for that backup
     And doctor lists that backup with a success verdict
 
-  Scenario: a retry that kept an earlier backup records no verdict
+  Scenario: a retry that finds an earlier backup sets it aside and copies the store as it is
     Given a store at schema version 12 holding 36 entries
     And a pre-migration backup from an earlier unfinished attempt already sits beside it
     When the store is opened and migrates to the current schema version
-    Then the earlier backup file is kept byte-for-byte
-    And no verdict is recorded for that backup
-    And doctor lists that backup labeled "no migration verdict"
+    Then the earlier backup file is kept byte-for-byte under an earlier name beside the store
+    And a fresh pre-migration backup of the store as it was holds all 36 entries
+    And a success verdict is recorded for the fresh backup
+    And doctor lists the earlier backup as set aside
 
   Scenario: a migration whose completion comparison fails records a failed verdict
     Given a destructive migration finished with the migrated store holding 35 of the backup's 36 entries

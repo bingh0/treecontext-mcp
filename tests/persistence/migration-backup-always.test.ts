@@ -417,22 +417,21 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
     // The orphan sidecar from generation 1 was cleared before publishing generation 2's backup.
     expect(existsSync(verdictPathFor(backup))).toBe(false)
 
-    // Retry keeps generation 2's backup and records no verdict.
+    // The retry sets generation 2's copy aside under its earlier name (D1160),
+    // takes a fresh copy of the store as it is, and records that copy's verdict.
     const retry = openNodeSqlite(path)
     try {
       expect(retry.prepare('PRAGMA user_version').get()).toEqual({ user_version: 37 })
-      expect(runMigrations(retry).verdict).toBeUndefined()
+      expect(runMigrations(retry).verdict).toBe('success')
     } finally { retry.close() }
 
-    expect(readVerdict(backup)).toBeNull()
-    const dry = sweepMigrationBackups(stores)
-    const item = dry.items.find((i) => i.backup.path === backup)
-    expect(item?.eligible).toBe(false)
-    expect(item?.reason).toBe('no migration verdict')
-    // A --yes sweep keeps the unverified replacement backup intact.
+    expect(readVerdict(backup)?.verdict).toBe('success')
+    const earlier = readdirSync(dirname(path)).filter((f) => f.includes('.bak.earlier-'))
+    expect(earlier, 'the earlier copy is set aside, not deleted').toHaveLength(1)
+    // A --yes sweep leaves the set-aside copy alone: it is no recognized backup.
     const swept = sweepMigrationBackups(stores, { dryRun: false })
-    expect(swept.deleted).toEqual([])
-    expect(existsSync(backup)).toBe(true)
+    expect(JSON.stringify(swept.deleted)).not.toContain('.bak.earlier-')
+    expect(existsSync(join(dirname(path), earlier[0]!))).toBe(true)
   })
 
   it('rejects a bound success verdict whose snapshot identity does not match the backup (#10)', () => {

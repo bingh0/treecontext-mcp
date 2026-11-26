@@ -160,6 +160,8 @@ re-run it, Claude Code keeps summarising idle sessions.
   beside it (the number is the schema the store was at). beta.4 then
   refuses the store (`SchemaVersionError`), so going back to beta.4 means
   restoring that copy, without what was written after the upgrade.
+  Upgrading again after that takes a new copy and sets the old one aside
+  under an "earlier" name beside it.
 - Migration 045 numbers every row in the order it was captured, so rows of
   one instant keep that order through export, import and merge (rows from
   before keep the order they already had), takes notes whose writer is
@@ -1477,8 +1479,12 @@ not kept and is a capture gap.
 additive or destructive, your store is copied aside
 (`treecontext.db.pre-migration-v<N>.bak`, inside the store's directory)
 and a verdict is recorded comparing the migrated store against
-the copy. `treecontext doctor` lists every backup with its verdict and
-size. Reclaiming that disk is manual and opt-in — nothing ever deletes a
+the copy. If a copy from an earlier upgrade from the same schema is still
+there (you went back and upgraded again), it is moved aside as
+`treecontext.db.pre-migration-v<N>.bak.earlier-<time>-<id>`, never deleted,
+and a fresh copy of the store as it is takes its place. `treecontext doctor`
+lists every backup with its verdict and size, and each set-aside copy
+with its age; removing those is by hand. Reclaiming that disk is manual and opt-in — nothing ever deletes a
 backup without you running the command:
 
 ```bash
