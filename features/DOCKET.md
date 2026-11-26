@@ -7449,3 +7449,21 @@ D1141 2026-11-26 [I] amends D1140
   serves: N33 N35
   touches: D1140 D1065 D609 D802 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the two owner questions of the fx5-lane review (round9/review-fx5-lane.md): if the branch resumes the subagent again after the take-back (no recording shows the client allowing it), what it does then is the branch's own lane, best effort, on the fence beside D1068; twin notes span the one lane within the same bound. Built as a lane's span (fork-owner.ts LaneSpan: laneSpanWithMoved, laneSessionsOfNote, `before` on the lane list), read by laneRowCounts, legSummaryOf, endingOf, the run export's summaries, the leg and key readers (runs.ts legSessionsOf, key-lookup.ts), post-tool-door legPointerFor, the note lookup (store.ts subagentHolder) and the twin marks (writer-heal.ts markLaneTwins, curated-index.ts), and by branchHeldMarksOf through the row's moment
+
+D1150 2026-11-26 [I]
+  pre:   two prompts of one turn that both wait beside the store (the upgrade's window, an outage), as a workflow's result and its relaunch's result, or a typed prompt and a background task's notification, which the client gives one prompt id [I]
+  trig:  the drain replays what waited [I]
+  resp:  each is held and replayed once, as its own event: a held prompt is named by the client's prompt id and its text together, so a second copy of one delivery (the same words) is held once and two prompts of one turn are two; none is dropped as "replayed before" with no row, no close and no gap [I]
+  sib:   none -- a prompt id read as the name of one prompt, when the recordings show it names a turn, is what this prevents, not a behaviour
+  serves: N33 N34 N37
+  touches: D563 D564 D588 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding C-1: two recorded pairs share a prompt id (2.1.328 workflow-relaunch-of-finished-run, lines 15 and 19; 2.1.327 agent-tool-failures-and-turn-limits, lines 3 and 25); built in persistence/held-events.ts occurrenceOf, tests/held-events-recovery.test.ts and tests/held-events-prompt-turn.test.ts
+
+D1151 2026-11-26 [I]
+  pre:   a store's waiting events, their marks and the gap ledger kept in the shared temp directory (the store's own directory taking no file), under a name anyone can work out from the store's path [I]
+  trig:  the drain, the hooks or the doctor meet that place [I]
+  resp:  the place is read, replayed, written or swept only where it is a real directory or file (not a link), owned by this user, with no group or other write; a place that fails is left alone, nothing in it is replayed, and the doctor names it; a place treecontext makes there is made closed to others; where the platform has no user id (Windows, whose temp directory is per user) the check holds [I]
+  sib:   none -- an event another user planted in the temp directory replayed as the developer's own words is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D564 D1150 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding C-3, taking its preferable fix (the check) over the fence; built in hooks/gap-ledger.ts (tempPlaceTrusted, ledgerPaths) with the doctor's "Held events place" line (server/installer.ts); anyWaiting still looks at the raw paths, so an untrusted place costs a hook one more look and nothing more

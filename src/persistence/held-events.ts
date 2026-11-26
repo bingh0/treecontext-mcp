@@ -21,11 +21,11 @@
  * (by its ledger id), when the store has it. So no event is lost to an
  * upgrade, and no drain journals one.
  */
-import { appendLedgerLine, claimLedgerLines, gapRecordWaits, ledgerPaths, recordHookGap, GAP_CLAIM_GRACE_MS, GAP_TEXT_PREFIX } from '../hooks/gap-ledger.js'
+import { appendLedgerLine, claimLedgerLines, gapRecordWaits, ledgerPaths, untrustedTempPlaces, GAP_LEDGER_FILE, recordHookGap, GAP_CLAIM_GRACE_MS, GAP_TEXT_PREFIX } from '../hooks/gap-ledger.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import {
-  listPendingFiles, pendingDirExists, pendingFileBytes, publishMovedLine, publishPending, releasePending, removeEmptySessionDirs,
+  HELD_PENDING_DIR, listPendingFiles, pendingDirExists, pendingFileBytes, publishMovedLine, publishPending, releasePending, removeEmptySessionDirs,
   rewritePending, sweepPendingTemps,
 } from './pending-events.js'
 import { heldEventContent } from './json-cut.js'
@@ -164,7 +164,8 @@ const DERIVED_ID = 'ev:'
  *  - a call's PostToolUse or PostToolUseFailure: its `tool_use_id` (one call
  *    ends once);
  *  - a batch's account: the ids of the calls it accounts for;
- *  - a prompt: the client's `prompt_id` for it where it carries one; else,
+ *  - a prompt: the client's `prompt_id` for its turn and its text, where it
+ *    carries an id; else,
  *    a prompt that is a task notification: its text, which names the task
  *    and how it ended (a task ends once).
  * Those get an id derived from that identity, so a copy is held and acted
@@ -198,13 +199,21 @@ function occurrenceOf(input: Record<string, unknown>): unknown[] | null {
   }
   if (event === 'UserPromptSubmit') {
     // #5: the client's id for the prompt, where it sends one (every recorded
-    // Claude Code prompt does): one occurrence, whatever its words. Without
+    // Claude Code prompt does), with its text: one turn, so with its words. Without
     // one, only a prompt that IS a task notification (read as one, not one
     // that merely mentions the element) is named by its text; any other
     // prompt keeps a receipt's own id, two asked alike being two moments.
-    const promptId = input['prompt_id']
-    if (typeof promptId === 'string' && promptId !== '') return [event, session, 'prompt', promptId]
+    // C-1: a prompt id names a TURN, not one prompt (a task notification
+    // delivered while a turn runs carries that turn's id: 2.1.328
+    // workflow-relaunch-of-finished-run, two results; 2.1.327
+    // agent-tool-failures-and-turn-limits, a typed prompt and a notification).
+    // A prompt is named by its id AND its text: a second copy of one delivery
+    // has both the same, and two prompts of one turn differ in their words.
     const text = input['prompt'] ?? input['user_message']
+    const promptId = input['prompt_id']
+    if (typeof promptId === 'string' && promptId !== '') {
+      return [event, session, 'prompt', promptId, createHash('sha256').update(typeof text === 'string' ? text : '').digest('hex')]
+    }
     if (typeof text === 'string' && readTaskNotificationOf(text) !== null) return [event, session, text]
   }
   return null
@@ -349,6 +358,14 @@ export function pendingBytes(dbPath: string): number {
  *  per place, so a tick with nothing pending costs no more. */
 export function pendingLedgerExists(dbPath: string): boolean {
   return pendingDirExists(dbPath) || legacyLedgerExists(dbPath)
+}
+
+/** C-3: the temp-directory places of this store's waiting events, marks and
+ *  gap ledger that exist but are not this user's own (a link, another
+ *  owner, group or other write): none is read, replayed or written. The
+ *  doctor names them. */
+export function untrustedHeldPlaces(dbPath: string): string[] {
+  return untrustedTempPlaces(dbPath, [HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, WAITING_SESSIONS_DIR, OUTAGE_SESSIONS_DIR, WAITING_TOLD_DIR, GAP_LEDGER_FILE])
 }
 
 /** Whether an earlier build's pending ledger, live or claimed, is there. */
