@@ -7458,18 +7458,25 @@ D1160 2026-11-26 [V] amends D256
 # the owner's words in D256 ("the goal is to always have a backup before any migration or schema update. if it didn't happen, that's a mistake or oversight"), applied to finding A-1 of the Fable gate (rounds 10, probes/zz-probe-gateA-backup-kept.test.ts). Built in prepareMigrationBackup (migrations.ts, setAsideEarlierBackup). The design scenario "a retry that finds an earlier backup sets it aside and copies the store as it is" (features/design/backup-lifecycle.feature) replaces "a retry that kept an earlier backup records no verdict"; its "kept byte for byte" holds under the earlier name
 
 D1161 2026-11-26 [I] amends D995
-  resp:  a copy set aside under D1160 is listed by `treecontext doctor` in its migration-backups section as an earlier pre-migration copy, with its size and age and a fix line saying it is safe to remove by hand after checking it is not needed; nothing deletes it, the sweep, rm and prune do not see it (it is no recognized backup), and its verdict sidecar goes with it [I]
+  resp:  a copy set aside under D1160 is listed by `treecontext doctor` in its migration-backups section as an earlier pre-migration copy, with its size and age and a fix line saying it is safe to remove by hand after checking it is not needed; the sweep does not see it (it is no recognized backup), `stores rm` and `stores prune` remove it only together with its store (as they do a suspect file), nothing else deletes it, and its verdict sidecar goes with it [I]
   ->     structural
   serves: N12
   touches: D995 D1160 D878
 # the coordinator's decision under the owner's delegation (`D878`): the gate's proposed fix named the doctor listing (listMigrationLeftovers, kind `earlier`, EARLIER_BACKUP_RE); the same disk-use note as the suspect file's. Repeated go-backs leave one earlier copy each; reclaiming them is by hand
 
 D1162 2026-11-26 [I]
-  resp:  a copy a concurrent starter publishes at the backup name while this run copies the store is kept and gets no verdict, as before: it was taken moments ago from this same store, so it is a copy of the store as it is, and this run does not set it aside in turn [I]
+  resp:  a valid copy at the backup name that holds what this run's fresh copy holds (the same number of `nodes` rows, the same highest rowid and the same newest `updated_at`) is kept and this run's copy dropped, whether a concurrent starter published it moments ago or an earlier run took it of a store not written since; it is a twin of the store as this run found it, so the run that applies the ladder records its verdict against it [I]
   ->     structural
   serves: N12
   touches: D1160 D256 D878
-# the coordinator's decision under the owner's delegation (`D878`): only a copy found at the first look is an earlier run's; a copy found after this run's own publish lost the race is the winner's. Without it two starters would set each other's copies aside in turn
+# the coordinator's decision under the owner's delegation (`D878`), second pass after review fx6-backup R1: the first pass told an earlier run's copy from a concurrent starter's by whether it was found at the first look, and a starter arriving after the other's publish set a copy of the same moment aside. The three measures are the reviewer's. Tests: tests/persistence/migration-backup-earlier.test.ts ("a copy of a store not written since is kept", "first look follows")
+
+D1164 2026-11-26 [I] amends D1160
+  resp:  a migration takes and validates its fresh copy under a temp name before it touches a copy already at the backup name; only then is an earlier copy linked under its earlier name (copied where the filesystem has no hard links), its verdict sidecar moved with it, and the fresh copy renamed over the backup name in one step, so the name is never empty; a run that finds the store advanced, or stops, leaves what was there; if the file at the name is no longer the one this run checked (another starter replaced it meanwhile) or is gone, the earlier name is withdrawn and the run looks again [I]
+  ->     structural
+  serves: N12
+  touches: D1160 D1162 D256 D878
+# the coordinator's decision under the owner's delegation (`D878`), second pass after review fx6-backup R1 and R2: the first pass set the copy aside before it copied the store, so a second starter that died, or found the store advanced, left the store to migrate with nothing at the backup name. Tests: tests/persistence/migration-backup-earlier.test.ts ("dies taking its copy", "reads the schema before the first commits", "two starters that both find the same earlier copy", "moved away while a starter checks it", "fails before the fresh copy lands")
 
 D1163 2026-11-26 [I]
   resp:  migration `045` applied a second time (the schema marker set back by hand) to a store where a row has no capture number applies: the unique index on the capture number is dropped before the one pass that numbers every row by its rowid, and built again after it; the store ends with one number per row [I]

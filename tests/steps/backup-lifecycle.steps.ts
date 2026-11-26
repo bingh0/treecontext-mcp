@@ -223,6 +223,8 @@ export const backupLifecycleDefiner = (reg: Registry<World>): void => {
     const row = rows.find((r) => r.detail.includes('notes:') && r.detail.includes(earlierOf(w)[0]!))
     expect(row, 'doctor must list the earlier copy').toBeDefined()
     expect(row!.detail).toContain('earlier pre-migration copy')
+    // A warning, not an all-clear: it takes disk and may need a decision (review N1).
+    expect(row!.status).toBe('warn')
   })
 
   reg.define(/^a destructive migration finished with the migrated store holding 35 of the backup's 36 entries$/, (w) => {

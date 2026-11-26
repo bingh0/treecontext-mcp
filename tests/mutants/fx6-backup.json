@@ -2,8 +2,8 @@
  {
   "name": "D1160: an earlier copy is kept and no fresh one taken",
   "file": "src/persistence/migrations.ts",
-  "find": "        setAsideEarlierBackup(backupPath)\n        continue\n",
-  "replace": "        return { kind: 'kept', backupPath }\n",
+  "find": "          if (sameCopy(backupPath, tmpPath)) {",
+  "replace": "          if (true) {",
   "test": "tests/persistence/migration-backup-earlier.test.ts",
   "filter": "go back by restoring",
   "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
@@ -11,20 +11,101 @@
  {
   "name": "D1160: an earlier copy is kept and no fresh one taken (busy-store attempt)",
   "file": "src/persistence/migrations.ts",
-  "find": "        setAsideEarlierBackup(backupPath)\n        continue\n",
-  "replace": "        return { kind: 'kept', backupPath }\n",
+  "find": "          if (sameCopy(backupPath, tmpPath)) {",
+  "replace": "          if (true) {",
   "test": "tests/persistence/migration-backup-earlier.test.ts",
   "filter": "met a busy store",
   "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
  },
  {
-  "name": "D1162: a concurrent starter's copy is set aside too",
+  "name": "D1162: a concurrent starter's same-moment copy is set aside",
   "file": "src/persistence/migrations.ts",
-  "find": "      if (check.ok && attempt > 0) {",
-  "replace": "      if (check.ok && attempt > 99) {",
-  "test": "tests/persistence/migration-backup-always.test.ts",
-  "filter": "concurrent starter",
-  "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+  "find": "          if (sameCopy(backupPath, tmpPath)) {",
+  "replace": "          if (false) {",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "first look follows",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1162: a copy of a store not written since is set aside",
+  "file": "src/persistence/migrations.ts",
+  "find": "          if (sameCopy(backupPath, tmpPath)) {",
+  "replace": "          if (false) {",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "store not written since",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1162: a kept twin gets no verdict",
+  "file": "src/persistence/migrations.ts",
+  "find": "  if (backupPath && applied.length > 0) {\n    verdict = recordCompletionVerdict(db, backupPath, current)",
+  "replace": "  if (backupPath && applied.length > 0 && false) {\n    verdict = recordCompletionVerdict(db, backupPath, current)",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "store not written since",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1162: the newest update is not measured",
+  "file": "src/persistence/migrations.ts",
+  "find": "      return JSON.stringify([row.n, row.r, row.u])",
+  "replace": "      return JSON.stringify([row.n, row.r])",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "a row edited since",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1162: the highest rowid is not measured",
+  "file": "src/persistence/migrations.ts",
+  "find": "      return JSON.stringify([row.n, row.r, row.u])",
+  "replace": "      return JSON.stringify([row.n, row.u])",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "a row deleted and another written",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1164: the existing copy is moved before the fresh copy is taken (starter dies)",
+  "file": "src/persistence/migrations.ts",
+  "find": "  const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`\n  try {\n    db.exec(`VACUUM INTO",
+  "replace": "  if (pathExists(backupPath)) renameSync(backupPath, `${backupPath}.earlier-1-00000000`)\n  const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`\n  try {\n    db.exec(`VACUUM INTO",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "dies taking its copy",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1164: the existing copy is moved before the fresh copy is taken (store advanced)",
+  "file": "src/persistence/migrations.ts",
+  "find": "  const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`\n  try {\n    db.exec(`VACUUM INTO",
+  "replace": "  if (pathExists(backupPath)) renameSync(backupPath, `${backupPath}.earlier-1-00000000`)\n  const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`\n  try {\n    db.exec(`VACUUM INTO",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "reads the schema before the first commits",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1164: the earlier copy is renamed away, leaving the name empty",
+  "file": "src/persistence/migrations.ts",
+  "find": "    linkSync(backupPath, earlierPath)\n  } catch (err) {\n    const code = (err as NodeJS.ErrnoException | null)?.code\n    if (code === 'ENOENT') return null",
+  "replace": "    renameSync(backupPath, earlierPath)\n  } catch (err) {\n    const code = (err as NodeJS.ErrnoException | null)?.code\n    if (code === 'ENOENT') return null",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "fails before the fresh copy lands",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1164: a copy replaced meanwhile is set aside too (identity not checked)",
+  "file": "src/persistence/migrations.ts",
+  "find": "  if (!sameIdentity(identityOf(linked ? earlierPath : backupPath), validated)) {",
+  "replace": "  if (false) {",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "both find the same earlier copy",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
+ },
+ {
+  "name": "D1164: a copy gone meanwhile fails the start",
+  "file": "src/persistence/migrations.ts",
+  "find": "    const code = (err as NodeJS.ErrnoException | null)?.code\n    if (code === 'ENOENT') return null\n    if (code !== 'EPERM'",
+  "replace": "    const code = (err as NodeJS.ErrnoException | null)?.code\n    if (code === 'ENOENT') throw err\n    if (code !== 'EPERM'",
+  "test": "tests/persistence/migration-backup-earlier.test.ts",
+  "filter": "moved away while a starter checks it",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
  },
  {
   "name": "D1160: the earlier copy's verdict stays at the backup name",
@@ -52,6 +133,15 @@
   "test": "tests/features-design/backup-lifecycle.test.ts",
   "filter": "retry that finds an earlier backup",
   "note": "fx6-backup, D1160-D1163 (gate findings A-1, A-2), 2026-11-26"
+ },
+ {
+  "name": "D1161: doctor's earlier-copy row reads as all clear",
+  "file": "src/server/installer.ts",
+  "find": "      } else if (leftover.kind === 'earlier') {\n        results.push({\n          check: 'Migration backups', status: 'warn',",
+  "replace": "      } else if (leftover.kind === 'earlier') {\n        results.push({\n          check: 'Migration backups', status: 'ok',",
+  "test": "tests/features-design/backup-lifecycle.test.ts",
+  "filter": "retry that finds an earlier backup",
+  "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
  },
  {
   "name": "D1163: migration 045 renumbers under its own unique index",
