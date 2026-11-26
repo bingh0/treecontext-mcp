@@ -244,6 +244,35 @@ export const captureDefiner = (reg: Registry<CaptureWorld>): void => {
     expect(rows[0]!.content).not.toBe(PREVIOUS_TURN)
   })
 
+  // ── two turns that end with the same words are two entries (D1101) ──
+  reg.define(/^a turn on Claude Code that ends with "([^"]+)"$/, async (w: CaptureWorld, said: string) => {
+    await openCaptureWorld(w)
+    w.assistantText = said
+    spawnHook(w, 'user-prompt-submit', { hook_event_name: 'UserPromptSubmit', prompt: 'rename the helper' })
+    writeTranscript(w, PREVIOUS_TURN)
+    spawnHook(w, 'stop', stopPayload(w, said))
+  })
+  reg.define(/^the developer types the next prompt and that turn also ends with "([^"]+)" a moment later$/, (w: CaptureWorld, said: string) => {
+    spawnHook(w, 'user-prompt-submit', { hook_event_name: 'UserPromptSubmit', prompt: 'now delete the old file' })
+    // At this Stop the transcript still ends at the turn before (D249).
+    writeTranscript(w, w.assistantText!)
+    spawnHook(w, 'stop', stopPayload(w, said))
+  })
+  reg.define(/^the platform signals that turn's end a second time$/, async (w: CaptureWorld) => {
+    spawnHook(w, 'stop', stopPayload(w, w.assistantText!))
+    await drainStaging(w)
+  })
+  reg.define(/^the journal holds two assistant entries reading "([^"]+)", one for each turn$/, (w: CaptureWorld, said: string) => {
+    const rows = rawJournal(w).filter((r) => r.metadata['role'] === 'assistant' && !r.metadata['tool_name'])
+      .sort((a, b) => (a.metadata['created_at'] as number) - (b.metadata['created_at'] as number))
+    expect(rows.map((r) => r.content)).toEqual([said, said])
+    // One for each turn: the second prompt lies between the two replies.
+    const second = rawJournal(w).find((r) => r.metadata['role'] === 'user' && r.content === 'now delete the old file')!
+    expect(second, 'the second turn\'s prompt is in the journal').toBeDefined()
+    const at = (r: RawNode): number => r.metadata['created_at'] as number
+    expect(at(rows[0]!) < at(second) && at(second) < at(rows[1]!)).toBe(true)
+  })
+
   // ── every entry carries the moment its event happened ───────────────
   reg.define(/^a user message, a tool event, and an assistant response from one session$/, async (w: CaptureWorld) => {
     await openCaptureWorld(w)

@@ -919,7 +919,7 @@ export class Persistence {
     fingerprint: string,
     createdAt: number,
     windowSecs: number,
-  ): { nodeId: string; lastSeen: number; metadataJson: string | null } | undefined {
+  ): { nodeId: string; lastSeen: number; metadataJson: string | null; createdAt: number } | undefined {
     this.sGetAnchor ??= this.db.prepare(
       'SELECT node_id, last_seen FROM dedup_anchors WHERE tree_id = ? AND session_key = ? AND fingerprint = ?',
     )
@@ -927,12 +927,13 @@ export class Persistence {
       | { node_id: string; last_seen: number }
       | undefined
     if (anchor === undefined || Math.abs(createdAt - anchor.last_seen) > windowSecs) return undefined
-    // The row's metadata comes with its existence check, for the lane
-    // check of the caller (D509, flat-store.ts autoFoldTarget).
-    this.sAnchorRow ??= this.db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ? AND tree_id = ?')
-    const row = this.sAnchorRow.get(anchor.node_id, treeId) as { metadata_json: string | null } | undefined
+    // The row's metadata and moment come with its existence check, for the
+    // lane check and the turn check of the caller (D509, D1101,
+    // flat-store.ts autoFoldTarget).
+    this.sAnchorRow ??= this.db.prepare('SELECT metadata_json, created_at FROM nodes WHERE node_id = ? AND tree_id = ?')
+    const row = this.sAnchorRow.get(anchor.node_id, treeId) as { metadata_json: string | null; created_at: number } | undefined
     if (row === undefined) return undefined
-    return { nodeId: anchor.node_id, lastSeen: anchor.last_seen, metadataJson: row.metadata_json }
+    return { nodeId: anchor.node_id, lastSeen: anchor.last_seen, metadataJson: row.metadata_json, createdAt: row.created_at }
   }
 
   /** Slide-forward only (JF-4): a backlog row deduping against a live

@@ -615,3 +615,21 @@ describe("an imported row, a merge's copy and a worker's lane at the capture gat
     } finally { done() }
   }, 120_000)
 })
+
+describe("D1101 at a Codex turn's end", () => {
+  it('two Codex turns a moment apart that end with the same words (the recorded prompt and Stop played twice) are two rows of the journal; the Stop delivered again is one', async () => {
+    const w = await world()
+    try {
+      const events = recordedSession(V, 'headless-session.ndjson', 'codex')
+      const only = (...names: string[]) => ({ lines: (_l: number, e: Record<string, unknown>) => names.includes(e['hook_event_name'] as string) })
+      replayRecordedSession(w, events, only('SessionStart', 'UserPromptSubmit', 'Stop'))
+      replayRecordedSession(w, events, only('UserPromptSubmit', 'Stop'))
+      // A re-fired Stop, no turn between: staged nothing (D249's guard).
+      replayRecordedSession(w, events, only('Stop'))
+      await drainStaging(w)
+      const said = events.find((e) => e['hook_event_name'] === 'Stop')!['last_assistant_message']
+      const replies = rawJournal(w).filter((r) => r.metadata['role'] === 'assistant' && !r.metadata['tool_name']).map((r) => r.content)
+      expect(replies).toEqual([said, said])
+    } finally { done() }
+  }, 120_000)
+})

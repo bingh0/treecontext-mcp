@@ -1340,3 +1340,82 @@ describe('D802, the fix round\'s review: corrections arm only their own lane, la
     expect(read(path, "SELECT key FROM store_config WHERE key LIKE 'fold_memory:%'")).toEqual([])
   })
 })
+
+describe('D1101 (amends D249, ratified D1136): two turns that end with the same words are two rows of the journal', () => {
+  const row = (role: string, at: number, extra: Record<string, unknown> = {}): { createdAt: number; metadata: Record<string, unknown> } => ({
+    createdAt: at,
+    metadata: { source: 'auto-capture', role, session_id: 's1', ...(role === 'assistant' && extra['tool_name'] === undefined ? { event: 'response' } : {}), ...extra },
+  })
+  const autoRows = (path: string): string[] =>
+    read<{ content: string | Buffer }>(path, "SELECT content FROM nodes WHERE dedup_class = 'auto' ORDER BY created_at").map((r) => decodeContent(r.content as never))
+
+  it('a main agent\'s reply is not folded into its identical reply when a prompt of its session lies between; with none between it folds (a second copy of one Stop)', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const a = await s.insert('Done.', row('assistant', T))
+      const copy = await s.insert('Done.', row('assistant', T + 1))
+      expect([copy.deduplicated, copy.nodeId], 'a second copy of one Stop, no turn between').toEqual([true, a.nodeId])
+      await s.insert('now delete the old file', row('user', T + 2))
+      const b = await s.insert('Done.', row('assistant', T + 3))
+      expect([b.deduplicated, b.nodeId === a.nodeId], 'the next turn\'s reply').toEqual([false, false])
+      // The new row is the lane's anchor now: a copy of the second Stop folds into it.
+      const copy2 = await s.insert('Done.', row('assistant', T + 4))
+      expect([copy2.deduplicated, copy2.nodeId]).toEqual([true, b.nodeId])
+    } finally { await s.close() }
+    expect(autoRows(path)).toEqual(['Done.', 'now delete the old file', 'Done.'])
+  })
+
+  it('a prompt folded into an earlier identical one still lies between: "go on" twice, "Done." twice, are two replies', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const p1 = await s.insert('go on', row('user', T))
+      await s.insert('Done.', row('assistant', T + 1))
+      const p2 = await s.insert('go on', row('user', T + 2))
+      expect([p2.deduplicated, p2.nodeId], 'the prompt folds as before').toEqual([true, p1.nodeId])
+      const b = await s.insert('Done.', row('assistant', T + 3))
+      expect(b.deduplicated).toBe(false)
+    } finally { await s.close() }
+    expect(autoRows(path)).toEqual(['go on', 'Done.', 'Done.'])
+  })
+
+  it('every other fold is kept: a subagent\'s replies, tool rows, a turn of another session or of a subagent between', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    try {
+      const sub = { _writer_agent_id: 'a1' }
+      const subA = await s.insert('No issues found.', row('assistant', T, sub))
+      const tool = await s.insert('Bash: ls\nOutput: a', row('tool', T, { tool_name: 'Bash' }))
+      const main = await s.insert('Waiting.', row('assistant', T))
+      await s.insert('a prompt of the session', row('user', T + 1))
+      await s.insert('a prompt of another session', row('user', T + 1, { session_id: 's2' }))
+      const subB = await s.insert('No issues found.', row('assistant', T + 2, sub))
+      expect([subB.deduplicated, subB.nodeId], 'a subagent\'s reply is not the main agent\'s turn').toEqual([true, subA.nodeId])
+      const tool2 = await s.insert('Bash: ls\nOutput: a', row('tool', T + 2, { tool_name: 'Bash' }))
+      expect([tool2.deduplicated, tool2.nodeId], 'a tool row with no id').toEqual([true, tool.nodeId])
+      // Past the session's prompt: the main agent's next reply is a row of its own...
+      const main2 = await s.insert('Waiting.', row('assistant', T + 3))
+      expect([main2.deduplicated, main2.nodeId === main.nodeId]).toEqual([false, false])
+      // ...and only a turn of its own lane counts: another session's prompt
+      // or a subagent's own prompt between two of its replies does not.
+      await s.insert('the subagent\'s brief', row('user', T + 4, sub))
+      await s.insert('a prompt of another session again', row('user', T + 4, { session_id: 's2' }))
+      const main3 = await s.insert('Waiting.', row('assistant', T + 5))
+      expect([main3.deduplicated, main3.nodeId]).toEqual([true, main2.nodeId])
+    } finally { await s.close() }
+  })
+
+  it('an import holds the same: a file of a reply, a prompt and the same reply lands three rows; past the window two replies are two rows as before', async () => {
+    const path = tmpPath()
+    const s = await open(path)
+    const nodes = [['Done.', 'assistant', T], ['and now?', 'user', T + 1], ['Done.', 'assistant', T + 2]]
+      .map(([content, role, at]) => ({ content, createdAt: at, metadata: row(role as string, at as number).metadata }))
+    try {
+      const r = await s.importJson(JSON.stringify({ version: 1, nodes }))
+      expect([r.importedCount, r.alreadyPresent]).toEqual([3, 0])
+      const late = await s.insert('Done.', row('assistant', T + 2 + 301))
+      expect(late.deduplicated).toBe(false)
+    } finally { await s.close() }
+  })
+})

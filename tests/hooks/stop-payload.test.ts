@@ -136,6 +136,32 @@ describe('the Stop hook captures the turn that just ended (D249)', () => {
     } finally { await done(w) }
   })
 
+  it('D1101: two turns a moment apart that both end "Done." are two rows of the journal after the drain; a prompt typed twice the same counts as well', async () => {
+    const w = mkWorld()
+    try {
+      await openCaptureWorld(w)
+      const p: Record<string, unknown> = { ...payloads()[0]!, last_assistant_message: 'Done.' }
+      const prompt = recordedSession('2.1.319', 'manual-compaction.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit')!
+      const turn = (text: string, before: string): void => {
+        runHook(w, 'user-prompt-submit', { ...prompt, session_id: p['session_id'], cwd: w.proj, prompt: text })
+        runHook(w, 'stop', sandboxed(w, p, before))
+      }
+      // Inside D2's 300 s window: the drain folds a captured row with no
+      // call id into its lane's identical row, but not a main reply across
+      // the developer's turn.
+      turn('rename the helper', 'an earlier turn')
+      turn('now delete the old file', 'Done.')
+      // The same prompt twice (folded into one row by the drain, as before)
+      // is still a turn between the two replies.
+      turn('go on', 'Done.')
+      turn('go on', 'Done.')
+      expect(mainReplies(w), 'staging').toEqual(['Done.', 'Done.', 'Done.', 'Done.'])
+      await drainStaging(w)
+      expect(responses(w).map((r) => r.content), 'the journal\'s rows after the drain').toEqual(['Done.', 'Done.', 'Done.', 'Done.'])
+      expect(rawJournal(w).filter((r) => r.metadata['role'] === 'user').map((r) => r.content)).toEqual(['rename the helper', 'now delete the old file', 'go on'])
+    } finally { await done(w) }
+  })
+
   it('a re-fired Stop carrying the same last_assistant_message stages nothing new', async () => {
     const w = mkWorld()
     try {

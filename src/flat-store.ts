@@ -246,6 +246,12 @@ export interface ExportedNode {
 /** What a capture-gap row's reader adds once its event was kept after all
  *  (held-events.ts GAP_EVENT_KEPT_KEY): the row's own text, written when the
  *  event was taken as lost, is never rewritten. */
+/** D1101: a reply of a session's own agent (role `assistant`, no tool, in
+ *  the session's own lane, not a subagent's): the row a turn ends with. */
+function isMainReply(meta: Record<string, unknown> | null, laneKey: string): boolean {
+  return meta?.['role'] === 'assistant' && !meta['tool_name'] && laneKey === sessionOf(meta)
+}
+
 function keptAfterAllNote(meta: Record<string, unknown> | null, text: string): string {
   return meta?.['source'] === 'capture-gap' && meta[GAP_EVENT_KEPT_KEY] === true && !text.endsWith(GAP_KEPT_AFTER_ALL_NOTE) ? `\n${GAP_KEPT_AFTER_ALL_NOTE}` : ''
 }
@@ -729,6 +735,9 @@ export class FlatStore implements MemoryStore {
       // alone, the main agent's key now: a hit on it is a miss, never a
       // fold across the subagent and the main agent.
       if (anchorKeyOf(parseMeta(anchor.metadataJson)) !== sessionKey) return undefined
+      // D1101: a main agent's reply is a new turn's, never folded, when a
+      // developer turn of its lane lies between the anchor's row and it.
+      if (isMainReply(meta, sessionKey) && this.developerTurnBetween(treeId, sessionKey, sessionOf(meta), anchor.createdAt, createdAt)) return undefined
       return { nodeId: anchor.nodeId, viaAnchor: true }
     }
     // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
@@ -738,6 +747,29 @@ export class FlatStore implements MemoryStore {
          AND fingerprint = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.tool_use_id') = ? LIMIT 1`,
     ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id) as { node_id: string } | undefined
     return own === undefined ? undefined : { nodeId: own.node_id, viaAnchor: false }
+  }
+
+  /** D1101: whether a developer turn (a prompt, a task notification: an
+   *  auto row of role `user`) of this lane was captured strictly between
+   *  two moments of the session, in either order: a row of its own there,
+   *  or a prompt folded there into an earlier identical one (its anchor slid
+   *  to that moment). Read only where a main agent's reply meets a live
+   *  anchor, bounded by the session's index and the window the two moments
+   *  lie in. */
+  private developerTurnBetween(treeId: number, laneKey: string, session: string, a: number, b: number): boolean {
+    const lo = Math.min(a, b)
+    const hi = Math.max(a, b)
+    const rows = this.db.prepare(
+      `SELECT metadata_json FROM nodes WHERE tree_id = ? AND session_key = ? AND created_at > ? AND created_at < ?
+         AND dedup_class = 'auto' AND json_extract(metadata_json, '$.role') = 'user'`,
+    ).iterate(treeId, session, lo, hi) as Iterable<{ metadata_json: string | null }>
+    for (const r of rows) if (anchorKeyOf(parseMeta(r.metadata_json)) === laneKey) return true
+    const folded = this.db.prepare(
+      `SELECT 1 FROM dedup_anchors a JOIN nodes n ON n.node_id = a.node_id
+         WHERE a.tree_id = ? AND a.session_key = ? AND a.last_seen > ? AND a.last_seen < ?
+           AND n.dedup_class = 'auto' AND json_extract(n.metadata_json, '$.role') = 'user' LIMIT 1`,
+    ).get(treeId, laneKey, lo, hi)
+    return folded !== undefined
   }
 
   /** D375: the recovery row already written for this claim, the same
