@@ -38,7 +38,7 @@
  {
   "name": "D1156: a /clear's start rewrites the marker only after its link",
   "file": "src/hooks/session-start.ts",
-  "find": "    if (source !== 'clear' || predecessor === null) rewriteBeacon()\n",
+  "find": "    if (source !== 'clear' || predecessor === null) rewriteBeacon()\n    else beaconLeft = rewriteBeacon\n",
   "replace": "    rewriteBeacon()\n",
   "test": "tests/clear-in-flight.test.ts",
   "filter": "writes its link before",
