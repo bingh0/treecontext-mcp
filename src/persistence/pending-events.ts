@@ -46,7 +46,7 @@
 import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { basename, join } from 'node:path'
-import { ledgerPaths } from '../hooks/gap-ledger.js'
+import { ledgerPaths, rawLedgerPaths, tempPlaceTrusted, tempStatTrusted } from '../hooks/gap-ledger.js'
 
 /** The directory beside the store each waiting event's file is kept in,
  *  under a directory of its session. */
@@ -135,6 +135,8 @@ export const PENDING_WHOLE_TEMP_MS = 10_000
 /** Test seams: a step of publication at which a test's child process dies
  *  (tests/held-events-publication.test.ts). Never set in production. */
 export const publicationSeams: {
+  /** Before a place's directory is made (a test makes the place by another hand here, R-1). */
+  beforeMkdir?: (root: string) => void
   beforeTemp?: () => void; afterTemp?: () => void; afterLink?: () => void; beforeUnlink?: () => void
   /** Between a file's write and its flush, with its path. */
   midWrite?: (path: string) => void
@@ -178,11 +180,23 @@ function nextSeq(dbPath: string, sessionId: string): number {
   return max + 1
 }
 
+/** After a directory is made in `root`: the place in the shared temp
+ *  directory is checked again, for another user may have made it between
+ *  the first check and the mkdir (R-1). */
+function stillTrusted(root: string, dbPath: string): boolean {
+  return root !== rawLedgerPaths(dbPath, HELD_PENDING_DIR)[1] || tempPlaceTrusted(root)
+}
+
 /** Make a session's directory (its waiting signal) in the first place that
  *  takes it. Returns the place, or null. */
 export function makeSessionDir(dbPath: string, sessionId: string): string | null {
   for (const root of pendingRoots(dbPath)) {
-    try { mkdirSync(join(root, sessionDirName(sessionId)), { recursive: true, mode: 0o700 }); return root } catch { /* the next place */ }
+    try {
+      publicationSeams.beforeMkdir?.(root)
+      mkdirSync(join(root, sessionDirName(sessionId)), { recursive: true, mode: 0o700 })
+      if (!stillTrusted(root, dbPath)) continue
+      return root
+    } catch { /* the next place */ }
   }
   return null
 }
@@ -251,7 +265,11 @@ function publishIn(root: string, dbPath: string, sessionId: string, text: string
   }
   for (let tries = 0; tries < 100; tries++) {
     const bytes = Buffer.byteLength(body)
-    try { mkdirSync(dir, { recursive: true, mode: 0o700 }) } catch { return false }
+    try {
+      publicationSeams.beforeMkdir?.(root)
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+    } catch { return false }
+    if (!stillTrusted(root, dbPath)) return false
     publicationSeams.beforeTemp?.()
     // The event's place in its session, taken as its temp is made (a temp
     // counts in nextSeq): adopted after a crash, it keeps that place.
@@ -404,7 +422,11 @@ export function pendingFileBytes(dbPath: string): number {
 
 /** Whether any place holds a pending directory at all. */
 export function pendingDirExists(dbPath: string): boolean {
-  for (const root of pendingRoots(dbPath)) { try { if (statSync(root).isDirectory()) return true } catch { /* none */ } }
+  // One look at each place: for the one in the shared temp directory the
+  // same lstat gives the trust test (P3-1: no extra call on a hook's fire).
+  const [beside, inTemp] = rawLedgerPaths(dbPath, HELD_PENDING_DIR) as [string, string]
+  try { if (statSync(beside).isDirectory()) return true } catch { /* none */ }
+  try { const st = lstatSync(inTemp); if (st.isDirectory() && tempStatTrusted(st)) return true } catch { /* none */ }
   return false
 }
 

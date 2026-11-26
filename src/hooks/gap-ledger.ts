@@ -32,7 +32,7 @@
  *    or whose rows did not land, or whose unlink failed, is read again by
  *    the next tick, the gap ids keeping its rows single.
  */
-import { appendFileSync, readFileSync, renameSync, unlinkSync, existsSync, readdirSync, lstatSync } from 'node:fs'
+import { openSync, closeSync, writeFileSync, readFileSync, renameSync, unlinkSync, existsSync, readdirSync, lstatSync, constants as fsConstants } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -107,10 +107,17 @@ export function gapLedgerPaths(dbPath: string): string[] {
  *  the platform has no uid (Windows, whose temp directory is per user) the
  *  check holds. */
 export function tempPlaceTrusted(path: string): boolean {
-  const uid = typeof process.getuid === 'function' ? process.getuid() : null
-  if (uid === null) return true
+  if (typeof process.getuid !== 'function') return true
   let st
   try { st = lstatSync(path) } catch { return true }
+  return tempStatTrusted(st)
+}
+
+/** The same test on an lstat the caller already holds (one lstat serves the
+ *  existence check and the trust check: P3-1). */
+export function tempStatTrusted(st: { isSymbolicLink(): boolean; uid: number; mode: number }): boolean {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null
+  if (uid === null) return true
   return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o022) === 0
 }
 
@@ -145,9 +152,16 @@ export function untrustedTempPlaces(dbPath: string, files: readonly string[]): s
 
 /** Append one line to the first of a store's ledgers that takes it. */
 export function appendLedgerLine(dbPath: string, file: string, line: string): boolean {
+  const inTemp = rawLedgerPaths(dbPath, file)[1]
   for (const path of ledgerPaths(dbPath, file)) {
     try {
-      appendFileSync(path, line.endsWith('\n') ? line : `${line}\n`, { mode: 0o600, flag: 'a' })
+      // In the shared temp directory a link planted after the check is not
+      // followed (R-1).
+      const nofollow = path === inTemp && typeof fsConstants.O_NOFOLLOW === 'number'
+      const fd = nofollow
+        ? openSync(path, fsConstants.O_APPEND | fsConstants.O_CREAT | fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW, 0o600)
+        : openSync(path, 'a', 0o600)
+      try { writeFileSync(fd, line.endsWith('\n') ? line : `${line}\n`) } finally { closeSync(fd) }
       return true
     } catch { /* the next place */ }
   }

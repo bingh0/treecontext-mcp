@@ -61,5 +61,41 @@
   "test": "tests/held-events-temp-place.test.ts",
   "filter": "claimed",
   "note": "fx6-prompt, D1151, 2026-11-26"
+ },
+ {
+  "name": "S-1: group write is trusted",
+  "file": "src/hooks/gap-ledger.ts",
+  "find": "return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o022) === 0",
+  "replace": "return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o002) === 0",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "0770",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
+ },
+ {
+  "name": "S-2: the doctor is silent about an untrusted place",
+  "file": "src/server/installer.ts",
+  "find": "    if (untrusted.length > 0) {",
+  "replace": "    if (untrusted.length < 0) {",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "the doctor names",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
+ },
+ {
+  "name": "R-1: the place is not checked again after the mkdir",
+  "file": "src/persistence/pending-events.ts",
+  "find": "    if (!stillTrusted(root, dbPath)) return false\n",
+  "replace": "    void stillTrusted\n",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "between the check and the mkdir",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
+ },
+ {
+  "name": "P3-1: the existence check trusts a temp place whatever its mode",
+  "file": "src/persistence/pending-events.ts",
+  "find": "if (st.isDirectory() && tempStatTrusted(st)) return true",
+  "replace": "if (st.isDirectory()) return true",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "looks once",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
  }
 ]

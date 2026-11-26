@@ -10,8 +10,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openCaptureWorld, runHook, rawJournal, type CaptureWorld } from './journal/capture-harness.js'
 import { homeEnv } from './helpers/home.js'
+import { spawnCli } from './helpers/cli-spawn.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
-import { pendingRoots, sessionDirName, formatPendingName, makeSessionDir } from '../src/persistence/pending-events.js'
+import { pendingRoots, sessionDirName, formatPendingName, makeSessionDir, publishPending, publicationSeams, pendingDirExists } from '../src/persistence/pending-events.js'
 import { DOOR_EVENT_KIND, untrustedHeldPlaces } from '../src/persistence/held-events.js'
 import { ledgerPaths, tempPlaceTrusted, claimLedgerLines } from '../src/hooks/gap-ledger.js'
 
@@ -62,6 +63,53 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     await ticks(w, 4)
     expect(planted(w)).toBe(0)
   }, 120_000)
+
+  it('a place open to the group alone (0770) is not trusted, and nothing in it is replayed (S-1)', async () => {
+    const { w, inTemp } = await setup()
+    mkdirSync(inTemp, { recursive: true })
+    chmodSync(inTemp, 0o770)
+    plant(w, inTemp, 'planted-group', 'PLANTED: group write')
+    expect(tempPlaceTrusted(inTemp)).toBe(false)
+    expect(untrustedHeldPlaces(w.dbPath!)).toEqual([inTemp])
+    await ticks(w, 4)
+    expect(planted(w)).toBe(0)
+  }, 120_000)
+
+  it('the doctor names a place that is not trusted (S-2)', async () => {
+    const { w, shared, inTemp } = await setup()
+    mkdirSync(inTemp, { recursive: true })
+    chmodSync(inTemp, 0o777)
+    const doctor = spawnCli(['doctor'], { home: w.home!, cwd: w.proj!, env: { TMPDIR: shared, TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') } }) as unknown as { stdout: string }
+    expect(doctor.stdout).toMatch(/\[warn\]\s+Held events place: .*held-events-pending\.d .* is not read/)
+  }, 120_000)
+
+  it('a place another user makes between the check and the mkdir is not written into (R-1)', async () => {
+    const { w, inTemp } = await setup()
+    // the store's own directory takes no file, so the temp place is the one used
+    writeFileSync(join(w.home!, 'a-file'), 'x')
+    const gone = join(w.home!, 'a-file', 'treecontext.db')
+    const tempOfGone = pendingRoots(gone)[1]!
+    expect(pendingRoots(gone)).toHaveLength(2)
+    publicationSeams.beforeMkdir = (root) => {
+      if (root !== tempOfGone) return
+      delete publicationSeams.beforeMkdir
+      mkdirSync(tempOfGone, { recursive: true })
+      chmodSync(tempOfGone, 0o777)
+    }
+    defers.push(() => { delete publicationSeams.beforeMkdir })
+    expect(publishPending(gone, 'r1-session', '{"kind":"x"}')).toBe(false)
+    expect(readdirSync(tempOfGone, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())).toEqual([])
+    expect(inTemp).not.toBe(tempOfGone)
+  })
+
+  it('the existence check of a hook looks once at the temp place, and trusts what it sees (P3-1)', async () => {
+    const { w, inTemp } = await setup()
+    expect(pendingDirExists(w.dbPath!)).toBe(false)
+    mkdirSync(inTemp, { recursive: true, mode: 0o700 })
+    expect(pendingDirExists(w.dbPath!)).toBe(true)
+    chmodSync(inTemp, 0o777)
+    expect(pendingDirExists(w.dbPath!)).toBe(false)
+  })
 
   it('a place that is a link is not replayed, and nothing under its target is swept', async () => {
     const { w, shared, inTemp } = await setup()

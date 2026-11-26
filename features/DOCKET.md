@@ -7462,7 +7462,7 @@ D1150 2026-11-26 [I]
 D1151 2026-11-26 [I]
   pre:   a store's waiting events, their marks and the gap ledger kept in the shared temp directory (the store's own directory taking no file), under a name anyone can work out from the store's path [I]
   trig:  the drain, the hooks or the doctor meet that place [I]
-  resp:  the place is read, replayed, written or swept only where it is a real directory or file (not a link), owned by this user, with no group or other write; a place that fails is left alone, nothing in it is replayed, and the doctor names it; a place treecontext makes there is made closed to others; where the platform has no user id (Windows, whose temp directory is per user) the check holds [I]
+  resp:  the place is read, replayed, written or swept only where it is a real directory or file (not a link), owned by this user, with no group or other write; a place that fails is left alone, nothing in it is replayed, and the doctor names it; a place treecontext makes there is made closed to others; where the platform has no user id (Windows, whose temp directory is per user) the check holds [I]; the place is looked at again after it is made, and a gap ledger line in it is appended without following a link, since another user may swap it in between; when the store's own directory refuses files and the temp place fails the check, the event is not kept and no gap is written for it, so the doctor's warn is the only voice then [I]
   sib:   none -- an event another user planted in the temp directory replayed as the developer's own words is what this prevents, not a behaviour
   serves: N33 N34
   touches: D564 D1150 D878
