@@ -7471,7 +7471,7 @@ D1162 2026-11-26 [I]
   touches: D1160 D256 D878
 # the coordinator's decision under the owner's delegation (`D878`), second pass after review fx6-backup R1: the first pass told an earlier run's copy from a concurrent starter's by whether it was found at the first look, and a starter arriving after the other's publish set a copy of the same moment aside. The three measures are the reviewer's. Tests: tests/persistence/migration-backup-earlier.test.ts ("a copy of a store not written since is kept", "first look follows")
 
-D1164 2026-11-26 [I] amends D1160
+D1164 2026-11-26 [I]
   resp:  a migration takes and validates its fresh copy under a temp name before it touches a copy already at the backup name; only then is an earlier copy linked under its earlier name (copied where the filesystem has no hard links), its verdict sidecar moved with it, and the fresh copy renamed over the backup name in one step, so the name is never empty; a run that finds the store advanced, or stops, leaves what was there; if the file at the name is no longer the one this run checked (another starter replaced it meanwhile) or is gone, the earlier name is withdrawn and the run looks again [I]
   ->     structural
   serves: N12
