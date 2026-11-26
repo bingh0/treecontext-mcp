@@ -1,0 +1,101 @@
+[
+ {
+  "name": "D1140: a lane's sessions leave out the branch that held it",
+  "file": "src/fork-owner.ts",
+  "find": "  for (const h of returnedFromOf(db, sessionId, agentId)) if (!out.includes(h.session)) out.push(h.session)\n",
+  "replace": "",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "legSummaryOf",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140: a lane's ending reads no summary of the branch's time",
+  "file": "src/subagent-endings.ts",
+  "find": ", ...returnedFromOf(db, r.session_id, r.agent_id).map((h) => h.session)]",
+  "replace": "]",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "legSummaryOf",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140: the list of lanes leaves out the branch's session",
+  "file": "src/fork-history-read.ts",
+  "find": "    for (const h of returnedBy.get(l.session_id)?.get(l.agent_id) ?? []) if",
+  "replace": "    for (const h of [] as Array<{ session: string }>) if",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "list of lanes",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140: a returned lane read by a line it was not taken back to",
+  "file": "src/fork-owner.ts",
+  "find": "if (back === undefined || !line.has(back.to)) continue",
+  "replace": "if (back === undefined || line.has(back.to)) continue",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "list of lanes",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140: the trail by agent id unmarked",
+  "file": "src/flat-store.ts",
+  "find": "    return { nodes: nodes.map((n, i) => (marks[i] ? { ...n, heldByBranch: marks[i] } : n)), total }",
+  "replace": "    return { nodes: nodes.map((n, i) => (marks[i] && false ? { ...n, heldByBranch: marks[i] } : n)), total }",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "trail by its agent id",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140: a search's hits unmarked",
+  "file": "src/flat-store.ts",
+  "find": "      results.forEach((r, i) => { if (marks[i]) r.heldByBranch = marks[i] })",
+  "replace": "      results.forEach((r, i) => { if (marks[i] && false) r.heldByBranch = marks[i] })",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "a search made as the subagent",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140: a mark read off another session's link (any row of the agent marked)",
+  "file": "src/fork-owner.ts",
+  "find": "return rows.map((r) => (typeof r.agentId === 'string' && typeof r.sessionKey === 'string' ? marksOf(r.sessionKey).get(r.agentId) ?? null : null))",
+  "replace": "return rows.map((r) => (typeof r.agentId === 'string' && typeof r.sessionKey === 'string' ? marksOf('S2').get(r.agentId) ?? null : null))",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "trail by its agent id",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140 guard: the trail by agent id cut to the sessions registering it",
+  "file": "src/flat-store.ts",
+  "find": "      : `tree_id = ? AND (${w} = ? OR json_extract(metadata_json, '$._writer_agent_id') = ?\n",
+  "replace": "      : `tree_id = ? AND session_key IN (SELECT session_id FROM session_registry WHERE agent_id != '') AND (${w} = ? OR json_extract(metadata_json, '$._writer_agent_id') = ?\n",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "trail by its agent id",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140 guard: a subagent's own search cut to the sessions registering a subagent",
+  "file": "src/flat-store.ts",
+  "find": "    parts.push(`json_extract(${p}metadata_json, '$._writer') IN (${scope.writers.map(() => '?').join(',')})`)",
+  "replace": "    parts.push(`(json_extract(${p}metadata_json, '$._writer') IN (${scope.writers.map(() => '?').join(',')}) AND ${p}session_key IN (SELECT session_id FROM session_registry WHERE agent_id != ''))`)",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "a search made as the subagent",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140 guard: the main lane's trail counts leave out a fork's sessions",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport})`,",
+  "replace": "      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport} AND ${p}session_key NOT IN (SELECT substr(key, 14) FROM store_config WHERE key LIKE 'session_fork:%'))`,",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "main lane",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140 guard: a search filtered by agent id cut to the sessions registering a subagent",
+  "file": "src/flat-store.ts",
+  "find": "    if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where); params.push(...metaSql.params) }\n\n    let orderBy: string",
+  "replace": "    if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where, \"n.session_key IN (SELECT session_id FROM session_registry WHERE agent_id != '')\"); params.push(...metaSql.params) }\n\n    let orderBy: string",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "a search made as the subagent",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ }
+]
