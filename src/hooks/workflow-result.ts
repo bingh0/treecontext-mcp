@@ -88,6 +88,8 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
     label: str(m[WORKFLOW_LABEL_KEY]),
     openedBeforeClearAt,
     ...(openedBeforeClearAt !== null && census.carriedInto?.by === 'branch' && census.chain.indexOf(census.carriedInto.session) <= census.chain.indexOf(sessionId) ? { carriedByBranch: true } : {}),
+    // D1180: a fork linked by an event (D888) is no /clear: say it was forked.
+    ...(openedBeforeClearAt !== null && census.carriedInto?.by === 'event' && census.chain.indexOf(census.carriedInto.session) <= census.chain.indexOf(sessionId) ? { carriedByEvent: true } : {}),
     status: done.status,
     subagents: census.subagents,
     // Workers the run's lanes started (D507, D530): the census's, so the

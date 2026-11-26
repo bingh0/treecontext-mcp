@@ -91,7 +91,7 @@ export interface WorkflowOutageWorld extends CaptureWorld {
     summariesAtLine?: Array<{ agent: string; content: string }>
     /** The sweep's options and what the Given recorded before it. */
     sweep?: { maxStoreBytes?: number; maxAutoEntries?: number }
-    callsBefore?: Array<{ node_id: string; content: string }>
+    callsBefore?: Array<{ node_id: string; content: string; created_at: number; metadata: Record<string, unknown> }>
     older?: Array<{ session: string; auto: string[]; curated: string[] }>
     archiveName?: string
     /** D587: the two replies and the second write's window. */
@@ -312,9 +312,9 @@ async function writeThroughTools(client: Client, content: string, metadata: Reco
 // ── The store making room ───────────────────────────────────────────────
 
 /** The run's captured tool calls in the store, whole. */
-export const runCalls = (w: WorkflowOutageWorld, run: string): Array<{ node_id: string; content: string }> =>
-  (rowsOf(w.dbPath!, "SELECT node_id, content FROM nodes WHERE source_label = 'auto-capture' AND json_extract(metadata_json, '$._writer_run') = ? AND json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY node_id", run))
-    .map((r) => ({ node_id: String(r['node_id']), content: decode(r['content']) }))
+export const runCalls = (w: WorkflowOutageWorld, run: string): Array<{ node_id: string; content: string; created_at: number; metadata: Record<string, unknown> }> =>
+  (rowsOf(w.dbPath!, "SELECT node_id, content, created_at, metadata_json FROM nodes WHERE source_label = 'auto-capture' AND json_extract(metadata_json, '$._writer_run') = ? AND json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY node_id", run))
+    .map((r) => ({ node_id: String(r['node_id']), content: decode(r['content']), created_at: Number(r['created_at']), metadata: JSON.parse(String(r['metadata_json'])) as Record<string, unknown> }))
 
 const decode = (v: unknown): string => decodeContent(v as string | Buffer | null)
 
@@ -705,8 +705,10 @@ export const workflowOutageDefiner = (reg: Registry<WorkflowOutageWorld>): void 
     const [tomb] = tombstonesOf(w, wo.run)
     expect(tomb!.content).toContain(`→ ${tomb!.path}`)
     expect(tomb!.entries).toBe(wo.callsBefore!.length)
-    const archive = JSON.parse(readFileSync(tomb!.path, 'utf8')) as { nodes: Array<{ nodeId: string; content: string }> }
-    expect(archive.nodes.map((x) => ({ node_id: x.nodeId, content: x.content })).sort((a, b) => a.node_id.localeCompare(b.node_id))).toEqual(wo.callsBefore)
+    const archive = JSON.parse(readFileSync(tomb!.path, 'utf8')) as { nodes: Array<{ nodeId: string; content: string; createdAt: number; metadata: Record<string, unknown> }> }
+    // E-2 (D1182): each archived row keeps its writer, lane, run, session,
+    // tool name and call id (the metadata) and its moment, as the store held them.
+    expect(archive.nodes.map((x) => ({ node_id: x.nodeId, content: x.content, created_at: Number(x.createdAt), metadata: x.metadata })).sort((a, b) => a.node_id.localeCompare(b.node_id))).toEqual(wo.callsBefore)
   })
 
   reg.define(/^a reader of the store by plain SQL finds the captured tool calls of "(?:r1)" moved to the archive and all (20) older sessions still in the store$/, (w: WorkflowOutageWorld, n: unknown) => {

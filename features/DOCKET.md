@@ -7449,3 +7449,31 @@ D1141 2026-11-26 [I] amends D1140
   serves: N33 N35
   touches: D1140 D1065 D609 D802 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the two owner questions of the fx5-lane review (round9/review-fx5-lane.md): if the branch resumes the subagent again after the take-back (no recording shows the client allowing it), what it does then is the branch's own lane, best effort, on the fence beside D1068; twin notes span the one lane within the same bound. Built as a lane's span (fork-owner.ts LaneSpan: laneSpanWithMoved, laneSessionsOfNote, `before` on the lane list), read by laneRowCounts, legSummaryOf, endingOf, the run export's summaries, the leg and key readers (runs.ts legSessionsOf, key-lookup.ts), post-tool-door legPointerFor, the note lookup (store.ts subagentHolder) and the twin marks (writer-heal.ts markLaneTwins, curated-index.ts), and by branchHeldMarksOf through the row's moment
+
+D1180 2026-11-26 [I]
+  pre:   a workflow's result arrives in a fork that an event named the original's work and so linked (`D888`), the run opened in the original [I]
+  trig:  the line beside the result is put together [I]
+  resp:  where the run came into the session by an event-linked fork, the line says the run was opened "before this session was forked", not "before this session's /clear" (the store holds no /clear link for that session) and not "/branch" (`D886`'s wording stays for a /branch) [I]
+  sib:   none -- a line that names a /clear the session never had is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D886 D888 D496 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-3: the line's wording only; workflow-result.ts sets `carriedByEvent` beside `carriedByBranch`, workflow-result-line.ts prints it
+
+D1181 2026-11-26 [I]
+  pre:   a background task's notification that no workflow run names (an Agent-tool subagent's, `D547`) meets a store another writer holds past the hook's budget [I]
+  trig:  the settling of that subagent cannot be written [I]
+  resp:  the capture gap the hook records says what was not done, "A background task's notification was not applied, so its subagent may read as still running.", and speaks of no workflow; where a workflow's result could not be closed the gap's words are `D314`'s, as before [I]
+  sib:   none -- a gap that says a workflow's run was not closed in a session that ran none is what this prevents, not a behaviour
+  serves: N33
+  touches: D314 D547 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding B-4: words only (user-prompt-door.ts chooses by `workflow`; DROPPED_TASK_NOTICE_LOST); a read before the write, as D1100 did for the list of tasks, is not built, the wait stays within the hook's budget
+
+D1182 2026-11-26 [I]
+  pre:   a workflow's result arrives, or the session that launched it exits right after it, while captured events of the last seconds wait in staging [I]
+  trig:  a reader looks at once, by export, search or plain SQL [I]
+  resp:  those events are not yet rows: they wait in the store and become rows when the next server on that store starts; nothing is lost; the server's shutdown drains nothing; the CHANGELOG, the README's limits and the fence say so [I]
+  ->     fence-deferred journal-catch-up-at-result-and-exit
+  sib:   none -- a last bounded drain at shutdown, or a promise in a document that the journal has caught up at the result or at exit, is what this prevents, not a behaviour
+  serves: N33
+  touches: D513 D514 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding E-1: D513's "after a headless session's exit no captured event is left waiting outside the journal" and D514 are not built (the register says so, tests/journal/wip-register.ts); the fix is the words; a last drain at shutdown would be a build of its own

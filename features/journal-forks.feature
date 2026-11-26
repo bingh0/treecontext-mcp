@@ -299,7 +299,7 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
   # Rests on terminal-branch-with-subagents-running. Replay: old install
   # (line 20 left out), per-session client; the branch's note after the
   # linking event (line 23) and its /clear are test-made.
-  @D867
+  @D867 @D1180
   Scenario: a branch whose start the journal never saw is linked by the first event of the work it carried, and that work is followed from then
     Given an installation whose session-start hook is not wired for the source "fork", and a workflow whose run "r1" has "s2" and "s3" each inside a tool call that has not returned, in the session "S1"
     When the developer types /branch, the start of the session "S2" reaching none of the journal's hooks, the session "S2" takes a turn of its own, and "s2" and "s3" stop under the session "S2" and the workflow's result arrives there

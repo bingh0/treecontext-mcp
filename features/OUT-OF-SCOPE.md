@@ -428,6 +428,15 @@ re-decided, and the previous text is in git history.
   best effort: its row count and other readers keyed by the agent id
   alone may fold the two lanes together. No recording shows the client
   allowing it. Reopens when a user reports it. (D1141, 2026-11-26)
+- **The journal has not caught up at a workflow's result, or at a session's
+  exit right after it** — what was captured in the last seconds (a server
+  drains every 5 seconds; a burst of many subagents takes longer) waits in
+  the store and becomes rows when the next server on that store starts.
+  The server's shutdown drains nothing. Nothing is lost, it is late: a
+  reader who looks at once by export, search or plain SQL may not find the
+  result's prompt or the last reply. D513's promise that no captured event
+  is left waiting after a headless session's exit is not built. Reopens
+  when a user reports it. (D1182, 2026-11-26)
 - **A refused checkpoint with a /branch in the same instant** — when a
   workflow subagent's checkpoint is refused for its size, and the
   developer types /branch in the few milliseconds between the refusal

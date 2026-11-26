@@ -114,6 +114,15 @@ describe('the line beside a workflow result: worked examples', () => {
       + READ('r7'))
   })
 
+  it('4b. a run opened before this session was forked by an event (D1180), not before a /clear', () => {
+    const got = line(runOf({
+      run: 'r7', label: 'audit the login flow', openedBeforeClearAt: 1795096920, carriedByEvent: true,
+      subagents: [sub('a1', 'summary')],
+    }))
+    expect(got).toContain(', opened at 2026-11-19T14:02:00.000Z before this session was forked: ')
+    expect(got).not.toContain('/clear')
+  })
+
   const sixtyFour = Array.from({ length: 64 }, (_, i) => sub(`s${String(i + 1).padStart(2, '0')}`, 'summary'))
 
   it('5. the journal was down and nothing was lost', () => {
