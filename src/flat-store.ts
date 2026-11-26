@@ -97,7 +97,7 @@ import {
 } from './workflow-runs.js'
 import { registryChainOf, hasWorkflowPlacement, registryHasColumn } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
-import { ownerOf, laneSessionsWithMoved, movedFromOf, branchHeldMarksOf, type BranchHeld, type LaneRef } from './fork-owner.js'
+import { ownerOf, laneSessionsWithMoved, movedFromOf, branchHeldMarksOf, withReturnedHistory, type BranchHeld, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
@@ -1161,7 +1161,8 @@ export class FlatStore implements MemoryStore {
         if (hit !== undefined) return hit
       }
       const bounds = countLineBoundsOf(this.db, sessionId)
-      const lanes = withMovedHistory(this.db, subagentLanesOfSessions(this.db, bounds))
+      // D1140: and the branch that held a lane taken back.
+      const lanes = withReturnedHistory(this.db, withMovedHistory(this.db, subagentLanesOfSessions(this.db, bounds)))
       if (!inTransaction) {
         if (this.sessionLanesCache === null || this.sessionLanesCache.key !== key) {
           this.sessionLanesCache = { key, bySession: new Map() }
@@ -1178,7 +1179,7 @@ export class FlatStore implements MemoryStore {
       if (hasSubagentLane(this.db)) {
         this.laneReadCount += 1
         // D904: a moved lane's rows before the move sit under the original's id.
-        lanes = withMovedHistory(this.db, subagentLanesOfStore(this.db))
+        lanes = withReturnedHistory(this.db, withMovedHistory(this.db, subagentLanesOfStore(this.db)))
       }
       if (!inTransaction) this.lanesCache = { key, lanes }
     }

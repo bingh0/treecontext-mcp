@@ -18,7 +18,6 @@
  */
 import { SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'
 import { FORK_LINK_PREFIX, forkLinkOf, forksOf, movedNow, parseForkLink, walksFork, walkedForksOf } from './persistence/fork-links.js'
-import { anyForkLinked, returnedLanesOf } from './fork-owner.js'
 
 /** As the /clear chain's own bound (session-registry.ts). */
 const MAX_CHAIN = 64
@@ -169,17 +168,7 @@ export function withMovedHistory<L extends { session_id: string; agent_id: strin
   } catch { return lanes }
   let anyMoved = false
   for (const l of links.values()) if (movedNow(l) !== null) { anyMoved = true; break }
-  // D1140: a lane taken back from a /branch (C F-5) takes in the branch's
-  // sessions, where its rows of the branch's time are; read per session
-  // (one read of the index where no fork was ever linked).
-  const returnedBy = new Map<string, ReturnType<typeof returnedLanesOf>>()
-  let forked = false
-  try { forked = anyForkLinked(db) } catch { forked = false }
-  for (const s of forked ? unique : []) {
-    const back = returnedLanesOf(db, s)
-    if (back.size > 0) returnedBy.set(s, back)
-  }
-  if (!anyMoved && returnedBy.size === 0) return lanes
+  if (!anyMoved) return lanes
 
   let cfgStmt: { get(...a: unknown[]): unknown } | null | undefined
   const getCfg = (k: string): string | undefined => {
@@ -236,9 +225,6 @@ export function withMovedHistory<L extends { session_id: string; agent_id: strin
       for (const b of at > 0 ? originLine.slice(0, at + 1) : [hit.from]) if (!out.includes(b) && b !== l.session_id) out.push(b)
       cur = hit.from
     }
-    // D1140: a lane taken back from a /branch (C F-5) takes in the
-    // branch's sessions, where its rows of the branch's time are.
-    for (const h of returnedBy.get(l.session_id)?.get(l.agent_id) ?? []) if (!out.includes(h.session) && h.session !== l.session_id) out.push(h.session)
     return out.length === 0 ? l : { ...l, sessions: [...l.sessions, ...out.filter((s) => !l.sessions.includes(s))] }
   })
 }

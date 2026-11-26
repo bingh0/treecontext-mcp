@@ -19,9 +19,9 @@
  },
  {
   "name": "D1140: the list of lanes leaves out the branch's session",
-  "file": "src/fork-history-read.ts",
-  "find": "    for (const h of returnedBy.get(l.session_id)?.get(l.agent_id) ?? []) if",
-  "replace": "    for (const h of [] as Array<{ session: string }>) if",
+  "file": "src/flat-store.ts",
+  "find": "      const lanes = withReturnedHistory(this.db, withMovedHistory(this.db, subagentLanesOfSessions(this.db, bounds)))",
+  "replace": "      const lanes = withMovedHistory(this.db, subagentLanesOfSessions(this.db, bounds))",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "list of lanes",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
@@ -96,6 +96,15 @@
   "replace": "    if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where, \"n.session_key IN (SELECT session_id FROM session_registry WHERE agent_id != '')\"); params.push(...metaSql.params) }\n\n    let orderBy: string",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "a search made as the subagent",
+  "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
+ },
+ {
+  "name": "D1140: the store-wide list of lanes leaves out the branch's session",
+  "file": "src/flat-store.ts",
+  "find": "        lanes = withReturnedHistory(this.db, withMovedHistory(this.db, subagentLanesOfStore(this.db)))",
+  "replace": "        lanes = withMovedHistory(this.db, subagentLanesOfStore(this.db))",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "list of lanes",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
  }
 ]

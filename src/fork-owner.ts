@@ -63,7 +63,7 @@ const MAX_HOPS = 64
 /** Whether the store holds any fork link naming its origin: none, and no
  *  link can have moved work (one read of the store_config index, the
  *  ordinary case of every event). */
-export function anyForkLinked(db: RegistryHandle): boolean {
+function anyForkLinked(db: RegistryHandle): boolean {
   // The prefix's range: every key that starts with it, by the index.
   const hi = FORKS_OF_PREFIX.slice(0, -1) + String.fromCharCode(FORKS_OF_PREFIX.charCodeAt(FORKS_OF_PREFIX.length - 1) + 1)
   return cachedHandle(db).prepare('SELECT 1 FROM store_config WHERE key >= ? AND key < ? LIMIT 1').get(FORKS_OF_PREFIX, hi) !== undefined
@@ -357,6 +357,21 @@ export function returnedLanesOf(db: RegistryHandle, sessionId: string): Map<stri
     }
   } catch { /* no links readable: the lanes' own sessions */ }
   return out
+}
+
+/** D1140: the lanes of a list, each one's `sessions` (where its rows may
+ *  sit) taking in the sessions of the /branch that held it before it was
+ *  taken back (returnedLanesOf), read once per session of the list; the
+ *  lanes as given where no fork was ever linked (one read of the index). */
+export function withReturnedHistory<L extends { session_id: string; agent_id: string; sessions: readonly string[] }>(db: RegistryHandle, lanes: L[]): L[] {
+  try { if (lanes.length === 0 || !anyForkLinked(db)) return lanes } catch { return lanes }
+  const bySession = new Map<string, Map<string, Array<{ session: string }>>>()
+  return lanes.map((l) => {
+    let back = bySession.get(l.session_id)
+    if (back === undefined) { back = returnedLanesOf(db, l.session_id); bySession.set(l.session_id, back) }
+    const add = (back.get(l.agent_id) ?? []).map((h) => h.session).filter((s) => !l.sessions.includes(s))
+    return add.length === 0 ? l : { ...l, sessions: [...l.sessions, ...add] }
+  })
 }
 
 /** D1140: the mark of each row (its session, its writer's agent id) that
