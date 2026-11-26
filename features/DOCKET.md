@@ -7275,3 +7275,158 @@ D1101 2026-11-24 [I] amends D249
   serves: N3
   touches: D249 D3 D16 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-24, on finding G-2 of the outside review of area G (Gemini 4 Neon), as its triage recommended: D249's builder note said "two consecutive turns with identical text record one row, as they did before"; a beta.5 change (the newer-prompt clause of the stale guard, hooks/stop.ts staleOn) made them two rows on the payload path, which is kept as the right behaviour and recorded here, and the clause no longer applies to the transcript fallback, which no recorded Claude Code build reaches (159 of 159 recorded Stops carry the message). For the owner: two turns that each end with the same words, such as "Done.", are now both in the journal
+
+D1110 2026-11-26 [V] ratifies D913
+  resp:  an older list of background tasks landing last changes nothing, and a launch whose result has arrived is never reopened by a list, as `D913` has it [V]
+  touches: D913
+# the owner's answer of 2026-11-26 ("ratify a1-6, 7-8"), his ratification of the coordinator's decisions under `D878`; one answer, one ratifies entry for each, as `D879` to `D884`
+
+D1111 2026-11-26 [V] ratifies D914
+  resp:  a list's settling of a subagent keeps the reply it holds until its summary row is written, its run's result arrives or the client's failure event names it, as `D914` has it [V]
+  touches: D914
+# as `D1110`
+
+D1112 2026-11-26 [V] ratifies D988
+  resp:  what a replay writes after a `/clear`'s link is applied as it would have been at the event's moment, in the events' order, as `D988` has it [V]
+  touches: D988
+# as `D1110`
+
+D1113 2026-11-26 [V] ratifies D991
+  resp:  the settling of a run's subagents with their session keeps the reply each holds, as `D914` rules for a list's settling, as `D991` has it [V]
+  touches: D991
+# as `D1110`
+
+D1114 2026-11-26 [V] ratifies D992
+  resp:  "once its run's result arrives" means once every launch of the run has its result, as `D992` has it [V]
+  touches: D992
+# as `D1110`
+
+D1115 2026-11-26 [V] ratifies D1004
+  resp:  a worker's run is read through the lane that started it, at any depth, never kept as a second copy, as `D1004` has it [V]
+  touches: D1004
+# as `D1110`
+
+D1116 2026-11-26 [V] ratifies D1005
+  resp:  a subagent is bounded by its latest life across a `/clear`, as a fork's move bounds it, as `D1005` has it [V]
+  touches: D1005
+# as `D1110`
+
+D1117 2026-11-26 [V] ratifies D1006
+  resp:  a list of background tasks judges only the launches its own session holds, as `D1006` has it [V]
+  touches: D1006
+# as `D1110`
+
+D1118 2026-11-26 [V] ratifies D1010
+  resp:  a note a hook could not write is a capture-gap row in its lane, within the hook's one budget, as `D1010` has it [V]
+  touches: D1010
+# as `D1110`
+
+D1119 2026-11-26 [V] ratifies D1011
+  resp:  a session's process is recorded as the start's hook read it at receipt, never read again at the drain, as `D1011` has it [V]
+  touches: D1011
+# as `D1110`
+
+D1120 2026-11-26 [V] ratifies D1020
+  resp:  a new subagent may join only the runs whose launch its session holds as the `/clear`'s link stored them, as `D1020` has it [V]
+  touches: D1020
+# as `D1110`
+
+D1121 2026-11-26 [V] ratifies D1040
+  resp:  a fork's start waits behind its origin's waiting events, as a `/clear`'s start does, as `D1040` has it [V]
+  touches: D1040
+# as `D1110`
+
+D1122 2026-11-26 [V] ratifies D1041
+  resp:  a held start retires only the subagents whose latest life began by its moment, as `D1041` has it [V]
+  touches: D1041
+# as `D1110`
+
+D1123 2026-11-26 [V] ratifies D1050
+  resp:  every `/clear` successor is walked, breadth first, and every reader takes the same walk, as `D1050` has it [V]
+  touches: D1050
+# as `D1110`
+
+D1124 2026-11-26 [V] ratifies D1065
+  resp:  a subagent the branch finished and the original resumed goes back to the original as one lane, as `D1065` has it [V]
+  touches: D1065
+# as `D1110`
+
+D1125 2026-11-26 [V] ratifies D1066
+  resp:  after a same-terminal resume, only the work begun by the successor's start is carried, as `D1066` has it [V]
+  touches: D1066
+# as `D1110`
+
+D1126 2026-11-26 [V] ratifies D1067
+  resp:  each `/clear` line is carried once in the order of its links, and a store that already ran migration 050 keeps what it holds, with no repair, as `D1067` has it [V]
+  touches: D1067
+# as `D1110`
+
+D1127 2026-11-26 [V] ratifies D1068
+  resp:  a link found within the fork's prompt window to be a `/branch` moves the work back to each row's holder, and the clear-then-resume-elsewhere case is not promised, as `D1068` has it [V]
+  touches: D1068
+# as `D1110`
+
+D1128 2026-11-26 [V] ratifies D1069
+  resp:  a pending checkpoint refusal is resolved by its echo, and an echo under a branch's id after a `/branch` leaves it unresolved, not promised, as `D1069` has it [V]
+  touches: D1069
+# as `D1110`
+
+D1129 2026-11-26 [V] ratifies D1080
+  resp:  the install database's mark is left after its transaction commits, never before, as `D1080` has it [V]
+  touches: D1080
+# as `D1110`
+
+D1130 2026-11-26 [V] ratifies D1081
+  resp:  an install database with no table and no mark reads as absent, as `D1081` has it [V]
+  touches: D1081
+# as `D1110`
+
+D1131 2026-11-26 [V] ratifies D1082
+  resp:  the repair's backup takes the journal only if it is the file seen before the name was emptied, as `D1082` has it [V]
+  touches: D1082
+# as `D1110`
+
+D1132 2026-11-26 [V] ratifies D1083
+  resp:  the repoint keeps the frozen copy of `bindings.json` before its first publish, as `D1083` has it [V]
+  touches: D1083
+# as `D1110`
+
+D1133 2026-11-26 [V] ratifies D1084
+  resp:  the idle-compaction take-back deletes only the entries it read, as it read them, as `D1084` has it [V]
+  touches: D1084
+# as `D1110`
+
+D1134 2026-11-26 [V] ratifies D1090
+  resp:  a same-user `-shm` or `-wal` lacking owner write is given the store file's own mode before a read-write open, as `D1090` has it [V]
+  touches: D1090
+# as `D1110`
+
+D1135 2026-11-26 [V] ratifies D1100
+  resp:  a stop's list of background tasks with no launch open judges nothing and takes no lock, as `D1100` has it [V]
+  touches: D1100
+# as `D1110`
+
+D1136 2026-11-26 [V] ratifies D1101
+  resp:  two consecutive turns ending in identical words record two rows on the payload path, and the transcript fallback stages nothing new, as `D1101` has it [V]
+  touches: D1101
+# as `D1110`
+D1137 2026-11-26 [V]
+  trig:  a search reply carries a hit whose row's writer the store could not tell among a session's subagents [V]
+  resp:  the hit shows its own row's writer candidates (`writer_candidates`): that is the row's provenance, never a list of lanes; "the reply itself never names the lanes" in `D556` is about the lanes with no summary, which the reply only counts, and stands as it is [V]
+  sib:   none -- a row's provenance withheld from its own hit to keep a rule about another list, is what this prevents, not a behaviour
+  serves: N33
+  touches: D556
+# the owner's answer of 2026-11-26 ("accept ... 10"), his acceptance of the coordinator's reading, owed since the third fix round (round8): a search reply's window quoting `writer_candidates` against `D556`; the candidates are the per-row stamp (`src/persistence/session-registry.ts` writer stamp, `src/server/server.ts` reply), so no code changes
+
+D1138 2026-11-26 [V]
+  trig:  a stored fork edge meets an origin's events that land late, or a subagent's work is re-homed through a branch of a branch [V]
+  resp:  the journal relies on the events' order that `D1040` restores (a fork's start waits behind its origin's waiting events) and builds neither hardening: no owner-first join of a run in `openWorkflowRunAt`, no re-homing that notes every hop of a branch of a branch; both are on the fence's Deferred list, reopened by a user's report [V]
+  sib:   none -- two code paths kept for an order the build already guarantees, is what this declines, not a behaviour
+  serves: N33
+  touches: D1040 D904 D969
+# the owner's answer of 2026-11-26 ("accept ... 13"), his acceptance of the coordinator's recommendation "rely on the order", on the optional hardenings of finding F-10 in the Carbon and Neon reviews of area F (round7/report-fx3-start.md, fourth pass); both triages sized them S to M and recommended relying on the order
+
+D1139 2026-11-26 [V] reaffirms D664
+  resp:  a client file or payload written by hand may stand in a test only where its header says it was written by hand and what it stands for, and it is never the client's word: a scenario whose Given says what the client did is bound from a recording, as `D664` has it [V]
+  touches: D664 D634
+# the owner's answer of 2026-11-26 ("accept ... 14"), his acceptance of the coordinator's recommendation on the standing question whether hand-written client files should be registered stand-ins: they stay labelled stand-ins under the feature guard, as built

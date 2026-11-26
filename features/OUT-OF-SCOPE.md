@@ -427,6 +427,13 @@ re-decided, and the previous text is in git history.
   writer: the journal does not record which subagent's call was refused,
   and the refusal does not settle that subagent's key. Not promised.
   Reopens when a user reports it. (D1069, 2026-11-24)
+- **Two hardenings that rely on the order of events** — a run is not
+  joined under its owner first when a stored fork link meets an origin's
+  events that land late, and work moved through a branch of a branch is
+  not noted at every hop. Both cases are covered by the order the journal
+  keeps: a fork's start waits behind its origin's waiting events (D1040).
+  Reopens when a user reports work joined to the wrong run or lost across
+  a branch of a branch. (D1138, 2026-11-26)
 - **Forks beyond the recordings** — two copies made of one session, a
   fork of a fork beyond what the fork rulings give, and forks of
   workflows larger than the recorded three subagents are best effort,
