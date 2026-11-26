@@ -425,9 +425,31 @@ re-decided, and the previous text is in git history.
   `/branch`, the original's lane holds what the branch wrote before the
   take-back and nothing after it. If the branch then resumes that
   subagent again, what it does from then on is the branch's own lane,
-  best effort: its row count and other readers keyed by the agent id
-  alone may fold the two lanes together. No recording shows the client
+  best effort: each of the two lanes shows its own row count (D1165),
+  but the branch's lane may also count the original's rows, and a note
+  it writes may fold into the original's lane. No recording shows the client
   allowing it. Reopens when a user reports it. (D1141, 2026-11-26)
+- **A subagent taken back from a branch of a branch** — when a subagent
+  was moved from a `/branch` on to a branch of that branch, and the
+  resumed original then takes it back, its lane is read without the rows
+  the second branch wrote: they are not marked as the branch's, and the
+  lane's newest summary is missed when it was written there. Nothing is
+  lost: those rows stay in the journal and are found by the subagent's
+  agent id and by search. No recording shows it. Reopens when a user
+  reports it. (D1166, 2026-11-26)
+- **A second /branch after a take-back** — once the resumed original
+  has taken a subagent back from its first `/branch`, a second `/branch`
+  of the original that carries the subagent on reads its lane without
+  the rows the first branch wrote. They come back to the lane if the
+  original takes the subagent back again, and they stay in the journal,
+  found by its agent id and by search. No recording shows it. Reopens
+  when a user reports it. (D1167, 2026-11-26)
+- **A finished subagent messaged again in a /branch** — a subagent that
+  had ended before a `/branch` and is messaged again in the branch is
+  recorded as a second lane under the branch, not revived in its first
+  lane. The list of lanes then shows two lanes for one subagent, each
+  with its own row count. No recording shows the client allowing it.
+  Reopens when one does. (D1168, 2026-11-26)
 - **A refused checkpoint with a /branch in the same instant** — when a
   workflow subagent's checkpoint is refused for its size, and the
   developer types /branch in the few milliseconds between the refusal

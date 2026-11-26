@@ -591,6 +591,15 @@ export interface StoreLane {
   settled_at: number | null
 }
 
+/** The key of a lane in its list's row counts (flat-store.ts
+ *  laneRowCounts, search-aside.ts laneList): its registration's session
+ *  and its agent id, so two lanes of one agent id in one list (a branch's
+ *  own lane beside the original's, D1141's fence) each read their own
+ *  count (gate D-forks-5). */
+export function laneRowKey(l: Pick<StoreLane, 'session_id' | 'agent_id'>): string {
+  return `${l.session_id}\u0000${l.agent_id}`
+}
+
 function toStoreLanes(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[]): StoreLane[] {
   if (rows.length === 0) return []
   const newest = newestSummariesOf(db, rows, chainOf)

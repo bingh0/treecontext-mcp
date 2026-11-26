@@ -7449,3 +7449,36 @@ D1141 2026-11-26 [I] amends D1140
   serves: N33 N35
   touches: D1140 D1065 D609 D802 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the two owner questions of the fx5-lane review (round9/review-fx5-lane.md): if the branch resumes the subagent again after the take-back (no recording shows the client allowing it), what it does then is the branch's own lane, best effort, on the fence beside D1068; twin notes span the one lane within the same bound. Built as a lane's span (fork-owner.ts LaneSpan: laneSpanWithMoved, laneSessionsOfNote, `before` on the lane list), read by laneRowCounts, legSummaryOf, endingOf, the run export's summaries, the leg and key readers (runs.ts legSessionsOf, key-lookup.ts), post-tool-door legPointerFor, the note lookup (store.ts subagentHolder) and the twin marks (writer-heal.ts markLaneTwins, curated-index.ts), and by branchHeldMarksOf through the row's moment
+
+D1165 2026-11-26 [I] amends D1141
+  pre:   the list of lanes holds two lanes of one agent id (`D1141`'s fence: the branch resumes a subagent again after the original took it back; or a subagent ended before a `/branch` and messaged again in the branch, `D1168`) [I]
+  trig:  the list of lanes with no summary reads their row counts [I]
+  resp:  each lane's row count is its own, keyed by its registration's session and its agent id, never one lane's count shown for both; what else the branch's second lane reads (its sessions taking in the original's with no bound, its notes folding into the original's lane's, the branch's count line listing the lane taken back) stays on `D1141`'s fence, best effort [I]
+  sib:   none -- one count shown for two lanes is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D1141 D1140 D609 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's findings D-forks-5 and D-forks-6: the row count keyed by lane (subagent-endings.ts laneRowKey, read by flat-store.ts laneRowCounts and search-aside.ts laneList); movedFromOf and withMovedHistory not changed, since a hook reads them, and the state is fenced. For the owner: when one subagent shows as two lanes, each now shows its own row count
+
+D1166 2026-11-26 [I]
+  trig:  a user reports a subagent's rows missing from its lane after it was taken back from a branch of a branch [I]
+  resp:  a subagent moved on from a `/branch` to a branch of that branch, then taken back by the resumed original, reads its lane without the rows of the second branch: they carry no mark of the branch's time, and the lane's newest summary is not found when it was written there; they stay in the journal and are found by the subagent's agent id and by search; not promised [I]
+  ->     fence-deferred taken-back-from-branch-of-branch
+  serves: N33
+  touches: D1140 D1141 D1065 D904 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-2: fenced, not built in `0.1.0-beta.5` (fork-owner.ts returnedLanesOf and branchHeldMarksOf follow one link only); it needs two `/branch` while one subagent is live, then a resume of the original and a message to that subagent, and no recording shows it. For the owner: in that rare case the lane misses some rows, which search still finds
+
+D1167 2026-11-26 [I]
+  trig:  a user reports a subagent's rows missing from its lane after the original took it back and was then branched again [I]
+  resp:  once the resumed original has taken a subagent back from its first `/branch`, a second `/branch` of the original that moves the subagent on reads the lane without the rows the first branch wrote; they return to the lane if the original takes the subagent back again, and they stay in the journal, found by its agent id and by search; not promised [I]
+  ->     fence-deferred second-branch-after-take-back
+  serves: N33
+  touches: D1140 D1141 D1065 D904 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-3: fenced, not built in `0.1.0-beta.5` (the take-back's history is read for the registration's own /clear line only, fork-owner.ts withReturnedHistory); `D1140` names only the state where the lane is the original's again. For the owner: in that rare case the lane misses the first branch's rows, which search still finds
+
+D1168 2026-11-26 [I]
+  trig:  a subagent that had ended before a `/branch` is messaged again in the branch, its start made under the branch's session id [I]
+  resp:  it is recorded as a second lane under the branch, not revived in its first lane as `D608` and `D609` would have it: two registrations, no resume mark, both lanes in the branch's count line, each with its own row count (`D1165`); nothing is lost and no owner is wrong; not promised, and it reopens when a recording shows the client letting a branch message a subagent of the original [I]
+  ->     fence-deferred ended-subagent-messaged-in-branch
+  serves: N33 N35
+  touches: D608 D609 D637 D904 D896 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-4: the third outside review's F-8 found it and its triage (carbon/triage-F-alone.md) left it "by design (D637 parity)", a decision no ruling held until this row; `D637` is about /clear, where the client stops Agent-tool subagents, and at a `/branch` it stops nothing, so the parity does not hold and the case is fenced instead (subagent-endings.ts startOrResume unchanged). Before the next release, record one `/branch` followed by a message to a finished subagent. For the owner: one subagent may show as two lanes in that case

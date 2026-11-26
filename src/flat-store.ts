@@ -103,7 +103,7 @@ import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-start
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
-import { settleLiveLanesOfRun, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing } from './subagent-endings.js'
+import { settleLiveLanesOfRun, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing, laneRowKey } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -1244,8 +1244,9 @@ export class FlatStore implements MemoryStore {
     return runLabelsOf(this.db, run, { treeId: this.treeId })
   }
 
-  /** How many rows each lane holds in this tree, by agent id: the rows of
-   *  its sessions that carry its agent id. One read for the lanes given. */
+  /** How many rows each lane holds in this tree, keyed by laneRowKey (its
+   *  registration's session and agent id): the rows of its sessions that
+   *  carry its agent id. One read for the lanes given. */
   laneRowCounts(lanes: readonly StoreLane[]): Map<string, number> {
     this.ensureOpen()
     const out = new Map<string, number>()
@@ -1267,7 +1268,7 @@ export class FlatStore implements MemoryStore {
       const own = new Set(l.sessions.filter((s) => !Object.hasOwn(before, s)))
       let n = rows.filter((r) => r.agent === l.agent_id && own.has(r.s)).reduce((k, r) => k + Number(r.n), 0)
       for (const [s, at] of Object.entries(before)) if (l.sessions.includes(s)) n += Number((bounded.get(this.treeId, s, l.agent_id, at) as { n: number }).n)
-      out.set(l.agent_id, n)
+      out.set(laneRowKey(l), n)
     }
     return out
   }

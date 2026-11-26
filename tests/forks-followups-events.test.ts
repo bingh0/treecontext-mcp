@@ -18,6 +18,7 @@ import { recordForkLink, forkLinkOf, type ForkLink } from '../src/persistence/fo
 import { recordForkLinkMoving } from '../src/fork-move.js'
 import { ownerOf } from '../src/fork-owner.js'
 import { actOnSessionEnd } from '../src/session-ends.js'
+import { laneRowKey } from '../src/subagent-endings.js'
 import { markForkPending } from '../src/hooks/fork-event.js'
 import { DoorReplayer } from '../src/hooks/door-replay.js'
 import { DOOR_EVENT_KIND, SESSION_END_KIND, insertHeldEvent } from '../src/persistence/held-events.js'
@@ -353,7 +354,7 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
       const lane = lanes.find((l) => l.agent_id === 'a1')!
       expect([lane.session_id, [...lane.sessions].sort()]).toEqual(['S1', ['S1', 'S2']])
       // Every row the subagent wrote: before (1), the branch's call and summary (2), its start-again line and after (2).
-      expect(store.laneRowCounts([lane]).get('a1')).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
+      expect(store.laneRowCounts([lane]).get(laneRowKey(lane))).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
       expect(lane.outcome).toBe(counted)
     }
   }, 240_000)
@@ -407,8 +408,15 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     for (const lanes of [store.subagentLanes(), store.subagentLanes('S1')]) {
       const lane = lanes.find((l) => l.agent_id === 'a1' && l.session_id === 'S1')!
       expect([[...lane.sessions].sort(), lane.before]).toEqual([['S1', 'S2'], { S2: at }])
-      expect(store.laneRowCounts([lane]).get('a1')).toBe(inS1Lane)
+      expect(store.laneRowCounts([lane]).get(laneRowKey(lane))).toBe(inS1Lane)
     }
+    // Gate D-forks-5: the list holds both lanes of a1 (the original's and
+    // the branch's second life); each reads its own count, not one of them
+    // both (laneRowCounts keyed by session and agent id).
+    const both = store.subagentLanes().filter((l) => l.agent_id === 'a1')
+    const counts = store.laneRowCounts(both)
+    expect([both.length, counts.size, counts.get(laneRowKey({ session_id: 'S1', agent_id: 'a1' }))]).toEqual([2, 2, inS1Lane])
+    expect(counts.get(laneRowKey({ session_id: 'S2', agent_id: 'a1' }))).toBeGreaterThanOrEqual(later.length)
     // Its ending and its newest summary stay the branch's of before the take-back.
     expect(store.legSummaryOf({ sessionId: 'S1', agentId: 'a1' } as never)).toBe(branchSummary.node_id)
     const { endingOf } = await import('../src/subagent-endings.js')
@@ -464,7 +472,7 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     for (const lanes of [store.subagentLanes(), store.subagentLanes('S1')]) {
       const lane = lanes.find((l) => l.agent_id === 'a1')!
       expect([lane.session_id, [...lane.sessions].sort(), lane.before]).toEqual(['S1', ['S1', 'S2', 'S3'], { S2: at, S3: at }])
-      expect(store.laneRowCounts([lane]).get('a1')).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
+      expect(store.laneRowCounts([lane]).get(laneRowKey(lane))).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
     }
     const trail = store.writerTrail('a1', 100).nodes
     const marks = (k: string): unknown[] => trail.filter((n) => String(n.content).includes(k)).map((n) => n.heldByBranch ?? null)
@@ -518,6 +526,11 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     dispatch(w, 'subagent-start', as(startAgain, 'S4', 'a1'))
     dispatch(w, 'post-tool-use', as(callOf(18, 'lanewordafter', 'toolu_s3'), 'S4', 'a1'))
     await drainStaging(w)
+    // A late call of a1 under S1, the session the lane was moved from,
+    // landing after the take-back: S1 has no bound (D1141: a session a
+    // link moved the lane from is the lane's whole).
+    dispatch(w, 'post-tool-use', as(callOf(18, 'lanewordlate', 'toolu_s4'), 'S1', 'a1'))
+    await drainStaging(w)
     expect(sql(w, "SELECT session_id FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ session_id: 'S4' }])
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2')?.moved?.lanes[0]?.returned?.to)).toBe('S4')
     const at = takenBackAt(w)
@@ -527,10 +540,11 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     // by the take-back) and S1's of before the /branch, the session of the
     // original's line the lane was moved from (unbounded).
     expect(sql<{ s: string }>(w, "SELECT DISTINCT session_key AS s FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1' ORDER BY s").map((r) => r.s)).toEqual(['S1', 'S2', 'S4'])
+    expect(sql<{ s: string; later: number }>(w, "SELECT session_key AS s, created_at >= ? AS later FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1' AND instr(CAST(content AS TEXT), 'lanewordlate') > 0", at)).toEqual([{ s: 'S1', later: 1 }])
     for (const lanes of [store.subagentLanes(), store.subagentLanes('S4')]) {
       const lane = lanes.find((l) => l.agent_id === 'a1')!
       expect([lane.session_id, [...lane.sessions].sort(), lane.before]).toEqual(['S4', ['S1', 'S2', 'S4'], { S2: at }])
-      expect(store.laneRowCounts([lane]).get('a1')).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
+      expect(store.laneRowCounts([lane]).get(laneRowKey(lane))).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
     }
     const branchSummary = sql<{ node_id: string }>(w, "SELECT node_id FROM nodes WHERE session_key = 'S2' AND json_extract(metadata_json, '$.kind') = 'subagent-summary'")[0]!.node_id
     expect(store.legSummaryOf({ sessionId: 'S4', agentId: 'a1' } as never)).toBe(branchSummary)
