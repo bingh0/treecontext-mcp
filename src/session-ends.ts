@@ -165,6 +165,20 @@ function holdersOfOpenWork(db: RegistryHandle): string[] {
 }
 
 /**
+ * D1155, D1157: a /clear in flight from `session`: its own registration
+ * reads ended by its client's end event given the reason `clear`, and no
+ * session's /clear link names it yet (a keyed range read of the links).
+ * Its successor's start is coming, or ran where no start hook was wired.
+ */
+export function clearAwaitsLink(db: RegistryHandle, session: string): boolean {
+  if (!hasRegistry(db) || !registryHasColumn(db, 'ended')) return false
+  const own = db.prepare("SELECT ended, noticed_by FROM session_registry WHERE session_id = ? AND agent_id = ''").get(session) as { ended: string | null; noticed_by: string | null } | undefined
+  if (own?.ended !== SESSION_ENDED_BY_EVENT || own.noticed_by !== sessionEndNoticer('clear')) return false
+  const end = SESSION_LINK_PREFIX.slice(0, -1) + String.fromCharCode(SESSION_LINK_PREFIX.charCodeAt(SESSION_LINK_PREFIX.length - 1) + 1)
+  return db.prepare('SELECT 1 FROM store_config WHERE key >= ? AND key < ? AND value = ? LIMIT 1').get(SESSION_LINK_PREFIX, end, JSON.stringify(session)) === undefined
+}
+
+/**
  * Record that `successor` continues `predecessor` across a /clear, and in
  * the same transaction (a savepoint: the caller's transaction holds it where
  * there is one) carry to it what the predecessor holds open (D966,

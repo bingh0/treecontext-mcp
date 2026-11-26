@@ -220,6 +220,21 @@ export function recordForkLink(db: Handle, sessionId: string, link: ForkLink): v
   }
 }
 
+/** D1157: drop a session's fork link whole (its link, its place in its
+ *  origin's list of forks, its prompt row), in a caller's transaction: a
+ *  link found to be no fork at all (a /clear's start that came after its
+ *  event). */
+export function dropForkLink(db: Handle, sessionId: string): void {
+  const prior = forkLinkOf(db, sessionId)
+  db.prepare('DELETE FROM store_config WHERE key = ?').run(FORK_LINK_PREFIX + sessionId)
+  if (prior?.origin) {
+    const rest = forkIdsOf(db, prior.origin).filter((s) => s !== sessionId)
+    if (rest.length > 0) setForksOf(db, prior.origin, rest)
+    else db.prepare('DELETE FROM store_config WHERE key = ?').run(FORKS_OF_PREFIX + prior.origin)
+  }
+  if (prior?.promptId) deleteForkPrompt(db, prior.promptId, sessionId)
+}
+
 const promptKey = (promptId: string, fork: string): string => `${FORK_PROMPT_PREFIX}${promptId}:${fork}`
 
 /** The forks whose start carried `promptId` and still wait for its end (F7, N-C). */

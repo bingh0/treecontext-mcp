@@ -6,7 +6,7 @@ import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
 import { hookNowSec, buildClearPacket, localDateOf, markNudged, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
-import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, selfOf, type GitSelf } from '../persistence/session-registry.js'
+import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, registryHasColumn, selfOf, type GitSelf } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf } from './git-self.js'
 import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
@@ -23,12 +23,13 @@ import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal, OUTAGE_RE } fro
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink, clearAwaitsLink } from '../session-ends.js'
 import { linkForkAtStart, originFromTranscript, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { inImmediate } from '../session-ends.js'
 import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/fork-links.js'
 import { clearPacketHistoryOf } from '../fork-history-read.js'
+import { unlinkForkFoundClear } from '../fork-move.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
@@ -204,6 +205,27 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
     const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', held: true, startedBy: at })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
+}
+
+/**
+ * D1157: a /clear's start that read no predecessor from the marker, whose
+ * session holds a fork link by an event with its start not seen, from a
+ * session that ended by a /clear no link continues: the link was written
+ * at a subagent's event of this /clear that came before its start (D1155's
+ * window: the pre-step took the session for a fork and rewrote the marker).
+ * In the caller's admission write: what the link moved goes back, the link
+ * goes, and the late registration's life is this start's (no start again).
+ * Returns the origin, the predecessor the start links to; null where the
+ * session holds no such link.
+ */
+export function clearForkMendedOf(db: DatabaseType, sessionId: string): string | null {
+  const link = forkLinkOfStart(db, sessionId)
+  if (link === null || link.kind !== 'event' || link.start !== 'not seen' || link.origin === null || link.origin === sessionId) return null
+  if (!clearAwaitsLink(db as never, link.origin)) return null
+  unlinkForkFoundClear(db as never, sessionId)
+  if (registryHasColumn(db as never, 'resumed_at')) db.prepare("UPDATE session_registry SET resumed_at = NULL WHERE session_id = ? AND agent_id = ''").run(sessionId)
+  dbg('hook:session-start', 'a fork link by an event of this /clear mended: the /clear is linked', { session: sessionId, predecessor: link.origin })
+  return link.origin
 }
 
 /** What the developer is told at a start held by an outage (the owner's
@@ -450,6 +472,8 @@ export function wentWithForkLines(db: DatabaseType, sessionId: string): string[]
 
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
+  // D1156: a /clear's marker rewrite not yet made, made on the way out.
+  let beaconLeft: (() => void) | null = null
   try {
     const input = preParsed ?? parseHookInput()
     const sessionId = input.session_id
@@ -528,12 +552,24 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     const forkOrigin = source === 'fork' ? originOfForkStart(input, sessionId) : null
     const waitAlso = [predecessor, forkOrigin].filter((s): s is string => s !== null)
 
-    try {
-      writeSessionBeacon(dbPath, process.ppid, sessionId, cwd ?? process.cwd(), { rewrite: true })
-      dbg('hook:session-start', 'beacon written', { pid: process.ppid, sessionId })
-    } catch (err) {
-      dbg('hook:session-start', 'beacon write FAILED', { error: messageOf(err) })
+    let beaconDone = false
+    const rewriteBeacon = (): void => {
+      if (beaconDone) return
+      beaconDone = true
+      try {
+        writeSessionBeacon(dbPath, process.ppid, sessionId, cwd ?? process.cwd(), { rewrite: true })
+        dbg('hook:session-start', 'beacon written', { pid: process.ppid, sessionId })
+      } catch (err) {
+        dbg('hook:session-start', 'beacon write FAILED', { error: messageOf(err) })
+      }
     }
+    // D1156: a /clear's start rewrites the marker only once its link is
+    // written (its admission write, below), and on every other way out of
+    // this hook: a subagent's event of the session that sees the marker
+    // name the new session finds the link, and one that still sees it name
+    // the session the /clear ended is the pre-step's (fork-event.ts, D1155).
+    if (source !== 'clear' || predecessor === null) rewriteBeacon()
+    else beaconLeft = rewriteBeacon
 
     // The owner's ruling of 2026-11-21: a session's start, of any source,
     // that meets a store that cannot be written now (D564: locked past the
@@ -610,6 +646,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         }
       }
     } catch (err) {
+      // D1156: no link can be written now; the marker names this session.
+      rewriteBeacon()
       // D171 and D175: the sign says so when the session is not being
       // journaled, and a /clear's packet says what it could not read.
       const locked = isLocked(err)
@@ -645,6 +683,16 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     let placed = false
     // D860, D885 to D887: a fork's link, as its start shows it (forks.ts).
     let fork = null as ForkLink | null
+    // D966, D1156: a /clear's link, written once: in the admission write,
+    // else (a store with no registry, a registration that failed) right
+    // after the start's writes, before anything is read for the packet.
+    let linked = false
+    const writeClearLink = (to: string): void => {
+      // D966: the link carries what the predecessor holds open, in one
+      // write, judged against the client process this start met.
+      recordClearLink(db as never, sessionId, to, { met: { pid: process.ppid, ...processStartOrNull(process.ppid) } })
+      dbg('hook:session-start', 'session linked to the one this clear continues', { predecessor: to })
+    }
     // A held start writes nothing now: its replay registers it.
     if (held === null) try {
       self = gitSelfOf(cwd ?? process.cwd())
@@ -658,6 +706,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // whole start for its replay, which records the process it met.
         let worktree: string | null = null
         let recorded = true
+        let mended: string | null = null
+        let linkedInWrite = false
         try {
           inImmediate(db, () => {
             worktree = registerSelf(db, sessionId, self!, at, maxSupportedVersion)
@@ -668,7 +718,36 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
               recorded = true
               dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
             }
+            if (source === 'clear') {
+              // D1157: no predecessor from the marker, and this session
+              // linked as a fork by an event whose start was not seen, from
+              // a session ended by a /clear that no link continues: the
+              // /clear's event came before its start (D1155's window, on a
+              // build without its pre-step). The fork's move goes back and
+              // its link goes; its origin is the predecessor.
+              if (predecessor === null) {
+                try { mended = clearForkMendedOf(db, sessionId) } catch (err) {
+                  if (OUTAGE_RE.test(messageOf(err))) throw err
+                  dbg('hook:session-start', 'a fork link of this /clear could not be mended — read as linked', { error: messageOf(err) })
+                }
+              }
+              // D1156: the link in the admission write, before what the
+              // start settles and reads, and before the marker names this
+              // session.
+              const to = mended ?? predecessor
+              if (to !== null) {
+                try { writeClearLink(to); linkedInWrite = true } catch (err) {
+                  if (OUTAGE_RE.test(messageOf(err))) throw err
+                  linkedInWrite = true
+                  dbg('hook:session-start', 'session link write FAILED — chain read from the beacon alone', { error: messageOf(err) })
+                }
+              }
+            }
           })
+          // Committed: the mend's predecessor is this start's, and the
+          // link is not tried again below.
+          if ((mended as string | null) !== null) predecessor = mended
+          if (linkedInWrite as boolean) linked = true
         } catch (err) {
           // The start's first write refused by an outage (admission.ts):
           // nothing of it landed; it is kept whole and read as held below.
@@ -756,6 +835,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // gap of the start's, admission.ts) keeps the start whole as well.
     const lateRefusal = takeAdmissionRefusal()
     if (lateRefusal !== null && held === null) holdStart(lateRefusal, doorWait)
+    if (source === 'clear' && predecessor !== null && held === null && !linked) {
+      linked = true
+      try { writeClearLink(predecessor) } catch (err) {
+        dbg('hook:session-start', 'session link write FAILED — chain read from the beacon alone', { error: messageOf(err) })
+      }
+    }
+    // D1156: the link is written (or could not be): the marker names this session now.
+    rewriteBeacon()
     // A start held behind an outage still reads the placement its session
     // already has (a resume, a compact): the registry holds it, and its lane's
     // chapter and bookmark are read as at any start (D373, D908).
@@ -852,14 +939,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         try {
           const now = new Date()
           const localDate = localDateOf(now)
-          if (predecessor && held === null) {
-            // D966: the link carries what the predecessor holds open, in one
-            // write, judged against the client process this start met.
-            try { recordClearLink(db as never, sessionId, predecessor, { met: { pid: process.ppid, ...processStartOrNull(process.ppid) } }) } catch (err) {
-              dbg('hook:session-start', 'session link write FAILED — chain read from the beacon alone', { error: messageOf(err) })
-            }
-          }
-          // The chain as the store links it, through the links of /clear starts
+          // The link was written with the start's writes (D1156). The chain as the store links it, through the links of /clear starts
           // still waiting beside the store (an outage holding them), so a clear
           // made before those starts are replayed re-orients on the whole chain.
           let chain = chainThroughPending(db, dbPath, sessionId, predecessor)
@@ -992,6 +1072,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       console.error(`[treecontext-hook] session-start error: ${error.message}`)
     }
   }
+  // Called once at most: a no-op where the marker was rewritten already.
+  try { (beaconLeft as (() => void) | null)?.() } catch { /* said in the debug log */ }
   process.exit(0)
 }
 

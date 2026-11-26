@@ -7449,3 +7449,30 @@ D1141 2026-11-26 [I] amends D1140
   serves: N33 N35
   touches: D1140 D1065 D609 D802 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the two owner questions of the fx5-lane review (round9/review-fx5-lane.md): if the branch resumes the subagent again after the take-back (no recording shows the client allowing it), what it does then is the branch's own lane, best effort, on the fence beside D1068; twin notes span the one lane within the same bound. Built as a lane's span (fork-owner.ts LaneSpan: laneSpanWithMoved, laneSessionsOfNote, `before` on the lane list), read by laneRowCounts, legSummaryOf, endingOf, the run export's summaries, the leg and key readers (runs.ts legSessionsOf, key-lookup.ts), post-tool-door legPointerFor, the note lookup (store.ts subagentHolder) and the twin marks (writer-heal.ts markLaneTwins, curated-index.ts), and by branchHeldMarksOf through the row's moment
+
+D1155 2026-11-26 [I] amends D888
+  pre:   a workflow's subagents still working across a `/clear` (`D489`): the client's events carry the new session's id, and one of them reaches the journal before the new session's start has written its link (`D966`): this client's process marker still names the session the `/clear` ended, whose own registration reads ended by its client's end event given the reason `clear`, and no link continues it yet [I]
+  trig:  that event (a subagent's tool result, its structured reply, its stop, or a new subagent's start) under the new session's id, which the store does not know [I]
+  resp:  the event is the `/clear`'s, never a fork's (`D888`): the link to the session the marker names is written then, as the start writes it, carrying what that session holds open (`D966`, judged against the same client process), and nothing else: no fork link, no late registration, the marker as it was; the event then acts on the lane as at any time after the link, and the start finds the link, reads its predecessor from the marker and hands its agent the ordinary packet [I]
+  sib:   none -- a fork linked by an event on a `/clear`'s new session, its packet unable to tell which session the `/clear` continues, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D888 D966 D489 D216 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-1 (fix round 5, unit fx6-clear): the gate proposed holding such an event at the door until the start; writing the start's own link at the event closes the same window with no hold, so the event is acted on live (its send-back, the line beside a result) and no replay report or waiting line names it. Built in hooks/fork-event.ts linkOn (clearInFlight) over session-ends.ts clearAwaitsLink and recordClearLink, whose second write by the start carries nothing again
+
+D1156 2026-11-26 [I] amends D216
+  pre:   a `/clear`'s start whose process marker names the session it continues [I]
+  trig:  the start hook runs [I]
+  resp:  the link is written in the start's admission write, with its registration and its client's process, before the start settles, notices or reads anything for the packet; the marker is rewritten to the new session only after it (or once no link can be written: a start held by an outage, a store that cannot be opened), so an event that sees the marker name the new session always finds the link, and one that sees the old session is `D1155`'s; a start of any other source rewrites the marker first, as before [I]
+  sib:   none -- a carried subagent's event finding neither its registration under the new session nor one carried to it, in the tenths of a second between the marker's rewrite and the link, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D216 D966 D1155 D489 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-2: "write the link first" as the gate proposed, and the marker after it, so the gate's window B (marker rewritten, link not yet written) cannot arise. What an ordinary `/clear` with no subagent does differently: the link and the marker are written earlier and later in the hook; the rows it writes are the same (the retirement of `D490` and the carry of `D966` touch disjoint rows), with one edge: a run completed late (`D588`) that a fork of the predecessor took away is told to that fork only (`D904`), never in the new session's packet
+
+D1157 2026-11-26 [I] amends D888
+  pre:   a `/clear`'s start that reads no predecessor from its process marker, whose session the store holds as a fork linked by an event whose start was not seen, from a session that ended by its client's end event given the reason `clear` and that no link continues (`D1155`'s event reached the journal before that session's end acted, or a store written by a build without `D1155`) [I]
+  trig:  the start hook runs [I]
+  resp:  the fork link is no fork: what it moved goes back to the sessions it came from, the link and its place in its origin's list of forks go, and its origin is the start's predecessor: the `/clear`'s link is written in the same write, carrying what the origin holds (`D966`), and the packet is the ordinary one; the late registration's life is the start's own (no start again recorded) [I]
+  sib:   none -- a `/clear` read for good as a fork that took its predecessor's work, its later `/clear`s chaining back to it alone, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D888 D966 D904 D1155 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-1, its part (b): built in hooks/session-start.ts clearForkMendedOf over fork-move.ts unlinkForkFoundClear and fork-links.ts dropForkLink

@@ -35,7 +35,7 @@
  * After the move, every action reads the row as it did before forks
  * (session-ends.ts, workflow-runs.ts, session-registry.ts: unchanged).
  */
-import { recordForkLink, forkLinkOf, movedNow, walksFork, type ForkLink, type MovedSet } from './persistence/fork-links.js'
+import { recordForkLink, forkLinkOf, movedNow, walksFork, dropForkLink, type ForkLink, type MovedSet } from './persistence/fork-links.js'
 import { hasRegistry, hasCarrier, heldBySql, lineHolderOf, registryChainOf, registryHasColumn, CARRIER_COLUMN, type RegistryHandle } from './persistence/session-registry.js'
 import { sessionStopNoticerOf } from './subagent-endings.js'
 
@@ -212,6 +212,23 @@ export function moveRow(db: RegistryHandle, from: string, agentId: string, to: s
   db.prepare(`UPDATE session_registry SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE session_id = ? AND agent_id = ?`).run(...merged, to, agentId)
   db.prepare('DELETE FROM session_registry WHERE session_id = ? AND agent_id = ?').run(from, agentId)
   return true
+}
+
+/** D1157: a fork link found to be no fork (a /clear's start that came
+ *  after the event its link was written at): exactly what it moved goes
+ *  back, and the link goes whole, in one savepoint. */
+export function unlinkForkFoundClear(db: RegistryHandle, fork: string): void {
+  const exec = (sql: string): void => { db.prepare(sql).run() }
+  exec('SAVEPOINT fork_unlink')
+  try {
+    const moved = movedNow(forkLinkOf(db, fork))
+    if (moved !== null) moveBack(db, fork, moved)
+    dropForkLink(db, fork)
+    exec('RELEASE fork_unlink')
+  } catch (err) {
+    try { exec('ROLLBACK TO fork_unlink'); exec('RELEASE fork_unlink') } catch { /* rolled back */ }
+    throw err
+  }
 }
 
 /** Move back exactly what a link moved, where the fork still holds it (a
