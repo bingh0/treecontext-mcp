@@ -3,7 +3,7 @@
   "name": "D1175: a main reply across a developer turn is a row of its own, through the stop hook and the drain",
   "file": "src/flat-store.ts",
   "find": "      if (isMainReply(meta, sessionKey) && this.developerTurnBetween(treeId, sessionKey, sessionOf(meta), anchor.createdAt, createdAt)) return undefined\n",
-  "replace": "",
+  "replace": "      void isMainReply\n",
   "test": "tests/hooks/stop-payload.test.ts",
   "filter": "D1101: two turns a moment apart",
   "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
