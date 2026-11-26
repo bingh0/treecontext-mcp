@@ -420,6 +420,14 @@ re-decided, and the previous text is in git history.
   the resumed session rather than to the one its /clear continued in.
   Not promised; no real use is known to reach it. Reopens when a user
   reports work under the wrong session that way. (D1068, 2026-11-24)
+- **The branch resumes a subagent again after the original took it
+  back** — once the resumed original has taken a subagent back from its
+  `/branch`, the original's lane holds what the branch wrote before the
+  take-back and nothing after it. If the branch then resumes that
+  subagent again, what it does from then on is the branch's own lane,
+  best effort: its row count and other readers keyed by the agent id
+  alone may fold the two lanes together. No recording shows the client
+  allowing it. Reopens when a user reports it. (D1141, 2026-11-26)
 - **A refused checkpoint with a /branch in the same instant** — when a
   workflow subagent's checkpoint is refused for its size, and the
   developer types /branch in the few milliseconds between the refusal
