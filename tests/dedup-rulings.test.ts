@@ -1386,13 +1386,16 @@ describe('D1101 (amends D249, ratified D1136): two turns that end with the same 
     try {
       const sub = { _writer_agent_id: 'a1' }
       const subA = await s.insert('No issues found.', row('assistant', T, sub))
-      const tool = await s.insert('Bash: ls\nOutput: a', row('tool', T, { tool_name: 'Bash' }))
+      const tool = await s.insert('Bash: ls\nOutput: a', row('assistant', T, { tool_name: 'Bash' }))
       const main = await s.insert('Waiting.', row('assistant', T))
+      const ask = await s.insert('again', row('user', T))
       await s.insert('a prompt of the session', row('user', T + 1))
+      const ask2 = await s.insert('again', row('user', T + 2))
+      expect([ask2.deduplicated, ask2.nodeId], 'a prompt still folds into its identical prompt across another').toEqual([true, ask.nodeId])
       await s.insert('a prompt of another session', row('user', T + 1, { session_id: 's2' }))
       const subB = await s.insert('No issues found.', row('assistant', T + 2, sub))
       expect([subB.deduplicated, subB.nodeId], 'a subagent\'s reply is not the main agent\'s turn').toEqual([true, subA.nodeId])
-      const tool2 = await s.insert('Bash: ls\nOutput: a', row('tool', T + 2, { tool_name: 'Bash' }))
+      const tool2 = await s.insert('Bash: ls\nOutput: a', row('assistant', T + 2, { tool_name: 'Bash' }))
       expect([tool2.deduplicated, tool2.nodeId], 'a tool row with no id').toEqual([true, tool.nodeId])
       // Past the session's prompt: the main agent's next reply is a row of its own...
       const main2 = await s.insert('Waiting.', row('assistant', T + 3))
