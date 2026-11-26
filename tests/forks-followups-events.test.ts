@@ -398,7 +398,7 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     const laterIds = new Set(later.map((r) => r.node_id))
     // The trail by agent id and the agent-id search: the later rows carry no mark; the branch's of before do.
     const trail = store.writerTrail('a1', 100).nodes
-    expect(trail.filter((n) => laterIds.has(n.nodeId)).map((n) => n.heldByBranch ?? null)).toEqual([null, null])
+    expect(trail.filter((n) => laterIds.has(String(n.nodeId))).map((n) => n.heldByBranch ?? null)).toEqual([null, null])
     expect(trail.filter((n) => String(n.content).includes('lanewordbranch')).map((n) => n.heldByBranch ?? null)).toEqual([markOf('S2'), markOf('S2')])
     const filtered = await store.query(`${WORDS} ${LATER}`, { topK: 50, metadataFilter: { _writer_agent_id: 'a1' } })
     expect(filtered.filter((h) => laterIds.has(h.nodeId)).map((h) => h.heldByBranch ?? null)).toEqual([null, null])
