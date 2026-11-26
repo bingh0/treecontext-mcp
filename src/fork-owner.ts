@@ -63,7 +63,7 @@ const MAX_HOPS = 64
 /** Whether the store holds any fork link naming its origin: none, and no
  *  link can have moved work (one read of the store_config index, the
  *  ordinary case of every event). */
-function anyForkLinked(db: RegistryHandle): boolean {
+export function anyForkLinked(db: RegistryHandle): boolean {
   // The prefix's range: every key that starts with it, by the index.
   const hi = FORKS_OF_PREFIX.slice(0, -1) + String.fromCharCode(FORKS_OF_PREFIX.charCodeAt(FORKS_OF_PREFIX.length - 1) + 1)
   return cachedHandle(db).prepare('SELECT 1 FROM store_config WHERE key >= ? AND key < ? LIMIT 1').get(FORKS_OF_PREFIX, hi) !== undefined
@@ -312,5 +312,76 @@ export function laneSessionsOfNote(raw: RegistryHandle, sessionId: string, agent
 export function laneSessionsWithMoved(db: RegistryHandle, sessionId: string, agentId: string): string[] {
   let from: string[] = []
   try { from = movedFromOf(db, [sessionId], agentId) } catch { from = [] }
-  return [sessionId, ...from]
+  const out = [sessionId, ...from]
+  for (const h of returnedFromOf(db, sessionId, agentId)) if (!out.includes(h.session)) out.push(h.session)
+  return out
+}
+
+/** D1140: how a row of a lane taken back reads where it was written while
+ *  a /branch held the lane (C F-5, D1065): the branch's session it was
+ *  written under, the moment the lane was taken back and the session that
+ *  took it back, from the `returned` note of the branch's link. Never
+ *  stored on the row; the row is never rewritten. */
+export interface BranchHeld { branch: string; takenBackAt: number; takenBackBy: string }
+
+/** D1140: the sessions that held `agentId`'s lane while a /branch held it,
+ *  before a session of `sessionId`'s /clear line took it back (the link's
+ *  moved set notes the lane `returned` to it): the branch and the sessions
+ *  continuing it across a /clear, each with the take-back. Its rows stay
+ *  under those sessions (D904), so every read of the lane reads them too.
+ *  None where no fork was ever linked (one read of the index). */
+export function returnedFromOf(db: RegistryHandle, sessionId: string, agentId: string): Array<{ session: string } & BranchHeld> {
+  return returnedLanesOf(db, sessionId).get(agentId) ?? []
+}
+
+/** returnedFromOf for every lane taken back to `sessionId`'s /clear line,
+ *  by agent id: one walk of the line's forks for all its lanes. */
+export function returnedLanesOf(db: RegistryHandle, sessionId: string): Map<string, Array<{ session: string } & BranchHeld>> {
+  const out = new Map<string, Array<{ session: string } & BranchHeld>>()
+  try {
+    if (!anyForkLinked(db)) return out
+    const line = new Set(candidateOrigins(db, sessionId))
+    for (const c of line) {
+      for (const f of forksOf(db, c)) {
+        for (const l of movedNow(f.link)?.lanes ?? []) {
+          const back = l.returned
+          if (back === undefined || !line.has(back.to)) continue
+          const held = out.get(l.agent) ?? []
+          for (const s of candidateOrigins(db, f.session)) {
+            if (line.has(s) || held.some((o) => o.session === s)) continue
+            held.push({ session: s, branch: f.session, takenBackAt: back.at, takenBackBy: back.to })
+          }
+          out.set(l.agent, held)
+        }
+      }
+    }
+  } catch { /* no links readable: the lanes' own sessions */ }
+  return out
+}
+
+/** D1140: the mark of each row (its session, its writer's agent id) that
+ *  a subagent wrote while a /branch held its lane, before the lane was
+ *  taken back (null for every other row): read from the `returned` note of
+ *  the branch's link, through the row's session's /clear line back to the
+ *  branch. Keyed reads only; none at all where no fork was ever linked. */
+export function branchHeldMarksOf(db: RegistryHandle, rows: ReadonlyArray<{ sessionKey: string | null | undefined; agentId: unknown }>): Array<BranchHeld | null> {
+  const none = rows.map(() => null)
+  try {
+    if (!rows.some((r) => typeof r.agentId === 'string' && typeof r.sessionKey === 'string') || !anyForkLinked(db)) return none
+    const bySession = new Map<string, Map<string, BranchHeld>>()
+    const marksOf = (session: string): Map<string, BranchHeld> => {
+      let m = bySession.get(session)
+      if (m !== undefined) return m
+      m = new Map()
+      for (const s of registryChainOf(db, session)) {
+        const link = forkLinkOf(db, s)
+        for (const l of movedNow(link)?.lanes ?? []) {
+          if (l.returned !== undefined && !m.has(l.agent)) m.set(l.agent, { branch: s, takenBackAt: l.returned.at, takenBackBy: l.returned.to })
+        }
+      }
+      bySession.set(session, m)
+      return m
+    }
+    return rows.map((r) => (typeof r.agentId === 'string' && typeof r.sessionKey === 'string' ? marksOf(r.sessionKey).get(r.agentId) ?? null : null))
+  } catch { return none }
 }

@@ -9,8 +9,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
+import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
 import { registerSelf, registerSubagent } from '../src/persistence/session-registry.js'
 import { recordForkLink, forkLinkOf, type ForkLink } from '../src/persistence/fork-links.js'
@@ -246,4 +247,128 @@ describe('the third outside review, C F-5: a subagent the branch finished, start
     await replay(before, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' }, T0 + 8, 'f5-before')
     expect(rowsOf(before)).toEqual([{ session_id: 'S2', stopped_at: null, ended: null }])
   }, 120_000)
+})
+
+/**
+ * fx5-lane (D1140, the owner's answer of 2026-11-26 to item 9): a subagent
+ * the /branch held, finished there, and taken back by the resumed original
+ * (C F-5, D1065) reads as ONE lane through every reader of a lane: the rows
+ * it wrote while the branch held it are in it, marked so.
+ * Payloads: the recorded lines of 2.1.327 agent-tool-resumed-subagent (the
+ * subagent's two Bash calls, lines 9 and 18; its start again, line 15) and
+ * 2.1.328 agent-tool-resumed-after-summary (its stop with a summary, line
+ * 12), the session and agent ids put in; the registry and the link set up
+ * by the product's own functions, as the C F-5 rows above.
+ */
+describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s part marked (D1140, D1065, D609, D904)', () => {
+  const recorded = (version: string, file: string, line: number): Record<string, unknown> => {
+    const text = readFileSync(join(import.meta.dirname, 'fixtures', 'claude-code-hooks', version, file), 'utf8').split('\n')[line - 1]!
+    const p = JSON.parse(text) as Record<string, unknown>
+    delete p['cwd']; delete p['transcript_path']; delete p['agent_transcript_path']
+    return p
+  }
+  const as = (p: Record<string, unknown>, session: string, agent: string, patch: Record<string, unknown> = {}): Record<string, unknown> =>
+    ({ ...p, session_id: session, agent_id: agent, agent_type: 'limited', ...patch })
+  const callOf = (n: 9 | 18, word: string, id: string): Record<string, unknown> => {
+    const p = recorded('2.1.327', 'agent-tool-resumed-subagent.ndjson', n)
+    return { ...p, tool_input: { command: `echo ${word}`, description: 'Echo' }, tool_response: { stdout: word, stderr: '', interrupted: false, isImage: false }, tool_use_id: id }
+  }
+  const stopOf = (said: string): Record<string, unknown> => ({ ...recorded('2.1.328', 'agent-tool-resumed-after-summary.ndjson', 12), last_assistant_message: said })
+  const startAgain = recorded('2.1.327', 'agent-tool-resumed-subagent.ndjson', 15)
+
+  /** S1's subagent a1 writes before the /branch (laneword before), is moved
+   *  to S2 at the link, writes there and stops there with a summary
+   *  (laneword branch, "laneword branch summary"); S1 is resumed and starts
+   *  it again (the take-back), and it writes under S1 (laneword after). */
+  const taken = async (): Promise<CaptureWorld> => {
+    const w = await world()
+    const { recordSessionProcess } = await import('../src/session-ends.js')
+    onStore(w, (db) => { registerSelf(db as never, 'S1', self, T0); registerSubagent(db as never, 'S1', 'a1', 'limited', self, T0 + 5) })
+    dispatch(w, 'post-tool-use', as(callOf(9, 'lanewordbefore', 'toolu_l1'), 'S1', 'a1'))
+    await drainStaging(w)
+    onStore(w, (db) => {
+      end(db, 'S1', 'resume', T0 + 10)
+      registerSelf(db as never, 'S2', self, T0 + 11)
+      const link = recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 11, startedAt: T0 + 11, start: 'seen', sign: 'test' } as ForkLink)
+      expect(link.moved?.lanes.map((l) => `${l.agent}<-${l.from}`)).toEqual(['a1<-S1'])
+    })
+    dispatch(w, 'post-tool-use', as(callOf(18, 'lanewordbranch', 'toolu_l2'), 'S2', 'a1'))
+    dispatch(w, 'subagent-stop', as(stopOf('lanewordbranch summary'), 'S2', 'a1'))
+    await drainStaging(w)
+    onStore(w, (db) => { recordSessionProcess(db as never, 'S1', 999_999_999, { at: T0 + 30, source: 'resume', recordable: () => false }) })
+    dispatch(w, 'subagent-start', as(startAgain, 'S1', 'a1'))
+    dispatch(w, 'post-tool-use', as(callOf(18, 'lanewordafter', 'toolu_l3'), 'S1', 'a1'))
+    await drainStaging(w)
+    expect(sql(w, "SELECT session_id FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ session_id: 'S1' }])
+    return w
+  }
+  const words = (contents: string[]): string[] => ['lanewordbefore', 'lanewordbranch', 'lanewordafter'].filter((k) => contents.some((c) => c.includes(k)))
+  const all = ['lanewordbefore', 'lanewordbranch', 'lanewordafter']
+
+  const branchMark = { branch: 'S2', takenBackAt: expect.any(Number), takenBackBy: 'S1' }
+  const WORDS = 'lanewordbefore lanewordbranch lanewordafter'
+  /** Each word's rows as a reader returns them, with the mark each carries. */
+  const byWord = (rows: Array<{ content: unknown; heldByBranch?: unknown }>): Record<string, unknown[]> => {
+    const out: Record<string, unknown[]> = {}
+    for (const k of all) out[k] = rows.filter((r) => String(r.content).includes(k)).map((r) => r.heldByBranch ?? null)
+    return out
+  }
+
+  it('the lane\'s trail by its agent id (export with writer): the three parts, the branch\'s two rows (its call, its summary) marked with the branch and the take-back', async () => {
+    const w = await taken()
+    const trail = w.store!.writerTrail('a1', 100)
+    expect(words(trail.nodes.map((n) => String(n.content)))).toEqual(all)
+    const marked = trail.nodes.filter((n) => n.heldByBranch !== undefined).map((n) => String(n.content).includes('lanewordbranch'))
+    expect(marked).toEqual([true, true])
+    expect(trail.nodes.find((n) => String(n.content).includes('lanewordbranch'))?.heldByBranch).toEqual(branchMark)
+    const at = onStore(w, (db) => forkLinkOf(db as never, 'S2')?.moved?.lanes[0]?.returned?.at)
+    expect(trail.nodes.find((n) => n.heldByBranch !== undefined)?.heldByBranch?.takenBackAt).toBe(at)
+    // The rows themselves are not rewritten: no stamp of the mark is stored.
+    expect(sql(w, "SELECT COUNT(*) AS n FROM nodes WHERE instr(metadata_json, 'heldByBranch') > 0")).toEqual([{ n: 0 }])
+  }, 240_000)
+
+  it('a search made as the subagent (its own scope, subagentScopeFor) and a search with metadata_filter _writer_agent_id: the three parts, the branch\'s marked', async () => {
+    const w = await taken()
+    const store = w.store!
+    const role = String(store.writerTrail('a1', 100).nodes[0]!.metadata?.['_writer'])
+    const own = await store.query(WORDS, { topK: 50, laneScope: store.subagentScopeFor('S1', role, { agentId: 'a1', run: null }) })
+    expect(byWord(own)).toEqual({ lanewordbefore: [null], lanewordbranch: [branchMark, branchMark], lanewordafter: [null] })
+    const filtered = await store.query(WORDS, { topK: 50, metadataFilter: { _writer_agent_id: 'a1' } })
+    expect(byWord(filtered)).toEqual({ lanewordbefore: [null], lanewordbranch: [branchMark, branchMark], lanewordafter: [null] })
+  }, 240_000)
+
+  it('the main lane\'s search (laneRowsSql) cuts the helper\'s trail in every part alike, and its trail counts (laneTrailsSql) hold the branch\'s part', async () => {
+    const w = await taken()
+    const store = w.store!
+    expect(await store.query(WORDS, { topK: 50, lane: 'main', metadataFilter: { _writer_agent_id: 'a1' } }).then((r) => r.filter((h) => !String(h.content).includes('summary')).length)).toBe(0)
+    expect(store.searchAside(WORDS, 'main', { metadataFilter: { _writer_agent_id: 'a1' } }).trails).toEqual([{ run: null, agent_id: 'a1', writer: 'limited', matches: 3 }])
+  }, 240_000)
+
+  it('the list of lanes (subagentLanes, store-wide and by session) gives the lane the branch\'s session, and its row count (laneRowCounts) counts the branch\'s rows', async () => {
+    const w = await taken()
+    const store = w.store!
+    const counted = (await import('../src/subagent-endings.js')).OUTCOME_LIVE
+    for (const lanes of [store.subagentLanes(), store.subagentLanes('S1')]) {
+      const lane = lanes.find((l) => l.agent_id === 'a1')!
+      expect([lane.session_id, [...lane.sessions].sort()]).toEqual(['S1', ['S1', 'S2']])
+      // Every row the subagent wrote: before (1), the branch's call and summary (2), its start-again line and after (2).
+      expect(store.laneRowCounts([lane]).get('a1')).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
+      expect(lane.outcome).toBe(counted)
+    }
+  }, 240_000)
+
+  it('the lane\'s return (legSummaryOf) is the newest summary of every part: the branch\'s, until the subagent stops again under the original', async () => {
+    const w = await taken()
+    const branchSummary = sql<{ node_id: string }>(w, "SELECT node_id FROM nodes WHERE session_key = 'S2' AND json_extract(metadata_json, '$.kind') = 'subagent-summary'")[0]!.node_id
+    expect(w.store!.legSummaryOf({ sessionId: 'S1', agentId: 'a1' } as never)).toBe(branchSummary)
+    // The lane's ending reads the branch's summary as its evidence (the
+    // lane is live again: not yet ended).
+    const { endingOf } = await import('../src/subagent-endings.js')
+    const branchAt = sql<{ t: number }>(w, `SELECT created_at AS t FROM nodes WHERE node_id = '${branchSummary}'`)[0]!.t
+    expect(onStore(w, (db) => endingOf(db as never, 'S1', 'a1'))).toMatchObject({ outcome: 'not yet ended', evidence: { summaryAt: branchAt } })
+    dispatch(w, 'subagent-stop', as(stopOf('lanewordafter summary'), 'S1', 'a1'))
+    await drainStaging(w)
+    const after = sql<{ node_id: string }>(w, "SELECT node_id FROM nodes WHERE session_key = 'S1' AND json_extract(metadata_json, '$.kind') = 'subagent-summary'")[0]!.node_id
+    expect(w.store!.legSummaryOf({ sessionId: 'S1', agentId: 'a1' } as never)).toBe(after)
+  }, 240_000)
 })

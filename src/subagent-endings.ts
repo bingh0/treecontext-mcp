@@ -44,7 +44,7 @@ import { FORK_LINK_PREFIX, forkLinksOf, movedNow, parseForkLink, type ForkLink }
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
-import { movedFromOf } from './fork-owner.js'
+import { movedFromOf, returnedFromOf } from './fork-owner.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
 
@@ -317,7 +317,9 @@ function laneSessionsOf(db: RegistryHandle, r: RawReg): string[] {
 function movedSessionsOf(db: RegistryHandle, r: Pick<RawReg, 'session_id' | 'agent_id'>): string[] {
   let from: string[] = []
   try { from = movedFromOf(db, [r.session_id], r.agent_id) } catch { from = [] }
-  return from.flatMap((f) => sessionsContinuing(db, f))
+  // D1140: a lane taken back from a /branch (C F-5) reads the branch's
+  // sessions too, where its rows of the branch's time are.
+  return [...from.flatMap((f) => sessionsContinuing(db, f)), ...returnedFromOf(db, r.session_id, r.agent_id).map((h) => h.session)]
 }
 
 /** A session and the sessions that continue it across a /clear, the

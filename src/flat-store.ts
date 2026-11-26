@@ -97,7 +97,7 @@ import {
 } from './workflow-runs.js'
 import { registryChainOf, hasWorkflowPlacement, registryHasColumn } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
-import { ownerOf, laneSessionsWithMoved, movedFromOf, type LaneRef } from './fork-owner.js'
+import { ownerOf, laneSessionsWithMoved, movedFromOf, branchHeldMarksOf, type BranchHeld, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
@@ -236,6 +236,11 @@ export interface ExportedNode {
    *  among the file's rows means anything. Absent from a file an older
    *  build wrote. */
   captureSeq?: number
+  /** D1140: on a lane read, a row its subagent wrote while a /branch held
+   *  the lane, before the lane was taken back (fork-owner.ts
+   *  branchHeldMarksOf): the branch's session and the take-back. Read at
+   *  the read, never stored. */
+  heldByBranch?: BranchHeld
 }
 
 /** What a capture-gap row's reader adds once its event was kept after all
@@ -3414,6 +3419,10 @@ export class FlatStore implements MemoryStore {
         })
         hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey })
       }
+      // D1140: a hit a subagent wrote while a /branch held its lane, before
+      // the lane was taken back, says so.
+      const marks = branchHeldMarksOf(this.db, results.map((r) => ({ sessionKey: hitInfo.get(r.nodeId)?.sessionKey, agentId: r.metadata?.['_writer_agent_id'] })))
+      results.forEach((r, i) => { if (marks[i]) r.heldByBranch = marks[i] })
     }
 
     // D186: every hit shows what refers to it, one hop deep, from the
@@ -4136,10 +4145,14 @@ export class FlatStore implements MemoryStore {
           OR (${w} IS NULL AND json_extract(metadata_json, '$.agent_type') = ?))`
     const params = lane ? [this.treeId, ...lane.params] : [this.treeId, writer, writer, `${writer}@`, `${writer}@`, writer]
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(...params) as { n: number }).n)
-    const rows = this.db.prepare(
-      `${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
-    ).all(...params, limit) as Array<Record<string, unknown>>
-    return { nodes: rows.reverse().map((r) => exportNode(r)), total }
+    const rows = (this.db.prepare(
+      `${EXPORT_COLUMNS}, session_key AS _sk FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+    ).all(...params, limit) as Array<Record<string, unknown>>).reverse()
+    const nodes = rows.map((r) => exportNode(r))
+    // D1140: a row of a lane taken back from a /branch, written while the
+    // branch held it, says so.
+    const marks = branchHeldMarksOf(this.db, rows.map((r, i) => ({ sessionKey: r['_sk'] as string | null, agentId: nodes[i]!.metadata?.['_writer_agent_id'] })))
+    return { nodes: nodes.map((n, i) => (marks[i] ? { ...n, heldByBranch: marks[i] } : n)), total }
   }
 
   handoffRows(form: 'summaries' | 'whole', limit?: number): { nodes: ExportedNode[]; total: number } {

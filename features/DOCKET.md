@@ -7430,3 +7430,12 @@ D1139 2026-11-26 [V] reaffirms D664
   resp:  a client file or payload written by hand may stand in a test only where its header says it was written by hand and what it stands for, and it is never the client's word: a scenario whose Given says what the client did is bound from a recording, as `D664` has it [V]
   touches: D664 D634
 # the owner's answer of 2026-11-26 ("accept ... 14"), his acceptance of the coordinator's recommendation on the standing question whether hand-written client files should be registered stand-ins: they stay labelled stand-ins under the feature guard, as built
+
+D1140 2026-11-26 [V] amends D1065
+  pre:   a subagent the `/branch` held and the resumed original took back (`D1065`): its one registration is the original's again, and the rows it wrote while the branch held it stay under the branch's session id (`D904`) [V]
+  trig:  any read of that subagent's lane: its trail by its agent id (export with `writer`), a search made as it or filtered by its agent id, the main lane's trail counts, the list of lanes and its row count, the lane's ending and its newest summary [V]
+  resp:  the read includes the rows the subagent wrote while the branch held the lane, beside what it wrote before the branch and after the take-back, one lane (`D609`); a row the read returns from the branch's time is marked so (`heldByBranch`: the branch's session, the moment of the take-back and the session that took it back), read from the `returned` note of the branch's link at the read; nothing is stored for it and no row is rewritten or restamped [V]
+  sib:   none -- a lane that shows only the original's part, while the branch's part is found only by a search across lanes, is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D1065 D609 D904
+# the owner's answer of 2026-11-26 ("accept ... 9") to the fork unit's reviewer's question (round7/review-fx3-fork.md, item 1): yes, every read of that lane includes the branch's part, marked. The trail by agent id and the searches already read it (they match by agent id or writer, with no session cut); the lane list, its row count, its ending and its newest summary read by the registration's sessions and left it out: fork-owner.ts returnedFromOf, returnedLanesOf and branchHeldMarksOf, read by laneSessionsWithMoved, subagent-endings.ts movedSessionsOf, fork-history-read.ts withMovedHistory, flat-store.ts writerTrail and query. No workflow subagent is taken back (recording 2.1.328 workflow-subagent-resume-refused), so the run's read and export meet no such lane

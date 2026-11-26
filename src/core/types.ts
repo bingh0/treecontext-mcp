@@ -149,6 +149,11 @@ export interface QueryResult {
   /** "referenced by", one hop deep (D186): the newest entry whose
    *  `metadata.refs` names this hit, and how many do. Absent when none. */
   referencedBy?: ReferencedBy
+  /** D1140: a hit a subagent wrote while a /branch held its lane, before
+   *  the resumed original took the lane back: the branch's session, the
+   *  moment of the take-back and the session that took it back. Read at
+   *  the search, never stored on the row. */
+  heldByBranch?: { branch: string; takenBackAt: number; takenBackBy: string }
 }
 
 /**
