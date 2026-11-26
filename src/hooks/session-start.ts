@@ -208,20 +208,24 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
 }
 
 /**
- * D1157: a /clear's start that read no predecessor from the marker, whose
- * session holds a fork link by an event with its start not seen, from a
- * session that ended by a /clear no link continues: the link was written
- * at a subagent's event of this /clear that came before its start (D1155's
- * window: the pre-step took the session for a fork and rewrote the marker).
+ * D1157: a /clear's start whose session holds a fork link by an event with
+ * its start not seen: the link was written at a subagent's event of this
+ * /clear that came before its start (D1155's window: the pre-step took the
+ * session for a fork and rewrote the marker). Where the start read no
+ * predecessor from the marker, the link's origin must be a session that
+ * ended by a /clear no link continues; where it read one (the marker read
+ * before the event's link formed, the old session's end not yet acted),
+ * the origin must be that predecessor, so a store never holds both a /clear
+ * link and a fork link for one session.
  * In the caller's admission write: what the link moved goes back, the link
  * goes, and the late registration's life is this start's (no start again).
  * Returns the origin, the predecessor the start links to; null where the
  * session holds no such link.
  */
-export function clearForkMendedOf(db: DatabaseType, sessionId: string): string | null {
+export function clearForkMendedOf(db: DatabaseType, sessionId: string, predecessor: string | null = null): string | null {
   const link = forkLinkOfStart(db, sessionId)
   if (link === null || link.kind !== 'event' || link.start !== 'not seen' || link.origin === null || link.origin === sessionId) return null
-  if (!clearAwaitsLink(db as never, link.origin)) return null
+  if (predecessor !== null ? link.origin !== predecessor : !clearAwaitsLink(db as never, link.origin)) return null
   unlinkForkFoundClear(db as never, sessionId)
   if (registryHasColumn(db as never, 'resumed_at')) db.prepare("UPDATE session_registry SET resumed_at = NULL WHERE session_id = ? AND agent_id = ''").run(sessionId)
   dbg('hook:session-start', 'a fork link by an event of this /clear mended: the /clear is linked', { session: sessionId, predecessor: link.origin })
@@ -565,9 +569,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     }
     // D1156: a /clear's start rewrites the marker only once its link is
     // written (its admission write, below), and on every other way out of
-    // this hook: a subagent's event of the session that sees the marker
-    // name the new session finds the link, and one that still sees it name
-    // the session the /clear ended is the pre-step's (fork-event.ts, D1155).
+    // this hook (the `finally` at its end: the store not opened, a throw):
+    // a subagent's event of the session that sees the marker name the new
+    // session finds the link, and one that still sees it name the session
+    // the /clear ended is the pre-step's (fork-event.ts, D1155).
     if (source !== 'clear' || predecessor === null) rewriteBeacon()
     else beaconLeft = rewriteBeacon
 
@@ -646,8 +651,8 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         }
       }
     } catch (err) {
-      // D1156: no link can be written now; the marker names this session.
-      rewriteBeacon()
+      // D1156: no link can be written now; the marker is rewritten on the
+      // way out (the `finally` below).
       // D171 and D175: the sign says so when the session is not being
       // journaled, and a /clear's packet says what it could not read.
       const locked = isLocked(err)
@@ -655,7 +660,6 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       dbg('hook:session-start', 'store open FAILED', { error: messageOf(err), locked })
       if (held !== null) {
         emit({ systemMessage: heldSign(storeName, held, source, heldLost), additionalContext: heldContext(held, false, source, heldLost) })
-        process.exit(0)
         return
       }
       emit({
@@ -666,7 +670,6 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           ? { additionalContext: `treecontext could not read this session's journal after the clear: ${why}. No chapter summary, bookmark or recent developer turn was read; re-orient from the conversation, and run \`treecontext doctor\` to see what holds the store.` }
           : {}),
       })
-      process.exit(0)
       return
     }
 
@@ -719,17 +722,17 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
               dbg('hook:session-start', 'the client\'s process was not recorded — this session cannot be found gone', { error: messageOf(err) })
             }
             if (source === 'clear') {
-              // D1157: no predecessor from the marker, and this session
-              // linked as a fork by an event whose start was not seen, from
-              // a session ended by a /clear that no link continues: the
-              // /clear's event came before its start (D1155's window, on a
-              // build without its pre-step). The fork's move goes back and
-              // its link goes; its origin is the predecessor.
-              if (predecessor === null) {
-                try { mended = clearForkMendedOf(db, sessionId) } catch (err) {
-                  if (OUTAGE_RE.test(messageOf(err))) throw err
-                  dbg('hook:session-start', 'a fork link of this /clear could not be mended — read as linked', { error: messageOf(err) })
-                }
+              // D1157: this session linked as a fork by an event whose start
+              // was not seen, from the predecessor the marker named, or (none
+              // named) from a session ended by a /clear that no link
+              // continues: the /clear's event came before its start (D1155's
+              // window, on a build without its pre-step, or before the old
+              // session's end acted). The fork's move goes back and its link
+              // goes; its origin is the predecessor. Read on every /clear
+              // start: one keyed read where the session holds no fork link.
+              try { mended = clearForkMendedOf(db, sessionId, predecessor) } catch (err) {
+                if (OUTAGE_RE.test(messageOf(err))) throw err
+                dbg('hook:session-start', 'a fork link of this /clear could not be mended — read as linked', { error: messageOf(err) })
               }
               // D1156: the link in the admission write, before what the
               // start settles and reads, and before the marker names this
@@ -1071,9 +1074,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       dbg('hook:session-start', 'ERROR', { error: error.message })
       console.error(`[treecontext-hook] session-start error: ${error.message}`)
     }
+  } finally {
+    // D1156: the one way out of a /clear's deferred marker rewrite (a store
+    // not opened, a throw), so no way out leaves the marker naming the
+    // session the /clear ended. Called once at most: a no-op where the
+    // marker was rewritten already.
+    try { (beaconLeft as (() => void) | null)?.() } catch { /* said in the debug log */ }
   }
-  // Called once at most: a no-op where the marker was rewritten already.
-  try { (beaconLeft as (() => void) | null)?.() } catch { /* said in the debug log */ }
   process.exit(0)
 }
 

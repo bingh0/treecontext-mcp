@@ -563,8 +563,13 @@ function clearInFlight(db: DatabaseType, dbPath: string, sessionId: string): boo
   try { prior = readSessionBeacon(dbPath, process.ppid)?.cc_session_id ?? null } catch { prior = null }
   if (prior === null || prior === sessionId) return false
   const predecessor = prior
+  // N-1: read first on the plain connection; the write is taken only for a
+  // /clear in flight, and the same two reads are made again under it.
+  const linked = (): boolean => db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`session_chain:${sessionId}`) !== undefined
+  if (linked()) return true
+  if (!clearAwaitsLink(db, predecessor)) return false
   return inWrite(db, () => {
-    if (db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`session_chain:${sessionId}`) !== undefined) return true
+    if (linked()) return true
     if (!clearAwaitsLink(db, predecessor)) return false
     let met: { pid: number; start: number | null; token: string | null } = { pid: process.ppid, start: null, token: null }
     try { const r = processReadings(hostProbe, process.ppid); met = { pid: process.ppid, start: r.start, token: r.token } } catch { /* read as unknown */ }

@@ -11,7 +11,8 @@
 //    before the link exists (the gate's window B cannot arise).
 //  - D1157: a store that already took such a session for a fork by an
 //    event (a build without D1155, or the event before the old session's
-//    end acted) is mended at the /clear's start.
+//    end acted) is mended at the /clear's start, whether or not the start
+//    read its predecessor from the marker.
 // Each case fires the recorded events through the built hooks.
 import { afterEach, beforeAll, afterAll, expect, it } from 'vitest'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
@@ -22,6 +23,9 @@ import { readdirSync, readFileSync, mkdtempSync, closeSync, openSync, writeFileS
 import { join, resolve } from 'node:path'
 import { homeEnv } from './helpers/home.js'
 import { tmpdir } from 'node:os'
+import { lockStore, killAndReap } from './journal/run-world.js'
+import { readSessionBeacon, writeSessionBeacon } from '../src/session-beacon.js'
+import { readPendingLines, heldEventOfLine } from '../src/persistence/held-events.js'
 
 const build = mkdtempSync(join(tmpdir(), 'clear-in-flight-cli-'))
 beforeAll(() => {
@@ -233,4 +237,46 @@ it('D1157: a session taken for a fork by an event of its /clear (the event befor
   fire(w, structured, [22], 'S2')
   await drainStaging(w)
   expect(await summaries(w)).toEqual([structured[20]!.tool_input])
+}, 120000)
+
+it('D1157 (ORD-1): a start that read its predecessor from the marker before its own event took the session for a fork mends the fork link, so the store holds the /clear\'s link alone', async () => {
+  const w = await world()
+  fire(w, structured, [1, 2, 4, 5, 6], 'S1')
+  // The start's hook read the marker (S1) first; then a subagent's event
+  // under S2, before S1's end acted, took S2 for a fork by an event (D888)
+  // and rewrote the marker. Two hook processes interleaved: the marker is
+  // set back by hand to what the start read, and S1's end has not acted.
+  fire(w, structured, [20], 'S2')
+  expect(links(w)).toEqual(['session_fork:S2', 'session_forks_of:S1'])
+  writeSessionBeacon(w.dbPath!, process.pid, 'S1', w.proj!, { rewrite: true })
+  const told = fire(w, clears, [28], 'S2')
+  expect(links(w)).toEqual(['session_chain:S2'])
+  expect(read(w, "SELECT value FROM store_config WHERE key = 'session_chain:S2'")).toEqual([{ value: '"S1"' }])
+  expect(told).not.toContain(UNKNOWN)
+  expect(read(w, 'SELECT session_id, carried_by FROM workflow_launches WHERE run = ?', run)).toEqual([{ session_id: 'S1', carried_by: 'S2' }])
+  for (const a of [agent, second]) expect(read(w, 'SELECT session_id, carried_by FROM session_registry WHERE agent_id = ?', a), a).toEqual([{ session_id: 'S1', carried_by: 'S2' }])
+  // S1's end lands after: nothing of the fork comes back.
+  fire(w, clears, [27], 'S1')
+  expect(links(w)).toEqual(['session_chain:S2'])
+}, 120000)
+
+it('D1156 (REV-4): a /clear\'s start on a store locked to readers too leaves the process marker naming the new session', async () => {
+  const w = await world()
+  fire(w, structured, [1, 2, 4, 5], 'S1')
+  fire(w, clears, [27], 'S1')
+  expect(readSessionBeacon(w.dbPath!, process.pid)?.cc_session_id).toBe('S1')
+  await w.store!.close()
+  delete w.store
+  const locker = await lockStore(w as never, 'whole')
+  let told: string
+  try { told = fire(w, clears, [28], 'S2') } finally { await killAndReap(locker) }
+  // The store could not be opened: the start waits beside it, its packet unread.
+  expect(told).toContain('could not be written at this session')
+  expect(told).toContain('could not read this session\'s journal after the clear either')
+  // No link could be written; the marker names S2 all the same, so S2's
+  // writes are stamped S2 and its next /clear reads S2 as its predecessor.
+  expect(readSessionBeacon(w.dbPath!, process.pid)?.cc_session_id).toBe('S2')
+  // The held start keeps the predecessor it read, for its replay's link.
+  const held = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).filter((e) => e.sessionId === 'S2' && e.door?.hook === 'session-start')
+  expect(held.map((e) => e.door?.extra?.['predecessor'])).toEqual(['S1'])
 }, 120000)

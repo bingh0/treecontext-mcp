@@ -47,8 +47,8 @@
  {
   "name": "D1157: a /clear's start mends a fork link by its own event",
   "file": "src/hooks/session-start.ts",
-  "find": "                try { mended = clearForkMendedOf(db, sessionId) } catch (err) {\n",
-  "replace": "                try { mended = null } catch (err) {\n",
+  "find": "              try { mended = clearForkMendedOf(db, sessionId, predecessor) } catch (err) {\n",
+  "replace": "              try { mended = null } catch (err) {\n",
   "test": "tests/clear-in-flight.test.ts",
   "filter": "mended at its start",
   "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
@@ -79,5 +79,32 @@
   "test": "tests/clear-in-flight.test.ts",
   "filter": "mended at its start",
   "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1156 (REV-4): the deferred marker rewrite made on the way out of a start whose store cannot be opened",
+  "file": "src/hooks/session-start.ts",
+  "find": "    try { (beaconLeft as (() => void) | null)?.() } catch { /* said in the debug log */ }\n  }\n  process.exit(0)\n",
+  "replace": "    void beaconLeft\n  }\n  process.exit(0)\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "REV-4",
+  "note": "fx6-clear second pass, D1156 and D1157 (review REV-4, REV-5, ORD-1), 2026-11-26"
+ },
+ {
+  "name": "D1156 (REV-5): the deferred marker rewrite made on the way out of a start that throws",
+  "file": "src/hooks/session-start.ts",
+  "find": "    try { (beaconLeft as (() => void) | null)?.() } catch { /* said in the debug log */ }\n  }\n  process.exit(0)\n",
+  "replace": "    void beaconLeft\n  }\n  process.exit(0)\n",
+  "test": "tests/hooks/session-start.test.ts",
+  "filter": "REV-5",
+  "note": "fx6-clear second pass, D1156 and D1157 (review REV-4, REV-5, ORD-1), 2026-11-26"
+ },
+ {
+  "name": "D1157 (ORD-1): a start that read its predecessor mends a fork link from it",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (predecessor !== null ? link.origin !== predecessor : !clearAwaitsLink(db as never, link.origin)) return null\n",
+  "replace": "  if (predecessor !== null ? true : !clearAwaitsLink(db as never, link.origin)) return null\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "ORD-1",
+  "note": "fx6-clear second pass, D1156 and D1157 (review REV-4, REV-5, ORD-1), 2026-11-26"
  }
 ]
