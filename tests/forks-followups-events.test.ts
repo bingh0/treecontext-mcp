@@ -522,12 +522,21 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     expect(onStore(w, (db) => forkLinkOf(db as never, 'S2')?.moved?.lanes[0]?.returned?.to)).toBe('S4')
     const at = takenBackAt(w)
     const store = w.store!
+    // Gate D-forks-1 (D1140, "beside what it wrote before the branch"):
+    // the lane is the whole of a1's rows: S4's own, the branch's (bounded
+    // by the take-back) and S1's of before the /branch, the session of the
+    // original's line the lane was moved from (unbounded).
+    expect(sql<{ s: string }>(w, "SELECT DISTINCT session_key AS s FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1' ORDER BY s").map((r) => r.s)).toEqual(['S1', 'S2', 'S4'])
     for (const lanes of [store.subagentLanes(), store.subagentLanes('S4')]) {
       const lane = lanes.find((l) => l.agent_id === 'a1')!
-      expect([lane.session_id, lane.sessions.includes('S2'), lane.before]).toEqual(['S4', true, { S2: at }])
+      expect([lane.session_id, [...lane.sessions].sort(), lane.before]).toEqual(['S4', ['S1', 'S2', 'S4'], { S2: at }])
+      expect(store.laneRowCounts([lane]).get('a1')).toBe(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = 'a1'")[0]!.n)
     }
     const branchSummary = sql<{ node_id: string }>(w, "SELECT node_id FROM nodes WHERE session_key = 'S2' AND json_extract(metadata_json, '$.kind') = 'subagent-summary'")[0]!.node_id
     expect(store.legSummaryOf({ sessionId: 'S4', agentId: 'a1' } as never)).toBe(branchSummary)
+    // The lane's ending reads the same span (subagent-endings.ts movedSessionsOf).
+    const { endingOf } = await import('../src/subagent-endings.js')
+    expect(onStore(w, (db) => endingOf(db as never, 'S4', 'a1'))?.evidence.summaryAt).toBe(sql<{ t: number }>(w, "SELECT created_at AS t FROM nodes WHERE node_id = ?", branchSummary)[0]!.t)
     const trail = store.writerTrail('a1', 100).nodes
     expect(trail.filter((n) => String(n.content).includes('lanewordbranch')).map((n) => n.heldByBranch ?? null)).toEqual([
       { branch: 'S2', takenBackAt: at, takenBackBy: 'S4' }, { branch: 'S2', takenBackAt: at, takenBackBy: 'S4' },
