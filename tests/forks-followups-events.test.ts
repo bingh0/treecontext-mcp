@@ -496,6 +496,44 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     expect(store.legSummaryOf({ sessionId: 'S1', agentId: 'a1' } as never)).toBe(branchSummary)
   }, 240_000)
 
+  it('review BACK 3, the take-back made by the original\'s /clear successor: S1 resumed, cleared to S4, and S4 starts a1 again; the lane, now S4\'s, reads the branch\'s part through the link of S1\'s line', async () => {
+    const w = await world()
+    const { recordSessionProcess, recordClearLink } = await import('../src/session-ends.js')
+    onStore(w, (db) => { registerSelf(db as never, 'S1', self, T0); registerSubagent(db as never, 'S1', 'a1', 'limited', self, T0 + 5) })
+    dispatch(w, 'post-tool-use', as(callOf(9, 'lanewordbefore', 'toolu_s1'), 'S1', 'a1'))
+    await drainStaging(w)
+    onStore(w, (db) => {
+      end(db, 'S1', 'resume', T0 + 10)
+      registerSelf(db as never, 'S2', self, T0 + 11)
+      recordForkLinkMoving(db as never, 'S2', { origin: 'S1', kind: 'branch', at: T0 + 11, startedAt: T0 + 11, start: 'seen', sign: 'test' } as ForkLink)
+    })
+    dispatch(w, 'post-tool-use', as(callOf(18, 'lanewordbranch', 'toolu_s2'), 'S2', 'a1'))
+    dispatch(w, 'subagent-stop', as(stopOf('lanewordbranch summary'), 'S2', 'a1'))
+    await drainStaging(w)
+    onStore(w, (db) => {
+      recordSessionProcess(db as never, 'S1', 999_999_999, { at: T0 + 30, source: 'resume', recordable: () => false })
+      registerSelf(db as never, 'S4', self, T0 + 40)
+      recordClearLink(db as never, 'S4', 'S1', { met: null })
+    })
+    dispatch(w, 'subagent-start', as(startAgain, 'S4', 'a1'))
+    dispatch(w, 'post-tool-use', as(callOf(18, 'lanewordafter', 'toolu_s3'), 'S4', 'a1'))
+    await drainStaging(w)
+    expect(sql(w, "SELECT session_id FROM session_registry WHERE agent_id = 'a1'")).toEqual([{ session_id: 'S4' }])
+    expect(onStore(w, (db) => forkLinkOf(db as never, 'S2')?.moved?.lanes[0]?.returned?.to)).toBe('S4')
+    const at = takenBackAt(w)
+    const store = w.store!
+    for (const lanes of [store.subagentLanes(), store.subagentLanes('S4')]) {
+      const lane = lanes.find((l) => l.agent_id === 'a1')!
+      expect([lane.session_id, lane.sessions.includes('S2'), lane.before]).toEqual(['S4', true, { S2: at }])
+    }
+    const branchSummary = sql<{ node_id: string }>(w, "SELECT node_id FROM nodes WHERE session_key = 'S2' AND json_extract(metadata_json, '$.kind') = 'subagent-summary'")[0]!.node_id
+    expect(store.legSummaryOf({ sessionId: 'S4', agentId: 'a1' } as never)).toBe(branchSummary)
+    const trail = store.writerTrail('a1', 100).nodes
+    expect(trail.filter((n) => String(n.content).includes('lanewordbranch')).map((n) => n.heldByBranch ?? null)).toEqual([
+      { branch: 'S2', takenBackAt: at, takenBackBy: 'S4' }, { branch: 'S2', takenBackAt: at, takenBackBy: 'S4' },
+    ])
+  }, 240_000)
+
   /** A note of a1 through the tools door (the store's insert, stamped as
    *  the door stamps a writer it could only guess among live subagents,
    *  `concurrent`) and its echo through the real PostToolUse hook (the

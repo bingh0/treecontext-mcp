@@ -140,7 +140,7 @@
   "find": "    const line = new Set(candidateOrigins(db, sessionId))\n    for (const c of line) {",
   "replace": "    const line = new Set([sessionId])\n    for (const c of line) {",
   "test": "tests/forks-followups-events.test.ts",
-  "filter": "original's side after",
+  "filter": "clear successor: S1 resumed",
   "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
  },
  {
