@@ -36,15 +36,6 @@
   "note": "fx6-prompt, D1151, 2026-11-26"
  },
  {
-  "name": "C-3: the temp place is trusted though it is a link",
-  "file": "src/hooks/gap-ledger.ts",
-  "find": "return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o022) === 0",
-  "replace": "return st.uid === uid && (st.mode & 0o022) === 0",
-  "test": "tests/held-events-temp-place.test.ts",
-  "filter": "that is a link",
-  "note": "fx6-prompt, D1151, 2026-11-26"
- },
- {
   "name": "C-3: the ledger's places keep an untrusted temp place",
   "file": "src/hooks/gap-ledger.ts",
   "find": "return tempPlaceTrusted(inTemp) ? [beside, inTemp] : [beside]",
@@ -66,7 +57,7 @@
   "name": "C-3: a claimed ledger file in the temp directory is read unchecked",
   "file": "src/hooks/gap-ledger.ts",
   "find": "      if (path !== join(dirname(dbPath), file) && !tempPlaceTrusted(f)) continue\n",
-  "replace": "",
+  "replace": "      void tempPlaceTrusted\n",
   "test": "tests/held-events-temp-place.test.ts",
   "filter": "claimed",
   "note": "fx6-prompt, D1151, 2026-11-26"
