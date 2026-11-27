@@ -102,7 +102,8 @@ export function agyProjectsDir(): string {
   return join(home(), '.gemini', 'config', 'projects')
 }
 
-/** Antigravity CLI's global hook configuration, which install leaves alone. */
+/** Antigravity CLI's global hook configuration, where install writes its named
+ *  hook beside the developer's from agy 1.5.3 (agy-hooks.ts, D413). */
 export function agyHooksPath(): string {
   return join(home(), '.gemini', 'config', 'hooks.json')
 }
@@ -217,12 +218,13 @@ export const AGENTS: AgentDefinition[] = [
     },
   },
 
-  // Antigravity CLI (D383): a tools-only client. Its MCP entry is in
+  // Antigravity CLI (D383). Its MCP entry is in
   // `~/.gemini/config/mcp_config.json`, its permission rules in
   // `~/.gemini/antigravity-cli/settings.json` (tool-approvals.ts), and its
   // instruction block is in `~/.gemini/GEMINI.md`, its alone since Gemini
-  // CLI was retired (D399). Install writes no hooks of its (fenced: its
-  // hooks stay its own).
+  // CLI was retired (D399). From agy 1.5.3 install also writes its named
+  // capture hook into `~/.gemini/config/hooks.json` (agy-hooks.ts, D413),
+  // not through this registry's `hooks` field.
   // The slug is the command's; the archived Antigravity IDE keeps the
   // `antigravity` slug in the uninstall sweep below.
   {

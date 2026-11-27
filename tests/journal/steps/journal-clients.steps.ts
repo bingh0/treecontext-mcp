@@ -463,11 +463,12 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
     expect(team.slice(0, 3000).replace(/\s+/g, ' ')).toMatch(/Capture is verified live on Claude Code, and on Codex CLI from 0\.167\.0[^.]*\.\*\* A teammate on Antigravity CLI[^.]*gets the tools[^.]*nothing of their session is captured/)
     // And the block install wrote into agy's own instructions file,
     // ~/.gemini/GEMINI.md, which the teammate's agent reads every session:
-    // capture is Claude Code's.
+    // capture is Claude Code's, and Codex's or agy's only where their hooks
+    // are installed and running (D412), which this teammate's are not.
     const block = readFileSync(join(w.ihome!, '.gemini', 'GEMINI.md'), 'utf8').replace(/\s+/g, ' ')
     expect(block).toContain('<!-- treecontext:start -->')
-    expect(block).toMatch(/On Claude Code, conversation hooks auto-capture/)
-    expect(block).toMatch(/On other agents nothing is captured for you/)
+    expect(block).toContain('On Claude Code, and on Codex CLI or Antigravity CLI where their hooks are installed and running, conversation hooks auto-capture')
+    expect(block).toMatch(/Elsewhere nothing is captured for you: only what you insert is kept/)
   })
 
   // ── doctor reports <client> as a client that <mode> (D161, D208) ──────

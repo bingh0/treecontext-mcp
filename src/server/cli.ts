@@ -595,7 +595,7 @@ Usage:
   treecontext backup <dst> [--store X] [--force]
   treecontext export <path> [--run R] [--whole --yes] [--force] [--store X] [--namespace N]
   treecontext import <path> [--store X] [--namespace N]
-  treecontext ccr wire [--pane journal|threads|trail|all] [--dry-run] [--force]
+  treecontext ccr wire [--pane journal|threads|trail|all] [--dry-run] [--force] [--store X]
   treecontext stores list|rm <name>|prune|sweep [--store X] [--yes]
   treecontext stores merge <src> <dst> [--backup] [--repoint] [--yes]
 
@@ -615,8 +615,9 @@ Commands:
                        Echoes the setting back as it will behave.
   config tool-approvals on|off
                        Whether install's approvals of status, query, export
-                       and insert stand in Claude Code and Codex CLI (--agent
-                       for one), so headless workers can use them; off takes
+                       and insert stand in Claude Code, Codex CLI and
+                       Antigravity CLI (--agent claude|codex|agy for one), so
+                       headless workers can use them; off takes
                        back only what install wrote and later installs keep
                        it off. Clear, delete, import and merge always ask.
   hook <event>         Dispatch a hook event (session-start, pre-compact, etc.)
