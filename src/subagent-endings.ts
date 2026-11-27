@@ -303,6 +303,31 @@ export interface LaneRead extends EndingReading {
    *  groups it under the run's own script; "unknown" where the record
    *  cannot be read. Nothing depends on it. */
   inner_workflow?: string
+  /** D651: where the subagent ran when that was not its session's
+   *  directory (its start event's `cwd`, kept on its registration): a
+   *  temporary worktree the client made for this run, or another
+   *  directory. Its rows stay in its own lane; nothing depends on it. */
+  ran_in?: { mark: typeof EXTRA_DETAIL_MARK; reads: string; cwd: string }
+}
+
+/** D651: what a lane reads as when its subagent ran in the temporary
+ *  worktree the client made for its run (`<checkout>/.claude/worktrees/
+ *  <run>-<n>`, the client's layout on 2.1.328), and when it ran in another
+ *  directory than its session's. */
+export const RAN_IN_TEMPORARY_WORKTREE = 'a temporary worktree of its own, which the client made for this run'
+export const RAN_IN_OTHER_DIRECTORY = "a directory other than its session's"
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** D651: where a lane's subagent ran, beside its lane, where it was not
+ *  its session's directory; nothing where it was, or where neither the
+ *  client's layout nor the session's own directory tells. */
+function ranInOf(run: string, cwd: string | null, sessionCwd: string | null): Pick<LaneRead, 'ran_in'> {
+  if (cwd === null || cwd === sessionCwd) return {}
+  const temporary = basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude'
+    && new RegExp(`^${escapeRe(run)}-\\d+$`).test(basename(cwd))
+  if (!temporary && sessionCwd === null) return {}
+  return { ran_in: { mark: EXTRA_DETAIL_MARK, reads: temporary ? RAN_IN_TEMPORARY_WORKTREE : RAN_IN_OTHER_DIRECTORY, cwd } }
 }
 
 /** A piece of the client's own files given beside a run: its text quoted
@@ -697,8 +722,17 @@ export function subagentLanesOfSessions(db: RegistryHandle, bounds: ReadonlyMap<
  *  file (readRunFile), or null where none was found. */
 export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAttempts | null = null): LaneRead[] {
   if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
-  const rows = db.prepare('SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id').all(run) as RawReg[]
+  const rows = db.prepare('SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id').all(run) as Array<RawReg & { cwd?: string | null }>
   const newest = newestSummariesOf(db, rows, continuingReader(db))
+  // D651: each lane's session's own directory, read once per session.
+  const sessionCwds = new Map<string, string | null>()
+  const sessionCwdOf = (session: string): string | null => {
+    if (!sessionCwds.has(session)) {
+      const own = db.prepare("SELECT cwd FROM session_registry WHERE session_id = ? AND agent_id = ''").get(session) as { cwd?: string | null } | undefined
+      sessionCwds.set(session, own?.cwd ?? null)
+    }
+    return sessionCwds.get(session)!
+  }
   return rows.map((r) => {
     const summary = newest.get(summaryKey(r.session_id, r.agent_id)) ?? null
     const reading = subagentOutcomeOf(evidenceOf(r, summary?.at ?? null))
@@ -718,6 +752,7 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
         }
         : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),
       ...clientDetailOfLane(runFile, r.agent_id),
+      ...ranInOf(run, r.cwd ?? null, sessionCwdOf(r.session_id)),
     }
     // D611: the read says what the file shows only where it shows two
     // attempts are one piece of work (a key more than one agent shares);

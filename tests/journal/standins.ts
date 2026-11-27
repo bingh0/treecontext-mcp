@@ -1402,6 +1402,15 @@ function lingeringHook(args: string[], payload: string, env: NodeJS.ProcessEnv, 
   return r
 }
 
+/** A recorded `cwd` put in the world (replayRecordedSession's
+ *  `recordedCwd`): the recorded project directory is the world's project,
+ *  a directory under it the same one under the world's project. */
+export function replayedCwd(w: CaptureWorld, recorded: string, root: string): string {
+  if (recorded === root) return w.proj!
+  if (!recorded.startsWith(`${root}/`)) throw new Error(`the recorded cwd ${JSON.stringify(recorded)} is not under the recorded project directory ${JSON.stringify(root)}`)
+  return join(w.proj!, ...recorded.slice(root.length + 1).split('/'))
+}
+
 export function replayRecordedSession(
   w: CaptureWorld, events: Array<Record<string, unknown>>, opts: {
     sessionId?: string; lines?: (line: number, payload: Record<string, unknown>) => boolean
@@ -1410,6 +1419,13 @@ export function replayRecordedSession(
     env?: Record<string, string>
     /** A directory for `cwd` other than the world's project (a worktree). */
     cwd?: string
+    /** Each event's own recorded `cwd` (finding E-4 of the beta.5 gate:
+     *  by default every event's cwd is the world's project): the recorded
+     *  project directory `root` is the world's project, and a directory the
+     *  client named under it the same directory under the world's project
+     *  (a workflow subagent's temporary worktree, D651). A cwd outside
+     *  `root` fails the replay. Claude Code only. */
+    recordedCwd?: { root: string }
     /** agy only: `unreadable` points every transcriptPath at a path that
      *  cannot be read; by default the recorded transcript as it stood. */
     transcript?: 'recorded' | 'unreadable'
@@ -1447,6 +1463,7 @@ export function replayRecordedSession(
     if (opts.lines && !opts.lines(line, recorded)) return
     const client = RECORDED.get(recorded)!
     const payload: Record<string, unknown> = client === 'agy' ? { ...recorded } : { ...recorded, cwd: opts.cwd ?? w.proj }
+    if (opts.recordedCwd !== undefined && client === 'claude-code') payload['cwd'] = replayedCwd(w, String(recorded['cwd']), opts.recordedCwd.root)
     if (client === 'agy') {
       // The workspace is the world's project; the transcript, as it stood
       // when agy fired the event, where transcriptPath points.

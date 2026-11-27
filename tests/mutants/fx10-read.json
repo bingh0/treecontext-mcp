@@ -124,5 +124,41 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "the inner workflow's grouping is extra detail",
   "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D651: a lane in the client's temporary worktree for its run reads so",
+  "file": "src/subagent-endings.ts",
+  "find": "  const temporary = basename(dirname(cwd)) === 'worktrees' &&",
+  "replace": "  const temporary = basename(dirname(cwd)) === 'worktree' &&",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent run in a temporary worktree of its own",
+  "note": "fx10-read job 2, 2026-11-27 (D651, the worktree extra detail)"
+ },
+ {
+  "name": "D651: a lane that ran outside its session's directory says where",
+  "file": "src/subagent-endings.ts",
+  "find": "  if (cwd === null || cwd === sessionCwd) return {}",
+  "replace": "  if (cwd === null || cwd !== sessionCwd) return {}",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent run in a temporary worktree of its own",
+  "note": "fx10-read job 2, 2026-11-27 (D651, the worktree extra detail)"
+ },
+ {
+  "name": "D651: a lane that ran in its session's directory says nothing of where",
+  "file": "src/subagent-endings.ts",
+  "find": "  if (cwd === null || cwd === sessionCwd) return {}",
+  "replace": "  if (cwd === null) return {}",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent run in a temporary worktree of its own",
+  "note": "fx10-read job 2, 2026-11-27 (D651, the worktree extra detail)"
+ },
+ {
+  "name": "D651: a subagent in a worktree registers in its session's checkout, never one named for the worktree",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "      const where: GitSelf = self\n",
+  "replace": "      const where: GitSelf = self && cwd === self.cwd\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent run in a temporary worktree of its own",
+  "note": "fx10-read job 2, 2026-11-27 (D651, the worktree extra detail)"
  }
 ]

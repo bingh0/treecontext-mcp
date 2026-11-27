@@ -93,6 +93,9 @@ export interface WorkflowsWorld extends RunWorld {
   beside?: string | null
   /** The other workflow's run, where a scenario runs two at once. */
   runA?: string
+  /** The recorded project directory, where a scenario replays each
+   *  event's recorded cwd (D651: a subagent's temporary worktree). */
+  recordedCwdRoot?: string
   /** The client version of the two-at-once recording in use (fx9: 2.1.332 for the row of 1 and 2). */
   twoVersion?: string
 
@@ -146,14 +149,17 @@ export function recordedWorkflow(file: string, version: string = VERSION): Recor
  *  from the result on: every one through the commands install wires. */
 export function replayUntilResult(w: WorkflowsWorld): void {
   const wf = w.wf!
-  const fired = replayRecordedSession(w, wf.events, { lines: (l) => l < wf.resultLine })
+  const fired = replayRecordedSession(w, wf.events, { lines: (l) => l < wf.resultLine, ...cwdOpts(w) })
   expect(fired.find((f) => f.line === wf.launchLine)?.hooks, 'the launch reached no hook install wires').toEqual(['post-tool-use'])
 }
 export function replayFromResult(w: WorkflowsWorld): void {
   const wf = w.wf!
-  const fired = replayRecordedSession(w, wf.events, { lines: (l) => l >= wf.resultLine })
+  const fired = replayRecordedSession(w, wf.events, { lines: (l) => l >= wf.resultLine, ...cwdOpts(w) })
   w.beside = emittedBeside(fired, wf.resultLine)
 }
+/** A scenario that replays each event's recorded cwd (D651, finding E-4)
+ *  names the recorded project directory in `recordedCwdRoot`. */
+const cwdOpts = (w: WorkflowsWorld): { recordedCwd?: { root: string } } => (w.recordedCwdRoot !== undefined ? { recordedCwd: { root: w.recordedCwdRoot } } : {})
 
 /** The line the prompt hook emitted beside the result at `line`: its added
  *  context (the hook's whole output, which carries nothing else), or null

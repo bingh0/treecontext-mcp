@@ -227,6 +227,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // (r-legs), and the D608 Given now asserts the lane reads live after the
     // resume. Still listed, each reported: D511 and D537 (r3, r4: the insert
     // replies and twin rows need the server-driven replay; not yet bound);
+    // D651 (a subagent in a temporary worktree) left this list in unit
+    // fx10-read: the lane read gives `ran_in`, and the binding replays each
+    // event's recorded cwd (workflow-subagent-in-worktree, 2.1.328).
     // D527's grouping scenario was held on a product gap (nothing in src/
     // read a run file's phase) and left this list in unit fx10-read, built
     // and bound from r8 (journal-workflows-fx9-held.steps.ts, registered);
@@ -236,7 +239,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // scenario (needs a beta.4 store), its next-session-start scenario and
     // D594 (no recording).
     scenarios: [
-      "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",
       "no subagent's lane is left without the identical call its subagent made",
       // D802 (read list 2, B2 and B4 reworded to the fixed build, D512 and
       // D796's import case bound from workflow-identical-notes): held, the
