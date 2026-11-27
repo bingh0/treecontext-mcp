@@ -239,8 +239,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "the inner workflow's grouping is extra detail, shown where found and unknown where not",
       "a structured reply or a plain final message is the subagent's summary, found through the run",
       "a subagent whose last act was a structured reply is never left without a summary row",
-      "a subagent's final message alone is its summary, and a closing summary of its own is kept on top",
-      "a workflow subagent's lane can still be queried after it ended, its very end included",
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
       "a subagent that never sent a stop event is neither left running nor given what nobody stated",
       "<summary> with a summary, <nosummary> leaving none and <nostop> without a stop event are counted apart",

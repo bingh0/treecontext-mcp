@@ -292,6 +292,131 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     await openCaptureWorld(w)
     replayUntilResult(w)
   })
+
+  // ── D483, D484: a subagent's final message alone is its summary; its lane can be queried ──
+  // r9-four-calls-and-chapter (2.1.332): one workflow of 2. "a1" makes 4
+  // Bash calls (echo step1 .. step4) and ends "2 files changed" (its
+  // SubagentHandback report); "a2" makes one treecontext_insert with the
+  // metadata {"kind": "chapter", "next_session": true} and the content
+  // "auth reviewed; CSRF gap found", then ends "CSRF token mismatch". The
+  // insert is made through this build's server at the recorded moment, as
+  // the notes bindings do (the recording's reply is the probe machine's),
+  // and the client's echo of it carries this build's reply.
+  const R9 = 'r9-four-calls-and-chapter.ndjson'
+  interface R9World { replies: Record<string, string>; session: string }
+  const r9 = (w: WorkflowsWorld): R9World => (w as WorkflowsWorld & { r9?: R9World }).r9!
+  const insertLines = (wf: RecordedWorkflow): number[] => wf.events.flatMap((e, i) => (e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' ? [i] : []))
+
+  /** The whole recorded session, each line fired through install's commands
+   *  at the clock `at(i)` (null: real time); the recorded inserts are made
+   *  through this build's server just after their PreToolUse. */
+  const r9Replay = async (w: WorkflowsWorld, at: ((i: number) => number) | null): Promise<void> => {
+    const wf = w.wf!
+    const session = String(wf.events.find((e) => e['hook_event_name'] === 'SessionStart')!['session_id'])
+    const state: R9World = { replies: {}, session }
+    ;(w as WorkflowsWorld & { r9?: R9World }).r9 = state
+    await mcpOver(w, { ccSessionId: session, projectDir: w.proj! })
+    const inserts = new Set(insertLines(wf))
+    for (let i = 0; i < wf.events.length; i++) {
+      replayRecordedSession(w, wf.events, { lines: (l) => l === i, insertReplies: state.replies, ...(at !== null ? { env: hookClockAt(at(i)) } : {}) })
+      if (inserts.has(i)) {
+        const pre = wf.events[i]!
+        const res = await w.client!.callTool({ name: 'treecontext_insert', arguments: pre['tool_input'] as Record<string, unknown> }) as { content: Array<{ text: string }> }
+        state.replies[String(pre['tool_use_id'])] = res.content[0]!.text
+      }
+    }
+    await drainStaging(w)
+  }
+
+  const r9Given = async (w: WorkflowsWorld, hourAgo: boolean): Promise<void> => {
+    const wf = turnWindow(R9, 0)
+    w.wf = wf
+    const labels = namedByLabel(FX9_VERSION, wf, ['a1', 'a2'])
+    w.named = labels
+    // By the client's events: a1 four Bash calls, no chapter or checkpoint, ending "2 files changed".
+    const calls = (id: string): Array<Record<string, unknown>> => wf.events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === id && e['tool_name'] !== 'SubagentHandback' && e['tool_name'] !== 'ToolSearch')
+    expect(calls(labels['a1']!).map((e) => e['tool_name'])).toEqual(['Bash', 'Bash', 'Bash', 'Bash'])
+    expect(finalMessageOf(wf, labels['a1']!)).toBe('2 files changed')
+    expect(finalMessageOf(wf, labels['a2']!)).toBe('CSRF token mismatch')
+    const writes = insertLines(wf).map((i) => wf.events[i]!)
+    expect(writes).toHaveLength(1)
+    expect(writes[0]!['agent_id']).toBe(labels['a2'])
+    expect(writes[0]!['tool_input']).toEqual({ content: 'auth reviewed; CSRF gap found', metadata: { kind: 'chapter', next_session: true } })
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, FX9_VERSION, wf.file)
+    const n = wf.events.length
+    const now = Math.floor(Date.now() / 1000)
+    await r9Replay(w, hourAgo ? (i) => now - 3600 - (n - i) : null)
+  }
+
+  reg.define(/^a workflow subagent "(a1)" that made (4) tool calls and ended with the final message "(2 files changed)", writing no chapter and no checkpoint$/, async (w: WorkflowsWorld, ..._g: unknown[]) => { await r9Given(w, false) })
+
+  reg.define(/^a workflow subagent "(a2)" that wrote a chapter summary reading "(auth reviewed; CSRF gap found)" and then ended with the final message "(CSRF token mismatch)"$/, (w: WorkflowsWorld, _n: unknown, chapter: unknown, final: unknown) => {
+    // The session replayed for a1 holds a2: its chapter and its end, as recorded.
+    const id = w.named!['a2']!
+    expect(finalMessageOf(w.wf!, id)).toBe(String(final))
+    const mine = sql<{ kind: string | null; text: string }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind, CAST(content AS TEXT) AS text FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", id)
+    expect(mine.some((r) => r.kind === 'chapter' && r.text === String(chapter)), 'the chapter row of a2').toBe(true)
+  })
+
+  reg.define(/^a workflow subagent "(a1)" that made (4) tool calls and ended with the final message "(2 files changed)" an hour ago$/, async (w: WorkflowsWorld, ..._g: unknown[]) => { await r9Given(w, true) })
+
+  /** A later session's query of one lane: scope all, the lane's id, oldest first. */
+  const laneQuery = async (w: WorkflowsWorld, name: string): Promise<Array<Record<string, unknown>>> => {
+    const later = await mcpOver(w, { ccSessionId: 'a-later-session-0001', projectDir: w.proj! })
+    const read = parseTool(await later.callTool({ name: 'treecontext_query', arguments: { query: 'step 2 files changed Bash echo', top_k: 20, scope: 'all', sort_by: 'chronological', metadata_filter: { _writer_agent_id: w.named![name]! } } }))
+    return (read['results'] ?? []) as Array<Record<string, unknown>>
+  }
+  const textOf = (h: Record<string, unknown>): string => `${String(h['content'] ?? h['preview'] ?? h['text'] ?? '')}`
+  /** The commands of a1's calls in the order the client's events came (the client ran them side by side, so not always step1 first). */
+  const a1CallOrder = (w: WorkflowsWorld): string[] => w.wf!.events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === w.named!['a1'] && e['tool_name'] === 'Bash')
+    .map((e) => /echo (step\d)/.exec(String((e['tool_input'] as Record<string, unknown>)['command']))![1]!)
+  const asked = new WeakMap<object, Array<Record<string, unknown>>>()
+
+  reg.define(/^a later session queries the lane of "(a1)" and exports its last row$/, async (w: WorkflowsWorld, name: unknown) => {
+    const hits = await laneQuery(w, String(name))
+    asked.set(w, hits)
+    const last = hits[hits.length - 1]!
+    const exported = parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { node_id: String(last['nodeId'] ?? last['node_id']) } }))
+    ;(w as WorkflowsWorld & { exportedLast?: Record<string, unknown> }).exportedLast = exported
+  })
+  reg.define(/^a reader of the store by plain SQL reads the lane of "(a2)"$/, (w: WorkflowsWorld, name: unknown) => {
+    w.reads = sql<{ kind: string | null; text: string }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind, CAST(content AS TEXT) AS text FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid", w.named![String(name)]!)
+  })
+  reg.define(/^the later session's query reply holds the (4) tool calls and the summary "(2 files changed)"$/, (w: WorkflowsWorld, n: unknown, summary: unknown) => {
+    const hits = asked.get(w)!
+    const tool = hits.filter((h) => /echo step\d/.test(textOf(h)))
+    expect(tool).toHaveLength(Number(n))
+    expect(tool.map((h) => /echo (step\d)/.exec(textOf(h))![1])).toEqual(a1CallOrder(w))
+    expect(hits.filter((h) => textOf(h).includes(String(summary))).length).toBeGreaterThanOrEqual(1)
+    expect(textOf(hits[hits.length - 1]!)).toContain(String(summary))
+  })
+  reg.define(/^the exported last row holds the final message "(2 files changed)"$/, (w: WorkflowsWorld, final: unknown) => {
+    const x = (w as WorkflowsWorld & { exportedLast?: Record<string, unknown> }).exportedLast!
+    const nodes = (x['nodes'] ?? (x['handoff'] as Record<string, unknown> | undefined)?.['nodes']) as Array<Record<string, unknown>>
+    expect(nodes).toHaveLength(1)
+    expect(String(nodes[0]!['content'])).toContain(String(final))
+    expect((nodes[0]!['metadata'] as Record<string, unknown>)['kind']).toBe('subagent-summary')
+  })
+  reg.define(/^the reader finds the chapter "(auth reviewed; CSRF gap found)" and the summary "(CSRF token mismatch)" both in the lane$/, (w: WorkflowsWorld, chapter: unknown, summary: unknown) => {
+    const rows = w.reads as Array<{ kind: string | null; text: string }>
+    expect(rows.filter((r) => r.kind === 'chapter').map((r) => r.text)).toEqual([String(chapter)])
+    expect(rows.filter((r) => r.kind === 'subagent-summary').map((r) => r.text)).toEqual([String(summary)])
+  })
+
+  reg.define(/^a later session queries the lane of "(a1)"$/, async (w: WorkflowsWorld, name: unknown) => { asked.set(w, await laneQuery(w, String(name))) })
+  reg.define(/^the later session's query reply holds the (4) tool call rows of "(a1)" and, after them, the row with "(2 files changed)", the last the lane holds$/, (w: WorkflowsWorld, n: unknown, _a1: unknown, summary: unknown) => {
+    const hits = asked.get(w)!
+    // The lane: the 4 Bash calls, then the call of the client's hand-back tool
+    // (how 2.1.332 delivers the report: one more tool row, kept as captured),
+    // then the summary row, the last the lane holds.
+    expect(hits.map((h) => textOf(h).split('\n')[0]), 'the lane, oldest first').toEqual([...Array.from({ length: Number(n) }, () => 'Tool: Bash'), 'Tool: SubagentHandback', String(summary)])
+    expect(hits.slice(0, Number(n)).map((h) => /echo (step\d)/.exec(textOf(h))?.[1])).toEqual(a1CallOrder(w))
+    expect(textOf(hits[hits.length - 1]!)).toBe(String(summary))
+    // An hour ago: the moments of the client's events, never the moment the journal stored them.
+    for (const h of hits) expect(Date.now() / 1000 - Number(h['createdAt']), String(h['content']).slice(0, 30)).toBeGreaterThan(3500)
+    expect(sql<{ kind: string | null }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind FROM nodes WHERE node_id = ?", String(hits[hits.length - 1]!['nodeId']))).toEqual([{ kind: 'subagent-summary' }])
+  })
 }
 
 // Used by the bindings below as they are added.

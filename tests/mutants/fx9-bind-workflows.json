@@ -124,5 +124,41 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "running a workflow of",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D483: the reply a subagent handed back is no summary of its lane",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    let report: string | null = stop.reply?.text ?? null",
+  "replace": "    let report: string | null = null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D483: a subagent's summary row replaces the chapter rows already written",
+  "file": "src/flat-store.ts",
+  "find": "      retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)\n      // The reply is held on the lane's row",
+  "replace": "      this.db.prepare(\"DELETE FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'chapter'\").run()\n      retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)\n      // The reply is held on the lane's row",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D484: a lane's summary row is stamped with no agent id, so no query of the lane finds it",
+  "file": "src/flat-store.ts",
+  "find": "        _writer: writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,",
+  "replace": "        _writer: writer, _writer_agent_id: undefined, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D484: a lane's tool call rows carry the moment they were stored, not their events'",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]
