@@ -64,6 +64,7 @@
 {"file":"features/journal-capture.feature","title":"platforms without a Stop hook still journal user and tool events","status":"passed"}
 {"file":"features/journal-capture.feature","title":"repeated identical events dedup without losing distinct ones","status":"passed"}
 {"file":"features/journal-capture.feature","title":"the first hook on a fresh install captures without waiting for a server","status":"passed"}
+{"file":"features/journal-capture.feature","title":"two turns that end with the same words are two entries","status":"passed"}
 {"file":"features/journal-clients.feature","title":"Codex's block that drifted reads inconsistent with its remedy","status":"passed"}
 {"file":"features/journal-clients.feature","title":"Codex's block that matches reads present and consistent","status":"passed"}
 {"file":"features/journal-clients.feature","title":"a cell verified live says under which permissions its run was made","status":"passed"}

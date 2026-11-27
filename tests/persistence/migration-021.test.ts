@@ -155,10 +155,13 @@ describe('migration 021_store_as_arbiter', () => {
 
     const second = rerunFrom20(db)
     expect(second.backupPath).toBe(first.backupPath)
-    // Kept, not overwritten: the earlier file is the pre-migration state,
-    // and judging today's store against it would compare strangers — so
-    // no verdict this time.
-    expect(second.verdict).toBeUndefined()
+    // D1160 to D1162 (fix round 5): the name always holds a copy of the
+    // store as it is when the ladder starts: the earlier file is kept when
+    // it holds what the store holds now, and set aside for a fresh copy
+    // otherwise. Either way the copy under the name is this run's twin, so
+    // the verdict is recorded (it was left out when an earlier copy was
+    // kept whatever the store had become).
+    expect(second.verdict).toBe('success')
     expect(nodeRow(db, 'note').fingerprint).toBe(contentFingerprint('a curated decision'))
     db.close()
   })

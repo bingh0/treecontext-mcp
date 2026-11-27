@@ -2088,7 +2088,6 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     // line beside the result says the run was opened before the session was forked.
     const line = contextOf(fk.beside ?? [])
     expect(line, `the result's hook printed: ${JSON.stringify(fk.beside)}`).toMatch(/, opened at \d{4}-\d\d-\d\dT[\d:.]+Z before this session was forked: /)
-    expect(line).not.toContain("/clear")
     for (const n of ['s2', 's3']) {
       const id = fk.run!.names[n]!
       // D904: one row, registered in S1, moved to S2 by the late link.

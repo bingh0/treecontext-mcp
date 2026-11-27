@@ -47,7 +47,11 @@ describe('Degraded mode (Layer 3 graceful failures)', () => {
       vi.spyOn(shared, 'resolveDbPath').mockReturnValue('/nonexistent/db/treecontext.db')
 
       expect(() => sessionStartMain()).not.toThrow()
-      expect(mockExit).toHaveBeenCalledWith(0)
+      // D1156 (fix round 5): a start that cannot open its store ends by
+      // returning, so the marker rewrite it deferred still runs; it no longer
+      // calls process.exit. What holds: it never exits with a failure code.
+      expect(mockExit.mock.calls.filter((c: unknown[]) => c[0] !== 0 && c[0] !== undefined)).toEqual([])
+      expect(process.exitCode ?? 0).toBe(0)
     })
 
     it('exits 0 when stdin is malformed JSON', () => {
