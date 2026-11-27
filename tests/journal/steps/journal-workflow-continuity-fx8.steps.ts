@@ -42,7 +42,6 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, drainStaging, hookJson, type CaptureWorld } from '../capture-harness.js'
 import { mcpOver, parseTool } from '../world.js'
 import { TS_ROOT } from '../proc.js'
-import { SESSION_STATE_NO_END } from '../../../src/session-ends.js'
 import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
 import { runMigrations } from '../../../src/persistence/migrations.js'
 import { migrations } from '../../../src/persistence/migrations/index.js'
@@ -52,7 +51,7 @@ import { readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } from '../../../src
 import { CHAPTER_HOWTO, CHAPTER_NUDGE } from '../../../src/checkpoints.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
-import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
+import { OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
 import { WORKFLOW_RUN_CLOSE_REFUSAL, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../../../src/workflow-run-close.js'
 import {
   type WorkflowEndsWorld, yesterdayLocal, sql, fire, contextOf, readRunAt, headOf, lanesOf, laneRowsOf, oneLaneOf,
@@ -408,14 +407,23 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
   // terminal-clear-stop-restart step A (2.1.327): launch at 15, the three
   // subagents each inside a call, SessionEnd "clear" at 26, the new session's
   // start at 27, its Stop at 34 still listing the workflow under its task.
-  const CLEARED = { version: '2.1.327', file: 'terminal-clear-stop-restart.ndjson' }
+  const CLEARED_STEP_A = { version: '2.1.327', file: 'terminal-clear-stop-restart.ndjson' }
+  // The row that stops the workflow in "S2" (D610) is the recording made for
+  // it (2.1.332 clear-then-stop: launched in S1, /clear at 18 and 19, the
+  // TaskStop in S2 at 25, the Stop at 29 listing no task): the 2.1.327
+  // session starts its second workflow in S2, it stops none that S1 launched.
+  // One Given serves both rows of the outline, so the row's own title picks
+  // the recording (the test's name, which holds the example's words).
+  const STOPPED_IN_S2 = { version: '2.1.332', file: 'clear-then-stop.ndjson' }
+  const stoppedInS2Row = (): boolean => (expect.getState().currentTestName ?? '').includes('is stopped in the session "S2" before it finishes')
 
   reg.define(/^a workflow whose run "r1" was launched in the session "S1" and is still running after a \/clear started the session "S2"$/, async (w: Fx8World) => {
-    const events = recordedSession(CLEARED.version, CLEARED.file)
+    const rec = stoppedInS2Row() ? STOPPED_IN_S2 : CLEARED_STEP_A
+    const events = recordedSession(rec.version, rec.file)
     const end = lineOf(events, 'SessionEnd', 0, (e) => e['reason'] === 'clear')
     expect(events[end + 1]).toMatchObject({ hook_event_name: 'SessionStart', source: 'clear' })
     // S1 up to the /clear, then the /clear's end and the new session's start.
-    await replayUpTo(w, CLEARED.version, CLEARED.file, end + 1)
+    await replayUpTo(w, rec.version, rec.file, end + 1)
     w.weSessions = { S1: String(events[0]!['session_id']), S2: String(events[end + 1]!['session_id']) }
     expect(w.weSessions['S1']).not.toBe(w.weSessions['S2'])
     // The workflow's first list in S2 is the Stop after the new session's prompt.
@@ -976,7 +984,8 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
       const reply = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: id } }))
       const read = reply['session_read'] as Record<string, unknown> | undefined
       expect(read, `no read of ${id}: ${JSON.stringify(reply).slice(0, 300)}`).toBeDefined()
-      expect(read!['state'], id).toBe(SESSION_STATE_NO_END)
+      // The scenario's own words, not the product's constant: a read that said anything else ("live", "unknown") fails here.
+      expect(read!['state'], id).toBe('no end recorded')
       expect(String(read!['checked']), id).toMatch(/a session registered before 0\.1\.0-beta\.5.*so it is never found gone/)
       expect(read!['ended_at'], `${id} reads no end`).toBeUndefined()
     }
@@ -1034,7 +1043,6 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(kindRows(w, 'run-close', run), 'no close row was written').toEqual([])
     expect(launchRows(w, run).map((l) => [l.ended_at, l.unlisted_at]), 'the launch is still open').toEqual([[null, null]])
     expect(JSON.stringify(sql(w, "SELECT node_id, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY node_id", run))).toBe(w.fxBefore!['rows'])
-    expect(OUTCOME_LIVE).toBeDefined()
   })
 
   // ── held until the build met D524 and D616 (unit fx9-fix) ─────────

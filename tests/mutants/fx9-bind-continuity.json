@@ -1,0 +1,65 @@
+[
+ {
+  "name": "D650: a compaction's start retires the subagents it finds live (lanes and counts change at a compaction)",
+  "file": "src/hooks/session-start.ts",
+  "find": "        if (source !== 'compact') {\n          // At a store this build's door cannot act on yet (door-wait.ts),",
+  "replace": "        if (true) {\n          // At a store this build's door cannot act on yet (door-wait.ts),",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a compaction while a workflow runs leaves the run's lanes and counts",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D650: the client's summarizer report is kept as a subagent summary, not marked as the client's internal summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "internal = subagentOf(db, registeredAt!, ref.agentId) === null",
+  "replace": "internal = false",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a compaction while a workflow runs leaves the run's lanes and counts",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D610: a list in the session a /clear started drops the launch at a moment before the list's",
+  "file": "src/workflow-runs.ts",
+  "find": ".all(at, by, ...newerArgs, ...dropArgs) as Array<{ run: string; session_id: string }>",
+  "replace": ".all(at - 1, by, ...newerArgs, ...dropArgs) as Array<{ run: string; session_id: string }>",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "is stopped in the session \"S2\" before it finishes",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D610: the session a /clear started judges no launch its predecessor launched",
+  "file": "src/workflow-runs.ts",
+  "find": "  const held = hasCarrier(db)\n  const scopeArgs = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)",
+  "replace": "  const held = hasCarrier(db)\n  const scopeArgs = held ? [sessionId, sessionId + '-none'] : registryChainOf(db, sessionId)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "is stopped in the session \"S2\" before it finishes",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D540: a relaunch of a run the journal already holds adds no launch (the run stays stopped)",
+  "file": "src/flat-store.ts",
+  "find": "      if (o.launch.taskId !== null) {\n        const r = this.db.prepare(\n          `INSERT OR IGNORE INTO ${WORKFLOW_LAUNCHES_TABLE}",
+  "replace": "      if (o.launch.taskId !== null && runOpenOf(this.db, this.treeId, o.launch.run) === null) {\n        const r = this.db.prepare(\n          `INSERT OR IGNORE INTO ${WORKFLOW_LAUNCHES_TABLE}",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a workflow's run that has ended is open again when it is relaunched",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D540: a run reads by its first launch, not its newest (a relaunched run reads as it did before)",
+  "file": "src/workflow-run-census.ts",
+  "find": "const newest = launchRows.length > 0 ? launchRows[launchRows.length - 1] : undefined",
+  "replace": "const newest = launchRows.length > 0 ? launchRows[0] : undefined",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a workflow's run that has ended is open again when it is relaunched",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D648: a session with no end recorded reads as live (review N1 of fx8-bind-continuity, tightened to the scenario's words)",
+  "file": "src/session-ends.ts",
+  "find": "export const SESSION_STATE_NO_END = 'no end recorded'",
+  "replace": "export const SESSION_STATE_NO_END = 'live'",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "sessions from before beta.5 with no end recorded are left as they are",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ }
+]
