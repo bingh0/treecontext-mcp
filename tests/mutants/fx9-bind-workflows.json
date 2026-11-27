@@ -205,5 +205,32 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a subagent that never sent a stop event",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D608: a subagent settled by a failure event still reads as ended while it acts again",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL,",
+  "replace": "`UPDATE session_registry SET stopped_at = NULL, noticed_at = NULL,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "acts again under the same id",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D608: the point where a subagent settled by a failure event was resumed is never marked in its lane",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "try { opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at }) } finally { await opened.store.close() }",
+  "replace": "try { void 0 } finally { await opened.store.close() }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "acts again under the same id",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D607: the client's failure event settles a subagent with none of the client's words",
+  "file": "src/subagent-endings.ts",
+  "find": "clientError: failureErrorOf(e.payload), failure: true",
+  "replace": "clientError: null, failure: true",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "acts again under the same id",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]

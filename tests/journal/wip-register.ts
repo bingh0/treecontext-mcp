@@ -242,7 +242,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
       "a stalled subagent and one the developer stopped read as one of the three outcomes by the same test",
       "the client's failure event settles a subagent at once as ended without a stop event",
-      "a subagent settled by a failure event that acts again under the same id is live again",
       "a resumed subagent keeps its one lane and is counted once",
       "a subagent that stalls after <calls> tool calls and is started again reads as two subagents",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",

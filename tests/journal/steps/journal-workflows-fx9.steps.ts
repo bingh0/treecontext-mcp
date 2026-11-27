@@ -18,7 +18,7 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS, type ReplayedEvent } from '../standins.js'
-import { NOTICED_BY_WORKFLOW_RESULT } from '../../../src/subagent-endings.js'
+import { NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, OUTCOME_NO_STOP, OUTCOME_LIVE, RESUMED_KIND } from '../../../src/subagent-endings.js'
 import { WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import {
   type WorkflowsWorld, type RecordedWorkflow, type LaneOfRead, startedAgents, sql, runFileLabels, namedByLabel, agentReadsRunWhole,
@@ -305,7 +305,6 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
   // and the client's echo of it carries this build's reply.
   const R9 = 'r9-four-calls-and-chapter.ndjson'
   interface R9World { replies: Record<string, string>; session: string }
-  const r9 = (w: WorkflowsWorld): R9World => (w as WorkflowsWorld & { r9?: R9World }).r9!
   const insertLines = (wf: RecordedWorkflow): number[] => wf.events.flatMap((e, i) => (e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' ? [i] : []))
 
   /** The whole recorded session, each line fired through install's commands
@@ -469,6 +468,58 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
       'SELECT ended, stopped_at, noticed_by, client_error FROM session_registry WHERE agent_id = ?', id)
     expect(r).toMatchObject({ ended: 'no-stop', stopped_at: null, client_error: null })
     expect(r!.noticed_by, 'settled by the workflow finishing, not by a failure event').toBe(NOTICED_BY_WORKFLOW_RESULT)
+  })
+
+  // ── D607, D608: a subagent settled by a failure event that acts again ──
+  // r13-resume-after-failure (2.1.332): an Agent-tool subagent
+  // (general-purpose, background) told to write a long essay under
+  // CLAUDE_CODE_MAX_OUTPUT_TOKENS=400: StopFailure `max_output_tokens` naming
+  // its agent id, no stop. The main agent then calls SendMessage to that id;
+  // the client starts it again (a second SubagentStart, same id) and it makes
+  // one Bash call. "explorer" is the scenario's handle for it.
+  const resumeOf = (w: WorkflowsWorld): NonNullable<WorkflowsWorld['resume']> => w.resume!
+  reg.define(/^an Agent-tool subagent "(explorer)" settled as "ended without a stop event" by the client's failure event$/, async (w: WorkflowsWorld, ..._n: unknown[]) => {
+    const events = recordedSession(FX9_VERSION, 'r13-resume-after-failure.ndjson')
+    const failure = events.findIndex((e) => e['hook_event_name'] === 'StopFailure')
+    expect(failure).toBeGreaterThan(-1)
+    const agent = String(events[failure]!['agent_id'])
+    expect(events[failure]!['error']).toBe('max_output_tokens')
+    const starts = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' && e['agent_id'] === agent ? [i] : []))
+    expect(starts).toHaveLength(2)
+    expect(starts[0]!).toBeLessThan(failure)
+    expect(starts[1]!).toBeGreaterThan(failure)
+    expect(events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === agent).map((e) => events.indexOf(e)).filter((i) => i < starts[1]!), 'no stop before the failure settled it').toEqual([])
+    const after = events.filter((e, i) => i >= starts[1]! && e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === agent && e['tool_name'] === 'Bash')
+    expect(after.length, 'one call after the resume').toBeGreaterThanOrEqual(1)
+    w.resume = { events, agent, session: String(events[0]!['session_id']), secondStart: starts[1]!, secondStop: null, calls: [] }
+    await openCaptureWorld(w)
+    replayRecordedSession(w, events, { lines: (l) => l < starts[1]! })
+    await drainStaging(w)
+    const lane = w.store!.subagentLanes().filter((l) => l.agent_id === agent)
+    expect(lane.map((l) => l.outcome), 'settled by the failure event').toEqual([OUTCOME_NO_STOP])
+    const [reg1] = sql<{ client_error: string | null; noticed_by: string | null }>(w, 'SELECT client_error, noticed_by FROM session_registry WHERE agent_id = ?', agent)
+    expect(reg1).toEqual({ client_error: 'max_output_tokens', noticed_by: NOTICED_BY_FAILURE_EVENT })
+  })
+
+  reg.define(/^the client starts "(explorer)" again under the same id and it makes a tool call$/, async (w: WorkflowsWorld, ..._n: unknown[]) => {
+    const r = resumeOf(w)
+    const call = r.events.findIndex((e, i) => i >= r.secondStart && e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === r.agent && e['tool_name'] === 'Bash')
+    r.calls = [String(r.events[call]!['tool_use_id'])]
+    replayRecordedSession(w, r.events, { lines: (l) => l >= r.secondStart && l <= call })
+    await drainStaging(w)
+  })
+
+  reg.define(/^an agent that reads the lane of "(explorer)" sees it live, with the new tool call after a marked point where it was resumed$/, async (w: WorkflowsWorld, ..._n: unknown[]) => {
+    const r = resumeOf(w)
+    const client = w.client ?? await mcpOver(w)
+    const list = parseTool(await client.callTool({ name: 'treecontext_query', arguments: { list_lanes_with_no_summary: { outcome: OUTCOME_LIVE } } }))
+    const lanes = ((list['list_lanes_with_no_summary'] as Record<string, unknown> | undefined)?.['lanes'] ?? []) as Array<{ agent_id: string; outcome: string }>
+    expect(lanes.find((l) => l.agent_id === r.agent)?.outcome, JSON.stringify(list).slice(0, 300)).toBe(OUTCOME_LIVE)
+    const lane = sql<{ use: string | null; kind: string | null }>(w, "SELECT json_extract(metadata_json, '$.tool_use_id') AS use, json_extract(metadata_json, '$.kind') AS kind FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? OR json_extract(metadata_json, '$.resumed_agent_id') = ? ORDER BY created_at, insert_generation", r.agent, r.agent)
+    const mark = lane.findIndex((x) => x.kind === RESUMED_KIND)
+    expect(mark, 'the mark of the resume is in the lane').toBeGreaterThan(-1)
+    expect(lane.slice(mark + 1).map((x) => x.use)).toEqual(r.calls)
+    expect(lane.slice(0, mark).map((x) => x.use)).not.toContain(r.calls[0])
   })
 }
 
