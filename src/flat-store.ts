@@ -103,7 +103,7 @@ import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-start
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
 import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
-import { settleLiveLanesOfRun, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing, laneRowKey } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleLanesOfEarlierLaunch, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing, laneRowKey } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -2089,6 +2089,17 @@ export class FlatStore implements MemoryStore {
         launched = (r.changes ?? 0) > 0
       }
       const existing = runOpenOf(this.db, this.treeId, o.launch.run)
+      // D616, ratified by D625: a relaunch (a new launch of a run already
+      // open, with an earlier launch by this session or one it continues)
+      // settles the earlier launch's subagents that had not ended, at the
+      // relaunch, before any lane of this launch is joined below. A first
+      // launch reads nothing more for it.
+      if (launched && existing) {
+        const chain = registryChainOf(this.db, o.sessionId)
+        const earlier = this.db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND task_id != ? AND launched_at < ? AND session_id IN (${chain.map(() => '?').join(', ')}) LIMIT 1`)
+          .get(o.launch.run, o.launch.taskId, o.at, ...chain) !== undefined
+        if (earlier) settleLanesOfEarlierLaunch(this.db, o.launch.run, { at: o.at, sessions: chain })
+      }
       let nodeId: string
       let opened = false
       if (existing) nodeId = existing.nodeId

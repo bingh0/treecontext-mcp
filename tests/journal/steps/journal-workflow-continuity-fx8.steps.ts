@@ -1036,23 +1036,11 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(JSON.stringify(sql(w, "SELECT node_id, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY node_id", run))).toBe(w.fxBefore!['rows'])
     expect(OUTCOME_LIVE).toBeDefined()
   })
-}
 
-/**
- * The steps of the scenarios the build does not meet yet, written as the
- * rulings say them and NOT registered: a scenario with its held step
- * unbound stays on the debt register (tests/journal/wip-register.ts says
- * why, ruling by ruling), and the steps before it are registered and
- * checked by running them with the held step relaxed. Call this from
- * workflowContinuityFx8Definer, and take the scenario off the register,
- * when the build does what its rulings say:
- *  - D524, D616: the run read gives the moment of each launch; the earlier
- *    launch's unfinished subagents are settled at the relaunch;
- *  - D603, D604, D789 against D373: a /restart (a resume) hands the agent
- *    no re-orientation, where D373 has a resume's start open with its lane's
- *    own thread.
- */
-export const workflowContinuityFx8HeldDefiner = (reg: Registry<Fx8World>): void => {
+  // ── held until the build met D524 and D616 (unit fx9-fix) ─────────
+  // Written by unit fx8-bind-continuity as the rulings say them, and
+  // registered unchanged once the run read gave the moment of each launch
+  // and a relaunch settled the earlier launch's unfinished subagents.
   reg.define(/^an agent that reads the run "r1" sees it launched twice, with the moment of each launch$/, async (w: Fx8World) => {
     const read = await readRunAt(w, w.fxLaunches![0]!.run, w.fxAt!['result']! + 600)
     const head = headOf(read)
@@ -1075,7 +1063,22 @@ export const workflowContinuityFx8HeldDefiner = (reg: Registry<Fx8World>): void 
     // "s1" ended with its summary before, and is not settled at the relaunch.
     expect(lanesOf(read).find((l) => l.agent_id === w.weRun!.names['s1'])?.outcome).toBe(OUTCOME_WITH_SUMMARY)
   })
+}
 
+/**
+ * The steps of the scenarios the build does not meet yet, written as the
+ * rulings say them and NOT registered: a scenario with its held step
+ * unbound stays on the debt register (tests/journal/wip-register.ts says
+ * why, ruling by ruling), and the steps before it are registered and
+ * checked by running them with the held step relaxed. Call this from
+ * workflowContinuityFx8Definer, and take the scenario off the register,
+ * when the build does what its rulings say (D524's and D616's held steps
+ * were registered by unit fx9-fix, the build meeting them):
+ *  - D603, D604, D789 against D373: a /restart (a resume) hands the agent
+ *    no re-orientation, where D373 has a resume's start open with its lane's
+ *    own thread.
+ */
+export const workflowContinuityFx8HeldDefiner = (reg: Registry<Fx8World>): void => {
   reg.define(/^the context the session-start hook emits after the restart carries (?:0) chapter summaries, (?:0) bookmarks and (?:0) recent developer turns$/, (w: Fx8World) => {
     const ctx = w.fxRestart!.context
     const found = packetLinesIn(ctx)

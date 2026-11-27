@@ -182,6 +182,10 @@ export interface RunCensus {
   /** How many launches of the run the journal saw (0: none seen, as for a
    *  run an earlier build opened). */
   launches: number
+  /** The moment of each of those launches, oldest first (D524: a run
+   *  launched twice reads with the moment of each); absent in a census
+   *  built by hand, in a test. */
+  launchedAt?: readonly number[]
   /** Lanes whose run is not yet known (D669). */
   notYetKnown: number
   /** When the journal last heard from any of the run's subagents: the
@@ -383,6 +387,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     closedAt: governingClose?.createdAt ?? null,
     closed: newest !== undefined ? newest.ended_at !== null : closes.length > 0 ? true : null,
     launches,
+    launchedAt: launchRows.map((r) => r.launched_at),
     notYetKnown: waitingLanesOf(db, run, ns.bounded ? (l) => ns.lane(l) : undefined),
     // Neon 10: a moved lane's earlier rows too (none without a fork).
     lastHeard: lastHeardOf(db, lanes, [...chain, ...lanes.flatMap((l) => laneMovedFrom(db, l.session_id, l.agent_id))]),

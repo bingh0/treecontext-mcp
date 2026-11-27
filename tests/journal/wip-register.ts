@@ -306,14 +306,12 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // published beta.4 wrote). Held on a PRODUCT DEFECT, the scenario right and
     // the build not, each with its held step written as the ruling says it
     // (workflowContinuityFx8HeldDefiner, tests/journal/steps/
-    // journal-workflow-continuity-fx8.steps.ts) and left unregistered:
-    //  - D524: the run read says "launched: 2 times" with the first launch's
-    //    moment (opened_at) and the last result's (closed_at), not the moment
-    //    of the relaunch (rows 3|2|1 and the finished run relaunched);
-    //  - D616: a relaunch before any list does not settle the earlier launch's
-    //    unfinished subagents at the relaunch; they read "not yet ended" until
-    //    the relaunch's result (src/subagent-endings.ts, settleLiveLanesOfRun,
-    //    "accepted for now");
+    // journal-workflow-continuity-fx8.steps.ts) and left unregistered. Unit
+    // fx9-fix (2026-11-27) built two of them and registered their held steps
+    // unchanged: D524's moment of each launch (the run read's launched_at;
+    // rows 3|2|1 and the finished run relaunched, now bound) and D616's
+    // settling of the earlier launch's unfinished subagents at the relaunch
+    // (row 3|1|2, now bound). Still held:
     //  - D603, D604, D789 against D373: a /restart is a resume, and a resume's
     //    start hands the agent the lane's own thread (the line "re-orients on
     //    the main lane's own thread", the lane's chapter summary and bookmark,
@@ -451,7 +449,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
       "a workflow launched before a /clear that <event> reads <reads> when the new session's list <list>",
       "a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice",
-      "a relaunch of a finished run with all 3 replayed reads as one run launched twice",
       "a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch",
       "a /restart that reports the same session id afterwards is the same conversation going on",
       "a /restart is not read as an unrelated conversation",

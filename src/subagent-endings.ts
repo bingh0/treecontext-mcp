@@ -86,6 +86,9 @@ export const NOTICED_BY_FAILURE_EVENT = "the client's failure event (StopFailure
 export const NOTICED_BY_WORKFLOW_RESULT = "the workflow's result (task notification)"
 export const NOTICED_BY_AGENT_RETURN = "the Agent tool's return (PostToolUse)"
 export const NOTICED_BY_AGENT_NOTIFICATION = "the subagent's task notification"
+/** D616: the relaunch of a workflow's run, which settles the earlier
+ *  launch's subagents that had not ended. */
+export const NOTICED_BY_RELAUNCH = "the relaunch of its workflow's run (a new task under the same run)"
 /** A lane that waited for its run (D669) once every run it could be a lane
  *  of has ended, its run never learned (the owner's ruling of 2026-11-20):
  *  settled, never guessed into a run. */
@@ -733,12 +736,8 @@ export function settleSubagent(db: RegistryHandle, ref: { sessionId: string; age
 /** Settle every lane of a workflow run still live when the run's result
  *  arrives or the client stops listing it (D494/D635, D495, D523/D611):
  *  turn-limited, stalled and never-stopped subagents alike, at that moment
- *  and by that event. Returns how many.
- *
- *  Accepted for now and said so: an attempt of a launch the client stopped
- *  and then relaunched under the same run is settled at the relaunch's
- *  result, since the run still has a live launch when the Stop's list
- *  drops the first; its reading is right and the moment recorded is late. */
+ *  and by that event. Returns how many. A relaunch settles the earlier
+ *  launch's lanes before either can (settleLanesOfEarlierLaunch, D616). */
 export function settleLiveLanesOfRun(db: RegistryHandle, run: string, o: { at: number; by: string; keepReply?: boolean }): number {
   if (!hasRegistry(db) || !hasLegEnded(db) || !registryHasColumn(db, 'workflow_run')) return 0
   // D914: a settling a later list may undo (the client's list no longer
@@ -748,6 +747,25 @@ export function settleLiveLanesOfRun(db: RegistryHandle, run: string, o: { at: n
     `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${o.keepReply === true ? '' : releaseClause(db)}
       WHERE workflow_run = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,
   ).run(ENDED_NO_STOP, o.at, o.by, run, o.at) as { changes?: number }
+  return r.changes ?? 0
+}
+
+/** D616, ratified by D625: at a relaunch (the run's id under a new task
+ *  id), the earlier launch's subagents that had not ended are settled as
+ *  ended without a stop event, at the relaunch's moment and by it: the
+ *  client refuses a relaunch until they have exited. Only the run's own
+ *  lanes in the relaunching session's /clear chain (`sessions`), and only
+ *  those started (or resumed) before the relaunch's moment: a lane of the
+ *  new launch starts after its launch, a lane of another run or session is
+ *  never touched. The reply a lane holds is kept, as a list's settling
+ *  keeps it, and released at the run's result (D914). Returns how many. */
+export function settleLanesOfEarlierLaunch(db: RegistryHandle, run: string, o: { at: number; sessions: readonly string[] }): number {
+  if (o.sessions.length === 0 || !hasRegistry(db) || !hasLegEnded(db) || !registryHasColumn(db, 'workflow_run')) return 0
+  const r = db.prepare(
+    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?
+      WHERE workflow_run = ? AND session_id IN (${o.sessions.map(() => '?').join(', ')}) AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL
+        AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} < ?`,
+  ).run(ENDED_NO_STOP, o.at, NOTICED_BY_RELAUNCH, run, ...o.sessions, o.at) as { changes?: number }
   return r.changes ?? 0
 }
 
