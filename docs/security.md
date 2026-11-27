@@ -190,6 +190,22 @@ writes tombstones *before* deleting rows, and refuses to evict at all
 when it cannot archive (`src/flat-store.ts`). Nothing is deleted
 silently.
 
+**Events waiting beside the store** (`src/persistence/pending-events.ts`,
+`src/hooks/gap-ledger.ts`): while the store cannot take an event or is
+being upgraded, a hook keeps the whole event (the prompt, the tool call)
+as a file in `held-events-pending.d` beside the store, with marks
+(`held-events-waiting`, `held-events-outage`, `held-events-told`), an
+earlier build's `held-events-pending.jsonl`, the lines the drain set aside
+(`held-events-set-aside.jsonl`) and the gap ledger (`hook-gaps.jsonl`).
+Where the store's own directory takes no file, the same names are kept in
+the system temp directory as `treecontext-<12 hex of the store path's
+hash>-<name>`, a name anyone can work out. The drain replays what it finds
+there as events, so a place is used only where it is a real directory or
+file (never a link), owned by this user, with no group or other write
+bit; a place that fails is left alone and `treecontext doctor` names it. A
+place treecontext makes there is `0o700`. Windows has no such check (its
+temp directory is per user).
+
 **Output shielding** (`src/server/shielding.ts`, off by default): when
 `--shield-threshold` is set above 0, an oversize `query` or `export`
 response is written to a file and the agent receives a compact

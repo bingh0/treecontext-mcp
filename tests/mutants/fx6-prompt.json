@@ -1,0 +1,101 @@
+[
+ {
+  "name": "C-1: a held prompt is named by its prompt id alone",
+  "file": "src/persistence/held-events.ts",
+  "find": "return [event, session, 'prompt', promptId, createHash('sha256').update(typeof text === 'string' ? text : '').digest('hex')]",
+  "replace": "return [event, session, 'prompt', promptId]",
+  "test": "tests/held-events-recovery.test.ts",
+  "filter": "C-1",
+  "note": "fx6-prompt, D1150, 2026-11-26"
+ },
+ {
+  "name": "C-1: two prompts of one turn, the upgrade's window, lose the second",
+  "file": "src/persistence/held-events.ts",
+  "find": "return [event, session, 'prompt', promptId, createHash('sha256').update(typeof text === 'string' ? text : '').digest('hex')]",
+  "replace": "return [event, session, 'prompt', promptId]",
+  "test": "tests/held-events-prompt-turn.test.ts",
+  "filter": "upgrade's window",
+  "note": "fx6-prompt, D1150, 2026-11-26"
+ },
+ {
+  "name": "C-3: the temp place is trusted whatever its mode",
+  "file": "src/hooks/gap-ledger.ts",
+  "find": "return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o022) === 0",
+  "replace": "return !st.isSymbolicLink() && st.uid === uid",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "open to group or others",
+  "note": "fx6-prompt, D1151, 2026-11-26"
+ },
+ {
+  "name": "C-3: the temp place is trusted whoever owns it",
+  "file": "src/hooks/gap-ledger.ts",
+  "find": "return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o022) === 0",
+  "replace": "return !st.isSymbolicLink() && (st.mode & 0o022) === 0",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "owned by another user",
+  "note": "fx6-prompt, D1151, 2026-11-26"
+ },
+ {
+  "name": "C-3: the ledger's places keep an untrusted temp place",
+  "file": "src/hooks/gap-ledger.ts",
+  "find": "return tempPlaceTrusted(inTemp) ? [beside, inTemp] : [beside]",
+  "replace": "return [beside, inTemp]",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "open to group or others",
+  "note": "fx6-prompt, D1151, 2026-11-26"
+ },
+ {
+  "name": "C-3: the doctor's list of untrusted places is empty",
+  "file": "src/hooks/gap-ledger.ts",
+  "find": "    if (!tempPlaceTrusted(inTemp)) out.push(inTemp)",
+  "replace": "    void inTemp",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "open to group or others",
+  "note": "fx6-prompt, D1151, 2026-11-26"
+ },
+ {
+  "name": "C-3: a claimed ledger file in the temp directory is read unchecked",
+  "file": "src/hooks/gap-ledger.ts",
+  "find": "      if (path !== join(dirname(dbPath), file) && !tempPlaceTrusted(f)) continue\n",
+  "replace": "      void tempPlaceTrusted\n",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "claimed",
+  "note": "fx6-prompt, D1151, 2026-11-26"
+ },
+ {
+  "name": "S-1: group write is trusted",
+  "file": "src/hooks/gap-ledger.ts",
+  "find": "return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o022) === 0",
+  "replace": "return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o002) === 0",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "0770",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
+ },
+ {
+  "name": "S-2: the doctor is silent about an untrusted place",
+  "file": "src/server/installer.ts",
+  "find": "    if (untrusted.length > 0) {",
+  "replace": "    if (untrusted.length < 0) {",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "the doctor names",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
+ },
+ {
+  "name": "R-1: the place is not checked again after the mkdir",
+  "file": "src/persistence/pending-events.ts",
+  "find": "    if (!stillTrusted(root, dbPath)) return false\n",
+  "replace": "    void stillTrusted\n",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "between the check and the mkdir",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
+ },
+ {
+  "name": "P3-1: the existence check trusts a temp place whatever its mode",
+  "file": "src/persistence/pending-events.ts",
+  "find": "if (st.isDirectory() && tempStatTrusted(st)) return true",
+  "replace": "if (st.isDirectory()) return true",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "looks once",
+  "note": "fx6-prompt second pass, D1151, 2026-11-26"
+ }
+]

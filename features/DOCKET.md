@@ -7517,3 +7517,20 @@ D1182 2026-11-26 [I]
   serves: N33
   touches: D513 D514 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding E-1: D513's "after a headless session's exit no captured event is left waiting outside the journal" and D514 are not built (the register says so, tests/journal/wip-register.ts); the fix is the words; a last drain at shutdown would be a build of its own
+D1150 2026-11-26 [I]
+  pre:   two prompts of one turn that both wait beside the store (the upgrade's window, an outage), as a workflow's result and its relaunch's result, or a typed prompt and a background task's notification, which the client gives one prompt id [I]
+  trig:  the drain replays what waited [I]
+  resp:  each is held and replayed once, as its own event: a held prompt is named by the client's prompt id and its text together, so a second copy of one delivery (the same words) is held once and two prompts of one turn are two; none is dropped as "replayed before" with no row, no close and no gap [I]
+  sib:   none -- a prompt id read as the name of one prompt, when the recordings show it names a turn, is what this prevents, not a behaviour
+  serves: N33 N34 N37
+  touches: D563 D564 D588 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding C-1: two recorded pairs share a prompt id (2.1.328 workflow-relaunch-of-finished-run, lines 15 and 19; 2.1.327 agent-tool-failures-and-turn-limits, lines 3 and 25); built in persistence/held-events.ts occurrenceOf, tests/held-events-recovery.test.ts and tests/held-events-prompt-turn.test.ts
+
+D1151 2026-11-26 [I]
+  pre:   a store's waiting events, their marks and the gap ledger kept in the shared temp directory (the store's own directory taking no file), under a name anyone can work out from the store's path [I]
+  trig:  the drain, the hooks or the doctor meet that place [I]
+  resp:  the place is read, replayed, written or swept only where it is a real directory or file (not a link), owned by this user, with no group or other write; a place that fails is left alone, nothing in it is replayed, and the doctor names it; a place treecontext makes there is made closed to others; where the platform has no user id (Windows, whose temp directory is per user) the check holds [I]; the place is looked at again after it is made, and a gap ledger line in it is appended without following a link, since another user may swap it in between; when the store's own directory refuses files and the temp place fails the check, the event is not kept and no gap is written for it, so the doctor's warn is the only voice then [I]
+  sib:   none -- an event another user planted in the temp directory replayed as the developer's own words is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D564 D1150 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding C-3, taking its preferable fix (the check) over the fence; built in hooks/gap-ledger.ts (tempPlaceTrusted, ledgerPaths) with the doctor's "Held events place" line (server/installer.ts); anyWaiting still looks at the raw paths, so an untrusted place costs a hook one more look and nothing more

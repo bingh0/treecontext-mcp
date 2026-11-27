@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ledgerPaths } from '../hooks/gap-ledger.js'
+import { ledgerPaths, rawLedgerPaths } from '../hooks/gap-ledger.js'
 import { makeSessionDir, pendingDirExists, sessionDirExists, sessionDirName } from './pending-events.js'
 
 /** The directory beside the store whose files named, in earlier builds of
@@ -33,7 +33,7 @@ export function markSessionWaiting(dbPath: string, sessionId: string): void {
 /** Whether any event waits beside the store at all: the cheap check a hook
  *  makes before it reads its session's chain. */
 export function anyWaiting(dbPath: string): boolean {
-  return pendingDirExists(dbPath) || [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)].some((p) => existsSync(p))
+  return pendingDirExists(dbPath) || [...rawLedgerPaths(dbPath, WAITING_SESSIONS_DIR), ...rawLedgerPaths(dbPath, OUTAGE_SESSIONS_DIR)].some((p) => existsSync(p))
 }
 
 /** Beside the store: the sessions an outage marked (D564), each with the

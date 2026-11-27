@@ -32,7 +32,7 @@
  *    or whose rows did not land, or whose unlink failed, is read again by
  *    the next tick, the gap ids keeping its rows single.
  */
-import { appendFileSync, readFileSync, renameSync, unlinkSync, existsSync, readdirSync } from 'node:fs'
+import { openSync, closeSync, writeFileSync, readFileSync, renameSync, unlinkSync, existsSync, readdirSync, lstatSync, constants as fsConstants } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -101,19 +101,67 @@ export function gapLedgerPaths(dbPath: string): string[] {
   return ledgerPaths(dbPath, GAP_LEDGER_FILE)
 }
 
-/** A ledger kept beside a store under `file` (the gap ledger's, or the
- *  held events' pending one, persistence/held-events.ts): beside the store,
- *  else in the temp directory under a name keyed by the store's path. */
-export function ledgerPaths(dbPath: string, file: string): string[] {
+/** Whether a thing in the shared temp directory is this user's own and
+ *  closed to others (C-3): not a link, owned by this user, no group or
+ *  other write bit. Absent counts as fine (it will be made, 0700); where
+ *  the platform has no uid (Windows, whose temp directory is per user) the
+ *  check holds. */
+export function tempPlaceTrusted(path: string): boolean {
+  if (typeof process.getuid !== 'function') return true
+  let st
+  try { st = lstatSync(path) } catch { return true }
+  return tempStatTrusted(st)
+}
+
+/** The same test on an lstat the caller already holds (one lstat serves the
+ *  existence check and the trust check: P3-1). */
+export function tempStatTrusted(st: { isSymbolicLink(): boolean; uid: number; mode: number }): boolean {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null
+  if (uid === null) return true
+  return !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o022) === 0
+}
+
+/** The places a ledger `file` of a store may be kept, trusted or not: the
+ *  store's own directory, then the temp directory under a name keyed by the
+ *  store's path. For an existence check only; what is read, replayed or
+ *  written goes through ledgerPaths. */
+export function rawLedgerPaths(dbPath: string, file: string): string[] {
   const keyed = createHash('sha1').update(dbPath).digest('hex').slice(0, 12)
   return [join(dirname(dbPath), file), join(tmpdir(), `treecontext-${keyed}-${file}`)]
 }
 
+/** A ledger kept beside a store under `file` (the gap ledger's, or the
+ *  held events' pending one, persistence/held-events.ts): beside the store,
+ *  else in the temp directory under a name keyed by the store's path, and
+ *  there only where tempPlaceTrusted (C-3: a place another user made, or a
+ *  link, is not read, replayed or written; the doctor says so). */
+export function ledgerPaths(dbPath: string, file: string): string[] {
+  const [beside, inTemp] = rawLedgerPaths(dbPath, file) as [string, string]
+  return tempPlaceTrusted(inTemp) ? [beside, inTemp] : [beside]
+}
+
+/** The temp places of a store's ledgers that exist and fail the check. */
+export function untrustedTempPlaces(dbPath: string, files: readonly string[]): string[] {
+  const out: string[] = []
+  for (const file of files) {
+    const inTemp = rawLedgerPaths(dbPath, file)[1]!
+    if (!tempPlaceTrusted(inTemp)) out.push(inTemp)
+  }
+  return out
+}
+
 /** Append one line to the first of a store's ledgers that takes it. */
 export function appendLedgerLine(dbPath: string, file: string, line: string): boolean {
+  const inTemp = rawLedgerPaths(dbPath, file)[1]
   for (const path of ledgerPaths(dbPath, file)) {
     try {
-      appendFileSync(path, line.endsWith('\n') ? line : `${line}\n`, { mode: 0o600, flag: 'a' })
+      // In the shared temp directory a link planted after the check is not
+      // followed (R-1).
+      const nofollow = path === inTemp && typeof fsConstants.O_NOFOLLOW === 'number'
+      const fd = nofollow
+        ? openSync(path, fsConstants.O_APPEND | fsConstants.O_CREAT | fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW, 0o600)
+        : openSync(path, 'a', 0o600)
+      try { writeFileSync(fd, line.endsWith('\n') ? line : `${line}\n`) } finally { closeSync(fd) }
       return true
     } catch { /* the next place */ }
   }
@@ -144,6 +192,7 @@ export function claimLedgerLines(dbPath: string, file: string, opts: { graceMs?:
       const at = Number(name.slice(prefix.length).split('-')[0])
       if (!Number.isFinite(at) || now - at < grace) continue
       const f = join(dirname(path), name)
+      if (path !== join(dirname(dbPath), file) && !tempPlaceTrusted(f)) continue
       let text: string
       try { text = readFileSync(f, 'utf8') } catch { continue }
       read.push(f)

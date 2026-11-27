@@ -6744,8 +6744,18 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     // land failed (each has its "[capture gap]" entry), and those still
     // waiting from an upgrade's window for this version's drain to replay
     // them (hooks/door-wait.ts). Silent when there are none.
-    const { setAsideLines, readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } = await import('../persistence/held-events.js')
+    const { setAsideLines, readPendingLines, heldEventOfLine, DOOR_EVENT_KIND, untrustedHeldPlaces } = await import('../persistence/held-events.js')
     const aside = setAsideLines(dbPath)
+    // C-3: a place in the shared temp directory that is not this user's own
+    // is never read or replayed; say so.
+    const untrusted = untrustedHeldPlaces(dbPath)
+    if (untrusted.length > 0) {
+      results.push({
+        check: 'Held events place', status: 'warn',
+        detail: `${boundStore}: ${untrusted.join(' and ')} in the shared temp directory ${untrusted.length === 1 ? 'is' : 'are'} not read: not a plain directory or file owned by this user and closed to group and others, so treecontext does not trust what is in ${untrusted.length === 1 ? 'it' : 'them'}`,
+        fix: `Look at who made ${untrusted.length === 1 ? 'it' : 'them'}, remove ${untrusted.length === 1 ? 'it' : 'them'} when it is not yours to keep, or set TMPDIR to a directory of your own`,
+      })
+    }
     let waiting = 0
     // D564, D588: events that met the store unable to be written wait the
     // same way, told apart by the refusal they met (the line beside a

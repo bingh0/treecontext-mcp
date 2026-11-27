@@ -86,6 +86,29 @@ describe('a held event\'s identity (#5)', () => {
     } finally { db.close() }
   })
 
+  it('C-1: two prompts of one turn share a prompt id (the recordings) and are two held occurrences; a second copy of either is still held once', () => {
+    const pairs: Array<[string, string, number, number]> = [
+      ['2.1.328', 'workflow-relaunch-of-finished-run.ndjson', 15, 19],
+      ['2.1.327', 'agent-tool-failures-and-turn-limits.ndjson', 3, 25],
+    ]
+    for (const [version, file, a, b] of pairs) {
+      // The recording's line numbers count its events (1-based); a prompt is found by its line.
+      const lines = readFileSync(join(resolve('tests/fixtures/claude-code-hooks'), version, file), 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
+      const [first, second] = [lines[a - 1]!, lines[b - 1]!]
+      expect(first['hook_event_name']).toBe('UserPromptSubmit')
+      expect(second['hook_event_name']).toBe('UserPromptSubmit')
+      expect(first['prompt_id']).toBe(second['prompt_id'])
+      expect(first['prompt']).not.toBe(second['prompt'])
+      const { path } = store('held-id-turn-')
+      const db = openNodeSqlite(path)
+      try {
+        const held = (input: Record<string, unknown>, at: number): boolean =>
+          insertHeldEvent(db, { kind: DOOR_EVENT_KIND, sessionId: String(input['session_id']), payload: JSON.stringify(input), receivedAt: at, cut: null, ledgerId: eventLedgerId(DOOR_EVENT_KIND, input, at) })
+        expect([held(first, 100), held(second, 110), held(first, 120), held(second, 130)]).toEqual([true, true, false, false])
+      } finally { db.close() }
+    }
+  })
+
   it('a prompt with no prompt id that only mentions the element keeps a receipt\'s own id; one that is a notification is named by its text', () => {
     const mention = { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'Explain the <task-notification> element.' }
     expect(eventLedgerId(DOOR_EVENT_KIND, mention, 1)).not.toBe(eventLedgerId(DOOR_EVENT_KIND, mention, 2))
