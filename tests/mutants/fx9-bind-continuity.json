@@ -1,0 +1,20 @@
+[
+ {
+  "name": "D650: a compaction's start retires the subagents it finds live (lanes and counts change at a compaction)",
+  "file": "src/hooks/session-start.ts",
+  "find": "        if (source !== 'compact') {\n          // At a store this build's door cannot act on yet (door-wait.ts),",
+  "replace": "        if (true) {\n          // At a store this build's door cannot act on yet (door-wait.ts),",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a compaction while a workflow runs leaves the run's lanes and counts",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D650: the client's summarizer report is kept as a subagent summary, not marked as the client's internal summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "internal = subagentOf(db, registeredAt!, ref.agentId) === null",
+  "replace": "internal = false",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a compaction while a workflow runs leaves the run's lanes and counts",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ }
+]

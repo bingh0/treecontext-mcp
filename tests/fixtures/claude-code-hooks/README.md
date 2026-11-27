@@ -672,3 +672,34 @@ each session):
 | `terminal-branch-then-exit-with-subagents-running.ndjson` | 28 lines, 2 sessions (the original `e72d1ec2`, 26 lines; the branch `d6af9808`, 2 lines). A workflow of 3 `workflow-subagent` (`SubagentStart` 9, 11, 12): `fast` finishes (`SubagentStop` 20); `slow1` and `slow2` are inside `sh pause.sh 90` (`PreToolUse` 21 and 25; `slow2` read `pause.sh` first, 22 to 24); the original's `Stop` (16) lists the workflow `running`. `/branch`: `SessionEnd` `resume` at 26, `SessionStart` `fork` at 27 under a new id, with the same `prompt_id` as the end (and `session_title` ending `(Branch)`, `seconds_since_last_response` 8, `context_tokens` 45645, no `InstructionsLoaded`). Then `SessionEnd` `prompt_input_exit` at 28, about six seconds after the branch started. Nothing follows: no `PostToolUse` or `SubagentStop` for the two carried subagents under either id, and no notification. The main agent read `pause.sh` first with `cat` (4 to 6). The run's journal holds only `fast`'s result; there is no run record (no session saw the run finish). No untyped `SubagentStop` in this recording. |
 | `terminal-branch-then-clear-with-subagents-running.ndjson` | 52 lines, 3 sessions (the original `ef7d95fc`, 21 lines; the branch `ef004da1`, 2; the third `4db641ad`, 29). The same up to the branch: `SessionEnd` `resume` 21, `SessionStart` `fork` 22 (`seconds_since_last_response` 3, `context_tokens` 45125). Then `/clear` in the branch, about five seconds later: `SessionEnd` `clear` 23, `SessionStart` `clear` 24 under a third id (no `model`; its `session_title` still ends `(Branch)`). Under the third id arrive the two subagents' `PostToolUse` (25, 28), `PostToolBatch` (26, 29), `SubagentStop` (27, 30) and the notification (31, `completed`, result `["quick","slow1","slow2"]`, with the original's tool-use id and paths). Then an `InstructionsLoaded` (32) and three calls of the main agent's own: `ToolSearch` (33, 34), `treecontext_status` (36, 37: the scratch store `rec5f-3b2b30`, 11 nodes, no resume pointers) and `treecontext_query` (39, 40: four rows of the probe's own earlier turns, three under the original's session id and the notification under the third's), its orientation reply (42 to 51), and `SessionEnd` `prompt_input_exit` 52. The third session's `Stop` (51) lists no background task: the workflow had finished. The original's `Stop` (14) listed it `running`. The journal is under the original's folder (the `fast` result under the original's session id, the two slow ones' under the third's); the run record is under the third's. No untyped `SubagentStop`. |
 | `terminal-fork-copy-takes-a-turn-then-stopped.ndjson` | 37 lines, 2 sessions (the original `598c6e4a`, 31 lines; the copy `fcdf3c67`, 6). A workflow with 240-second pauses (`SubagentStart` 6, 8, 9; `fast` stops at 15; `PreToolUse` 16, 17; the original's `Stop` 11 lists the workflow `running`). `/fork`: `SessionStart` `fork` at 18 under a new id (no `model`, `seconds_since_last_response` 6, `context_tokens` 45082); the original gets no `SessionEnd` and no pause in its own events. The copy takes one prompt, `say hello` (20), and answers that the background workflow is still running (21); its `Stop` (22) carries `background_tasks` as an empty list, while the original's workflow is still running. The copy ends with `SessionEnd` `other` at 23 (`claude stop`), 168 seconds before the original's subagents return. The original then gets the two subagents' `PostToolUse` (24, 26), `PostToolBatch` (25, 27), `SubagentStop` (28, 29) and the notification (30, `completed`), answers (31 to 33; the `Stop` at 33 lists no background task), takes a `say hello` (34 to 36) and ends `prompt_input_exit` (37). The run took 244 seconds. Journal and run record are both under the original's folder. No untyped `SubagentStop`. |
+
+## 2.1.332 (recorded 2026-11-27, Linux)
+
+Recordings of sessions TYPED BY A SCRIPT (D1223: a session typed by a script
+is a recording). The script (`drive/scenarios/<name>.py`, in the recorder's
+own folder, not committed) starts the client in a terminal it drives, pastes
+each prompt and types each slash command (`/compact`, `/clear`) as a developer
+would, and waits on the hook dump for what the next step needs. The client was
+`claude --model sonnet --permission-mode auto`, so the main agent ran on
+sonnet and every workflow subagent on haiku; the owner's own configuration was
+loaded, so `InstructionsLoaded` names the user's instruction file (the path
+only). The version of each session was read from the client's own transcripts
+(the `version` field, `2.1.332` on every line), not assumed. Each `.ndjson` is
+the dump files in name order, one payload per line, as in the sets above.
+`run-files/<recording>/` holds the client's own run files of the workflow, as
+in 2.1.327: each run's `journal.jsonl` and run record, nothing else.
+
+Scrubbed as the sets above, the same five substitutions in the same order (the
+client's folder name for the scratch path, the scratch directory, the
+configuration directory, the home directory, the user name as a whole word);
+the sixth, the sign-in notice, did not occur. The scratch directory of each
+recording was a folder of its own under the recorder's tree, so it reads
+`/probe/work`. `/tmp/claude-1000/...` paths are kept, as before. Every line of
+every file here was read before it was committed (D577): the prompts (the
+pasted scripts), every final message, and the compaction summary the client's
+summarizer wrote; none names the owner, a path outside the test folder or
+project material. `npm run release-scan` was run with the files staged.
+
+| Recording | What it shows |
+| --- | --- |
+| `compact-during-workflow.ndjson` | Script `compact-during-workflow.py`. 43 lines, 1 session. A workflow of 3 `workflow-subagent` (`SubagentStart` 5, 7, 8): `fast` ends (`SubagentStop` 20, its hand-back `quick`); `slow1` and `slow2` are inside `sh pause.sh 70` (`PreToolUse` 15, 16). `/compact` typed: an untyped helper's `SubagentStop` (`agent_type` `""`, message `/compact`, line 12, before the compaction), `PreCompact` (`trigger` `manual`, 21), the summarizer's own `SubagentStop` (`agent_type` `""`, the report, 22), `SessionStart` `source` `compact` (23), `PostCompact` (24, its `compact_summary` the same text as line 22's message). The two slow subagents then stop (29, 33), the notification arrives (34), `Stop` (41). |

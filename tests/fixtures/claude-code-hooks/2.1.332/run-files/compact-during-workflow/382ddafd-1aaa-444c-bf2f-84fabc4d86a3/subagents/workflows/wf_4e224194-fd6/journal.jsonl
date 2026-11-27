@@ -1,0 +1,7 @@
+{"type":"launched"}
+{"type":"started","key":"v2:d214ecbb298895b36b630397a3245670ca4714259759d415b0ed400a5271350f","agentId":"a49b79f31dc29315b","label":"fast","phase":"Run"}
+{"type":"started","key":"v2:7ae6b3262cfcd70253f685a3dab49f00d4ead1a90994168b81c6196996f08bbe","agentId":"ac2859985a542710b","label":"slow1","phase":"Run"}
+{"type":"started","key":"v2:71e42d404e93be116734ff9efac66924f96cedf69696e983cda3d7a45396c0a5","agentId":"a611b733f3d8da2f1","label":"slow2","phase":"Run"}
+{"type":"result","key":"v2:d214ecbb298895b36b630397a3245670ca4714259759d415b0ed400a5271350f","agentId":"a49b79f31dc29315b","result":"quick","remoteControlDeviceReport":false,"toolsUsed":["Bash","SubagentHandback"],"sessionId":"382ddafd-1aaa-444c-bf2f-84fabc4d86a3"}
+{"type":"result","key":"v2:7ae6b3262cfcd70253f685a3dab49f00d4ead1a90994168b81c6196996f08bbe","agentId":"ac2859985a542710b","result":"slow1","remoteControlDeviceReport":false,"toolsUsed":["Bash","SubagentHandback"],"sessionId":"382ddafd-1aaa-444c-bf2f-84fabc4d86a3"}
+{"type":"result","key":"v2:71e42d404e93be116734ff9efac66924f96cedf69696e983cda3d7a45396c0a5","agentId":"a611b733f3d8da2f1","result":"The `sh pause.sh 70` command finished with no output and no error, so the wait is complete.\n\nslow2","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"382ddafd-1aaa-444c-bf2f-84fabc4d86a3"}

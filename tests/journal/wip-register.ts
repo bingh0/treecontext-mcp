@@ -446,7 +446,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "a session that ends with the reason <reason> while its workflow's run is open leaves the run open",
-      "a compaction while a workflow runs leaves the run's lanes and counts as they were",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
       "a workflow launched before a /clear that <event> reads <reads> when the new session's list <list>",

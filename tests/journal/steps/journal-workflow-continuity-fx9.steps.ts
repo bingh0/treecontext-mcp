@@ -1,0 +1,126 @@
+/**
+ * journal-workflow-continuity: the scenarios bound in the fx9 round, each
+ * from a recording made by driving the client with a script (D1223: a
+ * session typed by a script is a recording), ingested under
+ * tests/fixtures/claude-code-hooks/2.1.332 (its README table names the
+ * script of each, `drive/scenarios/<name>.py`).
+ *
+ * As the fx8 steps: every Given is a recorded session replayed event by
+ * event through the commands install wires (`replayRecordedSession`), the
+ * recorded line `i` of a scenario received at the hook's own clock
+ * BASE + i, so a moment the store holds names the line that caused it. A
+ * prefix of a recording is a session that has not got further. No payload
+ * is written by hand.
+ *
+ *  - compact-during-workflow (D650): a workflow of 3, "fast" ended at
+ *    line 20, "slow1" and "slow2" inside a call; /compact typed: PreCompact
+ *    at 21, the client's summarizer stopping at 22 (agent_type ""),
+ *    SessionStart (source compact) at 23, PostCompact at 24.
+ */
+import { expect } from 'vitest'
+import { type Registry } from 'gherkin-node-test/vitest'
+import { openCaptureWorld, drainStaging } from '../capture-harness.js'
+import { recordedSession, RECORDED_HOOK_EVENTS } from '../standins.js'
+import { workflowLaunchOf } from '../../../src/workflow-runs.js'
+import { OUTCOME_LIVE, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
+import { decodeContent } from '../../../src/persistence/content-codec.js'
+import { type Fx8World } from './journal-workflow-continuity-fx8.steps.js'
+import { yesterdayLocal, sql, fire, readRunAt, headOf, lanesOf } from './journal-workflow-continuity-ends.steps.js'
+
+void RECORDED_HOOK_EVENTS
+
+export interface Fx9World extends Fx8World {
+  /** The recording a fx9 scenario replays, its first lines, and the moments the steps fired them at. */
+  f9?: { version: string; file: string; events: Array<Record<string, unknown>>; run: string; names: Record<string, string>; at: Record<string, number>; before?: Record<string, unknown> }
+}
+
+const V332 = '2.1.332'
+const BASE = (): number => yesterdayLocal(10)
+const momentOf = (i: number): number => BASE() + i
+
+/** Replay a recording's lines 0 to `upTo` as the client sent them, line i at BASE + i, and keep its one workflow's ids ("s1".. in the order it starts them). */
+async function replayFirst(w: Fx9World, file: string, upTo: number): Promise<NonNullable<Fx9World['f9']>> {
+  await openCaptureWorld(w)
+  const events = recordedSession(V332, file)
+  fire(w, events, 0, upTo, momentOf(0))
+  await drainStaging(w)
+  const launches = events.slice(0, upTo + 1).flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)
+  expect(launches, 'one workflow launch in the replayed part').toHaveLength(1)
+  const started = events.slice(0, upTo + 1).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
+  const f9 = { version: V332, file, events, run: launches[0]!.run, names: Object.fromEntries(started.map((id, i) => [`s${i + 1}`, id])), at: {} as Record<string, number> }
+  w.f9 = f9
+  return f9
+}
+
+/** The first line at or after `from` whose event is `name` (and which `pick` takes). */
+function lineOf(events: Array<Record<string, unknown>>, name: string, from = 0, pick: (e: Record<string, unknown>) => boolean = () => true): number {
+  const i = events.findIndex((e, n) => n >= from && e['hook_event_name'] === name && pick(e))
+  expect(i, `the recording holds no ${name} from line ${from}`).toBeGreaterThan(-1)
+  return i
+}
+
+export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
+  // ── a compaction while a workflow runs (D650) ─────────────────────
+  const COMPACT = 'compact-during-workflow.ndjson'
+
+  reg.define(/^a workflow whose run "r1" has 3 subagents, 1 ended and 2 not yet ended, each with a lane$/, async (w: Fx9World) => {
+    const events = recordedSession(V332, COMPACT)
+    const f9 = await replayFirst(w, COMPACT, lineOf(events, 'PreCompact') - 1)
+    const lanes = sql<{ agent_id: string; stopped_at: number | null; ended: string | null }>(w, 'SELECT agent_id, stopped_at, ended FROM session_registry WHERE workflow_run = ?', f9.run)
+    expect(lanes.map((l) => l.agent_id).sort()).toEqual(Object.values(f9.names).sort())
+    expect(lanes.filter((l) => l.stopped_at !== null).map((l) => l.agent_id)).toEqual([f9.names['s1']])
+    expect(lanes.filter((l) => l.stopped_at === null && l.ended === null).map((l) => l.agent_id).sort()).toEqual([f9.names['s2']!, f9.names['s3']!].sort())
+    // Each has a lane of its own: its registration, and rows written under it (the fast one's call and hand-back).
+    expect(sql<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", f9.names['s1']!)[0]!.n).toBeGreaterThan(0)
+    f9.at['read'] = momentOf(lineOf(events, 'PostCompact')) + 600
+    f9.before = await readRunAt(w, f9.run, f9.at['read']!)
+  })
+
+  reg.define(/^the conversation is compacted and the compaction ends, the client's summarizer making its report$/, async (w: Fx9World) => {
+    const f9 = w.f9!
+    const pre = lineOf(f9.events, 'PreCompact')
+    const post = lineOf(f9.events, 'PostCompact')
+    // PreCompact, the summarizer's SubagentStop (agent_type ""), SessionStart (compact), PostCompact: the client's own events.
+    expect(f9.events.slice(pre, post + 1).map((e) => [e['hook_event_name'], e['agent_type'] ?? null, e['source'] ?? null])).toEqual([
+      ['PreCompact', null, null], ['SubagentStop', '', null], ['SessionStart', null, 'compact'], ['PostCompact', null, null]])
+    fire(w, f9.events, pre, post, momentOf(pre))
+    await drainStaging(w)
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees the same 3 lanes and the counts 1 ended and 2 "not yet ended" as before the compaction$/, async (w: Fx9World) => {
+    const f9 = w.f9!
+    const read = await readRunAt(w, f9.run, f9.at['read']!)
+    const head = headOf(read) as unknown as { counts: Record<string, number> }
+    const before = f9.before!
+    // What the read says now is what it said before the compaction ...
+    expect(JSON.stringify(read)).toBe(JSON.stringify(before))
+    // ... and that was the 3 lanes of the run's 3 subagents, 1 ended with its reply, 2 not yet ended.
+    expect(head.counts['subagents']).toBe(3)
+    expect(head.counts['ended_with_a_summary']).toBe(1)
+    expect(head.counts[OUTCOME_LIVE]).toBe(2)
+    const lanes = lanesOf(read)
+    expect(lanes.map((l) => [l.agent_id, l.outcome]).sort()).toEqual([
+      [f9.names['s1']!, OUTCOME_WITH_SUMMARY], [f9.names['s2']!, OUTCOME_LIVE], [f9.names['s3']!, OUTCOME_LIVE]].sort())
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the summarizer's report marked as the client's internal summary and not among the 3 subagents of "r1"$/, (w: Fx9World) => {
+    const f9 = w.f9!
+    const summarizer = f9.events[lineOf(f9.events, 'PreCompact') + 1]!
+    expect(summarizer['hook_event_name']).toBe('SubagentStop')
+    const report = String(summarizer['last_assistant_message'])
+    expect(report.length).toBeGreaterThan(200)
+    const rows = sql<{ content: string; metadata_json: string }>(w, "SELECT content, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'internal-summary'")
+      .map((r) => ({ text: decodeContent(r.content), meta: JSON.parse(r.metadata_json) as Record<string, unknown> }))
+    // The report is kept whole, marked as the client's own, written by the client (so is the one-word report of the client's other helper, "/compact", at line 12).
+    const internal = f9.events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] === '').map((e) => String(e['last_assistant_message']))
+    expect(internal).toHaveLength(2)
+    expect(rows.map((r) => r.text).sort()).toEqual(internal.sort())
+    expect(rows.map((r) => r.text)).toContain(report)
+    for (const r of rows) expect(r.meta['_writer']).toBe('claude-code')
+    // No subagent summary holds it, and it is no lane of the run: the run's lanes are the 3 it started.
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND content LIKE '<analysis>%'")).toEqual([])
+    const lanes = sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ?', f9.run)
+    expect(lanes.map((l) => l.agent_id).sort()).toEqual(Object.values(f9.names).sort())
+    expect(sql(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', String(summarizer['agent_id']))).toEqual([])
+  })
+}
