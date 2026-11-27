@@ -853,7 +853,7 @@ selected (D613, D614).
   the `/clear` successors the same way. [ruled: D860, D862, D885 to D907,
   D1040, D1050, D1065, D1140, D1141, D1155 to D1158]
 - **The fix round (2026-11-24 to 2026-11-27).** The install record's marks
-  (D1080 to D1084); the store's `-wal` and `-shm` files keep a read-only store's mode only while no connection has them open (D1090); a
+  (D1080 to D1084); a store made writable again records again: a same-user `-wal` or `-shm` file left at the read-only mode is given the store file's own mode before a read-write open (D1090); a
   stop's list judging nothing while no launch is open (D1100); two turns
   with the same words are two rows when a developer turn came between them
   (D1101, D1175); two prompts of one turn that wait beside the store are kept apart, by id and text (D1150); the shared

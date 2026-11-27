@@ -154,8 +154,9 @@ re-run it, Claude Code keeps summarising idle sessions.
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
 
-- The store's schema moves from 37 to 52 (migrations 038 to 052, all
-  additive) the first time a beta.5 server opens it, after the automatic
+- The store's schema moves from 37 to 52 (migrations 038 to 052: all
+  add to the schema, and 044, 045, 048, 049 and 050 also change rows already
+  there) the first time a beta.5 server opens it, after the automatic
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
   beside it (the number is the schema the store was at). beta.4 then
   refuses the store (`SchemaVersionError`), so going back to beta.4 means
@@ -202,8 +203,8 @@ re-run it, Claude Code keeps summarising idle sessions.
   (`carried_by`, `proc_from`) and carries the lines already in the store;
   051 keeps the moment of the newest list of background tasks a launch
   answered to (`list_seen_at`); 052 rebuilds two triggers of 050. All
-  are additive except that 049 and 050 change rows already there, and all
-  run behind the same copy.
+  add to the schema; 049 and 050 also change rows already there, as 044,
+  045 and 048 do; all run behind the same copy.
 - Between `install --force` and that first open, hooks meet a store still
   at the old schema. They never migrate it. Every event the new journal
   acts on (a workflow's launch and result, a subagent's start, stop and
@@ -1531,7 +1532,8 @@ the run says which part was archived and where. Events that wait beside
 the store (§8, "Held events") are kept in its directory (the temp
 directory where that takes no file), up to 32 MiB; past that an event is
 not kept and is a capture gap. A place in the shared temp directory is used
-only if it is a plain directory you own, closed to group and others; any
+only if it is not a link, is owned by you and gives no write access to
+group or others; any
 other is not read or replayed, and `treecontext doctor` names it (on a
 shared machine, set `TMPDIR` to a directory of your own).
 
@@ -1690,7 +1692,7 @@ to say.
   journal is unavailable".
 - **`Held events place`.** A place in the shared temp directory, worked
   out from the store's path, that is a link, belongs to another user or is
-  writable by others: nothing in it is read or replayed (`warn`). What to
+  writable by group or others: nothing in it is read or replayed (`warn`). What to
   do: check who made it, remove it if it is not yours, or set `TMPDIR` to
   a directory of your own.
 - **`Briefs`.** Each brief in effect with its role, run, key, how many days
