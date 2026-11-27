@@ -230,11 +230,11 @@ const kindRows = (w: Fx8World, kind: string, run: string): Array<{ created_at: n
  *  bookmark, the developer's turns, and the reminder to checkpoint. */
 const packetLinesIn = (ctx: string): { chapters: number; bookmarks: number; turns: number; other: string[] } => {
   const lines = ctx.split('\n')
-  const chapters = lines.filter((l) => /^Chapter summary, /.test(l)).length
-  const bookmarks = lines.filter((l) => /^Bookmark, /.test(l)).length
+  const chapters = lines.filter((l) => l.startsWith('Chapter summary, ')).length
+  const bookmarks = lines.filter((l) => l.startsWith('Bookmark, ')).length
   const turns = lines.filter((l) => /^ {2}- ".*" \(\d+ characters?\)$/.test(l)).length
   const other = lines.filter((l) => /^(Since the (bookmark|chapter summary):|No developer turn has arrived since|No chapter summary or bookmark exists for this session)/.test(l)
-    || l === CHAPTER_HOWTO || l === CHAPTER_NUDGE || /^Handoff /.test(l))
+    || l === CHAPTER_HOWTO || l === CHAPTER_NUDGE || l.startsWith('Handoff '))
   return { chapters, bookmarks, turns, other }
 }
 
