@@ -735,6 +735,7 @@ New facts these recordings hold:
 | `r13-resume-after-failure.ndjson` | `r13b-resume-after-failure-cap.py` | An Agent-tool subagent stopped by `max_output_tokens` (StopFailure), then resumed by SendMessage under the same agent id, making 1 call. |
 | `r14-one-subagent-beside-main.ndjson` | `r14-one-subagent-beside-main.py` | A workflow of 1 (one call, a 14 s pause) while the main agent makes 3 Bash calls. |
 | `r-legs.ndjson` | `r-legs.py` | Three briefs (general-purpose, reviewer, builder; run `login-rework`); an Agent-tool reviewer returns in the turn, an Agent-tool builder after it, a workflow subagent; each writes a checkpoint. |
+| `r-mix.ndjson` | `r-mix.py` | One workflow of 3 after a brief for `reviewer` (run `login-rework`, key `login-form`): `s1` (a `reviewer`) runs `treecontext run` (a worker session of its own, the second session id) and writes a checkpoint, then ends `s1`; `s2` (default) ends `s2`; `s3` (type `limited1`, `maxTurns` 1) makes 1 call and sends no stop. The result is `["s1","s2",""]`. Starts: reviewer, workflow-subagent, limited1; stops: reviewer and workflow-subagent only. The store name the worker printed (`work-3d6280`) had the probe folder's name in it: scrubbed to `work` like the folder. |
 
 The continuity recordings of this set, made and scrubbed the same way (the
 slash commands `/compact` and `/clear` typed by the script as a developer
