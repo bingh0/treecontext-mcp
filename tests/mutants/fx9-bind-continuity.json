@@ -34,5 +34,23 @@
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "is stopped in the session \"S2\" before it finishes",
   "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D540: a relaunch of a run the journal already holds adds no launch (the run stays stopped)",
+  "file": "src/flat-store.ts",
+  "find": "      if (o.launch.taskId !== null) {\n        const r = this.db.prepare(\n          `INSERT OR IGNORE INTO ${WORKFLOW_LAUNCHES_TABLE}",
+  "replace": "      if (o.launch.taskId !== null && runOpenOf(this.db, this.treeId, o.launch.run) === null) {\n        const r = this.db.prepare(\n          `INSERT OR IGNORE INTO ${WORKFLOW_LAUNCHES_TABLE}",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a workflow's run that has ended is open again when it is relaunched",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D540: a run reads by its first launch, not its newest (a relaunched run reads as it did before)",
+  "file": "src/workflow-run-census.ts",
+  "find": "const newest = launchRows.length > 0 ? launchRows[launchRows.length - 1] : undefined",
+  "replace": "const newest = launchRows.length > 0 ? launchRows[0] : undefined",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a workflow's run that has ended is open again when it is relaunched",
+  "note": "fx9-bind-continuity, 2026-11-27"
  }
 ]

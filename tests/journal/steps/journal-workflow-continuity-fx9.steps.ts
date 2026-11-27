@@ -18,7 +18,12 @@
  *    SessionStart (source compact) at 23, PostCompact at 24;
  *  - clear-then-stop (D610): a workflow of 3 launched in S1, "fast" ended
  *    at 16, the /clear at 18 and 19 (S2 starts), the main agent's TaskStop
- *    in S2 at 25 and 26, the Stop at 29 listing no task, no result.
+ *    in S2 at 25 and 26, the Stop at 29 listing no task, no result;
+ *  - stop-turn-relaunch (D540): a workflow of 3 ("fast" ended at 20), the
+ *    main agent's TaskStop at 25 and 26, the turn's Stop at 29 listing no
+ *    task (the run reads stopped before finishing), then the relaunch in a
+ *    turn of its own: Workflow with `resumeFromRunId` at 32 and 33, the same
+ *    run under a new task id.
  */
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
@@ -165,5 +170,53 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
     expect(launch!.unlisted_at! - momentOf(list), 'the moment is the list\'s').toBeGreaterThanOrEqual(0)
     expect(launch!.unlisted_at! - momentOf(list)).toBeLessThan(2)
     w.weAt = { ...w.weAt, noticed: launch!.unlisted_at! }
+  })
+
+  // ── a run that has ended, relaunched (D540) ───────────────────────
+
+  const RELAUNCH = 'stop-turn-relaunch.ndjson'
+  const stateOf = async (w: Fx9World, at: number): Promise<{ state: unknown; noticed: unknown }> => {
+    const facts = headOf(await readRunAt(w, w.f9!.run, at)).facts
+    return { state: facts['state'], noticed: facts['noticed_at'] }
+  }
+
+  reg.define(/^a workflow's run "r1" that reads "stopped before finishing"$/, async (w: Fx9World) => {
+    const events = recordedSession(V332, RELAUNCH)
+    const stop = lineOf(events, 'PreToolUse', 0, (e) => e['tool_name'] === 'TaskStop')
+    const list = lineOf(events, 'Stop', stop)
+    expect(listOf(events[list]!), 'the turn after the stop lists no task').toEqual([])
+    const f9 = await replayFirst(w, RELAUNCH, list)
+    f9.at['list'] = momentOf(list)
+    // The run reads as stopped, at the moment of the list: no result arrived, no relaunch yet.
+    const stopped = await stateOf(w, momentOf(list) + 600)
+    expect(stopped.state).toBe('stopped before finishing')
+    const noticedAt = Date.parse(String(stopped.noticed)) / 1000
+    expect(noticedAt - momentOf(list), 'noticed at the list\'s moment').toBeGreaterThanOrEqual(0)
+    expect(noticedAt - momentOf(list)).toBeLessThan(2)
+    expect(sql(w, 'SELECT task_id, ended_at FROM workflow_launches WHERE run = ?', f9.run)).toEqual([{ task_id: expect.any(String), ended_at: null }])
+  })
+
+  reg.define(/^the workflow is relaunched, naming the run "r1"$/, async (w: Fx9World) => {
+    const f9 = w.f9!
+    const first = lineOf(f9.events, 'UserPromptSubmit', f9.at['list']! - momentOf(0) + 1)
+    const launch = lineOf(f9.events, 'PostToolUse', first, (e) => e['tool_name'] === 'Workflow')
+    // The main agent's own call of the client's workflow tool, naming the run it resumes.
+    expect(f9.events[launch - 1]).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'Workflow', tool_input: { resumeFromRunId: f9.run } })
+    const again = workflowLaunchOf(f9.events[launch]!['tool_name'], f9.events[launch]!['tool_response'])
+    expect(again, 'the relaunch answered with a launch').not.toBeNull()
+    expect(again!.run, 'the same run').toBe(f9.run)
+    expect(again!.taskId, 'under a task of its own').not.toBe(sql<{ task_id: string }>(w, 'SELECT task_id FROM workflow_launches WHERE run = ?', f9.run)[0]!.task_id)
+    fire(w, f9.events, first - 1, launch, momentOf(first - 1))
+    await drainStaging(w)
+    f9.at['relaunch'] = momentOf(launch)
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it open again$/, async (w: Fx9World) => {
+    const f9 = w.f9!
+    expect(await stateOf(w, f9.at['relaunch']! + 600)).toEqual({ state: 'open', noticed: undefined })
+    // The run is one run, launched twice: the first launch still has its stop, the relaunch is the open one.
+    const launches = sql<{ task_id: string; unlisted_at: number | null; ended_at: number | null }>(w, 'SELECT task_id, unlisted_at, ended_at FROM workflow_launches WHERE run = ? ORDER BY launched_at, rowid', f9.run)
+    expect(launches).toHaveLength(2)
+    expect(launches.map((l) => [l.unlisted_at !== null, l.ended_at])).toEqual([[true, null], [false, null]])
   })
 }

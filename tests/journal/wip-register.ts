@@ -456,7 +456,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "<run> is still closed by hand through the tools",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",
-      "a workflow's run that has ended is open again when it is relaunched",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
       "a lane whose reply the records do not tie to its subagent is left without a summary",
       "a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call",
