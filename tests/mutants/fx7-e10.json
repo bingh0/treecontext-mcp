@@ -9,10 +9,10 @@
   "note": "fx7-e10, outside review finding E-10, 2026-11-27"
  },
  {
-  "name": "E-10: the copy's committed transcript names no via",
+  "name": "E-10: the copy's committed transcript names an unknown via",
   "file": "tests/fixtures/claude-code-hooks/2.1.330/transcripts/fcdf3c67-2466-4a1e-809b-99ea6c9eeab7.jsonl",
-  "find": ",\"via\":\"background\"",
-  "replace": "",
+  "find": "\"via\":\"background\"",
+  "replace": "\"via\":\"subprocess\"",
   "test": "tests/journal/shards/journal-forks.test.ts",
   "filter": "a /fork while a workflow runs records the copy",
   "note": "fx7-e10, outside review finding E-10, 2026-11-27"
