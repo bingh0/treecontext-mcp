@@ -30,6 +30,7 @@ import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs
 import { mcpOver, parseTool } from '../world.js'
 import { buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.js'
 import { briefsForPacket } from '../../../src/brief-policy.js'
+import { launchesOf } from './journal-workflow-briefs.steps.js'
 import { openRunsOf, composeRunsSection } from '../../../src/packet-runs.js'
 
 export interface WorkflowReadingWorld extends CaptureWorld {
@@ -60,6 +61,14 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   replies?: Record<string, Record<string, unknown>>
   files?: Record<string, string>
   firstWholeWroteFile?: boolean
+  /** D567's rows: the run of the Given, its subagents and how many of them
+   *  were briefed, and the briefed subagents' own final messages. */
+  handoffRun?: { subagents: number; briefed: number }
+  briefedSummaries?: string[]
+  /** The summary rows the journal holds of the run of 8 (D568, D589). */
+  summaries?: string[]
+  /** The moment of the last call a Given replayed (unix seconds). */
+  lastCallAt?: number
   /** D539's packet: the packet the real /clear handed the new session, and
    *  the subagents the recording had started and not stopped before it. */
   packet?: string
@@ -79,7 +88,7 @@ interface ClientLabel { text: string; mark: string }
 
 /** The shape of a read's `run_read` section, as the steps read it. */
 export interface RunReadOf {
-  facts: { run: string; label: ClientLabel | null; state: string; launched: string }
+  facts: { run: string; label: ClientLabel | null; state: string; launched: string; last_heard?: string }
   counts: Record<string, number>
   counts_of: string
   workers: { count: number; tree: unknown[] }
@@ -336,28 +345,59 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(rawJournal(w).filter((n) => n.metadata['kind'] === 'subagent-summary').map((n) => n.content)).toContain(AGENT_TOOL_SUMMARY)
   })
 
-  reg.define(/^(1) workflow runs with (1) subagents between them, each with a summary, (0) of which worked under a brief$/, async (w: WorkflowReadingWorld, runs: unknown, subagents: unknown, briefed: unknown) => {
-    const events = await replayWith(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+  // D567 outline, row 2 (1 run, 2 subagents, both briefed): the third launch
+  // of workflow-reviewers-one-then-one-then-two (2.1.330, wreviewthree): 2
+  // reviewers, each ending with a final message, under the brief the main
+  // agent wrote (the harness's here: the recorded brief was the probe
+  // machine's server's). Only the session's start and that launch are
+  // replayed, so the store holds the one run.
+  reg.define(/^(1) workflow runs with (1|2) subagents between them, each with a summary, (0|2) of which worked under a brief$/, async (w: WorkflowReadingWorld, runs: unknown, subagents: unknown, briefed: unknown) => {
+    const n = Number(subagents)
+    expect([n, Number(briefed)], 'the sizes a recording holds').toSatisfy((x: number[]) => (x[0] === 1 && x[1] === 0) || (x[0] === 2 && x[1] === 2))
+    let events: Array<Record<string, unknown>>
+    if (Number(briefed) === 0) {
+      events = await replayWith(w, '2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    } else {
+      events = recordedSession('2.1.330', 'workflow-reviewers-one-then-one-then-two.ndjson')
+      const { head, launches } = launchesOf(events)
+      const launch = launches[2]!
+      expect(launch.reviewers).toHaveLength(2)
+      expect(launch.defaults).toHaveLength(0)
+      const now = Date.now() / 1000
+      await w.store!.openRun({ run: 'login-rework', by: 'harness', at: now - 86_400 })
+      await w.store!.writeBrief('Review the one small item you are given and checkpoint what you found.', { run: 'login-rework', key: 'login-form', role: 'reviewer', by: 'harness', at: now - 86_400 })
+      clientRunFilesBeside(w, '2.1.330', 'workflow-reviewers-one-then-one-then-two.ndjson')
+      replayRecordedSession(w, events, { lines: (l) => l < head || (l >= launch.from && l <= launch.to) })
+      await drainStaging(w)
+      w.briefedSummaries = events.slice(launch.from, launch.to + 1).filter((e) => e['hook_event_name'] === 'SubagentStop' && launch.reviewers.includes(String(e['agent_id']))).map((e) => String(e['last_assistant_message']))
+      expect(w.briefedSummaries).toHaveLength(n)
+      events = events.slice(launch.from, launch.to + 1)
+    }
     const launches = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)
     expect(launches).toHaveLength(Number(runs))
-    expect(events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['last_assistant_message'] !== '')).toHaveLength(Number(subagents))
+    // A workflow subagent has a type; the client's own helper agents (a prompt
+    // suggestion) stop with none and are no subagent of the run.
+    expect(events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] !== '' && e['agent_type'] !== undefined && e['last_assistant_message'] !== '')).toHaveLength(n)
     w.run = launches[0]!.run
     w.label = launches[0]!.label!
-    noBrief(w)
-    expect(Number(briefed)).toBe(0)
+    w.handoffRun = { subagents: n, briefed: Number(briefed) }
+    if (Number(briefed) === 0) noBrief(w)
   })
 
   reg.define(/^A exports a handoff without choosing a form$/, async (w: WorkflowReadingWorld) => {
     await exportTo(w, 'handoff', {})
   })
 
-  reg.define(/^the file A commits holds the chapter summary, the general-purpose subagent's summary and the (0) briefed subagents' summaries$/, (w: WorkflowReadingWorld, briefed: unknown) => {
-    expect(Number(briefed)).toBe(0)
+  reg.define(/^the file A commits holds the chapter summary, the general-purpose subagent's summary and the (0|2) briefed subagents' summaries$/, (w: WorkflowReadingWorld, briefed: unknown) => {
+    expect(Number(briefed)).toBe(w.handoffRun!.briefed)
     const contents = nodesOf(w, 'handoff').map((n) => n.content)
     expect(contents).toContain(CHAPTER)
     expect(contents).toContain(AGENT_TOOL_SUMMARY)
-    // Nothing else of a summary: the workflow subagent's "one" is not there.
-    expect(nodesOf(w, 'handoff').filter((n) => n.metadata['kind'] === 'subagent-summary').map((n) => n.content)).toEqual([AGENT_TOOL_SUMMARY])
+    // The summaries the file holds are the general-purpose subagent's and
+    // exactly the briefed subagents' (the recorded final messages); the
+    // workflow subagent's "one" of the unbriefed row is not there.
+    expect(nodesOf(w, 'handoff').filter((n) => n.metadata['kind'] === 'subagent-summary').map((n) => n.content).sort())
+      .toEqual([AGENT_TOOL_SUMMARY, ...(w.briefedSummaries ?? [])].sort())
   })
 
   reg.define(/^the file A commits holds (1) run lines, each with the run's id, its label when known, when it ran and its counts$/, (w: WorkflowReadingWorld, runs: unknown) => {
@@ -367,13 +407,14 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(line.run).toBe(w.run)
     expect(line.label?.text).toBe(`"${w.label!}"`)
     expect(line.opened_at).toMatch(/^\d{4}-\d\d-\d\dT/)
-    expect(line.counts).toMatchObject({ subagents: 1, ended_with_a_summary: 1, under_a_brief: 0 })
+    expect(line.counts).toMatchObject({ subagents: w.handoffRun!.subagents, ended_with_a_summary: w.handoffRun!.subagents, under_a_brief: w.handoffRun!.briefed })
   })
 
-  reg.define(/^the tool's reply says (1) workflow subagents' summaries were left out and how to export a run$/, (w: WorkflowReadingWorld, left: unknown) => {
-    expect(Number(left)).toBe(1)
+  reg.define(/^the tool's reply says (0|1) workflow subagents' summaries were left out and how to export a run$/, (w: WorkflowReadingWorld, left: unknown) => {
+    // The subagents the file does not hold the summary of: those not under a brief.
+    expect(Number(left)).toBe(w.handoffRun!.subagents - w.handoffRun!.briefed)
     expect(w.replies!['handoff']!['workflow_summaries']).toBe(
-      "1 workflow subagent's summary was left out of this handoff: a workflow subagent's summary can quote whatever the subagent saw. "
+      `${String(left)} workflow subagent${Number(left) === 1 ? "'s summary was" : "s' summaries were"} left out of this handoff: a workflow subagent's summary can quote whatever the subagent saw. `
       + "Export one run with treecontext_export and run set to its id (the file holds each subagent's summary), or read a run in the conversation the same way without a path.")
   })
 
@@ -414,6 +455,133 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(text).not.toContain('answer')
     // step-lint: allow unearned-absence -- the Given reads both texts from the stored summary rows, so the needles are the rows' own words
     expect(text).not.toContain('zebra-quartz-71')
+  })
+
+  // ── D568, D589: the run of 8 subagents (workflow-subagent-endings, 2.1.327) ──
+  // 8 subagents started; 6 stopped with a summary, 2 of those with a
+  // structured reply (a StructuredOutput call, no final message: the
+  // summary row holds the reply's JSON); the other 2 never stopped (one
+  // type-limited, one refused by the client). None under a brief.
+  const STRUCTURED_REPLIES = ['{"answer":"x"}', '{"answer":"y"}']
+  const EIGHT = async (w: WorkflowReadingWorld, sizes: unknown[]): Promise<string[]> => {
+    expect(sizes.map(Number)).toEqual([8, 6, 2])
+    await endingsOf(w)
+    const events = recordedSession('2.1.327', 'workflow-subagent-endings.ndjson')
+    expect(events.filter((e) => e['hook_event_name'] === 'SubagentStart')).toHaveLength(8)
+    const stops = events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] === 'workflow-subagent')
+    expect(stops).toHaveLength(6)
+    expect(stops.filter((e) => e['last_assistant_message'] === undefined)).toHaveLength(2)
+    // The journal holds the 6 summaries, the two structured replies among them.
+    const held = rawJournal(w).filter((n) => n.metadata['kind'] === 'subagent-summary').map((n) => n.content)
+    expect(held).toHaveLength(6)
+    expect(held).toEqual(expect.arrayContaining(STRUCTURED_REPLIES))
+    return held
+  }
+
+  reg.define(/^developer A's store holding the workflow run "r7" of (8) subagents, (6) of them ending with a summary, (2) of those a structured reply, none under a brief$/, async (w: WorkflowReadingWorld, ...sizes: unknown[]) => {
+    w.summaries = await EIGHT(w, sizes)
+  })
+
+  reg.define(/^the file A commits holds neither of the (2) structured replies, and the tool's reply says (6) were left out$/, (w: WorkflowReadingWorld, structured: unknown, left: unknown) => {
+    expect(Number(structured)).toBe(STRUCTURED_REPLIES.length)
+    const contents = nodesOf(w, 'handoff').map((n) => n.content)
+    for (const reply of STRUCTURED_REPLIES) {
+      expect(contents).not.toContain(reply)
+      expect(fileOf(w, 'handoff')).not.toContain(reply)
+    }
+    // Nor any other of the 6 summaries: each was held, none is in the file.
+    expect(contents.filter((c) => w.summaries!.includes(c))).toEqual([])
+    const file = JSON.parse(fileOf(w, 'handoff')) as { workflow_summaries_left_out: { count: number } }
+    expect(file.workflow_summaries_left_out.count).toBe(Number(left))
+    expect(w.replies!['handoff']!['workflow_summaries']).toBe(
+      "6 workflow subagents' summaries were left out of this handoff: a workflow subagent's summary can quote whatever the subagent saw. "
+      + "Export one run with treecontext_export and run set to its id (the file holds each subagent's summary), or read a run in the conversation the same way without a path.")
+  })
+
+  reg.define(/^the workflow run "r7" of (8) subagents, (6) with a summary, (2) of those structured replies$/, async (w: WorkflowReadingWorld, ...sizes: unknown[]) => {
+    w.summaries = await EIGHT(w, sizes)
+  })
+
+  reg.define(/^an agent exports the run "r7" in its default form through the tools$/, async (w: WorkflowReadingWorld) => {
+    await exportTo(w, 'run', { run: w.run! })
+  })
+
+  reg.define(/^the file written holds each of the (6) subagents' summaries, as any run's default export does$/, (w: WorkflowReadingWorld, n: unknown) => {
+    const held = nodesOf(w, 'run').filter((x) => x.metadata['kind'] === 'subagent-summary').map((x) => x.content)
+    expect(held).toHaveLength(Number(n))
+    expect([...held].sort()).toEqual([...w.summaries!].sort())
+    expect(held).toEqual(expect.arrayContaining(STRUCTURED_REPLIES))
+  })
+
+  reg.define(/^the tool's reply says the file holds (6) subagents' replies and that they can quote whatever those subagents saw$/, (w: WorkflowReadingWorld, n: unknown) => {
+    expect(w.replies!['run']!['workflow_replies']).toBe(
+      `This file holds ${String(n)} subagents' replies, written for a script and not for a reader, and they can quote whatever those subagents saw: read them before the file is committed.`)
+  })
+
+  reg.define(/^the file is written on that one call and the tool's reply asks no acknowledgement$/, (w: WorkflowReadingWorld) => {
+    const reply = w.replies!['run']!
+    expect(reply['file']).toBe('handoffs/run.json')
+    expect(existsSync(join(projectOf(w), 'handoffs', 'run.json'))).toBe(true)
+    expect(reply['warning']).toBeUndefined()
+    expect(reply['written']).toBeUndefined()
+    expect(reply['message']).toMatch(/^Wrote \d+ entries of the run .* to handoffs\/run\.json\.$/)
+  })
+
+  // ── a read of an open run (terminal-clear-with-subagents-running, 2.1.330) ──
+  // A workflow of 3 launched, one subagent ending, then /clear while 2 are
+  // inside `sh pause.sh`; in the new session the slow subagent "adf8..."
+  // ("agent-a09" here) makes its last tool call and the replay stops there,
+  // before its stop: the run is open, the client's list (the new session's
+  // first Stop) names it running, and the subagent sent no stop. The moments
+  // are the test's own, set through the hook clock, one minute apart in
+  // each stage so that only the subagent's call can say the run's last
+  // moment: the launch and the first stage 10:00, the new session 10:10,
+  // the call 10:20.
+  const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
+  const A09 = 'adf8835b20cee5ad4'
+  const stageOf = (): number => {
+    const d = new Date(Date.now() - 86_400_000)
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 10, 0, 0).getTime() / 1000
+  }
+  reg.define(/^the workflow run "r7" still open after a \/clear, the client listing it as running, its subagent "agent-a09" having sent no stop and the journal last hearing from it at its last tool call after the \/clear$/, async (w: WorkflowReadingWorld) => {
+    const file = 'terminal-clear-with-subagents-running.ndjson'
+    const events = recordedSession('2.1.330', file)
+    const launchAt = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)
+    const launch = workflowLaunchOf(events[launchAt]!['tool_name'], events[launchAt]!['tool_response'])!
+    const clearAt = events.findIndex((e) => e['hook_event_name'] === 'SessionEnd' && e['reason'] === 'clear')
+    const newList = events.findIndex((e, i) => i > clearAt && e['hook_event_name'] === 'Stop')
+    // The new session's first list names the workflow, running.
+    expect((events[newList]!['background_tasks'] as Array<Record<string, unknown>>).find((t) => t['id'] === launch.taskId)).toMatchObject({ type: 'workflow', status: 'running' })
+    // The subagent's last tool call after the /clear, and no stop of its own before it.
+    const lastCall = events.map((e, i) => (i > clearAt && e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === A09 ? i : -1)).reduce((a, b) => Math.max(a, b), -1)
+    expect(lastCall).toBeGreaterThan(newList)
+    expect(events.findIndex((e, i) => i <= lastCall && e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === A09)).toBe(-1)
+    expect(events.findIndex((e, i) => i > lastCall && e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === A09), 'the recording goes on to its stop').toBeGreaterThan(lastCall)
+    Object.assign(w, { run: launch.run, label: launch.label, events })
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.330', file)
+    const t0 = stageOf()
+    const at = (line: number): number => (line <= clearAt ? t0 : line < lastCall ? t0 + 600 : t0 + 1200)
+    for (let line = 0; line <= lastCall; line++) {
+      replayRecordedSession(w, events, { lines: (l) => l === line, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at(line)) } })
+    }
+    await drainStaging(w)
+    w.lastCallAt = t0 + 1200
+  })
+
+  reg.define(/^the agent that reads the run sees "agent-a09" as "not yet ended", never "running", and the run last heard from at that call's moment$/, (w: WorkflowReadingWorld) => {
+    const rr = runReadOf(w)
+    expect(rr.facts.state).toBe('open')
+    const named = rr.named.find((n) => n.agent_id === A09)
+    expect(named, 'the read names the subagent').toBeDefined()
+    expect(named!.outcome).toBe('not yet ended')
+    // The client's word for the run was "running": the subagent's entry
+    // takes none of it.
+    // step-lint: allow unearned-absence -- the Given reads the client's list from the recording and finds the run "running" in it
+    expect(JSON.stringify(named)).not.toMatch(/running/i)
+    const d = new Date(w.lastCallAt! * 1000)
+    const p2 = (n: number): string => String(n).padStart(2, '0')
+    expect(rr.facts.last_heard).toBe(`${String(d.getFullYear())}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`)
   })
 
   // ── D591: the prompt travels only in a whole export ──────────────

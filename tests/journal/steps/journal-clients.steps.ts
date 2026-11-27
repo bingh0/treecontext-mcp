@@ -13,7 +13,9 @@ import { launcherCliPath } from '../../../src/server/installer.js'
 import { agyHooksPath, getAgent, getHookSettingsPath } from '../../../src/server/agents.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { TS_ROOT } from '../proc.js'
-import { writeFakeAgy } from '../standins.js'
+import { writeFakeAgy, recordedSession, runWorker, agyEventOf } from '../standins.js'
+import { openRunWorld, type RunWorld } from '../run-world.js'
+import { SUBAGENT_SUMMARY_KIND } from '../../../src/handoff.js'
 import { type InstallWorld, codexReading, tcCli, openInstallWorld, realAgy, agentConfigPath, mcpLauncherIn, setFakeCodex, pathWithoutCodex, putAgyOnPath, agyMcpList, layEarlierGeminiInstall } from '../install-harness.js'
 import { CODEX_APPROVALS_FLOOR } from '../../../src/server/codex-client.js'
 import { failedRunLine } from '../../../src/first-moment.js'
@@ -1048,6 +1050,96 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
   reg.define(new RegExp(`^the developer sees doctor's row for Antigravity CLI (${Object.keys(AGY_SAYS).map(esc).join('|')})$`), (w: ClientsWorld, say: unknown) => {
     AGY_SAYS[String(say)]!(w)
   })
+  // ── D414, D384: a headless agy worker that returns nothing (agy 1.5.3) ──
+  //
+  // The recording (tests/fixtures/agy-hooks/1.5.3/headless-refusal.*): `agy -p`
+  // under agy's default, `toolPermission` absent, asked to run a shell
+  // command: agy fired SessionStart and PreInvocation and nothing more,
+  // printed nothing, wrote one line on its error stream and exited 0. The
+  // worker is the stand-in headless process of the ticket door's scenarios
+  // (tests/helpers/standin-worker.ts), told to do what the recording shows
+  // agy did, its error line read from the recording; the door is the real
+  // `treecontext run` wrapper, the summary row read off the store file. The
+  // README's part and doctor's row are read as the developer reads them,
+  // doctor from a real install under a redirected HOME with the real agy on
+  // PATH and no permission preset set.
+  const REFUSAL = join(TS_ROOT, 'tests', 'fixtures', 'agy-hooks', '1.5.3', 'headless-refusal.stderr.txt')
+  const rw = (w: ClientsWorld): RunWorld => w as unknown as RunWorld
+  reg.define(/^an `agy -p` worker, as Antigravity sends its events, under agy's default with no permission preset set, that reaches for a shell command no rule of agy's allows$/, async (w: ClientsWorld) => {
+    const events = recordedSession('1.5.3', 'headless-refusal.ndjson', 'agy')
+    const names = events.map((e) => String(agyEventOf(e)))
+    expect(names, 'the recording holds agy\'s start and its first invocation and nothing after').toEqual(['SessionStart', 'PreInvocation'])
+    const prompt = String(events[0]!['lastUserInput'])
+    expect(prompt, 'the recorded prompt asks for a shell command').toMatch(/Run the shell command: ls \/no-such-path-agy-rec/)
+    const stderr = readFileSync(REFUSAL, 'utf8')
+    expect(stderr).toMatch(/^jetski: no output produced — a tool required the "command" permission/)
+    await openRunWorld(rw(w))
+    const r = rw(w)
+    r.facts!['refusal'] = { names, prompt, stderr }
+    // The developer's agy: installed, wired, its settings setting no preset (agy's default).
+    w.clientName = 'Antigravity CLI'
+    await openInstallWorld(w, [])
+    putAgyOnPath(w)
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    setAgyPreset(w, undefined)
+    expect(JSON.parse(readFileSync(agySettingsFile(w), 'utf8')) as Record<string, unknown>).not.toHaveProperty('toolPermission')
+  })
+
+  reg.define(/^the worker's run through `treecontext run` ends$/, async (w: ClientsWorld) => {
+    const r = rw(w)
+    const refusal = r.facts!['refusal'] as { prompt: string; stderr: string }
+    await runWorker(r, {
+      spawner: 'wrapper', ticket: { run: 'agy-refusal', key: 'refusal', role: 'agy-worker', parent: { id: r.sessionId!, cli: 'agy' } },
+      prompt: refusal.prompt, plan: { first: { stderr: refusal.stderr, exit: 0 } },
+    })
+  })
+
+  reg.define(/^agy has fired no event after the refusal, and the worker printed nothing and exited with code 0$/, (w: ClientsWorld) => {
+    const r = rw(w)
+    const refusal = r.facts!['refusal'] as { names: string[] }
+    const out = r.facts!['out:worker'] as { stdout: string; exitCode: number | null }
+    // What agy fired, as recorded: its start and its first invocation, and
+    // no PostToolUse, PostInvocation or Stop after the refused call.
+    expect(refusal.names).toEqual(['SessionStart', 'PreInvocation'])
+    expect(out.stdout).toBe('')
+    expect(out.exitCode).toBe(0)
+  })
+
+  reg.define(/^the worker's summary row carries agy's own line from its error stream$/, (w: ClientsWorld) => {
+    const r = rw(w)
+    const refusal = r.facts!['refusal'] as { stderr: string }
+    const out = r.facts!['out:worker'] as { line: string; sessionId: string }
+    const id = /the summary row ([0-9a-f]{32})/.exec(out.line)?.[1]
+    expect(id, `the spawner's line names a summary row: ${out.line}`).toBeTruthy()
+    const db = new DatabaseSync(r.dbPath!, { readOnly: true })
+    try {
+      const row = db.prepare('SELECT content AS c, metadata_json AS m, session_key AS s FROM nodes WHERE node_id = ?').get(id!) as { c: Buffer | string; m: string; s: string } | undefined
+      expect(row, 'the summary row is in the store').toBeDefined()
+      expect([(JSON.parse(row!.m) as Record<string, unknown>)['kind'], row!.s]).toEqual([SUBAGENT_SUMMARY_KIND, out.sessionId])
+      const content = decodeContent(row!.c)
+      // The door's line: the exit code, that it printed nothing, then agy's line whole.
+      expect(content).toBe(`treecontext: the worker exited with code 0 having printed nothing; its error stream, all ${[...refusal.stderr].length} characters of it:\n${refusal.stderr}`)
+      expect(content).toContain('no output produced — a tool required the "command" permission')
+    } finally { db.close() }
+  })
+
+  reg.define(/^the developer reads, in the README's part for `agy -p` and in doctor's row for Antigravity CLI, which permission preset agy has, that under `always-proceed` every tool runs unasked, and that under any other a worker needing a tool beyond the four may be refused it and return nothing unless that tool is allowed or the run is given the preset$/, (w: ClientsWorld) => {
+    const readme = readFileSync(join(TS_ROOT, 'README.md'), 'utf8').replace(/\r\n/g, '\n')
+    const a = readme.search(PARTS['`agy -p`']!.from)
+    expect(a, 'the README has no part for agy -p').toBeGreaterThan(-1)
+    const rest = readme.slice(a + 1)
+    const part = rest.slice(0, rest.search(PARTS['`agy -p`']!.to)).replace(/\s+/g, ' ')
+    expect(part).toMatch(/agy's own permission preset, `toolPermission`/)
+    expect(part).toMatch(/Under `always-proceed` every tool runs unasked\./)
+    expect(part).toMatch(/Under any other preset, or with the key absent, a tool no rule of agy's allows, a shell command among them, may be refused in a headless run: agy then ends the turn with no reply, prints nothing, exits 0/)
+    expect(part).toMatch(/Allow the tools the worker needs, or give that one run the preset with agy's session-only `--settings`\./)
+    expect(part).toMatch(/Doctor's Antigravity CLI row, in its "headless workers" clause, says whether the entry and the rules are there, and which permission preset agy has/)
+    // Doctor's row, for the agy of the Given (no preset set): which preset it has and what that means.
+    const r = agyHeadless(w)
+    expect(r.clause).toMatch(/^an `agy -p` worker can use status, query, export and insert, allowed in .*; agy's permission preset is not set \(toolPermission is absent from its settings\): a worker needing any other tool, .* may be refused it in a headless run and return nothing .* unless you allow that tool, or give that one run the preset with agy's session-only `--settings`/)
+  })
+
   const agyHooksPath = (w: ClientsWorld): string => join(w.ihome!, '.gemini', 'config', 'hooks.json')
   const AGY_HOOK_STATES: Record<string, { version: string | null; hooks?: (w: ClientsWorld) => void }> = {
     'its version reads 1.5.3 and its hooks file holds the named hook this build writes': { version: '1.5.3' },

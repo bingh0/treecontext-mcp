@@ -1,0 +1,128 @@
+[
+ {
+  "name": "fx8 D505: the line beside a result names a brief's run as its key",
+  "file": "src/workflow-result-line.ts",
+  "find": "text += `, under the brief of the run ${q(subagent.brief.run)}`",
+  "replace": "text += `, under the brief of the run ${q(subagent.brief.key ?? '')}`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an unrelated launch of 1 subagents",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D505: the line beside a result names no checkpoint a reviewer wrote",
+  "file": "src/workflow-result-line.ts",
+  "find": "text += `, ${checkpointText(subagent.brief.checkpoints)} there`",
+  "replace": "text += `, ${checkpointText([])} there`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an unrelated launch of 1 subagents",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D567: a default handoff leaves out a briefed subagent's summary",
+  "file": "src/workflow-handoff.ts",
+  "find": "hasRun ? ' AND run IS NULL' : ''",
+  "replace": "hasRun ? '' : ''",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "2 briefed summaries and leaves 0 out",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D567: a handoff's reply counts one summary too many left out",
+  "file": "src/handoff.ts",
+  "find": "const leftOutLine = workflowRuns !== null ? leftOutSentence(workflow!.leftOut) : null",
+  "replace": "const leftOutLine = workflowRuns !== null ? leftOutSentence(workflow!.leftOut + 1) : null",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "2 briefed summaries and leaves 0 out",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D568: a default handoff commits every unbriefed workflow subagent's summary",
+  "file": "src/workflow-handoff.ts",
+  "find": "AND (${local}${CLAIMED_UNBRIEFED_SQL}), 0)`",
+  "replace": "AND 0 AND (${local}${CLAIMED_UNBRIEFED_SQL}), 0)`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "structured reply unwarned",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D568: a handoff's reply counts 6 left out one short",
+  "file": "src/handoff.ts",
+  "find": "const leftOutLine = workflowRuns !== null ? leftOutSentence(workflow!.leftOut) : null",
+  "replace": "const leftOutLine = workflowRuns !== null ? leftOutSentence(workflow!.leftOut - 1) : null",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "structured reply unwarned",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D589: a run's default export counts one reply too many",
+  "file": "src/handoff.ts",
+  "find": "runLines.workflow_replies = repliesSentence(writers.size)",
+  "replace": "runLines.workflow_replies = repliesSentence(writers.size + 1)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "default export of 8 subagents",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D589: a run's default export says nothing of the replies it holds",
+  "file": "src/handoff.ts",
+  "find": "if (writers.size > 0) runLines.workflow_replies = repliesSentence(writers.size)",
+  "replace": "if (writers.size > 99999) runLines.workflow_replies = repliesSentence(writers.size)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "default export of 8 subagents",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D522: a subagent not yet ended reads as running",
+  "file": "src/subagent-endings.ts",
+  "find": "export const OUTCOME_LIVE = 'not yet ended'",
+  "replace": "export const OUTCOME_LIVE = 'running'",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of an open run says",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D522: a run's last heard moment ignores its subagents' rows",
+  "file": "src/workflow-run-census.ts",
+  "find": "if (ids.has(r.agent) && r.at > best) best = r.at",
+  "replace": "if (ids.has(r.agent) && r.at < best) best = r.at",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of an open run says",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D414: the summary row of a silent run drops the end of the error stream",
+  "file": "src/first-moment.ts",
+  "find": "`${head}; its error stream, all ${o.total} characters of it:\\n${o.tail}`",
+  "replace": "`${head}; its error stream, all ${o.total} characters of it:\\n`",
+  "test": "tests/journal/shards/journal-clients.test.ts",
+  "filter": "headless agy worker returns nothing",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D414: a worker that printed nothing and exited 0 leaves the wrapper with a failure code",
+  "file": "src/server/run-command.ts",
+  "find": "    return result.exitCode\n  } finally {",
+  "replace": "    return result.exitCode === 0 && result.output === '' ? 1 : result.exitCode\n  } finally {",
+  "test": "tests/journal/shards/journal-clients.test.ts",
+  "filter": "headless agy worker returns nothing",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D414: doctor's agy clause stops saying a refused worker returns nothing",
+  "file": "src/server/tool-approvals.ts",
+  "find": "may be refused it in a headless run and return nothing (agy ends the turn with no reply and no error)",
+  "replace": "runs in a headless run and returns its answer (agy ends the turn with no reply and no error)",
+  "test": "tests/journal/shards/journal-clients.test.ts",
+  "filter": "headless agy worker returns nothing",
+  "note": "fx8-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx8 D414: the README says every tool runs asked under always-proceed",
+  "file": "README.md",
+  "find": "`always-proceed`\n  every tool runs unasked.",
+  "replace": "`always-proceed`\n  every tool runs asked.",
+  "test": "tests/journal/shards/journal-clients.test.ts",
+  "filter": "headless agy worker returns nothing",
+  "note": "fx8-bind-reading, 2026-11-27"
+ }
+]

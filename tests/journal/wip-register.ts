@@ -662,7 +662,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",
       "the list of subagents not yet ended has no number of its own",
       "subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole",
-      "a read of an open run says what the packet says of it",
       "when the briefs' one line is not enough, the named subagents give way to counts",
       "with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line",
       "the lines that never give way stay while the briefs and the named subagents do",
@@ -683,9 +682,11 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a search that misses everywhere carries the count line alone, and more words find the record",
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
       "a search whose caller cannot be told is answered as the session's own agent's",
-      "a default handoff from <runs> workflow runs of <subagents> subagents keeps the <briefed> briefed summaries and leaves <left> out",
-      "a default handoff does not commit every workflow subagent's structured reply unwarned",
-      "a workflow run's default export of 8 subagents says how many replies it holds",
+      // fx8-bind-reading (2026-11-27) bound the D567 outline's row 2 (the
+      // third launch of workflow-reviewers-one-then-one-then-two, both
+      // reviewers under a brief), D568 and D589 (workflow-subagent-endings,
+      // 8 subagents) and the read of an open run (terminal-clear-with-
+      // subagents-running); wholly bound now, they left this list.
       "a harness reads a workflow's run by the means it reads its own",
       "the session after a /clear reads what each subagent of a running workflow was doing, each apart",
       "no subagent's row reads as another's after a /clear",

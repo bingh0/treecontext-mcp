@@ -130,15 +130,9 @@ export const CHARTER_WIP: WipEntry[] = [
   // outline's Antigravity row, back in unit 11's charter under D416, was
   // removed with D421 and D422 (an agy main registers no self in beta.4);
   // the outline's Claude Code and Codex rows bind.
-  {
-    feature: 'journal-clients',
-    scenarios: [
-      // Unit 10: unit 10 (D406-D412, Codex CLI 0.167.0 captured through its own hooks, doctor reading Codex's trust, the experimental capture flag removed).
-      // Unit 11: unit 11 (D413-D418, Antigravity CLI 1.5.3 captured through a named hook, its output read from agy's transcript).
-      // Not bound in unit 11's budget: README and doctor say it (README §5 `agy -p`, doctor's preset clause, bound by the D414 outline); the worker run through `treecontext run` replaying the recorded refusal (tests/fixtures/agy-hooks/1.5.3/headless-refusal.*) needs the run world in this wave.
-      "the README and doctor say when a headless agy worker returns nothing because agy refused it a tool",
-    ],
-  },
+  // journal-clients left this list 2026-11-27 (fx8-bind-reading): the headless
+  // agy refusal is bound through the real `treecontext run` wrapper over agy 1.5.3's
+  // recorded stderr line, the README's part and doctor's row read beside it.
   {
     feature: 'journal-install',
     scenarios: [

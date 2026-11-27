@@ -227,11 +227,11 @@ function replay(w: WorkflowBriefsWorld, last = Infinity): ReplayedEvent[] {
 /** One workflow launch of a recorded session: the run its launch names,
  *  the recorded lines from the prompt that launched it to the line before
  *  the next launch's prompt, and the subagents it started, by type. */
-interface RecordedLaunch { run: string; from: number; to: number; reviewers: string[]; defaults: string[] }
+export interface RecordedLaunch { run: string; from: number; to: number; reviewers: string[]; defaults: string[] }
 
 /** The launches of a recorded session, in order, and the lines before its
  *  first prompt (the session's start). */
-function launchesOf(events: Array<Record<string, unknown>>): { head: number; launches: RecordedLaunch[] } {
+export function launchesOf(events: Array<Record<string, unknown>>): { head: number; launches: RecordedLaunch[] } {
   const prompts = events.flatMap((e, i) => (e['hook_event_name'] === 'UserPromptSubmit' ? [i] : []))
   const at = events.flatMap((e, i) => {
     const launch = e['hook_event_name'] === 'PostToolUse' ? workflowLaunchOf(e['tool_name'], e['tool_response']) : null
@@ -960,6 +960,37 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     const line = besideTheResult(w)
     for (const [reviewer, node] of writtenBy(w, w.launch!)) {
       expect(line).toMatch(new RegExp(`"${reviewer}"[^;]*, under the brief of the run "${w.brief!.run}" and the key "${w.brief!.key}", writing checkpoint ${numberOf(w, node)} there`))
+    }
+  })
+
+  // ── D505 outline, the row of 1 reviewer among 1 subagent: the second
+  // launch of recording 2b (wreviewtwo), a launch that has nothing to do with
+  // the brief's run "login-rework" under the key "login-form". The brief is
+  // 9 days old (the test clock moves the hand-out), its reviewer writes a
+  // checkpoint through this build; the line beside the result names it.
+  define(/^a brief for the agent type "reviewer" naming the open run "login-rework" and the key "login-form", written (\d+) days ago$/, async (w, written) => {
+    await openRunWorld(w)
+    const now = Date.now() / 1000
+    await w.store!.openRun({ run: 'login-rework', by: 'harness', at: now - Number(written) * DAY })
+    await briefFor(w, 'reviewer', 'login-rework', 'login-form', { at: now - Number(written) * DAY })
+    w.brief = { run: 'login-rework', key: 'login-form' }
+  })
+
+  define(/^a workflow that has nothing to do with "login-rework" starts (1) subagents of the type "reviewer" among its (1), each writing a checkpoint, and its result arrives$/, async (w, reviewers, among) => {
+    const launch = launchOf2b(w, 1, Number(reviewers), Number(among) - Number(reviewers))
+    expect(launch.run, 'the launch is not the brief\'s run').not.toBe(w.brief!.run)
+    await replayLaunch(w, launch)
+    expect(writtenBy(w, launch).size, 'the reviewer wrote through this build').toBe(Number(reviewers))
+  })
+
+  define(/^the line beside the workflow's result names each of the (1) reviewers by its id with the run "login-rework" and the checkpoint number it wrote there$/, (w, n) => {
+    const line = besideTheResult(w)
+    const wrote = [...writtenBy(w, w.launch!).entries()]
+    expect(wrote).toHaveLength(Number(n))
+    for (const [reviewer, node] of wrote) {
+      expect(numberOf(w, node)).toBeGreaterThan(0)
+      expect(line).toContain(`"${reviewer}"`)
+      expect(line).toMatch(new RegExp(`"${reviewer}"[^;]*, under the brief of the run "login-rework" and the key "login-form", writing checkpoint ${numberOf(w, node)} there`))
     }
   })
 
