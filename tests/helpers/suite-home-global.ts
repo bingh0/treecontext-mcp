@@ -6,7 +6,7 @@
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { REAL_HOME_VAR, SUITE_HOME_VAR, diffRealHome, enterHome, guardMessage, ledgerPath, readLedger, snapshotRealHome } from './real-home-guard.js'
+import { REAL_HOME_VAR, SUITE_HOME_VAR, claimedEntries, diffRealHome, enterHome, guardMessage, judgeRealHome, ledgerPath, readLedger, snapshotRealHome, warnMessage } from './real-home-guard.js'
 
 export default function setup(): () => void {
   // A nested run (a test that starts vitest) keeps the outer run's guard.
@@ -21,11 +21,14 @@ export default function setup(): () => void {
   return () => {
     const found = diffRealHome(before, snapshotRealHome(real))
     const ledger = readLedger(suite)
+    // Judge before the suite home goes: tracing names the suite home.
+    const { traced, untraced } = judgeRealHome(real, found, suite, claimedEntries(ledger))
     rmSync(suite, { recursive: true, force: true })
     rmSync(ledgerPath(suite), { force: true })
-    if (found.length > 0 && process.env['TC_SUITE_HOME_GUARD'] !== 'off') {
+    if (untraced.length > 0) console.warn(warnMessage(untraced))
+    if (traced.length > 0 && process.env['TC_SUITE_HOME_GUARD'] !== 'off') {
       process.exitCode = 1
-      throw new Error(guardMessage(found, ledger))
+      throw new Error(guardMessage(traced, ledger))
     }
   }
 }

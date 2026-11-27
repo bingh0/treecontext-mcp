@@ -8,18 +8,11 @@
  * suite's home back from it.
  */
 import { afterAll, expect } from 'vitest'
-import { REAL_HOME_EXCEPTIONS, REAL_HOME_VAR, SUITE_HOME_VAR, appendLedger, diffRealHome, snapshotRealHome } from './real-home-guard.js'
+import { REAL_HOME_VAR, SUITE_HOME_VAR, startFileCheck } from './real-home-guard.js'
 
 const suite = process.env[SUITE_HOME_VAR]
 const real = process.env[REAL_HOME_VAR]
 if (suite !== undefined && real !== undefined) {
-  const file = expect.getState().testPath ?? 'unknown file'
-  const exempt = [...REAL_HOME_EXCEPTIONS.keys()].some(f => file.replaceAll('\\', '/').endsWith(`tests/${f}`))
-  if (!exempt) {
-    const before = snapshotRealHome(real)
-    afterAll(() => {
-      const found = diffRealHome(before, snapshotRealHome(real))
-      if (found.length > 0) appendLedger(suite, file, found)
-    })
-  }
+  const done = startFileCheck(real, suite, expect.getState().testPath ?? 'unknown file')
+  if (done !== null) afterAll(done)
 }

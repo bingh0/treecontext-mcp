@@ -18,18 +18,25 @@
  *     freezes the temp one.
  *  2. a setup file (suite-home.ts) takes a listing at the top of every test
  *     file and another after it, to name the file that made something.
- *  3. the end of the run lists the real .treecontext again and fails the run,
- *     naming what appeared, when anything was created there (a store, a
- *     log, a bindings file, an install-state file). The file that made it is
- *     named when a per-file check saw it appear (candidates when files ran
- *     side by side).
+ *  3. the end of the run lists the real .treecontext again (every top-level
+ *     entry, stores/, logs/, shield/, bindings.d/ and five watched files).
+ *     A new entry that can be TRACED to this run (its name, or the head of
+ *     its file, or of the files in its directory, names the suite home or the
+ *     system temp directory, which every test project lives under; or a
+ *     per-file check traced it) FAILS the run, naming it and the files that
+ *     ran while it appeared. A new entry that cannot be traced (a live
+ *     session's debug log, a real project's new store) only WARNS, listed, so
+ *     a developer with live sessions gets a green run and a visible list
+ *     (D878 decision on H-11). A changed bindings.json or install-state file
+ *     is a warning too, unless it was created with a traced content.
  *
- * Caveat, said plainly: the real home belongs to a machine that may have a
- * live Claude Code session writing to it while the suite runs (a new project
- * makes a new store). The guard cannot tell that from a leaking test; it names
- * what appeared and the run's failure is the prompt to look.
+ * What the guard cannot see (D1190): writes INTO an existing real store, an
+ * existing log, ~/.claude or anything else outside .treecontext. Live
+ * sessions write those all the time and no cheap check tells them from a
+ * test. Only the temp home protects them.
  */
-import { existsSync, mkdirSync, readdirSync, statSync, appendFileSync, readFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, statSync, appendFileSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { homeEnv } from './home.js'
 
@@ -57,8 +64,11 @@ export function enterHome(home: string): void {
 
 /** What the real .treecontext holds, cheaply: names and file stamps, no content. */
 export interface RealHomeSnapshot {
+  /** every top-level name under .treecontext */
+  top: Set<string>
   stores: Set<string>
   logs: Set<string>
+  shield: Set<string>
   /** file name -> "mtimeMs:size", for the files a test must never write. */
   files: Map<string, string>
 }
@@ -80,12 +90,16 @@ export function snapshotRealHome(home: string): RealHomeSnapshot {
   // bindings.d is a directory of files: each one's stamp, by name.
   const bd = join(root, 'bindings.d')
   for (const n of names(bd)) { const s = stamp(join(bd, n)); if (s !== null) files.set(`bindings.d/${n}`, s) }
-  return { stores: names(join(root, 'stores')), logs: names(join(root, 'logs')), files }
+  return { top: names(root), stores: names(join(root, 'stores')), logs: names(join(root, 'logs')), shield: names(join(root, 'shield')), files }
 }
 
 /** What differs: created entries, and watched files that were created or changed. Deletions are not ours to judge. */
 export function diffRealHome(before: RealHomeSnapshot, after: RealHomeSnapshot): string[] {
   const out: string[] = []
+  const handled = new Set(['stores', 'logs', 'shield', 'bindings.d', ...WATCHED_FILES])
+  for (const n of after.top) if (!before.top.has(n) && !handled.has(n)) out.push(n)
+  for (const n of after.top) if (!before.top.has(n) && (n === 'stores' || n === 'logs' || n === 'shield' || n === 'bindings.d')) out.push(n)
+  for (const n of after.shield) if (!before.shield.has(n)) out.push(`shield/${n}`)
   for (const n of after.stores) if (!before.stores.has(n)) out.push(`stores/${n}`)
   for (const n of after.logs) if (!before.logs.has(n)) out.push(`logs/${n}`)
   for (const [f, s] of after.files) {
@@ -101,9 +115,10 @@ export function ledgerPath(suiteHome: string): string {
   return join(suiteHome, '..', `${suiteHome.split(/[\\/]/).pop()}.ledger`)
 }
 
-export function appendLedger(suiteHome: string, testFile: string, found: string[]): void {
+/** One line per file: file, 'claimed' (traced to the run) or 'seen' (could be a live session), entries. */
+export function appendLedger(suiteHome: string, testFile: string, found: string[], kind: 'claimed' | 'seen' = 'seen'): void {
   mkdirSync(join(suiteHome, '..'), { recursive: true })
-  appendFileSync(ledgerPath(suiteHome), `${testFile}\t${found.slice(0, 20).join(', ')}${found.length > 20 ? `, and ${found.length - 20} more` : ''}\n`)
+  appendFileSync(ledgerPath(suiteHome), `${testFile}\t${kind}\t${found.slice(0, 20).join(', ')}${found.length > 20 ? `, and ${found.length - 20} more` : ''}\n`)
 }
 
 export function readLedger(suiteHome: string): string[] {
@@ -111,11 +126,90 @@ export function readLedger(suiteHome: string): string[] {
   return existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(l => l !== '') : []
 }
 
+const HEAD_BYTES = 64 * 1024
+
+function head(path: string): string {
+  let fd = -1
+  try {
+    fd = openSync(path, 'r')
+    const buf = Buffer.alloc(HEAD_BYTES)
+    const n = readSync(fd, buf, 0, HEAD_BYTES, 0)
+    return buf.subarray(0, n).toString('latin1')
+  } catch { return '' } finally { if (fd >= 0) try { closeSync(fd) } catch { /* ignore */ } }
+}
+
+/** The strings that mark an entry as this run's: the suite home and the system temp directory. */
+export function traceNeedles(suiteHome: string): string[] {
+  return [...new Set([suiteHome, tmpdir()].filter(n => n.length > 1))]
+}
+
+/**
+ * Whether a new entry (a path relative to the real .treecontext, optionally
+ * with a " (created)" or " (changed)" suffix) can be traced to this run: its
+ * name, the head of its file, or the heads of the files directly in its
+ * directory name a needle. A changed file is never traced (it held other
+ * paths before).
+ */
+export function traceEntry(home: string, entry: string, needles: string[]): boolean {
+  if (entry.endsWith(' (changed)')) return false
+  const rel = entry.replace(/ \(created\)$/, '')
+  const has = (text: string): boolean => needles.some(n => text.includes(n))
+  if (has(rel)) return true
+  const path = join(home, '.treecontext', rel)
+  let st
+  try { st = statSync(path) } catch { return false }
+  if (st.isFile()) return has(head(path))
+  if (!st.isDirectory()) return false
+  for (const n of names(path)) {
+    if (has(n)) return true
+    const child = join(path, n)
+    try { if (statSync(child).isFile() && has(head(child))) return true } catch { /* ignore */ }
+  }
+  return false
+}
+
+export interface Judgement { traced: string[]; untraced: string[] }
+
+/** Split new entries into those traced to the run (fail) and those that cannot be (warn). */
+export function judgeRealHome(home: string, found: string[], suiteHome: string, claimed: string[] = []): Judgement {
+  const needles = traceNeedles(suiteHome)
+  const traced: string[] = []
+  const untraced: string[] = []
+  for (const e of found) (claimed.includes(e) || traceEntry(home, e, needles) ? traced : untraced).push(e)
+  return { traced, untraced }
+}
+
+/**
+ * The body of a test file's setup (suite-home.ts): list the real home now and
+ * return the afterAll body, which writes what appeared to the ledger ('claimed'
+ * when traced). Null for a file in REAL_HOME_EXCEPTIONS (not checked).
+ */
+export function startFileCheck(real: string, suite: string, file: string): (() => void) | null {
+  const exempt = [...REAL_HOME_EXCEPTIONS.keys()].some(f => file.replaceAll('\\', '/').endsWith(`tests/${f}`))
+  if (exempt) return null
+  const before = snapshotRealHome(real)
+  return () => {
+    const { traced, untraced } = judgeRealHome(real, diffRealHome(before, snapshotRealHome(real)), suite)
+    if (traced.length > 0) appendLedger(suite, file, traced, 'claimed')
+    if (untraced.length > 0) appendLedger(suite, file, untraced, 'seen')
+  }
+}
+
+/** The ledger's claimed entries, for the end-of-run judgement. */
+export function claimedEntries(ledger: string[]): string[] {
+  return ledger.flatMap(l => { const [, kind, list] = l.split('\t'); return kind === 'claimed' && list ? list.split(', ') : [] })
+}
+
 /** The message the run fails with; pure, so it is tested without a run. */
 export function guardMessage(found: string[], ledger: string[]): string {
-  const head = `The test run created ${found.length} entr${found.length === 1 ? 'y' : 'ies'} under the REAL ~/.treecontext (first: ${found.slice(0, 10).join(', ')}${found.length > 10 ? ', ...' : ''}). A test reached the real home instead of the suite's temp home.`
+  const head = `The test run created ${found.length} entr${found.length === 1 ? 'y' : 'ies'} under the REAL ~/.treecontext that trace to this run (first: ${found.slice(0, 10).join(', ')}${found.length > 10 ? ', ...' : ''}). A test reached the real home instead of the suite's temp home.`
   const who = ledger.length === 0
-    ? 'No per-file check saw it appear: look at the files that spawn children with an explicit environment, or at a live session on this machine.'
+    ? 'No per-file check saw it appear: look at the files that spawn children with an explicit environment.'
     : `Seen appearing while these files ran (candidates when files ran side by side):\n  ${ledger.join('\n  ')}`
   return `${head}\n${who}`
+}
+
+/** The warning for entries that cannot be traced to the run (a live session's log, a real project's store). */
+export function warnMessage(untraced: string[]): string {
+  return `treecontext real-home guard: ${untraced.length} new entr${untraced.length === 1 ? 'y' : 'ies'} under the real ~/.treecontext that cannot be traced to this run (a live session's log or store, most likely; not a failure): ${untraced.slice(0, 10).join(', ')}${untraced.length > 10 ? ', ...' : ''}`
 }

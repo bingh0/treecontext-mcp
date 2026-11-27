@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative, isAbsolute } from 'node:path'
-import { REAL_HOME_VAR, SUITE_HOME_VAR, appendLedger, diffRealHome, enterHome, guardMessage, ledgerPath, readLedger, snapshotRealHome } from './helpers/real-home-guard.js'
+import { REAL_HOME_EXCEPTIONS, REAL_HOME_VAR, SUITE_HOME_VAR, appendLedger, diffRealHome, enterHome, guardMessage, ledgerPath, readLedger, snapshotRealHome, startFileCheck, traceEntry, warnMessage } from './helpers/real-home-guard.js'
 import setupGlobal from './helpers/suite-home-global.js'
 
 const under = (root: string, p: string): boolean => { const r = relative(root, p); return !r.startsWith('..') && !isAbsolute(r) }
@@ -79,19 +79,21 @@ describe('D1190: what the end of the run reads from the real home', () => {
     const suite = mk()
     expect(readLedger(suite)).toEqual([])
     appendLedger(suite, 'tests/a.test.ts', ['stores/s1'])
-    expect(readLedger(suite)).toEqual(['tests/a.test.ts\tstores/s1'])
+    expect(readLedger(suite)).toEqual(['tests/a.test.ts\tseen\tstores/s1'])
     rmSync(ledgerPath(suite), { force: true })
   })
 })
 
 describe('D1190: the run fails when a test made something under the real home', () => {
   /** Runs one whole guard cycle against a stand-in real home; `act` plays the tests. */
-  function cycle(act: (realHome: string, suiteHome: string) => void): { error: Error | null; suite: string } {
+  function cycle(act: (realHome: string, suiteHome: string) => void): { error: Error | null; suite: string; warned: string[] } {
     const saved = { ...process.env }
     const savedExit = process.exitCode
     const real = mk()
-    mkdirSync(join(real, '.treecontext', 'stores'), { recursive: true })
+    // One store already there: a start snapshot taken of the wrong home would see none (H-6).
+    mkdirSync(join(real, '.treecontext', 'stores', 'old-store'), { recursive: true })
     try {
+      delete process.env['TC_SUITE_HOME_GUARD']
       enterHome(real)
       delete process.env[SUITE_HOME_VAR]
       delete process.env[REAL_HOME_VAR]
@@ -101,8 +103,11 @@ describe('D1190: the run fails when a test made something under the real home', 
       expect(homedir()).toBe(suite)
       act(real, suite)
       let error: Error | null = null
-      try { teardown() } catch (e) { error = e as Error }
-      return { error, suite }
+      const warned: string[] = []
+      const warn = console.warn
+      console.warn = (m: unknown) => { warned.push(String(m)) }
+      try { teardown() } catch (e) { error = e as Error } finally { console.warn = warn }
+      return { error, suite, warned }
     } finally {
       for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]
       Object.assign(process.env, saved)
@@ -117,18 +122,110 @@ describe('D1190: the run fails when a test made something under the real home', 
   })
 
   it('a store made in the real home fails the run, naming it', () => {
-    const { error } = cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-1')) })
+    const { error } = cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-1')); writeFileSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-1', 'sidecar.json'), `{"cwd":"${tmpdir()}/tc-leaked-proj-1"}`) })
     expect(error).not.toBeNull()
     expect(error!.message).toContain('stores/tc-leaked-proj-1')
   })
 
+  it('a live session\'s log (a real cwd) warns and passes; a leaked log (a temp cwd) fails (H-1, H-11)', () => {
+    const live = cycle((real) => {
+      mkdirSync(join(real, '.treecontext', 'logs'), { recursive: true })
+      writeFileSync(join(real, '.treecontext', 'logs', 'debug-live.log'), '[bindings] resolving store {"cwd":"/home/dev/Documents/other-project"}')
+    })
+    expect(live.error).toBeNull()
+    expect(live.warned.join('\n')).toContain('logs/debug-live.log')
+    const leaked = cycle((real) => {
+      mkdirSync(join(real, '.treecontext', 'logs'), { recursive: true })
+      writeFileSync(join(real, '.treecontext', 'logs', 'debug-live.log'), '[bindings] resolving store {"cwd":"/home/dev/Documents/other-project"}')
+      writeFileSync(join(real, '.treecontext', 'logs', 'debug-leak.log'), `[bindings] resolving store {"cwd":"${tmpdir()}/some-test-proj"}`)
+    })
+    expect(leaked.error?.message).toContain('logs/debug-leak.log')
+    expect(leaked.error?.message).not.toContain('debug-live.log')
+    expect(leaked.warned.join('\n')).toContain('debug-live.log')
+  })
+
+  it('a new store with no trace of the run warns, and passes', () => {
+    const { error, warned } = cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'real-project-abc123'), { recursive: true }) })
+    expect(error).toBeNull()
+    expect(warned.join('\n')).toContain('stores/real-project-abc123')
+  })
+
+  it('a new shield/ file, a new top-level entry and a codex-hooks backup are seen (H-2)', () => {
+    const { error } = cycle((real) => {
+      const root = join(real, '.treecontext')
+      mkdirSync(join(root, 'shield'), { recursive: true })
+      writeFileSync(join(root, 'shield', 'new.json'), `{"p":"${tmpdir()}/x"}`)
+      writeFileSync(join(root, 'codex-hooks.json.original-2026'), `{"p":"${tmpdir()}/y"}`)
+      mkdirSync(join(root, 'brand-new-dir'))
+      writeFileSync(join(root, 'brand-new-dir', 'f'), `${tmpdir()}`)
+    })
+    expect(error?.message).toContain('shield/new.json')
+    expect(error?.message).toContain('codex-hooks.json.original-2026')
+    expect(error?.message).toContain('brand-new-dir')
+  })
+
+  it('TC_SUITE_HOME_GUARD=off does not turn these tests red (H-3)', () => {
+    const was = process.env['TC_SUITE_HOME_GUARD']
+    process.env['TC_SUITE_HOME_GUARD'] = 'off'
+    try {
+      const { error } = cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-2')); writeFileSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-2', 'x'), tmpdir()) })
+      expect(error).not.toBeNull()
+    } finally { if (was === undefined) delete process.env['TC_SUITE_HOME_GUARD']; else process.env['TC_SUITE_HOME_GUARD'] = was }
+  })
+
   it('a bindings file written in the real home fails the run', () => {
-    const { error } = cycle((real) => { writeFileSync(join(real, '.treecontext', 'bindings.json'), '{}') })
+    const { error } = cycle((real) => { writeFileSync(join(real, '.treecontext', 'bindings.json'), `{"cwd":"${tmpdir()}/p"}`) })
     expect(error?.message).toContain('bindings.json (created)')
   })
 
   it('what was made in the suite home is not a failure', () => {
     const { error } = cycle((_real, suite) => { mkdirSync(join(suite, '.treecontext', 'stores', 'fine'), { recursive: true }) })
     expect(error).toBeNull()
+  })
+})
+
+describe('D1190: the per-file check and its exceptions', () => {
+  it('writes a ledger line, claimed when traced and seen when not, for what appeared during the file', () => {
+    const real = mk()
+    const suite = mk()
+    mkdirSync(join(real, '.treecontext', 'stores'), { recursive: true })
+    const done = startFileCheck(real, suite, '/x/tests/some.test.ts')
+    expect(done).not.toBeNull()
+    mkdirSync(join(real, '.treecontext', 'stores', 'a-leak'))
+    writeFileSync(join(real, '.treecontext', 'stores', 'a-leak', 'sidecar.json'), tmpdir())
+    mkdirSync(join(real, '.treecontext', 'stores', 'someone-elses'))
+    done!()
+    const ledger = readLedger(suite)
+    expect(ledger).toContain('/x/tests/some.test.ts\tclaimed\tstores/a-leak')
+    expect(ledger).toContain('/x/tests/some.test.ts\tseen\tstores/someone-elses')
+    rmSync(ledgerPath(suite), { force: true })
+  })
+
+  it('a clean file leaves no ledger line', () => {
+    const real = mk()
+    const suite = mk()
+    const done = startFileCheck(real, suite, '/x/tests/clean.test.ts')
+    done!()
+    expect(readLedger(suite)).toEqual([])
+  })
+
+  it('a named exception is not checked at all', () => {
+    const real = mk()
+    const suite = mk()
+    REAL_HOME_EXCEPTIONS.set('reads-machine.test.ts', 'reads the live census on purpose')
+    try {
+      expect(startFileCheck(real, suite, '/x/tests/reads-machine.test.ts')).toBeNull()
+      expect(startFileCheck(real, suite, '/x/tests/other.test.ts')).not.toBeNull()
+    } finally { REAL_HOME_EXCEPTIONS.delete('reads-machine.test.ts') }
+  })
+
+  it('tracing: a changed file is never traced; a name or content naming the temp dir is', () => {
+    const real = mk()
+    mkdirSync(join(real, '.treecontext'), { recursive: true })
+    writeFileSync(join(real, '.treecontext', 'bindings.json'), tmpdir())
+    expect(traceEntry(real, 'bindings.json (changed)', [tmpdir()])).toBe(false)
+    expect(traceEntry(real, 'bindings.json (created)', [tmpdir()])).toBe(true)
+    expect(traceEntry(real, `stores/${tmpdir()}-x`, [tmpdir()])).toBe(true)
+    expect(warnMessage(['logs/a'])).toContain('not a failure')
   })
 })
