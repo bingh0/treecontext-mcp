@@ -232,5 +232,14 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "acts again under the same id",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D608: a resumed subagent that ended with a summary still reads as ended while it works again",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL,",
+  "replace": "`UPDATE session_registry SET ended = NULL, noticed_at = NULL,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "latest ending",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]

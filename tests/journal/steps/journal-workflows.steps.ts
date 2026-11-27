@@ -1364,6 +1364,9 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     await openCaptureWorld(w)
     replayRecordedSession(w, events, { lines: (l) => l < stops[1]! })
     await drainStaging(w)
+    // Resumed and still working (fx9, WF-R1): the lane reads live, its first ending's
+    // summary notwithstanding, so the guard that a summary older than the resume ends nothing is held.
+    expect(w.store!.subagentLanes().filter((l) => l.agent_id === agent).map((l) => l.outcome), 'live after the resume').toEqual([OUTCOME_LIVE])
   })
 
   reg.define(/^"(explorer)" ends again with the final message "(found 3 callers)"$/, async (w: WorkflowsWorld, _name: unknown, again: unknown) => {
