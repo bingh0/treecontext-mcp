@@ -45,9 +45,9 @@
   "note": "fx6-home, D1190, 2026-11-27"
  },
  {
-  "name": "D1190: a run that made something in the real home passes",
+  "name": "D1190: a run that made something traced in the real home passes",
   "file": "tests/helpers/suite-home-global.ts",
-  "find": "if (found.length > 0 && process.env['TC_SUITE_HOME_GUARD'] !== 'off') {",
+  "find": "if (traced.length > 0 && process.env['TC_SUITE_HOME_GUARD'] !== 'off') {",
   "replace": "if (false) {",
   "test": "tests/real-home-guard.test.ts",
   "filter": "a store made in the real home fails",

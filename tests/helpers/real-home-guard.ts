@@ -152,7 +152,7 @@ export function traceNeedles(suiteHome: string): string[] {
  */
 export function traceEntry(home: string, entry: string, needles: string[]): boolean {
   if (entry.endsWith(' (changed)')) return false
-  const rel = entry.replace(/ \(created\)$/, '')
+  const rel = entry.replace(/ \((created|changed)\)$/, '')
   const has = (text: string): boolean => needles.some(n => text.includes(n))
   if (has(rel)) return true
   const path = join(home, '.treecontext', rel)
