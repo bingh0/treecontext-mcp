@@ -1349,7 +1349,7 @@ export const AS_IS_CLIENTS = new Set(['vscode', 'cursor'])
 export const SESSION_REMINDER_TEXT = `CRITICAL - Treecontext Session Orientation (do this BEFORE responding or calling any other tool):
 1. treecontext_status — check for resume_pointers (nodes tagged next_session=true or status=active)
 2. If resume_pointers exist, treecontext_export(node_id) on each one — these are plans and active threads from the prior session
-3. treecontext_query("what was I working on, what was the next step") — even after fetching pointers, you need sibling/parent context
+3. treecontext_query("what was I working on, what was the next step") — it recovers the thread around those pointers
 Only THEN respond to the user. Skipping this re-litigates prior decisions and loses session continuity.
 When you later write a plan/close-out that replaces one of these pointers, pass supersedes: [old_node_ids] to treecontext_insert.`
 
@@ -2750,10 +2750,11 @@ export const INSTRUCTIONS_CONTENT = `${MARKER_START}
 # Treecontext — Working Memory
 
 This project uses treecontext: a searchable chat-session journal
-(flat SQLite store, BM25 search). On Claude Code, conversation hooks
-auto-capture tool-use and user messages — you don't need to manually
+(flat SQLite store, BM25 search). On Claude Code, and on Codex CLI or
+Antigravity CLI where their hooks are installed and running, conversation
+hooks auto-capture tool-use and user messages — you don't need to manually
 record what happened, only the *why* (decisions, plans, rejected paths).
-On other agents nothing is captured for you: only what you insert is kept.
+Elsewhere nothing is captured for you: only what you insert is kept.
 
 ## Session Start
 1. \`treecontext_status\` — check resume_pointers.

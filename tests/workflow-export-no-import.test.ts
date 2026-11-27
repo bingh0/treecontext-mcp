@@ -7,8 +7,8 @@
  * run cleared in the middle, with `run-export-no-import-clear.json`. To
  * remake a file, run this test in an extract of 71e09c5 with WRITE_EXPECTED
  * (first shape) or WRITE_EXPECTED_CLEAR (second) set to the file's path. Ids this build
- * mints per run and the moments of the run are replaced by fixed tokens
- * before the comparison, in both the file and the export.
+ * mints per run, the moments of the run and the package version are replaced
+ * by fixed tokens before the comparison, in both the file and the export.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -69,6 +69,7 @@ async function exportsOfNoImportStore(shape: Shape): Promise<string> {
       .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<iso>')
       .replace(/"(?:[a-z_]*(?:_at|At)|moment|ts|time)":\s*[\d.]+/g, (m) => m.replace(/[\d.]+$/, '0'))
       .replace(/"exported_by":\s*"[^"]*"/g, '"exported_by": "<exporter>"')
+      .replace(/"treecontext_version":\s*"[^"]*"/g, '"treecontext_version": "<version>"')
       .replace(/\b[0-9a-f]{32}\b/g, (h) => { if (!hexes.has(h)) hexes.set(h, `<id-${hexes.size + 1}>`); return hexes.get(h)! })
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
   }).join('\n----\n')

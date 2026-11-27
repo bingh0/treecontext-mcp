@@ -1855,8 +1855,9 @@ export function createServer(
         + 'surfaced by treecontext_status (treecontext_query cannot find entries by '
         + 'UUID); an entry others refer to carries referencedBy, the newest '
         + 'referrer and the count, one hop deep. Omit node_id to export a handoff '
-        + 'for a teammate: by default the chapter summaries and subagent summaries '
-        + 'only; form "whole" exports the whole journal, a deliberate choice behind a '
+        + 'for a teammate: by default the chapter summaries and subagent summaries, a '
+        + 'workflow subagent\'s only when it worked under a brief (each workflow run gets one line '
+        + 'and the reply counts the summaries left out); form "whole" exports the whole journal, a deliberate choice behind a '
         + 'secrets warning. With path, the server writes the handoff file itself inside '
         + 'the project directory and only the file name and counts come back; without '
         + 'it the export returns inline, capped at the newest 10000 entries. Export never '
@@ -1871,7 +1872,7 @@ export function createServer(
       ),
       form: z.enum(['summaries', 'whole', 'skeleton']).optional().describe(
         'What a handoff carries: "summaries" (the default) — the chapter summaries and '
-        + 'subagent summaries; "whole" — every entry, captured tool output included. '
+        + 'subagent summaries, a workflow subagent\'s only when it worked under a brief; "whole" — every entry, captured tool output included. '
         + 'With run: "skeleton" (the default) or "whole".',
       ),
       run: z.string().min(1).max(512).optional().describe(
