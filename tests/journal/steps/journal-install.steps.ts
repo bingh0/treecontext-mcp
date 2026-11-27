@@ -2934,6 +2934,56 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
     writeFileSync(join(w.iproj, '.agents', 'hooks.json'), DEVELOPER_AGY_HOOK)
   })
 
+  // D413's scenario of the developer's hook beside treecontext's. Its fourth
+  // Then, a real agy run firing both hooks, is not defined: it needs the
+  // developer's own agy session (account, model call), which no build test
+  // makes; it is held for the release gate (wip-list.ts), so the scenario
+  // stays open and these steps run only when it is reworded or defined.
+  const AGY_FIVE = ['SessionStart', 'PreInvocation', 'PostToolUse', 'PostInvocation', 'Stop']
+  reg.define(/^the hooks file holds treecontext's named hook for SessionStart, PreInvocation, PostToolUse, PostInvocation and Stop, and no hook of treecontext's for PreToolUse$/, (w: InstallWorld) => {
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    const ours = ourAgyHook(agyHooksOnDisk(w))
+    expect(ours, 'the hooks file holds the named hook').toBeDefined()
+    expect(Object.keys(ours!).sort()).toEqual([...AGY_FIVE].sort())
+    // PostToolUse is a matcher group, the rest flat lists of handlers (agy's shape).
+    expect((ours!['PostToolUse'] as Array<{ matcher: string; hooks: unknown[] }>)[0]).toMatchObject({ matcher: '*', hooks: [{ type: 'command' }] })
+    for (const event of AGY_FIVE.filter((e) => e !== 'PostToolUse')) expect((ours![event] as Array<{ type: string }>)[0]).toMatchObject({ type: 'command' })
+    // The file holds a PostToolUse hook of the developer's too, so that a
+    // PreToolUse of treecontext's would show as a key of its own.
+    expect(Object.keys(agyHooksOnDisk(w))).toContain('audit')
+    // step-lint: allow unearned-absence -- the same file's named hook holds the five events asserted above, and the developer's PostToolUse hook is read back in the next Then
+    expect(JSON.stringify(agyHooksOnDisk(w))).not.toContain('PreToolUse')
+  })
+
+  reg.define(/^every command of treecontext's named hook names Antigravity CLI$/, (w: InstallWorld) => {
+    const ours = ourAgyHook(agyHooksOnDisk(w))!
+    const commands = commandsIn(ours)
+    expect(commands).toHaveLength(AGY_FIVE.length)
+    for (const command of commands) {
+      // The hook takes its client from the command, never from the payload.
+      expect(command).toMatch(/ --client agy$/)
+      expect(command).toContain('tc-agy')
+    }
+    expect(commands.map((c) => /tc-agy\S* (\w+) --client agy$/.exec(c)?.[1]).sort()).toEqual([...AGY_FIVE].sort())
+  })
+
+  reg.define(/^the developer's named hook reads as it was, and the workspace's `\.agents\/hooks\.json` is byte for byte as it was$/, (w: InstallWorld) => {
+    const data = agyHooksOnDisk(w)
+    // The number past 2^53 in the developer's hook is read back as written.
+    expect(readFileSync(agyHooksFile(w), 'utf8')).toContain('"budget": 9007199254740993')
+    expect(data['audit']).toEqual(JSON.parse(w.iDeveloperBefore!)['audit'])
+    expect(JSON.stringify(data['audit'])).toBe(JSON.stringify(JSON.parse(w.iDeveloperBefore!)['audit']))
+    expect(readFileSync(join(w.iproj!, '.agents', 'hooks.json'), 'utf8')).toBe(DEVELOPER_AGY_HOOK)
+  })
+
+  reg.define(/^the developer sees install say which Antigravity CLI events it wired and in which file$/, (w: InstallWorld) => {
+    const out = w.irun!.stdout
+    // The file, with the named hook it holds beside the developer's own (the file existed: updated).
+    expect(out).toContain(`  hooks: ${agyHooksFile(w)} [updated] — the named hook "treecontext", beside any of yours`)
+    for (const event of AGY_FIVE) expect(out, event).toMatch(new RegExp(`^  hooks: ${event} \\(`, 'm'))
+    expect(out).toMatch(/^  hooks: PreToolUse not wired: its hook must decide the call's permission, which treecontext never does$/m)
+  })
+
   reg.define(/^an Antigravity CLI where (the version reads 1\.5\.2|the version cannot be read|the hooks file holds the developer's hook and does not parse|the hooks file holds a hook of the developer's named treecontext)$/, async (w: InstallWorld, which: unknown) => {
     const c = String(which)
     if (c === 'the version reads 1.5.2') await agyAt(w, '1.5.2', DEVELOPER_AGY_HOOK)
