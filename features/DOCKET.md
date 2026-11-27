@@ -7769,8 +7769,7 @@ D1222 2026-11-27 [V]
 # the owner's answer of 2026-11-27 ("agree with d609 rec"): the two-lane case after a `/clear` is accepted and fenced as `D1168` fences it at a `/branch`; the other answer, reviving the first lane in the start-or-resume lookup, was a medium change to code that took several rounds to settle, with no recording showing the case
 
 D1223 2026-11-27 [V]
-  pre:   a scenario whose Given says what the client did, bound from a payload recorded from the client and never from one written by hand (`D634`, `D664`) [V]
-  trig:  the session recorded was typed by a script: the real terminal client on a real terminal, its prompts pasted and its commands typed as keys by a program that waits on the hook payloads between steps [V]
+  pre:   a scenario whose Given says what the client did, bound from a payload recorded from the client and never from one written by hand (`D634`, `D664`), where the session recorded was typed by a script: the real terminal client on a real terminal, its prompts pasted and its commands typed as keys by a program that waits on the hook payloads between steps [V]
   resp:  it is a recording as one a person typed is: every payload is what the client sent, nothing in it is written or edited by hand, and a recording that does not show what its scenario needs is made again, never altered; the fixture's entry in the recordings' README says it was typed by a script and names the script [V]
   ->     structural
   serves: N35 N33
