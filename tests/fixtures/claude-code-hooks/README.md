@@ -766,3 +766,16 @@ projections of 2.1.330 are (the keys `type`, `sessionId`, `session_id`,
 `type`, `id` and `via`; the rows of type `ai-title`, `agent-name` and
 `session-owner` dropped; nothing added or reordered). Its provenance row names
 the original with `via` `fork`.
+
+`logout-with-workflow.ndjson` (script `drive/scenarios/logout-with-workflow.py`,
+typed by a script as the others of this section are, D1223; made on another
+account than the other recordings, the one the owner allowed to be logged out).
+22 lines, 1 session (`ad0ac93d`). A workflow of 3 `workflow-subagent`
+(`SubagentStart` 5, 7, 8): `fast` ends (`SubagentStop` 20, hand-back `quick`);
+`slow1` and `slow2` are inside `sh pause.sh 60` (`PreToolUse` 15, 16) when
+`/logout` is typed: an untyped helper's `SubagentStop` (14, message `/logout`),
+then `SessionEnd` with `reason` `logout` (21), the last line. The client exits;
+in the 75 s the script waited after it no event arrived: no stop for `slow1` or
+`slow2`, no task notification. Scrubbed as above (the account's configuration
+directory reads `/home/dev/.claude`); the prompt, the main agent's closing
+message and the tool payloads were read in full: the probe's own words only.
