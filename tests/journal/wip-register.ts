@@ -347,7 +347,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    same product defect as the 2 unfinished (the earlier launch's
     //    subagents read "not yet ended" after the relaunch), its held step in
     //    workflowContinuityFx9HeldDefiner;
-    //  - "logout" and "another machine": the recordings were not made.
+    //  - "another machine": the recording was not made ("logout" was, on
+    //    2026-11-27: logout-with-workflow, 2.1.332, bound by unit
+    //    fx10-reword-continuity).
     // Still held open:
     //  - "<run> is still closed by hand through the tools": rows 1 and 2
     //    run bound in the charter (a listed outline's rows whose steps all
@@ -430,10 +432,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // terminal-exit-with-workflow-running, its working subagents holding no
     // row; the kill row 3|1|2 reads that recording cut before its end
     // event, as D543's kill row does.)
-    //  - D637's Agent-tool subagent live across a /clear; D649's row of a
-    //    session end with the reason "logout" while a workflow is open (its
-    //    row "resume" binds from terminal-branch-with-subagents-running,
-    //    2.1.330, cut at the end of the session /branch left);
+    //  - D637's Agent-tool subagent live across a /clear; D649's outline
+    //    is wholly bound ("resume" from terminal-branch-with-subagents-running,
+    //    2.1.330, cut at the end of the session /branch left; "logout" from
+    //    logout-with-workflow, 2.1.332);
     //    D650 (/compact while a workflow runs); D528's session of another
     //    machine (the read says "cannot
     //    be checked from here", unit-tested only); D648 (a store of 40
@@ -474,7 +476,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     scenarios: [
       "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
-      "a session that ends with the reason <reason> while its workflow's run is open leaves the run open",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
       "a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice",

@@ -384,8 +384,8 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   workflowContinuityRunByDefiner(reg)
   workflowContinuityFx8Definer(reg)
   workflowContinuityFx9Definer(reg)
-  // D616's row 3|0|3: the build settles at the relaunch since unit fx9-fix,
-  // so its step is registered (the sentence with 2 is the fx8 file's).
+  // D616's settling sentence, one definition for any number of unfinished
+  // subagents (rows 3|1|2 and 3|0|3), in the fx9 file.
   workflowContinuityFx9HeldDefiner(reg)
   reg.define(/^a fresh install of (\S+)$/, async (w: WorkflowContinuityWorld, release: unknown) => {
     const r = isThisRelease(String(release))

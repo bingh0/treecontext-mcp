@@ -1,0 +1,47 @@
+[
+ {
+  "name": "D649: a session end with the reason logout reads with no reason",
+  "file": "src/session-ends.ts",
+  "find": "return typeof r === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(r) ? r : null",
+  "replace": "return typeof r === 'string' && r !== 'logout' && /^[A-Za-z0-9_-]{1,40}$/.test(r) ? r : null",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the reason \"logout\" while its workflow's run is open",
+  "note": "fx10-reword-continuity, 2026-11-27"
+ },
+ {
+  "name": "D649: a session end of any reason stops its workflows (logout)",
+  "file": "src/session-ends.ts",
+  "find": "if (reason === EXIT_REASON) stopCarriedBy(db, e.sessionId, e.receivedAt, noticer)",
+  "replace": "if (reason === EXIT_REASON || reason === 'logout') stopCarriedBy(db, e.sessionId, e.receivedAt, noticer)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the reason \"logout\" while its workflow's run is open",
+  "note": "fx10-reword-continuity, 2026-11-27"
+ },
+ {
+  "name": "D616: a relaunch settles none of the earlier launch's 3 unfinished subagents (row 3|0|3)",
+  "file": "src/flat-store.ts",
+  "find": "if (earlier) settleLanesOfEarlierLaunch(this.db, o.launch.run, { at: o.at, sessions: chain })",
+  "replace": "if (false && earlier) settleLanesOfEarlierLaunch(this.db, o.launch.run, { at: o.at, sessions: chain })",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "settles the earlier launch's 3 unfinished subagents at the relaunch",
+  "note": "fx10-reword-continuity, 2026-11-27"
+ },
+ {
+  "name": "D616: a relaunch settles the earlier launch's finished subagent too (row 3|1|2)",
+  "file": "src/subagent-endings.ts",
+  "find": "AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL\n        AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} < ?`",
+  "replace": "AND agent_id != '' AND ended IS NULL\n        AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} < ?`",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "settles the earlier launch's 2 unfinished subagents at the relaunch",
+  "note": "fx10-reword-continuity, 2026-11-27"
+ },
+ {
+  "name": "D616 R1: a lane starting at exactly the relaunch's moment is settled with the earlier launch",
+  "file": "src/subagent-endings.ts",
+  "find": "AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} < ?`",
+  "replace": "AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "the earlier launch's live lanes are settled at the relaunch by it",
+  "note": "fx10-reword-continuity, 2026-11-27"
+ }
+]
