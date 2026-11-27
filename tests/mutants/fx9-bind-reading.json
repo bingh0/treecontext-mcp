@@ -25,5 +25,32 @@
   "test": "tests/journal/shards/journal-forks.test.ts",
   "filter": "a /branch of a session that continues a /clear",
   "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D866: a copy's exit by the developer stops the original's open runs",
+  "file": "src/session-ends.ts",
+  "find": "if (reason === EXIT_REASON) stopCarriedBy(db, e.sessionId, e.receivedAt, noticer)",
+  "replace": "if (reason === EXIT_REASON) stopWithSession(db, [forkLinkOf(db, e.sessionId)?.origin ?? e.sessionId], e.receivedAt, noticer)",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is exited by the developer",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D866: a copy's exit is recorded as the end of its original",
+  "file": "src/session-ends.ts",
+  "find": ").run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, e.sessionId, SESSION_GONE, e.receivedAt)",
+  "replace": ").run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, forkLinkOf(db, e.sessionId)?.origin ?? e.sessionId, SESSION_GONE, e.receivedAt)",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is exited by the developer",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D866: a read of an ended session gives the reason \"other\" whatever the client said",
+  "file": "src/session-ends.ts",
+  "find": "reason: reason !== null ? { text: reason, mark: o.clientWordsMark }",
+  "replace": "reason: reason !== null ? { text: 'other', mark: o.clientWordsMark }",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is exited by the developer",
+  "note": "fx9-bind-reading, 2026-11-27"
  }
 ]
