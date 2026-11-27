@@ -18,7 +18,7 @@ is and why it is shaped this way; [ARCHITECTURE.md](ARCHITECTURE.md) is
 how it hangs together; [docs/security.md](docs/security.md) is the
 trust contract.
 
-> **This is a public beta (`0.1.0-beta.4`).** It installs from npm under
+> **This is a public beta (`0.1.0-beta.5`).** It installs from npm under
 > the `beta` dist-tag, as `treecontext-mcp@beta`. The store schema may still change between beta
 > releases; migrations are additive, but treat your journal as replaceable
 > for now.
@@ -163,17 +163,19 @@ re-run it, Claude Code keeps summarising idle sessions.
   session, no server: a copy made over a store with a live `-wal` file can
   corrupt it; `treecontext doctor` says the same), without what was written
   after the upgrade.
-  restoring that copy, without what was written after the upgrade.
-  Upgrading again after that takes a new copy and sets the old one aside
-  under an "earlier" name beside it.
+  Upgrading again after that takes a fresh copy of the store as it is. If
+  the earlier copy holds the same rows it is kept; otherwise it is set
+  aside beside it as `treecontext.db.pre-migration-v37.bak.earlier-<time>-<id>`
+  and never deleted (§7, "Migration backups").
 - Migration 045 numbers every row in the order it was captured, so rows of
   one instant keep that order through export, import and merge (rows from
   before keep the order they already had), takes notes whose writer is
   still a guess out of deduplication, and records the schema each new
   session started under.
 - Migration 046 adds, on the registry, the lane whose call started a
-  worker and the workflow run it belongs to; a worker registered before
-  it is placed by its ticket alone.
+  worker, what tied it and the call's id; the worker's workflow run is
+  read through that lane (the `worker_of_run` column it also adds is left
+  empty). A worker registered before it is placed by its ticket alone.
 - Migration 047 adds an index over notes by their text, so finding a
   subagent's own earlier note of the same words stays fast in a large
   store; no row changes.
@@ -181,7 +183,8 @@ re-run it, Claude Code keeps summarising idle sessions.
   writes after a compaction, quoting what it found) as tool output rather
   than as a note, so it ranks below your notes and chapter summaries; its
   content is unchanged and it is still found and exported.
-- Migration 044 also changes rows already in the store. Runs
+- Migration 044 changes rows already in the store, as 045, 048, 049 and
+  050 do. Runs
   an earlier build recorded with "unnamed" as the opener or closer are
   named where the journal's own records show who (the call's own echo and
   the session's registration), and read "never identified", with why,
@@ -193,6 +196,14 @@ re-run it, Claude Code keeps summarising idle sessions.
   the journal's own records, and M were not", comes in the packet of the
   next session start that runs live (a start, resume or `/clear`, not a
   compaction), once. A store with no such run is told nothing.
+- Migrations 049 to 052: 049 finishes 045's step for a store that took an
+  early 045 (a note whose writer was only a guess leaves the curated
+  slot); 050 records which session holds a `/clear` line's open work
+  (`carried_by`, `proc_from`) and carries the lines already in the store;
+  051 keeps the moment of the newest list of background tasks a launch
+  answered to (`list_seen_at`); 052 rebuilds two triggers of 050. All
+  are additive except that 049 and 050 change rows already there, and all
+  run behind the same copy.
 - Between `install --force` and that first open, hooks meet a store still
   at the old schema. They never migrate it. Every event the new journal
   acts on (a workflow's launch and result, a subagent's start, stop and
@@ -574,9 +585,10 @@ adds `_insert` and nothing that removes. Details in
   if a note's writer was guessed wrong). A subagent's note lands in its
   own lane even when another agent already wrote it word for word.
 - **Something looks off?** Run `treecontext doctor` first.
-- **Capture is verified live on Claude Code, and on Codex CLI from 0.167.0
-  with its hooks trusted.** A teammate on Antigravity CLI, Cursor, VS Code
-  or OpenCode, or on an older Codex, gets the tools: they can search and
+- **Capture is verified live on Claude Code, on Codex CLI from 0.167.0
+  with its hooks trusted, and on Antigravity CLI from 1.5.3.** A teammate
+  on Cursor, VS Code or OpenCode, or on an older Codex or Antigravity CLI,
+  gets the tools: they can search and
   write notes, but nothing of their session is captured for them (§6).
 - **The main checkout is a lane like any worktree.** In the main checkout
   or a linked worktree, `treecontext_status`, the fresh-start packet and
@@ -719,7 +731,7 @@ once. treecontext journals it as one run with a lane for each subagent,
 so that one search or one read can tell what the workflow did, and so
 that a session after a `/clear` can say what each subagent was doing.
 The journal records workflows from Claude Code only (checked against
-recorded sessions of 2.1.327 and 2.1.328). Nothing here needs setup
+recorded sessions of 2.1.327, 2.1.328 and 2.1.330). Nothing here needs setup
 beyond `treecontext install`: the hooks it writes do the capturing.
 
 **What the journal keeps.**
@@ -901,10 +913,50 @@ its parent (`--parent`), marked declared, and a worker whose declared
 parent is another lane than the one that started it says so. A worker's
 registration keeps the parent its ticket declared, unchanged.
 
-**Limits.** What is not built or not yet seen against a real client
-(an exit with a workflow open; the extremes of size) is listed in the
-changelog under "Not in this build yet". Where the journal cannot say, it says "not built", "not yet known"
+**Limits.** The journal has not caught up when a workflow's result
+arrives, or when its session exits right after it: what was captured in
+the last seconds (a server drains every 5 seconds) waits in the store and
+becomes rows when the next server on that store starts. Nothing is lost,
+but a reader who looks at once may not find the result's prompt or the
+last reply. What else is not built or not yet seen against a real client
+(a session end for `logout`, `/compact` during a workflow, the extremes of
+size) is listed in the changelog under "Not in this build yet". Where the journal cannot say, it says "not built", "not yet known"
 or "never identified" and does not guess.
+
+### Forks
+
+A session Claude Code starts as a fork (`/branch`, `/fork`,
+`--fork-session`, or "Move to background and exit") is linked to the
+session it came from, but only where something shows the link: a
+`/branch` by the prompt id its start shares with the original's end, a
+copy (`/fork`, `--fork-session`) by its transcript, which names its
+original only after the copy starts, so a copy is linked at its first
+prompt. A `/branch` takes over what the original had open (its workflow
+runs and live lanes), and the original reads as branched; a copy takes
+nothing, and the original keeps its work. A fork's agent is told one line
+about where it came from (and, for a `/branch`, the runs it carried)
+instead of a re-orientation packet. `treecontext_export` with `session`
+says what a session was forked from and which forks came from it, and a
+run read says where the run was launched and which fork carried it. A
+fork with no sign reads as a fork whose origin is not known; the journal
+never links by a guess. Install wires the fork start; after an upgrade,
+run `treecontext install --force` and restart your sessions.
+
+**Limits.** Forks are read for Claude Code only, not for Codex CLI or
+Antigravity CLI. Forks beyond the recorded shapes are best effort: two
+copies of one session, a fork of a fork, forks of workflows larger than
+the recorded three subagents, a move to the background that the client
+resumes, and a fork's start held through an outage. A `/clear` whose old
+session's end reaches the journal after the new session's start (or whose
+start waited out a locked store) may read as a `/branch` of the old
+session; its first packet then lacks the old chapter summary and
+bookmark. A copy's `/clear` re-orients from the copy's own notes, with a
+pointer to the original's chapter as it stood at the fork. A subagent
+taken back by the resumed original after it moved on through a branch of
+a branch, or carried by a second `/branch` after a take-back, reads its
+lane without the rows the other branch wrote; the rows stay in the
+journal, found by the subagent's agent id and by search. A finished subagent messaged again in a `/branch` shows as a
+second lane under the branch.
 
 ### Headless workers
 
@@ -1154,7 +1206,7 @@ a test result.
 
 | Client | Hook events it offers | Documentation checked | Mode | Status |
 | --- | --- | --- | --- | --- |
-| Claude Code | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, PermissionRequest, Stop, StopFailure, PreCompact, SubagentStart, SubagentStop, SessionEnd, and more | hooks docs 2026-09-23; live probe 2026-09-25 on release 2.1.282; PostToolUseFailure and PostToolBatch rest on sessions recorded on release 2.1.319, 2026-11-09, SessionEnd and StopFailure on sessions recorded on release 2.1.327, 2026-11-18 (tests/fixtures/claude-code-hooks) | reads the Claude settings file as-is (it owns `~/.claude/settings.json`, where install writes the hooks: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PostToolBatch, Stop, PreCompact, SubagentStart, SubagentStop; reinstall to add the two subagent hooks and the two failed and refused call hooks) | verified live |
+| Claude Code | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, PermissionRequest, Stop, StopFailure, PreCompact, SubagentStart, SubagentStop, SessionEnd, and more | hooks docs 2026-09-23; live probe 2026-09-25 on release 2.1.282; PostToolUseFailure and PostToolBatch rest on sessions recorded on release 2.1.319, 2026-11-09, SessionEnd and StopFailure on sessions recorded on release 2.1.327, 2026-11-18 (tests/fixtures/claude-code-hooks) | reads the Claude settings file as-is (it owns `~/.claude/settings.json`, where install writes the hooks: SessionStart (startup, resume, clear, compact and fork), UserPromptSubmit, PostToolUse, PostToolUseFailure, PostToolBatch, Stop, PreCompact, SubagentStart, SubagentStop, SessionEnd and StopFailure; re-run install after an upgrade to add the hooks a release adds) | verified live |
 | Codex CLI | SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, PreCompact, PostCompact, SubagentStart, SubagentStop, Stop, Interrupt, PreModelRequest, PostModelRequest, SessionEnd (tests/fixtures/codex-hooks/events.json) | learn.chatgpt.com/docs/hooks (no date shown), checked 2026-11-10; sessions recorded on Codex CLI 0.167.0, 2026-11-09 (tests/fixtures/codex-hooks) | keeps its own hook configuration, where install writes Codex's own block from 0.167.0 (~/.codex/hooks.json beside the developer's hooks; Codex runs a hook only once it is trusted with /hooks) | verified live (Codex CLI 0.167.0, recorded 2026-11-09; from 0.167.0, its own hooks written by install and trusted by the developer with `/hooks`) |
 | VS Code (Copilot agent mode) | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, SubagentStart, SubagentStop, Stop | code.visualstudio.com/docs/copilot/customization/hooks and /docs/agents/reference/hooks-reference (dated 2026-09-30) | reads the Claude settings file when its Claude-hooks setting is on (`chat.useClaudeHooks`, off by default; read as-is, matcher values ignored; also reads `.github/hooks/*.json`) | documented only |
 | Cursor | sessionStart, sessionEnd, beforeSubmitPrompt, preToolUse, postToolUse, stop, preCompact, subagentStart, subagentStop, and more | cursor.com/docs/agent/hooks and /docs/reference/third-party-hooks (no date shown), checked 2026-10-05 | reads the Claude settings file by default (as-is, through its Include Third-Party configs setting) | documented only |
@@ -1356,15 +1408,15 @@ treecontext install --agent agy
 Orchestration (runs, legs and headless workers, beta.3) is a second
 matrix, apart from the hook-support one above because it answers a
 different question: not which hooks a client offers, but which part a
-client can play. Claude Code is the primary client in beta.3; Codex CLI
+client can play. Claude Code is the primary client; Codex CLI
 and Antigravity CLI are secondary, headless workers through the ticket
 door. Each cell is one of **verified live** (run on that client here),
 **verified through a stand-in** (bound through the real door with a
 stand-in where the client's model would be), **documented only** (read
 in the vendor's docs, never run), or **not possible** (the client lacks
 what the role needs; the gap is named), each with the date it was
-checked. beta.3.1 targets every cell a client makes possible, verified
-live; parity is this matrix filled, not a word.
+checked. Each cell a client makes possible is targeted and verified live;
+parity is this matrix filled, not a word.
 
 The Codex CLI and Antigravity CLI worker and pen cells were first run on
 2026-11-01 with the client's bypass flags (`--dangerously-bypass-approvals-and-sandbox`
@@ -1376,7 +1428,7 @@ proved the door and said nothing about permissions. The cells below are the
 | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | verified live (`claude -p --model sonnet` through `treecontext run` from inside a Claude Code session after the environment scrub, no `--allowedTools`, its checkpoint in its own lane, 2026-11-08) | install writes its MCP entry (verified live, 2026-11-01) | verified through a stand-in (its real hooks, 2026-11-01) | verified through a stand-in (its real SessionStart hook, 2026-11-01) | verified live (its real SubagentStart and SubagentStop hooks; on 2.1.271 and later in auto mode the report arrives through the `SubagentHandback` tool and is read from the subagent's transcript, 2.1.316, 2026-11-02) | verified through a stand-in (its real PostToolUse hook, 2026-11-01) |
 | Codex CLI | verified live (`codex exec` 0.167.0 through `treecontext run`, default approvals with install's per-tool approvals, read-only sandbox, 2026-11-08) | install writes its MCP entry with `env_vars` and the four approvals (a hand-written entry needs those too; verified live: a worker's insert in its own lane, 2026-11-07, and bypass-free, 2026-11-08) | verified live (`codex exec` 0.167.0 through `treecontext run`, default approvals, with the hooks install writes, trusted with `/hooks`, 2026-11-10: the census found each of the worker's four calls, one of them failed, in its lane by Codex's call id) | verified live (Codex CLI 0.167.0, its interactive interface at default approvals, with the hooks install writes, trusted with `/hooks`: its SessionStart recorded 2026-11-09 registers the main, replayed through those hooks) | not possible: no spawn message a hook can read (Codex's spawn tool carries an opaque blob), so a subagent's brief, key and first moment cannot be told (a Codex subagent is a registered helper with a summary, 2026-11-09) | not possible: no spawn message a hook can read, so no leg is named and the spawn's return carries no pointer (2026-11-09) |
-| Antigravity CLI | verified live (`agy -p` 1.5.1 in the default request-review preset, with install's persisted allow rules, no `--mode` or skip flag, 2026-11-08) | install writes its MCP entry and four allow rules (verified live, `agy -p` 1.5.1 in the default request-review preset: an insert in its own lane; a delete auto-denied as the negative control; with approvals off the insert is refused, 2026-11-08; the insert in its own lane again on `agy -p` 1.5.3, 2026-11-10) | verified through a stand-in (a ticketed `agy -p` 1.5.3's events and transcript recorded 2026-11-09, replayed through the named hook install writes for agy; the build's own live run is the release gate's) | not possible: no self registration of an agy main in beta.4 (deferred to beta.5; a worker names it as a parent no hook registered; agy 1.5.3, 2026-11-10) | not possible: no SubagentStart or SubagentStop event (agy 1.5.3, recorded 2026-11-09) | not possible: no event fires on a subagent's return (agy 1.5.3, recorded 2026-11-09) |
+| Antigravity CLI | verified live (`agy -p` 1.5.1 in the default request-review preset, with install's persisted allow rules, no `--mode` or skip flag, 2026-11-08) | install writes its MCP entry and four allow rules (verified live, `agy -p` 1.5.1 in the default request-review preset: an insert in its own lane; a delete auto-denied as the negative control; with approvals off the insert is refused, 2026-11-08; the insert in its own lane again on `agy -p` 1.5.3, 2026-11-10) | verified through a stand-in (a ticketed `agy -p` 1.5.3's events and transcript recorded 2026-11-09, replayed through the named hook install writes for agy; the build's own live run is the release gate's) | not possible: no self registration of an agy main (deferred until a user asks for it; a worker names it as a parent no hook registered; agy 1.5.3, 2026-11-10) | not possible: no SubagentStart or SubagentStop event (agy 1.5.3, recorded 2026-11-09) | not possible: no event fires on a subagent's return (agy 1.5.3, recorded 2026-11-09) |
 
 ### Copilot capture (preview)
 
@@ -1469,7 +1521,8 @@ rest of the store (`docs/security.md`).
 **Workflow run archives (beta.5):** when the store is over the number of
 captured entries it keeps or over its byte budget, the captured tool
 calls of a workflow run are moved out first, before any older session is
-archived or any row shrunk: finished runs first, oldest result first. They
+archived or any row shrunk: finished runs first, oldest result first; then, when the store is over its
+count of captured entries alone, a run still open, oldest launch first. They
 are written to `archive/workflow-run-<run>.json` beside the store (the
 directory private to your user, the file `0600`), and a tombstone naming
 the run, the number of calls and the archive stays in the journal. The
@@ -1477,7 +1530,10 @@ run's summaries, its open and close rows and every note stay. A read of
 the run says which part was archived and where. Events that wait beside
 the store (§8, "Held events") are kept in its directory (the temp
 directory where that takes no file), up to 32 MiB; past that an event is
-not kept and is a capture gap.
+not kept and is a capture gap. A place in the shared temp directory is used
+only if it is a plain directory you own, closed to group and others; any
+other is not read or replayed, and `treecontext doctor` names it (on a
+shared machine, set `TMPDIR` to a directory of your own).
 
 **Migration backups:** before any store migration or schema update,
 additive or destructive, your store is copied aside
@@ -1588,16 +1644,15 @@ Hooks serve no client, so their diagnostics still go to stderr by design.
 absolute path, so after your home directory moves (a renamed account, a
 home restored on another machine) uninstall and `config tool-approvals`
 no longer find what install wrote there, and you remove those rules by
-hand, as uninstall lists them when the record cannot be read. Install
-writes Codex CLI's entry to `~/.codex/config.toml` and does not read
-`CODEX_HOME`, so if you set it, copy the treecontext entry into
-`$CODEX_HOME/config.toml` yourself.
+hand, as uninstall lists them when the record cannot be read. Where
+`CODEX_HOME` is set, install, uninstall and doctor use that directory
+instead of `~/.codex` (§2).
 
 **Entries marked `[capture gap]`.** Not a bug: the journal recording its
 own holes where an event was dropped or failed to ingest. Trust them over
 assuming the record is complete.
 
-**What the doctor says of workflows (beta.5).** Five rows, each shown only
+**What the doctor says of workflows (beta.5).** Six rows, each shown only
 where the store bound to the directory you ran `doctor` in holds something
 to say.
 
@@ -1633,6 +1688,11 @@ to say.
   server writes them, in order and at their moments, once the store can
   be written. Until then a workflow's result that arrives is told "the
   journal is unavailable".
+- **`Held events place`.** A place in the shared temp directory, worked
+  out from the store's path, that is a link, belongs to another user or is
+  writable by others: nothing in it is read or replayed (`warn`). What to
+  do: check who made it, remove it if it is not yours, or set `TMPDIR` to
+  a directory of your own.
 - **`Briefs`.** Each brief in effect with its role, run, key, how many days
   ago it was written and when it was last handed out, and each "Brief no
   longer handed out" (addressed to the role every default workflow

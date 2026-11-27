@@ -131,8 +131,8 @@ pinned dialect subset portable verbatim to the Rust sibling (gct).
 Alongside gnt/gct/gt/ccr, this repository is a public exemplar of
 aBDD practice — the corpus, the fences, the design notes, and the
 review records are release deliverables, not internal residue. An npm
-metapackage bundling the toolchain is planned once its members are
-individually released (`docs/public-release.md`).
+metapackage bundling the toolchain was planned in the 2026-08-15 release
+plan (`docs/public-release.md`, historical); it is not scheduled.
 
 ## The hackathon re-cut (interview of 2026-10-05 to 2026-10-07)
 
@@ -682,13 +682,13 @@ the visionary ratified on 2026-11-01, D345).
 
 ## The beta.5 workflow cut (interview of 2026-11-15 to 2026-11-18)
 
-The third interview on the same corpus, rulings D479 to D618: a dynamic
+The third interview on the same corpus, rulings D479 to D618 (the later ones are in the bullets below): a dynamic
 workflow of Claude Code is journaled as one run in which every subagent
 has a lane of its own, its result kept as its summary, every subagent
 accounted for when the run ends, and all of it findable after a
-`/clear`. Four feature files carry it, `journal-workflows`,
-`journal-workflow-continuity`, `journal-workflow-briefs` and
-`journal-workflow-reading`; the fence beside this file carries what it
+`/clear`. Five feature files carry it, `journal-workflows`,
+`journal-workflow-continuity`, `journal-workflow-briefs`,
+`journal-workflow-reading` and `journal-forks`; the fence beside this file carries what it
 declined, deferred and assumed. The interview stayed on Claude Code:
 any work on Codex CLI or Antigravity CLI as the main client is
 deferred (D596, D618). It was
@@ -743,7 +743,7 @@ selected (D613, D614).
   retry are two subagents, joined only as enrichment. [ruled: D536,
   D607, D608, D611] The client's failure event outranks its list: no
   later list brings back a subagent a failure named. [ruled: D702] The build registers the client's
-  failure event, which install does not wire today. [chosen]
+  failure event, and install wires it (`StopFailure`). [chosen]
 - **Every row stands on its own, and complete beats quick.** A row
   carries when its event happened, its writer, its lane and its run;
   any one agent's history is rebuilt by reading its rows in time order,
@@ -751,8 +751,10 @@ selected (D613, D614).
   between two agents' rows of one instant. Under load the journal may
   be late and is never incomplete; curated rows are written first and
   given up last. [ruled: D560, D563, D564] The subagents' summaries are
-  in the store at the result; captured calls still held are drained by
-  the session-end hook before a headless exit. [ruled: D672]
+  in the store at the result; captured calls of the last seconds before a
+  result or a headless exit wait in the store and become rows when the next
+  server on that store starts, nothing lost. [ruled: D672 as D1182 fences
+  it; D513, D514 not built]
 - **The client events the hooks hold are the journal's, and only the
   reading build's.** No build's drain, old or new, journals a held
   event; held events leave with their session at the valve and count in
@@ -842,6 +844,24 @@ selected (D613, D614).
   A session start that meets a locked store is held and replayed with
   the outage's other events, so its registration and its link to the
   session before it are kept (2026-11-21). [ruled: D794]
+- **A fork is linked by evidence, never by a guess**
+  (`journal-forks`). A `/branch` is known by the prompt id its start shares
+  with the original's end; everything the original had open goes with it,
+  a subagent the resumed original starts again goes back as one lane, and a
+  `/clear`'s events are never read as a fork's. A fork's start waits behind
+  its origin's waiting events as a `/clear`'s does, and every reader walks
+  the `/clear` successors the same way. [ruled: D860, D862, D885 to D907,
+  D1040, D1050, D1065, D1140, D1141, D1155 to D1158]
+- **The fix round (2026-11-24 to 2026-11-27).** The install record's marks
+  (D1080 to D1084); the store's `-wal` and `-shm` files keep a read-only store's mode only while no connection has them open (D1090); a
+  stop's list judging nothing while no launch is open (D1100); two turns
+  with the same words are two rows when a developer turn came between them
+  (D1101, D1175); two prompts of one turn that wait beside the store are kept apart, by id and text (D1150); the shared
+  temp place trusted only if it is yours (D1151); tool-written rows
+  following the client's process marker (D1170); events at a result or an
+  exit become rows at the next server start (D1182); one temp home for the
+  whole test run (D1190). [ruled: D1080 to D1084, D1090, D1100, D1101,
+  D1150, D1151, D1170, D1175, D1182, D1190]
 - **Upkeep is owed to a signal, never to a calendar.** Probes are run
   again and payloads recorded anew only when the field check or a user
   reports something; no client is held at a version. [ruled: D572]
@@ -1047,3 +1067,6 @@ newest lines had been prepended out of order.*
 - **2026-11-19** — the visionary's second set of rulings of the day entered (D692 to D715): D688 ratified; three rules the build had made and five gate rulings ratified (D696 to D711), the held-events bullet restated with them and the upgrade's window added; the doctor's "stopped unfinished", the join signals watched, the named type's start line and "not yet ended" (D712 to D715). The build's own resolutions and decisions entered as the interviewer's, awaiting ratification (D716 to D729), in one bullet of their own.
 - **2026-11-20** — the visionary's run-through of the questions still open entered (D730 to D787): D716 to D729 ratified (D771 to D784), their bullet retitled; the rulings of the day in one bullet of their own; the amendments of D522, D556, D643, D509, D586 and D314, and of the eight rulings whose outlines became plain scenarios (D732 to D740), need no line here, their bullets citing what they amend.
 - **2026-11-21** — the visionary's approval of the read list and his eighth set of rulings entered (D788 to D800): D603, D560 and D589 restated to the approved scenarios; the held start of a named type, the pass notice and ruling 16's edges restated as built; a session start held through a locked store added to the rulings' bullet; D737 ratified.
+- **2026-11-23** — the install record and the store bindings keep no lock file (D970 to D980): the rulings' bullet cites them.
+- **2026-11-26** — the fix round's backup rule (D1160 to D1164): two ruled-structure lines, a migration's fresh copy first and migration 045 safe twice.
+- **2026-11-27** — the beta.5 section brought to the build's head: the fork unit and the fix round's rulings entered (D860 to D907, D1040 to D1190), `StopFailure` wired (D607), the held calls at a result or exit restated as D1182 fences them (D672, D513, D514), and the metapackage line says its plan is historical.

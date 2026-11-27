@@ -493,6 +493,10 @@ loop already writes `parentId: null, depth: 0`.
    (`persistence/backup.ts`).
 4. No live lease on either store. A merge racing the drain owner is
    not a race worth designing around when refusing is free.
+5. No event still waiting beside the source for its door (the upgrade's
+   window): the merge refuses and says to let a server of this build
+   drain it first. A merge that goes ahead carries the source's held
+   events and workflow launches with its rows.
 
 ### 5.3 Disclosure
 
@@ -1176,12 +1180,12 @@ old-collision corpus; determinism.
   a store the user did not name (§5.2).
 - **S9**: both names CLI-addressable and resolving inside the stores
   root; `src !== dst`.
-- **--repoint**: after a successful merge, rewrite every
-  bindings.json entry whose store is `<src>` to name `<dst>`
-  (preserving each entry's source value), so the split pair resolves
-  to one journal. Without the flag, print the repoint as the next
-  step. Bindings write goes through the shared preserve-never-clobber
-  save path.
+- **--repoint**: after a successful merge, replace each binding file in
+  `bindings.d/` that names `<src>` with one naming `<dst>` (its source
+  value kept), by a temporary file renamed over it, repeating the pass
+  until it changes nothing (§3.6, D973), so the split pair resolves to one
+  journal; `bindings.json` stays frozen. Without the flag, print the
+  repoint as the next step.
 - **D5**: src left intact on disk always; `stores rm` remains the
   user's explicit follow-up. The five repairs run with `--backup
   --repoint`, the second project included (ruling 2026-08-20), doctor's

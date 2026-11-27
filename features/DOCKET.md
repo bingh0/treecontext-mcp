@@ -6903,7 +6903,7 @@ D956 2026-11-23 [I] amends D586
 
 D957 2026-11-23 [I]
   trig:  a store imports a file whose rows name a workflow run this store holds locally: a worker's registration claiming the run as its starter's, a summary claiming the run as its writer's [I]
-  resp:  the claim is believed and flagged (`D343`): an imported worker is listed among the workers of the run, in its census, its read, the line beside its result, the status line, a search's run groups and either form of its export, marked as imported as an imported leg is (`D310`), by the file it came from as the importer recorded it (`_handoff_file`, never the file's own claim of its sender) and its registration row, shown by the run read as `imported`, and its summary row as `summary_arrived_by_import`; a worker registered here carries neither mark and is read as before; the worker's rows stay where they landed, under their handoff lanes, found by a search of the whole store and carried by a whole-journal handoff, the run they claim kept as their claim; this amends nothing in `D343`, it applies it to a worker as `D343` applies it to a checkpoint [I]
+  resp:  the claim is believed and flagged (`D343`): an imported worker is listed among the workers of the run, in its census, its read and either form of its export, marked as imported as an imported leg is (`D310`), by the file it came from as the importer recorded it (`_handoff_file`, never the file's own claim of its sender) and its registration row, shown by the run read as `imported`, and its summary row as `summary_arrived_by_import`; the line beside the run's result counts it among the run's workers, unmarked; the status line and a search's run groups name no worker, local or imported; a worker registered here carries neither mark and is read as before; the worker's rows stay where they landed, under their handoff lanes, found by a search of the whole store and carried by a whole-journal handoff, the run they claim kept as their claim; this amends nothing in `D343`, it applies it to a worker as `D343` applies it to a checkpoint [I]
   sib:   none -- a worker an imported file lists in a run this store ran, left out of the run's read because the file might be hand-edited, is what this prevents, not a behaviour; the mark says where the worker came from, as `D296` flags a stranger
   serves: N23 N27 N33
   touches: D310 D343 D360 D165 D196 D507 D300
@@ -7724,3 +7724,33 @@ D1214 2026-11-27 [V] ratifies D1190
   resp:  the test suite runs in one temp home, and a run in which a new store directory appears under the real home fails, naming it, as `D1190` has it [V]
   touches: D1190
 # as `D1195`
+
+D1215 2026-11-27 [V] ratifies D957
+  resp:  an imported worker is listed among the workers of the run in its census, its read and either form of its export, marked as imported; the line beside the run's result counts it unmarked, and the status line and a search's run groups name no worker, as `D957` has it [V]
+  touches: D957
+# the owner's words of 2026-11-23 ("an imported worker must read as FLAGGED imported in the census and run read, as an imported leg does"; "agree with all your recommendations"; node d1baec16), entered on 2026-11-27 with the row's list of places narrowed to the readers that list a worker
+
+D1216 2026-11-27 [V] ratifies D974
+  resp:  doctor's audits, the merge's count of bindings naming its source and succession's probe read the bindings one file at a time, with no moment that holds for all; a reading taken during a repoint is a candidate, never a verdict, as `D974` has it [V]
+  touches: D974
+# the owner's answer of 2026-11-23 ("agree with all your recommendations"; "D974, D977, D978, D979, D980 ratified"; session 37725f66, node d1baec16), entered on 2026-11-27
+
+D1217 2026-11-27 [V] ratifies D977
+  resp:  install's record that cannot be locked reads as unknown for every client and is said to be locked, never unreadable, and nothing is moved aside on a lock's account, as `D977` has it [V]
+  touches: D977
+# the owner's answer of 2026-11-23 ("agree with all your recommendations"; "D974, D977, D978, D979, D980 ratified"; session 37725f66, node d1baec16), entered on 2026-11-27
+
+D1218 2026-11-27 [V] ratifies D978
+  resp:  doctor warns, naming the directory and its mode, when the bindings directory lets another user write it, and changes no mode, as `D978` has it [V]
+  touches: D978
+# the owner's answer of 2026-11-23 ("agree with all your recommendations"; "D974, D977, D978, D979, D980 ratified"; session 37725f66, node d1baec16), entered on 2026-11-27
+
+D1219 2026-11-27 [V] ratifies D979
+  resp:  this build keeps each older file as it first read it, and doctor warns when an older treecontext has changed `bindings.json` or `install-state.json` since, naming what differs, as `D979` has it [V]
+  touches: D979
+# the owner's answer of 2026-11-23 ("agree with all your recommendations"; "D974, D977, D978, D979, D980 ratified"; session 37725f66, node d1baec16), entered on 2026-11-27
+
+D1220 2026-11-27 [V] ratifies D980
+  resp:  each writer's temporary file is created exclusively under a random name and a leftover goes by its age alone, past an hour; no process id is judged anywhere in the install record, the bindings or the client files, as `D980` has it [V]
+  touches: D980
+# the owner's answer of 2026-11-23 ("agree with all your recommendations"; "D974, D977, D978, D979, D980 ratified"; session 37725f66, node d1baec16), entered on 2026-11-27

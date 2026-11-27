@@ -13,7 +13,7 @@ the hook sources in `src/hooks/`.
 
 | Hook | Event (Claude Code) | Captures |
 |---|---|---|
-| `user-prompt-submit` | `UserPromptSubmit` | User message text, in full → staging (priority 1). Also refreshes the pid-keyed session beacon. |
+| `user-prompt-submit` | `UserPromptSubmit` | User message text, in full → staging (priority 1). Also refreshes the pid-keyed session beacon. When the prompt is the client's task notification of a workflow's result, it closes that run and adds one line beside the result saying what the journal holds for it; it never changes the client's result. |
 | `post-tool-use` | `PostToolUse`, `PostToolUseFailure`, `PostToolBatch` | Every tool call, a failed one (D400) and one the client resolved without running it (D401, from the batch's account) included: name + input + output → staging (priority 1–3), with the payload's `agent_id`/`agent_type` when a subagent made the call |
 | `stop` | `Stop` | The assistant's final response of the turn (`last_assistant_message`; only a payload without it falls back to the last assistant text of `transcript_path`, which at Stop time still ends at the previous turn) → staging (priority 2). May then ask once for a bookmark (see [claude-code.md](claude-code.md)) |
 | `subagent-stop` | `SubagentStop` | The subagent's report (the `message` of the newest `SubagentHandback` call in `agent_transcript_path` when it made one, D371; else `last_assistant_message`; else the last assistant text of that transcript) → staging (priority 1) as kind `subagent-summary`, stamped with the subagent's agent fields. A leg's report is instead written directly as its summary row (the hooks door, below) |
@@ -29,8 +29,9 @@ beside the store, one file per event under
 `held-events-pending.d/<session>/`, until this build's drain moves it in.
 A file is written under a private name and linked to its final name only
 once whole, numbered in its session's order; the session's directory is
-its waiting mark, removed by the drain only while nothing is in it. What the journal does with a session's end or a failure
-(D519, D607, D637, D647) is not built yet.
+its waiting mark, removed by the drain only while nothing is in it. The journal records a session's end and settles what an exit
+leaves open, and a failure event settles the subagent it names (D519,
+D607, D637, D647, D966 to D969).
 
 `subagent-start` (`SubagentStart`) stages nothing: it registers the
 subagent in the store's `session_registry`, which `subagent-stop`
@@ -104,9 +105,12 @@ refused it, a refused staging write included, is appended to
 `hook-gaps.jsonl` beside the store (else in the temp directory); the
 drain writes each record as a `[capture gap]` row at the moment it was
 dropped (`src/hooks/gap-ledger.ts`, D314).
-Duplicate captures (e.g. a re-fired Stop) are absorbed by the store's
-content-fingerprint dedup within a 300 s window plus the Stop hook's
-stale-recapture guard (`src/hooks/stop.ts`).
+Duplicate captures (a re-fired Stop with no turn between) are absorbed by
+the store's content-fingerprint dedup within a 300 s window, kept per
+agent, plus the Stop hook's stale-recapture guard (`src/hooks/stop.ts`).
+A tool call that carries its client's call id is never folded, and two
+turns that end with the same words are two rows when a developer turn came
+between them (D1101, D1175).
 
 ## Other clients
 

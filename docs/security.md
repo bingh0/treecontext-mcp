@@ -27,6 +27,7 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | --- | --- |
 | `~/.treecontext/stores/<name>/treecontext.db` | the journal (plus SQLite `-wal` / `-shm` siblings) |
 | `~/.treecontext/stores/<name>/sessions/pid-*.json` | session-identity beacons (session id, cwd, timestamps) |
+| `~/.treecontext/stores/<name>/treecontext.db.pre-migration-v<N>.bak` (and `.bak.earlier-<ms>-<8hex>`, each with its verdict file) | a whole copy of the journal taken before each upgrade, as sensitive as the store; an earlier copy is set aside, never deleted; `treecontext doctor` lists them, `stores sweep` reclaims verified ones, and an earlier copy goes only by hand or with its store |
 | `~/.treecontext/stores/<name>/archive/` | JSON session archives written by the retention valve before any deletion |
 | `~/.treecontext/stores/<name>/query-telemetry.jsonl` | **only if** you opt in — see §6 |
 | `~/.treecontext/stores/<name>/hook-gaps.jsonl` | the gap ledger: events a hook could not write while the store refused them (the hook, session, agent, moment, error and a bounded prefix of the payload's text; the drain turns each into a `[capture gap]` row and then removes the file). Falls back to the temp directory when the store's directory is unwritable (`src/hooks/gap-ledger.ts`) |
@@ -97,6 +98,13 @@ journal:
 - `stop.ts` — the assistant's end-of-turn response (the payload's
   `last_assistant_message`, else the session transcript).
 - `subagent-stop.ts` — each subagent's report, kept as its summary.
+  It, and the read of a workflow's run, also read Claude Code's own
+  files: a subagent's transcript (`agent_transcript_path`) for its reply and
+  remarks, and a workflow's run file under the session's transcript
+  directory, through one reader that refuses symlinked directories and final
+  links and reads regular files within a cap.
+- `session-end.ts` and `stop-failure.ts` — the client's event, kept whole in
+  the store's `held_events` table.
 - The two doors of a leg (`subagent-start.ts` for a subagent, the ticket
   door's `treecontext run` for a headless worker) write its first-moment
   row: the run's brief, the
@@ -259,7 +267,8 @@ serves alongside the holder (the refusal retired 2026-08-20 — writer
 safety is the constraints above, not the lease); the claim stays single
 and names its live holder for doctor, hook-attribution corroboration,
 and takeover. A holder that stops heartbeating (crash, SIGKILL) frees
-its roles within one TTL (≤ 90 s). Leftover pre-0.1 `.treecontext*.lock` files are
+the drain and namespace claims within one TTL (≤ 90 s), and a sweep's lease
+within 300 s. Leftover pre-0.1 `.treecontext*.lock` files are
 removed at server start and carry no meaning.
 
 ### 4.4 The ticket door
