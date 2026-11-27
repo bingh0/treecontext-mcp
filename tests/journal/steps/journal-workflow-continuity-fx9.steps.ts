@@ -15,13 +15,16 @@
  *  - compact-during-workflow (D650): a workflow of 3, "fast" ended at
  *    line 20, "slow1" and "slow2" inside a call; /compact typed: PreCompact
  *    at 21, the client's summarizer stopping at 22 (agent_type ""),
- *    SessionStart (source compact) at 23, PostCompact at 24.
+ *    SessionStart (source compact) at 23, PostCompact at 24;
+ *  - clear-then-stop (D610): a workflow of 3 launched in S1, "fast" ended
+ *    at 16, the /clear at 18 and 19 (S2 starts), the main agent's TaskStop
+ *    in S2 at 25 and 26, the Stop at 29 listing no task, no result.
  */
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { recordedSession, RECORDED_HOOK_EVENTS } from '../standins.js'
-import { workflowLaunchOf } from '../../../src/workflow-runs.js'
+import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { type Fx8World } from './journal-workflow-continuity-fx8.steps.js'
@@ -58,6 +61,9 @@ function lineOf(events: Array<Record<string, unknown>>, name: string, from = 0, 
   expect(i, `the recording holds no ${name} from line ${from}`).toBeGreaterThan(-1)
   return i
 }
+
+const listOf = (e: Record<string, unknown>): string[] =>
+  (Array.isArray(e['background_tasks']) ? (e['background_tasks'] as Array<Record<string, unknown>>) : []).map((t) => String(t['id']))
 
 export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
   // ── a compaction while a workflow runs (D650) ─────────────────────
@@ -122,5 +128,42 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
     const lanes = sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ?', f9.run)
     expect(lanes.map((l) => l.agent_id).sort()).toEqual(Object.values(f9.names).sort())
     expect(sql(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', String(summarizer['agent_id']))).toEqual([])
+  })
+
+  // ── a workflow launched before a /clear, stopped in the new session (D610) ──
+  // The Given and the Then are the outline's, bound in the fx8 steps (the
+  // Given takes this recording for this row).
+
+  reg.define(/^the workflow is stopped in the session "S2" before it finishes$/, async (w: Fx9World) => {
+    const events = w.fxRec!.events
+    const { end, list } = w.fxLine! as { end: number; list: number }
+    const stop = lineOf(events, 'PreToolUse', end, (e) => e['tool_name'] === 'TaskStop')
+    // The main agent's own call of the client's stop tool, in S2, naming the workflow's task.
+    expect(events[stop]).toMatchObject({ session_id: w.weSessions!['S2'], tool_name: 'TaskStop', tool_input: { task_id: w.weRun!.task } })
+    expect(events[stop]!['agent_id']).toBeUndefined()
+    expect(events[stop + 1]).toMatchObject({ hook_event_name: 'PostToolUse', tool_name: 'TaskStop', tool_response: { task_id: w.weRun!.task, task_type: 'local_workflow' } })
+    // Up to the list: the S2 turn, the call, its answer. No subagent stops, no result.
+    expect(events.slice(end + 2, list).some((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] === 'workflow-subagent')).toBe(false)
+    fire(w, events, end + 2, list - 1, momentOf(end + 2))
+    await drainStaging(w)
+    // The call is not a list: the journal has noticed nothing yet, and "s2" and "s3" are not yet ended.
+    expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', w.weRun!.run)).toEqual([{ ended_at: null, unlisted_at: null }])
+    const working = sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL AND ended IS NULL', w.weRun!.run)
+    expect(working.map((l) => l.agent_id).sort()).toEqual([w.weRun!.names['s2']!, w.weRun!.names['s3']!].sort())
+  })
+
+  reg.define(/^the client's next list in the session "S2" no longer names that workflow and no result has arrived for it$/, async (w: Fx9World) => {
+    const events = w.fxRec!.events
+    const list = w.fxLine!['list']!
+    expect(events[list]).toMatchObject({ hook_event_name: 'Stop', session_id: w.weSessions!['S2'] })
+    expect(listOf(events[list]!), 'the list names no task').toEqual([])
+    expect(events.slice(0, list + 1).some((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null), 'no result has arrived').toBe(false)
+    fire(w, events, list, list, momentOf(list))
+    await drainStaging(w)
+    const [launch] = sql<{ unlisted_at: number | null }>(w, 'SELECT unlisted_at FROM workflow_launches WHERE run = ?', w.weRun!.run)
+    expect(launch!.unlisted_at, 'the launch was dropped at the list').toBeTypeOf('number')
+    expect(launch!.unlisted_at! - momentOf(list), 'the moment is the list\'s').toBeGreaterThanOrEqual(0)
+    expect(launch!.unlisted_at! - momentOf(list)).toBeLessThan(2)
+    w.weAt = { ...w.weAt, noticed: launch!.unlisted_at! }
   })
 }

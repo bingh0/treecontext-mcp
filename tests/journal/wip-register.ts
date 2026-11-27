@@ -448,7 +448,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a session that ends with the reason <reason> while its workflow's run is open leaves the run open",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
-      "a workflow launched before a /clear that <event> reads <reads> when the new session's list <list>",
       "a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice",
       "a relaunch of a finished run with all 3 replayed reads as one run launched twice",
       "a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch",

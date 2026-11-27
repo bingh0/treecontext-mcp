@@ -16,5 +16,23 @@
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a compaction while a workflow runs leaves the run's lanes and counts",
   "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D610: a list in the session a /clear started drops the launch at a moment before the list's",
+  "file": "src/workflow-runs.ts",
+  "find": ".all(at, by, ...newerArgs, ...dropArgs) as Array<{ run: string; session_id: string }>",
+  "replace": ".all(at - 1, by, ...newerArgs, ...dropArgs) as Array<{ run: string; session_id: string }>",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "is stopped in the session \"S2\" before it finishes",
+  "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D610: the session a /clear started judges no launch its predecessor launched",
+  "file": "src/workflow-runs.ts",
+  "find": "  const held = hasCarrier(db)\n  const scopeArgs = held ? [sessionId, sessionId] : registryChainOf(db, sessionId)",
+  "replace": "  const held = hasCarrier(db)\n  const scopeArgs = held ? [sessionId, sessionId + '-none'] : registryChainOf(db, sessionId)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "is stopped in the session \"S2\" before it finishes",
+  "note": "fx9-bind-continuity, 2026-11-27"
  }
 ]

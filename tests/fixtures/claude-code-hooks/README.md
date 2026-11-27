@@ -686,8 +686,9 @@ loaded, so `InstructionsLoaded` names the user's instruction file (the path
 only). The version of each session was read from the client's own transcripts
 (the `version` field, `2.1.332` on every line), not assumed. Each `.ndjson` is
 the dump files in name order, one payload per line, as in the sets above.
-`run-files/<recording>/` holds the client's own run files of the workflow, as
-in 2.1.327: each run's `journal.jsonl` and run record, nothing else.
+No run files are committed for these: no scenario bound to them reads the
+client's run files (a recording's `run-files/` are made only where a scenario
+needs them, as in 2.1.327).
 
 Scrubbed as the sets above, the same five substitutions in the same order (the
 client's folder name for the scratch path, the scratch directory, the
@@ -703,3 +704,4 @@ project material. `npm run release-scan` was run with the files staged.
 | Recording | What it shows |
 | --- | --- |
 | `compact-during-workflow.ndjson` | Script `compact-during-workflow.py`. 43 lines, 1 session. A workflow of 3 `workflow-subagent` (`SubagentStart` 5, 7, 8): `fast` ends (`SubagentStop` 20, its hand-back `quick`); `slow1` and `slow2` are inside `sh pause.sh 70` (`PreToolUse` 15, 16). `/compact` typed: an untyped helper's `SubagentStop` (`agent_type` `""`, message `/compact`, line 12, before the compaction), `PreCompact` (`trigger` `manual`, 21), the summarizer's own `SubagentStop` (`agent_type` `""`, the report, 22), `SessionStart` `source` `compact` (23), `PostCompact` (24, its `compact_summary` the same text as line 22's message). The two slow subagents then stop (29, 33), the notification arrives (34), `Stop` (41). |
+| `clear-then-stop.ndjson` | Script `clear-then-stop.py`. 31 lines, 2 sessions (S1 `ea80606d`, lines 0 to 18; S2 `e543d66b`, 19 to 30). A workflow of 3 `workflow-subagent` (`SubagentStart` 5, 7, 8): `fast` ends (`SubagentStop` 16, hand-back `quick`); `slow1` and `slow2` are inside `sh pause.sh 90` (`PreToolUse` 15, 17). `/clear` typed: an untyped helper's `SubagentStop` (`agent_type` `""`, message `/clear`, 13), `SessionEnd` `clear` (18), `SessionStart` `clear` (19) under a new session id. In S2 the main agent is told to call `TaskStop` with the workflow's task id: `ToolSearch` (22 to 24), `PreToolUse` `TaskStop` (25), `PostToolUse` (26, `task_type` `local_workflow`, "Successfully stopped task"), the turn's `Stop` (29) listing no background task. No notification arrives, no event follows for `slow1` and `slow2`, and `SessionEnd` `prompt_input_exit` (30). |
