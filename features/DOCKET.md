@@ -7774,3 +7774,11 @@ D1223 2026-11-27 [V]
   serves: N35 N33
   touches: D634 D664 D402
 # the owner's answer of 2026-11-27 ("yes, a script-typed session counts as a recording"), after he found making recordings by hand tedious and a driver was shown to work (a tmux pane, the client started through his account launcher in a test folder, a workflow of three with a /clear typed while two subagents slept); what stays a stand-in is unchanged: a payload written or altered by hand
+
+D1230 2026-11-27 [V]
+  trig:  dense search is proposed, for a release or for research [V]
+  resp:  it is not planned: dense search never worked in testing, and whether any new idea could make it work is an open research question; its two scenarios, `a present embedding model changes nothing until asked` and `dense fusion is an explicit opt-in that fuses, never replaces`, leave the feature file and the wip register, and every place that called it a post-release feature says not planned; it reopens only if a new idea is proposed [V]
+  ->     fence-declined dense-search-not-planned
+  serves: N4
+  touches: D5 D18 D20 D73 D82
+# the owner's ruling of 2026-11-27, his words: "dense search is off the table - never worked. we deferred in the sense that it's an open research question if there is any new idea, but it's not planned." Until then the record called it a post-release feature (D73); D73's fence entry and the line of D18 and D20 that said dense "enters (if ever)" or "when dense lands" now read as this row has it

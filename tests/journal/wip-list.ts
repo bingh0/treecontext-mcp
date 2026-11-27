@@ -147,18 +147,8 @@ export const CHARTER_WIP: WipEntry[] = [
   // through a real lock (another process holding the whole store) and the
   // shipped drain, with the named type of no brief beside them.
   // journal-orchestration left the register with unit 11 (D421).
-  {
-    feature: 'journal-search-modes',
-    scenarios: [
-      // Dense has no path in this build — stays open until the tier
-      // ladder's bench gate ever admits it (see the fence).
-      'dense fusion is an explicit opt-in that fuses, never replaces',
-      // Unbindable until dense exists: no code reads a model path, so
-      // "installed and reachable" cannot be established for real. The
-      // old binding was vacuous (adversarial review 2026-07-31, F3).
-      'a present embedding model changes nothing until asked',
-    ],
-  },
+  // journal-search-modes left the register 2026-11-27 (D1230): its two
+  // dense scenarios left the feature file, dense search being not planned.
   // journal-capture left the register 2026-07-24 — fully bound (the
   // skipTools filter fell to the charter in the same change).
   // journal-storage left the register 2026-08-12 — fully bound; the

@@ -92,8 +92,9 @@ class):**
     fuses, never replaces` AND `a present embedding model changes
     nothing until asked` — both unbindable until a dense backend exists
     (the old binding was vacuous; adversarial review 2026-07-31 F3).
-    Dense search is a post-0.1 feature; both scenarios stay WIP with
-    this ruling as their reason. (The draft listed one; they are the
+    Dense search is not planned (the owner, 2026-11-27, D1230; it was
+    a "post-0.1 feature" until then); both scenarios left the feature
+    file and the register. (The draft listed one; they are the
     same register entry and the same rationale. Corrected 2026-08-12.)
 
 **Rulings that must land before 0.1:**
@@ -197,7 +198,7 @@ timeout, and the `stores list` cosmetics — were PULLED INTO §2 at the
 - **Copilot capture** — ships in 0.1 as it is today: preview, opt-in by
   name (`--experimental-capture --agent`). Graduation to verified is
   post-0.1.
-- **Dense search / dense fusion** — post-0.1 feature (see §2 item 12).
+- **Dense search / dense fusion** — not planned (see §2 item 12; was "post-0.1 feature" until D1230, 2026-11-27).
 - **Post-MVP eviction refinement** (copying hot entries forward before
   archiving) — named in the 2026-07-23 ruling as the shape IF reordering
   proves too weak; not 0.1.

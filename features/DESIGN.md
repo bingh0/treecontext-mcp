@@ -52,10 +52,11 @@ make its promises database-enforced.
 The dead ends were not wasted: they proved where the extension seams
 belong. Each is held open as an explicit seam, not speculative code:
 
-- **Dense retrieval** enters (if ever) as a fused, opt-in second
-  ranked list — never a dependency, never a default
-  (`journal-search-modes.feature`; the fence has the full ruling).
-  [ruled: D5, D18, D73]
+- **Dense retrieval** is not planned: it never worked in testing, and
+  whether a new idea could make it work is an open research question.
+  If one is ever proposed it would be a fused, opt-in second ranked
+  list, never a dependency, never a default (the fence has the full
+  ruling). [ruled: D5, D18, D73, D1230]
 - **Capture platforms**: any platform's events enter through the
   library staging surface; Claude Code is the reference platform, and
   a platform ships capture only after live-payload verification

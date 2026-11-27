@@ -55,8 +55,12 @@ re-decided, and the previous text is in git history.
   hide the line and keep the defect. The floor is `>=24.16` and moves
   only forward. (D278, 2026-10-11)
 - **Pure-dense retrieval** — no seat at any tier; the ladder is BM25,
-  BM25 plus static, BM25 plus int8 ONNX, every tier BM25-anchored, and
-  dense enters (if ever) as a fused, opt-in second ranked list.  (D18, 2026-07-23)
+  BM25 plus static, BM25 plus int8 ONNX, every tier BM25-anchored. Dense
+  search of any kind is not planned: it never worked in testing, and
+  whether a new idea could make it work is an open research question
+  (D1230, 2026-11-27); it reopens only if a new idea is proposed.
+  (D18, 2026-07-23; the line then read "dense enters (if ever) as a
+  fused, opt-in second ranked list")
 - **Reference-frequency in default ranking** — never; it feeds session
   eviction ordering only, because hit-boosted ranking is the
   rich-get-richer loop that breaks reproducible search. (D21, 2026-07-23)
@@ -245,16 +249,19 @@ re-decided, and the previous text is in git history.
   tokenization-shaped failures first. If it earns a seat: n-way RRF,
   never concatenation, never content-type routing. Reopens when
   code-static embeddings are proposed for the journal with that
-  measurement in hand. (D19, 2026-07-23)
+  measurement in hand (dense search itself is not planned, D1230).
+  (D19, 2026-07-23)
 - **Embedder as a service** (sidecar, container) — post-MVP; a transport
   for the embedder tier, not a retrieval tier, and its reserved shapes
   (loud degrade on an unreachable embedder, local and remote ranking
-  parity) land only when dense does. Reopens when dense lands. (D20,
-  2026-07-23)
-- **Dense search in the first release** — both dense scenarios are
-  excluded from the release and stay in the wip register; dense search is
-  post-release work. Reopens when dense search is proposed for a release
-  after the first. (D73, 2026-08-11)
+  parity) would land only with dense search, which is not planned
+  (D1230, 2026-11-27). Reopens only if a new idea for dense search is
+  proposed. (D20, 2026-07-23)
+- **Dense search** — not planned. It never worked in testing; whether
+  any new idea could make it work is an open research question. Its two
+  scenarios left the feature file and the wip register. Reopens only if
+  a new idea is proposed. (D1230, 2026-11-27; D73, 2026-08-11, had
+  excluded both scenarios from the first release as post-release work)
 - **A visualizer, GUI, or on-the-fly approximate-neighbor index** — a
   future consumer, zero work in the first release; the index sits inside
   the optional-dense provision. Reopens when such a consumer is proposed.

@@ -11,7 +11,8 @@ prompt-cache invalidation that comes with it), the agent asks the journal
 what it was doing and reads the answer.
 
 No embedding model, no LLM calls, no network, no telemetry. Retrieval is
-lexical — SQLite FTS5 BM25 with per-role weights.
+lexical — SQLite FTS5 BM25 with per-role weights. Dense (embedding)
+search is not planned.
 
 New here? [features/DESIGN.md](features/DESIGN.md) is the orienting document — what this
 is and why it is shaped this way; [ARCHITECTURE.md](ARCHITECTURE.md) is

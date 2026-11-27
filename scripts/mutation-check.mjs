@@ -25,9 +25,17 @@
 //     checkout or worktree; it refuses a file with uncommitted changes, and
 //     restores every file it touches, also on Ctrl-C.
 //
+// What a row depends on (scripts/mutation-deps.mjs has the rule): its source
+// file, its target test file, and the step and harness files the target
+// imports: a charter shard's steps (tests/journal/steps/*.steps.ts) and the
+// harness beside them (tests/journal/*.ts, one hop), a design-tier target's
+// steps likewise. `--changed` selects a row when any of them changed, and the
+// stamp of a row cached RED covers all of them: weaken a step and the row runs again.
+//
 // usage: node scripts/mutation-check.mjs [--keep-going] [--all] [--changed <git-ref>]
 //                                        [--list] [--slow <seconds>] [name ...]
-//   --changed <ref>  only mutants whose source file or target file differs from <ref>
+//   --changed <ref>  only mutants whose source file, target file, or a file the target depends on differs from <ref>
+//   --changed-files <a,b,...>  the same selection from a given list of changed paths (for the selection's test)
 //   --list           print the selection and its order, run nothing
 //   --slow <s>       a control slower than this is reported as a slow target (default 30)
 // Exit: 0 every selected mutant RED; 1 a survivor or an unclear verdict; 2 usage or table error.
@@ -36,6 +44,7 @@ import { spawnSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { targetDependencies } from './mutation-deps.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(root)
@@ -53,6 +62,7 @@ const keepGoing = flag('--keep-going')
 const runAll = flag('--all')
 const listOnly = flag('--list')
 const changedRef = value('--changed')
+const changedList = value('--changed-files')
 const slowAt = Number(value('--slow') ?? 30)
 const names = args
 if (names.some((n) => n.startsWith('--'))) usage(`unknown option ${names.find((n) => n.startsWith('--'))}`)
@@ -70,8 +80,9 @@ for (const n of names) if (!seen.has(n)) usage(`no mutant is named "${n}"`)
 
 const sha = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16)
 const targetKey = (m) => `${m.test}${m.filter ? ` -t ${JSON.stringify(m.filter)}` : ''}`
+const depsOf = (m) => targetDependencies(m.test)
 const stamp = (m) => existsSync(m.file) && existsSync(m.test)
-  ? sha([m.find, m.replace, m.filter ?? '', readFileSync(m.file, 'utf8'), readFileSync(m.test, 'utf8')].join('\0'))
+  ? sha([m.find, m.replace, m.filter ?? '', readFileSync(m.file, 'utf8'), readFileSync(m.test, 'utf8'), ...depsOf(m).map((d) => `${d}\n${readFileSync(d, 'utf8')}`)].join('\0'))
   : 'missing'
 
 mkdirSync(STATE_DIR, { recursive: true })
@@ -85,9 +96,10 @@ if (existsSync(TIMES)) {
 }
 
 let selected = table.filter((m) => names.length === 0 || names.includes(m.name))
-if (changedRef) {
-  const changed = new Set(execFileSync('git', ['diff', '--name-only', changedRef], { encoding: 'utf8' }).split('\n').filter(Boolean))
-  selected = selected.filter((m) => changed.has(m.file) || changed.has(m.test))
+if (changedRef || changedList !== null) {
+  const changed = new Set(changedList !== null ? changedList.split(',').filter(Boolean)
+    : execFileSync('git', ['diff', '--name-only', changedRef], { encoding: 'utf8' }).split('\n').filter(Boolean))
+  selected = selected.filter((m) => changed.has(m.file) || changed.has(m.test) || depsOf(m).some((d) => changed.has(d)))
 }
 const skipped = []
 if (!runAll) {
