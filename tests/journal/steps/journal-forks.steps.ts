@@ -68,6 +68,8 @@ export interface ForksWorld extends CaptureWorld, InstallWorld {
 interface Fk {
   /** The recording replayed. */
   events: Array<Record<string, unknown>>
+  /** The client version folder it was recorded under (2.1.330 unless a step opened a later one). */
+  version?: string
   /** The scenario's sessions by their names, the client's ids. */
   sessions: Record<string, string>
   /** Each recorded session's client stand-in, by its id. */
@@ -156,8 +158,8 @@ const RESUMED = { version: '2.1.327', file: 'terminal-clear-stop-restart.ndjson'
 /** The copies' transcripts as committed: reduced projections of the
  *  client's own files (tests/fixtures/claude-code-hooks/README.md, "Four
  *  more 2.1.330 recordings"), one row a line. */
-function transcriptRowsOf(copy: string): Array<Record<string, unknown>> {
-  const file = join(TS_ROOT, 'tests', 'fixtures', 'claude-code-hooks', V, 'transcripts', `${copy}.jsonl`)
+function transcriptRowsOf(copy: string, ver: string = V): Array<Record<string, unknown>> {
+  const file = join(TS_ROOT, 'tests', 'fixtures', 'claude-code-hooks', ver, 'transcripts', `${copy}.jsonl`)
   return readFileSync(file, 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
 }
 
@@ -196,9 +198,9 @@ function workflowOf(events: Array<Record<string, unknown>>, upTo: number): { run
 
 /** A recording opened in a fresh world: its events, and a client stand-in
  *  for each recorded session, the sessions `share` names sharing one. */
-async function openRecording(w: ForksWorld, file: string, share: string[][] = []): Promise<Fk> {
+async function openRecording(w: ForksWorld, file: string, share: string[][] = [], ver: string = V): Promise<Fk> {
   await openCaptureWorld(w)
-  const events = recordedSession(V, file)
+  const events = recordedSession(ver, file)
   const ids = [...new Set(events.map((e) => String(e['session_id'])))]
   const clients: Record<string, SessionClient> = {}
   for (const group of share) {
@@ -206,7 +208,7 @@ async function openRecording(w: ForksWorld, file: string, share: string[][] = []
     for (const id of group) clients[id] = c
   }
   for (const id of ids) clients[id] ??= startSessionClient(w)
-  w.fk = { events, sessions: {}, clients, at: {}, starts: {} }
+  w.fk = { events, sessions: {}, clients, at: {}, starts: {}, version: ver }
   return w.fk
 }
 
@@ -248,7 +250,7 @@ async function branchUpToEnd(w: ForksWorld, file = BRANCH): Promise<Fk> {
 
 /** The /branch: the original's end at 11:00 yesterday and the branch's
  *  start a second later; the start's context kept. */
-async function branchFires(w: ForksWorld, o: { oldInstall?: boolean } = {}): Promise<void> {
+async function branchFires(w: ForksWorld, o: { oldInstall?: boolean; started?: string } = {}): Promise<void> {
   const fk = fkOf(w)
   const { end, start } = branchLines(fk.events)
   const at = yesterdayLocal(11)
@@ -259,7 +261,7 @@ async function branchFires(w: ForksWorld, o: { oldInstall?: boolean } = {}): Pro
   const branchTranscript = join(TS_ROOT, 'tests', 'fixtures', 'claude-code-hooks', V, 'transcripts', `${String(fk.events[start]!['session_id'])}.jsonl`)
   if (existsSync(branchTranscript)) placeTranscript(w, start, transcriptRowsOf(String(fk.events[start]!['session_id'])))
   fire(w, end, end, at, o)
-  fk.starts['S2'] = contextOf(fire(w, start, start, at + 1, o).flatMap((r) => r.stdout))
+  fk.starts[o.started ?? 'S2'] = contextOf(fire(w, start, start, at + 1, o).flatMap((r) => r.stdout))
   await drainStaging(w)
   fk.at['branch'] = at
   fk.at['start'] = at + 1
@@ -469,6 +471,7 @@ async function carriedIntoBranch(w: ForksWorld, file: string): Promise<Fk> {
 }
 
 export const forksDefiner = (reg: Registry<ForksWorld>): void => {
+  fx9Definer(reg)
   copiesDefiner(reg)
   otherForksDefiner(reg)
   workerDefiner(reg)
@@ -1175,7 +1178,7 @@ function copyStart(fk: Fk): number {
 async function copyStarts(w: ForksWorld, rows: Array<Record<string, unknown>> | null | 'committed' = 'committed'): Promise<void> {
   const fk = fkOf(w)
   const start = copyStart(fk)
-  placeTranscript(w, start, rows === 'committed' ? transcriptRowsOf(String(fk.events[start]!['session_id'])) : rows)
+  placeTranscript(w, start, rows === 'committed' ? transcriptRowsOf(String(fk.events[start]!['session_id']), fk.version) : rows)
   const at = yesterdayLocal(11)
   fk.starts['S2'] = contextOf(fire(w, start, start, at).flatMap((r) => r.stdout))
   await drainStaging(w)
@@ -1480,12 +1483,12 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     expect(head.facts['state']).not.toBe(STATE_STOPPED_BEFORE_FINISHING)
   })
 
-  reg.define(/^an agent that reads the session "S2" sees it ended, with the reason "other"$/, async (w: ForksWorld) => {
+  reg.define(/^an agent that reads the session "S2" sees it ended, with the reason "(other|prompt_input_exit)"$/, async (w: ForksWorld, reason: unknown) => {
     const fk = fkOf(w)
     const read = await readSession(w, fk.sessions['S2']!)
     expect(read['state']).toBe('ended')
     expect(read['ended_at']).toBe(new Date(fk.at['ended']! * 1000).toISOString())
-    expect(read['reason']).toEqual({ text: 'other', mark: CLIENT_WORDS_MARK })
+    expect(read['reason']).toEqual({ text: String(reason), mark: CLIENT_WORDS_MARK })
     expect(read['forked_from']).toMatchObject({ session: fk.sessions['S1'], kind: 'a copy' })
   })
 
@@ -2283,5 +2286,105 @@ const workerDefiner = (reg: Registry<ForksWorld>): void => {
     expect(forkRowOf(w, fk.sessions['worker']!)).toBeNull()
     // no self registration of its own, never a fork's
     expect(sql(w, "SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ''", fk.sessions['worker']!)).toEqual([])
+  })
+}
+
+// ── fx9: two recordings of a script-typed session (D1223), client 2.1.332 ──
+//
+// `clear-then-branch-with-workflow-running` (drive/scenarios/r-clear-branch.py):
+// a workflow of 3, /clear while two subagents are inside a call, /branch typed
+// in the new session; the two stops and the result arrive under the branch.
+// `fork-session-copy-exit-while-workflow-running`
+// (drive/scenarios/r-copy-exit.py): a copy made with `claude --resume
+// <original> --fork-session`, /exit typed in it while the original's workflow
+// runs. Replay as the other fork rows: each recorded session's hooks under a
+// client stand-in (all of a /clear and /branch under one, the copy under its
+// own).
+
+const V2 = '2.1.332'
+const CLEAR_BRANCH = 'clear-then-branch-with-workflow-running.ndjson'
+const COPY_EXIT = 'fork-session-copy-exit-while-workflow-running.ndjson'
+
+const fx9Definer = (reg: Registry<ForksWorld>): void => {
+  // The recording up to the line before the /branch's end: S1 launches the
+  // workflow, /clear starts S2, "s2" and "s3" are inside their calls.
+  reg.define(/^a workflow whose run "r1" was launched in the session "S1" and has "s2" and "s3" "not yet ended" after a \/clear started the session "S2"$/, async (w: ForksWorld) => {
+    const pre = recordedSession(V2, CLEAR_BRANCH)
+    const { end, start } = branchLines(pre)
+    const fk = await openRecording(w, CLEAR_BRANCH, [[...new Set(pre.map((e) => String(e['session_id'])))]], V2)
+    // the line before the branch's end is the /clear's start, in S2
+    expect(pre[end - 1]).toMatchObject({ hook_event_name: 'SessionStart', source: 'clear', session_id: pre[end]!['session_id'] })
+    expect(pre[end - 2]).toMatchObject({ hook_event_name: 'SessionEnd', reason: 'clear', session_id: pre[0]!['session_id'] })
+    fire(w, 0, end - 1, yesterdayLocal(10))
+    await drainStaging(w)
+    fk.run = workflowOf(fk.events, end - 1)
+    fk.sessions = { S1: String(pre[0]!['session_id']), S2: String(pre[end]!['session_id']), S3: String(pre[start]!['session_id']) }
+    expect(new Set(Object.values(fk.sessions)).size).toBe(3)
+    expect(sql(w, 'SELECT session_id, ended_at, unlisted_at FROM workflow_launches WHERE run = ?', fk.run.run)).toEqual([{ session_id: fk.sessions['S1'], ended_at: null, unlisted_at: null }])
+    expect(sql(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ? AND stopped_at IS NOT NULL', fk.run.run)).toEqual([{ agent_id: fk.run.names['s1'] }])
+    for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
+  })
+
+  reg.define(/^the developer types \/branch in the session "S2", starting the session "S3", and "s2" and "s3" stop under the session "S3" and the workflow's result arrives there$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const { end, start } = branchLines(fk.events)
+    expect(fk.events[end]).toMatchObject({ session_id: fk.sessions['S2'], reason: 'resume' })
+    expect(fk.events[start]!['session_id']).toBe(fk.sessions['S3'])
+    for (const n of ['s2', 's3']) {
+      const stop = fk.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === fk.run!.names[n])
+      expect(fk.events[stop]!['session_id'], `${n} stops under S3`).toBe(fk.sessions['S3'])
+    }
+    const result = resultLine(fk)
+    expect(fk.events[result]!['session_id']).toBe(fk.sessions['S3'])
+    await branchFires(w, { started: 'S3' })
+    await afterBranchFires(w, result)
+  })
+
+  reg.define(/^the context the session-start hook emits for the session "S3" carries the line of the run "r1", still open, with 2 not yet ended$/, (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const line = openRunLine(fk.starts['S3'] ?? '', fk.run!.run)
+    expect(line, `the branch's start names no run "${fk.run!.run}":\n${fk.starts['S3']}`).toBeDefined()
+    expect(line).toContain(', still open: 3 subagents, 1 ended, 2 not yet ended')
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it finished, with each of "s2" and "s3" holding exactly one lane$/, async (w: ForksWorld) => {
+    const fk = fkOf(w)
+    const read = await readRunAt(w, fk.run!.run, fk.at['result']! + 600)
+    expect(headOf(read).facts['state']).toBe('closed')
+    for (const n of ['s2', 's3']) {
+      const id = fk.run!.names[n]!
+      oneLaneOf(w, id)
+      expect(lanesOf(read).filter((l) => l.agent_id === id), `${n} in the read`).toHaveLength(1)
+      expect(lanesOf(read).find((l) => l.agent_id === id)?.outcome, n).toBe(OUTCOME_WITH_SUMMARY)
+      expect(laneRowsOf(w, id).map((r) => ({ what: r.what, session: r.session })), `${n}'s rows`).toEqual(recordedLaneOf(fk.events, id))
+      expect(laneRowsOf(w, id).map((r) => r.what), n).toEqual(['Tool: Bash', 'Tool: SubagentHandback', 'summary'])
+    }
+  })
+
+  // ── a copy exited by the developer (D866) ───────────────────────────
+
+  // The recording up to the copy's start; the copy's transcript is the
+  // committed projection of the client's own (2.1.332/transcripts).
+  reg.define(/^the session "S2" is exited by the developer, the client giving the reason "prompt_input_exit"$/, async (w: ForksWorld) => {
+    expect(w.fk?.given).toBe('a copy of S1, two not yet ended')
+    const fk = await openRecording(w, COPY_EXIT, [], V2)
+    const start = copyStart(fk)
+    fire(w, 0, start - 1, yesterdayLocal(10))
+    await drainStaging(w)
+    fk.run = workflowOf(fk.events, start - 1)
+    fk.sessions = { S1: String(fk.events[0]!['session_id']), S2: String(fk.events[start]!['session_id']) }
+    expect(fk.clients[fk.sessions['S1']!]).not.toBe(fk.clients[fk.sessions['S2']!])
+    expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', fk.run.run)).toEqual([{ ended_at: null, unlisted_at: null }])
+    await copyStarts(w)
+    expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy' })
+    for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
+    fk.snapshot = snapshotOf(w, fk.sessions['S1']!)
+    // the copy's own lines up to its exit, the original sending nothing between
+    const end = fk.events.findIndex((e) => e['hook_event_name'] === 'SessionEnd' && e['session_id'] === fk.sessions['S2'])
+    expect(fk.events[end]!['reason']).toBe('prompt_input_exit')
+    expect(fk.events.slice(start, end + 1).every((e) => e['session_id'] === fk.sessions['S2']), 'only the copy speaks until its exit').toBe(true)
+    await linesFire(w, start + 1, end, fk.at['start']! + 1)
+    fk.at['ended'] = endMomentOf(w, fk.sessions['S2']!, fk.at['start']! + 1 + (end - (start + 1)))
+    fk.at['next'] = end + 1
   })
 }

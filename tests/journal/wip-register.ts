@@ -729,9 +729,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     reason: 'The fork unit is built (D860, D861, D862 and the rulings beside them); the scenarios named here wait for a recording that joins a /clear and a /branch, or hold outline rows no recording holds (the comment above). Leaves when they bind.',
     ruledOn: '2026-11-21',
     scenarios: [
-      'a /branch of a session that continues a /clear carries the open run launched before the /clear',
       "a copy's turn while the original's workflow runs, its list of background tasks <list>, neither carries nor judges the original's run",
-      "a copy that <ending> while the original's workflow runs stops nothing of the original's",
     ],
   },
 ]
