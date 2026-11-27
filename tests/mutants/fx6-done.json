@@ -74,7 +74,7 @@
  {
   "name": "D1175: a merge keeps the two replies its source kept apart",
   "file": "src/flat-store.ts",
-  "find": "      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, copiedHere)) {\n",
+  "find": "      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, keptApart)) {\n",
   "replace": "      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at)) {\n",
   "test": "tests/dedup-rulings.test.ts",
   "filter": "a merge keeps the two replies its source kept apart",
@@ -92,10 +92,46 @@
  {
   "name": "D1175: a merge keeps apart only a main reply; a subagent's reply folds into its copy as before",
   "file": "src/flat-store.ts",
-  "find": "      return !(keptApart?.has(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))\n",
-  "replace": "      return !(keptApart?.has(into.nodeId) === true)\n",
+  "find": "      return !(keptApart?.(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))\n",
+  "replace": "      return !(keptApart?.(into.nodeId) === true)\n",
   "test": "tests/dedup-rulings.test.ts",
   "filter": "a merge keeps every other fold",
   "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge run again: a copy an earlier namespace merge made of a source row counts as kept apart",
+  "file": "src/flat-store.ts",
+  "find": "        if (opts.sourceIds.has(p.src)) ofSource.add(p.id)\n",
+  "replace": "        void ofSource\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again (D144) keeps apart",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
+ },
+ {
+  "name": "D1175: a store merge run again: a row here with a source row's id counts as kept apart",
+  "file": "src/flat-store.ts",
+  "find": "    const ofSource = new Set<string>(opts.preserveIds ? opts.sourceIds : [])\n",
+  "replace": "    const ofSource = new Set<string>()\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again (D144) keeps apart",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
+ },
+ {
+  "name": "D1175: the merge's kept-apart test reads the earlier copies of the source, not only this merge's",
+  "file": "src/flat-store.ts",
+  "find": "    const keptApart = (id: string): boolean => copiedHere.has(id) || ofSource.has(id)\n",
+  "replace": "    const keptApart = (id: string): boolean => copiedHere.has(id)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again (D144) keeps apart",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
+ },
+ {
+  "name": "D1175: a merge of one row reads the source's ids from its whole namespace",
+  "file": "src/flat-store.ts",
+  "find": "      opts.nodeId === undefined\n        ? rows.map((r) => r.node_id)\n",
+  "replace": "      true\n        ? rows.map((r) => r.node_id)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again (D144) keeps apart",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
  }
 ]

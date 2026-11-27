@@ -656,7 +656,7 @@ export class FlatStore implements MemoryStore {
     sourceLabel: string | null | undefined,
     meta: Record<string, unknown> | null,
     createdAt: number,
-    keptApart?: ReadonlySet<string>,
+    keptApart?: (nodeId: string) => boolean,
   ): boolean {
     const cls = dedupClassOf(sourceLabel, meta)
     if (cls === 'auto') {
@@ -664,10 +664,11 @@ export class FlatStore implements MemoryStore {
       if (into === undefined) return false
       // D1175: a merge copies a source journal whose own fold already ran.
       // A main agent's reply it kept apart from an identical one is a turn
-      // of its own, not folded into that row's copy made by this merge; the
-      // folded prompt that told the two apart may not be in the copy (its
-      // moment lives only in the source's slid anchor).
-      return !(keptApart?.has(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))
+      // of its own, not folded into that row's copy (made by this merge or
+      // an earlier merge of the same source); the folded prompt that told
+      // the two apart may not be in the copy (its moment lives only in the
+      // source's slid anchor).
+      return !(keptApart?.(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))
     }
     // Owner rulings 16 and D802: a note is a duplicate only of a row of its
     // own lane whose writer is known (noteFoldOf).
@@ -4716,6 +4717,9 @@ export class FlatStore implements MemoryStore {
       sourceStore?: string
       readOnly?: boolean
       preserveIds: boolean
+      /** D1175: the ids of the source's rows (its namespace whole, even
+       *  when the merge copies one row of it). */
+      sourceIds: ReadonlySet<string>
     },
   ): MergeCounts {
     const now = Date.now() / 1000
@@ -4737,17 +4741,25 @@ export class FlatStore implements MemoryStore {
     // per run). The cross-store merge keeps its ids and needs none of
     // this, so the set stays empty there and the path is unchanged.
     const carried = new Set<string>()
+    // D1175: the rows here that are copies of a row of this source, by
+    // their id here: a store merge keeps the source's ids; a namespace
+    // merge's copy points back to its source row (D144).
+    const ofSource = new Set<string>(opts.preserveIds ? opts.sourceIds : [])
     if (!opts.preserveIds) {
       const pointers = this.db
         .prepare(
-          "SELECT json_extract(metadata_json, '$._merged_from_node_id') AS src FROM nodes " +
+          "SELECT node_id AS id, json_extract(metadata_json, '$._merged_from_node_id') AS src FROM nodes " +
             "WHERE tree_id = ? AND json_extract(metadata_json, '$._merged_from_node_id') IS NOT NULL",
         )
-        .all(treeId) as Array<{ src: string }>
-      for (const p of pointers) carried.add(p.src)
+        .all(treeId) as Array<{ id: string; src: string }>
+      for (const p of pointers) {
+        carried.add(p.src)
+        if (opts.sourceIds.has(p.src)) ofSource.add(p.id)
+      }
     }
     // D1175: the rows this merge has copied in, by their id here.
     const copiedHere = new Set<string>()
+    const keptApart = (id: string): boolean => copiedHere.has(id) || ofSource.has(id)
     const workflowCloseRows = new Set<string>()
     {
       const viaOf = new Map<string, boolean>()
@@ -4818,7 +4830,7 @@ export class FlatStore implements MemoryStore {
           continue
         }
       }
-      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, copiedHere)) {
+      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, keptApart)) {
         skippedDuplicate++
         continue
       }
@@ -4919,11 +4931,19 @@ export class FlatStore implements MemoryStore {
     if (opts.nodeId !== undefined && rows.length === 0) {
       throw new Error(`Node '${opts.nodeId}' not found in namespace '${sourceNamespace}'`)
     }
+    const sourceIds = new Set(
+      opts.nodeId === undefined
+        ? rows.map((r) => r.node_id)
+        : (this.db
+          .prepare('SELECT n.node_id FROM nodes n JOIN trees t ON t.tree_id = n.tree_id WHERE t.namespace = ? AND t.ensemble_index = 0')
+          .all(sourceNamespace) as Array<{ node_id: string }>).map((r) => r.node_id),
+    )
     counts = this.copyRowsInto(this.treeId, rows, {
       label: opts.label,
       sourceNamespace,
       ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
       preserveIds: false,
+      sourceIds,
     })
     })
     return {
@@ -4997,6 +5017,7 @@ export class FlatStore implements MemoryStore {
           sourceStore: opts.sourceStore,
           ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
           preserveIds: true,
+          sourceIds: new Set(rows.map((r) => r.node_id)),
         })
         perNamespace.push({ namespace, ...counts })
       }

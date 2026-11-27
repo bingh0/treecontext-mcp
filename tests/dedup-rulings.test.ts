@@ -1468,6 +1468,55 @@ describe('D1101 (amends D249, ratified D1136): two turns that end with the same 
     expect(autoRows(dstPath)).toEqual(['go on', 'Done.', 'Done.'])
   })
 
+  it('a merge run again (D144) keeps apart the reply its source kept apart from one an earlier merge copied; the same source merged again unchanged imports nothing: a namespace (whole, and one row of it) and a store', async () => {
+    const first = async (s: FlatStore): Promise<void> => { await s.insert('go on', row('user', T)); await s.insert('Done.', row('assistant', T + 1)) }
+    const second = async (s: FlatStore): Promise<string> => {
+      expect((await s.insert('go on', row('user', T + 2))).deduplicated, 'the prompt folds in the source').toBe(true)
+      const d = await s.insert('Done.', row('assistant', T + 3))
+      expect(d.deduplicated, 'the source keeps the two apart').toBe(false)
+      return d.nodeId
+    }
+    const side = async (path: string): Promise<FlatStore> => FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000, namespace: 'side' })
+    for (const scoped of [false, true]) {
+      const path = tmpPath()
+      let s = await side(path)
+      try { await first(s) } finally { await s.close() }
+      let p = await open(path)
+      try { expect(p.mergeFromNamespace('side', { label: 'm1' }).importedCount).toBe(2) } finally { await p.close() }
+      s = await side(path)
+      let id: string
+      try { id = await second(s) } finally { await s.close() }
+      p = await open(path)
+      try {
+        const m = p.mergeFromNamespace('side', { label: 'm2', ...(scoped ? { nodeId: id } : {}) })
+        expect([m.importedCount, m.skippedDuplicate, m.skippedAlreadyMerged], `the second merge${scoped ? ', of the one row' : ''}`).toEqual(scoped ? [1, 0, 0] : [1, 0, 2])
+        const m3 = p.mergeFromNamespace('side', { label: 'm3' })
+        expect([m3.importedCount, m3.skippedDuplicate, m3.skippedAlreadyMerged], 'the third merge, the source unchanged').toEqual([0, 0, 3])
+      } finally { await p.close() }
+      expect(read<{ n: number }>(path, "SELECT COUNT(*) AS n FROM nodes n JOIN trees t ON t.tree_id = n.tree_id WHERE t.namespace = 'project' AND n.dedup_class = 'auto'")[0]!.n).toBe(3)
+    }
+    const srcPath = tmpPath()
+    const dstPath = tmpPath()
+    const dstDb = openNodeSqlite(new DatabaseSync(dstPath))
+    const dst = await FlatStore.open({ database: dstDb, ownsDatabase: false, retentionInterval: 1_000_000 })
+    const merge = (label: string): number[][] => {
+      dstDb.prepare(`ATTACH DATABASE ? AS ${MERGE_SRC_ALIAS}`).run(srcPath)
+      try {
+        return dst.mergeFromAttachedStore({ label, sourceStore: 'src' }).perNamespace.map((n) => [n.imported, n.skippedDuplicate, n.skippedExistingId])
+      } finally { dstDb.prepare(`DETACH DATABASE ${MERGE_SRC_ALIAS}`).run() }
+    }
+    try {
+      let src = await open(srcPath)
+      try { await first(src) } finally { await src.close() }
+      expect(merge('m1')).toEqual([[2, 0, 0]])
+      src = await open(srcPath)
+      try { await second(src) } finally { await src.close() }
+      expect(merge('m2'), 'the second store merge').toEqual([[1, 0, 2]])
+      expect(merge('m3'), 'the third store merge, the source unchanged').toEqual([[0, 0, 3]])
+    } finally { await dst.close() }
+    expect(autoRows(dstPath)).toEqual(['go on', 'Done.', 'Done.'])
+  })
+
   it('a merge keeps every other fold: a subagent\'s reply the source kept apart (an anchor beta.4 keyed by the session) folds into its copy as before; a reply the destination holds already folds', async () => {
     const path = tmpPath()
     const project = await open(path)
