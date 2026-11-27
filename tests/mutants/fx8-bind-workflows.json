@@ -45,19 +45,10 @@
   "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
  },
  {
-  "name": "D487: a lane's registration names no run",
-  "file": "src/workflow-runs.ts",
-  "find": "workflow_restamp = ? WHERE session_id = ? AND agent_id = ?').run(run, by, at, sessionId, agentId)",
-  "replace": "workflow_restamp = ? WHERE session_id = ? AND agent_id = ?').run(null, by, at, sessionId, agentId)",
-  "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "each subagent of a workflow keeps a lane of its own",
-  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
- },
- {
-  "name": "D487: the workflow's result writes no close row",
+  "name": "D487: the workflow's result ends no launch, so the run never closes",
   "file": "src/flat-store.ts",
-  "find": "      if (governing === undefined || governing.task_id !== o.taskId) return null\n",
-  "replace": "      if (governing === undefined || governing.task_id !== o.taskId || true) return null\n",
+  "find": "SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NULL\n          AND session_id IN",
+  "replace": "SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NOT NULL\n          AND session_id IN",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "each subagent of a workflow keeps a lane of its own",
   "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
@@ -126,10 +117,10 @@
   "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
  },
  {
-  "name": "D608: resuming a subagent drops the summary of its earlier ending from its lane",
-  "file": "src/flat-store.ts",
-  "find": "    return this.db.transaction(() => this.insertDoorRowSync(resumedLine(writer, o.at), {",
-  "replace": "    this.db.prepare(\"DELETE FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?\").run(o.agentId)\n    return this.db.transaction(() => this.insertDoorRowSync(resumedLine(writer, o.at), {",
+  "name": "D608: a subagent's newer summary replaces the summary of its earlier ending in its lane",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          if (row.kind === 'subagent-summary' && row.agentId) this.ctx.store.database.prepare(\"DELETE FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?\").run(row.agentId)\n          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a resumed subagent's outcome and summary are those of its latest ending",
   "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"

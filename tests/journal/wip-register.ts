@@ -207,6 +207,17 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // tests/row-integrity.test.ts: the census of every recorded call's
     // writer, lane, run and moment in both drain modes, the hooks of agents
     // side by side held at a barrier, and every 2.1.328 session at once.
+    // Unit fx8-bind-workflows (2026-11-27) bound seven scenarios from the
+    // recordings that held them: D487's lane (workflow-main-agent-works-
+    // alongside), D494's failure scenario (workflow-subagent-endings),
+    // D608's latest ending and D609 (agent-tool-resumed-after-summary,
+    // agent-tool-resumed-subagent), D485's no-brief scenario (workflow-3-
+    // subagents-2-calls beside workflow-named-agent-type, composed), D593's
+    // briefed scenario (workflow-named-agent-type, the brief and checkpoints
+    // through the library) and D560's row 3|4|2 (the alongside recording,
+    // its events received at moments the binding sets). D560's outline stays
+    // listed for its row 1|2|1 (one subagent beside a main agent at work:
+    // no recording).
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",

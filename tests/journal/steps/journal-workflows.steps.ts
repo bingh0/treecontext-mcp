@@ -1473,14 +1473,16 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     expect(f, `one ${event} of ${agent}`).toHaveLength(1)
     return f[0]!
   }
-  /** What the subagent-start hook emitted for a subagent: one context that says it need not orient and asks for no summary. */
+  /** What the subagent-start hook emitted for a subagent: one line that says it need not orient and asks for no summary. */
   const holdsNoAsk = (w: WorkflowsWorld, agent: string): void => {
     const f = firedFor(w, 'SubagentStart', agent)
     expect(f.hooks).toContain('subagent-start')
     const context = startContext(f.stdout.join(''))
     expect(context, 'the hook told the subagent something').not.toBeNull()
-    expect(context).toMatch(/need not run the Session Start routine/)
-    for (const line of context!.split('\n')) expect(line, 'a line asking for a summary').not.toMatch(/summar/i)
+    // The whole of what it is told: the one line saying it need not orient
+    // and to begin from its prompt, ending there (no line, and no clause
+    // after it, asks for a summary).
+    expect(context).toMatch(/^treecontext: [^\n]*need not run the Session Start routine[^\n]*begin from your prompt\.$/)
   }
   const stopDoesNotBlock = (w: WorkflowsWorld, agent: string): void => {
     const f = firedFor(w, 'SubagentStop', agent)
