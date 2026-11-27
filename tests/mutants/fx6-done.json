@@ -104,7 +104,7 @@
   "find": "        if (opts.sourceIds.has(p.src)) ofSource.add(p.id)\n",
   "replace": "        void ofSource\n",
   "test": "tests/dedup-rulings.test.ts",
-  "filter": "a merge run again (D144) keeps apart",
+  "filter": "a merge run again",
   "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
  },
  {
@@ -113,7 +113,7 @@
   "find": "    const ofSource = new Set<string>(opts.preserveIds ? opts.sourceIds : [])\n",
   "replace": "    const ofSource = new Set<string>()\n",
   "test": "tests/dedup-rulings.test.ts",
-  "filter": "a merge run again (D144) keeps apart",
+  "filter": "a merge run again",
   "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
  },
  {
@@ -122,7 +122,7 @@
   "find": "    const keptApart = (id: string): boolean => copiedHere.has(id) || ofSource.has(id)\n",
   "replace": "    const keptApart = (id: string): boolean => copiedHere.has(id)\n",
   "test": "tests/dedup-rulings.test.ts",
-  "filter": "a merge run again (D144) keeps apart",
+  "filter": "a merge run again",
   "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
  },
  {
@@ -131,7 +131,7 @@
   "find": "      opts.nodeId === undefined\n        ? rows.map((r) => r.node_id)\n",
   "replace": "      true\n        ? rows.map((r) => r.node_id)\n",
   "test": "tests/dedup-rulings.test.ts",
-  "filter": "a merge run again (D144) keeps apart",
+  "filter": "a merge run again",
   "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
  }
 ]
