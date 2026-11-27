@@ -250,7 +250,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
       "a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it",
-      "with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone",
       "under load every row keeps its own writer and event time, with no order made up between agents",
       "no row of a large workflow is missing its writer or the time its event happened",
     ],

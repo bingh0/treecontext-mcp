@@ -241,5 +241,41 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "latest ending",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a subagent row is stamped with no agent id, so no history holds it",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a subagent row names no run",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a row of the main agent is stamped as a subagent's",
+  "file": "src/server/ingestion.ts",
+  "find": "          } else if (row.agentType != null || row.agentId != null) {\n            // D488, D560:",
+  "replace": "          } else if (true) {\n            // D488, D560:",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a captured row carries the moment it was stored, not its event's",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]
