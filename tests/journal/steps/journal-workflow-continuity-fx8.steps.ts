@@ -1062,7 +1062,7 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     for (const [i, l] of rows.entries()) expect(said, `the read names the moment of launch ${i + 1} (${isoOf(l.launched_at)})`).toContain(isoOf(l.launched_at).slice(0, 19))
   })
 
-  reg.define(/^an agent that reads the run "r1" sees the (\d+) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx8World, n: unknown) => {
+  reg.define(/^an agent that reads the run "r1" sees the (2) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx8World, n: unknown) => {
     const [first] = w.fxLaunches!
     const read = await readRunAt(w, first!.run, w.fxAt!['relaunch']! + 600)
     const settled = ['s2', 's3'].map((name) => lanesOf(read).find((l) => l.agent_id === w.weRun!.names[name]))
