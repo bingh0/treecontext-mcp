@@ -32,7 +32,7 @@
  * exists in the store's directory" merges the outline's readdir probe
  * over its second user (prune-spare), a strengthening.
  */
-import { mkdirSync, rmSync, copyFileSync, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { mkdirSync, rmSync, copyFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, vi } from 'vitest'
@@ -165,23 +165,16 @@ export const backupLifecycleDefiner = (reg: Registry<World>): void => {
     w.staleBytes = readFileSync(w.bakPath)
   })
 
-  // Merged over world state: the retry scenario's Given staged the stale
-  // backup (staleBytes), and its half asserts the kept path and the
-  // withheld verdict; the plain half learns its backup path here.
+  // Both migration scenarios learn their backup path here; the retry
+  // scenario's earlier copy (staleBytes) is set aside and this is the
+  // fresh one taken in its place (D1160).
   reg.define(/^the store is opened and migrates to the current schema version$/, (w) => {
     const raw = new DatabaseSync(w.dbPath!)
     const report = runMigrations(openNodeSqlite(raw), {})
     raw.close()
     expect(report.to).toBe(maxSupportedVersion)
-    if (w.staleBytes) {
-      // Compared resolved: a wrapped DatabaseSync reports location(), which
-      // resolves symlinks (macOS /var -> /private/var).
-      expect(realpathSync(report.backupPath!)).toBe(realpathSync(w.bakPath!))
-      expect(report.verdict).toBeUndefined()
-    } else {
-      expect(report.backupPath).toBeDefined()
-      w.bakPath = report.backupPath!
-    }
+    expect(report.backupPath).toBeDefined()
+    w.bakPath = report.backupPath!
   })
 
   reg.define(/^a pre-migration backup from schema version 12 exists beside the store$/, (w) => {
@@ -207,20 +200,31 @@ export const backupLifecycleDefiner = (reg: Registry<World>): void => {
     expect(row!.detail).toContain('verdict: success')
   })
 
-  reg.define(/^the earlier backup file is kept byte-for-byte$/, (w) => {
-    expect(readFileSync(w.bakPath!).equals(w.staleBytes!)).toBe(true)
+  const earlierOf = (w: World): string[] =>
+    readdirSync(dirname(w.dbPath!)).filter((f) => f.startsWith(`${basename(w.bakPath!)}.earlier-`))
+
+  reg.define(/^the earlier backup file is kept byte-for-byte under an earlier name beside the store$/, (w) => {
+    const names = earlierOf(w)
+    expect(names, 'the earlier backup must be set aside, not deleted').toHaveLength(1)
+    expect(readFileSync(join(dirname(w.dbPath!), names[0]!)).equals(w.staleBytes!)).toBe(true)
   })
 
-  reg.define(/^no verdict is recorded for that backup$/, (w) => {
-    expect(readVerdict(w.bakPath!)).toBeNull()
-    expect(existsSync(verdictPathFor(w.bakPath!))).toBe(false)
+  reg.define(/^a fresh pre-migration backup of the store as it was holds all 36 entries$/, (w) => {
+    expect(basename(w.bakPath!)).toBe(`treecontext.db.pre-migration-v${OLD_VERSION}.bak`)
+    expect(countNodes(w.bakPath!)).toBe(36)
   })
 
-  reg.define(/^doctor lists that backup labeled "no migration verdict"$/, (w) => {
+  reg.define(/^a success verdict is recorded for the fresh backup$/, (w) => {
+    expect(readVerdict(w.bakPath!)?.verdict).toBe('success')
+  })
+
+  reg.define(/^doctor lists the earlier backup as set aside$/, (w) => {
     const rows = doctorBackupRows(w)
-    const row = rows.find((r) => r.detail.includes('notes:') && r.detail.includes(basename(w.bakPath!)))
-    expect(row, 'doctor must list the kept backup').toBeDefined()
-    expect(row!.detail).toContain('no migration verdict')
+    const row = rows.find((r) => r.detail.includes('notes:') && r.detail.includes(earlierOf(w)[0]!))
+    expect(row, 'doctor must list the earlier copy').toBeDefined()
+    expect(row!.detail).toContain('earlier pre-migration copy')
+    // A warning, not an all-clear: it takes disk and may need a decision (review N1).
+    expect(row!.status).toBe('warn')
   })
 
   reg.define(/^a destructive migration finished with the migrated store holding 35 of the backup's 36 entries$/, (w) => {

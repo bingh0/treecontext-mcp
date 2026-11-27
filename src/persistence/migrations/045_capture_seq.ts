@@ -50,7 +50,12 @@ const migration: Migration = {
     if (hasTable(db, 'nodes')) {
       // Every row, not only the NULL ones: nothing ever wrote the column,
       // and a stray value from an unreleased build would only break the
-      // index or the order.
+      // index or the order. The unique index goes first so the pass is safe
+      // to apply twice: a second application meets rows numbered since (a
+      // beta.4 insert leaves its row NULL, so the later numbers are no longer
+      // the rowids) and the renumbering would collide with itself under the
+      // index. It is rebuilt just below.
+      db.exec('DROP INDEX IF EXISTS idx_nodes_capture_seq')
       db.exec(`UPDATE nodes SET ${CAPTURE_SEQ_COLUMN} = rowid`)
       db.exec(CAPTURE_SEQ_INDEX_DDL)
       if (hasColumn(db, 'nodes', 'dedup_class')) {

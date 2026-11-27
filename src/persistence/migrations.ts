@@ -10,7 +10,7 @@
  */
 
 import {
-  chmodSync, closeSync, fsyncSync, linkSync, lstatSync, openSync,
+  chmodSync, closeSync, constants as fsConstants, copyFileSync, fsyncSync, linkSync, lstatSync, openSync,
   readdirSync, renameSync, unlinkSync,
 } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -81,7 +81,7 @@ export interface MigrationReport {
   /**
    * Completion-comparison verdict recorded for that backup while backup
    * and migrated store were still twins. Absent when no backup was taken,
-   * when the run kept an earlier attempt's backup (not this run's twin —
+   * when the run kept a backup a concurrent starter published (not this run's twin —
    * no comparison is honest), or when either side could not be counted —
    * the sidecar is then not written and the backup carries "no migration
    * verdict".
@@ -318,6 +318,103 @@ function quarantineSuspectBackup(backupPath: string, reason: string): string | n
 }
 
 /**
+ * What a copy holds, by the three measures D1162 compares: the number of
+ * `nodes` rows, the highest rowid and the newest `updated_at`. Two copies
+ * with the same measures hold the same store as of the same moment. `null`
+ * when the copy cannot be read (then nothing counts as the same).
+ */
+function measureCopy(path: string): string | null {
+  try {
+    const bak = openRaw(path, { readOnly: true, mustExist: true, timeoutMs: 500 })
+    try {
+      const hasNodes = bak
+        .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'nodes'")
+        .get() !== undefined
+      if (!hasNodes) return 'no nodes table'
+      const row = bak
+        .prepare('SELECT COUNT(node_id) AS n, MAX(rowid) AS r, MAX(updated_at) AS u FROM nodes')
+        .get() as { n: number; r: number | null; u: number | string | null }
+      return JSON.stringify([row.n, row.r, row.u])
+    } finally {
+      bak.close()
+    }
+  } catch {
+    return null
+  }
+}
+
+function sameCopy(a: string, b: string): boolean {
+  const ma = measureCopy(a)
+  return ma !== null && ma === measureCopy(b)
+}
+
+type FileIdentity = { dev: number; ino: number }
+
+function identityOf(path: string): FileIdentity | null {
+  try {
+    const st = lstatSync(path)
+    return { dev: st.dev, ino: st.ino }
+  } catch {
+    return null
+  }
+}
+
+const sameIdentity = (a: FileIdentity | null, b: FileIdentity | null): boolean =>
+  a !== null && b !== null && a.dev === b.dev && a.ino === b.ino
+
+/**
+ * Put a fresh, validated copy at `backupPath` in place of a valid copy from an
+ * earlier run (D1160), the name never empty: the earlier copy is first linked
+ * under `<backup>.earlier-<ms>-<8hex>` (copied where the filesystem has no hard
+ * links), its verdict sidecar goes with it, and the fresh copy is then renamed
+ * over the name in one step. Nothing is deleted.
+ *
+ * `validated` is the identity of the file this run validated and measured at
+ * `backupPath`. If the name now holds another file (a concurrent starter put
+ * its own copy there meanwhile) or none, the earlier name is withdrawn and
+ * `null` returned, the fresh copy untouched: the caller looks again.
+ */
+function setAsideAndReplace(tmpPath: string, backupPath: string, validated: FileIdentity): string | null {
+  const earlierPath = `${backupPath}.earlier-${Date.now()}-${randomBytes(4).toString('hex')}`
+  let linked = true
+  try {
+    linkSync(backupPath, earlierPath)
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code
+    if (code === 'ENOENT') return null
+    if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'ENOSYS') throw err
+    linked = false
+    try {
+      copyFileSync(backupPath, earlierPath, fsConstants.COPYFILE_EXCL)
+    } catch (copyErr) {
+      if ((copyErr as NodeJS.ErrnoException | null)?.code === 'ENOENT') return null
+      throw copyErr
+    }
+  }
+  if (!sameIdentity(identityOf(linked ? earlierPath : backupPath), validated)) {
+    // Not the copy this run looked at: withdraw the name, nothing else moved.
+    try { unlinkSync(earlierPath) } catch { /* best-effort */ }
+    dbg('migration', 'the copy at the backup name changed while it was checked — looking again', { backupPath })
+    return null
+  }
+  try {
+    renameSync(verdictPathFor(backupPath), verdictPathFor(earlierPath))
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') throw err
+  }
+  renameSync(tmpPath, backupPath)
+  // A lingering process of an earlier generation may have written a sidecar
+  // at the name since; the fresh copy has no verdict yet.
+  try { unlinkSync(verdictPathFor(backupPath)) } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') throw err
+  }
+  dbg('migration', 'existing backup is the store as it was, not as it is — kept aside as the earlier copy', {
+    backupPath, earlierPath,
+  })
+  return earlierPath
+}
+
+/**
  * Remove an orphaned verdict sidecar sitting at `verdictPathFor(backupPath)`
  * when no backup exists at `backupPath`. Leaves any sidecar beside an
  * existing backup untouched. Only `ENOENT` is ignored: an unremovable
@@ -367,6 +464,7 @@ function publishBackupExclusive(tmpPath: string, backupPath: string): boolean {
  */
 export const _backupPublish = {
   publishExclusive: publishBackupExclusive,
+  setAsideAndReplace,
 }
 
 type BackupPrepResult =
@@ -417,50 +515,72 @@ function prepareMigrationBackup(db: Database, current: number): BackupPrepResult
     .get() !== undefined
   const expectNodesTable = current >= 1 || sourceHasNodes
 
-  for (let attempt = 0; attempt < MAX_BACKUP_PUBLISH_ATTEMPTS; attempt++) {
-    if (pathExists(backupPath)) {
-      const check = validateMigrationBackup(backupPath, current, expectNodesTable)
-      if (check.ok) {
-        dbg('migration', 'backup already exists and validated — keeping the earlier one', { backupPath })
-        return { kind: 'kept', backupPath }
+  // The fresh copy is taken and validated FIRST, before anything at the
+  // backup name is touched (D1160, review fx6-backup R1): a run that finds
+  // the store advanced, or fails, leaves what was there.
+  const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    db.exec(`VACUUM INTO '${tmpPath.replaceAll("'", "''")}'`)
+    // SQLite creates the destination with its own default file
+    // permissions; the backup is the pre-migration journal and lands
+    // private like every other regular file under ~/.treecontext
+    // (docs/security.md §3). Set mode and sync before publishing so
+    // `backupPath` never appears half-written or world-readable.
+    try { chmodSync(tmpPath, 0o600) } catch { /* best-effort */ }
+    try {
+      const fd = openSync(tmpPath, 'r+')
+      try { fsyncSync(fd) } finally { closeSync(fd) }
+    } catch { /* best-effort */ }
+
+    const fresh = validateMigrationBackup(tmpPath, current, expectNodesTable)
+    if (!fresh.ok) {
+      try { unlinkSync(tmpPath) } catch { /* ignore */ }
+      const nowVersion = currentSchemaVersion(db)
+      if (nowVersion > current) {
+        dbg('migration', 'store advanced while snapshotting — concurrent migrator ran ahead', {
+          from: current, nowVersion,
+        })
+        return { kind: 'advanced', nowVersion }
       }
-      if (check.busy) {
-        throw new StoreBusyError(
-          'Cannot validate existing pre-migration backup: another process is using it. ' +
-            'Close all other treecontext instances and retry.',
-        )
-      }
-      quarantineSuspectBackup(backupPath, check.reason)
+      throw new Error(
+        `Pre-migration backup validation failed for store ${db.path!} (${fresh.reason}). ` +
+          'Nothing was changed — the store was not migrated. Run `treecontext doctor` to inspect the store.',
+      )
     }
 
-    const tmpPath = `${backupPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
-    try {
-      db.exec(`VACUUM INTO '${tmpPath.replaceAll("'", "''")}'`)
-      // SQLite creates the destination with its own default file
-      // permissions; the backup is the pre-migration journal and lands
-      // private like every other regular file under ~/.treecontext
-      // (docs/security.md §3). Set mode and sync before publishing so
-      // `backupPath` never appears half-written or world-readable.
-      try { chmodSync(tmpPath, 0o600) } catch { /* best-effort */ }
-      try {
-        const fd = openSync(tmpPath, 'r+')
-        try { fsyncSync(fd) } finally { closeSync(fd) }
-      } catch { /* best-effort */ }
-
-      const check = validateMigrationBackup(tmpPath, current, expectNodesTable)
-      if (!check.ok) {
-        try { unlinkSync(tmpPath) } catch { /* ignore */ }
-        const nowVersion = currentSchemaVersion(db)
-        if (nowVersion > current) {
-          dbg('migration', 'store advanced while snapshotting — concurrent migrator ran ahead', {
-            from: current, nowVersion,
-          })
-          return { kind: 'advanced', nowVersion }
+    for (let attempt = 0; attempt < MAX_BACKUP_PUBLISH_ATTEMPTS; attempt++) {
+      if (pathExists(backupPath)) {
+        const identity = identityOf(backupPath)
+        const check = validateMigrationBackup(backupPath, current, expectNodesTable)
+        if (check.ok) {
+          if (sameCopy(backupPath, tmpPath)) {
+            // Holds what the store holds now (D1162): a concurrent
+            // starter's copy of this same moment, or an earlier run's of a
+            // store not written since. Kept; this run's copy is dropped.
+            try { unlinkSync(tmpPath) } catch { /* ignore */ }
+            dbg('migration', 'existing backup holds the store as it is — keeping it', { backupPath })
+            return { kind: 'kept', backupPath }
+          }
+          // A copy of the store as it was THEN; the store has been written
+          // since (a go-back to the earlier build, a server not yet
+          // restarted), and no migration runs without a copy of it as it
+          // is (D256, D1160). Set aside under an earlier name, nothing
+          // deleted, and the fresh copy takes the name in one step.
+          if (identity !== null && _backupPublish.setAsideAndReplace(tmpPath, backupPath, identity) !== null) {
+            dbg('migration', 'backed up before migrating', {
+              backupPath, from: current, to: maxSupportedVersion,
+            })
+            return { kind: 'created', backupPath }
+          }
+          continue
         }
-        throw new Error(
-          `Pre-migration backup validation failed for store ${db.path!} (${check.reason}). ` +
-            'Nothing was changed — the store was not migrated. Run `treecontext doctor` to inspect the store.',
-        )
+        if (check.busy) {
+          throw new StoreBusyError(
+            'Cannot validate existing pre-migration backup: another process is using it. ' +
+              'Close all other treecontext instances and retry.',
+          )
+        }
+        quarantineSuspectBackup(backupPath, check.reason)
       }
 
       // Unlink #1 (pre-publish): remove any pre-existing orphan sidecar BEFORE
@@ -482,24 +602,23 @@ function prepareMigrationBackup(db: Database, current: number): BackupPrepResult
         return { kind: 'created', backupPath }
       }
 
-      // A concurrent starter published a file at `backupPath` first; drop
-      // our temp copy and loop to validate the winner's file.
-      try { unlinkSync(tmpPath) } catch { /* ignore */ }
+      // A concurrent starter published a file at `backupPath` first; keep
+      // our temp copy and loop to look at the winner's file.
       dbg('migration', 'concurrent starter published at backupPath — validating theirs', { backupPath })
-    } catch (err) {
-      try { unlinkSync(tmpPath) } catch { /* ignore */ }
-      if (isBusyError(err)) {
-        throw new StoreBusyError(
-          'Cannot back up before migrating: another process is using the store. ' +
-            'Close all other treecontext instances and retry.',
-          { cause: err },
-        )
-      }
-      throw err
     }
-  }
 
-  throw new Error(`Could not publish a validated pre-migration backup at ${backupPath} after ${MAX_BACKUP_PUBLISH_ATTEMPTS} attempts`)
+    throw new Error(`Could not publish a validated pre-migration backup at ${backupPath} after ${MAX_BACKUP_PUBLISH_ATTEMPTS} attempts`)
+  } catch (err) {
+    try { unlinkSync(tmpPath) } catch { /* ignore */ }
+    if (!(err instanceof StoreBusyError) && isBusyError(err)) {
+      throw new StoreBusyError(
+        'Cannot back up before migrating: another process is using the store. ' +
+          'Close all other treecontext instances and retry.',
+        { cause: err },
+      )
+    }
+    throw err
+  }
 }
 
 export function runMigrations(
@@ -598,25 +717,25 @@ export function runMigrations(
   // everything still sitting in the -wal file — a backup that silently omits
   // the most recent writes is worse than none, because it looks complete.
   //
-  // An existing backup is never overwritten. If one is here, a previous
-  // attempt at this same migration did not finish, and the file it left is
-  // the pre-migration store; replacing it with today's possibly
-  // half-migrated state would destroy the only good copy.
+  // A copy already at the backup name is never destroyed (D1160, D1162):
+  // one that holds what the store holds now is kept; one that does not (an
+  // earlier run's, the store written since) is set aside under an earlier
+  // name and the fresh copy takes the name in one rename, so the name is
+  // never empty. The fresh copy is taken first, so a run that finds the
+  // store advanced, or fails, leaves what was there.
   // The backup is `VACUUM INTO` (pass-3 review 2026-08-15, replacing
   // two generations of copy mechanics): a transactionally consistent
   // page-level snapshot taken under SQLite's own read transaction —
   // immune to a concurrent migrator's checkpoints writing the main
   // file mid-copy (which tore the checkpoint+copyFileSync approach:
   // "concurrent writes land in the -wal file" is false for
-  // checkpoints), reads through the WAL so nothing committed is
-  // missed, and refuses an existing destination, which is the
-  // COPYFILE_EXCL serialization for free: a concurrent starter's
-  // already-exists failure collapses into the already-ruled
-  // kept-earlier-backup semantics (no verdict, doctor labels it, the
-  // retry rule). The snapshot is compacted as a side effect; the
-  // verdict compares row counts, not bytes.
+  // checkpoints), and reads through the WAL so nothing committed is
+  // missed. It is published by hard link, which refuses an existing
+  // destination: a concurrent starter that published first wins, and
+  // this run looks at the winner's copy by the same rule. The snapshot
+  // is compacted as a side effect; the verdict compares row counts, not
+  // bytes.
   let backupPath: string | undefined
-  let backupTakenThisRun = false
   // EVERY pending migration runs behind the copy, additive included (D59,
   // restated by the owner 2026-10-08, D256: "the goal is to always have a
   // backup before any migration or schema update"). The copy used to be
@@ -633,7 +752,6 @@ export function runMigrations(
       return runMigrations(db, opts)
     }
     backupPath = prep.backupPath
-    backupTakenThisRun = prep.kind === 'created'
   }
 
   // Process pending migrations in order, batching consecutive
@@ -765,25 +883,19 @@ export function runMigrations(
   // row count but can run for minutes on a large store, and a crash in
   // that window must not cost the verdict.
   //
-  // Only a backup copied THIS run is the migrated store's twin. A kept
-  // earlier backup is a previous attempt's pre-migration state; judging it
-  // against today's store compares strangers, and a false 'failed' verdict
-  // advises restoring a stale copy — following that advice IS data loss.
-  // The kept backup stays at "no migration verdict" (sweep refuses, doctor
-  // labels), the design note's honest degradation.
+  // The copy at the backup name is always a twin of the store as this run
+  // found it (D1160, D1162): taken this run, or kept because it holds what
+  // the store held (a concurrent starter's of the same moment); a copy that
+  // does not was set aside before the ladder. Judging a stranger against
+  // today's store would give a false 'failed' verdict that advises
+  // restoring a stale copy — following that advice IS data loss.
   let verdict: Verdict | undefined
   // Any applied migration, additive included: the backup was taken for
   // the whole pending set, and no ladder migration deletes nodes rows, so
   // the count comparison is as honest after an additive run as after a
   // destructive one — and the sweep reclaims only what carries a verdict.
   if (backupPath && applied.length > 0) {
-    if (backupTakenThisRun) {
-      verdict = recordCompletionVerdict(db, backupPath, current)
-    } else {
-      dbg('migration', "verdict NOT recorded — kept backup from an earlier attempt is not this run's twin", {
-        backupPath,
-      })
-    }
+    verdict = recordCompletionVerdict(db, backupPath, current)
   }
 
   // Reclaim what the destructive migrations freed. Dropping a table returns

@@ -278,7 +278,7 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
     }
   })
 
-  it('publishes atomically without overwriting a concurrent starter’s completed backup (#3)', () => {
+  it('never destroys a concurrent starter’s completed backup: one that differs from the store as this run copied it is set aside whole (#3, D1160)', () => {
     const { path, from } = storeWithAdditiveOnlyPending()
     const raw = new DatabaseSync(path)
     const db = openNodeSqlite(raw)
@@ -317,11 +317,15 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
       const report = runMigrations(racing, { migrate: true })
       expect(pragmaValue(raw, 'user_version')).toBe(maxSupportedVersion)
       expect(report.backupPath).toBe(backup)
-      expect(report.verdict).toBeUndefined()
       expect(competitorBytes).toBeDefined()
-      // The competitor's completed backup was kept byte-for-byte.
-      expect(readFileSync(backup).equals(competitorBytes!)).toBe(true)
-      expect(existsSync(verdictPathFor(backup))).toBe(false)
+      // The competitor's copy lacks a row the store holds: it is kept
+      // byte-for-byte under an earlier name, and this run's copy, with its
+      // verdict, takes the backup name.
+      const earlier = readdirSync(dir).filter((f) => f.includes('.bak.earlier-'))
+      expect(earlier).toHaveLength(1)
+      expect(readFileSync(join(dir, earlier[0]!)).equals(competitorBytes!)).toBe(true)
+      expect(readFileSync(backup).equals(competitorBytes!)).toBe(false)
+      expect(report.verdict).toBe('success')
       expect(readdirSync(dir).filter((f) => f.includes('.suspect-'))).toEqual([])
       expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
     } finally {
@@ -417,22 +421,19 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
     // The orphan sidecar from generation 1 was cleared before publishing generation 2's backup.
     expect(existsSync(verdictPathFor(backup))).toBe(false)
 
-    // Retry keeps generation 2's backup and records no verdict.
+    // Nothing was written since generation 2's copy: it holds the store as
+    // it is (D1162), so the retry keeps it byte for byte and records its
+    // verdict against it; nothing is set aside.
+    const gen2Bytes = readFileSync(backup)
     const retry = openNodeSqlite(path)
     try {
       expect(retry.prepare('PRAGMA user_version').get()).toEqual({ user_version: 37 })
-      expect(runMigrations(retry).verdict).toBeUndefined()
+      expect(runMigrations(retry).verdict).toBe('success')
     } finally { retry.close() }
 
-    expect(readVerdict(backup)).toBeNull()
-    const dry = sweepMigrationBackups(stores)
-    const item = dry.items.find((i) => i.backup.path === backup)
-    expect(item?.eligible).toBe(false)
-    expect(item?.reason).toBe('no migration verdict')
-    // A --yes sweep keeps the unverified replacement backup intact.
-    const swept = sweepMigrationBackups(stores, { dryRun: false })
-    expect(swept.deleted).toEqual([])
-    expect(existsSync(backup)).toBe(true)
+    expect(readFileSync(backup).equals(gen2Bytes)).toBe(true)
+    expect(readVerdict(backup)).toMatchObject({ verdict: 'success', backupEntries: 20 })
+    expect(readdirSync(dirname(path)).filter((f) => f.includes('.bak.earlier-'))).toEqual([])
   })
 
   it('rejects a bound success verdict whose snapshot identity does not match the backup (#10)', () => {

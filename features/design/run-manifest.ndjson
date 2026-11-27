@@ -5,7 +5,7 @@
 {"file":"backup-cli.feature","title":"backup without a destination is an error","status":"passed"}
 {"file":"backup-lifecycle.feature","title":"a destructive migration records a success verdict at completion","status":"passed"}
 {"file":"backup-lifecycle.feature","title":"a migration whose completion comparison fails records a failed verdict","status":"passed"}
-{"file":"backup-lifecycle.feature","title":"a retry that kept an earlier backup records no verdict","status":"passed"}
+{"file":"backup-lifecycle.feature","title":"a retry that finds an earlier backup sets it aside and copies the store as it is","status":"passed"}
 {"file":"backup-lifecycle.feature","title":"stores prune spares a live-rollback backup just like rm","status":"passed"}
 {"file":"backup-lifecycle.feature","title":"stores prune takes a stray's verified backup with the store","status":"passed"}
 {"file":"backup-lifecycle.feature","title":"stores prune without --yes previews the removals and the spare rule","status":"passed"}

@@ -163,6 +163,9 @@ re-run it, Claude Code keeps summarising idle sessions.
   session, no server: a copy made over a store with a live `-wal` file can
   corrupt it; `treecontext doctor` says the same), without what was written
   after the upgrade.
+  restoring that copy, without what was written after the upgrade.
+  Upgrading again after that takes a new copy and sets the old one aside
+  under an "earlier" name beside it.
 - Migration 045 numbers every row in the order it was captured, so rows of
   one instant keep that order through export, import and merge (rows from
   before keep the order they already had), takes notes whose writer is
@@ -1480,8 +1483,20 @@ not kept and is a capture gap.
 additive or destructive, your store is copied aside
 (`treecontext.db.pre-migration-v<N>.bak`, inside the store's directory)
 and a verdict is recorded comparing the migrated store against
-the copy. `treecontext doctor` lists every backup with its verdict and
-size. Reclaiming that disk is manual and opt-in — nothing ever deletes a
+the copy. If a copy from an earlier upgrade from the same schema is still
+there (you went back and upgraded again), it is kept as it is when it holds
+what the store holds now; when the store has been written since, a fresh
+copy of the store as it is takes the name and the earlier one is moved aside
+as `treecontext.db.pre-migration-v<N>.bak.earlier-<time>-<id>`, never
+deleted. The backup name is never left empty while this happens.
+
+Earlier copies pile up: each go-back followed by an upgrade that finds new
+work leaves one more, each about the size of the store. `treecontext doctor`
+lists every backup with its verdict and size, and each earlier copy with its
+size and age. Nothing removes an earlier copy for you (the sweep does not
+touch it; `stores rm` and `stores prune` remove it only together with its
+store): once you are sure you do not need the rows it holds, delete it by
+hand with `rm`, the path doctor prints. Reclaiming backup disk is manual and opt-in — nothing ever deletes a
 backup without you running the command:
 
 ```bash

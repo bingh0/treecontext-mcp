@@ -7010,6 +7010,12 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           detail: `${store}: ${leftover.fileName} (${formatBytes(leftover.sizeBytes)}, ${age} old) — suspect backup remnant quarantined before migration`,
           fix: `Safe to remove by hand after checking you do not need it: ${leftover.path}`,
         })
+      } else if (leftover.kind === 'earlier') {
+        results.push({
+          check: 'Migration backups', status: 'warn',
+          detail: `${store}: ${leftover.fileName} (${formatBytes(leftover.sizeBytes)}, ${age} old) — an earlier pre-migration copy, set aside when a later migration took a fresh copy of the store as it was then`,
+          fix: `Safe to remove by hand after checking you do not need it (it may hold rows the newer copy lacks): ${leftover.path}`,
+        })
       } else {
         results.push({
           check: 'Migration backups', status: 'warn',
