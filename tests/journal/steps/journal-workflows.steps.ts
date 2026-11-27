@@ -92,6 +92,8 @@ export interface WorkflowsWorld extends RunWorld {
   beside?: string | null
   /** The other workflow's run, where a scenario runs two at once. */
   runA?: string
+  /** The client version of the two-at-once recording in use (fx9: 2.1.332 for the row of 1 and 2). */
+  twoVersion?: string
 
   /** What the subagent-start hook printed for each recorded subagent, by agent id. */
   startContext?: Record<string, string[]>
@@ -832,24 +834,27 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // 2026-11-19: that is the one word for a subagent with no stop event
   // at the read). Row 1|2 of D525's outline has no recording (workflow "A"
   // of 1 subagent), so that outline stays listed in the register.
-  const twoAtOnce = async (w: WorkflowsWorld): Promise<void> => {
-    const file = 'two-workflows-at-once.ndjson'
-    const events = recordedSession('2.1.328', file)
+  const twoAtOnce = async (w: WorkflowsWorld, file = 'two-workflows-at-once.ndjson', version = '2.1.328', names = ['wf-a', 'wf-b']): Promise<void> => {
+    w.twoVersion = version
+    const events = recordedSession(version, file)
     const launches = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null ? [{ i, l: workflowLaunchOf(e['tool_name'], e['tool_response'])! }] : []))
-    expect(launches.map((x) => x.l.label)).toEqual(['wf-a', 'wf-b'])
+    expect(launches.map((x) => x.l.label)).toEqual(names)
     const b = launches[1]!
     const resultB = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === b.l.taskId)
     expect(resultB).toBeGreaterThan(-1)
     w.wf = { file, events, launchLine: b.i, resultLine: resultB, run: b.l.run, taskId: b.l.taskId!, label: b.l.label! }
     w.runA = launches[0]!.l.run
     await openCaptureWorld(w)
-    clientRunFilesBeside(w, '2.1.328', file)
+    clientRunFilesBeside(w, version, file)
     replayRecordedSession(w, events, { lines: (l) => l < resultB })
   }
-  const labelsOf = (w: WorkflowsWorld, run: string): Map<string, string> => runFileLabels('2.1.328', { ...w.wf!, run })
+  const labelsOf = (w: WorkflowsWorld, run: string): Map<string, string> => runFileLabels(w.twoVersion ?? '2.1.328', { ...w.wf!, run })
 
-  reg.define(/^the main agent launches workflow "A" with (3) subagents and, while it runs, workflow "B" with (2) subagents$/, async (w: WorkflowsWorld, a: unknown, b: unknown) => {
-    await twoAtOnce(w)
+  reg.define(/^the main agent launches workflow "A" with (3|1) subagents and, while it runs, workflow "B" with (2) subagents$/, async (w: WorkflowsWorld, a: unknown, b: unknown) => {
+    // Row 3|2: two-workflows-at-once (2.1.328). Row 1|2 (fx9): r5 (2.1.332),
+    // A of 1 subagent in a 45 s pause, B of 2 quick ones, one message.
+    if (Number(a) === 1) await twoAtOnce(w, 'r5-workflows-1-and-2-at-once.ndjson', '2.1.332', ['wa1', 'wb2'])
+    else await twoAtOnce(w)
     expect(labelsOf(w, w.runA!).size).toBe(Number(a))
     expect(labelsOf(w, w.wf!.run).size).toBe(Number(b))
   })
@@ -892,7 +897,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
 
   reg.define(/^the line the journal emits beside the result of "B" counts (2) subagents$/, (w: WorkflowsWorld, n: unknown) => {
     const line = oneLineBeside(w)
-    expect(line.startsWith(`treecontext: workflow run "${w.wf!.run}" (label "wf-b"): ${String(n)} subagents, `)).toBe(true)
+    expect(line.startsWith(`treecontext: workflow run "${w.wf!.run}" (label "${w.wf!.label}"): ${String(n)} subagents, `)).toBe(true)
     // Nothing of "A" in it: neither its run nor any of its subagents.
     expect(line).not.toContain(w.runA!)
     for (const id of labelsOf(w, w.runA!).keys()) expect(line).not.toContain(id)
@@ -969,7 +974,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   /** The read's section of a run: its facts and counts, as the steps read it. */
   interface RunReadHead { facts: { state: string }; counts: Record<string, number>; named: Array<{ agent_id: string; outcome: string }> }
 
-  reg.define(/^an agent that reads the run for "A" sees it open, listing (3) subagents, each "not yet ended"$/, async (w: WorkflowsWorld, n: unknown) => {
+  reg.define(/^an agent that reads the run for "A" sees it open, listing (3|1) subagents, each "not yet ended"$/, async (w: WorkflowsWorld, n: unknown) => {
     const read = await agentReadsRunWhole(w, w.runA!)
     const lanes = (read['lanes'] ?? []) as LaneOfRead[]
     expect(lanes).toHaveLength(Number(n))

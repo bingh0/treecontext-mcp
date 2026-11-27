@@ -21,7 +21,7 @@ import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_
 import { WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import {
   type WorkflowsWorld, type RecordedWorkflow, type LaneOfRead, startedAgents, sql, runFileLabels, namedByLabel, agentReadsRunWhole,
-  laneOfRead, hookClockAt, yesterdayAt, timeOfDay,
+  laneOfRead, hookClockAt, yesterdayAt, timeOfDay, emittedBeside,
 } from './journal-workflows.steps.js'
 
 export const FX9_VERSION = '2.1.332'
@@ -176,6 +176,95 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     expect(mine.map((r) => r.use).sort()).toEqual(recorded)
     // Every other subagent: its one row.
     for (const other of Object.values(w.named!).filter((x) => x !== id)) expect(rows.filter((r) => r.agent === other), other).toHaveLength(1)
+  })
+
+  // ── D525: two overlapping workflows keep identical calls apart ──────
+  // r6-two-workflows-identical-read (2.1.332): A of 3 (a1..a3) and B of 2
+  // (b1, b2) launched in one message; a1 and b1 each pause 3 s, then Read
+  // /probe/work/src/auth.ts with the same input, about a second apart and
+  // no other Read between; B's result arrives first, then A's.
+  interface Two { a: { run: string; task: string; label: string; line: number }; b: { run: string; task: string; label: string; line: number }; resA: number; resB: number }
+  const twoOf = (w: WorkflowsWorld): Two => (w as WorkflowsWorld & { two?: Two }).two!
+  reg.define(/^workflow "A" with (3) subagents and workflow "B" with (2) subagents running at once$/, async (w: WorkflowsWorld, na: unknown, nb: unknown) => {
+    const file = 'r6-two-workflows-identical-read.ndjson'
+    const events = recordedSession(FX9_VERSION, file)
+    const ls = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null ? [{ i, l: workflowLaunchOf(e['tool_name'], e['tool_response'])! }] : []))
+    expect(ls.map((x) => x.l.label)).toEqual(['wa3', 'wb2'])
+    const res = (t: string | null): number => events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === t)
+    const two: Two = {
+      a: { run: ls[0]!.l.run, task: ls[0]!.l.taskId!, label: ls[0]!.l.label!, line: ls[0]!.i }, b: { run: ls[1]!.l.run, task: ls[1]!.l.taskId!, label: ls[1]!.l.label!, line: ls[1]!.i },
+      resA: res(ls[0]!.l.taskId), resB: res(ls[1]!.l.taskId),
+    }
+    expect(two.resB, 'B finishes first').toBeGreaterThan(-1)
+    expect(two.resA).toBeGreaterThan(two.resB)
+    ;(w as WorkflowsWorld & { two?: Two }).two = two
+    w.wf = { file, events, launchLine: two.b.line, resultLine: two.resB, run: two.b.run, taskId: two.b.task, label: two.b.label }
+    w.runA = two.a.run
+    const labels = (run: string): Map<string, string> => runFileLabels(FX9_VERSION, { ...w.wf!, run })
+    expect(labels(two.a.run).size).toBe(Number(na))
+    expect(labels(two.b.run).size).toBe(Number(nb))
+    const ids = new Map([...labels(two.a.run), ...labels(two.b.run)].map(([id, label]) => [label, id]))
+    w.named = Object.fromEntries(['a1', 'a2', 'a3', 'b1', 'b2'].map((n) => [n, ids.get(n)!]))
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, FX9_VERSION, file)
+  })
+
+  reg.define(/^the subagent "(a1)" of "A" and the subagent "(b1)" of "B" read the file "(src\/auth\.ts)" with the identical tool call at the same moment$/, (w: WorkflowsWorld, a: unknown, b: unknown, file: unknown) => {
+    const events = w.wf!.events
+    const reads = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Read' ? [i] : []))
+    expect(reads, 'two Reads in the session, nothing between them').toHaveLength(2)
+    expect(reads.map((i) => events[i]!['agent_id'])).toEqual([w.named![String(a)], w.named![String(b)]].sort((x, y) => (events.findIndex((e) => e['agent_id'] === x && e['tool_name'] === 'Read') - events.findIndex((e) => e['agent_id'] === y && e['tool_name'] === 'Read'))))
+    for (const i of reads) expect(events[i]!['tool_input']).toEqual({ file_path: `/probe/work/${String(file)}` })
+    // Both still before B's result, so both launches are open when they read.
+    expect(Math.max(...reads)).toBeLessThan(twoOf(w).resB)
+    replayRecordedSession(w, events, { lines: (l) => l < twoOf(w).resB })
+  })
+
+  reg.define(/^the result of "B" arrives, and then the result of "A"$/, async (w: WorkflowsWorld) => {
+    const two = twoOf(w)
+    const fired = replayRecordedSession(w, w.wf!.events, { lines: (l) => l >= two.resB })
+    ;(w as WorkflowsWorld & { besideA?: string | null }).besideA = emittedBeside(fired, two.resA)
+    await drainStaging(w)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds one row for that call in the lane of "(a1)" and one in the lane of "(b1)"$/, (w: WorkflowsWorld, a: unknown, b: unknown) => {
+    const two = twoOf(w)
+    const rows = sql<{ agent: string; writer: string; run: string; use: string }>(w,
+      `SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$._writer') AS writer,
+              json_extract(metadata_json, '$._writer_run') AS run, json_extract(metadata_json, '$.tool_use_id') AS use
+         FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = 'Read'`)
+    expect(rows).toHaveLength(2)
+    for (const [name, run] of [[String(a), two.a.run], [String(b), two.b.run]] as const) {
+      const id = w.named![name]!
+      const mine = rows.filter((r) => r.agent === id)
+      expect(mine, name).toHaveLength(1)
+      expect(mine[0]!.writer).toBe(`${WORKFLOW_SUBAGENT_TYPE}@${id}`)
+      expect(mine[0]!.run).toBe(run)
+      const recorded = w.wf!.events.find((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Read' && e['agent_id'] === id)!
+      expect(mine[0]!.use).toBe(String(recorded['tool_use_id']))
+    }
+  })
+
+  reg.define(/^an agent that reads the run for "A" sees it closed, listing (3) subagents ended$/, async (w: WorkflowsWorld, n: unknown) => {
+    const read = await agentReadsRunWhole(w, twoOf(w).a.run)
+    const lanes = (read['lanes'] ?? []) as LaneOfRead[]
+    expect(lanes.map((l) => l.agent_id).sort()).toEqual(['a1', 'a2', 'a3'].map((x) => w.named![x]!).sort())
+    expect(lanes).toHaveLength(Number(n))
+    for (const l of lanes) expect(l.outcome, l.agent_id).toBe('ended with a summary')
+    expect((read['run_read'] as { facts: { state: string } }).facts.state).toBe('closed')
+    // Each run closed by its own result: two close rows, one for each launch's task, B's first.
+    const closes = sql<{ run: string; task: string; at: number }>(w, "SELECT json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$.task_id') AS task, created_at AS at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' ORDER BY created_at, rowid")
+    const two = twoOf(w)
+    expect(closes.map((c) => [c.run, c.task])).toEqual([[two.b.run, two.b.task], [two.a.run, two.a.task]])
+  })
+
+  reg.define(/^the line the journal emits beside the result of "A" counts (3) subagents$/, (w: WorkflowsWorld, n: unknown) => {
+    const line = (w as WorkflowsWorld & { besideA?: string | null }).besideA
+    expect(line, 'a line beside A\'s result').toEqual(expect.any(String))
+    expect(line!.split('\n')).toHaveLength(1)
+    const two = twoOf(w)
+    expect(line!.startsWith(`treecontext: workflow run "${two.a.run}" (label "${two.a.label}"): ${String(n)} subagents, `)).toBe(true)
+    expect(line).not.toContain(two.b.run)
   })
 }
 

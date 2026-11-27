@@ -61,5 +61,50 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "subagents making the identical call keep",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: the result of one workflow settles every other run's live subagents (1 and 2)",
+  "file": "src/subagent-endings.ts",
+  "find": "      WHERE workflow_run = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,\n  ).run(ENDED_NO_STOP, o.at, o.by, run, o.at)",
+  "replace": "      WHERE workflow_run IS NOT NULL AND ? IS NOT NULL AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,\n  ).run(ENDED_NO_STOP, o.at, o.by, run, o.at)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflows of 1 and 2 subagents running at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: a subagent row names no run (1 and 2 at once)",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflows of 1 and 2 subagents running at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: two overlapping workflows' identical calls fold into one row across their lanes",
+  "file": "src/flat-store.ts",
+  "find": "         AND fingerprint = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.tool_use_id') = ? LIMIT 1`,\n    ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id)",
+  "replace": "         AND fingerprint = ? AND dedup_class = 'auto' AND ? IS NOT NULL LIMIT 1`,\n    ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "two overlapping workflows keep identical calls apart",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: a workflow's close row names another run than its own",
+  "file": "src/flat-store.ts",
+  "find": "          kind: RUN_CLOSE_KIND, run, [REASON_KEY]: workflowRunCloseReason(o.status),",
+  "replace": "          kind: RUN_CLOSE_KIND, run: `x-${run}`, [REASON_KEY]: workflowRunCloseReason(o.status),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "two overlapping workflows keep identical calls apart",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: a subagent row of two overlapping workflows names no run",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "two overlapping workflows keep identical calls apart",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]
