@@ -459,6 +459,18 @@ re-decided, and the previous text is in git history.
   result's prompt or the last reply. D513's promise that no captured event
   is left waiting after a headless session's exit is not built. Reopens
   when a user reports it. (D1182, 2026-11-26)
+- **A /clear read as a /branch when the old session's end comes last**
+  — when a workflow's subagents keep working across a /clear, the
+  journal links the new session to the old one. If a subagent's event
+  and the new session's start both reach the journal before the old
+  session's end does, or the start waits out a locked store and is
+  written later, the new session may be shown as a /branch of the old
+  one instead. Its first packet then cannot show the old session's
+  chapter summary or bookmark, and later /clears do not reach back to
+  them. The workflow run still finishes and counts its subagents. Not
+  promised; no recording shows the client sending the end that late.
+  Reopens when a user reports a /clear shown as a /branch. (D1158,
+  2026-11-26)
 - **A refused checkpoint with a /branch in the same instant** — when a
   workflow subagent's checkpoint is refused for its size, and the
   developer types /branch in the few milliseconds between the refusal

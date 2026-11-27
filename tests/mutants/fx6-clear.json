@@ -1,0 +1,110 @@
+[
+ {
+  "name": "D1155: the pre-step writes a /clear in flight's link",
+  "file": "src/hooks/fork-event.ts",
+  "find": "  if (link === null && !o.pending && o.replay !== true && clearInFlight(db, dbPath, sessionId)) { writeChecked(dbPath, sessionId, 'known'); return }\n",
+  "replace": "  if (link === null && !o.pending && o.replay !== true && false) { writeChecked(dbPath, sessionId, 'known'); return }\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "tool result under the new id",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1155: a new subagent's start before the /clear's start names the carried run",
+  "file": "src/hooks/fork-event.ts",
+  "find": "  if (link === null && !o.pending && o.replay !== true && clearInFlight(db, dbPath, sessionId)) { writeChecked(dbPath, sessionId, 'known'); return }\n",
+  "replace": "  if (link === null && !o.pending && o.replay !== true && input['hook_event_name'] !== 'SubagentStart' && clearInFlight(db, dbPath, sessionId)) { writeChecked(dbPath, sessionId, 'known'); return }\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "B3",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1155: only an end given the reason clear is a /clear in flight",
+  "file": "src/session-ends.ts",
+  "find": "  if (own?.ended !== SESSION_ENDED_BY_EVENT || own.noticed_by !== sessionEndNoticer('clear')) return false\n",
+  "replace": "  if (own?.ended !== SESSION_ENDED_BY_EVENT) return false\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "ended otherwise",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1155: a session a link continues is no /clear in flight",
+  "file": "src/session-ends.ts",
+  "find": "  return db.prepare('SELECT 1 FROM store_config WHERE key >= ? AND key < ? AND value = ? LIMIT 1').get(SESSION_LINK_PREFIX, end, JSON.stringify(session)) === undefined\n",
+  "replace": "  return db.prepare('SELECT 1 FROM store_config WHERE key >= ? AND key < ? AND value = ? LIMIT 1').get(SESSION_LINK_PREFIX, end, JSON.stringify(session)) !== null\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "is a /clear in flight while",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1156: a /clear's start rewrites the marker only after its link",
+  "file": "src/hooks/session-start.ts",
+  "find": "    if (source !== 'clear' || predecessor === null) rewriteBeacon()\n    else beaconLeft = rewriteBeacon\n",
+  "replace": "    rewriteBeacon()\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "writes its link before",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1157: a /clear's start mends a fork link by its own event",
+  "file": "src/hooks/session-start.ts",
+  "find": "              try { mended = clearForkMendedOf(db, sessionId, predecessor) } catch (err) {\n",
+  "replace": "              try { mended = null } catch (err) {\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "mended at its start",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1157: the mend records no start again",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (registryHasColumn(db as never, 'resumed_at')) db.prepare(\"UPDATE session_registry SET resumed_at = NULL WHERE session_id = ? AND agent_id = ''\").run(sessionId)\n",
+  "replace": "  void registryHasColumn\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "mended at its start",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1157: the mend moves back what the fork link moved",
+  "file": "src/fork-move.ts",
+  "find": "    if (moved !== null) moveBack(db, fork, moved)\n",
+  "replace": "    void moved\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "mended at its start",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1157: the mend drops the origin's list of forks",
+  "file": "src/persistence/fork-links.ts",
+  "find": "    if (rest.length > 0) setForksOf(db, prior.origin, rest)\n",
+  "replace": "    if (true) setForksOf(db, prior.origin, rest)\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "mended at its start",
+  "note": "fx6-clear, D1155-D1157 [I] (coordinator under D878, Fable gate D1-1 and D1-2), 2026-11-26"
+ },
+ {
+  "name": "D1156 (REV-4): the deferred marker rewrite made on the way out of a start whose store cannot be opened",
+  "file": "src/hooks/session-start.ts",
+  "find": "    try { (beaconLeft as (() => void) | null)?.() } catch { /* said in the debug log */ }\n  }\n  process.exit(0)\n",
+  "replace": "    void beaconLeft\n  }\n  process.exit(0)\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "REV-4",
+  "note": "fx6-clear second pass, D1156 and D1157 (review REV-4, REV-5, ORD-1), 2026-11-26"
+ },
+ {
+  "name": "D1156 (REV-5): the deferred marker rewrite made on the way out of a start that throws",
+  "file": "src/hooks/session-start.ts",
+  "find": "    try { (beaconLeft as (() => void) | null)?.() } catch { /* said in the debug log */ }\n  }\n  process.exit(0)\n",
+  "replace": "    void beaconLeft\n  }\n  process.exit(0)\n",
+  "test": "tests/hooks/session-start.test.ts",
+  "filter": "REV-5",
+  "note": "fx6-clear second pass, D1156 and D1157 (review REV-4, REV-5, ORD-1), 2026-11-26"
+ },
+ {
+  "name": "D1157 (ORD-1): a start that read its predecessor mends a fork link from it",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (predecessor !== null ? link.origin !== predecessor : !clearAwaitsLink(db as never, link.origin)) return null\n",
+  "replace": "  if (predecessor !== null ? true : !clearAwaitsLink(db as never, link.origin)) return null\n",
+  "test": "tests/clear-in-flight.test.ts",
+  "filter": "ORD-1",
+  "note": "fx6-clear second pass, D1156 and D1157 (review REV-4, REV-5, ORD-1), 2026-11-26"
+ }
+]

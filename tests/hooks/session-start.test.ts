@@ -5,7 +5,8 @@ import path from 'path'
 import os from 'os'
 import * as shared from '../../src/hooks/shared.js'
 import { main } from '../../src/hooks/session-start.js'
-import { readSessionBeacon } from '../../src/session-beacon.js'
+import { readSessionBeacon, writeSessionBeacon } from '../../src/session-beacon.js'
+import * as checkpoints from '../../src/checkpoints.js'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { runMigrations } from '../../src/persistence/migrations.js'
 
@@ -217,6 +218,19 @@ describe('SessionStart hook (Layer 3)', () => {
       })
       main()
       expect(readSessionBeacon(tempDbPath, process.ppid)!.cc_session_id).toBe('sess-resumed')
+    })
+
+    it('D1156 (REV-5): a /clear\'s start that throws before its link still leaves the marker naming the new session', async () => {
+      // The marker names the session the /clear ended; the start defers its
+      // rewrite until its link is written, and an error thrown before then
+      // (a fault standing for any throw out of the start's work) must not
+      // leave the marker naming the old session for the new one's life.
+      writeSessionBeacon(tempDbPath, process.ppid, 'sess-before-clear', '/proj', { rewrite: true })
+      vi.spyOn(checkpoints, 'hookNowSec').mockImplementation(() => { throw new Error('a fault inside the start') })
+      vi.spyOn(shared, 'parseHookInput').mockReturnValue({ session_id: 'sess-after-clear', cwd: '/proj', source: 'clear' })
+      await main()
+      expect(readSessionBeacon(tempDbPath, process.ppid)!.cc_session_id).toBe('sess-after-clear')
+      expect(mockExit).toHaveBeenCalledWith(0)
     })
 
     it('a beacon write failure does not prevent the rehydration payload from being emitted', () => {

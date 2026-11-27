@@ -65,8 +65,8 @@
  {
   "name": "G-5: the process write's outage refusal swallowed, the registration committed alone",
   "file": "src/hooks/session-start.ts",
-  "find": "              if (OUTAGE_RE.test(messageOf(err))) throw err\n",
-  "replace": "              void OUTAGE_RE\n",
+  "find": "              // An outage's refusal is the start's: nothing of it lands.\n              if (OUTAGE_RE.test(messageOf(err))) throw err\n",
+  "replace": "              // An outage's refusal is the start's: nothing of it lands.\n              void OUTAGE_RE\n",
   "test": "tests/session-start-outage.test.ts",
   "filter": "G-5",
   "note": "fx4-hold second pass, review item 1, 2026-11-24"

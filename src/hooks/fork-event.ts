@@ -42,7 +42,8 @@ import { CARRIER_COLUMN, hasCarrier, hasRegistry, lineHolderOf, registerSelf, re
 import { listedWorkflowTasksOf, taskNotificationOf } from '../workflow-runs.js'
 import { gitSelfOf } from './git-self.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
-import { recordSessionProcess, inImmediate } from '../session-ends.js'
+import { recordSessionProcess, inImmediate, clearAwaitsLink, recordClearLink } from '../session-ends.js'
+import { hostProbe, processReadings } from '../persistence/process-probe.js'
 
 /** The budget the link may wait for the store: the event's own hook comes next. */
 const FORK_EVENT_TIMEOUT_MS = 400
@@ -449,6 +450,17 @@ function linkOn(db: DatabaseType, dbPath: string, sessionId: string, input: Reco
   // drain's process, writes none: a replayed outage leaves beside the store
   // what a healthy session leaves.
   if (link === null && !o.pending && (registered() || clearStarted(db, dbPath, sessionId))) { if (o.replay !== true) writeChecked(dbPath, sessionId, 'known'); return }
+  // D1155: nor is a session a /clear in flight started: this client's
+  // process marker still names the session it continues, which ended by
+  // its client's end event given the reason `clear` and which no link
+  // continues yet. Its start has not written the link (a subagent of the
+  // workflow it carries sent this event first): the link is written here,
+  // as the start writes it (recordClearLink, carrying what the predecessor
+  // holds, judged against this same client process), and nothing else:
+  // no fork link, no registration, the marker as it is. The start then
+  // finds the link it would write, reads its predecessor from the marker,
+  // and hands its agent the ordinary packet.
+  if (link === null && !o.pending && o.replay !== true && clearInFlight(db, dbPath, sessionId)) { writeChecked(dbPath, sessionId, 'known'); return }
   if (link === null && isWorkerSession(db, sessionId)) return
   // The transcript, read again at its event under the bound (D887, F7): only
   // for a fork whose start the journal saw (an unseen start is linked by its
@@ -541,6 +553,30 @@ function clearStarted(db: DatabaseType, dbPath: string, sessionId: string): bool
     }
   } catch { /* nothing waits */ }
   return false
+}
+
+/** D1155: where this event's session is a /clear in flight (see linkOn),
+ *  its /clear link written; true where it was (or another writer's write
+ *  of the same link landed first). */
+function clearInFlight(db: DatabaseType, dbPath: string, sessionId: string): boolean {
+  let prior: string | null = null
+  try { prior = readSessionBeacon(dbPath, process.ppid)?.cc_session_id ?? null } catch { prior = null }
+  if (prior === null || prior === sessionId) return false
+  const predecessor = prior
+  // N-1: read first on the plain connection; the write is taken only for a
+  // /clear in flight, and the same two reads are made again under it.
+  const linked = (): boolean => db.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`session_chain:${sessionId}`) !== undefined
+  if (linked()) return true
+  if (!clearAwaitsLink(db, predecessor)) return false
+  return inWrite(db, () => {
+    if (linked()) return true
+    if (!clearAwaitsLink(db, predecessor)) return false
+    let met: { pid: number; start: number | null; token: string | null } = { pid: process.ppid, start: null, token: null }
+    try { const r = processReadings(hostProbe, process.ppid); met = { pid: process.ppid, start: r.start, token: r.token } } catch { /* read as unknown */ }
+    recordClearLink(db as never, sessionId, predecessor, { met })
+    dbg('hook:fork', 'a /clear in flight linked at its subagent\'s event, before its start', { session: sessionId, predecessor })
+    return true
+  })
 }
 
 /** A session whose start was never seen registered late (F5's mending). */

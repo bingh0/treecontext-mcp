@@ -7568,3 +7568,39 @@ D1163 2026-11-26 [I]
   serves: N3
   touches: D878
 # the coordinator's decision under the owner's delegation (`D878`), finding A-2 of the Fable gate (note; not reachable from a published build): the pass renumbered every row by rowid under the standing unique index and collided with the numbers given since. Test: tests/persistence/migration-backup-earlier.test.ts
+D1155 2026-11-26 [I] amends D888
+  pre:   a workflow's subagents still working across a `/clear` (`D489`): the client's events carry the new session's id, and one of them reaches the journal before the new session's start has written its link (`D966`): this client's process marker still names the session the `/clear` ended, whose own registration reads ended by its client's end event given the reason `clear`, and no link continues it yet [I]
+  trig:  that event (a subagent's tool result, its structured reply, its stop, or a new subagent's start) under the new session's id, which the store does not know [I]
+  resp:  the event is the `/clear`'s, never a fork's (`D888`): the link to the session the marker names is written then, as the start writes it, carrying what that session holds open (`D966`, judged against the same client process), and nothing else: no fork link, no late registration, the marker as it was; the event then acts on the lane as at any time after the link, and the start finds the link, reads its predecessor from the marker and hands its agent the ordinary packet [I]
+  sib:   none -- a fork linked by an event on a `/clear`'s new session, its packet unable to tell which session the `/clear` continues, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D888 D966 D489 D216 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-1 (fix round 5, unit fx6-clear): the gate proposed holding such an event at the door until the start; writing the start's own link at the event closes the same window with no hold, so the event is acted on live (its send-back, the line beside a result) and no replay report or waiting line names it. Built in hooks/fork-event.ts linkOn (clearInFlight) over session-ends.ts clearAwaitsLink and recordClearLink, whose second write by the start carries nothing again
+
+D1156 2026-11-26 [I] amends D216
+  pre:   a `/clear`'s start whose process marker names the session it continues [I]
+  trig:  the start hook runs [I]
+  resp:  the link is written in the start's admission write, with its registration and its client's process, before the start settles, notices or reads anything for the packet; the marker is rewritten to the new session only after it (or once no link can be written: a start held by an outage, a store that cannot be opened), so an event that sees the marker name the new session always finds the link, and one that sees the old session is `D1155`'s; a start of any other source rewrites the marker first, as before [I]
+  sib:   none -- a carried subagent's event finding neither its registration under the new session nor one carried to it, in the tenths of a second between the marker's rewrite and the link, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D216 D966 D1155 D489 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-2: "write the link first" as the gate proposed, and the marker after it, so the gate's window B (marker rewritten, link not yet written) cannot arise. What an ordinary `/clear` with no subagent does differently: the link and the marker are written earlier and later in the hook; the rows it writes are the same (the retirement of `D490` and the carry of `D966` touch disjoint rows), with one edge: a run completed late (`D588`) that a fork of the predecessor took away is told to that fork only (`D904`), never in the new session's packet
+
+D1157 2026-11-26 [I] amends D888
+  pre:   a `/clear`'s start whose session the store holds as a fork linked by an event whose start was not seen, from the session its process marker named, or, where the marker named none, from a session that ended by its client's end event given the reason `clear` and that no link continues (`D1155`'s event reached the journal before that session's end acted, or a store written by a build without `D1155`) [I]
+  trig:  the start hook runs [I]
+  resp:  the fork link is no fork: what it moved goes back to the sessions it came from, the link and its place in its origin's list of forks go, and its origin is the start's predecessor: the `/clear`'s link is written in the same write, carrying what the origin holds (`D966`), and the packet is the ordinary one; the late registration's life is the start's own (no start again recorded) [I]
+  sib:   none -- a `/clear` read for good as a fork that took its predecessor's work, its later `/clear`s chaining back to it alone, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D888 D966 D904 D1155 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-1, its part (b): built in hooks/session-start.ts clearForkMendedOf over fork-move.ts unlinkForkFoundClear and fork-links.ts dropForkLink. Second pass (review ORD-1, the coordinator under D878): the mend is read on every `/clear` start, also one that read its predecessor from the marker before the event's fork link formed, so a store never holds both a `/clear` link and a fork link for one session
+
+D1158 2026-11-26 [I] amends D1157
+  pre:   a workflow's subagents still working across a `/clear`; one of their events under the new session's id reaches the journal before the old session's end has acted, so it is linked as a fork by an event (`D888`), and the new session's start is also run before that end has acted, or is held by an outage and replayed later [I]
+  trig:  the start hook runs, or its held start is replayed [I]
+  resp:  not promised: the fork link may stay, the new session reading as a fork of the old one that took its work, and its packet unable to tell which session the `/clear` continues; the run itself still closes and counts its subagents [I]
+  ->     fence-deferred clear-read-as-fork-when-the-end-comes-last
+  sib:   none -- a fence line for what is not promised (`D1157` mends the start after the old session's end, and a start that read the old session from its marker), not a behaviour
+  serves: N33 N34
+  touches: D1157 D1155 D888 D966 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the fx6-clear review's ORD-2: not built for beta.5; a fence line. Reaching it needs the client to deliver the old session's end after both a subagent's event and the new session's start, or an outage that holds the start; no recording shows the first
