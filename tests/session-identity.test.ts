@@ -38,6 +38,9 @@ import {
   writeSessionNamespaceAnnotation,
 } from '../src/session-beacon.js'
 import { nsLeaseLiveFor } from '../src/persistence/leases.js'
+import { registerSelf } from '../src/persistence/session-registry.js'
+import { recordForkLink } from '../src/persistence/fork-links.js'
+import { actOnSessionEnd, recordClearLink } from '../src/session-ends.js'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function parseToolResult(res: any): any {
@@ -424,6 +427,126 @@ describe('end-to-end: treecontext_insert resolves _cc_session_id via the pid bea
 
     await client.close()
     await server.close()
+  })
+})
+
+// G-4 of the beta.5 gate (D1170, D893): a warm server whose client's pid
+// beacon now names another session follows it only where the store shows
+// the cached session over (its end recorded) or continued by the named one
+// (a /clear link, a branch link). A session that started under the same
+// client process while the cached one goes on (the `claude agents`
+// screen's) rewrote the beacon; the original's next prompt only refreshes
+// it (rewrite: false keeps the id it finds), so the beacon names the
+// screen's session for the rest of the process's life.
+describe('the warm server and a beacon that names another session (G-4, D1170)', () => {
+  let dir: string
+  let dbPath: string
+  let db: Database
+  let store: FlatStore
+  let client: Client
+  let close: () => Promise<void>
+  const CLIENT_PID = 65533
+  const SELF = { worktree: null, branch: 'main', cwd: '/proj', toplevel: '/proj', commonDir: '/proj/.git' }
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tc-g4-'))
+    dbPath = join(dir, 'treecontext.db')
+    db = openNodeSqlite(new DatabaseSync(dbPath))
+    store = await FlatStore.open({ database: db, ownsDatabase: true })
+    const server = createServer(store, { info: { storePath: dbPath }, sessionId: 'mcp-conn', claudePid: CLIENT_PID })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    client = new Client({ name: 'g4', version: '0' })
+    await server.connect(b)
+    await client.connect(a)
+    close = async () => { await client.close(); await server.close() }
+  })
+  afterEach(async () => {
+    await close()
+    await store.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const note = async (text: string): Promise<{ session: unknown; src: unknown }> => {
+    const id = (parseToolResult(await client.callTool({ name: 'treecontext_insert', arguments: { content: text } })) as { node_id: string }).node_id
+    const m = JSON.parse((db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(id) as { metadata_json: string }).metadata_json) as Record<string, unknown>
+    return { session: m['_cc_session_id'], src: m['_cc_session_src'] }
+  }
+  /** A session's start: its registration and the beacon its start rewrites. */
+  const starts = (session: string, at: number): void => {
+    registerSelf(db as never, session, SELF, at)
+    writeSessionBeacon(dbPath, CLIENT_PID, session, dir, { rewrite: true })
+  }
+  const ends = (session: string, at: number, reason: string): void => {
+    actOnSessionEnd(db as never, { sessionId: session, payload: JSON.stringify({ hook_event_name: 'SessionEnd', session_id: session, reason }), receivedAt: at })
+  }
+
+  it('a /clear: the old session\'s end recorded, the server files the next note under the new session (B-3)', async () => {
+    starts('S1', 100)
+    expect(await note('g4 note one, before the clear')).toEqual({ session: 'S1', src: 'pid' })
+    ends('S1', 200, 'clear')
+    recordClearLink(db as never, 'S2', 'S1')
+    starts('S2', 201)
+    expect(await note('g4 note two, after the clear')).toEqual({ session: 'S2', src: 'pid' })
+  })
+
+  it('a /clear whose end the store does not hold yet: the link alone moves the server to the new session', async () => {
+    starts('S1', 100)
+    expect(await note('g4 link note one')).toEqual({ session: 'S1', src: 'pid' })
+    recordClearLink(db as never, 'S2', 'S1')
+    starts('S2', 201)
+    expect(await note('g4 link note two')).toEqual({ session: 'S2', src: 'pid' })
+  })
+
+  it('a /resume typed inside the running client: the old session ended, the server files under the resumed one', async () => {
+    starts('S0', 50)
+    ends('S0', 60, 'prompt_input_exit')
+    starts('S1', 100)
+    expect(await note('g4 resume note one')).toEqual({ session: 'S1', src: 'pid' })
+    ends('S1', 200, 'resume')
+    starts('S0', 201)
+    expect(await note('g4 resume note two')).toEqual({ session: 'S0', src: 'pid' })
+  })
+
+  it('a /branch whose end the store does not hold yet: its branch link alone moves the server to the branch', async () => {
+    starts('S1', 100)
+    expect(await note('g4 branch note one')).toEqual({ session: 'S1', src: 'pid' })
+    recordForkLink(db as never, 'S2', { origin: 'S1', kind: 'branch', sign: 'test', at: 201, start: 'seen' })
+    starts('S2', 201)
+    expect(await note('g4 branch note two')).toEqual({ session: 'S2', src: 'pid' })
+  })
+
+  it('G-4: a session that starts and ends under the same client while the original goes on takes none of the original\'s notes (D893)', async () => {
+    starts('S1', 100)
+    expect(await note('g4 screen note one, in the original')).toEqual({ session: 'S1', src: 'pid' })
+    starts('X', 150) // the claude agents screen's session, the same client process
+    ends('X', 160, 'other')
+    writeSessionBeacon(dbPath, CLIENT_PID, 'S1', dir, { rewrite: false }) // S1's next prompt
+    expect(readSessionBeacon(dbPath, CLIENT_PID)?.cc_session_id, 'the beacon after the original\'s own prompt').toBe('X')
+    expect(await note('g4 screen note two, in the original after the visit')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('g4 screen note three, later still')).toEqual({ session: 'S1', src: 'pid' })
+  })
+
+  it('a copy (/fork) under the same client process continues nothing: the original keeps its notes (D893)', async () => {
+    starts('S1', 100)
+    expect(await note('g4 copy note one')).toEqual({ session: 'S1', src: 'pid' })
+    recordForkLink(db as never, 'S2', { origin: 'S1', kind: 'copy', sign: 'test', at: 201, start: 'seen' })
+    starts('S2', 201)
+    expect(await note('g4 copy note two, in the original')).toEqual({ session: 'S1', src: 'pid' })
+  })
+
+  it('the store is read for it on the mismatch path only, once a write (property 3: the count)', async () => {
+    let reads = 0
+    const real = store.sessionGaveWayTo.bind(store)
+    store.sessionGaveWayTo = (a: string, b: string) => { reads += 1; return real(a, b) }
+    starts('S1', 100)
+    await note('g4 count note one')
+    await note('g4 count note two, the beacon still names S1')
+    expect(reads, 'no read while the beacon names the cached session').toBe(0)
+    starts('X', 150)
+    await note('g4 count note three, the beacon names X')
+    expect(reads).toBe(1)
+    await note('g4 count note four')
+    expect(reads).toBe(2)
   })
 })
 

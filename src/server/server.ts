@@ -425,15 +425,23 @@ export function createServer(
   // Finding 47 (D893): the cached match stands only while the client's pid
   // beacon still names its session. A /branch keeps the client's process
   // (and this server) and its start rewrites that beacon to the branch:
-  // the beacon is the fact, read again (one small file) before the cache
-  // is used; one that names another session drops the cache. A beacon
-  // gone or unreadable leaves the cached match as it was.
+  // the beacon is read again (one small file) before the cache is used. A
+  // beacon gone or unreadable leaves the cached match as it was.
+  // G-4 (D1170): a beacon that names another session drops the cache only
+  // where the store shows the cached session over or continued by it (its
+  // end recorded, or the named session linked to it by a /clear or as its
+  // branch: session-ends.ts sessionGaveWayTo, one read, on this mismatch
+  // path only). A session that started under the same client process while
+  // the cached one goes on (a `claude agents` screen's) rewrote the beacon
+  // and its successor's prompt never takes it back: the cache stands, as
+  // it did before Finding 47.
   let cachedPidResolution: CcSessionResolution | null = null
   const resolveCcSession = (): CcSessionResolution => {
     if (cachedPidResolution) {
       const dbPath = getInfo().storePath
       const now = dbPath ? readSessionBeacon(dbPath, serverOpts.claudePid ?? process.ppid) : null
       if (now === null || now.cc_session_id === cachedPidResolution.ccSessionId) return cachedPidResolution
+      if (!cachedGaveWay(cachedPidResolution.ccSessionId, now.cc_session_id)) return cachedPidResolution
       cachedPidResolution = null
     }
     const explicit = typeof serverOpts.ccSessionId === 'function'
@@ -455,6 +463,16 @@ export function createServer(
     else if (ticketClaim) return { ccSessionId: ticketClaim.session, src: 'explicit' }
     return resolution
   }
+  /** D1170: the store shows `cached` over or continued by `named`; a
+   *  store that cannot say (no such reader, an unreadable store) keeps the
+   *  cache. */
+  const cachedGaveWay = (cached: string | null, named: string): boolean => {
+    if (cached === null) return true
+    try {
+      const s = resolve() as Stamping
+      return typeof s.sessionGaveWayTo === 'function' && s.sessionGaveWayTo(cached, named) === true
+    } catch { return false }
+  }
   const ticketClaim = serverOpts.ticketClaim ?? null
   const claims = (cc: CcSessionResolution): boolean => ticketClaim !== null && cc.ccSessionId === ticketClaim.session
 
@@ -466,7 +484,7 @@ export function createServer(
   // identity is ambiguous here is not looked up: its stamp would be a
   // guess about a guess.
   type Stamping = MemoryStore & Partial<Pick<FlatStore, 'writerStampFor' | 'subagentScopeFor' | 'selfOfSession' | 'placedLaneOf' | 'retirePhantoms'
-    | 'openRun' | 'closeRun' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts' | 'hasSubagentLanes' | 'laneHasHelpers' | 'hasLiveWorkflowLane'>>
+    | 'openRun' | 'closeRun' | 'sessionGaveWayTo' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts' | 'hasSubagentLanes' | 'laneHasHelpers' | 'hasLiveWorkflowLane'>>
   /**
    * What a search reply of a session's own agent carries beside its hits
    * (search-aside.ts): the breadcrumbs into the helpers' trails the lane's
