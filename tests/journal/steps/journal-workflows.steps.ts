@@ -416,6 +416,12 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
       `SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.run') AS run
          FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'`)
     expect(summaries.map((s) => s.agent).sort()).toEqual(startedAgents(w.wf!).sort())
+    // Every row of every lane names the run it was written in (fx9: held for the saved workflow's subagents too).
+    for (const id of startedAgents(w.wf!)) {
+      const rows = sql<{ run: string | null }>(w, "SELECT json_extract(metadata_json, '$._writer_run') AS run FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", id)
+      expect(rows.length, id).toBeGreaterThan(0)
+      for (const r of rows) expect(r.run, id).toBe(w.wf!.run)
+    }
     for (const s of summaries) {
       expect(s.run).toBe(w.wf!.run)
       expect(s.writer).toBe(`${WORKFLOW_SUBAGENT_TYPE}@${s.agent}`)

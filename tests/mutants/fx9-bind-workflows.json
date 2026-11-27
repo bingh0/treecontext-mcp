@@ -106,5 +106,23 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "two overlapping workflows keep identical calls apart",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D527: a run is opened for the saved workflow too (rows 0|1 and 1|0)",
+  "file": "src/flat-store.ts",
+  "find": "      const open = runOpenOf(this.db, this.treeId, run)\n      const completed = o.status === CLIENT_COMPLETED_STATUS",
+  "replace": "      const open = runOpenOf(this.db, this.treeId, run)\n      this.persistence.insertNode(this.treeId, { nodeId: randomUUID().replace(/-/g, ''), treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content: `run inner opened`, summary: '', createdAt: o.at, updatedAt: o.at, summaryStale: false, readOnly: false, decayExempt: false, decayRate: undefined, utilityScore: 0.5, sourceLabel: null, metadata: { kind: 'run-open', run: `${run}-inner` } })\n      const completed = o.status === CLIENT_COMPLETED_STATUS",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "running a workflow of",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D527: a subagent of the saved workflow is registered under no lane of its own (rows 0|1 and 1|0)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  ).run(sessionId, agentId, agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)\n}\n\n/** Retire a subagent",
+  "replace": "  ).run(sessionId, agentId + '-x', agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)\n}\n\n/** Retire a subagent",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "running a workflow of",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]

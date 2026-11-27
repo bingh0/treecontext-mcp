@@ -21,7 +21,7 @@ import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_
 import { WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import {
   type WorkflowsWorld, type RecordedWorkflow, type LaneOfRead, startedAgents, sql, runFileLabels, namedByLabel, agentReadsRunWhole,
-  laneOfRead, hookClockAt, yesterdayAt, timeOfDay, emittedBeside,
+  laneOfRead, replayUntilResult, hookClockAt, yesterdayAt, timeOfDay, emittedBeside,
 } from './journal-workflows.steps.js'
 
 export const FX9_VERSION = '2.1.332'
@@ -265,6 +265,32 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     const two = twoOf(w)
     expect(line!.startsWith(`treecontext: workflow run "${two.a.run}" (label "${two.a.label}"): ${String(n)} subagents, `)).toBe(true)
     expect(line).not.toContain(two.b.run)
+  })
+
+  // ── D527: a workflow running a saved workflow is one run ────────────
+  // r7-nested-0-1-and-1-0 (2.1.332): turn 1 launches parent0, which starts
+  // no subagent of its own and runs child1.js (1 subagent); turn 2 launches
+  // parent1 (1 subagent) running child0.js (0). The client's run record
+  // (read as a file) groups the subagents by phase: the script's own phase,
+  // and "▸ child..." for the saved workflow's. One launch each.
+  const runRecordPhases = (version: string, wf: RecordedWorkflow): string[] => {
+    const base = join(RECORDED_HOOK_EVENTS, version, 'run-files', wf.file.replace(/\.ndjson$/, ''))
+    const session = readdirSync(base)[0]!
+    const record = JSON.parse(readFileSync(join(base, session, 'workflows', `${wf.run}.json`), 'utf8')) as { workflowProgress: Array<Record<string, unknown>> }
+    return record.workflowProgress.filter((p) => p['type'] === 'workflow_agent').map((p) => String(p['phaseTitle']))
+  }
+  reg.define(/^workflow "(A)" that starts (0|1) subagents of its own and runs the saved workflow "B" as one of its steps, which starts (1|0)$/, async (w: WorkflowsWorld, _name: unknown, outer: unknown, inner: unknown) => {
+    const wf = turnWindow('r7-nested-0-1-and-1-0.ndjson', Number(outer) === 0 ? 0 : 1)
+    w.wf = wf
+    const phases = runRecordPhases(FX9_VERSION, wf)
+    expect(phases.filter((p) => !p.startsWith('▸')), 'the launch\'s own subagents').toHaveLength(Number(outer))
+    expect(phases.filter((p) => p.startsWith('▸')), 'the saved workflow\'s subagents').toHaveLength(Number(inner))
+    expect(startedAgents(wf)).toHaveLength(Number(outer) + Number(inner))
+    for (const e of eventsOf(wf, 'SubagentStart')) expect(e['agent_type']).toBe(WORKFLOW_SUBAGENT_TYPE)
+    expect(wf.events.filter((e) => e['tool_name'] === 'Workflow' && e['hook_event_name'] === 'PostToolUse'), 'one launch').toHaveLength(1)
+    // No run file is placed in the world: the one run comes from the hooks' events alone (D527).
+    await openCaptureWorld(w)
+    replayUntilResult(w)
   })
 }
 

@@ -236,7 +236,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
       "a reader looking at once after the result finds no lane incomplete and no summary missing",
       "no row of a headless run appears only when a later session starts",
-      "a workflow of <outer> subagents running a workflow of <inner> is one run of <total> subagents",
       "the inner workflow's grouping is extra detail, shown where found and unknown where not",
       "a structured reply or a plain final message is the subagent's summary, found through the run",
       "a subagent whose last act was a structured reply is never left without a summary row",
