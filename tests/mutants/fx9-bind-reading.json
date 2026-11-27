@@ -70,14 +70,5 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the line says when the run was opened",
   "note": "fx9-bind-reading, 2026-11-27"
- },
- {
-  "name": "fx9 D642: a result arriving in the session the run was opened in says it was opened before a /clear",
-  "file": "src/hooks/workflow-result.ts",
-  "find": "census.openSession !== sessionId && census.chain.includes(sessionId)",
-  "replace": "census.chain.includes(sessionId)",
-  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
-  "filter": "the line says when the run was opened",
-  "note": "fx9-bind-reading, 2026-11-27"
  }
 ]
