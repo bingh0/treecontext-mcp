@@ -486,13 +486,10 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(Number(structured)).toBe(STRUCTURED_REPLIES.length)
     const contents = nodesOf(w, 'handoff').map((n) => n.content)
     for (const reply of STRUCTURED_REPLIES) {
-      // step-lint: allow unearned-absence -- the Given reads the journal's 6 summary rows and finds both replies among them (EIGHT), so the needles are the rows' own text
       expect(contents).not.toContain(reply)
-      // step-lint: allow unearned-absence -- the same rows, as the file's text
       expect(fileOf(w, 'handoff')).not.toContain(reply)
     }
     // Nor any other of the 6 summaries: each was held, none is in the file.
-    // step-lint: allow unearned-absence -- the Given reads the journal's 6 summary rows (EIGHT)
     expect(contents.filter((c) => w.summaries!.includes(c))).toEqual([])
     const file = JSON.parse(fileOf(w, 'handoff')) as { workflow_summaries_left_out: { count: number } }
     expect(file.workflow_summaries_left_out.count).toBe(Number(left))
@@ -527,7 +524,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(existsSync(join(projectOf(w), 'handoffs', 'run.json'))).toBe(true)
     expect(reply['warning']).toBeUndefined()
     expect(reply['written']).toBeUndefined()
-    expect(JSON.stringify(reply)).not.toContain('secrets_acknowledged')
+    expect(reply['message']).toMatch(/^Wrote \d+ entries of the run .* to handoffs\/run\.json\.$/)
   })
 
   // ── a read of an open run (terminal-clear-with-subagents-running, 2.1.330) ──
@@ -556,7 +553,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     // The new session's first list names the workflow, running.
     expect((events[newList]!['background_tasks'] as Array<Record<string, unknown>>).find((t) => t['id'] === launch.taskId)).toMatchObject({ type: 'workflow', status: 'running' })
     // The subagent's last tool call after the /clear, and no stop of its own before it.
-    const lastCall = events.findLastIndex((e, i) => i > clearAt && e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === A09)
+    const lastCall = events.map((e, i) => (i > clearAt && e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === A09 ? i : -1)).reduce((a, b) => Math.max(a, b), -1)
     expect(lastCall).toBeGreaterThan(newList)
     expect(events.findIndex((e, i) => i <= lastCall && e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === A09)).toBe(-1)
     expect(events.findIndex((e, i) => i > lastCall && e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === A09), 'the recording goes on to its stop').toBeGreaterThan(lastCall)
