@@ -6,14 +6,36 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { homedir, tmpdir } from 'node:os'
-import { join, relative, isAbsolute } from 'node:path'
+import { basename, dirname, join, relative, isAbsolute } from 'node:path'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { FlatStore } from '../src/flat-store.js'
+import { resolveDbPath } from '../src/hooks/shared.js'
 import { REAL_HOME_EXCEPTIONS, REAL_HOME_VAR, SUITE_HOME_VAR, appendLedger, diffRealHome, enterHome, guardMessage, ledgerPath, readLedger, snapshotRealHome, startFileCheck, traceEntry, warnMessage } from './helpers/real-home-guard.js'
 import setupGlobal from './helpers/suite-home-global.js'
 
 const under = (root: string, p: string): boolean => { const r = relative(root, p); return !r.startsWith('..') && !isAbsolute(r) }
 const made: string[] = []
 const mk = (): string => { const d = mkdtempSync(join(tmpdir(), 'tc-rhg-')); made.push(d); return d }
+/**
+ * A store the PRODUCT makes for a temp project directory, the way the suite's
+ * leak made them (C-1): the product's own naming (resolveDbPath) and its own
+ * FlatStore.open, with the stores directory moved to the stand-in real home
+ * (the G-8 failure: STORES_DIR frozen to the real home). Returns its name.
+ */
+async function productStore(real: string, base = 'tc-fguard-proj-'): Promise<string> {
+  const project = mk()
+  const proj = join(project, `${base}x`)
+  mkdirSync(proj)
+  const dbPath = resolveDbPath(proj)
+  const name = basename(dirname(dbPath))
+  const target = join(real, '.treecontext', 'stores', name)
+  mkdirSync(target, { recursive: true })
+  const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(target, 'treecontext.db'))), ownsDatabase: true, retentionInterval: 1_000_000 })
+  await store.close()
+  return name
+}
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
 
 describe('D1190: every test file starts in the suite temp home', () => {
@@ -86,7 +108,7 @@ describe('D1190: what the end of the run reads from the real home', () => {
 
 describe('D1190: the run fails when a test made something under the real home', () => {
   /** Runs one whole guard cycle against a stand-in real home; `act` plays the tests. */
-  function cycle(act: (realHome: string, suiteHome: string) => void): { error: Error | null; suite: string; warned: string[] } {
+  async function cycle(act: (realHome: string, suiteHome: string) => void | Promise<void>): Promise<{ error: Error | null; suite: string; warned: string[] }> {
     const saved = { ...process.env }
     const savedExit = process.exitCode
     const real = mk()
@@ -101,7 +123,7 @@ describe('D1190: the run fails when a test made something under the real home', 
       const suite = process.env[SUITE_HOME_VAR]!
       expect(process.env[REAL_HOME_VAR]).toBe(real)
       expect(homedir()).toBe(suite)
-      act(real, suite)
+      await act(real, suite)
       let error: Error | null = null
       const warned: string[] = []
       const warn = console.warn
@@ -115,26 +137,29 @@ describe('D1190: the run fails when a test made something under the real home', 
     }
   }
 
-  it('a clean run passes and removes the suite home', () => {
-    const { error, suite } = cycle(() => {})
+  it('a clean run passes and removes the suite home', async () => {
+    const { error, suite } = await cycle(() => {})
     expect(error).toBeNull()
     expect(existsSync(suite)).toBe(false)
   })
 
-  it('a store made in the real home fails the run, naming it', () => {
-    const { error } = cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-1')); writeFileSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-1', 'sidecar.json'), `{"cwd":"${tmpdir()}/tc-leaked-proj-1"}`) })
+  it('a store made in the real home fails the run, naming it', async () => {
+    let name = ''
+    const { error } = await cycle(async (real) => { name = await productStore(real) })
+    expect(name).toMatch(/^tc-fguard-proj-x-[0-9a-f]{6}$/)
     expect(error).not.toBeNull()
-    expect(error!.message).toContain('stores/tc-leaked-proj-1')
+    expect(error!.message).toContain(`stores/${name}`)
+    expect(error!.message).toContain('TC_SUITE_HOME_GUARD=off')
   })
 
-  it('a live session\'s log (a real cwd) warns and passes; a leaked log (a temp cwd) fails (H-1, H-11)', () => {
-    const live = cycle((real) => {
+  it('a live session\'s log (a real cwd) warns and passes; a leaked log (a temp cwd) fails (H-1, H-11)', async () => {
+    const live = await cycle((real) => {
       mkdirSync(join(real, '.treecontext', 'logs'), { recursive: true })
       writeFileSync(join(real, '.treecontext', 'logs', 'debug-live.log'), '[bindings] resolving store {"cwd":"/home/dev/Documents/other-project"}')
     })
     expect(live.error).toBeNull()
     expect(live.warned.join('\n')).toContain('logs/debug-live.log')
-    const leaked = cycle((real) => {
+    const leaked = await cycle((real) => {
       mkdirSync(join(real, '.treecontext', 'logs'), { recursive: true })
       writeFileSync(join(real, '.treecontext', 'logs', 'debug-live.log'), '[bindings] resolving store {"cwd":"/home/dev/Documents/other-project"}')
       writeFileSync(join(real, '.treecontext', 'logs', 'debug-leak.log'), `[bindings] resolving store {"cwd":"${tmpdir()}/some-test-proj"}`)
@@ -144,14 +169,16 @@ describe('D1190: the run fails when a test made something under the real home', 
     expect(leaked.warned.join('\n')).toContain('debug-live.log')
   })
 
-  it('a new store with no trace of the run warns, and passes', () => {
-    const { error, warned } = cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'real-project-abc123'), { recursive: true }) })
+  it('a new store whose files hold no trace of the run still fails (C-1); a new plain file under stores/ only warns', async () => {
+    const a = await cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'real-project-abc123'), { recursive: true }) })
+    expect(a.error?.message).toContain('stores/real-project-abc123')
+    const { error, warned } = await cycle((real) => { writeFileSync(join(real, '.treecontext', 'stores', 'note.txt'), 'x') })
     expect(error).toBeNull()
-    expect(warned.join('\n')).toContain('stores/real-project-abc123')
+    expect(warned.join('\n')).toContain('stores/note.txt')
   })
 
-  it('a new shield/ file, a new top-level entry and a codex-hooks backup are seen (H-2)', () => {
-    const { error } = cycle((real) => {
+  it('a new shield/ file, a new top-level entry and a codex-hooks backup are seen (H-2)', async () => {
+    const { error } = await cycle((real) => {
       const root = join(real, '.treecontext')
       mkdirSync(join(root, 'shield'), { recursive: true })
       writeFileSync(join(root, 'shield', 'new.json'), `{"p":"${tmpdir()}/x"}`)
@@ -164,40 +191,40 @@ describe('D1190: the run fails when a test made something under the real home', 
     expect(error?.message).toContain('brand-new-dir')
   })
 
-  it('TC_SUITE_HOME_GUARD=off does not turn these tests red (H-3)', () => {
+  it('TC_SUITE_HOME_GUARD=off does not turn these tests red (H-3)', async () => {
     const was = process.env['TC_SUITE_HOME_GUARD']
     process.env['TC_SUITE_HOME_GUARD'] = 'off'
     try {
-      const { error } = cycle((real) => { mkdirSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-2')); writeFileSync(join(real, '.treecontext', 'stores', 'tc-leaked-proj-2', 'x'), tmpdir()) })
+      const { error } = await cycle(async (real) => { await productStore(real) })
       expect(error).not.toBeNull()
     } finally { if (was === undefined) delete process.env['TC_SUITE_HOME_GUARD']; else process.env['TC_SUITE_HOME_GUARD'] = was }
   })
 
-  it('a bindings file written in the real home fails the run', () => {
-    const { error } = cycle((real) => { writeFileSync(join(real, '.treecontext', 'bindings.json'), `{"cwd":"${tmpdir()}/p"}`) })
+  it('a bindings file written in the real home fails the run', async () => {
+    const { error } = await cycle((real) => { writeFileSync(join(real, '.treecontext', 'bindings.json'), `{"cwd":"${tmpdir()}/p"}`) })
     expect(error?.message).toContain('bindings.json (created)')
   })
 
-  it('what was made in the suite home is not a failure', () => {
-    const { error } = cycle((_real, suite) => { mkdirSync(join(suite, '.treecontext', 'stores', 'fine'), { recursive: true }) })
+  it('what was made in the suite home is not a failure', async () => {
+    const { error } = await cycle((_real, suite) => { mkdirSync(join(suite, '.treecontext', 'stores', 'fine'), { recursive: true }) })
     expect(error).toBeNull()
   })
 })
 
 describe('D1190: the per-file check and its exceptions', () => {
-  it('writes a ledger line, claimed when traced and seen when not, for what appeared during the file', () => {
+  it('writes a ledger line, claimed when traced and seen when not, for what appeared during the file', async () => {
     const real = mk()
     const suite = mk()
     mkdirSync(join(real, '.treecontext', 'stores'), { recursive: true })
+    mkdirSync(join(real, '.treecontext', 'logs'), { recursive: true })
     const done = startFileCheck(real, suite, '/x/tests/some.test.ts')
     expect(done).not.toBeNull()
-    mkdirSync(join(real, '.treecontext', 'stores', 'a-leak'))
-    writeFileSync(join(real, '.treecontext', 'stores', 'a-leak', 'sidecar.json'), tmpdir())
-    mkdirSync(join(real, '.treecontext', 'stores', 'someone-elses'))
+    const name = await productStore(real)
+    writeFileSync(join(real, '.treecontext', 'logs', 'debug-someone-elses.log'), '{"cwd":"/home/dev/other"}')
     done!()
     const ledger = readLedger(suite)
-    expect(ledger).toContain('/x/tests/some.test.ts\tclaimed\tstores/a-leak')
-    expect(ledger).toContain('/x/tests/some.test.ts\tseen\tstores/someone-elses')
+    expect(ledger).toContain(`/x/tests/some.test.ts\tclaimed\tstores/${name}`)
+    expect(ledger).toContain('/x/tests/some.test.ts\tseen\tlogs/debug-someone-elses.log')
     rmSync(ledgerPath(suite), { force: true })
   })
 

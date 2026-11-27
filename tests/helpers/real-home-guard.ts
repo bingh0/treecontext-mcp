@@ -20,7 +20,10 @@
  *     file and another after it, to name the file that made something.
  *  3. the end of the run lists the real .treecontext again (every top-level
  *     entry, stores/, logs/, shield/, bindings.d/ and five watched files).
- *     A new entry that can be TRACED to this run (its name, or the head of
+ *     A new directory directly under the real stores/ FAILS the run whatever it
+ *     holds (C-1: a leaked store is named `<temp basename>-<hash>` and its files
+ *     rarely name the temp directory, so tracing by content missed it). Any other
+ *     new entry that can be TRACED to this run (its name, or the head of
  *     its file, or of the files in its directory, names the suite home or the
  *     system temp directory, which every test project lives under; or a
  *     per-file check traced it) FAILS the run, naming it and the files that
@@ -175,8 +178,24 @@ export function judgeRealHome(home: string, found: string[], suiteHome: string, 
   const needles = traceNeedles(suiteHome)
   const traced: string[] = []
   const untraced: string[] = []
-  for (const e of found) (claimed.includes(e) || traceEntry(home, e, needles) ? traced : untraced).push(e)
+  for (const e of found) (claimed.includes(e) || isNewStoreDir(home, e) || traceEntry(home, e, needles) ? traced : untraced).push(e)
   return { traced, untraced }
+}
+
+/**
+ * Whether a new entry is a directory directly under the real stores/. Such a
+ * directory FAILS the run whatever it holds (fix round 5, third pass, C-1).
+ * The suite's leaked stores are named `<temp basename>-<hash>` and hold
+ * nothing that names the temp directory, so tracing them by content found
+ * 4 of 25; tracing by name needs the project directory, which the test has
+ * removed by the end of the run. A developer who opens a brand-new project in
+ * a live session during a run gets one red run, with the reason and the way
+ * to allow it (TC_SUITE_HOME_GUARD=off) in the message.
+ */
+export function isNewStoreDir(home: string, entry: string): boolean {
+  const m = /^stores\/([^/]+)$/.exec(entry)
+  if (m === null) return false
+  try { return statSync(join(home, '.treecontext', 'stores', m[1]!)).isDirectory() } catch { return false }
 }
 
 /**
@@ -202,7 +221,7 @@ export function claimedEntries(ledger: string[]): string[] {
 
 /** The message the run fails with; pure, so it is tested without a run. */
 export function guardMessage(found: string[], ledger: string[]): string {
-  const head = `The test run created ${found.length} entr${found.length === 1 ? 'y' : 'ies'} under the REAL ~/.treecontext that trace to this run (first: ${found.slice(0, 10).join(', ')}${found.length > 10 ? ', ...' : ''}). A test reached the real home instead of the suite's temp home.`
+  const head = `The test run created ${found.length} entr${found.length === 1 ? 'y' : 'ies'} under the REAL ~/.treecontext that trace to this run (first: ${found.slice(0, 10).join(', ')}${found.length > 10 ? ', ...' : ''}). A test reached the real home instead of the suite's temp home. Any new directory under the real stores/ fails the run, whatever it holds; if it is a real project's store made by a live session while the run went (not a test), run again, or allow it once with TC_SUITE_HOME_GUARD=off.`
   const who = ledger.length === 0
     ? 'No per-file check saw it appear: look at the files that spawn children with an explicit environment.'
     : `Seen appearing while these files ran (candidates when files ran side by side):\n  ${ledger.join('\n  ')}`

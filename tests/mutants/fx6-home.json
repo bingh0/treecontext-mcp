@@ -142,5 +142,32 @@
   "test": "tests/real-home-guard.test.ts",
   "filter": "does not turn these tests red",
   "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a new directory under the real stores/ is not failed by name",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "claimed.includes(e) || isNewStoreDir(home, e) || traceEntry",
+  "replace": "claimed.includes(e) || traceEntry",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "a store made in the real home fails",
+  "note": "fx6-home pass 4, D1190 C-1, 2026-11-27"
+ },
+ {
+  "name": "D1190: the per-file check does not claim a product-made store",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "claimed.includes(e) || isNewStoreDir(home, e) || traceEntry",
+  "replace": "claimed.includes(e) || traceEntry",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "writes a ledger line",
+  "note": "fx6-home pass 4, D1190 C-1, 2026-11-27"
+ },
+ {
+  "name": "D1190: a store file (not a directory) under stores/ counts as a store dir",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": ".isDirectory() } catch { return false }\n}",
+  "replace": ".isDirectory() || true } catch { return false }\n}",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "new plain file under stores",
+  "note": "fx6-home pass 4, D1190 C-1, 2026-11-27"
  }
 ]
