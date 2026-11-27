@@ -55,6 +55,21 @@ edit in `runs-mixed`: the exported file names its exporter as this machine's
 host name. Read by the journal-workflow-continuity binding of the upgrade's
 pass (D541, D548) and tests/run-by-pass.test.ts.
 
+`sessions-40/treecontext.db` (recorded 2026-11-27, Linux): a store the
+published `treecontext-mcp@0.1.0-beta.4` wrote, made by
+`make-sessions-store.mjs` (beside this file) running that build's own
+`session-start` hook script against a scratch home and project, once for
+each of 40 recorded Claude Code sessions (`tests/fixtures/claude-code-hooks`,
+the first recorded SessionStart of each session, source `startup`, in file
+order), then copied out with `VACUUM INTO`. The only edit to a payload is
+the replay's own: `cwd` and `transcript_path` name the scratch project (the
+recordings read `/probe/work`). It holds 40 registered sessions at schema 37
+and nothing else of note: 0.1.0-beta.4 wires no session-end event and
+records no client process, so no session in it has an end or a process.
+`strings` over it finds no home directory, user or host name. Read by the
+journal-workflow-continuity binding of "sessions from before 0.1.0-beta.5
+with no end recorded" (D648).
+
 ## Schema 49 (commit 71e09c5, recorded 2026-11-23, Linux)
 
 `schema-49/open-clear-lines/treecontext.db`: a store written at schema 49

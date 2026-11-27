@@ -33,12 +33,24 @@
  * moment named. A reader of the store by plain SQL reads the file with
  * node:sqlite, read-only. "r1" and "s2" are handles for the client's ids.
  */
+import { DatabaseSync } from 'node:sqlite'
+import { copyFileSync, mkdirSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
-import { openCaptureWorld, drainStaging } from '../capture-harness.js'
+import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, drainStaging, hookJson, type CaptureWorld } from '../capture-harness.js'
 import { mcpOver, parseTool } from '../world.js'
+import { TS_ROOT } from '../proc.js'
+import { SESSION_STATE_NO_END } from '../../../src/session-ends.js'
+import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
+import { runMigrations } from '../../../src/persistence/migrations.js'
+import { migrations } from '../../../src/persistence/migrations/index.js'
+import { decodeContent } from '../../../src/persistence/content-codec.js'
+import { endingOf } from '../../../src/subagent-endings.js'
+import { readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } from '../../../src/persistence/held-events.js'
 import { CHAPTER_HOWTO, CHAPTER_NUDGE } from '../../../src/checkpoints.js'
-import { recordedSession, clientRunFilesBeside } from '../standins.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
 import { WORKFLOW_RUN_CLOSE_REFUSAL, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../../../src/workflow-run-close.js'
@@ -65,8 +77,66 @@ export interface Fx8World extends WorkflowEndsWorld {
   fxBeside?: string[]
   /** What the close refused: the library's error. */
   fxRefusal?: unknown
+  /** The upgrade window: what the store at this build's schema from the start holds, what waited, what the next start said. */
+  fxUpgrade?: { want: JournalDigest; waiting: number; next: string; drainStart: number }
+  /** The 40 sessions of the store from before beta.5, and what the first beta.5 start handed its agent. */
+  fxOld?: { sessions: string[]; started: string; newSession: string }
   /** A /restart scenario: what its session's start handed the agent, the moments, the checkpoints' texts. */
   fxRestart?: { context: string; at: Record<string, number>; chapter?: string; bookmark?: string; turn?: string; lastPrompt: string }
+}
+
+/** The journal of one recorded session as comparable facts: its rows (what,
+ *  by whom, in which run, content as a hash), its lanes with their outcomes,
+ *  its launches. What a store at this build's schema from the start holds
+ *  and what an upgraded one holds are compared by it (tests/upgrade-window.test.ts
+ *  compares the same). */
+interface JournalDigest { rows: string[]; gaps: string[]; lanes: string[]; launches: string[]; newest: number }
+
+function journalDigest(w: CaptureWorld, events: Array<Record<string, unknown>>): JournalDigest {
+  const S = [...new Set(events.map((e) => String(e['session_id'])))]
+  const inl = S.map(() => '?').join(',')
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try {
+    const norm = (t: string): string => t.split(w.proj!).join('<PROJ>').split(w.home!).join('<HOME>')
+      .replace(/\b[0-9a-f]{32}\b/g, '<NODE>').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, '<T>')
+    const raw = db.prepare(`SELECT content, created_at, source_label, metadata_json FROM nodes WHERE session_key IN (${inl}) OR json_extract(metadata_json, '$._client_session_id') IN (${inl})`)
+      .all(...S, ...S) as Array<{ content: string | Uint8Array; created_at: number; source_label: string | null; metadata_json: string }>
+    const rows: string[] = []
+    const gaps: string[] = []
+    let newest = 0
+    for (const r of raw) {
+      const m = JSON.parse(r.metadata_json) as Record<string, unknown>
+      const text = norm(decodeContent(r.content as string))
+      if (m['source'] === 'capture-gap') { gaps.push(text); continue }
+      newest = Math.max(newest, r.created_at)
+      rows.push([m['session_id'], m['kind'], r.source_label, m['role'], m['tool_use_id'], m['_writer'], m['_writer_run'], m['run'], m['_writer_agent_id'],
+        createHash('sha1').update(text).digest('hex').slice(0, 12)].map((x) => (x ?? '') as string).join('|'))
+    }
+    const regs = db.prepare(`SELECT session_id, agent_id, agent_type, workflow_run, workflow_wait, workflow_placed_by, workflow_candidates, ended, noticed_by, client_error,
+        stopped_at IS NOT NULL AS stopped, resumed_at IS NOT NULL AS resumed FROM session_registry WHERE session_id IN (${inl}) ORDER BY session_id, agent_id`).all(...S) as Array<Record<string, unknown>>
+    const lanes = regs.map((r) => JSON.stringify({ ...r, outcome: r['agent_id'] ? endingOf(db, String(r['session_id']), String(r['agent_id']))?.outcome ?? null : null }))
+    const launches = (db.prepare(`SELECT task_id, run, session_id, ended_at IS NOT NULL AS ended, client_status, unlisted_at IS NOT NULL AS unlisted FROM workflow_launches WHERE session_id IN (${inl}) ORDER BY task_id`)
+      .all(...S) as Array<Record<string, unknown>>).map((x) => JSON.stringify(x))
+    return { rows: rows.sort(), gaps: gaps.sort(), lanes, launches, newest }
+  } finally { db.close() }
+}
+
+/** A store at the schema of the published 0.1.0-beta.4 (37): the ladder run
+ *  up to it and no further, and one row in staging so that no hook takes it
+ *  for a fresh store to bring up to this build's schema (hooks never migrate). */
+function storeAtSchema(dbPath: string, version: number): void {
+  mkdirSync(dirname(dbPath), { recursive: true })
+  const all = migrations.slice()
+  migrations.length = migrations.findIndex((m) => m.version === version) + 1
+  try {
+    const db = openNodeSqlite(new DatabaseSync(dbPath))
+    try { runMigrations(db, {}) } finally { db.close() }
+  } finally { migrations.splice(0, migrations.length, ...all) }
+  const raw = new DatabaseSync(dbPath)
+  try {
+    raw.prepare("INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at) VALUES ('before-the-upgrade', 'user', 'a turn from before', 1, 1, 1, 1)").run()
+    expect((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(version)
+  } finally { raw.close() }
 }
 
 const BASE = (): number => yesterdayLocal(10)
@@ -800,6 +870,165 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(lastPre).toHaveLength(1)
     expect(Math.max(...pre.map((r) => r.rid))).toBeLessThan(Math.min(...post.map((r) => r.rid)))
     expect(lastPre[0]!.rid).toBeLessThan(Math.min(...post.map((r) => r.rid)))
+  })
+
+  // ── an upgrade while an older server holds the store (D706, D695) ───
+  // workflow-3-subagents-2-calls (2.1.328): a workflow of 3 whose subagents
+  // each make 2 calls and end with a final message, its result, the
+  // session's end. Its hooks are the ones install writes (the harness holds
+  // the installed settings equal to install's block, as
+  // tests/upgrade-window.test.ts does); the store is at schema 37, the
+  // published 0.1.0-beta.4's, so every event this build's door acts on
+  // waits whole beside the store until this build's server migrates it.
+  const UPGRADED = { version: '2.1.328', file: 'workflow-3-subagents-2-calls.ndjson' }
+  /** The next session's start: another recording's first start event. */
+  const NEXT_START = { version: '2.1.328', file: 'workflow-1-subagent-1-call.ndjson' }
+
+  reg.define(/^a store at the schema of 0\.1\.0-beta\.4, still held by its 0\.1\.0-beta\.4 server, and this build's hooks installed over it by treecontext install --force$/, async (w: Fx8World) => {
+    // The baseline: the same session at this build's schema from the start.
+    const events = recordedSession(UPGRADED.version, UPGRADED.file)
+    const b: CaptureWorld = { defer: (f) => w.defer(f) }
+    await openCaptureWorld(b)
+    replayRecordedSession(b, events)
+    await drainStaging(b)
+    const want = journalDigest(b, events)
+    expect(want.gaps, 'the baseline holds no gap').toEqual([])
+    expect(want.lanes.length, 'the session holds its main agent and 3 subagents').toBe(4)
+    // The upgrade's store: schema 37 (a published beta.4's), this build's door waiting.
+    openCaptureSandbox(w)
+    storeAtSchema(w.dbPath!, 37)
+    w.fxRec = open(UPGRADED.version, UPGRADED.file)
+    w.fxUpgrade = { want, waiting: 0, next: '', drainStart: 0 }
+  })
+
+  reg.define(/^the recorded session in which the main agent launches a workflow of 3 subagents that each make 2 tool calls and end with a final message, and the workflow's result arrives$/, (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const launch = launchesOf(events, UPGRADED.version)
+    expect(launch).toHaveLength(1)
+    expect(launch[0]!.agents).toHaveLength(3)
+    for (const id of launch[0]!.agents) {
+      expect(events.filter((e) => e['agent_id'] === id && e['hook_event_name'] === 'PostToolUse'), `${id} makes 2 tool calls`).toHaveLength(2)
+      expect(events.filter((e) => e['agent_id'] === id && e['hook_event_name'] === 'SubagentStop'), `${id} ends with its stop`).toHaveLength(1)
+    }
+    expect(events.some((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launch[0]!.task), 'the result arrives').toBe(true)
+  })
+
+  reg.define(/^that session's hook events arrive while the older server still holds the store, and then this build's server opens the store, migrates it and drains it$/, async (w: Fx8World) => {
+    replayRecordedSession(w, w.fxRec!.events)
+    // While it waits: still at its schema, no subagent's row in staging (the older server's drain would journal it under the writer every subagent of its type shares), the events beside the store.
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(37)
+      expect((raw.prepare('SELECT COUNT(*) AS n FROM staging WHERE agent_id IS NOT NULL').get() as { n: number }).n).toBe(0)
+    } finally { raw.close() }
+    const waiting = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).filter((e) => e.kind === DOOR_EVENT_KIND)
+    expect(waiting.length, 'the events wait beside the store').toBeGreaterThan(20)
+    w.fxUpgrade!.waiting = waiting.length
+    // This build's server opens the store, migrates it, and drains it.
+    w.fxUpgrade!.drainStart = Date.now() / 1000
+    await adoptCaptureStore(w)
+    await drainStaging(w)
+    for (let i = 0; i < 4; i++) await drainStaging(w)
+    expect(readPendingLines(w.dbPath!), 'nothing waits any longer').toEqual([])
+    // The next session starts in the checkout: its start's context.
+    const next = recordedSession(NEXT_START.version, NEXT_START.file)
+    const start = lineOf(next, 'SessionStart')
+    // What the start emitted to the session: its message (shown to the developer, with the line about the window) and its context (to the agent).
+    const out = replayRecordedSession(w, next, { lines: (l) => l === start }).flatMap((r) => r.stdout).map((o) => hookJson(o)).filter((j) => j !== null)
+    w.fxUpgrade!.next = out.flatMap((j) => [String(j!['systemMessage'] ?? ''), String((j!['hookSpecificOutput'] as Record<string, unknown> | undefined)?.['additionalContext'] ?? '')]).join('\n')
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the same run, the same 3 lanes with their outcomes and summaries, and the same tool call rows as a store at this build's schema from the start holds for the same session$/, (w: Fx8World) => {
+    const got = journalDigest(w, w.fxRec!.events)
+    const want = w.fxUpgrade!.want
+    expect(got.launches, 'the same run').toEqual(want.launches)
+    expect(got.launches).toHaveLength(1)
+    expect(got.lanes, 'the same lanes, outcomes, placement').toEqual(want.lanes)
+    expect(got.rows, 'the same rows: calls, summaries, writers').toEqual(want.rows)
+    // The 3 lanes with their summaries and the 6 calls are there, not an equal emptiness.
+    expect(got.lanes.filter((l) => (JSON.parse(l) as Record<string, unknown>)['agent_id'] !== '')).toHaveLength(3)
+    expect(got.rows.filter((r) => r.split('|')[1] === 'subagent-summary')).toHaveLength(3)
+    expect(got.rows.filter((r) => r.split('|')[1] === undefined || r.split('|')[1] === '').length, 'tool call rows').toBeGreaterThanOrEqual(6)
+    // Each row carries its event's moment, never the drain's.
+    expect(got.newest).toBeLessThan(w.fxUpgrade!.drainStart)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds no capture-gap row$/, (w: Fx8World) => {
+    expect(journalDigest(w, w.fxRec!.events).gaps).toEqual([])
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'")).toEqual([])
+  })
+
+  reg.define(/^the context the session-start hook emits for the next session to start says in one line how many events waited and were replayed$/, (w: Fx8World) => {
+    const lines = w.fxUpgrade!.next.split('\n').filter((l) => /waited for this version's upgrade/.test(l))
+    expect(lines, `the next start said: ${w.fxUpgrade!.next}`).toHaveLength(1)
+    const m = /^treecontext: (\d+) events? (?:of \d+ sessions?(?:, this one among them,|, this one,)? )?that waited for this version's upgrade (?:was|were) replayed in order\.$/.exec(lines[0]!)
+    expect(m, `the line: ${lines[0]}`).not.toBeNull()
+    expect(Number(m![1]), 'the count of the events that waited').toBe(w.fxUpgrade!.waiting)
+  })
+
+  // ── sessions from before beta.5 (D648) ─────────────────────────────
+  // tests/fixtures/installs/0.1.0-beta.4/sessions-40/treecontext.db: a store
+  // the published 0.1.0-beta.4's own session-start hook wrote, run once for
+  // each of 40 recorded sessions' first event (make-sessions-store.mjs, the
+  // README beside it). 0.1.0-beta.4 wires no end event and records no client
+  // process, so no session in it has an end recorded and none a process.
+  const OLD_STORE = join(TS_ROOT, 'tests', 'fixtures', 'installs', '0.1.0-beta.4', 'sessions-40', 'treecontext.db')
+  /** The recorded session whose start is this build's first: the last of the
+   *  recordings (in the order the generator took them) whose session is none of the 40. */
+  const firstStartOf = (old: readonly string[]): { version: string; file: string } => {
+    const all = readdirSync(RECORDED_HOOK_EVENTS, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
+      .flatMap((v) => readdirSync(join(RECORDED_HOOK_EVENTS, v)).filter((f) => f.endsWith('.ndjson')).sort().map((file) => ({ version: v, file })))
+    const fresh = all.filter((r) => !old.includes(String(recordedSession(r.version, r.file)[0]!['session_id'])))
+    expect(fresh.length, 'a recording outside the 40').toBeGreaterThan(0)
+    return fresh[fresh.length - 1]!
+  }
+
+  reg.define(/^a store written before 0\.1\.0-beta\.5 holding (?:40) sessions with no end recorded$/, (w: Fx8World) => {
+    openCaptureSandbox(w)
+    mkdirSync(dirname(w.dbPath!), { recursive: true })
+    copyFileSync(OLD_STORE, w.dbPath!)
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 'a store of the published 0.1.0-beta.4 (schema 37)').toBe(37)
+      const sessions = raw.prepare("SELECT session_id, ended, noticed_at, pid FROM session_registry WHERE agent_id = '' ORDER BY session_id").all() as Array<{ session_id: string; ended: string | null; noticed_at: number | null; pid: number | null }>
+      expect(sessions).toHaveLength(40)
+      for (const r of sessions) expect([r.ended, r.noticed_at, r.pid], `${r.session_id} has no end recorded`).toEqual([null, null, null])
+      w.fxOld = { sessions: sessions.map((r) => r.session_id), started: '', newSession: '' }
+    } finally { raw.close() }
+  })
+
+  reg.define(/^0\.1\.0-beta\.5 first starts a session on that store$/, async (w: Fx8World) => {
+    // The server of this build opens the store (migrating it), then a session starts under a client the hook recognises, which is what runs the pass that notices sessions gone.
+    await adoptCaptureStore(w)
+    const first = firstStartOf(w.fxOld!.sessions)
+    const events = recordedSession(first.version, first.file)
+    const start = lineOf(events, 'SessionStart')
+    expect(w.fxOld!.sessions).not.toContain(String(events[start]!['session_id']))
+    const out = replayRecordedSession(w, events, { lines: (l) => l === start, lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) } })
+    w.fxOld!.started = out.flatMap((r) => r.stdout).join('\n')
+    w.fxOld!.newSession = String(events[start]!['session_id'])
+    await drainStaging(w)
+    // This build's start did run its pass: it registered its own session with the client's process.
+    expect(sql<{ pid: number | null }>(w, "SELECT pid FROM session_registry WHERE session_id = ? AND agent_id = ''", w.fxOld!.newSession)[0]?.pid, 'the new session has its client process recorded').not.toBeNull()
+  })
+
+  reg.define(/^an agent that reads each of the (?:40) sessions sees it as having no end recorded, from before 0\.1\.0-beta\.5$/, async (w: Fx8World) => {
+    const client = await mcpOver(w)
+    for (const id of w.fxOld!.sessions) {
+      const reply = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: id } }))
+      const read = reply['session_read'] as Record<string, unknown> | undefined
+      expect(read, `no read of ${id}: ${JSON.stringify(reply).slice(0, 300)}`).toBeDefined()
+      expect(read!['state'], id).toBe(SESSION_STATE_NO_END)
+      expect(String(read!['checked']), id).toMatch(/a session registered before 0\.1\.0-beta\.5.*so it is never found gone/)
+      expect(read!['ended_at'], `${id} reads no end`).toBeUndefined()
+    }
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds (?:0) of the (?:40) sessions recorded as noticed gone at that start$/, (w: Fx8World) => {
+    const marks = w.fxOld!.sessions.map(() => '?').join(',')
+    expect(sql(w, `SELECT session_id FROM session_registry WHERE agent_id = '' AND session_id IN (${marks}) AND (ended IS NOT NULL OR noticed_at IS NOT NULL OR noticed_by IS NOT NULL)`, ...w.fxOld!.sessions)).toEqual([])
+    expect(sql(w, `SELECT session_id FROM session_registry WHERE agent_id = '' AND session_id IN (${marks})`, ...w.fxOld!.sessions)).toHaveLength(40)
+    expect(sql(w, "SELECT session_id FROM session_registry WHERE ended = 'gone'")).toEqual([])
   })
 
   // ── who may not close a workflow's run (D543) ─────────────────────
