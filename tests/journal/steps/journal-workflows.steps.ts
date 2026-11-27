@@ -54,7 +54,7 @@ import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { type RunWorld, openRunWorld, briefFor, seedCheckpoints, cpLabel, startContext, blocks } from '../run-world.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS, type ReplayedEvent } from '../standins.js'
-import { OUTCOME_NO_STOP, OUTCOME_NO_SUMMARY, OUTCOME_WITH_SUMMARY, OUTCOME_LIVE, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, TURN_FAILED_KIND, CLIENT_WORDS_MARK, RESUMED_KIND, RESUMED_MARK } from '../../../src/subagent-endings.js'
+import { OUTCOME_NO_STOP, OUTCOME_NO_SUMMARY, OUTCOME_WITH_SUMMARY, OUTCOME_LIVE, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, TURN_FAILED_KIND, CLIENT_WORDS_MARK, RESUMED_KIND, RESUMED_MARK, CLIENT_DETAIL_SAYS } from '../../../src/subagent-endings.js'
 import { SESSION_END_KIND } from '../../../src/persistence/held-events.js'
 import { MAIN_WRITER, STORE_WRITER } from '../../../src/persistence/session-registry.js'
 import {
@@ -490,7 +490,13 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
       expect(l.extra_detail?.one_piece_of_work_with).toEqual([other.agent_id])
     }
     expect(x.extra_detail!.key).toBe(y.extra_detail!.key)
-    expect(w.runRead!['run_file']).toEqual({ mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: true })
+    // D572: the run record beside it gives the client's status word for
+    // the run; the script ran no saved workflow (fx10-read).
+    expect(w.runRead!['run_file']).toEqual({
+      mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: true,
+      client_status: { text: '"completed"', mark: "the client's words", detail: EXTRA_DETAIL_MARK, from: "the client's run record" }, inner_workflows: [],
+      lanes_say: CLIENT_DETAIL_SAYS,
+    })
   })
 
   reg.define(/^the agent sees "(a1)" still read as "ended without a stop event" and "(a1-retry)" with its own lane$/, async (w: WorkflowsWorld, first: unknown, retry: unknown) => {

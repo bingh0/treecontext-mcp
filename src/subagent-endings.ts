@@ -44,6 +44,7 @@ import { FORK_LINK_PREFIX, forkLinksOf, movedNow, parseForkLink, type ForkLink }
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
+import { quoteClientText } from './workflow-result-line.js'
 import { movedFromOf, returnedFromOf, heldSpan, mergeLaneSpan, plainSpan, takenBackCutSql, spanBeforeJson, type LaneSpan } from './fork-owner.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
@@ -288,9 +289,42 @@ export interface LaneRead extends EndingReading {
    *  lane says it was not found. Nothing depends on it. */
   prompt: { mark: typeof EXTRA_DETAIL_MARK; from: string; text: string; cut?: string } | { found: false; says: typeof PROMPT_NOT_FOUND }
     | { found: true; says: typeof PROMPT_FOUND_NOTE }
+  /** D572, D611: the label the client's run file gave this subagent,
+   *  quoted (the client's words, extra detail: run_file's CLIENT_DETAIL_SAYS
+   *  says so once for every lane), or "label unknown" where it cannot be read. */
+  label?: string
+  /** D572: the client's own status word for this subagent (its run
+   *  record's `state`), quoted, or "unknown" where the record cannot be
+   *  read. Nothing depends on it. */
+  client_status?: string
+  /** D527, D572: the saved workflow whose script started this subagent,
+   *  where the client's run record groups it under one (its phase of kind
+   *  `child`, the title quoted); INNER_WORKFLOW_NONE where the record
+   *  groups it under the run's own script; "unknown" where the record
+   *  cannot be read. Nothing depends on it. */
+  inner_workflow?: string
 }
 
-export const PROMPT_NOT_FOUND = 'the prompt was not found'
+/** A piece of the client's own files given beside a run: its text quoted
+ *  as the line beside the result quotes it, marked as the client's words
+ *  and as extra detail, and the file it was read from. */
+export interface ClientDetail { text: string; mark: typeof CLIENT_WORDS_MARK; detail: typeof EXTRA_DETAIL_MARK; from: string }
+const clientDetail = (text: string, from: string): ClientDetail => ({ text: quoteClientText(text), mark: CLIENT_WORDS_MARK, detail: EXTRA_DETAIL_MARK, from })
+/** What the run file part of a read says once of every lane's label,
+ *  client_status and inner_workflow (kept short per lane: a run's read
+ *  lists every lane within one reply's budget, D522). */
+export const CLIENT_DETAIL_SAYS = "each lane's label, client_status and inner_workflow, where quoted, are the client's words from its run file and run record, extra detail nothing depends on; \"unknown\" (a label: \"label unknown\") where the file cannot be read"
+
+/** D572: what a piece of enrichment reads as when it can no longer be read. */
+export const ENRICHMENT_UNKNOWN = 'unknown'
+/** D572: what a subagent's label reads as when it cannot be read (the
+ *  line beside the result and the packet say the same). */
+export const LABEL_UNKNOWN = 'label unknown'
+/** D527: a subagent the client's run record groups under the run's own
+ *  script, not under a saved workflow the script ran. */
+export const INNER_WORKFLOW_NONE = "none: the run's own script started it"
+
+export const PROMPT_NOT_FOUND = 'unknown: the prompt was not found'
 /** D591: a prompt travels only in a whole export, behind its warning; the
  *  default form of a run's export says only that one was found. */
 export const PROMPT_FOUND_NOTE = 'a prompt was found; export the run whole to read it'
@@ -683,6 +717,7 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
           ...(p.text.length < p.chars ? { cut: `the prompt was cut at ${REMARKS_MAX_CHARS} characters; ${p.chars - p.text.length} characters left out` } : {}),
         }
         : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),
+      ...clientDetailOfLane(runFile, r.agent_id),
     }
     // D611: the read says what the file shows only where it shows two
     // attempts are one piece of work (a key more than one agent shares);
@@ -696,6 +731,39 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
     }
     return read
   })
+}
+
+/** D572, D527: what the client's run file and run record show of one
+ *  subagent, each piece given where it can be read and "unknown" (its
+ *  label "label unknown") where it cannot: the file not found, the record
+ *  absent or not of the client's shape, or the subagent not in it. */
+function clientDetailOfLane(runFile: RunFileAttempts | null, agentId: string): Pick<LaneRead, 'label' | 'client_status' | 'inner_workflow'> {
+  const label = runFile?.byAgent.get(agentId)?.label ?? null
+  const rec = runFile?.record?.agents.get(agentId)
+  return {
+    label: label !== null ? quoteClientText(label) : LABEL_UNKNOWN,
+    client_status: rec?.state != null ? quoteClientText(rec.state) : ENRICHMENT_UNKNOWN,
+    inner_workflow: rec === undefined ? ENRICHMENT_UNKNOWN : rec.inner !== null ? quoteClientText(rec.inner) : INNER_WORKFLOW_NONE,
+  }
+}
+
+/** D572, D527: what the client's run record shows of the whole run, for
+ *  the run file's part of a lane read: the client's own status word for
+ *  the run, and which subagents each saved workflow the script ran
+ *  started; each "unknown" where the record cannot be read. */
+export function clientDetailOfRun(runFile: RunFileAttempts | null, laneIds: readonly string[]): {
+  client_status: ClientDetail | typeof ENRICHMENT_UNKNOWN
+  inner_workflows: Array<{ workflow: ClientDetail; started: string[] }> | typeof ENRICHMENT_UNKNOWN
+  lanes_say: typeof CLIENT_DETAIL_SAYS
+} {
+  const rec = runFile?.record ?? null
+  if (rec === null) return { client_status: ENRICHMENT_UNKNOWN, inner_workflows: ENRICHMENT_UNKNOWN, lanes_say: CLIENT_DETAIL_SAYS }
+  const lanes = new Set(laneIds)
+  return {
+    lanes_say: CLIENT_DETAIL_SAYS,
+    client_status: rec.status !== null ? clientDetail(rec.status, RUN_RECORD_SOURCE) : ENRICHMENT_UNKNOWN,
+    inner_workflows: rec.inner.map((g) => ({ workflow: clientDetail(g.title, RUN_RECORD_SOURCE), started: g.agents.filter((a) => lanes.has(a)) })),
+  }
 }
 
 // ── Writes (evidence only) ─────────────────────────────────────────
@@ -1077,6 +1145,20 @@ export interface RunFileAttempts {
    *  agent id, kept to REMARKS_MAX_CHARS with its length before the cut;
    *  empty where the record is absent or unreadable. */
   prompts: Map<string, { text: string; chars: number }>
+  /** D572, D527: the rest of what the run record shows, read in the same
+   *  read as the prompts; null where the record is absent or unreadable. */
+  record?: RunRecordDetail | null
+}
+
+/** What the client's run record shows beside the prompts (D572, D527):
+ *  the run's status word; each subagent's state and the saved workflow it
+ *  was grouped under (a phase of kind `child`: its title), null for one of
+ *  the run's own phases; and each such saved workflow with its subagents,
+ *  in the record's order. */
+export interface RunRecordDetail {
+  status: string | null
+  agents: Map<string, { state: string | null; inner: string | null }>
+  inner: Array<{ title: string; agents: string[] }>
 }
 
 /** Where a client file may be read: the paths, in order, and the root
@@ -1121,31 +1203,50 @@ export function readRunFile(candidates: ClientFileCandidates | null, laneIds: Re
       byKey.set(v['key'], list)
     }
     if (![...byAgent.keys()].some((a) => laneIds.has(a))) continue
-    return { path, byAgent, byKey, prompts: promptsOfRecord(path, candidates.root, maxBytes) }
+    const rec = runRecordOf(path, candidates.root, maxBytes)
+    return { path, byAgent, byKey, prompts: rec.prompts, record: rec.detail }
   }
   return null
 }
 
-/** D533, extra detail at best effort: the run record the client keeps
- *  beside a run's file (`<session>/workflows/<run>.json`, the `journal.jsonl`
- *  being at `<session>/subagents/workflows/<run>/`) lists each subagent with
- *  the preview of the prompt it was given. Read as a file, confined as every
- *  client file is; any other shape reads as no prompts, never an error. */
-function promptsOfRecord(journalPath: string, root: string, maxBytes: number): Map<string, { text: string; chars: number }> {
+/** D533, D572, D527, extra detail at best effort: the run record the
+ *  client keeps beside a run's file (`<session>/workflows/<run>.json`, the
+ *  `journal.jsonl` being at `<session>/subagents/workflows/<run>/`) lists
+ *  each subagent with the preview of the prompt it was given, its state
+ *  and its phase, and the run's status. Read once, as a file, confined as
+ *  every client file is; any other shape reads as no prompts and no
+ *  detail, never an error. */
+function runRecordOf(journalPath: string, root: string, maxBytes: number): { prompts: Map<string, { text: string; chars: number }>; detail: RunRecordDetail | null } {
   const out = new Map<string, { text: string; chars: number }>()
+  const none = { prompts: out, detail: null }
   const run = basename(dirname(journalPath))
   const text = readClientFile(join(dirname(journalPath), '..', '..', '..', 'workflows', `${run}.json`), maxBytes, root)
-  if (text === null) return out
+  if (text === null) return none
   try {
-    const progress = (JSON.parse(text) as { workflowProgress?: unknown }).workflowProgress
-    if (!Array.isArray(progress)) return out
+    const record = JSON.parse(text) as { workflowProgress?: unknown; status?: unknown }
+    const progress = record.workflowProgress
+    if (!Array.isArray(progress)) return none
+    const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+    // A phase of kind `child` is a saved workflow the script ran (D527).
+    const childPhases = new Set<string>()
     for (const p of progress as Array<Record<string, unknown>>) {
-      if (p !== null && typeof p === 'object' && p['type'] === 'workflow_agent' && typeof p['agentId'] === 'string' && typeof p['promptPreview'] === 'string' && p['promptPreview'] !== '') {
-        out.set(p['agentId'], { text: prefixWithin(p['promptPreview'], REMARKS_MAX_CHARS), chars: p['promptPreview'].length })
-      }
+      if (p !== null && typeof p === 'object' && p['type'] === 'workflow_phase' && p['kind'] === 'child' && str(p['title']) !== null) childPhases.add(p['title'] as string)
     }
-  } catch { /* not the client's record: no prompts */ }
-  return out
+    const agents = new Map<string, { state: string | null; inner: string | null }>()
+    const inner = new Map<string, string[]>()
+    for (const p of progress as Array<Record<string, unknown>>) {
+      if (p === null || typeof p !== 'object' || p['type'] !== 'workflow_agent' || typeof p['agentId'] !== 'string') continue
+      const id = p['agentId']
+      if (typeof p['promptPreview'] === 'string' && p['promptPreview'] !== '') {
+        out.set(id, { text: prefixWithin(p['promptPreview'], REMARKS_MAX_CHARS), chars: p['promptPreview'].length })
+      }
+      const phase = str(p['phaseTitle'])
+      const of = phase !== null && childPhases.has(phase) ? phase : null
+      agents.set(id, { state: str(p['state']), inner: of })
+      if (of !== null) inner.set(of, [...(inner.get(of) ?? []), id])
+    }
+    return { prompts: out, detail: { status: str(record.status), agents, inner: [...inner].map(([title, ids]) => ({ title, agents: ids })) } }
+  } catch { return none /* not the client's record: no prompts */ }
 }
 
 // ── A subagent's remarks before its reply (extra detail, D690) ─────

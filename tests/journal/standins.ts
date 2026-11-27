@@ -329,9 +329,9 @@
  * message), `exit`.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
@@ -1171,10 +1171,23 @@ export function agyTranscriptLinesOf(e: object): number | null { return AGY_META
  *  directory being where `replayRecordedSession` points a replayed
  *  `transcript_path` (the world's project): the recorded files copied byte
  *  for byte, nothing written by hand. */
-export function clientRunFilesBeside(w: CaptureWorld, version: string, file: string): void {
+export function clientRunFilesBeside(w: CaptureWorld, version: string, file: string, o: { leaveOut?: (path: string) => boolean } = {}): string[] {
   const dir = join(RECORDED_DIRS['claude-code'], version, 'run-files', file.replace(/\.ndjson$/, ''))
   if (!existsSync(dir)) throw new Error(`no run files are recorded for ${version}/${file}`)
-  cpSync(dir, w.proj!, { recursive: true })
+  // A committed run file left out (fx10-read, D572): the recording with
+  // that file absent, the others copied byte for byte; the paths left out
+  // are returned, relative to the recording's run-files folder, so a step
+  // can hold that it left out what it meant to (and nothing more).
+  const left: string[] = []
+  cpSync(dir, w.proj!, {
+    recursive: true,
+    filter: (src) => {
+      const rel = relative(dir, src).split(sep).join('/')
+      if (rel !== '' && o.leaveOut?.(rel) === true && statSync(src).isFile()) { left.push(rel); return false }
+      return true
+    },
+  })
+  return left
 }
 
 /** One recorded session, line by line, each payload exactly as the client

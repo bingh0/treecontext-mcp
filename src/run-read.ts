@@ -34,7 +34,7 @@
  * Where the rulings were silent, the builder's picks are marked "choice N"
  * where they are made; the list is in the unit's report.
  */
-import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, CLIENT_WORDS_MARK, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, outcomeCounts, type LaneRead } from './subagent-endings.js'
+import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, CLIENT_WORDS_MARK, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, LABEL_UNKNOWN, outcomeCounts, clientDetailOfRun, type LaneRead } from './subagent-endings.js'
 import type { RunCensus } from './workflow-run-census.js'
 import { quoteClientText, type ResultLineSubagent } from './workflow-result-line.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
@@ -118,7 +118,7 @@ function holdsWords(calls: number): string {
 function entryOf(s: ResultLineSubagent, lane: LaneRead, gaps: number, withSummary: boolean): Record<string, unknown> {
   return {
     agent_id: s.id,
-    label: clientLabel(s.label),
+    label: clientLabel(s.label) ?? LABEL_UNKNOWN,
     outcome: lane.outcome,
     lane_holds: holdsWords(s.toolCalls),
     ...(s.clientWords !== null ? { clientWords: s.clientWords, client_words_mark: "the client's words" } : {}),
@@ -330,7 +330,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
   // The entries the read always names: every subagent that did not end with
   // a summary, and every one that worked under a brief.
   const named = others.map((p) => entryOf(p.s, p.lane, p.gaps, false))
-  const underBrief = briefed.map((p) => ({ agent_id: p.s.id, label: clientLabel(p.s.label), brief_run: p.s.brief!.run, brief_key: p.s.brief!.key }))
+  const underBrief = briefed.map((p) => ({ agent_id: p.s.id, label: clientLabel(p.s.label) ?? LABEL_UNKNOWN, brief_run: p.s.brief!.run, brief_key: p.s.brief!.key }))
 
   let listed: boolean
   let summarizedPart: Record<string, unknown>
@@ -384,13 +384,17 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
  *  workflow-run-census.ts, so handoff.ts reaches it without importing the
  *  census's reads (runs.ts imports handoff.ts). */
 export function lanesReadingOf(census: RunCensus): {
-  lanes: LaneRead[]; outcomes: Record<string, number>; run_file: { mark: string; from: string; found: boolean }
+  lanes: LaneRead[]; outcomes: Record<string, number>
+  run_file: { mark: string; from: string; found: boolean } & ReturnType<typeof clientDetailOfRun>
   run_not_yet_known: { lanes: number; reads: string }
 } {
   return {
     lanes: [...census.lanes],
     outcomes: outcomeCounts(census.lanes),
-    run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: census.runFileFound },
+    // D572, D527: the client's status word for the run and the saved
+    // workflows its script ran, from the run record, "unknown" where it
+    // cannot be read.
+    run_file: { mark: EXTRA_DETAIL_MARK, from: RUN_FILE_SOURCE, found: census.runFileFound, ...(census.runDetail ?? clientDetailOfRun(null, [])) },
     run_not_yet_known: { lanes: census.notYetKnown, reads: RUN_NOT_YET_KNOWN },
   }
 }

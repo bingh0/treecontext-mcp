@@ -19,7 +19,7 @@
 import { runMovedOf, runConversationFrom, laneMovedFrom } from './fork-history-read.js'
 import { clientWordsOfRun, type ClientWords } from './workflow-client-words.js'
 import {
-  lanesOfRun, readRunFile, sessionStopNoticerOf, runFileCandidates, laneIdsOfRun,
+  lanesOfRun, readRunFile, clientDetailOfRun, sessionStopNoticerOf, runFileCandidates, laneIdsOfRun,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
@@ -167,6 +167,11 @@ export interface RunCensus {
   chain: readonly string[]
   /** Whether the client's run file was found beside the launching session. */
   runFileFound: boolean
+  /** D572, D527: what the client's run record shows of the whole run (its
+   *  status word, the saved workflows its script ran and their subagents),
+   *  each "unknown" where the record cannot be read; absent in a census
+   *  built by hand, in a test (read then as unknown). */
+  runDetail?: ReturnType<typeof clientDetailOfRun>
   /** The lanes as the store reads them, and the line's subagent for each,
    *  in the same order (oldest start first). */
   lanes: readonly LaneRead[]
@@ -369,6 +374,7 @@ export function readRunCensus(db: RegistryHandle, run: string, o: { treeId: numb
     openSession,
     chain,
     runFileFound: runFile !== null,
+    runDetail: clientDetailOfRun(runFile, lanes.map((l) => l.agent_id)),
     lanes,
     subagents: lanes.map((l) => ({
       id: l.agent_id,

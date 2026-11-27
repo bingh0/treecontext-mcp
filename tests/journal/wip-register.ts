@@ -227,9 +227,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // (r-legs), and the D608 Given now asserts the lane reads live after the
     // resume. Still listed, each reported: D511 and D537 (r3, r4: the insert
     // replies and twin rows need the server-driven replay; not yet bound);
-    // D527's grouping scenario (HELD ON A PRODUCT GAP: nothing in src/ reads a
-    // run file's phase, so no read shows "started by B" or "unknown";
-    // tests/journal/steps/journal-workflows-fx9-held.steps.ts, unregistered);
+    // D527's grouping scenario was held on a product gap (nothing in src/
+    // read a run file's phase) and left this list in unit fx10-read, built
+    // and bound from r8 (journal-workflows-fx9-held.steps.ts, registered);
     // D494's outline (r10: the client's turn-limited subagent's transcript ends
     // with its tool result, never an assistant message, and the subagent that
     // "ended before any call" tried one the client refused); D328's cut-never
@@ -253,7 +253,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
       "a reader looking at once after the result finds no lane incomplete and no summary missing",
       "no row of a headless run appears only when a later session starts",
-      "the inner workflow's grouping is extra detail, shown where found and unknown where not",
       "a structured reply or a plain final message is the subagent's summary, found through the run",
       "a subagent whose last act was a structured reply is never left without a summary row",
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
@@ -284,9 +283,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // outline's other two rows (a payload that lost a field: no recording
     // holds one), the packet scenario (the briefs section that gives way
     // is the packet unit's), the either-reading (no recording holds a
-    // result carrying no reply), the D572 outline (no lane read carries a
-    // label, a prompt or an inner workflow's subagents yet), and the
-    // doctor's listing (stopped with its session waits on the continuity
+    // result carrying no reply), and the doctor's listing (stopped with its session waits on the continuity
     // units). The upgrade's window scenario (D706, D695), added as the
     // interviewer's draft for the owner's read, has no steps yet: it would
     // bind from workflow-3-subagents-2-calls (2.1.328) through the harness
@@ -493,7 +490,11 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "when <sign>, the doctor and the status say the assumption looks broken, from the moment the journal first saw it",
       "a new finding rides once in the next session's packet, even when other sections give way",
       "a result with no subagent event that may be a workflow that started no subagents is said to be either",
-      "enrichment that can no longer be read, <enrichment>, reads <reads>",
+      // The D572 outline left this list in unit fx10-read (2026-11-27): a
+      // lane read gives each subagent's label, its client status word, its
+      // prompt and the saved workflow that started it, and the run's status
+      // word, each "unknown" where its run file cannot be read; bound with
+      // the committed file left out of the replay.
       "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
     ],
   },

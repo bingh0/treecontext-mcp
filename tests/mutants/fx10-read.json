@@ -1,0 +1,128 @@
+[
+ {
+  "name": "D572: a lane's label that cannot be read reads \"label unknown\"",
+  "file": "src/subagent-endings.ts",
+  "find": "    label: label !== null ? quoteClientText(label) : LABEL_UNKNOWN,",
+  "replace": "    label: label !== null ? quoteClientText(label) : ENRICHMENT_UNKNOWN,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the label of the subagent \"s2\"",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: a lane's label is read from the run file where it is there",
+  "file": "src/subagent-endings.ts",
+  "find": "    label: label !== null ? quoteClientText(label) : LABEL_UNKNOWN,",
+  "replace": "    label: LABEL_UNKNOWN,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the label of the subagent \"s2\"",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: the run's read says \"label unknown\" as the lanes do",
+  "file": "src/run-read.ts",
+  "find": "    label: clientLabel(s.label) ?? LABEL_UNKNOWN,\n    outcome: lane.outcome,",
+  "replace": "    label: clientLabel(s.label),\n    outcome: lane.outcome,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the label of the subagent \"s2\"",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: the run's status word reads as unknown without the run record",
+  "file": "src/subagent-endings.ts",
+  "find": "  if (rec === null) return { client_status: ENRICHMENT_UNKNOWN,",
+  "replace": "  if (rec === null) return { client_status: 'not found',",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the client's own status word for the run",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: the run's status word is the run record's where it is there",
+  "file": "src/subagent-endings.ts",
+  "find": "    client_status: rec.status !== null ? clientDetail(rec.status, RUN_RECORD_SOURCE) : ENRICHMENT_UNKNOWN,",
+  "replace": "    client_status: ENRICHMENT_UNKNOWN,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the client's own status word for the run",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: the status word is read from the record's status field",
+  "file": "src/subagent-endings.ts",
+  "find": "detail: { status: str(record.status), agents,",
+  "replace": "detail: { status: null, agents,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the client's own status word for the run",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: a prompt that cannot be read reads as unknown",
+  "file": "src/subagent-endings.ts",
+  "find": "export const PROMPT_NOT_FOUND = 'unknown: the prompt was not found'",
+  "replace": "export const PROMPT_NOT_FOUND = 'the prompt was not found'",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the prompt of the subagent \"s2\"",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: a lane's inner workflow reads as unknown without the run record",
+  "file": "src/subagent-endings.ts",
+  "find": "    inner_workflow: rec === undefined ? ENRICHMENT_UNKNOWN :",
+  "replace": "    inner_workflow: rec === undefined ? INNER_WORKFLOW_NONE :",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "which subagents the inner workflow of \"s2\" started",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D572: the run's inner workflows read as unknown without the run record",
+  "file": "src/subagent-endings.ts",
+  "find": "ENRICHMENT_UNKNOWN, inner_workflows: ENRICHMENT_UNKNOWN, lanes_say",
+  "replace": "ENRICHMENT_UNKNOWN, inner_workflows: [], lanes_say",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "which subagents the inner workflow of \"s2\" started",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D527: a phase of kind child is a saved workflow the script ran",
+  "file": "src/subagent-endings.ts",
+  "find": "p['kind'] === 'child' && str(p['title']) !== null",
+  "replace": "p['kind'] === 'saved' && str(p['title']) !== null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "the inner workflow's grouping is extra detail",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D527: a run's own subagent reads as started by the run's own script",
+  "file": "src/subagent-endings.ts",
+  "find": "rec.inner !== null ? quoteClientText(rec.inner) : INNER_WORKFLOW_NONE,",
+  "replace": "rec.inner !== null ? quoteClientText(rec.inner) : ENRICHMENT_UNKNOWN,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "the inner workflow's grouping is extra detail",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D527: the run's inner workflows name the subagents each started",
+  "file": "src/subagent-endings.ts",
+  "find": "started: g.agents.filter((a) => lanes.has(a))",
+  "replace": "started: g.agents.filter((a) => lanes.has(a)).slice(1)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "the inner workflow's grouping is extra detail",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D527: the second run reads its grouping as unknown",
+  "file": "src/subagent-endings.ts",
+  "find": "  if (rec === null) return { client_status: ENRICHMENT_UNKNOWN, inner_workflows: ENRICHMENT_UNKNOWN,",
+  "replace": "  if (rec === null) return { client_status: ENRICHMENT_UNKNOWN, inner_workflows: [],",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "the inner workflow's grouping is extra detail",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ },
+ {
+  "name": "D527: a run whose file is not found lists its subagents as one whose file is",
+  "file": "src/workflow-run-census.ts",
+  "find": "  const lanes = lanesOfRun(db, run, runFile).filter((l) => ns.lane(l))",
+  "replace": "  const lanes = lanesOfRun(db, run, runFile).filter((l) => ns.lane(l) && runFile !== null)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "the inner workflow's grouping is extra detail",
+  "note": "fx10-read, 2026-11-27 (read-side enrichment, D572 and D527)"
+ }
+]

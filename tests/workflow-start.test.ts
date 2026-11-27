@@ -244,7 +244,7 @@ describe('what each kind of subagent is told, word for word', () => {
     expect(WORKFLOW_RUNNING_START_LINE).toBe('treecontext: a workflow is running in this session. If you are one of its subagents, you need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your prompt.')
     expect(briefedLine(WORKFLOW_SUBAGENT_START_LINE)).toBe('treecontext: you are a workflow subagent. You need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your brief.')
     expect(briefedLine(WORKFLOW_RUNNING_START_LINE)).toBe('treecontext: a workflow is running in this session. If you are one of its subagents, you need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your brief.')
-    expect(PROMPT_NOT_FOUND).toBe('the prompt was not found')
+    expect(PROMPT_NOT_FOUND).toBe('unknown: the prompt was not found')
     expect(PROMPT_FOUND_NOTE).toBe('a prompt was found; export the run whole to read it')
   })
 
@@ -375,7 +375,13 @@ describe('the prompt in an export and in the record', () => {
       first['promptPreview'] = big
       writeFileSync(path, JSON.stringify(rec))
     })
-    const lanes = await lanesOf(w, run, 'whole')
+    // Read from the whole export's FILE: a reply inline holding a prompt
+    // of 16,000 characters sits at the size past which a run's read counts
+    // its summarized lanes instead of listing them (D522; the lanes' client
+    // detail of D572 took it past), and the file carries every lane.
+    const client = await mcpOver(w, { projectDir: w.proj! })
+    parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run, form: 'whole', secrets_acknowledged: true, path: 'handoffs/run-whole.json' } }))
+    const lanes = (JSON.parse(readFileSync(join(w.proj!, 'handoffs', 'run-whole.json'), 'utf8')) as Record<string, unknown>)['lanes'] as Array<Record<string, unknown>>
     const cut = lanes.filter((l) => (l['prompt'] as { text?: string }).text?.startsWith('head'))
     expect(cut).toHaveLength(1)
     const p = cut[0]!['prompt'] as { text: string; cut: string }
@@ -397,8 +403,8 @@ describe('the prompt in an export and in the record', () => {
       writeFileSync(path, JSON.stringify(rec))
     })
     const by = new Map((await lanesOf(w, run, 'whole')).map((l) => [String(l['agent_id']), l['prompt']]))
-    expect(by.get(ids[0]!)).toEqual({ found: false, says: 'the prompt was not found' })
-    expect(by.get(ids[1]!)).toEqual({ found: false, says: 'the prompt was not found' })
+    expect(by.get(ids[0]!)).toEqual({ found: false, says: 'unknown: the prompt was not found' })
+    expect(by.get(ids[1]!)).toEqual({ found: false, says: 'unknown: the prompt was not found' })
     expect((by.get(ids[2]!) as { text: string }).text).toMatch(PROMPT)
   }, 240_000)
 
@@ -411,7 +417,7 @@ describe('the prompt in an export and in the record', () => {
       renameSync(dir, `${dir}-moved`)
       symlinkSync(outside, dir)
     })
-    for (const l of await lanesOf(w, run, 'whole')) expect(l['prompt']).toEqual({ found: false, says: 'the prompt was not found' })
+    for (const l of await lanesOf(w, run, 'whole')) expect(l['prompt']).toEqual({ found: false, says: 'unknown: the prompt was not found' })
   }, 240_000)
 
   it('a record that lies outside the session\'s transcript directory reads as not found, one inside it as found', () => {
@@ -440,6 +446,6 @@ describe('the prompt in an export and in the record', () => {
     const { w, run } = await withRecord((rec, path) => {
       writeFileSync(path, JSON.stringify(rec) + ' '.repeat(RUN_FILE_MAX_BYTES + 1))
     })
-    for (const l of await lanesOf(w, run, 'whole')) expect(l['prompt']).toEqual({ found: false, says: 'the prompt was not found' })
+    for (const l of await lanesOf(w, run, 'whole')) expect(l['prompt']).toEqual({ found: false, says: 'unknown: the prompt was not found' })
   }, 240_000)
 })

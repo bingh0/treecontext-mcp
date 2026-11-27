@@ -68,10 +68,11 @@ import { type WorkflowEndsWorld, workflowContinuityEndsDefiner } from './journal
 import { type RunByWorld, workflowContinuityRunByDefiner } from './journal-workflow-continuity-run-by.steps.js'
 import { type Fx8World, workflowContinuityFx8Definer } from './journal-workflow-continuity-fx8.steps.js'
 import { type Fx9World, workflowContinuityFx9Definer, workflowContinuityFx9HeldDefiner } from './journal-workflow-continuity-fx9.steps.js'
+import { type Fx10World, workflowContinuityFx10Definer } from './journal-workflow-continuity-fx10.steps.js'
 
 type HookBlock = Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; timeout?: number }> }>>
 
-export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld, WorkflowOutageWorld, WorkflowEndsWorld, RunByWorld, Fx8World, Fx9World {
+export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld, WorkflowOutageWorld, WorkflowEndsWorld, RunByWorld, Fx8World, Fx9World, Fx10World {
   wcSettings?: HookBlock
   wcList?: EventList
   wcDoctor?: CliRun
@@ -387,6 +388,7 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   // D616's row 3|0|3: the build settles at the relaunch since unit fx9-fix,
   // so its step is registered (the sentence with 2 is the fx8 file's).
   workflowContinuityFx9HeldDefiner(reg)
+  workflowContinuityFx10Definer(reg)
   reg.define(/^a fresh install of (\S+)$/, async (w: WorkflowContinuityWorld, release: unknown) => {
     const r = isThisRelease(String(release))
     expect(r.ok, `this build is not cut for ${String(release)}: ${r.why}`).toBe(true)
