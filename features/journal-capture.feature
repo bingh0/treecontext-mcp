@@ -51,6 +51,17 @@ Feature: Journal capture — everything worth recalling enters the journal
     # Added 2026-10-07 (D156): the stop hook gained a second duty, and the
     # first, capture, must not be displaced by it.
 
+  @D1101 @D1175
+  Scenario: two turns that end with the same words are two entries
+    Given a turn on Claude Code that ends with "Done."
+    When the developer types the next prompt and that turn also ends with "Done." a moment later
+    And the platform signals that turn's end a second time
+    Then the journal holds two assistant entries reading "Done.", one for each turn
+    # D1101 (ratified D1136) at the stop hook, D1175 at the drain: inside the
+    # 300 s window the drain folds a repeated row into its identical one,
+    # but never the main agent's reply across a turn of the developer; a
+    # stop delivered twice with no turn between is still one entry.
+
   @D3
   Scenario: every entry carries the moment its event happened
     Given a user message, a tool event, and an assistant response from one session

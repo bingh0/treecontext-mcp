@@ -243,6 +243,12 @@ export interface ExportedNode {
   heldByBranch?: BranchHeld
 }
 
+/** D1101: a reply of a session's own agent (role `assistant`, no tool, in
+ *  the session's own lane, not a subagent's): the row a turn ends with. */
+function isMainReply(meta: Record<string, unknown> | null, laneKey: string): boolean {
+  return meta?.['role'] === 'assistant' && !meta['tool_name'] && laneKey === sessionOf(meta)
+}
+
 /** What a capture-gap row's reader adds once its event was kept after all
  *  (held-events.ts GAP_EVENT_KEPT_KEY): the row's own text, written when the
  *  event was taken as lost, is never rewritten. */
@@ -650,10 +656,19 @@ export class FlatStore implements MemoryStore {
     sourceLabel: string | null | undefined,
     meta: Record<string, unknown> | null,
     createdAt: number,
+    keptApart?: (nodeId: string) => boolean,
   ): boolean {
     const cls = dedupClassOf(sourceLabel, meta)
     if (cls === 'auto') {
-      return this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt) !== undefined
+      const into = this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt)
+      if (into === undefined) return false
+      // D1175: a merge copies a source journal whose own fold already ran.
+      // A main agent's reply it kept apart from an identical one is a turn
+      // of its own, not folded into that row's copy (made by this merge or
+      // an earlier merge of the same source); the folded prompt that told
+      // the two apart may not be in the copy (its moment lives only in the
+      // source's slid anchor).
+      return !(keptApart?.(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))
     }
     // Owner rulings 16 and D802: a note is a duplicate only of a row of its
     // own lane whose writer is known (noteFoldOf).
@@ -729,6 +744,9 @@ export class FlatStore implements MemoryStore {
       // alone, the main agent's key now: a hit on it is a miss, never a
       // fold across the subagent and the main agent.
       if (anchorKeyOf(parseMeta(anchor.metadataJson)) !== sessionKey) return undefined
+      // D1101: a main agent's reply is a new turn's, never folded, when a
+      // developer turn of its lane lies between the anchor's row and it.
+      if (isMainReply(meta, sessionKey) && this.developerTurnBetween(treeId, sessionKey, sessionOf(meta), anchor.createdAt, createdAt)) return undefined
       return { nodeId: anchor.nodeId, viaAnchor: true }
     }
     // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
@@ -738,6 +756,29 @@ export class FlatStore implements MemoryStore {
          AND fingerprint = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.tool_use_id') = ? LIMIT 1`,
     ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id) as { node_id: string } | undefined
     return own === undefined ? undefined : { nodeId: own.node_id, viaAnchor: false }
+  }
+
+  /** D1101: whether a developer turn (a prompt, a task notification: an
+   *  auto row of role `user`) of this lane was captured strictly between
+   *  two moments of the session, in either order: a row of its own there,
+   *  or a prompt folded there into an earlier identical one (its anchor slid
+   *  to that moment). Read only where a main agent's reply meets a live
+   *  anchor, bounded by the session's index and the window the two moments
+   *  lie in. */
+  private developerTurnBetween(treeId: number, laneKey: string, session: string, a: number, b: number): boolean {
+    const lo = Math.min(a, b)
+    const hi = Math.max(a, b)
+    const rows = this.db.prepare(
+      `SELECT metadata_json FROM nodes WHERE tree_id = ? AND session_key = ? AND created_at > ? AND created_at < ?
+         AND dedup_class = 'auto' AND json_extract(metadata_json, '$.role') = 'user'`,
+    ).iterate(treeId, session, lo, hi) as Iterable<{ metadata_json: string | null }>
+    for (const r of rows) if (anchorKeyOf(parseMeta(r.metadata_json)) === laneKey) return true
+    const folded = this.db.prepare(
+      `SELECT 1 FROM dedup_anchors a JOIN nodes n ON n.node_id = a.node_id
+         WHERE a.tree_id = ? AND a.session_key = ? AND a.last_seen > ? AND a.last_seen < ?
+           AND n.dedup_class = 'auto' AND json_extract(n.metadata_json, '$.role') = 'user' LIMIT 1`,
+    ).get(treeId, laneKey, lo, hi)
+    return folded !== undefined
   }
 
   /** D375: the recovery row already written for this claim, the same
@@ -4685,6 +4726,9 @@ export class FlatStore implements MemoryStore {
       sourceStore?: string
       readOnly?: boolean
       preserveIds: boolean
+      /** D1175: the ids of the source's rows (its namespace whole, even
+       *  when the merge copies one row of it). */
+      sourceIds: ReadonlySet<string>
     },
   ): MergeCounts {
     const now = Date.now() / 1000
@@ -4706,15 +4750,25 @@ export class FlatStore implements MemoryStore {
     // per run). The cross-store merge keeps its ids and needs none of
     // this, so the set stays empty there and the path is unchanged.
     const carried = new Set<string>()
+    // D1175: the rows here that are copies of a row of this source, by
+    // their id here: a store merge keeps the source's ids; a namespace
+    // merge's copy points back to its source row (D144).
+    const ofSource = new Set<string>(opts.preserveIds ? opts.sourceIds : [])
     if (!opts.preserveIds) {
       const pointers = this.db
         .prepare(
-          "SELECT json_extract(metadata_json, '$._merged_from_node_id') AS src FROM nodes " +
+          "SELECT node_id AS id, json_extract(metadata_json, '$._merged_from_node_id') AS src FROM nodes " +
             "WHERE tree_id = ? AND json_extract(metadata_json, '$._merged_from_node_id') IS NOT NULL",
         )
-        .all(treeId) as Array<{ src: string }>
-      for (const p of pointers) carried.add(p.src)
+        .all(treeId) as Array<{ id: string; src: string }>
+      for (const p of pointers) {
+        carried.add(p.src)
+        if (opts.sourceIds.has(p.src)) ofSource.add(p.id)
+      }
     }
+    // D1175: the rows this merge has copied in, by their id here.
+    const copiedHere = new Set<string>()
+    const keptApart = (id: string): boolean => copiedHere.has(id) || ofSource.has(id)
     const workflowCloseRows = new Set<string>()
     {
       const viaOf = new Map<string, boolean>()
@@ -4785,7 +4839,7 @@ export class FlatStore implements MemoryStore {
           continue
         }
       }
-      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at)) {
+      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, keptApart)) {
         skippedDuplicate++
         continue
       }
@@ -4821,6 +4875,7 @@ export class FlatStore implements MemoryStore {
       if (dedupClassOf(r.source_label, meta) === 'auto') {
         this.persistence.upsertAnchor(treeId, anchorKeyOf(meta), fp, nodeId, r.created_at)
       }
+      copiedHere.add(nodeId)
       if (!opts.preserveIds) carried.add(r.node_id)
       imported++
     }
@@ -4885,11 +4940,19 @@ export class FlatStore implements MemoryStore {
     if (opts.nodeId !== undefined && rows.length === 0) {
       throw new Error(`Node '${opts.nodeId}' not found in namespace '${sourceNamespace}'`)
     }
+    const sourceIds = new Set(
+      opts.nodeId === undefined
+        ? rows.map((r) => r.node_id)
+        : (this.db
+          .prepare('SELECT n.node_id FROM nodes n JOIN trees t ON t.tree_id = n.tree_id WHERE t.namespace = ? AND t.ensemble_index = 0')
+          .all(sourceNamespace) as Array<{ node_id: string }>).map((r) => r.node_id),
+    )
     counts = this.copyRowsInto(this.treeId, rows, {
       label: opts.label,
       sourceNamespace,
       ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
       preserveIds: false,
+      sourceIds,
     })
     })
     return {
@@ -4963,6 +5026,7 @@ export class FlatStore implements MemoryStore {
           sourceStore: opts.sourceStore,
           ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
           preserveIds: true,
+          sourceIds: new Set(rows.map((r) => r.node_id)),
         })
         perNamespace.push({ namespace, ...counts })
       }

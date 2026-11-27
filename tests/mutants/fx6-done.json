@@ -1,0 +1,137 @@
+[
+ {
+  "name": "D1175: a main reply across a developer turn is a row of its own, through the stop hook and the drain",
+  "file": "src/flat-store.ts",
+  "find": "      if (isMainReply(meta, sessionKey) && this.developerTurnBetween(treeId, sessionKey, sessionOf(meta), anchor.createdAt, createdAt)) return undefined\n",
+  "replace": "      void isMainReply\n",
+  "test": "tests/hooks/stop-payload.test.ts",
+  "filter": "D1101: two turns a moment apart",
+  "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
+ },
+ {
+  "name": "D1175: only the main agent's reply: a subagent's identical replies still fold across a prompt",
+  "file": "src/flat-store.ts",
+  "find": "  return meta?.['role'] === 'assistant' && !meta['tool_name'] && laneKey === sessionOf(meta)\n",
+  "replace": "  return meta?.['role'] === 'assistant' && !meta['tool_name']\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "every other fold is kept",
+  "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
+ },
+ {
+  "name": "D1175: only a reply: an identical prompt still folds across another prompt",
+  "file": "src/flat-store.ts",
+  "find": "  return meta?.['role'] === 'assistant' && !meta['tool_name'] && laneKey === sessionOf(meta)\n",
+  "replace": "  return !meta?.['tool_name'] && laneKey === sessionOf(meta)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "every other fold is kept",
+  "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
+ },
+ {
+  "name": "D1175: only a reply: a tool row with no id still folds across a prompt",
+  "file": "src/flat-store.ts",
+  "find": "  return meta?.['role'] === 'assistant' && !meta['tool_name'] && laneKey === sessionOf(meta)\n",
+  "replace": "  return meta?.['role'] === 'assistant' && laneKey === sessionOf(meta)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "every other fold is kept",
+  "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
+ },
+ {
+  "name": "D1175: only a turn of the reply's own lane counts, never a subagent's prompt",
+  "file": "src/flat-store.ts",
+  "find": "    for (const r of rows) if (anchorKeyOf(parseMeta(r.metadata_json)) === laneKey) return true\n",
+  "replace": "    for (const r of rows) if (r) return true\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "every other fold is kept",
+  "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
+ },
+ {
+  "name": "D1175: a prompt folded into an earlier identical one still lies between",
+  "file": "src/flat-store.ts",
+  "find": "    return folded !== undefined\n",
+  "replace": "    return false\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a prompt folded into an earlier identical one",
+  "note": "fx6-done, D1175 (coordinator under D878, gate finding B-2), 2026-11-26"
+ },
+ {
+  "name": "D1175: only a developer turn's slid anchor lies between, never a repeated tool row's",
+  "file": "src/flat-store.ts",
+  "find": "           AND n.dedup_class = 'auto' AND json_extract(n.metadata_json, '$.role') = 'user' LIMIT 1`,\n",
+  "replace": "           LIMIT 1`,\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "only a developer turn counts",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: only a captured row of role user is a turn, never a note that reads role user",
+  "file": "src/flat-store.ts",
+  "find": "         AND dedup_class = 'auto' AND json_extract(metadata_json, '$.role') = 'user'`,\n",
+  "replace": "         AND json_extract(metadata_json, '$.role') = 'user'`,\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "only a developer turn counts",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge keeps the two replies its source kept apart",
+  "file": "src/flat-store.ts",
+  "find": "      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at, keptApart)) {\n",
+  "replace": "      if (this.isDuplicateInTree(treeId, fp, r.source_label, meta, r.created_at)) {\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge keeps the two replies its source kept apart",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge's rows count as copied here, for the next reply of the source",
+  "file": "src/flat-store.ts",
+  "find": "      copiedHere.add(nodeId)\n",
+  "replace": "      void copiedHere\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge keeps the two replies its source kept apart",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge keeps apart only a main reply; a subagent's reply folds into its copy as before",
+  "file": "src/flat-store.ts",
+  "find": "      return !(keptApart?.(into.nodeId) === true && isMainReply(meta, anchorKeyOf(meta)))\n",
+  "replace": "      return !(keptApart?.(into.nodeId) === true)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge keeps every other fold",
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+ },
+ {
+  "name": "D1175: a merge run again: a copy an earlier namespace merge made of a source row counts as kept apart",
+  "file": "src/flat-store.ts",
+  "find": "        if (opts.sourceIds.has(p.src)) ofSource.add(p.id)\n",
+  "replace": "        void ofSource\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
+ },
+ {
+  "name": "D1175: a store merge run again: a row here with a source row's id counts as kept apart",
+  "file": "src/flat-store.ts",
+  "find": "    const ofSource = new Set<string>(opts.preserveIds ? opts.sourceIds : [])\n",
+  "replace": "    const ofSource = new Set<string>()\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
+ },
+ {
+  "name": "D1175: the merge's kept-apart test reads the earlier copies of the source, not only this merge's",
+  "file": "src/flat-store.ts",
+  "find": "    const keptApart = (id: string): boolean => copiedHere.has(id) || ofSource.has(id)\n",
+  "replace": "    const keptApart = (id: string): boolean => copiedHere.has(id)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
+ },
+ {
+  "name": "D1175: a merge of one row reads the source's ids from its whole namespace",
+  "file": "src/flat-store.ts",
+  "find": "      opts.nodeId === undefined\n        ? rows.map((r) => r.node_id)\n",
+  "replace": "      true\n        ? rows.map((r) => r.node_id)\n",
+  "test": "tests/dedup-rulings.test.ts",
+  "filter": "a merge run again",
+  "note": "fx6-done third pass, D1175 (coordinator under D878), 2026-11-27"
+ }
+]
