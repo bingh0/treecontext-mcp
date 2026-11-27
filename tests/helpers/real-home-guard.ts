@@ -16,9 +16,8 @@
  *     worker starts, so a worker, and every child it spawns from process.env,
  *     begins in the temp home, and a module that freezes homedir() at load
  *     freezes the temp one.
- *  2. a setup file (suite-home.ts) states it again at the top of every test
- *     file, ahead of the test's own imports (a worker thread would not see the
- *     parent's change in os.homedir()).
+ *  2. a setup file (suite-home.ts) takes a listing at the top of every test
+ *     file and another after it, to name the file that made something.
  *  3. the end of the run lists the real .treecontext again and fails the run,
  *     naming what appeared, when anything was created there (a store, a
  *     log, a bindings file, an install-state file). The file that made it is

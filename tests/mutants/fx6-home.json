@@ -39,7 +39,7 @@
   "name": "D1190: the run does not start in the suite home",
   "file": "tests/helpers/suite-home-global.ts",
   "find": "  enterHome(suite)\n",
-  "replace": "",
+  "replace": "  void suite\n",
   "test": "tests/real-home-guard.test.ts",
   "filter": "os.homedir",
   "note": "fx6-home, D1190, 2026-11-27"
