@@ -665,6 +665,27 @@ describe('a /clear start waits behind its predecessor\'s predecessor (E-4)', () 
     const starts = readPendingLines(w.dbPath!).map(heldEventOfLine).filter((e) => e.kind === DOOR_EVENT_KIND && e.door?.hook === 'session-start').map((e) => e.sessionId)
     expect(starts).toEqual([c])
   }, 240_000)
+
+  /* Since D1156 the /clear start above writes its own link (C to B) in its admission write, before its door check, so
+   * C's own chain already reaches A and that case holds without the walk of `also`. A fork's start writes its fork link
+   * only after its door check (D904): its origin, read from its transcript, comes in `also`, and only the walk of that
+   * origin's chain reaches the session the origin continues across a /clear. */
+  it('B linked to A, A waiting (hand mark), B unmarked: a /branch of B, its origin named by its transcript, waits behind A and is not linked yet', async () => {
+    const w = world()
+    await openWorkflow(w, 2)
+    fireTwo(w, (l) => l <= 28)
+    await drain(w.dbPath!)
+    const a = sid(0); const b = sid(28); const f = `${b}-branch`
+    expect(rowsOf(w.dbPath!, 'SELECT value FROM store_config WHERE key = ?', `session_chain:${b}`).map((r) => JSON.parse(String(r['value'])))).toEqual([a])
+    markSessionWaiting(w.dbPath!, a)
+    const transcript = join(w.proj!, `${f}.jsonl`)
+    writeFileSync(transcript, JSON.stringify({ type: 'derived-from', v: 1, sessionId: f, sessions: [{ type: 'claude_code_session', id: b, via: 'branch' }] }) + '\n')
+    runHook(w, 'session-end' as never, { session_id: b, hook_event_name: 'SessionEnd', reason: 'resume', prompt_id: 'P-branch' })
+    runHook(w, 'session-start', { session_id: f, hook_event_name: 'SessionStart', source: 'fork', transcript_path: transcript, prompt_id: 'P-branch' })
+    const starts = readPendingLines(w.dbPath!).map(heldEventOfLine).filter((e) => e.kind === DOOR_EVENT_KIND && e.door?.hook === 'session-start').map((e) => [e.sessionId, e.door?.shape])
+    expect(starts).toEqual([[f, 'door']])
+    expect(rowsOf(w.dbPath!, 'SELECT value FROM store_config WHERE key = ?', `session_fork:${f}`)).toEqual([])
+  }, 240_000)
 })
 
 /* C F-12 and N F-12 of the outside reviews of area F (Carbon, Neon), through the real hooks: a /clear start held by an
