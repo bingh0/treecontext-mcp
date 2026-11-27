@@ -319,6 +319,32 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    the main lane's own thread", the lane's chapter summary and bookmark,
     //    or "it starts fresh"), where the scenarios say no re-orientation, 0
     //    chapter summaries and 0 bookmarks. The owner decides which ruling stands.
+    // Unit fx9-bind-continuity (2026-11-27, D1223: sessions typed by a script
+    // are recordings, 2.1.332) bound: D650's compaction while a workflow runs
+    // (compact-during-workflow), D610's workflow stopped in the session a /clear
+    // started (clear-then-stop), D540's run that has ended and is relaunched
+    // (stop-turn-relaunch); and tightened D648's read to the scenario's words.
+    // Held, each with what the recording shows:
+    //  - D570's "may be either" (workflow-zero-subagents): the client's own
+    //    notice carries <agent_count>0</agent_count>, so the journal CAN tell a
+    //    workflow that started no subagents from a broken client, and says
+    //    nothing (the doctor reads "none ... no finding of the check"); the
+    //    scenario's condition (a result the journal cannot tell) does not arise
+    //    with this client, for the owner;
+    //  - D637's Agent-tool subagent at a /clear (clear-with-agent-subagent-and-
+    //    workflow): the client does NOT stop it (it goes on under the new
+    //    session id and ends with its own stop events), and the build keeps it
+    //    "not yet ended" (a subagent started in the message that launched a
+    //    workflow is a waiting lane, kept at a /clear), for the owner;
+    //  - D542's run a brief names (main-agent-closes-run-under-brief): the
+    //    echo the client sent names the node the RECORDED store wrote; the
+    //    store under test answers the same call with a node of its own, so the
+    //    recorded echo cannot resolve the pending closer; for the owner;
+    //  - D616's 3 unfinished (workflow-relaunched-twice-none-replayed): the
+    //    same product defect as the 2 unfinished (the earlier launch's
+    //    subagents read "not yet ended" after the relaunch), its held step in
+    //    workflowContinuityFx9HeldDefiner;
+    //  - "logout" and "another machine": the recordings were not made.
     // Still held open:
     //  - "<run> is still closed by hand through the tools": rows 1 and 2
     //    run bound in the charter (a listed outline's rows whose steps all

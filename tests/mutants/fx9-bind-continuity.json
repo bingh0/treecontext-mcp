@@ -52,5 +52,14 @@
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a workflow's run that has ended is open again when it is relaunched",
   "note": "fx9-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D648: a session with no end recorded reads as live (review N1 of fx8-bind-continuity, tightened to the scenario's words)",
+  "file": "src/session-ends.ts",
+  "find": "export const SESSION_STATE_NO_END = 'no end recorded'",
+  "replace": "export const SESSION_STATE_NO_END = 'live'",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "sessions from before beta.5 with no end recorded are left as they are",
+  "note": "fx9-bind-continuity, 2026-11-27"
  }
 ]

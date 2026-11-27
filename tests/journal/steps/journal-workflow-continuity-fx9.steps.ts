@@ -23,17 +23,24 @@
  *    main agent's TaskStop at 25 and 26, the turn's Stop at 29 listing no
  *    task (the run reads stopped before finishing), then the relaunch in a
  *    turn of its own: Workflow with `resumeFromRunId` at 32 and 33, the same
- *    run under a new task id.
+ *    run under a new task id;
+ *  - workflow-relaunched-twice-none-replayed (2.1.328, D616): a workflow of 3
+ *    ("wrel03"), all three inside a call, the main agent's TaskStop at 18
+ *    and 19, no Stop at all until the relaunch (Workflow with
+ *    `resumeFromRunId` at 24 and 25), the 3 interrupted pieces of work
+ *    started again at 26 to 28. The recording goes on to stop and relaunch a
+ *    second time (36, 42): not part of this row.
  */
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
+import { OUTCOME_NO_STOP } from '../../../src/subagent-endings.js'
 import { recordedSession, RECORDED_HOOK_EVENTS } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { type Fx8World } from './journal-workflow-continuity-fx8.steps.js'
-import { yesterdayLocal, sql, fire, readRunAt, headOf, lanesOf } from './journal-workflow-continuity-ends.steps.js'
+import { yesterdayLocal, sql, fire, readRunAt, headOf, lanesOf, laneRowsOf } from './journal-workflow-continuity-ends.steps.js'
 
 void RECORDED_HOOK_EVENTS
 
@@ -218,5 +225,86 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
     const launches = sql<{ task_id: string; unlisted_at: number | null; ended_at: number | null }>(w, 'SELECT task_id, unlisted_at, ended_at FROM workflow_launches WHERE run = ? ORDER BY launched_at, rowid', f9.run)
     expect(launches).toHaveLength(2)
     expect(launches.map((l) => [l.unlisted_at !== null, l.ended_at])).toEqual([[true, null], [false, null]])
+  })
+
+  // ── a relaunch before any list, 3 unfinished (D616) ───────────────
+  // The shared steps of the outline (no list seen, the run reopened and no
+  // second run, each piece of work started again as a new subagent, the
+  // replayed ones' rows) are the fx8 steps, over the world fields set here.
+
+  const TWICE = { version: '2.1.328', file: 'workflow-relaunched-twice-none-replayed.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" of (?:3) subagents was stopped with (?:0) finished, each with a summary, and (?:3) in the middle of their work$/, async (w: Fx9World) => {
+    await openCaptureWorld(w)
+    const events = recordedSession(TWICE.version, TWICE.file)
+    // The launches of the recording, each with the agents started after it before the next launch.
+    const launches: Array<{ run: string; task: string; line: number; agents: string[]; version: string }> = []
+    events.forEach((e, i) => {
+      if (e['hook_event_name'] === 'PostToolUse') {
+        const l = workflowLaunchOf(e['tool_name'], e['tool_response'])
+        if (l !== null) launches.push({ run: l.run, task: l.taskId!, line: i, agents: [], version: TWICE.version })
+      }
+      if (e['hook_event_name'] === 'SubagentStart' && launches.length > 0) launches[launches.length - 1]!.agents.push(String(e['agent_id']))
+    })
+    expect(launches.length, 'the recording launches the run, then relaunches it twice').toBe(3)
+    expect(new Set(launches.map((l) => l.run)).size, 'one run').toBe(1)
+    const stop = lineOf(events, 'PreToolUse', 0, (e) => e['tool_name'] === 'TaskStop')
+    expect(events[stop]).toMatchObject({ tool_input: { task_id: launches[0]!.task } })
+    // The relaunch's own call (its PreToolUse) is the line before its result.
+    const relaunch = launches[1]!.line - 1
+    expect(events[relaunch]).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'Workflow', tool_input: { resumeFromRunId: launches[0]!.run } })
+    fire(w, events, 0, relaunch - 1, momentOf(0))
+    await drainStaging(w)
+    w.fxRec = { version: TWICE.version, file: TWICE.file, events }
+    w.fxLaunches = launches
+    w.fxLine = { stop, relaunch }
+    w.fxAt = {}
+    w.fxBefore = {}
+    w.weRun = { run: launches[0]!.run, task: launches[0]!.task, names: Object.fromEntries(launches[0]!.agents.map((id, i) => [`s${i + 1}`, id])), events }
+    w.weSessions = { S1: String(events[0]!['session_id']) }
+    // 0 finished: no lane has stopped, none holds a row (each is inside a call that never returned); the launch is open.
+    expect(launches[0]!.agents).toHaveLength(3)
+    const lanes = sql<{ agent_id: string; stopped_at: number | null }>(w, 'SELECT agent_id, stopped_at FROM session_registry WHERE workflow_run = ?', w.weRun.run)
+    expect(lanes).toHaveLength(3)
+    expect(lanes.filter((l) => l.stopped_at !== null)).toEqual([])
+    for (const n of ['s1', 's2', 's3']) expect(laneRowsOf(w, w.weRun.names[n]!), `${n} is inside a call that never returned`).toEqual([])
+    expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', w.weRun.run)).toEqual([{ ended_at: null, unlisted_at: null }])
+  })
+
+  reg.define(/^the relaunch arrives, naming the run "r1", and the client starts the (?:3) interrupted pieces of work again and replays the (?:0) from their saved results$/, async (w: Fx9World) => {
+    const events = w.fxRec!.events
+    const relaunch = w.fxLine!['relaunch']!
+    const [first, second] = w.fxLaunches!
+    expect(events[relaunch]).toMatchObject({ tool_name: 'Workflow', tool_input: { resumeFromRunId: first!.run } })
+    // The client starts three new pieces of work; none of the earlier launch's agents is among them and nothing is replayed (no stop between the relaunch and its starts).
+    expect(second!.agents).toHaveLength(3)
+    expect(second!.agents.filter((id) => first!.agents.includes(id))).toEqual([])
+    const lastStart = Math.max(...second!.agents.map((id) => events.findIndex((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_id'] === id)))
+    expect(events.slice(relaunch, lastStart + 1).some((e) => e['hook_event_name'] === 'SubagentStop')).toBe(false)
+    fire(w, events, relaunch, lastStart, momentOf(relaunch))
+    await drainStaging(w)
+    const [, launch] = sql<{ launched_at: number }>(w, 'SELECT launched_at FROM workflow_launches WHERE run = ? ORDER BY launched_at, rowid', first!.run)
+    expect(launch!.launched_at - momentOf(second!.line), 'the relaunch\'s launch is at its line\'s moment').toBeGreaterThanOrEqual(0)
+    expect(launch!.launched_at - momentOf(second!.line)).toBeLessThan(2)
+    w.fxAt!['relaunch'] = launch!.launched_at
+  })
+}
+
+/**
+ * The step of the row the build does not meet yet, written as D616 says it
+ * and NOT registered (as the fx8 held steps): a relaunch before any list
+ * settles the earlier launch's unfinished subagents at the relaunch, each
+ * "ended without a stop event". The same sentence with another number is
+ * row 7's, held in workflowContinuityFx8HeldDefiner (2 subagents); when the
+ * build settles at the relaunch, register one definition of the sentence,
+ * for any number, and take the outline off the register.
+ */
+export const workflowContinuityFx9HeldDefiner = (reg: Registry<Fx9World>): void => {
+  reg.define(/^an agent that reads the run "r1" sees the (3) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx9World, n: unknown) => {
+    const first = w.fxLaunches![0]!
+    const read = await readRunAt(w, first.run, w.fxAt!['relaunch']! + 600)
+    const settled = first.agents.map((id) => lanesOf(read).find((l) => l.agent_id === id))
+    expect(settled).toHaveLength(Number(n))
+    for (const lane of settled) expect([lane?.outcome, lane?.settledAt]).toEqual([OUTCOME_NO_STOP, w.fxAt!['relaunch']])
   })
 }

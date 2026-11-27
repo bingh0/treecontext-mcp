@@ -42,7 +42,6 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, drainStaging, hookJson, type CaptureWorld } from '../capture-harness.js'
 import { mcpOver, parseTool } from '../world.js'
 import { TS_ROOT } from '../proc.js'
-import { SESSION_STATE_NO_END } from '../../../src/session-ends.js'
 import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
 import { runMigrations } from '../../../src/persistence/migrations.js'
 import { migrations } from '../../../src/persistence/migrations/index.js'
@@ -52,7 +51,7 @@ import { readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } from '../../../src
 import { CHAPTER_HOWTO, CHAPTER_NUDGE } from '../../../src/checkpoints.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
-import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
+import { OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
 import { WORKFLOW_RUN_CLOSE_REFUSAL, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../../../src/workflow-run-close.js'
 import {
   type WorkflowEndsWorld, yesterdayLocal, sql, fire, contextOf, readRunAt, headOf, lanesOf, laneRowsOf, oneLaneOf,
@@ -985,7 +984,8 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
       const reply = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: id } }))
       const read = reply['session_read'] as Record<string, unknown> | undefined
       expect(read, `no read of ${id}: ${JSON.stringify(reply).slice(0, 300)}`).toBeDefined()
-      expect(read!['state'], id).toBe(SESSION_STATE_NO_END)
+      // The scenario's own words, not the product's constant: a read that said anything else ("live", "unknown") fails here.
+      expect(read!['state'], id).toBe('no end recorded')
       expect(String(read!['checked']), id).toMatch(/a session registered before 0\.1\.0-beta\.5.*so it is never found gone/)
       expect(read!['ended_at'], `${id} reads no end`).toBeUndefined()
     }
@@ -1043,7 +1043,6 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(kindRows(w, 'run-close', run), 'no close row was written').toEqual([])
     expect(launchRows(w, run).map((l) => [l.ended_at, l.unlisted_at]), 'the launch is still open').toEqual([[null, null]])
     expect(JSON.stringify(sql(w, "SELECT node_id, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY node_id", run))).toBe(w.fxBefore!['rows'])
-    expect(OUTCOME_LIVE).toBeDefined()
   })
 }
 
