@@ -1,0 +1,74 @@
+[
+ {
+  "name": "D511/D802: a twin of a subagent's note does not name the first row",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "    m[TWIN_OF_KEY] = first.node_id\n    upd.run(CURATED_DUP_CLASS, JSON.stringify(m), t.node_id)",
+  "replace": "    delete m[TWIN_OF_KEY]\n    upd.run(CURATED_DUP_CLASS, JSON.stringify(m), t.node_id)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflow subagents writing \"no issues found\" leave a row in each lane",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ },
+ {
+  "name": "D511/D802: a subagent's repeat is not marked a twin",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "    upd.run(CURATED_DUP_CLASS, JSON.stringify(m), t.node_id)",
+  "replace": "    upd.run(SUBAGENT_CURATED_CLASS, JSON.stringify(m), t.node_id)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflow subagents writing \"no issues found\" leave a row in each lane",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ },
+ {
+  "name": "D511: the echo names no agent, so a subagent's note stays outside its lane",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "    if (agentOf !== null) next['_writer_agent_id'] = agentOf\n    else delete next['_writer_agent_id']",
+  "replace": "    delete next['_writer_agent_id']",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflow subagents writing \"no issues found\" leave a row in each lane",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ },
+ {
+  "name": "D511/D802: a subagent's note takes the tree's one slot, like the main agent's",
+  "file": "src/dedup-identity.ts",
+  "find": "  return subagentLaneOf(meta) !== null ? SUBAGENT_CURATED_CLASS : 'curated'",
+  "replace": "  return 'curated'",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflow subagents writing \"no issues found\" leave a row in each lane",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ },
+ {
+  "name": "D511: a note written under a guessed writer holds the tree's slot",
+  "file": "src/dedup-identity.ts",
+  "find": "  if (isGuessedWriterSrc(meta?.['_writer_src'])) return GUESSED_CURATED_CLASS\n  // D802: a known subagent's",
+  "replace": "  // D802: a known subagent's",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflow subagents writing \"no issues found\" leave a row in each lane",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ },
+ {
+  "name": "D537/D802: the main agent's known note holds no slot, so its second note lands beside its first",
+  "file": "src/dedup-identity.ts",
+  "find": "  return subagentLaneOf(meta) !== null ? SUBAGENT_CURATED_CLASS : 'curated'",
+  "replace": "  return subagentLaneOf(meta) !== null ? SUBAGENT_CURATED_CLASS : GUESSED_CURATED_CLASS",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "Agent-tool subagents and the main agent writing \"no issues found\"",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ },
+ {
+  "name": "D537: a note written under a guessed writer holds the tree's slot",
+  "file": "src/dedup-identity.ts",
+  "find": "  if (isGuessedWriterSrc(meta?.['_writer_src'])) return GUESSED_CURATED_CLASS\n  // D802: a known subagent's",
+  "replace": "  // D802: a known subagent's",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "Agent-tool subagents and the main agent writing \"no issues found\"",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ },
+ {
+  "name": "D537: the echo names no agent, so an Agent-tool subagent's note stays outside its lane",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "    if (agentOf !== null) next['_writer_agent_id'] = agentOf\n    else delete next['_writer_agent_id']",
+  "replace": "    delete next['_writer_agent_id']",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "Agent-tool subagents and the main agent writing \"no issues found\"",
+  "note": "fx10-reword-workflows, 2026-11-27 (D511 and D537 outlines bound from r3 and r4)"
+ }
+]

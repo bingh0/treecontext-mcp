@@ -31,7 +31,7 @@ export const FX9_VERSION = '2.1.332'
 /** The turns of a recorded session: the lines of its UserPromptSubmit events
  *  that a developer (a script typing at the terminal) made, never a
  *  notification the client delivered. */
-const turnLines = (events: Array<Record<string, unknown>>): number[] => events.flatMap((e, i) => (
+export const turnLines = (events: Array<Record<string, unknown>>): number[] => events.flatMap((e, i) => (
   e['hook_event_name'] === 'UserPromptSubmit' && !/^\s*<(task-notification|agent-message)/.test(String(e['prompt'])) ? [i] : []))
 
 /**
