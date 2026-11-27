@@ -160,5 +160,50 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "final message alone is its summary|lane can still be queried",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D536: a subagent that stopped leaving no summary is counted as one with a summary",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'no-summary':\n        noSummary++",
+  "replace": "      case 'no-summary':\n        summary++",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with a summary, . leaving none and",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D536: a subagent refused by the model is counted as one that stopped leaving no summary",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'no-stop':\n        noStop++",
+  "replace": "      case 'no-stop':\n        noSummary++",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with a summary, . leaving none and",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D536: a refused subagent's read keeps none of the client's words",
+  "file": "src/subagent-endings.ts",
+  "find": "clientError: failureErrorOf(e.payload), failure: true",
+  "replace": "clientError: null, failure: true",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with a summary, . leaving none and",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D495: a subagent that sent no stop event is left running when the workflow's result arrives",
+  "file": "src/flat-store.ts",
+  "find": "        settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT, keepReply: unended })",
+  "replace": "        void unended",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent that never sent a stop event",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D495: a subagent settled with no stop event is given a reason nobody stated",
+  "file": "src/subagent-endings.ts",
+  "find": "    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${o.keepReply === true ? '' : releaseClause(db)}",
+  "replace": "    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?, client_error = 'unknown'${o.keepReply === true ? '' : releaseClause(db)}",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent that never sent a stop event",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]

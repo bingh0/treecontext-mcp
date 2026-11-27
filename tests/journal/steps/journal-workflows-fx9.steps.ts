@@ -13,15 +13,16 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS, type ReplayedEvent } from '../standins.js'
+import { NOTICED_BY_WORKFLOW_RESULT } from '../../../src/subagent-endings.js'
 import { WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import {
   type WorkflowsWorld, type RecordedWorkflow, type LaneOfRead, startedAgents, sql, runFileLabels, namedByLabel, agentReadsRunWhole,
-  laneOfRead, replayUntilResult, hookClockAt, yesterdayAt, timeOfDay, emittedBeside,
+  laneOfRead, replayUntilResult, replayFromResult, hookClockAt, yesterdayAt, timeOfDay, emittedBeside,
 } from './journal-workflows.steps.js'
 
 export const FX9_VERSION = '2.1.332'
@@ -416,6 +417,58 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     // An hour ago: the moments of the client's events, never the moment the journal stored them.
     for (const h of hits) expect(Date.now() / 1000 - Number(h['createdAt']), String(h['content']).slice(0, 30)).toBeGreaterThan(3500)
     expect(sql<{ kind: string | null }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind FROM nodes WHERE node_id = ?", String(hits[hits.length - 1]!['nodeId']))).toEqual([{ kind: 'subagent-summary' }])
+  })
+
+  // ── D495: a subagent that never sent a stop event ───────────────────
+  // r11-one-never-stops (2.1.332): a workflow of 3. a1 and a3 end with a
+  // final message; a2 (agent type limited1, maxTurns 1) makes its one call
+  // and sends no stop and no failure event. The labels are the script's.
+  reg.define(/^a workflow of (3) subagents: "(a1)" and "(a3)" end with a final message, and "(a2)" never sent a stop event, the client stating no reason$/, async (w: WorkflowsWorld, n: unknown, ..._names: unknown[]) => {
+    const wf = turnWindow('r11-one-never-stops.ndjson', 0)
+    w.wf = wf
+    w.named = namedByLabel(FX9_VERSION, wf, ['a1', 'a2', 'a3'])
+    expect(startedAgents(wf)).toHaveLength(Number(n))
+    for (const id of [w.named['a1']!, w.named['a3']!]) {
+      expect(eventsOf(wf, 'SubagentStop', id)).toHaveLength(1)
+      expect(finalMessageOf(wf, id), id).not.toBeNull()
+    }
+    expect(eventsOf(wf, 'SubagentStop', w.named['a2']!), 'a2 sent no stop event').toEqual([])
+    expect(eventsOf(wf, 'StopFailure'), 'and the client stated no reason').toEqual([])
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, FX9_VERSION, wf.file)
+    replayUntilResult(w)
+  })
+
+  reg.define(/^the workflow's result arrives and an agent reads the run a day later$/, async (w: WorkflowsWorld) => {
+    replayFromResult(w)
+    await drainStaging(w)
+    const real = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(real + 86_400_000))
+      w.runRead = await agentReadsRunWhole(w, w.wf!.run)
+    } finally { vi.useRealTimers() }
+  })
+
+  reg.define(/^the agent that reads the run sees "(a2)" read as "ended without a stop event", the run counting (2) ended with a summary and (1) ended without a stop event$/, (w: WorkflowsWorld, a2: unknown, sum: unknown, nostop: unknown) => {
+    const l = laneOfRead(w, String(a2))
+    expect([l.outcome, l.summary, l.clientWords]).toEqual(['ended without a stop event', null, null])
+    expect(w.runRead!['outcomes']).toMatchObject({ 'ended with a summary': Number(sum), 'ended without a stop event': Number(nostop), 'not yet ended': 0 })
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds (2) summary rows in the run, those of "(a1)" and "(a3)"$/, (w: WorkflowsWorld, n: unknown, a1: unknown, a3: unknown) => {
+    const rows = sql<{ agent: string; run: string }>(w, "SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$.run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")
+    expect(rows).toHaveLength(Number(n))
+    expect(rows.map((r) => r.agent).sort()).toEqual([w.named![String(a1)]!, w.named![String(a3)]!].sort())
+    for (const r of rows) expect(r.run).toBe(w.wf!.run)
+  })
+
+  reg.define(/^the reader finds the record of "(a2)" carrying its outcome "ended without a stop event" with no reason recorded beside it$/, (w: WorkflowsWorld, a2: unknown) => {
+    const id = w.named![String(a2)]!
+    const [r] = sql<{ ended: string | null; stopped_at: number | null; noticed_by: string | null; client_error: string | null }>(w,
+      'SELECT ended, stopped_at, noticed_by, client_error FROM session_registry WHERE agent_id = ?', id)
+    expect(r).toMatchObject({ ended: 'no-stop', stopped_at: null, client_error: null })
+    expect(r!.noticed_by, 'settled by the workflow finishing, not by a failure event').toBe(NOTICED_BY_WORKFLOW_RESULT)
   })
 }
 

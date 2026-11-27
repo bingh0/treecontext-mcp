@@ -62,6 +62,7 @@ import {
   WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf,
 } from '../../../src/workflow-runs.js'
 import { OPENED_BY_KEY, OPENED_VIA_KEY, CLOSED_BY_KEY } from '../../../src/runs.js'
+import { finalMessageOf, turnWindow } from './journal-workflows-fx9.steps.js'
 import { INSTRUCTIONS_CONTENT } from '../../../src/server/installer.js'
 
 const VERSION = '2.1.327'
@@ -779,15 +780,26 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // refused. The rows 1|1|2 and 0|0|1 match no definition: no recording
   // holds those sizes, and the recorded refusals are in workflows of other
   // shapes.
-  reg.define(/^a workflow in which (1) subagents end with a final message, (0) stop having left no final message and no structured reply, and (0) are refused by the model before their first turn with no stop event sent, the client stating the reason "(model_not_found)" for each$/, async (w: WorkflowsWorld, summary: unknown, nosummary: unknown, nostop: unknown, _error: unknown) => {
-    w.wf = recordedWorkflow('workflow-1-subagent-1-call.ndjson', '2.1.328')
-    const stops = w.wf.events.filter((e) => e['hook_event_name'] === 'SubagentStop')
-    expect(stops.filter((e) => String(e['last_assistant_message'] ?? '').trim() !== '')).toHaveLength(Number(summary))
-    expect(stops.filter((e) => String(e['last_assistant_message'] ?? '').trim() === '')).toHaveLength(Number(nosummary))
-    expect(w.wf.events.filter((e) => e['hook_event_name'] === 'StopFailure')).toHaveLength(Number(nostop))
-    expect(startedAgents(w.wf)).toHaveLength(Number(summary) + Number(nosummary) + Number(nostop))
+  reg.define(/^a workflow in which (1|0) subagents end with a final message, (1|0) stop having left no final message and no structured reply, and (0|1|2) are refused by the model before their first turn with no stop event sent, the client stating the reason "(model_not_found)" for each$/, async (w: WorkflowsWorld, summary: unknown, nosummary: unknown, nostop: unknown, _error: unknown) => {
+    // Row 1|0|0: workflow-1-subagent-1-call (2.1.328). Rows 0|0|1 and 1|1|2
+    // (fx9): r12-refused-mixes (2.1.332), turn 1 (one subagent refused) and
+    // turn 2 (a final one, one whose structured reply failed its schema and
+    // so left none, and two refused).
+    const key = `${String(summary)}|${String(nosummary)}|${String(nostop)}`
+    const at = ({ '1|0|0': { file: 'workflow-1-subagent-1-call.ndjson', version: '2.1.328', turn: -1 }, '0|0|1': { file: 'r12-refused-mixes.ndjson', version: '2.1.332', turn: 0 }, '1|1|2': { file: 'r12-refused-mixes.ndjson', version: '2.1.332', turn: 1 } } as Record<string, { file: string; version: string; turn: number }>)[key]
+    expect(at, `no recording holds a workflow of ${key}`).toBeDefined()
+    w.wf = at!.turn < 0 ? recordedWorkflow(at!.file, at!.version) : turnWindow(at!.file, at!.turn)
+    const started = startedAgents(w.wf)
+    const stopsOf = (id: string): Array<Record<string, unknown>> => w.wf!.events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === id)
+    const failed = new Set(w.wf.events.filter((e) => e['hook_event_name'] === 'StopFailure').map((e) => String(e['agent_id'])))
+    const said = (id: string): boolean => finalMessageOf(w.wf!, id) !== null
+    expect(started.filter((id) => stopsOf(id).length > 0 && said(id))).toHaveLength(Number(summary))
+    expect(started.filter((id) => stopsOf(id).length > 0 && !said(id))).toHaveLength(Number(nosummary))
+    expect(started.filter((id) => failed.has(id) && stopsOf(id).length === 0)).toHaveLength(Number(nostop))
+    for (const e of w.wf.events.filter((x) => x['hook_event_name'] === 'StopFailure')) expect(e['error']).toBe('model_not_found')
+    expect(started).toHaveLength(Number(summary) + Number(nosummary) + Number(nostop))
     await openCaptureWorld(w)
-    clientRunFilesBeside(w, '2.1.328', w.wf.file)
+    clientRunFilesBeside(w, at!.version, at!.file)
     replayUntilResult(w)
   })
 
