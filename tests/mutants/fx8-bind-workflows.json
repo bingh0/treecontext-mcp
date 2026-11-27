@@ -1,0 +1,281 @@
+[
+ {
+  "name": "D487: a subagent row is stamped with no agent id, so no lane holds it",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "each subagent of a workflow keeps a lane of its own",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D487: every subagent row is stamped with one agent id, the lanes folded into one",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = 'one-lane'\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "each subagent of a workflow keeps a lane of its own",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D487: a subagent row is stamped with the type every default subagent shares, not its own writer",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = row.agentType ?? stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "each subagent of a workflow keeps a lane of its own",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D487: a subagent row names no run",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "each subagent of a workflow keeps a lane of its own",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D487: the read of a run lists two lanes at most",
+  "file": "src/subagent-endings.ts",
+  "find": "'SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id'",
+  "replace": "'SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id LIMIT 2'",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "each subagent of a workflow keeps a lane of its own",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D487: the workflow's result ends no launch, so the run never closes",
+  "file": "src/flat-store.ts",
+  "find": "SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NULL\n          AND session_id IN",
+  "replace": "SET ended_at = ?, client_status = ? WHERE task_id = ? AND ended_at IS NOT NULL\n          AND session_id IN",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "each subagent of a workflow keeps a lane of its own",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D487: the read of a run gives no pointer to a lane's summary",
+  "file": "src/subagent-endings.ts",
+  "find": "      summary: summary !== null && summary.at >= life && reading.outcome === OUTCOME_WITH_SUMMARY ? summary.nodeId : null,",
+  "replace": "      summary: null,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "each subagent of a workflow keeps a lane of its own",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D494: a failure event settles its subagent a second after it arrived",
+  "file": "src/subagent-endings.ts",
+  "find": "{ at: e.receivedAt, by: NOTICED_BY_FAILURE_EVENT, clientError: failureErrorOf(e.payload), failure: true }",
+  "replace": "{ at: e.receivedAt + 1, by: NOTICED_BY_FAILURE_EVENT, clientError: failureErrorOf(e.payload), failure: true }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent the client's failure event names is settled",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D494: a failure event settles nothing until the workflow finishes",
+  "file": "src/subagent-endings.ts",
+  "find": "  return settleSubagent(db, { sessionId: e.sessionId, agentId: e.agentId }, { at: e.receivedAt,",
+  "replace": "  return false && settleSubagent(db, { sessionId: e.sessionId, agentId: e.agentId }, { at: e.receivedAt,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent the client's failure event names is settled",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D494: a failure event keeps none of the client's words",
+  "file": "src/subagent-endings.ts",
+  "find": "clientError: failureErrorOf(e.payload), failure: true",
+  "replace": "clientError: null, failure: true",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent the client's failure event names is settled",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D494: a failure event settles every live subagent of the session, not the one it names",
+  "file": "src/subagent-endings.ts",
+  "find": "WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at IS NULL AND ${which}",
+  "replace": "WHERE session_id = ? AND ? IS NOT NULL AND agent_id != '' AND stopped_at IS NULL AND ${which}",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent the client's failure event names is settled",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D608: a resumed subagent's second ending never reads as ended with a summary",
+  "file": "src/subagent-endings.ts",
+  "find": "const summarized = e.summaryAt !== null && e.summaryAt >= life",
+  "replace": "const summarized = e.summaryAt !== null && e.summaryAt >= life + 1e9",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent's outcome and summary are those of its latest ending",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D608: the point where a subagent was resumed is never marked in its lane",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "try { opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at }) } finally { await opened.store.close() }",
+  "replace": "try { void 0 } finally { await opened.store.close() }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent's outcome and summary are those of its latest ending",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D608: a subagent's newer summary replaces the summary of its earlier ending in its lane",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          if (row.kind === 'subagent-summary' && row.agentId) this.ctx.store.database.prepare(\"DELETE FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?\").run(row.agentId)\n          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent's outcome and summary are those of its latest ending",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D609: the point where a subagent was resumed is never marked in its lane (its one lane)",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "try { opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at }) } finally { await opened.store.close() }",
+  "replace": "try { void 0 } finally { await opened.store.close() }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent's work never lands in a second lane",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D609: a resumed subagent still reads as ended while it writes",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL,",
+  "replace": "`UPDATE session_registry SET stopped_at = NULL, noticed_at = NULL,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent's work never lands in a second lane",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D609: a subagent that ended is registered again as another, not resumed",
+  "file": "src/subagent-endings.ts",
+  "find": "  if (!r || r.kind === 'worker') {\n    registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)\n    return { began: 'started' }\n  }\n  if (r.stopped_at === null",
+  "replace": "  if (!r || r.kind === 'worker' || r.ended !== null) {\n    registerSubagent(db, o.sessionId, o.agentId, o.agentType, o.where, o.at)\n    return { began: 'started' }\n  }\n  if (r.stopped_at === null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent's work never lands in a second lane",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D485: a default workflow subagent is told at its start to end with a summary of its own",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "an export of each resume pointer, a query); begin from your prompt.'\n\n/** D593, the owner's",
+  "replace": "an export of each resume pointer, a query); begin from your prompt. End with a short summary of your own.'\n\n/** D593, the owner's",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent with no brief is neither asked",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D485: a named-type subagent in a workflow session is told at its start to end with a summary of its own",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "If you are one of its subagents, you need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your prompt.'",
+  "replace": "If you are one of its subagents, you need not run the Session Start routine (treecontext_status, an export of each resume pointer, a query); begin from your prompt. End with a short summary of your own.'",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent with no brief is neither asked",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D485: a default workflow subagent's stop is blocked and it is sent back for a summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    if (ref && !stop.leg && stop.workflowRun !== null) {\n",
+  "replace": "    if (ref && !stop.leg && stop.workflowRun !== null) {\n      if (agentType === 'workflow-subagent') process.stdout.write(blockOutput('End with a short summary of your own.'))\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent with no brief is neither asked",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D485: a named-type workflow subagent's stop is blocked and it is sent back for a summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    if (ref && !stop.leg && stop.workflowRun !== null) {\n",
+  "replace": "    if (ref && !stop.leg && stop.workflowRun !== null) {\n      if (agentType === 'reviewer') process.stdout.write(blockOutput('End with a short summary of your own.'))\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent with no brief is neither asked",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D485: a named-type workflow subagent's final message is not kept as its summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "opened.store.retireWorkflowLane(ref, { report: content, at,",
+  "replace": "opened.store.retireWorkflowLane(ref, { report: null, at,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent with no brief is neither asked",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D593: a role's brief is never handed to a subagent at its start",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "      if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 0) { say(null); return }",
+  "replace": "      if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length >= 0) { say(null); return }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent starts with its brief",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D593: the brief's own text is left out of the subagent's start",
+  "file": "src/first-moment.ts",
+  "find": "under \"${f.key}\" (row ${b.nodeId}, written by \"${b.writer}\" at ${momentText(b.createdAt)}):\\n${b.content}`)",
+  "replace": "under \"${f.key}\" (row ${b.nodeId}, written by \"${b.writer}\" at ${momentText(b.createdAt)}):\\n`)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent starts with its brief",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D593: the checkpoint's own text is left out of the subagent's start",
+  "file": "src/first-moment.ts",
+  "find": "${cp.overCap ? `, ${overCapWords(cp.overCap)}` : ''}:\\n${text}${flag ?",
+  "replace": "${cp.overCap ? `, ${overCapWords(cp.overCap)}` : ''}:\\n${flag ?",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent starts with its brief",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D593: the start does not say which checkpoint is in effect",
+  "file": "src/first-moment.ts",
+  "find": "    parts.push(f.inEffect!)\n",
+  "replace": "    parts.push('')\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent starts with its brief",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D560: a subagent row is stamped with no agent id, so no history holds it",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "4 agents writing at once",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D560: a subagent row names no run",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "4 agents writing at once",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D560: a row of the main agent is stamped as a subagent's",
+  "file": "src/server/ingestion.ts",
+  "find": "          } else if (row.agentType != null || row.agentId != null) {\n            // D488, D560:",
+  "replace": "          } else if (true) {\n            // D488, D560:",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "4 agents writing at once",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D560: a captured row carries the moment it was stored, not the moment its event happened",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "4 agents writing at once",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ },
+ {
+  "name": "D560: rows one agent wrote in the same instant are stored in the reverse of their capture order",
+  "file": "src/persistence/store.ts",
+  "find": "return this.mapStagingRows(rows).sort((a, b) => a.timestamp - b.timestamp || a.id - b.id)",
+  "replace": "return this.mapStagingRows(rows).sort((a, b) => a.timestamp - b.timestamp || b.id - a.id)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "4 agents writing at once",
+  "note": "fx8-bind-workflows, 2026-11-27 (binding rows of the seven category A scenarios)"
+ }
+]

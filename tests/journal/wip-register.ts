@@ -207,9 +207,19 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // tests/row-integrity.test.ts: the census of every recorded call's
     // writer, lane, run and moment in both drain modes, the hooks of agents
     // side by side held at a barrier, and every 2.1.328 session at once.
+    // Unit fx8-bind-workflows (2026-11-27) bound seven scenarios from the
+    // recordings that held them: D487's lane (workflow-main-agent-works-
+    // alongside), D494's failure scenario (workflow-subagent-endings),
+    // D608's latest ending and D609 (agent-tool-resumed-after-summary,
+    // agent-tool-resumed-subagent), D485's no-brief scenario (workflow-3-
+    // subagents-2-calls beside workflow-named-agent-type, composed), D593's
+    // briefed scenario (workflow-named-agent-type, the brief and checkpoints
+    // through the library) and D560's row 3|4|2 (the alongside recording,
+    // its events received at moments the binding sets). D560's outline stays
+    // listed for its row 1|2|1 (one subagent beside a main agent at work:
+    // no recording).
     scenarios: [
       "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
-      "each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call",
       "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",
       "<subagents> subagents making the identical call keep <subagents> rows, one in each lane",
       "no subagent's lane is left without the identical call its subagent made",
@@ -237,22 +247,17 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a subagent's final message alone is its summary, and a closing summary of its own is kept on top",
       "a workflow subagent's lane can still be queried after it ended, its very end included",
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
-      "a subagent the client's failure event names is settled when that event arrives, not when the workflow finishes",
       "a subagent that never sent a stop event is neither left running nor given what nobody stated",
       "<summary> with a summary, <nosummary> leaving none and <nostop> without a stop event are counted apart",
       "a stalled subagent and one the developer stopped read as one of the three outcomes by the same test",
       "the client's failure event settles a subagent at once as ended without a stop event",
       "a subagent settled by a failure event that acts again under the same id is live again",
       "a resumed subagent keeps its one lane and is counted once",
-      "a resumed subagent's outcome and summary are those of its latest ending",
-      "a resumed subagent's work never lands in a second lane, nor reads as ended while it writes",
       "a subagent that stalls after <calls> tool calls and is started again reads as two subagents",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
       "until it is settled, a subagent whose stop event never came reads as live with its start and last write",
       "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
-      "a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary",
-      "a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
       "a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it",
       "with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone",
