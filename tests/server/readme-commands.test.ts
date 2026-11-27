@@ -128,9 +128,10 @@ describe('the README says what the code does (the final review of beta.4)', () =
     const table = README.indexOf('| Client | Headless worker through the ticket door |')
     expect(said).toBe(table > at ? 'below' : 'above')
   })
-  test("the record's path keying and CODEX_HOME are disclosed in the troubleshooting section", () => {
+  test("the record's path keying is disclosed and CODEX_HOME is said to be followed in the troubleshooting section", () => {
     const trouble = flat.slice(flat.indexOf('## 8. Troubleshooting'))
     expect(trouble).toMatch(/names each file it wrote by its absolute path, so after your home directory moves/)
-    expect(trouble).toMatch(/does not read `CODEX_HOME`/)
+    expect(trouble).toMatch(/Where `CODEX_HOME` is set, install, uninstall and doctor use that directory/)
+    expect(trouble).not.toMatch(/does not read `CODEX_HOME`/)
   })
 })

@@ -73,8 +73,9 @@ mitigated because supersession runs only at insert time, never retroactively.
 **Amended 2026-10-08 — lanes (D169, D228).** The steps above run only for
 a target in the inserting writer's own lane. The lane
 (`laneWriterOf`, `src/references.ts`) is an imported entry's `handoff:`
-session key; else no lane at all for a row stamped `_writer_src:
-"ambiguous"` (it retires nothing); else `metadata._writer`, else
+session key; else, for a row stamped `_writer_src: "provisional"` or `"ambiguous"`,
+the supersession is held as pending (`supersession_pending`) and applied
+when the call's echo names the writer (D420); else `metadata._writer`, else
 `metadata.agent_type`; else the main lane — an entry naming no writer, or
 naming `_writer: "main"`, whichever session of the main checkout wrote it.
 A linked worktree's main agent is `worktree:<name>`, its own lane.

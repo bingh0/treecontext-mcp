@@ -176,10 +176,13 @@ hand-written models, never the client's word.
   server's `config/read`), and on Linux its sandbox check (`codex sandbox
   -- true`) and doctor's row
 - `src/server/install-state.ts` — install's own record,
-  `~/.treecontext/install-state.json` (D361, D390): what install wrote, so
-  uninstall and `config tool-approvals off` take back that and nothing else;
-  locked and written atomically, and a record that does not parse is moved
-  aside and leaves the approvals unknown, never empty
+  `~/.treecontext/install-state.db` (D361, D390, D976): what install wrote,
+  so uninstall and `config tool-approvals off` take back that and nothing
+  else. A small SQLite database changed one transaction at a time under
+  SQLite's own lock (no lock file), written only by install, uninstall and
+  config; an older build's `install-state.json` is imported once and left as
+  it was. A record that cannot be read leaves every client's approvals
+  unknown, never on, and one that cannot be locked is said to be locked
 - `src/handoff.ts` — the handoff door: the import rule (importer's marks,
   `_handoff_claims`, `handoff:` lanes), the export forms (`summaries`,
   `whole`, and a run's `skeleton`), the file's self-describing head, the
@@ -363,10 +366,12 @@ hand-written models, never the client's word.
   D647): never in staging, which every build's drain journals and purges,
   so no drain of any build reads them; a hook that cannot write the table
   (a store below 038, a refused write) keeps the event pending beside the
-  store (`held-events-pending.jsonl`), which this build's drain moves in
-  once by its ledger id. A failure event is acted on by whoever inserted it
-  (subagent-endings.ts `actOnFailure`); a session's end is not acted on
-  yet. The valve
+  store, one file per event under `held-events-pending.d/<session>/`
+  (pending-events.ts; an earlier build's `held-events-pending.jsonl` is still
+  read), which this build's drain moves in once by its ledger id. A failure
+  event is acted on by whoever inserted it (subagent-endings.ts
+  `actOnFailure`); a session's end is recorded on its self registration and
+  an exit settles what it held open (session-ends.ts). The valve
   archives and deletes a session's held events and its ended
   `workflow_launches` with the session: a launch with its result, or one
   the client stopped listing whose mark is a day old
@@ -437,8 +442,10 @@ hand-written models, never the client's word.
   drain writes after a compaction (D286), claimed only in its own lane
   (D375)
 - `src/server/bindings.ts` — project identity → store name
-  (`~/.treecontext/bindings.json`, keyed by the git remote or the
-  project root; docs/project-identity.md). The project root is the
+  (`~/.treecontext/bindings.d/<fingerprint>.json`, one file per project,
+  created whole and only if absent, no lock; the older `bindings.json`
+  frozen, read for a project with no file yet; keyed by the git remote or
+  the project root; docs/project-identity.md). The project root is the
   nearest repository git accepts, else the directory itself: a `.git` is
   checked for the shape git accepts before it counts, never taken on its
   name (D419), every file of it read bounded and only if regular;
@@ -461,6 +468,41 @@ hand-written models, never the client's word.
   agy-hooks.ts (D413), and `~/.gemini/GEMINI.md` is its instruction block
   alone (D399)
 - `src/server/shielding.ts` — output shielding (`--shield-threshold`)
+- `src/forks.ts`, `src/fork-move.ts`, `src/fork-owner.ts`,
+  `src/fork-history-read.ts`, `src/hooks/fork-event.ts`,
+  `src/hooks/fork-acting.ts` — a session the client starts as a fork
+  (`features/journal-forks.feature`; D860, D862, D885 to D907, D1040, D1065,
+  D1140, D1155 to D1158): the link by evidence, what a `/branch` carries and
+  gives back, the read through a branch
+- `src/session-ends.ts` — a session's end and a session found gone, and what
+  an exit settles (D519, D528, D637, D966 to D969)
+- `src/persistence/migrations.ts` (`prepareMigrationBackup`) and
+  `src/persistence/backup-verdict.ts` — the pre-migration copy: a fresh copy
+  of the store as it is first; an earlier one kept as a twin or set aside
+  under `.earlier-<ms>-<8hex>`, never an empty name (D1160 to D1164)
+- `src/hooks/workflow-result.ts`, `src/workflow-result-line.ts` — the line
+  beside a workflow's result (D496 to D498, D630)
+- `src/search-aside.ts` — what a search reply carries beside its hits for a
+  session's own agent (D551 to D553)
+- `src/run-read.ts`, `src/workflow-run-census.ts`,
+  `src/workflow-run-close.ts`, `src/workflow-handoff.ts` — the run read
+  (`treecontext_export` with `run`) and the one census behind it and the
+  result line, who may close a run (no one, D542), and what a handoff
+  carries of a run
+- `src/hooks/admission.ts`, `src/hooks/door-hold.ts`,
+  `src/persistence/outage.ts`, `src/persistence/held-marks.ts`,
+  `src/persistence/pending-events.ts` — a hook learns from its own write
+  that the store cannot be written, keeps the event whole beside the store,
+  and the drain replays it (D563 to D565, D588)
+- `src/persistence/capture-seq.ts` — the capture sequence number that orders
+  rows of one instant (migration 045, the owner's ruling of 2026-11-20)
+- `src/worker-starts.ts` — which lane started a `treecontext run` worker
+  (migration 046; D507, D508, D530, D531, D633)
+- Migrations 044 to 052 (`src/persistence/migrations/`): 044 names the runs
+  recorded as "unnamed", 045 numbers rows, 046 worker starts, 047 the notes
+  index, 048 the recovery snapshot's tool column, 049 the guessed-note
+  reclass, 050 the `/clear` carrier, 051 `list_seen_at`, 052 the `/clear`
+  mark's triggers
 
 ## Design decisions worth not re-litigating
 

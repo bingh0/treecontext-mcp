@@ -38,7 +38,7 @@ because we paid to find out where they don't.
 | `journal-capture.feature` | What enters the journal: user/tool/agent events, filtering, platform payload shapes, honesty about gaps | a, g |
 | `journal-recall.feature` | The core job: cold-start orientation, search, temporal access, full-fidelity export | pitch, e |
 | `journal-storage.feature` | SQLite + zstd full journal, preview/index split, retention, budget valve | b |
-| `journal-search-modes.feature` | BM25 default, role weights, optional dense+RRF fusion (off by default) | a, c, e |
+| `journal-search-modes.feature` | BM25 default, role weights, recency fusion at the MCP surface; no dense path (it enters, if ever, as an opt-in fused list) | a, c, e |
 | `journal-namespaces.feature` | Multi-agent orchestration, worktree isolation, merge | h |
 | `journal-media.feature` | Stored descriptions with URI links to pdf/image/video/audio | i |
 | `journal-library.feature` | Library API usable without the MCP server | f |
@@ -48,12 +48,24 @@ because we paid to find out where they don't.
 | `journal-session-echo.feature` | Curated-node session identity healed from hook echoes of MCP inserts | post-charter surface (v2 heal, 2026-08-15) |
 | `journal-session-namespace.feature` | Session-keyed namespace annotation ahead of the ppid rung | post-charter surface (§7.8, 2026-08-15) |
 | `journal-sidecar.feature` | Pane files on disk beside the store, conformant to ccr's pane contract as written | post-charter surface |
+| `journal-clients.feature` | Other clients: a dated compatibility matrix and a doctor that knows each one | post-charter surface |
+| `journal-handoff.feature` | Handoff between teammates: a file through the shared repository | post-charter surface |
+| `journal-orchestration.feature` | Orchestration inside one store: lanes that stay their own | post-charter surface |
+| `journal-reorientation.feature` | Re-orientation after a `/clear`: the first reply carries the thread | post-charter surface |
+| `journal-runs.feature` | Runs: a unit the harness reads by key and anyone reconstructs with plain SQL | post-charter surface (beta.3) |
+| `journal-legs.feature` | Legs: a subagent's bounded unit of work, briefed at its start and checkpointed at its end | post-charter surface (beta.3) |
+| `journal-workers.feature` | Workers: a headless worker on any CLI, through the ticket door | post-charter surface (beta.3, beta.4) |
+| `journal-workflows.feature` | A dynamic workflow as one run, a lane per subagent, its endings | post-charter surface (beta.5) |
+| `journal-workflow-briefs.feature` | Briefed workflow subagents, briefs for catch-all types, the tree of workers inside a workflow | post-charter surface (beta.5) |
+| `journal-workflow-continuity.feature` | A workflow's run and its subagents across a `/clear`, an exit, a kill and a locked store | post-charter surface (beta.5) |
+| `journal-workflow-reading.feature` | What a reader is handed about a workflow's run: the line beside the result, the run read | post-charter surface (beta.5) |
+| `journal-forks.feature` | A session the client starts as a fork, linked by evidence | post-charter surface (beta.5) |
 
 ## The scope fence
 
 Declined scope is as load-bearing as accepted scope. The full register —
 every option raised, considered, and ruled out, with its why and date —
-is **[`OUT-OF-SCOPE.md`](OUT-OF-SCOPE.md)**, maintained as a first-class
+is **[`features/OUT-OF-SCOPE.md`](../../features/OUT-OF-SCOPE.md)**, maintained as a first-class
 artifact: a new ruling that declines or defers something goes on the
 fence in the same change that makes the ruling. An agent that finds
 itself building a fence entry is off the charter; re-opening one is an
@@ -157,6 +169,7 @@ lie about what it checked.
 | Step ambiguity | both gnt runners (per feature) | a step matching more than one definition — asserted at suite start, wip or not |
 | Unbound-step ratchet | both gnt runners (per feature) | any unbound step outside the `wip:` list (paste-ready failing snippet); stale wip entries; orphaned definer keys |
 | Home-sandbox guard | `home-sandbox-guard.test.ts` | a test file touching a home variable outside `helpers/home.ts`'s `redirectHome()`/`sandboxedEnv()`, unless register-exempted with a reason; stale exemptions fail (it caught the mega-runner extraction moving the install probe, in both directions) |
+| Suite home | `tests/helpers/suite-home-global.ts` (vitest `globalSetup`) | a run that is not in one temp home from its start, and any new store directory under the real `~/.treecontext` after the run, named (D1190) |
 | Stand-in confinement | `feature-guards.test.ts` | a steps file (either tier), journal harness module or test helper mentioning a door's own act (`GUARDED_DOOR_CALLS`, outside comments and strings, any call shape or alias) or a plain `insert(` naming a door's row kind, outside `tests/journal/standins.ts` and its reasoned allowlist; stale allowlist entries; a matcher that stopped seeing an evasion shape |
 | `@only` / duplicate titles | gnt parser + runner | committed focus and copy-paste titles register as failing tests, never as narrowed runs |
 

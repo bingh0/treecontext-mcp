@@ -9,7 +9,7 @@ are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 
 | Event | Matcher | Scripts run |
 |---|---|---|
-| `SessionStart` | `startup`, `resume`, `clear`, `compact` (one entry each) | `tc-session-reminder`, then `tc-session-start` |
+| `SessionStart` | `startup`, `resume`, `clear`, `compact`, `fork` (one entry each) | `tc-session-reminder`, then `tc-session-start` |
 | `PreCompact` | none | `tc-pre-compact` |
 | `PostToolUse` | none | `tc-post-tool-use` |
 | `PostToolUseFailure` | none | `tc-post-tool-use` |
@@ -29,8 +29,11 @@ the reason the client gave, D519, D637) and `StopFailure` (a turn that
 ended on an error in place of a stop, a subagent's naming it, D607, D647)
 are held as the client sent them in the store's `held_events` table
 (`src/hooks/held-event.ts`, `src/persistence/held-events.ts`), never in
-staging, so no drain of any build journals them; nothing acts on them
-yet. `SessionEnd`'s entry carries
+staging, so no drain of any build journals them. A session's end is
+recorded on its registration with the reason the client gave, and an exit
+settles the workflows and subagents it held open; a failure event settles
+the subagent it names, or is a `turn-failed` row, in the same transaction
+that holds it. `SessionEnd`'s entry carries
 `"timeout": 15`: Claude Code gives session-end hooks a shared 1.5 s unless
 an entry asks for longer, and the hook's write may wait up to 7 s on a
 busy store.
@@ -62,13 +65,13 @@ That is the whole setup. The installer (`src/server/installer.ts`):
   Node floor and run this package), falling back to runtime resolution (PATH → nvm/fnm → the
   install-time interpreter) if that one ever disappears, and dispatch
   `treecontext hook <event>`;
-- registers all nine events in `~/.claude/settings.json`, merging with
+- registers all eleven events in `~/.claude/settings.json`, merging with
   your existing hooks rather than overwriting them (treecontext's own
   entries are rewritten to this build's form; yours are kept);
 - registers the MCP server in `~/.claude.json` — the file Claude Code
   reads for user-scope servers, or `$CLAUDE_CONFIG_DIR/.claude.json` when a
   launcher relocates the config directory — with
-  `serve --transport stdio --capture` (plus `--lexical` by default).
+  `serve --transport stdio --capture --debug` (plus `--lexical` by default).
 
 Restart Claude Code afterwards — hooks and MCP servers are read at
 startup. Re-running `treecontext install` is idempotent and refreshes
@@ -95,7 +98,11 @@ are found (`PACKAGE_DIRS`, `posixModuleGlobs`).
 ### Layer 2 — journaling (see [journaling.md](journaling.md))
 
 - **`user-prompt-submit`** — captures every user prompt in full into the
-  staging table, and refreshes the pid-keyed session beacon.
+  staging table, and refreshes the pid-keyed session beacon. When the
+  prompt is the client's task notification of a workflow's result, it
+  closes that run and adds one line beside the result saying what the
+  journal holds for it (its lanes, their outcomes, what is still not
+  known); it never changes the client's result.
 - **`post-tool-use`** — captures **every** tool call (no tool is ever
   skipped — the capture charter forbids it). Repo-reading tools keep a
   bounded output preview; execution/external tools keep full input and
@@ -143,7 +150,13 @@ are found (`PACKAGE_DIRS`, `posixModuleGlobs`).
 - **`subagent-start`** — registers the subagent (`agent_id`,
   `agent_type`) in the store's `session_registry` under the parent's
   session id, inheriting where the session runs. With no brief in effect
-  for its role that is all, and it emits nothing. With one, it is the
+  for its role it emits nothing, except for a workflow's subagent: a
+  default workflow subagent is told in one line that it need not run the
+  Session Start routine, and a subagent of a named type started while a
+  workflow of its session runs is told that a workflow is running and
+  that, if it is one of its subagents, it need not run the routine (D593,
+  D714). A workflow subagent is registered as a lane of its run (D487).
+  With a brief in effect, it is the
   hooks door (D284, D305): the subagent becomes a leg of that brief's run
   and key, its run is opened, and its first moment (the brief, the
   checkpoint(s) in effect, treecontext's own lines) is written as the
@@ -187,7 +200,9 @@ its role. See ARCHITECTURE.md §8.
   rewrites the beacon. It registers the session's self (worktree,
   branch, directory, as git reports them) in `session_registry`, and on
   every source but `compact` retires any subagent still registered live
-  under the session (and, on a clear, under its predecessor). It emits a
+  under the session that began by the start's moment (and, on a clear,
+  under its predecessor, except a workflow's lanes, which run on into the
+  new session; D490, D637, D1041). It emits a
   `systemMessage` naming the store it journals into (or that the session
   is not being journaled, and why) and a source-appropriate payload as
   `additionalContext` (`src/hooks/session-start.ts`). A leg left live is
@@ -195,7 +210,7 @@ its role. See ARCHITECTURE.md §8.
   (`TREECONTEXT_TICKET`) is a worker, never a self: no beacon, no self
   row, no packet (D295). The static
   orientation reminder (`tc-session-reminder`) runs before it on all
-  four matchers.
+  five matchers.
 
 ## Source-based rehydration
 
@@ -207,6 +222,7 @@ its role. See ARCHITECTURE.md §8.
 | `startup` | 5000 chars | Snapshot claim from a prior session of the same lane + recent staging activity |
 | `clear` | 3000 chars (`PACKET_BUDGET_CHARS`) | The re-orientation packet (below), not the rehydration payload |
 | `compact` | 2000 chars | Preserves the active thread the compaction summary may have collapsed |
+| `fork` | 3000 chars | One line saying where the session came from; for a `/branch`, the runs still open it carried; no packet |
 | `resume` | 500 chars | Pointer only — snapshot ID and a nudge to call `treecontext_query` |
 | unknown | 3000 chars | Continuation — recent messages and tool activity |
 
@@ -218,8 +234,9 @@ session the registry does not hold is claimed by no one (D375).
 On a fresh start (any source but `clear`), in a linked git worktree or
 the main checkout alike, the payload opens with the lane's own lines
 (`selfLines`, `src/checkpoints.ts`; D373): where the session runs; the
-lane's newest live chapter summary (or, with none, its live bookmark),
-whatever session wrote it; the newest entry whose `brief_for` names the
+lane's newest live chapter summary and, when it is newer, the lane's
+newest live bookmark after it (or, with no chapter, its live bookmark),
+whatever session wrote them (D373, D908); the newest entry whose `brief_for` names the
 worktree (or `main`); and the other lanes holding live pointers, counted
 and at most three named, never their text. A row's lane is the
 registry's placement of its session first, the `_writer` stamp only
@@ -236,7 +253,8 @@ newest live chapter summary with its age and its "referenced by" line;
 the newest live bookmark with its age, the entries between it and the
 chapter, and its "referenced by" line; the developer's newest five turns
 since the newer checkpoint (`PACKET_TURNS`), each cut to its first line
-with its length, and the omitted count; one line per handoff (at most
+with its length, and the omitted count; the workflow runs still open in the session's chain,
+each with its label, age and counts (D491, D529, D643); one line per handoff (at most
 two, "Handoff claimed from <sender>"); and the one-line reminder of how
 to leave a chapter summary, or, for a session with no chapter, a nudge
 shown once per local day. Rows stamped as a subagent's
