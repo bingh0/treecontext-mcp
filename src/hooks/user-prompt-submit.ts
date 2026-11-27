@@ -173,6 +173,11 @@ export async function passNoticeOf(dbPath: string, sessionId: string, startedAt:
 export const DROPPED_RESULT_LOST =
   'The workflow\'s run was not closed at its result, so it reads as open.'
 
+/** D1181: what a background task's notification whose settling could not be
+ *  written lost: no workflow is named (the session ran none). */
+export const DROPPED_TASK_NOTICE_LOST =
+  'A background task\'s notification was not applied, so its subagent may read as still running.'
+
 const isMain = isDirectInvocation(import.meta.url)
 if (isMain) {
   void main()

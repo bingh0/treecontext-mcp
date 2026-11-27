@@ -159,7 +159,10 @@ re-run it, Claude Code keeps summarising idle sessions.
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
   beside it (the number is the schema the store was at). beta.4 then
   refuses the store (`SchemaVersionError`), so going back to beta.4 means
-  restoring that copy, without what was written after the upgrade.
+  restoring that copy while nothing has the store open (no Claude Code
+  session, no server: a copy made over a store with a live `-wal` file can
+  corrupt it; `treecontext doctor` says the same), without what was written
+  after the upgrade.
 - Migration 045 numbers every row in the order it was captured, so rows of
   one instant keep that order through export, import and merge (rows from
   before keep the order they already had), takes notes whose writer is

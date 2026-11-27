@@ -27,7 +27,7 @@ import { doorWaitOf } from './door-wait.js'
 import { waitAtDoor } from './door-hold.js'
 import { markRunLate } from '../persistence/outage.js'
 import { actingSessionOf } from './fork-acting.js'
-import { DROPPED_RESULT_LOST } from './user-prompt-submit.js'
+import { DROPPED_RESULT_LOST, DROPPED_TASK_NOTICE_LOST } from './user-prompt-submit.js'
 
 /** What the door does with a prompt that may be a task notification
  *  (user-prompt-submit.ts main, once door-tools.ts mayBeTaskNotification
@@ -249,7 +249,7 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
     dbg('hook:user-prompt', 'workflow run close FAILED — recorded as a capture gap', { task: done.taskId, error })
-    recordHookGap(dbPath, { hook: 'user-prompt-submit', sessionId, at, error, lost: DROPPED_RESULT_LOST })
+    recordHookGap(dbPath, { hook: 'user-prompt-submit', sessionId, at, error, lost: workflow ? DROPPED_RESULT_LOST : DROPPED_TASK_NOTICE_LOST })
     return workflow ? { line: UNAVAILABLE_RESULT_LINE, workflow } : null
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }

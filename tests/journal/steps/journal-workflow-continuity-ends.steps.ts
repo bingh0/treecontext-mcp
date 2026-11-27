@@ -70,6 +70,7 @@ import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, CLIENT_WORDS_MARK 
 import { STATE_STOPPED_WITH_SESSION } from '../../../src/run-read.js'
 import { CLOSED_VIA_KEY, CLOSED_BY_WORKFLOW_FINISHING } from '../../../src/workflow-runs.js'
 import { hookJson } from '../capture-harness.js'
+import { decodeContent } from '../../../src/persistence/content-codec.js'
 
 export interface WorkflowEndsWorld extends CaptureWorld {
   /** The workflow a scenario replays, by the client's ids. */
@@ -836,8 +837,25 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     const lanes = lanesOf(read) as Array<LaneOfRead & { summary: string | null }>
     const summarized = lanes.filter((l) => l.outcome === OUTCOME_WITH_SUMMARY)
     expect(summarized).toHaveLength(Number(n))
-    for (const l of summarized) expect(l.summary, `${l.agent_id} keeps its summary`).not.toBeNull()
+    // E-7 (D1183): the summary each keeps is the final message its recorded
+    // stop carried, not only some summary; with no such lane the run still has its lanes.
+    for (const l of summarized) {
+      const stop = w.weRun!.events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === l.agent_id)
+      expect(stop, `${l.agent_id} has a recorded stop`).toBeDefined()
+      expect(String(stop!['last_assistant_message']).trim(), `${l.agent_id} keeps the final message its stop carried`).toMatch(/\S/)
+      // The lane's summary is the pointer to its summary row; the row holds the final message.
+      expect(l.summary, `${l.agent_id} keeps its summary`).not.toBeNull()
+      const look = new DatabaseSync(w.dbPath!, { readOnly: true })
+      let row: Record<string, unknown> | undefined
+      try { row = look.prepare('SELECT content FROM nodes WHERE node_id = ?').get(l.summary as string) as Record<string, unknown> | undefined } finally { look.close() }
+      expect(row, `${l.agent_id}'s summary row`).toBeDefined()
+      expect(decodeContent(row!['content'] as string | Buffer | null), `${l.agent_id}'s summary row holds its stop's final message`).toContain(String(stop!['last_assistant_message']).trim())
+    }
     expect(lanes.length, 'the run has its lanes').toBeGreaterThan(0)
+    for (const l of lanes.filter((x) => x.outcome !== OUTCOME_WITH_SUMMARY)) {
+      const stop = w.weRun!.events.find((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === l.agent_id && e['session_id'] === w.weSessions!['S1'])
+      expect(stop, `${l.agent_id}, ended another way, had no recorded stop before the kill`).toBeUndefined()
+    }
   })
 
   reg.define(/^the packet handed to the new session's agent says the run "r1" was stopped unfinished, with (\d+) "ended with a summary" and (\d+) "ended without a stop event", and how to read it$/, (w: WorkflowEndsWorld, summary: unknown, noStop: unknown) => {

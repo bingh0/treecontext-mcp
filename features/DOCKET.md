@@ -7490,3 +7490,30 @@ D1170 2026-11-26 [I]
   serves: N33 N34
   touches: D893 D888 D897 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's G-4 (gate findings B-1 and B-3): built as the gate proposed (server.ts resolveCcSession, session-ends.ts sessionGaveWayTo, one statement over the registration's `ended`, `session_chain:<named>` and `session_fork:<named>` kind `branch`). In every recorded world it equals the build before it; in the unrecorded one (a second session under the same client process while the first goes on) it equals main. The prompt hook does not rewrite a marker that names another session: fork-quick.ts forkCheckNeeded reads exactly that to send an old install's `/branch` to the fork pre-step (`D888`). A `/fork` copy continues nothing (the original goes on). Where neither the end nor the link reached the store (both held at the door), the writes stay with the first session until one lands, as main did. In the same-process world a write of the screen session's own agent over this server is filed under the original, as main did; which process the screen runs in is not recorded (`D897`)
+D1180 2026-11-26 [I]
+  pre:   a workflow's result arrives in a fork that an event named the original's work and so linked (`D888`), the run opened in the original [I]
+  trig:  the line beside the result is put together [I]
+  resp:  where the run came into the session by an event-linked fork, the line says the run was opened "before this session was forked", not "before this session's /clear" (the store holds no /clear link for that session) and not "/branch" (`D886`'s wording stays for a /branch) [I]
+  sib:   none -- a line that names a /clear the session never had is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D886 D888 D496 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-3: the line's wording only; workflow-result.ts sets `carriedByEvent` beside `carriedByBranch`, workflow-result-line.ts prints it
+
+D1181 2026-11-26 [I]
+  pre:   a background task's notification that no workflow run names (an Agent-tool subagent's, `D547`) meets a store another writer holds past the hook's budget [I]
+  trig:  the settling of that subagent cannot be written [I]
+  resp:  the capture gap the hook records says what was not done, "A background task's notification was not applied, so its subagent may read as still running.", and speaks of no workflow; where a workflow's result could not be closed the gap's words are `D314`'s, as before [I]
+  sib:   none -- a gap that says a workflow's run was not closed in a session that ran none is what this prevents, not a behaviour
+  serves: N33
+  touches: D314 D547 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding B-4: words only (user-prompt-door.ts chooses by `workflow`; DROPPED_TASK_NOTICE_LOST); a read before the write, as D1100 did for the list of tasks, is not built, the wait stays within the hook's budget
+
+D1182 2026-11-26 [I]
+  pre:   a workflow's result arrives, or the session that launched it exits right after it, while captured events of the last seconds wait in staging [I]
+  trig:  a reader looks at once, by export, search or plain SQL [I]
+  resp:  those events are not yet rows: they wait in the store and become rows when the next server on that store starts; nothing is lost; the server's shutdown drains nothing; the CHANGELOG, the README's limits and the fence say so [I]
+  ->     fence-deferred journal-catch-up-at-result-and-exit
+  sib:   none -- a last bounded drain at shutdown, or a promise in a document that the journal has caught up at the result or at exit, is what this prevents, not a behaviour
+  serves: N33
+  touches: D513 D514 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding E-1: D513's "after a headless session's exit no captured event is left waiting outside the journal" and D514 are not built (the register says so, tests/journal/wip-register.ts); the fix is the words; a last drain at shutdown would be a build of its own

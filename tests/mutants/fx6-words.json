@@ -1,0 +1,46 @@
+[
+ {
+  "name": "E-2: an archived row loses its metadata",
+  "file": "src/flat-store.ts",
+  "find": "      metadata: parseMeta(r['metadata_json'] as string | null),\n      ...captureSeqField(r),\n    }))\n    // 'wx' + explicit mode",
+  "replace": "      metadata: {},\n      ...captureSeqField(r),\n    }))\n    // 'wx' + explicit mode",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "archived",
+  "note": "fx6-words, fix round 5, 2026-11-26"
+ },
+ {
+  "name": "E-7: a lane's summary points at no summary row",
+  "file": "src/subagent-endings.ts",
+  "find": "reading.outcome === OUTCOME_WITH_SUMMARY ? summary.nodeId : null,",
+  "replace": "reading.outcome === OUTCOME_WITH_SUMMARY ? summary.nodeId + 'x' : null,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "killed session's workflow",
+  "note": "fx6-words, fix round 5, 2026-11-26"
+ },
+ {
+  "name": "D1180: the composer says /clear for a fork an event linked",
+  "file": "src/workflow-result-line.ts",
+  "find": "run.carriedByEvent === true ? 'session was forked'",
+  "replace": "run.carriedByEvent === false ? 'session was forked'",
+  "test": "tests/workflow-result-line.test.ts",
+  "filter": "4b",
+  "note": "fx6-words, fix round 5, 2026-11-26"
+ },
+ {
+  "name": "D1180: the hook does not mark a run carried by an event",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "census.carriedInto?.by === 'event'",
+  "replace": "census.carriedInto?.by === 'never'",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "first event of the work it carried",
+  "note": "fx6-words, fix round 5, 2026-11-26"
+ },
+ {
+  "name": "D1181: a task notification's gap speaks of a workflow",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "lost: workflow ? DROPPED_RESULT_LOST : DROPPED_TASK_NOTICE_LOST",
+  "replace": "lost: DROPPED_RESULT_LOST",
+  "test": "tests/user-prompt-notification-gap.test.ts",
+  "note": "fx6-words, fix round 5, 2026-11-26"
+ }
+]

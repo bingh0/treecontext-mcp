@@ -2084,6 +2084,11 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     const head = headOf(await readRunAt(w, fk.run!.run, fk.at['result']! + 600))
     expect(head.facts['state']).toBe('closed')
     expect((head.facts['carried_into'] as { session: string }).session).toBe(fk.sessions['S2'])
+    // D1-3 (D1180): the fork an event linked is no /clear and no /branch: the
+    // line beside the result says the run was opened before the session was forked.
+    const line = contextOf(fk.beside ?? [])
+    expect(line, `the result's hook printed: ${JSON.stringify(fk.beside)}`).toMatch(/, opened at \d{4}-\d\d-\d\dT[\d:.]+Z before this session was forked: /)
+    expect(line).not.toContain("/clear")
     for (const n of ['s2', 's3']) {
       const id = fk.run!.names[n]!
       // D904: one row, registered in S1, moved to S2 by the late link.
