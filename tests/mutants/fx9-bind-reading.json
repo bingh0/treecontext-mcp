@@ -1,9 +1,9 @@
 [
  {
-  "name": "fx9 D891: a branch of a cleared session reads the open runs of its own session alone",
-  "file": "src/hooks/session-start.ts",
-  "find": "const open = openRunsOf(db, tree, registryChainOf(db, sessionId))\n            runLines",
-  "replace": "const open = openRunsOf(db, tree, [sessionId])\n            runLines",
+  "name": "fx9 D891: a branch of a cleared session is handed none of the work its origin held",
+  "file": "src/fork-move.ts",
+  "find": "const line = registryChainOf(db, origin).filter((s) => s !== fork)\n  if (line.length === 0) return out",
+  "replace": "const line: string[] = []\n  if (line.length === 0) return out",
   "test": "tests/journal/shards/journal-forks.test.ts",
   "filter": "a /branch of a session that continues a /clear",
   "note": "fx9-bind-reading, 2026-11-27"
