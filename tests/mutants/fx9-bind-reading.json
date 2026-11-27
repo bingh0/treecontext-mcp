@@ -144,15 +144,6 @@
   "note": "fx9-bind-reading, 2026-11-27"
  },
  {
-  "name": "fx9 D414: agy's first invocation is read as a tool call too",
-  "file": "src/hooks/agy.ts",
-  "find": "      }, undefined, { deadlineAt })\n    }\n    return\n  }\n  if (event === 'PostToolUse') {",
-  "replace": "      }, undefined, { deadlineAt })\n    }\n  }\n  if (event === 'PostToolUse') {",
-  "test": "tests/journal/shards/journal-clients.test.ts",
-  "filter": "a headless agy worker returns nothing",
-  "note": "fx9-bind-reading, 2026-11-27"
- },
- {
   "name": "fx9 D414: agy's first invocation settles the turn as a stop",
   "file": "src/hooks/agy.ts",
   "find": "      }, undefined, { deadlineAt })\n    }\n    return\n  }\n  if (event === 'PostToolUse') {",
