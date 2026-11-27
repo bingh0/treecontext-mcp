@@ -110,7 +110,7 @@
  {
   "name": "D1190: an untraced entry fails the run",
   "file": "tests/helpers/real-home-guard.ts",
-  "find": "(claimed.includes(e) || traceEntry(home, e, needles) ? traced : untraced)",
+  "find": "(claimed.includes(e) || isNewStoreDir(home, e) || traceEntry(home, e, needles) ? traced : untraced)",
   "replace": "(true ? traced : untraced)",
   "test": "tests/real-home-guard.test.ts",
   "filter": "live session",
@@ -119,7 +119,7 @@
  {
   "name": "D1190: a traced entry only warns",
   "file": "tests/helpers/real-home-guard.ts",
-  "find": "(claimed.includes(e) || traceEntry(home, e, needles) ? traced : untraced)",
+  "find": "(claimed.includes(e) || isNewStoreDir(home, e) || traceEntry(home, e, needles) ? traced : untraced)",
   "replace": "(false ? traced : untraced)",
   "test": "tests/real-home-guard.test.ts",
   "filter": "a store made in the real home fails",
