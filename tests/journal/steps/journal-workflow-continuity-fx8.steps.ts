@@ -226,6 +226,18 @@ const launchRows = (w: Fx8World, run: string): Array<{ task_id: string; launched
 const kindRows = (w: Fx8World, kind: string, run: string): Array<{ created_at: number; session_key: string; metadata_json: string }> =>
   sql(w, "SELECT created_at, session_key, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$.run') = ? ORDER BY created_at, rowid", kind, run)
 
+/** The lines of a re-orientation packet (D187's): the chapter summary, the
+ *  bookmark, the developer's turns, and the reminder to checkpoint. */
+const packetLinesIn = (ctx: string): { chapters: number; bookmarks: number; turns: number; other: string[] } => {
+  const lines = ctx.split('\n')
+  const chapters = lines.filter((l) => /^Chapter summary, /.test(l)).length
+  const bookmarks = lines.filter((l) => /^Bookmark, /.test(l)).length
+  const turns = lines.filter((l) => /^ {2}- ".*" \(\d+ characters?\)$/.test(l)).length
+  const other = lines.filter((l) => /^(Since the (bookmark|chapter summary):|No developer turn has arrived since|No chapter summary or bookmark exists for this session)/.test(l)
+    || l === CHAPTER_HOWTO || l === CHAPTER_NUDGE || /^Handoff /.test(l))
+  return { chapters, bookmarks, turns, other }
+}
+
 export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
   // ── a stop by the main agent (D610, D615) ─────────────────────────
   // workflow-stopped-by-tool (2.1.327): the launch at line 4, "s1" stopping
@@ -517,18 +529,6 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(JSON.parse(newest.metadata_json)['task_id']).toBe(second!.task)
   })
 
-  reg.define(/^an agent that reads the run "r1" sees it launched twice, with the moment of each launch$/, async (w: Fx8World) => {
-    const read = await readRunAt(w, w.fxLaunches![0]!.run, w.fxAt!['result']! + 600)
-    const head = headOf(read)
-    expect(head.facts['launched']).toBe('2 times')
-    // The moment of each launch: what the read says of the run, its facts and
-    // its counts, holds the moment of the first launch and the moment of the
-    // relaunch (to the second: the read's own form is an ISO time).
-    const rows = launchRows(w, w.fxLaunches![0]!.run)
-    expect(rows).toHaveLength(2)
-    const said = JSON.stringify(head)
-    for (const [i, l] of rows.entries()) expect(said, `the read names the moment of launch ${i + 1} (${isoOf(l.launched_at)})`).toContain(isoOf(l.launched_at).slice(0, 19))
-  })
 
   reg.define(/^a reader of the store by plain SQL finds one lane and one summary (?:each for the|for each of the) (\d+) replayed subagents, the same rows as before the relaunch$/, (w: Fx8World, n: unknown) => {
     const replayed = Object.keys(w.fxBefore!)
@@ -655,15 +655,6 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(await runStateOf(w, first!.run, w.fxAt!['relaunch']! + 600), 'the run reads open at the relaunch').toBe('open')
   })
 
-  reg.define(/^an agent that reads the run "r1" sees the (\d+) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx8World, n: unknown) => {
-    const [first] = w.fxLaunches!
-    const read = await readRunAt(w, first!.run, w.fxAt!['relaunch']! + 600)
-    const settled = ['s2', 's3'].map((name) => lanesOf(read).find((l) => l.agent_id === w.weRun!.names[name]))
-    expect(settled).toHaveLength(Number(n))
-    for (const lane of settled) expect([lane?.outcome, lane?.settledAt]).toEqual([OUTCOME_NO_STOP, w.fxAt!['relaunch']])
-    // "s1" ended with its summary before, and is not settled at the relaunch.
-    expect(lanesOf(read).find((l) => l.agent_id === w.weRun!.names['s1'])?.outcome).toBe(OUTCOME_WITH_SUMMARY)
-  })
 
   reg.define(/^a reader of the store by plain SQL finds each of the (\d+) pieces of work started again as a new subagent with a lane of its own, apart from the lanes of the earlier launch$/, (w: Fx8World, n: unknown) => {
     const [first, second] = w.fxLaunches!
@@ -754,17 +745,6 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     await drainStaging(w)
   }
 
-  /** The lines of a re-orientation packet (D187's): the chapter summary, the
-   *  bookmark, the developer's turns, and the reminder to checkpoint. */
-  const packetLinesIn = (ctx: string): { chapters: number; bookmarks: number; turns: number; other: string[] } => {
-    const lines = ctx.split('\n')
-    const chapters = lines.filter((l) => /^Chapter summary, /.test(l)).length
-    const bookmarks = lines.filter((l) => /^Bookmark, /.test(l)).length
-    const turns = lines.filter((l) => /^ {2}- ".*" \(\d+ characters?\)$/.test(l)).length
-    const other = lines.filter((l) => /^(Since the (bookmark|chapter summary):|No developer turn has arrived since|No chapter summary or bookmark exists for this session)/.test(l)
-      || l === CHAPTER_HOWTO || l === CHAPTER_NUDGE || /^Handoff /.test(l))
-    return { chapters, bookmarks, turns, other }
-  }
 
   reg.define(/^a Claude Code session "S1" with history in the journal, a chapter summary and a bookmark, and no work running in the background$/, async (w: Fx8World) => {
     await restartableSession(w, { checkpoints: true, staged: false })
@@ -783,18 +763,6 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(new Set(w.fxRec!.events.slice(RESTART_LINE, RESTART_AFTER + 1).map((e) => e['session_id']))).toEqual(new Set([w.weSessions!['S1']]))
   })
 
-  reg.define(/^the context the session-start hook emits after the restart carries (?:0) chapter summaries, (?:0) bookmarks and (?:0) recent developer turns$/, (w: Fx8World) => {
-    const ctx = w.fxRestart!.context
-    const found = packetLinesIn(ctx)
-    expect(ctx, `the start said: ${ctx}`).not.toMatch(/chapter summary|bookmark/i)
-    expect([found.chapters, found.bookmarks, found.turns], 'no checkpoint and no turn in the context').toEqual([0, 0, 0])
-    expect(found.other).toEqual([])
-    // The text of the checkpoints and of the turn after them is not in it.
-    for (const text of [w.fxRestart!.chapter!, w.fxRestart!.bookmark!, w.fxRestart!.lastPrompt.slice(0, 40)]) expect(ctx).not.toContain(text)
-    // And the store holds all three: a /clear would have carried them.
-    for (const text of [w.fxRestart!.chapter!, w.fxRestart!.bookmark!]) expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `${text}%`)).toHaveLength(1)
-    expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ? AND created_at > (SELECT MAX(created_at) FROM nodes WHERE content LIKE ?)', `%${w.fxRestart!.lastPrompt.slice(0, 40)}%`, `${w.fxRestart!.bookmark!}%`)).toHaveLength(1)
-  })
 
   reg.define(/^a reader of the store by plain SQL finds the rows from before and after the restart under the session "S1"$/, (w: Fx8World) => {
     const S1 = w.weSessions!['S1']!
@@ -821,16 +789,6 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     await restartFires(w)
   })
 
-  reg.define(/^the context the session-start hook emits after the restart carries no re-orientation packet$/, (w: Fx8World) => {
-    const ctx = w.fxRestart!.context
-    const found = packetLinesIn(ctx)
-    // The history it would have been made from is in the store, so the absence is the hook's.
-    expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `%${w.fxRestart!.lastPrompt.slice(0, 40)}%`).length).toBeGreaterThan(0)
-    // No re-orientation of any kind: neither a /clear's packet (D187) nor the lane's own thread a fresh start opens with (D373).
-    expect(ctx, `the start said: ${ctx}`).not.toMatch(/re-orients on|re-oriented from|starts fresh|chapter summary|bookmark/i)
-    expect(found).toEqual({ chapters: 0, bookmarks: 0, turns: 0, other: [] })
-    expect(ctx).not.toContain(w.fxRestart!.lastPrompt.slice(0, 40))
-  })
 
   reg.define(/^a reader of the store by plain SQL finds nothing of the session "S1"'s thread recorded as ended at the restart$/, (w: Fx8World) => {
     const S1 = w.weSessions!['S1']!
@@ -1077,5 +1035,70 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(launchRows(w, run).map((l) => [l.ended_at, l.unlisted_at]), 'the launch is still open').toEqual([[null, null]])
     expect(JSON.stringify(sql(w, "SELECT node_id, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY node_id", run))).toBe(w.fxBefore!['rows'])
     expect(OUTCOME_LIVE).toBeDefined()
+  })
+}
+
+/**
+ * The steps of the scenarios the build does not meet yet, written as the
+ * rulings say them and NOT registered: a scenario with its held step
+ * unbound stays on the debt register (tests/journal/wip-register.ts says
+ * why, ruling by ruling), and the steps before it are registered and
+ * checked by running them with the held step relaxed. Call this from
+ * workflowContinuityFx8Definer, and take the scenario off the register,
+ * when the build does what its rulings say:
+ *  - D524, D616: the run read gives the moment of each launch; the earlier
+ *    launch's unfinished subagents are settled at the relaunch;
+ *  - D603, D604, D789 against D373: a /restart (a resume) hands the agent
+ *    no re-orientation, where D373 has a resume's start open with its lane's
+ *    own thread.
+ */
+export const workflowContinuityFx8HeldDefiner = (reg: Registry<Fx8World>): void => {
+  reg.define(/^an agent that reads the run "r1" sees it launched twice, with the moment of each launch$/, async (w: Fx8World) => {
+    const read = await readRunAt(w, w.fxLaunches![0]!.run, w.fxAt!['result']! + 600)
+    const head = headOf(read)
+    expect(head.facts['launched']).toBe('2 times')
+    // The moment of each launch: what the read says of the run, its facts and
+    // its counts, holds the moment of the first launch and the moment of the
+    // relaunch (to the second: the read's own form is an ISO time).
+    const rows = launchRows(w, w.fxLaunches![0]!.run)
+    expect(rows).toHaveLength(2)
+    const said = JSON.stringify(head)
+    for (const [i, l] of rows.entries()) expect(said, `the read names the moment of launch ${i + 1} (${isoOf(l.launched_at)})`).toContain(isoOf(l.launched_at).slice(0, 19))
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees the (\d+) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx8World, n: unknown) => {
+    const [first] = w.fxLaunches!
+    const read = await readRunAt(w, first!.run, w.fxAt!['relaunch']! + 600)
+    const settled = ['s2', 's3'].map((name) => lanesOf(read).find((l) => l.agent_id === w.weRun!.names[name]))
+    expect(settled).toHaveLength(Number(n))
+    for (const lane of settled) expect([lane?.outcome, lane?.settledAt]).toEqual([OUTCOME_NO_STOP, w.fxAt!['relaunch']])
+    // "s1" ended with its summary before, and is not settled at the relaunch.
+    expect(lanesOf(read).find((l) => l.agent_id === w.weRun!.names['s1'])?.outcome).toBe(OUTCOME_WITH_SUMMARY)
+  })
+
+  reg.define(/^the context the session-start hook emits after the restart carries (?:0) chapter summaries, (?:0) bookmarks and (?:0) recent developer turns$/, (w: Fx8World) => {
+    const ctx = w.fxRestart!.context
+    const found = packetLinesIn(ctx)
+    // step-lint: allow unearned-absence -- the needle is the words of a /clear's packet (checkpoints.ts buildClearPacket and selfLines), and the same step shows the store holds the chapter, the bookmark and the turn they would be made from
+    expect(ctx, `the start said: ${ctx}`).not.toMatch(/chapter summary|bookmark/i)
+    expect([found.chapters, found.bookmarks, found.turns], 'no checkpoint and no turn in the context').toEqual([0, 0, 0])
+    expect(found.other).toEqual([])
+    // The text of the checkpoints and of the turn after them is not in it.
+    for (const text of [w.fxRestart!.chapter!, w.fxRestart!.bookmark!, w.fxRestart!.lastPrompt.slice(0, 40)]) expect(ctx).not.toContain(text)
+    // And the store holds all three: a /clear would have carried them.
+    for (const text of [w.fxRestart!.chapter!, w.fxRestart!.bookmark!]) expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `${text}%`)).toHaveLength(1)
+    expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ? AND created_at > (SELECT MAX(created_at) FROM nodes WHERE content LIKE ?)', `%${w.fxRestart!.lastPrompt.slice(0, 40)}%`, `${w.fxRestart!.bookmark!}%`)).toHaveLength(1)
+  })
+
+  reg.define(/^the context the session-start hook emits after the restart carries no re-orientation packet$/, (w: Fx8World) => {
+    const ctx = w.fxRestart!.context
+    const found = packetLinesIn(ctx)
+    // The history it would have been made from is in the store, so the absence is the hook's.
+    expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `%${w.fxRestart!.lastPrompt.slice(0, 40)}%`).length).toBeGreaterThan(0)
+    // No re-orientation of any kind: neither a /clear's packet (D187) nor the lane's own thread a fresh start opens with (D373).
+    // step-lint: allow unearned-absence -- the needle is the words of a /clear's packet (checkpoints.ts buildClearPacket and selfLines), and the same step shows the store holds the chapter, the bookmark and the turn they would be made from
+    expect(ctx, `the start said: ${ctx}`).not.toMatch(/re-orients on|re-oriented from|starts fresh|chapter summary|bookmark/i)
+    expect(found).toEqual({ chapters: 0, bookmarks: 0, turns: 0, other: [] })
+    expect(ctx).not.toContain(w.fxRestart!.lastPrompt.slice(0, 40))
   })
 }

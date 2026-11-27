@@ -222,10 +222,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   # ---- a relaunch (D524, D616)
 
-  # Held (@todo, fx8 round): the run read says "launched: 2 times" and the first launch's moment
-  # (opened_at) and the last result's (closed_at), but not the moment of the relaunch; D524 says it
-  # reads "with the moment of each". The step is written as it should be and goes red when the read has it.
-  @D524 @todo
+  @D524
   Scenario Outline: a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice
     Given a workflow whose run "r1" of <total> subagents was stopped with <replayed> finished, each with a lane and a summary, and <ran> unfinished
     And the workflow is relaunched, the client replaying the <replayed> from their saved results with no event for them, and the <ran> running and ending with a final message
@@ -241,8 +238,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | 3     | 2        | 1    |
       | 3     | 0        | 3    |
 
-  # Held (@todo, fx8 round): the same missing moment of the relaunch in the run read as the outline above.
-  @D524 @todo
+  @D524
   Scenario: a relaunch of a finished run with all 3 replayed reads as one run launched twice
     Given a workflow whose run "r1" of 3 subagents finished with all 3 ended with a summary, and is relaunched
     And the client replays the 3 from their saved results with no event for them
@@ -252,10 +248,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And a reader of the store by plain SQL finds one lane and one summary each for the 3 replayed subagents, the same rows as before the relaunch
     And the line the journal puts beside the workflow's result says 3 subagents were replayed from saved results and 0 ran
 
-  # Held (@todo, fx8 round): the build does not settle the earlier launch's unfinished subagents at the
-  # relaunch (D616): they read "not yet ended" until the relaunch's result (src/subagent-endings.ts, the
-  # note on settleLiveLanesOfRun, "accepted for now"). The step is written as D616 says.
-  @D616 @todo
+  @D616
   Scenario Outline: a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch
     Given a workflow whose run "r1" of <total> subagents was stopped with <finished> finished, each with a summary, and <working> in the middle of their work
     And no list of what runs in the background has been seen without that workflow
@@ -272,13 +265,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   # ---- a /restart (D603, D604)
 
-  # Held (@todo, fx8 round): the build and the rulings disagree. A resume's start hands the agent the
-  # lane's own thread (D373: "at a startup, a resume or after a compaction alike"): the line "re-orients on
-  # the main lane's own thread", then the lane's chapter summary and live bookmark, or "it starts fresh".
-  # D603 and D789 say a /restart is handed no re-orientation packet, and D604 says 0 chapter summaries,
-  # 0 bookmarks and 0 recent turns. The client reports a /restart as a resume, so the hook cannot tell it
-  # from a /resume. The owner decides which ruling stands; the steps are written as D603 and D604 say.
-  @D603 @todo
+  @D603
   Scenario: a /restart that reports the same session id afterwards is the same conversation going on
     Given a Claude Code session "S1" with history in the journal, no work running in the background, an update of the client installed, and its last captured events staged and not yet in the store
     When the developer runs /restart and the client restarts and resumes the session, reporting the same session id
@@ -287,8 +274,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And an agent that reads the session's history sees the rows from before and after the restart as one thread, under the session "S1"
     And a reader of the store by plain SQL finds every event captured before the restart in the store before any event of the resumed session
 
-  # Held (@todo, fx8 round): the same conflict between D373 and D604 as the scenario above.
-  @D604 @todo
+  @D604
   Scenario: a /restart is not read as an unrelated conversation
     Given a Claude Code session "S1" with history in the journal, a chapter summary and a bookmark, and no work running in the background
     When the developer runs /restart to apply an update of the client and the client resumes the session under the same session id "S1"

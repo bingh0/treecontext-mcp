@@ -1,0 +1,137 @@
+[
+ {
+  "name": "D610: the lanes a dropped list settles carry the moment before the list's",
+  "file": "src/workflow-runs.ts",
+  "find": "settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by), keepReply: true })",
+  "replace": "settleLiveLanesOfRun(db, run, { at: at - 1, by: noticedByUnlisted(by), keepReply: true })",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "workflow stopped by the main agent reads as stopped before finishing",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D610: a launch the list drops is unlisted at a moment before the list's",
+  "file": "src/workflow-runs.ts",
+  "find": ".all(at, by, ...newerArgs, ...dropArgs) as Array<{ run: string; session_id: string }>",
+  "replace": ".all(at - 1, by, ...newerArgs, ...dropArgs) as Array<{ run: string; session_id: string }>",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "workflow stopped by the main agent reads as stopped before finishing",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D632: the list drops the launches it names, not the one it does not (two workflows of one name)",
+  "file": "src/workflow-runs.ts",
+  "find": "const notNamed = listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''",
+  "replace": "const notNamed = listed.length > 0 ? ` AND task_id IN (${inList(listed.length)})` : ''",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "of two workflows of the same name",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D632: the list drops the launch it names (a relaunch's new task id)",
+  "file": "src/workflow-runs.ts",
+  "find": "const notNamed = listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''",
+  "replace": "const notNamed = listed.length > 0 ? ` AND task_id IN (${inList(listed.length)})` : ''",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "relaunched run that the client's list names under its new task id",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D610: the list drops the launch it names (a workflow still running after a /clear)",
+  "file": "src/workflow-runs.ts",
+  "find": "const notNamed = listed.length > 0 ? ` AND task_id NOT IN (${inList(listed.length)})` : ''",
+  "replace": "const notNamed = listed.length > 0 ? ` AND task_id IN (${inList(listed.length)})` : ''",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "goes on running reads open",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D632: a run reads by its first launch and not its newest (a relaunch's new task id)",
+  "file": "src/workflow-run-census.ts",
+  "find": "const newest = launchRows.length > 0 ? launchRows[launchRows.length - 1] : undefined",
+  "replace": "const newest = launchRows.length > 0 ? launchRows[0] : undefined",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "relaunched run that the client's list names under its new task id",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D543: the store closes a workflow's run when asked, through the library",
+  "file": "src/flat-store.ts",
+  "find": "if (runKind === RUN_CLOSE_KIND && typeof meta?.['run'] === 'string' && isWorkflowRun(this.db, this.treeId, meta['run'])) {",
+  "replace": "if (runKind === RUN_CLOSE_KIND && typeof meta?.['run'] === 'string' && false && isWorkflowRun(this.db, this.treeId, meta['run'])) {",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "external harness asking through the library",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D543: the store closes a workflow's run when asked, through the tools",
+  "file": "src/flat-store.ts",
+  "find": "if (runKind === RUN_CLOSE_KIND && typeof meta?.['run'] === 'string' && isWorkflowRun(this.db, this.treeId, meta['run'])) {",
+  "replace": "if (runKind === RUN_CLOSE_KIND && typeof meta?.['run'] === 'string' && false && isWorkflowRun(this.db, this.treeId, meta['run'])) {",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an agent asking through the tools to close a workflow's run is refused with the same reply",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D543: the refusal does not say when a workflow's run ends (library)",
+  "file": "src/workflow-run-close.ts",
+  "find": "it ends when the workflow finishes, when it is stopped, or when its session ends.'\n\nexport const WORKFLOW_RUN_CLOSE_REFUSAL_ENDED",
+  "replace": "it ends when the workflow finishes.'\n\nexport const WORKFLOW_RUN_CLOSE_REFUSAL_ENDED",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "external harness asking through the library",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D543: the refusal does not say when a workflow's run ends (tools)",
+  "file": "src/workflow-run-close.ts",
+  "find": "it ends when the workflow finishes, when it is stopped, or when its session ends.'\n\nexport const WORKFLOW_RUN_CLOSE_REFUSAL_ENDED",
+  "replace": "it ends when the workflow finishes.'\n\nexport const WORKFLOW_RUN_CLOSE_REFUSAL_ENDED",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an agent asking through the tools to close a workflow's run is refused with the same reply",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D706: a replayed subagent stop acts on nothing",
+  "file": "src/hooks/door-replay.ts",
+  "find": "await dispatch(e, input, ctx)",
+  "replace": "await (input['hook_event_name'] === 'SubagentStop' ? undefined : dispatch(e, input, ctx))",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "older server still holds the store",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D706: every replayed event is counted as cut, so the session gets a gap row",
+  "file": "src/hooks/door-replay.ts",
+  "find": "if (e.cut) {",
+  "replace": "if (true) {",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "older server still holds the store",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D706: the line for the next session counts one event too many",
+  "file": "src/persistence/held-events.ts",
+  "find": "${r.replayed} event${r.replayed === 1 ? '' : 's'}${whose}",
+  "replace": "${r.replayed + 1} event${r.replayed === 1 ? '' : 's'}${whose}",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "older server still holds the store",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D648: a session with no client process recorded is found gone at a later start",
+  "file": "src/session-ends.ts",
+  "find": "  const unended = db.prepare(\n    `SELECT ${columns} FROM session_registry s WHERE s.agent_id = '' AND s.pid IS NOT NULL AND s.ended IS NULL AND s.session_id != ?${kind}`,\n  ).all(self) as Array<SelfRow & { started_at: number }>\n  const held = holding.length === 0 ? [] : db.prepare(\n    `SELECT ${columns} FROM session_registry s WHERE s.session_id IN (${inList(holding.length)}) AND s.agent_id = '' AND s.pid IS NOT NULL AND COALESCE(s.ended, '') != ?${kind}`,\n  ).all(...holding, SESSION_GONE) as Array<SelfRow & { started_at: number }>\n  const seen = new Set<string>()\n  const rows = [...unended, ...held].filter((r) => (seen.has(r.session_id) ? false : (seen.add(r.session_id), true)))\n    .sort((a, b) => a.started_at - b.started_at || (a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0))\n  // The sessions the starting one continues (its /clear chain as the store\n  // links it, and the predecessor its start names, with that one's chain):\n  // the same conversation going on, never judged by its own start (D603).\n  const continued = new Set([...registryChainOf(db, self), ...(o.continues ?? []).flatMap((c) => registryChainOf(db, c))])\n  for (const r of rows) {\n    if (continued.has(r.session_id)) continue\n    const v = judgeSessionProcess({ host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null }, probe)",
+  "replace": "  const unended = db.prepare(\n    `SELECT ${columns} FROM session_registry s WHERE s.agent_id = '' AND s.ended IS NULL AND s.session_id != ?${kind}`,\n  ).all(self) as Array<SelfRow & { started_at: number }>\n  const held = holding.length === 0 ? [] : db.prepare(\n    `SELECT ${columns} FROM session_registry s WHERE s.session_id IN (${inList(holding.length)}) AND s.agent_id = '' AND s.pid IS NOT NULL AND COALESCE(s.ended, '') != ?${kind}`,\n  ).all(...holding, SESSION_GONE) as Array<SelfRow & { started_at: number }>\n  const seen = new Set<string>()\n  const rows = [...unended, ...held].filter((r) => (seen.has(r.session_id) ? false : (seen.add(r.session_id), true)))\n    .sort((a, b) => a.started_at - b.started_at || (a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0))\n  // The sessions the starting one continues (its /clear chain as the store\n  // links it, and the predecessor its start names, with that one's chain):\n  // the same conversation going on, never judged by its own start (D603).\n  const continued = new Set([...registryChainOf(db, self), ...(o.continues ?? []).flatMap((c) => registryChainOf(db, c))])\n  for (const r of rows) {\n    if (continued.has(r.session_id)) continue\n    const v = r.pid === null ? 'gone' as const : judgeSessionProcess({ host: r.host, pid: r.pid, start: r.proc_start, token: r.proc_start_token, ns: r.proc_ns ?? null }, probe)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "sessions from before beta.5 with no end recorded",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ },
+ {
+  "name": "D648: a session with no client process reads as one that could be checked",
+  "file": "src/session-ends.ts",
+  "find": "  if (row.pid == null) {",
+  "replace": "  if (row.pid == null && false) {",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "sessions from before beta.5 with no end recorded",
+  "note": "fx8-bind-continuity, 2026-11-27"
+ }
+]
