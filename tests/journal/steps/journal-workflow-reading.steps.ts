@@ -1042,7 +1042,6 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   // 15:10. The clock is the test's (the hook receives the recorded payload
   // as it is); every other event of the recording is a second after the one
   // before it.
-  const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
   const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
   const yesterday = (h: number, m: number): number => {
     const d = new Date(Date.now() - 86_400_000)
