@@ -11,11 +11,14 @@ export default defineConfig({
     // then fails), and keep GNT_SHARD_DIR out of LEAK_KEYS: it is how the
     // reporter reaches the workers.
     reporters: ['default', 'gherkin-node-test/vitest/reporter'],
+    // The whole run starts in a temp home, and the end of the run fails when
+    // anything was made under the real ~/.treecontext (tests/helpers/real-home-guard.ts).
     // In-process tests must not read the developer's agent profile or
     // treecontext seams (see the file for the incident it closes).
     // The second: the migration ladder an in-process openHookDb needs on a
     // fresh store (tests/helpers/hook-ladder.ts says why).
-    setupFiles: ['tests/helpers/scrub-ambient-env.ts', 'tests/helpers/hook-ladder.ts'],
+    globalSetup: ['tests/helpers/suite-home-global.ts'],
+    setupFiles: ['tests/helpers/suite-home.ts', 'tests/helpers/scrub-ambient-env.ts', 'tests/helpers/hook-ladder.ts'],
     // Charter scenarios that drive real subprocesses (the install wave, and
     // journal-policy's read-only capture gate) outlive the 5s default: the
     // ingestion loop alone polls on a 5s interval, so observing that it did

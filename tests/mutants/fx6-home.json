@@ -1,0 +1,173 @@
+[
+ {
+  "name": "D1190: a store created in the real home is not named",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  for (const n of after.stores) if (!before.stores.has(n)) out.push(`stores/${n}`)\n",
+  "replace": "  void after.stores\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "names a created store",
+  "note": "fx6-home, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a log created in the real home is not named",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  for (const n of after.logs) if (!before.logs.has(n)) out.push(`logs/${n}`)\n",
+  "replace": "  void after.logs\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "names a created store",
+  "note": "fx6-home, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a changed bindings file is not named",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "    else if (was !== s) out.push(`${f} (changed)`)\n",
+  "replace": "    else if (was !== s) void f\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "names a created store",
+  "note": "fx6-home, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: the bindings.d directory is not watched",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  for (const n of names(bd)) {",
+  "replace": "  for (const n of new Set<string>()) {",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "names a created store",
+  "note": "fx6-home, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: the run does not start in the suite home",
+  "file": "tests/helpers/suite-home-global.ts",
+  "find": "  enterHome(suite)\n",
+  "replace": "  void suite\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "os.homedir",
+  "note": "fx6-home, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a run that made something traced in the real home passes",
+  "file": "tests/helpers/suite-home-global.ts",
+  "find": "if (traced.length > 0 && process.env['TC_SUITE_HOME_GUARD'] !== 'off') {",
+  "replace": "if (false) {",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "a store made in the real home fails",
+  "note": "fx6-home, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: the per-file check writes no ledger",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "    if (traced.length > 0) appendLedger(suite, file, traced, 'claimed')\n",
+  "replace": "    void traced\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "writes a ledger line",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: an untraced entry is not ledgered as seen",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "    if (untraced.length > 0) appendLedger(suite, file, untraced, 'seen')\n",
+  "replace": "    void untraced\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "writes a ledger line",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a named exception is checked anyway",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  if (exempt) return null\n",
+  "replace": "  if (false) return null\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "named exception",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: shield/ is not watched",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  for (const n of after.shield) if",
+  "replace": "  for (const n of new Set<string>()) if",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "new shield/ file",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a new top-level entry is not named",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  for (const n of after.top) if (!before.top.has(n) && !handled.has(n)) out.push(n)\n",
+  "replace": "  void handled\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "new shield/ file",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: the start snapshot reads a missing home",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  const before = snapshotRealHome(real)\n  return () => {",
+  "replace": "  const before = snapshotRealHome(real + '-nowhere')\n  return () => {",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "writes a ledger line",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: an untraced entry fails the run",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "(claimed.includes(e) || isNewStoreDir(home, e) || traceEntry(home, e, needles) ? traced : untraced)",
+  "replace": "(true ? traced : untraced)",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "live session",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a traced entry only warns",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "(claimed.includes(e) || isNewStoreDir(home, e) || traceEntry(home, e, needles) ? traced : untraced)",
+  "replace": "(false ? traced : untraced)",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "a store made in the real home fails",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a changed file is traced",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "  if (entry.endsWith(' (changed)')) return false\n",
+  "replace": "  void entry\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "a changed file is never traced",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: the off switch leaks into the guard's own tests",
+  "file": "tests/real-home-guard.test.ts",
+  "find": "      delete process.env['TC_SUITE_HOME_GUARD']\n",
+  "replace": "  void 0\n",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "does not turn these tests red",
+  "note": "fx6-home pass 3, D1190, 2026-11-27"
+ },
+ {
+  "name": "D1190: a new directory under the real stores/ is not failed by name",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "claimed.includes(e) || isNewStoreDir(home, e) || traceEntry",
+  "replace": "claimed.includes(e) || traceEntry",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "a store made in the real home fails",
+  "note": "fx6-home pass 4, D1190 C-1, 2026-11-27"
+ },
+ {
+  "name": "D1190: the per-file check does not claim a product-made store",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": "claimed.includes(e) || isNewStoreDir(home, e) || traceEntry",
+  "replace": "claimed.includes(e) || traceEntry",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "writes a ledger line",
+  "note": "fx6-home pass 4, D1190 C-1, 2026-11-27"
+ },
+ {
+  "name": "D1190: a store file (not a directory) under stores/ counts as a store dir",
+  "file": "tests/helpers/real-home-guard.ts",
+  "find": ".isDirectory() } catch { return false }\n}",
+  "replace": ".isDirectory() || true } catch { return false }\n}",
+  "test": "tests/real-home-guard.test.ts",
+  "filter": "new plain file under stores",
+  "note": "fx6-home pass 4, D1190 C-1, 2026-11-27"
+ }
+]
