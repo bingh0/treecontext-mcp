@@ -7450,73 +7450,6 @@ D1141 2026-11-26 [I] amends D1140
   touches: D1140 D1065 D609 D802 D904 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the two owner questions of the fx5-lane review (round9/review-fx5-lane.md): if the branch resumes the subagent again after the take-back (no recording shows the client allowing it), what it does then is the branch's own lane, best effort, on the fence beside D1068; twin notes span the one lane within the same bound. Built as a lane's span (fork-owner.ts LaneSpan: laneSpanWithMoved, laneSessionsOfNote, `before` on the lane list), read by laneRowCounts, legSummaryOf, endingOf, the run export's summaries, the leg and key readers (runs.ts legSessionsOf, key-lookup.ts), post-tool-door legPointerFor, the note lookup (store.ts subagentHolder) and the twin marks (writer-heal.ts markLaneTwins, curated-index.ts), and by branchHeldMarksOf through the row's moment
 
-D1165 2026-11-26 [I] amends D1141
-  pre:   the list of lanes holds two lanes of one agent id (`D1141`'s fence: the branch resumes a subagent again after the original took it back; or a subagent ended before a `/branch` and messaged again in the branch, `D1168`) [I]
-  trig:  the list of lanes with no summary reads their row counts [I]
-  resp:  each lane's row count is its own, keyed by its registration's session and its agent id, never one lane's count shown for both; what else the branch's second lane reads (its sessions taking in the original's with no bound, its notes folding into the original's lane's, the branch's count line listing the lane taken back) stays on `D1141`'s fence, best effort [I]
-  sib:   none -- one count shown for two lanes is what this prevents, not a behaviour
-  serves: N33 N35
-  touches: D1141 D1140 D609 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's findings D-forks-5 and D-forks-6: the row count keyed by lane (subagent-endings.ts laneRowKey, read by flat-store.ts laneRowCounts and search-aside.ts laneList); movedFromOf and withMovedHistory not changed, since a hook reads them, and the state is fenced. For the owner: when one subagent shows as two lanes, each now shows its own row count
-
-D1166 2026-11-26 [I]
-  trig:  a user reports a subagent's rows missing from its lane after it was taken back from a branch of a branch [I]
-  resp:  a subagent moved on from a `/branch` to a branch of that branch, then taken back by the resumed original, reads its lane without the rows of the second branch: they carry no mark of the branch's time, and the lane's newest summary is not found when it was written there; they stay in the journal and are found by the subagent's agent id and by search; not promised [I]
-  ->     fence-deferred taken-back-from-branch-of-branch
-  serves: N33
-  touches: D1140 D1141 D1065 D904 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-2: fenced, not built in `0.1.0-beta.5` (fork-owner.ts returnedLanesOf and branchHeldMarksOf follow one link only); it needs two `/branch` while one subagent is live, then a resume of the original and a message to that subagent, and no recording shows it. For the owner: in that rare case the lane misses some rows, which search still finds
-
-D1167 2026-11-26 [I]
-  trig:  a user reports a subagent's rows missing from its lane after the original took it back and was then branched again [I]
-  resp:  once the resumed original has taken a subagent back from its first `/branch`, a second `/branch` of the original that moves the subagent on reads the lane without the rows the first branch wrote; they return to the lane if the original takes the subagent back again, and they stay in the journal, found by its agent id and by search; not promised [I]
-  ->     fence-deferred second-branch-after-take-back
-  serves: N33
-  touches: D1140 D1141 D1065 D904 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-3: fenced, not built in `0.1.0-beta.5` (the take-back's history is read for the registration's own /clear line only, fork-owner.ts withReturnedHistory); `D1140` names only the state where the lane is the original's again. For the owner: in that rare case the lane misses the first branch's rows, which search still finds
-
-D1168 2026-11-26 [I]
-  trig:  a subagent that had ended before a `/branch` is messaged again in the branch, its start made under the branch's session id [I]
-  resp:  it is recorded as a second lane under the branch, not revived in its first lane as `D608` and `D609` would have it: two registrations, no resume mark, both lanes in the branch's count line, each with its own row count (`D1165`); nothing is lost and no owner is wrong; not promised, and it reopens when a recording shows the client letting a branch message a subagent of the original [I]
-  ->     fence-deferred ended-subagent-messaged-in-branch
-  serves: N33 N35
-  touches: D608 D609 D637 D904 D896 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-4: the third outside review's F-8 found it and its triage (carbon/triage-F-alone.md) left it "by design (D637 parity)", a decision no ruling held until this row; `D637` is about /clear, where the client stops Agent-tool subagents, and at a `/branch` it stops nothing, so the parity does not hold and the case is fenced instead (subagent-endings.ts startOrResume unchanged). Before the next release, record one `/branch` followed by a message to a finished subagent. For the owner: one subagent may show as two lanes in that case
-D1170 2026-11-26 [I]
-  pre:   a server the client started serves a session under that client's process, its session matched by the process marker and kept (`D893`, the review's Finding `47`), and the marker now names another session [I]
-  trig:  the agent writes a note, a bookmark or a chapter summary through the tools [I]
-  resp:  the write follows the marker to the session it names only where the store shows the session it was filed under over or continued by that one: its end recorded (its end event, or a later start that found it gone), or the named session linked to it by a `/clear` or as its `/branch`; otherwise it stays with the session it was filed under, as before `D893`; so after a `/clear` or a `/resume` typed in the running client the writes go to the new session, and a session that starts under the same client process while the first goes on (a `claude agents` screen session, if it runs there) takes none of the first session's writes; the store is read for it once a write, only while the marker names another session [I]
-  sib:   none -- the original's later notes, bookmarks and chapter summaries filed for good under a session that rewrote its client's marker and ended, which no echo heals, is what this prevents, not a behaviour
-  serves: N33 N34
-  touches: D893 D888 D897 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's G-4 (gate findings B-1 and B-3): built as the gate proposed (server.ts resolveCcSession, session-ends.ts sessionGaveWayTo, one statement over the registration's `ended`, `session_chain:<named>` and `session_fork:<named>` kind `branch`). In every recorded world it equals the build before it; in the unrecorded one (a second session under the same client process while the first goes on) it equals main. The prompt hook does not rewrite a marker that names another session: fork-quick.ts forkCheckNeeded reads exactly that to send an old install's `/branch` to the fork pre-step (`D888`). A `/fork` copy continues nothing (the original goes on). Where neither the end nor the link reached the store (both held at the door), the writes stay with the first session until one lands, as main did. In the same-process world a write of the screen session's own agent over this server is filed under the original, as main did; which process the screen runs in is not recorded (`D897`)
-D1180 2026-11-26 [I]
-  pre:   a workflow's result arrives in a fork that an event named the original's work and so linked (`D888`), the run opened in the original [I]
-  trig:  the line beside the result is put together [I]
-  resp:  where the run came into the session by an event-linked fork, the line says the run was opened "before this session was forked", not "before this session's /clear" (the store holds no /clear link for that session) and not "/branch" (`D886`'s wording stays for a /branch) [I]
-  sib:   none -- a line that names a /clear the session never had is what this prevents, not a behaviour
-  serves: N33 N35
-  touches: D886 D888 D496 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-3: the line's wording only; workflow-result.ts sets `carriedByEvent` beside `carriedByBranch`, workflow-result-line.ts prints it
-
-D1181 2026-11-26 [I]
-  pre:   a background task's notification that no workflow run names (an Agent-tool subagent's, `D547`) meets a store another writer holds past the hook's budget [I]
-  trig:  the settling of that subagent cannot be written [I]
-  resp:  the capture gap the hook records says what was not done, "A background task's notification was not applied, so its subagent may read as still running.", and speaks of no workflow; where a workflow's result could not be closed the gap's words are `D314`'s, as before [I]
-  sib:   none -- a gap that says a workflow's run was not closed in a session that ran none is what this prevents, not a behaviour
-  serves: N33
-  touches: D314 D547 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding B-4: words only (user-prompt-door.ts chooses by `workflow`; DROPPED_TASK_NOTICE_LOST); a read before the write, as D1100 did for the list of tasks, is not built, the wait stays within the hook's budget
-
-D1182 2026-11-26 [I]
-  pre:   a workflow's result arrives, or the session that launched it exits right after it, while captured events of the last seconds wait in staging [I]
-  trig:  a reader looks at once, by export, search or plain SQL [I]
-  resp:  those events are not yet rows: they wait in the store and become rows when the next server on that store starts; nothing is lost; the server's shutdown drains nothing; the CHANGELOG, the README's limits and the fence say so [I]
-  ->     fence-deferred journal-catch-up-at-result-and-exit
-  sib:   none -- a last bounded drain at shutdown, or a promise in a document that the journal has caught up at the result or at exit, is what this prevents, not a behaviour
-  serves: N33
-  touches: D513 D514 D878
-# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding E-1: D513's "after a headless session's exit no captured event is left waiting outside the journal" and D514 are not built (the register says so, tests/journal/wip-register.ts); the fix is the words; a last drain at shutdown would be a build of its own
 D1150 2026-11-26 [I]
   pre:   two prompts of one turn that both wait beside the store (the upgrade's window, an outage), as a workflow's result and its relaunch's result, or a typed prompt and a background task's notification, which the client gives one prompt id [I]
   trig:  the drain replays what waited [I]
@@ -7534,40 +7467,7 @@ D1151 2026-11-26 [I]
   serves: N33 N34
   touches: D564 D1150 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding C-3, taking its preferable fix (the check) over the fence; built in hooks/gap-ledger.ts (tempPlaceTrusted, ledgerPaths) with the doctor's "Held events place" line (server/installer.ts); anyWaiting still looks at the raw paths, so an untrusted place costs a hook one more look and nothing more
-D1160 2026-11-26 [V] amends D256
-  resp:  when a valid pre-migration backup from an earlier run already sits at the backup name of a store about to migrate, the earlier copy is moved aside under `<backup>.earlier-<ms>-<8hex>` with its verdict sidecar, nothing deleted, and a fresh `VACUUM INTO` copy of the store as it is takes the usual name and gets its completion verdict as for any run; the old rule that kept the earlier copy and took none ran a migration with no copy of the store as it is when the store had been written since (a restore of the copy to go back to the earlier build, a server not yet restarted) [V]
-  ->     structural
-  serves: N12
-  touches: D256 D59 D995
-# the owner's words in D256 ("the goal is to always have a backup before any migration or schema update. if it didn't happen, that's a mistake or oversight"), applied to finding A-1 of the Fable gate (rounds 10, probes/zz-probe-gateA-backup-kept.test.ts). Built in prepareMigrationBackup (migrations.ts, setAsideEarlierBackup). The design scenario "a retry that finds an earlier backup sets it aside and copies the store as it is" (features/design/backup-lifecycle.feature) replaces "a retry that kept an earlier backup records no verdict"; its "kept byte for byte" holds under the earlier name
 
-D1161 2026-11-26 [I] amends D995
-  resp:  a copy set aside under D1160 is listed by `treecontext doctor` in its migration-backups section as an earlier pre-migration copy, with its size and age and a fix line saying it is safe to remove by hand after checking it is not needed; the sweep does not see it (it is no recognized backup), `stores rm` and `stores prune` remove it only together with its store (as they do a suspect file), nothing else deletes it, and its verdict sidecar goes with it [I]
-  ->     structural
-  serves: N12
-  touches: D995 D1160 D878
-# the coordinator's decision under the owner's delegation (`D878`): the gate's proposed fix named the doctor listing (listMigrationLeftovers, kind `earlier`, EARLIER_BACKUP_RE); the same disk-use note as the suspect file's. Repeated go-backs leave one earlier copy each; reclaiming them is by hand
-
-D1162 2026-11-26 [I]
-  resp:  a valid copy at the backup name that holds what this run's fresh copy holds (the same number of `nodes` rows, the same highest rowid and the same newest `updated_at`) is kept and this run's copy dropped, whether a concurrent starter published it moments ago or an earlier run took it of a store not written since; it is a twin of the store as this run found it, so the run that applies the ladder records its verdict against it [I]
-  ->     structural
-  serves: N12
-  touches: D1160 D256 D878
-# the coordinator's decision under the owner's delegation (`D878`), second pass after review fx6-backup R1: the first pass told an earlier run's copy from a concurrent starter's by whether it was found at the first look, and a starter arriving after the other's publish set a copy of the same moment aside. The three measures are the reviewer's. Tests: tests/persistence/migration-backup-earlier.test.ts ("a copy of a store not written since is kept", "first look follows")
-
-D1164 2026-11-26 [I]
-  resp:  a migration takes and validates its fresh copy under a temp name before it touches a copy already at the backup name; only then is an earlier copy linked under its earlier name (copied where the filesystem has no hard links), its verdict sidecar moved with it, and the fresh copy renamed over the backup name in one step, so the name is never empty; a run that finds the store advanced, or stops, leaves what was there; if the file at the name is no longer the one this run checked (another starter replaced it meanwhile) or is gone, the earlier name is withdrawn and the run looks again [I]
-  ->     structural
-  serves: N12
-  touches: D1160 D1162 D256 D878
-# the coordinator's decision under the owner's delegation (`D878`), second pass after review fx6-backup R1 and R2: the first pass set the copy aside before it copied the store, so a second starter that died, or found the store advanced, left the store to migrate with nothing at the backup name. Tests: tests/persistence/migration-backup-earlier.test.ts ("dies taking its copy", "reads the schema before the first commits", "two starters that both find the same earlier copy", "moved away while a starter checks it", "fails before the fresh copy lands")
-
-D1163 2026-11-26 [I]
-  resp:  migration `045` applied a second time (the schema marker set back by hand) to a store where a row has no capture number applies: the unique index on the capture number is dropped before the one pass that numbers every row by its rowid, and built again after it; the store ends with one number per row [I]
-  ->     structural
-  serves: N3
-  touches: D878
-# the coordinator's decision under the owner's delegation (`D878`), finding A-2 of the Fable gate (note; not reachable from a published build): the pass renumbered every row by rowid under the standing unique index and collided with the numbers given since. Test: tests/persistence/migration-backup-earlier.test.ts
 D1155 2026-11-26 [I] amends D888
   pre:   a workflow's subagents still working across a `/clear` (`D489`): the client's events carry the new session's id, and one of them reaches the journal before the new session's start has written its link (`D966`): this client's process marker still names the session the `/clear` ended, whose own registration reads ended by its client's end event given the reason `clear`, and no link continues it yet [I]
   trig:  that event (a subagent's tool result, its structured reply, its stop, or a new subagent's start) under the new session's id, which the store does not know [I]
@@ -7604,3 +7504,108 @@ D1158 2026-11-26 [I] amends D1157
   serves: N33 N34
   touches: D1157 D1155 D888 D966 D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the fx6-clear review's ORD-2: not built for beta.5; a fence line. Reaching it needs the client to deliver the old session's end after both a subagent's event and the new session's start, or an outage that holds the start; no recording shows the first
+
+D1160 2026-11-26 [V] amends D256
+  resp:  when a valid pre-migration backup from an earlier run already sits at the backup name of a store about to migrate, the earlier copy is moved aside under `<backup>.earlier-<ms>-<8hex>` with its verdict sidecar, nothing deleted, and a fresh `VACUUM INTO` copy of the store as it is takes the usual name and gets its completion verdict as for any run; the old rule that kept the earlier copy and took none ran a migration with no copy of the store as it is when the store had been written since (a restore of the copy to go back to the earlier build, a server not yet restarted) [V]
+  ->     structural
+  serves: N12
+  touches: D256 D59 D995
+# the owner's words in D256 ("the goal is to always have a backup before any migration or schema update. if it didn't happen, that's a mistake or oversight"), applied to finding A-1 of the Fable gate (rounds 10, probes/zz-probe-gateA-backup-kept.test.ts). Built in prepareMigrationBackup (migrations.ts, setAsideEarlierBackup). The design scenario "a retry that finds an earlier backup sets it aside and copies the store as it is" (features/design/backup-lifecycle.feature) replaces "a retry that kept an earlier backup records no verdict"; its "kept byte for byte" holds under the earlier name
+
+D1161 2026-11-26 [I] amends D995
+  resp:  a copy set aside under D1160 is listed by `treecontext doctor` in its migration-backups section as an earlier pre-migration copy, with its size and age and a fix line saying it is safe to remove by hand after checking it is not needed; the sweep does not see it (it is no recognized backup), `stores rm` and `stores prune` remove it only together with its store (as they do a suspect file), nothing else deletes it, and its verdict sidecar goes with it [I]
+  ->     structural
+  serves: N12
+  touches: D995 D1160 D878
+# the coordinator's decision under the owner's delegation (`D878`): the gate's proposed fix named the doctor listing (listMigrationLeftovers, kind `earlier`, EARLIER_BACKUP_RE); the same disk-use note as the suspect file's. Repeated go-backs leave one earlier copy each; reclaiming them is by hand
+
+D1162 2026-11-26 [I]
+  resp:  a valid copy at the backup name that holds what this run's fresh copy holds (the same number of `nodes` rows, the same highest rowid and the same newest `updated_at`) is kept and this run's copy dropped, whether a concurrent starter published it moments ago or an earlier run took it of a store not written since; it is a twin of the store as this run found it, so the run that applies the ladder records its verdict against it [I]
+  ->     structural
+  serves: N12
+  touches: D1160 D256 D878
+# the coordinator's decision under the owner's delegation (`D878`), second pass after review fx6-backup R1: the first pass told an earlier run's copy from a concurrent starter's by whether it was found at the first look, and a starter arriving after the other's publish set a copy of the same moment aside. The three measures are the reviewer's. Tests: tests/persistence/migration-backup-earlier.test.ts ("a copy of a store not written since is kept", "first look follows")
+
+D1163 2026-11-26 [I]
+  resp:  migration `045` applied a second time (the schema marker set back by hand) to a store where a row has no capture number applies: the unique index on the capture number is dropped before the one pass that numbers every row by its rowid, and built again after it; the store ends with one number per row [I]
+  ->     structural
+  serves: N3
+  touches: D878
+# the coordinator's decision under the owner's delegation (`D878`), finding A-2 of the Fable gate (note; not reachable from a published build): the pass renumbered every row by rowid under the standing unique index and collided with the numbers given since. Test: tests/persistence/migration-backup-earlier.test.ts
+
+D1164 2026-11-26 [I]
+  resp:  a migration takes and validates its fresh copy under a temp name before it touches a copy already at the backup name; only then is an earlier copy linked under its earlier name (copied where the filesystem has no hard links), its verdict sidecar moved with it, and the fresh copy renamed over the backup name in one step, so the name is never empty; a run that finds the store advanced, or stops, leaves what was there; if the file at the name is no longer the one this run checked (another starter replaced it meanwhile) or is gone, the earlier name is withdrawn and the run looks again [I]
+  ->     structural
+  serves: N12
+  touches: D1160 D1162 D256 D878
+# the coordinator's decision under the owner's delegation (`D878`), second pass after review fx6-backup R1 and R2: the first pass set the copy aside before it copied the store, so a second starter that died, or found the store advanced, left the store to migrate with nothing at the backup name. Tests: tests/persistence/migration-backup-earlier.test.ts ("dies taking its copy", "reads the schema before the first commits", "two starters that both find the same earlier copy", "moved away while a starter checks it", "fails before the fresh copy lands")
+
+D1165 2026-11-26 [I] amends D1141
+  pre:   the list of lanes holds two lanes of one agent id (`D1141`'s fence: the branch resumes a subagent again after the original took it back; or a subagent ended before a `/branch` and messaged again in the branch, `D1168`) [I]
+  trig:  the list of lanes with no summary reads their row counts [I]
+  resp:  each lane's row count is its own, keyed by its registration's session and its agent id, never one lane's count shown for both; what else the branch's second lane reads (its sessions taking in the original's with no bound, its notes folding into the original's lane's, the branch's count line listing the lane taken back) stays on `D1141`'s fence, best effort [I]
+  sib:   none -- one count shown for two lanes is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D1141 D1140 D609 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's findings D-forks-5 and D-forks-6: the row count keyed by lane (subagent-endings.ts laneRowKey, read by flat-store.ts laneRowCounts and search-aside.ts laneList); movedFromOf and withMovedHistory not changed, since a hook reads them, and the state is fenced. For the owner: when one subagent shows as two lanes, each now shows its own row count
+
+D1166 2026-11-26 [I]
+  trig:  a user reports a subagent's rows missing from its lane after it was taken back from a branch of a branch [I]
+  resp:  a subagent moved on from a `/branch` to a branch of that branch, then taken back by the resumed original, reads its lane without the rows of the second branch: they carry no mark of the branch's time, and the lane's newest summary is not found when it was written there; they stay in the journal and are found by the subagent's agent id and by search; not promised [I]
+  ->     fence-deferred taken-back-from-branch-of-branch
+  serves: N33
+  touches: D1140 D1141 D1065 D904 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-2: fenced, not built in `0.1.0-beta.5` (fork-owner.ts returnedLanesOf and branchHeldMarksOf follow one link only); it needs two `/branch` while one subagent is live, then a resume of the original and a message to that subagent, and no recording shows it. For the owner: in that rare case the lane misses some rows, which search still finds
+
+D1167 2026-11-26 [I]
+  trig:  a user reports a subagent's rows missing from its lane after the original took it back and was then branched again [I]
+  resp:  once the resumed original has taken a subagent back from its first `/branch`, a second `/branch` of the original that moves the subagent on reads the lane without the rows the first branch wrote; they return to the lane if the original takes the subagent back again, and they stay in the journal, found by its agent id and by search; not promised [I]
+  ->     fence-deferred second-branch-after-take-back
+  serves: N33
+  touches: D1140 D1141 D1065 D904 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-3: fenced, not built in `0.1.0-beta.5` (the take-back's history is read for the registration's own /clear line only, fork-owner.ts withReturnedHistory); `D1140` names only the state where the lane is the original's again. For the owner: in that rare case the lane misses the first branch's rows, which search still finds
+
+D1168 2026-11-26 [I]
+  trig:  a subagent that had ended before a `/branch` is messaged again in the branch, its start made under the branch's session id [I]
+  resp:  it is recorded as a second lane under the branch, not revived in its first lane as `D608` and `D609` would have it: two registrations, no resume mark, both lanes in the branch's count line, each with its own row count (`D1165`); nothing is lost and no owner is wrong; not promised, and it reopens when a recording shows the client letting a branch message a subagent of the original [I]
+  ->     fence-deferred ended-subagent-messaged-in-branch
+  serves: N33 N35
+  touches: D608 D609 D637 D904 D896 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D-forks-4: the third outside review's F-8 found it and its triage (carbon/triage-F-alone.md) left it "by design (D637 parity)", a decision no ruling held until this row; `D637` is about /clear, where the client stops Agent-tool subagents, and at a `/branch` it stops nothing, so the parity does not hold and the case is fenced instead (subagent-endings.ts startOrResume unchanged). Before the next release, record one `/branch` followed by a message to a finished subagent. For the owner: one subagent may show as two lanes in that case
+
+D1170 2026-11-26 [I]
+  pre:   a server the client started serves a session under that client's process, its session matched by the process marker and kept (`D893`, the review's Finding `47`), and the marker now names another session [I]
+  trig:  the agent writes a note, a bookmark or a chapter summary through the tools [I]
+  resp:  the write follows the marker to the session it names only where the store shows the session it was filed under over or continued by that one: its end recorded (its end event, or a later start that found it gone), or the named session linked to it by a `/clear` or as its `/branch`; otherwise it stays with the session it was filed under, as before `D893`; so after a `/clear` or a `/resume` typed in the running client the writes go to the new session, and a session that starts under the same client process while the first goes on (a `claude agents` screen session, if it runs there) takes none of the first session's writes; the store is read for it once a write, only while the marker names another session [I]
+  sib:   none -- the original's later notes, bookmarks and chapter summaries filed for good under a session that rewrote its client's marker and ended, which no echo heals, is what this prevents, not a behaviour
+  serves: N33 N34
+  touches: D893 D888 D897 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's G-4 (gate findings B-1 and B-3): built as the gate proposed (server.ts resolveCcSession, session-ends.ts sessionGaveWayTo, one statement over the registration's `ended`, `session_chain:<named>` and `session_fork:<named>` kind `branch`). In every recorded world it equals the build before it; in the unrecorded one (a second session under the same client process while the first goes on) it equals main. The prompt hook does not rewrite a marker that names another session: fork-quick.ts forkCheckNeeded reads exactly that to send an old install's `/branch` to the fork pre-step (`D888`). A `/fork` copy continues nothing (the original goes on). Where neither the end nor the link reached the store (both held at the door), the writes stay with the first session until one lands, as main did. In the same-process world a write of the screen session's own agent over this server is filed under the original, as main did; which process the screen runs in is not recorded (`D897`)
+
+D1180 2026-11-26 [I]
+  pre:   a workflow's result arrives in a fork that an event named the original's work and so linked (`D888`), the run opened in the original [I]
+  trig:  the line beside the result is put together [I]
+  resp:  where the run came into the session by an event-linked fork, the line says the run was opened "before this session was forked", not "before this session's /clear" (the store holds no /clear link for that session) and not "/branch" (`D886`'s wording stays for a /branch) [I]
+  sib:   none -- a line that names a /clear the session never had is what this prevents, not a behaviour
+  serves: N33 N35
+  touches: D886 D888 D496 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding D1-3: the line's wording only; workflow-result.ts sets `carriedByEvent` beside `carriedByBranch`, workflow-result-line.ts prints it
+
+D1181 2026-11-26 [I]
+  pre:   a background task's notification that no workflow run names (an Agent-tool subagent's, `D547`) meets a store another writer holds past the hook's budget [I]
+  trig:  the settling of that subagent cannot be written [I]
+  resp:  the capture gap the hook records says what was not done, "A background task's notification was not applied, so its subagent may read as still running.", and speaks of no workflow; where a workflow's result could not be closed the gap's words are `D314`'s, as before [I]
+  sib:   none -- a gap that says a workflow's run was not closed in a session that ran none is what this prevents, not a behaviour
+  serves: N33
+  touches: D314 D547 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding B-4: words only (user-prompt-door.ts chooses by `workflow`; DROPPED_TASK_NOTICE_LOST); a read before the write, as D1100 did for the list of tasks, is not built, the wait stays within the hook's budget
+
+D1182 2026-11-26 [I]
+  pre:   a workflow's result arrives, or the session that launched it exits right after it, while captured events of the last seconds wait in staging [I]
+  trig:  a reader looks at once, by export, search or plain SQL [I]
+  resp:  those events are not yet rows: they wait in the store and become rows when the next server on that store starts; nothing is lost; the server's shutdown drains nothing; the CHANGELOG, the README's limits and the fence say so [I]
+  ->     fence-deferred journal-catch-up-at-result-and-exit
+  sib:   none -- a last bounded drain at shutdown, or a promise in a document that the journal has caught up at the result or at exit, is what this prevents, not a behaviour
+  serves: N33
+  touches: D513 D514 D878
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-26, on the Fable gate's finding E-1: D513's "after a headless session's exit no captured event is left waiting outside the journal" and D514 are not built (the register says so, tests/journal/wip-register.ts); the fix is the words; a last drain at shutdown would be a build of its own
