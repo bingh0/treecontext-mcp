@@ -7624,3 +7624,103 @@ D1190 2026-11-27 [I]
   serves: N12
   touches: D878
 # the coordinator's decision under the owner's delegation (`D878`), 2026-11-27. Found 2026-11-26 by the owner's machine, not by the gate readers: about 2,850 stores (3.9 GB) made by the suite under the real home since 2026-11-22, named after the tests' temp project directories. Held by tests/real-home-guard.test.ts. Built in tests/helpers/real-home-guard.ts, suite-home-global.ts, suite-home.ts and vitest.config.ts. Second pass (H-11, the coordinator's decision under D878): fail on traced entries, warn on the rest, so a developer with live sessions gets a green run and a visible list; the snapshot covers every top-level entry and `shield/`, not a fixed list (`TC_SUITE_HOME_GUARD=off` turns the end-of-run failure off). Third pass (C-1, the stop rule): a leaked store is named `<temp basename>-<hash>` and its files rarely name the temp directory (4 of 25 sampled traced), and tracing by name needs the project directory the test has removed by the end of the run, so any new directory under the real `stores/` fails; a developer who opens a brand-new project in a live session during a run gets one red run with the reason; new logs and other files still only warn. Held by stores the product makes (resolveDbPath and FlatStore.open), not hand-written sidecars. The coordinator's decision under D878 on H-8: the shared suite home is accepted; each file's own redirect is not reworked.
+
+D1195 2026-11-27 [V] ratifies D1150
+  resp:  two prompts of one turn that wait beside the store are held and replayed as two: a held prompt is named by the client's prompt id and its text together, as `D1150` has it [V]
+  touches: D1150
+# the owner's answer of 2026-11-27 ("ratify all") to the list of the Fable gate's fix round (the coordinator's decisions under `D878`); one answer, one ratifies entry for each, as `D1110` to `D1136`
+
+D1196 2026-11-27 [V] ratifies D1151
+  resp:  the waiting events' place in the shared temp directory is used only where it is a real directory owned by this user with no group or other write, and the doctor names a place that fails, as `D1151` has it [V]
+  touches: D1151
+# as `D1195`
+
+D1197 2026-11-27 [V] ratifies D1155
+  resp:  a subagent's event under the new session id before a `/clear`'s start is the `/clear`'s, never a fork's: the `/clear` link is written then, with no fork link and no late registration, as `D1155` has it [V]
+  touches: D1155
+# as `D1195`
+
+D1198 2026-11-27 [V] ratifies D1156
+  resp:  the `/clear` link is written in the start's admission write, before the start settles, notices or reads anything, and the marker is rewritten only after it, as `D1156` has it [V]
+  touches: D1156
+# as `D1195`
+
+D1199 2026-11-27 [V] ratifies D1157
+  resp:  a fork link an event recorded for what was a `/clear` is mended at the `/clear`'s start: what it moved goes back, the link goes, and the `/clear` link is written, as `D1157` has it [V]
+  touches: D1157
+# as `D1195`
+
+D1200 2026-11-27 [V] ratifies D1158
+  resp:  a `/clear` whose old session's end arrives after the new session's start, or whose start is held and replayed, may still read as a fork; not promised, fenced, as `D1158` has it [V]
+  touches: D1158
+# as `D1195`
+
+D1201 2026-11-27 [V] ratifies D1161
+  resp:  a pre-migration copy set aside as an earlier one is listed by the doctor with its size and age, and removed only by hand or with its store, as `D1161` has it [V]
+  touches: D1161
+# as `D1195`
+
+D1202 2026-11-27 [V] ratifies D1162
+  resp:  a valid copy at the backup name that holds what the store holds now is kept as this run's twin and the fresh copy dropped, as `D1162` has it [V]
+  touches: D1162
+# as `D1195`
+
+D1203 2026-11-27 [V] ratifies D1163
+  resp:  migration `045` applied a second time numbers every row once, the unique index dropped before the pass and built again after it, as `D1163` has it [V]
+  touches: D1163
+# as `D1195`
+
+D1204 2026-11-27 [V] ratifies D1164
+  resp:  a migration takes and validates its fresh copy before it touches the copy at the backup name, so the name is never left empty, as `D1164` has it [V]
+  touches: D1164
+# as `D1195`
+
+D1205 2026-11-27 [V] ratifies D1165
+  resp:  each lane's row count is its own, keyed by its registration's session and its agent id; what else the branch's second lane reads stays best effort, as `D1165` has it [V]
+  touches: D1165
+# as `D1195`
+
+D1206 2026-11-27 [V] ratifies D1166
+  resp:  a subagent taken back from a branch of a branch reads its lane without the second branch's rows; not promised, fenced, as `D1166` has it [V]
+  touches: D1166
+# as `D1195`
+
+D1207 2026-11-27 [V] ratifies D1167
+  resp:  a second `/branch` after a take-back reads the lane without the first branch's rows; not promised, fenced, as `D1167` has it [V]
+  touches: D1167
+# as `D1195`
+
+D1208 2026-11-27 [V] ratifies D1168
+  resp:  a subagent that ended before a `/branch` and is started again in the branch is a second lane under the branch; not promised otherwise, fenced, as `D1168` has it [V]
+  touches: D1168
+# as `D1195`
+
+D1209 2026-11-27 [V] ratifies D1170
+  resp:  a tool-written row follows the process marker to the session it names only where the store shows the session it was filed under over or continued by that one, as `D1170` has it [V]
+  touches: D1170
+# as `D1195`
+
+D1210 2026-11-27 [V] ratifies D1175
+  resp:  a main agent's reply is a row of its own where a turn of the developer was captured between it and the earlier identical reply, in the drain and in a merge, as `D1175` has it [V]
+  touches: D1175
+# as `D1195`
+
+D1211 2026-11-27 [V] ratifies D1180
+  resp:  the line beside a workflow's result says a run that came by an event-linked fork was opened before this session was forked, as `D1180` has it [V]
+  touches: D1180
+# as `D1195`
+
+D1212 2026-11-27 [V] ratifies D1181
+  resp:  the capture gap for a background task's notification that could not be applied says so and speaks of no workflow, as `D1181` has it [V]
+  touches: D1181
+# as `D1195`
+
+D1213 2026-11-27 [V] ratifies D1182
+  resp:  the events captured as a workflow's result arrives or a session exits become rows when the next server on that store starts; `D513` and `D514` are not built, fenced, as `D1182` has it [V]
+  touches: D1182
+# as `D1195`
+
+D1214 2026-11-27 [V] ratifies D1190
+  resp:  the test suite runs in one temp home, and a run in which a new store directory appears under the real home fails, naming it, as `D1190` has it [V]
+  touches: D1190
+# as `D1195`
