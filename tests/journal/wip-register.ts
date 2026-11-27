@@ -295,6 +295,30 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // heard from it, from main-agent-works-alongside; it reads stopped before
     // finishing once the client's list drops its workflow, from
     // workflow-stopped-by-tool).
+    // Unit fx8-bind-continuity (2026-11-27) bound, from the recordings that
+    // existed: D610's stop by the main agent (workflow-stopped-by-tool), the
+    // /clear row "goes on running" (terminal-clear-stop-restart step A), D632's
+    // two workflows of one name and the relaunch listed under its new task id
+    // (two-workflows-one-name-one-stopped, workflow-stopped-and-relaunched),
+    // D543's refusal through the library and the tools, D706's upgrade window
+    // (workflow-3-subagents-2-calls through a schema-37 store), and D648's 40
+    // sessions (tests/fixtures/installs/0.1.0-beta.4/sessions-40, a store the
+    // published beta.4 wrote). Held on a PRODUCT DEFECT, the scenario right and
+    // the build not, each with its held step written as the ruling says it
+    // (workflowContinuityFx8HeldDefiner, tests/journal/steps/
+    // journal-workflow-continuity-fx8.steps.ts) and left unregistered:
+    //  - D524: the run read says "launched: 2 times" with the first launch's
+    //    moment (opened_at) and the last result's (closed_at), not the moment
+    //    of the relaunch (rows 3|2|1 and the finished run relaunched);
+    //  - D616: a relaunch before any list does not settle the earlier launch's
+    //    unfinished subagents at the relaunch; they read "not yet ended" until
+    //    the relaunch's result (src/subagent-endings.ts, settleLiveLanesOfRun,
+    //    "accepted for now");
+    //  - D603, D604, D789 against D373: a /restart is a resume, and a resume's
+    //    start hands the agent the lane's own thread (the line "re-orients on
+    //    the main lane's own thread", the lane's chapter summary and bookmark,
+    //    or "it starts fresh"), where the scenarios say no re-orientation, 0
+    //    chapter summaries and 0 bookmarks. The owner decides which ruling stands.
     // Still held open:
     //  - "<run> is still closed by hand through the tools": rows 1 and 2
     //    run bound in the charter (a listed outline's rows whose steps all
@@ -421,27 +445,22 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     scenarios: [
       "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
-      "sessions from before beta.5 with no end recorded are left as they are at the first beta.5 session start",
       "a session that ends with the reason <reason> while its workflow's run is open leaves the run open",
       "a compaction while a workflow runs leaves the run's lanes and counts as they were",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
       "a workflow launched before a /clear that <event> reads <reads> when the new session's list <list>",
-      "of two workflows of the same name, only the one whose task id the client's list drops reads stopped before finishing",
-      "a relaunched run that the client's list names under its new task id stays open",
       "a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice",
       "a relaunch of a finished run with all 3 replayed reads as one run launched twice",
       "a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch",
       "a /restart that reports the same session id afterwards is the same conversation going on",
       "a /restart is not read as an unrelated conversation",
       "<run> is still closed by hand through the tools",
-      "<asker> asking <door> to close a workflow's run is refused with the same reply",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",
       "a workflow's run that has ended is open again when it is relaunched",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
       "a lane whose reply the records do not tie to its subagent is left without a summary",
-      "a workflow that runs while an older server still holds the store after install --force is journaled as if there had been no upgrade",
       "a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call",
       "on a disk with no room left the notes agents chose to write are what remain",
       // The D564, D579 and D645 outlines became plain scenarios at their row

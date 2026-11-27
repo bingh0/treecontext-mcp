@@ -93,22 +93,22 @@ export interface WorkflowEndsWorld extends CaptureWorld {
 }
 
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
-const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+export const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
 
 /** A moment of yesterday, local time, in unix seconds. */
-const yesterdayLocal = (hour: number, minute = 0): number => {
+export const yesterdayLocal = (hour: number, minute = 0): number => {
   const d = new Date(Date.now() - 86_400_000)
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute, 0).getTime() / 1000
 }
 
-const sql = <T>(w: CaptureWorld, query: string, ...params: Array<string | number>): T[] => {
+export const sql = <T>(w: CaptureWorld, query: string, ...params: Array<string | number>): T[] => {
   const db = new DatabaseSync(w.dbPath!, { readOnly: true })
   try { return db.prepare(query).all(...params) as T[] } finally { db.close() }
 }
 
 /** Claude Code firing the recorded lines `from` to `to` (inclusive), each
  *  received by its hook one second after the one before, the first at `at`. */
-function fire(w: CaptureWorld, events: Array<Record<string, unknown>>, from: number, to: number, at: number, opts: { client?: 'passing'; lingering?: { onClient: (pid: number) => void } } = {}): string[] {
+export function fire(w: CaptureWorld, events: Array<Record<string, unknown>>, from: number, to: number, at: number, opts: { client?: 'passing'; lingering?: { onClient: (pid: number) => void } } = {}): string[] {
   const out: string[] = []
   for (let i = from; i <= to; i++) out.push(...replayRecordedSession(w, events, { lines: (l) => l === i, env: clockAt(at + (i - from)), ...opts }).flatMap((r) => r.stdout))
   return out
@@ -125,7 +125,7 @@ async function readSession(w: CaptureWorld, session: string): Promise<Record<str
 
 /** The moment the store holds for a session's end event: when its hook
  *  received it (the held event), held to the clock the step set. */
-function endMomentOf(w: CaptureWorld, session: string, clock: number): number {
+export function endMomentOf(w: CaptureWorld, session: string, clock: number): number {
   const [e] = sql<{ received_at: number }>(w, "SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ?", session)
   expect(e, `the store holds no end event of ${session}`).toBeDefined()
   expect(e!.received_at - clock).toBeGreaterThanOrEqual(0)
@@ -135,7 +135,7 @@ function endMomentOf(w: CaptureWorld, session: string, clock: number): number {
 
 /** The moment of a session's start as the store holds it (its own
  *  registration's), held to the clock the step set. */
-function startMomentOf(w: CaptureWorld, session: string, clock: number): number {
+export function startMomentOf(w: CaptureWorld, session: string, clock: number): number {
   const [r] = sql<{ started_at: number }>(w, "SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''", session)
   expect(r, `${session} has no registration`).toBeDefined()
   expect(r!.started_at - clock).toBeGreaterThanOrEqual(0)
@@ -144,7 +144,7 @@ function startMomentOf(w: CaptureWorld, session: string, clock: number): number 
 }
 
 /** The context a session start's hook handed the agent, from its output. */
-const contextOf = (stdout: readonly string[]): string => {
+export const contextOf = (stdout: readonly string[]): string => {
   for (const o of stdout) {
     const ctx = (hookJson(o)?.['hookSpecificOutput'] as Record<string, unknown> | undefined)?.['additionalContext']
     if (typeof ctx === 'string') return ctx
@@ -153,7 +153,7 @@ const contextOf = (stdout: readonly string[]): string => {
 }
 
 /** The recording's one workflow and the agents it starts, named in order. */
-function workflowOf(events: Array<Record<string, unknown>>, upTo: number): { run: string; task: string; names: Record<string, string> } {
+export function workflowOf(events: Array<Record<string, unknown>>, upTo: number): { run: string; task: string; names: Record<string, string> } {
   const launches = events.slice(0, upTo + 1).flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)
   expect(launches, 'not one workflow launch in the replayed part').toHaveLength(1)
   const started = events.slice(0, upTo + 1).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
@@ -161,7 +161,7 @@ function workflowOf(events: Array<Record<string, unknown>>, upTo: number): { run
 }
 
 /** An agent reading a run through the tools at the moment named. */
-async function readRunAt(w: CaptureWorld, run: string, at: number): Promise<Record<string, unknown>> {
+export async function readRunAt(w: CaptureWorld, run: string, at: number): Promise<Record<string, unknown>> {
   const client = await mcpOver(w)
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
@@ -170,14 +170,14 @@ async function readRunAt(w: CaptureWorld, run: string, at: number): Promise<Reco
   } finally { vi.useRealTimers() }
 }
 
-interface RunHead { facts: Record<string, unknown>; named: Array<{ agent_id: string; outcome: string }> }
-const headOf = (read: Record<string, unknown>): RunHead => {
+export interface RunHead { facts: Record<string, unknown>; named: Array<{ agent_id: string; outcome: string }> }
+export const headOf = (read: Record<string, unknown>): RunHead => {
   const head = read['run_read'] as RunHead | undefined
   expect(head, `the read of the run holds no run_read: ${JSON.stringify(read).slice(0, 400)}`).toBeDefined()
   return head!
 }
-interface LaneOfRead { agent_id: string; outcome: string; settledAt: number | null; settledBy: string | null }
-const lanesOf = (read: Record<string, unknown>): LaneOfRead[] => (read['lanes'] as LaneOfRead[] | undefined) ?? []
+export interface LaneOfRead { agent_id: string; outcome: string; settledAt: number | null; settledBy: string | null }
+export const lanesOf = (read: Record<string, unknown>): LaneOfRead[] => (read['lanes'] as LaneOfRead[] | undefined) ?? []
 
 // ── The recordings ────────────────────────────────────────────────
 
@@ -279,7 +279,7 @@ async function afterClearFires(w: WorkflowEndsWorld, to: number): Promise<void> 
 
 /** A subagent's rows as the store holds them, oldest first: each a tool
  *  call ("Tool: <name>") or its summary row, with its session and moment. */
-function laneRowsOf(w: WorkflowEndsWorld, agent: string): Array<{ what: string; session: string; at: number }> {
+export function laneRowsOf(w: WorkflowEndsWorld, agent: string): Array<{ what: string; session: string; at: number }> {
   return sql<{ content: string; kind: string | null; session_key: string; created_at: number }>(w,
     "SELECT content, json_extract(metadata_json, '$.kind') AS kind, session_key, created_at FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid", agent)
     .map((r) => ({ what: r.kind === 'subagent-summary' ? 'summary' : String(r.content).split('\n')[0]!, session: r.session_key, at: r.created_at }))
@@ -288,7 +288,7 @@ function laneRowsOf(w: WorkflowEndsWorld, agent: string): Array<{ what: string; 
 /** What the recording has a subagent send that the store keeps as a row of
  *  its lane, in the order sent, from line `from` on: each call's
  *  PostToolUse and its stop. */
-function recordedLaneOf(events: Array<Record<string, unknown>>, agent: string, from = 0, to = events.length - 1): Array<{ what: string; session: string }> {
+export function recordedLaneOf(events: Array<Record<string, unknown>>, agent: string, from = 0, to = events.length - 1): Array<{ what: string; session: string }> {
   return events.slice(from, to + 1).flatMap((e) => {
     if (e['agent_id'] !== agent) return []
     if (e['hook_event_name'] === 'PostToolUse') return [{ what: `Tool: ${String(e['tool_name'])}`, session: String(e['session_id']) }]
@@ -299,7 +299,7 @@ function recordedLaneOf(events: Array<Record<string, unknown>>, agent: string, f
 
 /** The one registration of a subagent: in the session it started in, at
  *  its start. */
-function oneLaneOf(w: WorkflowEndsWorld, agent: string): { session_id: string; started_at: number } {
+export function oneLaneOf(w: WorkflowEndsWorld, agent: string): { session_id: string; started_at: number } {
   const regs = sql<{ session_id: string; started_at: number }>(w, 'SELECT session_id, started_at FROM session_registry WHERE agent_id = ?', agent)
   expect(regs, `${agent} has exactly one lane`).toHaveLength(1)
   return regs[0]!
