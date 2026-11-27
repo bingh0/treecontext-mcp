@@ -17,6 +17,7 @@ import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
+import { openRunWorld, briefFor } from '../run-world.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS, type ReplayedEvent } from '../standins.js'
 import { NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, OUTCOME_NO_STOP, OUTCOME_LIVE, RESUMED_KIND } from '../../../src/subagent-endings.js'
 import { WORKFLOW_SUBAGENT_TYPE, workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
@@ -520,6 +521,57 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     expect(mark, 'the mark of the resume is in the lane').toBeGreaterThan(-1)
     expect(lane.slice(mark + 1).map((x) => x.use)).toEqual(r.calls)
     expect(lane.slice(0, mark).map((x) => x.use)).not.toContain(r.calls[0])
+  })
+
+  // ── D328: a briefed leg whose stop event never came reads as live ───
+  // r-legs (2.1.332): the Agent-tool builder (subagent_type builder, a
+  // 30 s pause) starts and makes its first call; its stop is not replayed.
+  // The run "r1", its key "login-form" and the brief for the builder role
+  // are the harness's, written through the library; the recorded session's
+  // own brief rows (run login-rework) are not replayed. Each replayed line
+  // is received by its hook at the moment the scenario names: the start
+  // 2 hours ago, the call (its last write) 90 minutes ago.
+  reg.define(/^a builder leg under the run "(r1)" and the key "(login-form)", started (2) hours ago with its last write (90) minutes ago, no stop event sent and nothing yet showing it is no longer running$/, async (w: WorkflowsWorld, run: unknown, key: unknown, hours: unknown, minutes: unknown) => {
+    const events = recordedSession(FX9_VERSION, 'r-legs.ndjson')
+    const start = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'builder')
+    expect(start).toBeGreaterThan(-1)
+    const agent = String(events[start]!['agent_id'])
+    const launch = events.findIndex((e, i) => i < start && e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Agent' && (e['tool_input'] as Record<string, unknown>)['subagent_type'] === 'builder')
+    const launched = events.findIndex((e, i) => i > start && e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent' && (e['tool_input'] as Record<string, unknown>)['subagent_type'] === 'builder')
+    const callPre = events.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['agent_id'] === agent && e['tool_name'] === 'Bash')
+    const callPost = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === agent && e['tool_name'] === 'Bash')
+    expect([launch, launched, callPre, callPost].every((i) => i > -1)).toBe(true)
+    expect(events.some((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === agent), 'the recording ends it later; its stop is not replayed here').toBe(true)
+    const now = Math.floor(Date.now() / 1000)
+    const startAt = now - Number(hours) * 3600
+    const lastAt = now - Number(minutes) * 60
+    const at: Record<number, number> = { [launch]: startAt - 1, [start]: startAt, [launched]: startAt + 1, [callPre]: startAt + 2, [callPost]: lastAt }
+    await openRunWorld(w)
+    await w.store!.openRun({ run: String(run), by: 'harness', at: startAt - 600 })
+    await briefFor(w, 'builder', String(run), String(key), { at: startAt - 300 })
+    for (const i of [0, 1, launch, start, launched, callPre, callPost]) {
+      replayRecordedSession(w, events, { lines: (l) => l === i, env: i in at ? hookClockAt(at[i]!) : hookClockAt(startAt - 400 + i) })
+    }
+    await drainStaging(w)
+    ;(w as WorkflowsWorld & { leg?: { agent: string; startAt: number; lastAt: number; run: string; key: string } }).leg = { agent, startAt, lastAt, run: String(run), key: String(key) }
+  })
+
+  reg.define(/^the harness looks up the key "(login-form)" on the run "(r1)"$/, (w: WorkflowsWorld, key: unknown, run: unknown) => {
+    ;(w as WorkflowsWorld & { lookup?: unknown }).lookup = w.store!.lookupKey({ run: String(run), key: String(key) })
+  })
+
+  reg.define(/^the harness sees the builder leg as live, with its start (2) hours ago and its last write (90) minutes ago in the run's facts$/, (w: WorkflowsWorld, hours: unknown, minutes: unknown) => {
+    const leg = (w as WorkflowsWorld & { leg?: { agent: string; startAt: number; lastAt: number } }).leg!
+    const l = (w as WorkflowsWorld & { lookup?: { legs: Array<{ agentId: string; state: string; startedAt: number; lastWriteAt: number | null }>; facts: { asOf: number } } }).lookup!
+    const found = l.legs.filter((g) => g.agentId === leg.agent)
+    expect(found, 'the builder leg is one of the run\'s legs').toHaveLength(1)
+    expect([found[0]!.state, Math.floor(found[0]!.startedAt), Math.floor(found[0]!.lastWriteAt!)]).toEqual(['live', leg.startAt, leg.lastAt])
+    expect(Math.abs(l.facts.asOf - found[0]!.startedAt - Number(hours) * 3600)).toBeLessThan(60)
+    expect(Math.abs(l.facts.asOf - found[0]!.lastWriteAt! - Number(minutes) * 60)).toBeLessThan(60)
+    // The file: no stop, no ending, and the lane's newest row is the call the client made 90 minutes ago.
+    const [r] = sql<{ started_at: number; stopped_at: number | null; ended: string | null }>(w, 'SELECT started_at, stopped_at, ended FROM session_registry WHERE agent_id = ?', leg.agent)
+    expect([Math.floor(r!.started_at), r!.stopped_at, r!.ended]).toEqual([leg.startAt, null, null])
+    expect(Math.floor(sql<{ t: number }>(w, "SELECT MAX(created_at) AS t FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", leg.agent)[0]!.t)).toBe(leg.lastAt)
   })
 }
 

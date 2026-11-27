@@ -277,5 +277,32 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "with 1 subagents and 2 agents writing at once",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D328: a leg with no stop event reads as ended without a stop event while it is live",
+  "file": "src/key-lookup.ts",
+  "find": "  const state: LegState['state'] = isLiveLeg(leg) ? 'live'",
+  "replace": "  const state: LegState['state'] = leg.startedAt < 1e12 ? OUTCOME_NO_STOP",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "until it is settled, a subagent whose stop",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D328: a live leg's last write is not read",
+  "file": "src/key-lookup.ts",
+  "find": "legStateOf(leg, isLiveLeg(leg) ? lastWriteOf(db, treeId, leg) : null,",
+  "replace": "legStateOf(leg, null,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "until it is settled, a subagent whose stop",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D328: a leg's start is the moment of its last write",
+  "file": "src/key-lookup.ts",
+  "find": "state, keyless: isKeylessLeg(leg), checkpointsWritten, startedAt: leg.startedAt, lastWriteAt,",
+  "replace": "state, keyless: isKeylessLeg(leg), checkpointsWritten, startedAt: lastWriteAt ?? leg.startedAt, lastWriteAt,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "until it is settled, a subagent whose stop",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  }
 ]

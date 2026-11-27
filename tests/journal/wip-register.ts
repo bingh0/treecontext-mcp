@@ -218,6 +218,23 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // its events received at moments the binding sets). D560's outline stays
     // listed for its row 1|2|1 (one subagent beside a main agent at work:
     // no recording).
+    // Unit fx9-bind-workflows (2026-11-27), from the 25 sessions a script typed
+    // (D1223, tests/fixtures/claude-code-hooks/2.1.332): bound D487/D521's
+    // 0-subagent row (r1), D509's rows 2 and 3 (r2), D525's row 1|2 and its
+    // identical-call scenario (r5, r6), D527's rows 0|1 and 1|0 (r7), D483 and
+    // D484 (r9), D495 (r11), D536's rows 0|0|1 and 1|1|2 (r12), D607/D608's
+    // failure then resume (r13), D560's row 1|2|1 (r14), D328's live leg
+    // (r-legs), and the D608 Given now asserts the lane reads live after the
+    // resume. Still listed, each reported: D511 and D537 (r3, r4: the insert
+    // replies and twin rows need the server-driven replay; not yet bound);
+    // D527's grouping scenario (HELD ON A PRODUCT GAP: nothing in src/ reads a
+    // run file's phase, so no read shows "started by B" or "unknown";
+    // tests/journal/steps/journal-workflows-fx9-held.steps.ts, unregistered);
+    // D494's outline (r10: the client's turn-limited subagent's transcript ends
+    // with its tool result, never an assistant message, and the subagent that
+    // "ended before any call" tried one the client refused); D328's cut-never
+    // scenario (needs a beta.4 store), its next-session-start scenario and
+    // D594 (no recording).
     scenarios: [
       "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",
       "no subagent's lane is left without the identical call its subagent made",
@@ -245,7 +262,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a resumed subagent keeps its one lane and is counted once",
       "a subagent that stalls after <calls> tool calls and is started again reads as two subagents",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
-      "until it is settled, a subagent whose stop event never came reads as live with its start and last write",
       "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
