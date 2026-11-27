@@ -272,7 +272,13 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   # ---- a /restart (D603, D604)
 
-  @D603
+  # Held (@todo, fx8 round): the build and the rulings disagree. A resume's start hands the agent the
+  # lane's own thread (D373: "at a startup, a resume or after a compaction alike"): the line "re-orients on
+  # the main lane's own thread", then the lane's chapter summary and live bookmark, or "it starts fresh".
+  # D603 and D789 say a /restart is handed no re-orientation packet, and D604 says 0 chapter summaries,
+  # 0 bookmarks and 0 recent turns. The client reports a /restart as a resume, so the hook cannot tell it
+  # from a /resume. The owner decides which ruling stands; the steps are written as D603 and D604 say.
+  @D603 @todo
   Scenario: a /restart that reports the same session id afterwards is the same conversation going on
     Given a Claude Code session "S1" with history in the journal, no work running in the background, an update of the client installed, and its last captured events staged and not yet in the store
     When the developer runs /restart and the client restarts and resumes the session, reporting the same session id
@@ -281,7 +287,8 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And an agent that reads the session's history sees the rows from before and after the restart as one thread, under the session "S1"
     And a reader of the store by plain SQL finds every event captured before the restart in the store before any event of the resumed session
 
-  @D604
+  # Held (@todo, fx8 round): the same conflict between D373 and D604 as the scenario above.
+  @D604 @todo
   Scenario: a /restart is not read as an unrelated conversation
     Given a Claude Code session "S1" with history in the journal, a chapter summary and a bookmark, and no work running in the background
     When the developer runs /restart to apply an update of the client and the client resumes the session under the same session id "S1"

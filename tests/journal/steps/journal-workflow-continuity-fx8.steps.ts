@@ -36,6 +36,8 @@
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
+import { mcpOver, parseTool } from '../world.js'
+import { CHAPTER_HOWTO, CHAPTER_NUDGE } from '../../../src/checkpoints.js'
 import { recordedSession, clientRunFilesBeside } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
@@ -63,6 +65,8 @@ export interface Fx8World extends WorkflowEndsWorld {
   fxBeside?: string[]
   /** What the close refused: the library's error. */
   fxRefusal?: unknown
+  /** A /restart scenario: what its session's start handed the agent, the moments, the checkpoints' texts. */
+  fxRestart?: { context: string; at: Record<string, number>; chapter?: string; bookmark?: string; turn?: string; lastPrompt: string }
 }
 
 const BASE = (): number => yesterdayLocal(10)
@@ -604,6 +608,198 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(sql(w, 'SELECT DISTINCT agent_id FROM session_registry WHERE workflow_run = ?', first!.run)).toHaveLength(first!.agents.length + second!.agents.length)
     // The earlier launch's two interrupted lanes still read as theirs: not reused for the new work.
     for (const name of ['s2', 's3']) expect(sql(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', w.weRun!.names[name]!)).toHaveLength(1)
+  })
+
+  // ── a /restart (D603, D604) ───────────────────────────────────────
+  // terminal-clear-stop-restart (2.1.327), the whole recording up to step C:
+  // the session "S1" is the one the /clear at line 27 started (675f18), its
+  // marker B workflow stopped from the /workflows view, the Stop at 97 listing
+  // no task; step C's /restart is line 99, SessionStart with the source
+  // "resume" and the same session id, with no SessionEnd before it. Lines 100
+  // to 104 are the resumed session's next turn (marker C2).
+  const RESTARTED = { version: '2.1.327', file: 'terminal-clear-stop-restart.ndjson' }
+  const RESTART_LINE = 99
+  const RESTART_AFTER = 104
+
+  /** The recorded lines `from` to `to`, line i received at `t0 + i - from + offset`. */
+  const fireFrom = (w: Fx8World, from: number, to: number, at: number): string[] => fire(w, w.fxRec!.events, from, to, at)
+
+  /** S1 as step C finds it: the recording up to the line before the
+   *  restart. `checkpoints` puts a chapter summary and a bookmark into the
+   *  history after marker B and before marker C's turn; `staged` leaves the
+   *  last captured events (the lines of marker C and what the client sent
+   *  after) in the staging place, not yet in the store. */
+  async function restartableSession(w: Fx8World, o: { checkpoints: boolean; staged: boolean }): Promise<void> {
+    await openCaptureWorld(w)
+    w.fxRec = open(RESTARTED.version, RESTARTED.file)
+    const events = w.fxRec.events
+    // The recording as the client sent it: the restart is a resume under the same session id, after a Stop that lists no task.
+    expect(events[RESTART_LINE]).toMatchObject({ hook_event_name: 'SessionStart', source: 'resume' })
+    expect(events[RESTART_LINE]!['session_id']).toBe(events[RESTART_LINE - 1]!['session_id'])
+    expect(events.slice(RESTART_LINE - 6, RESTART_LINE).some((e) => e['hook_event_name'] === 'SessionEnd'), 'no end event before a restart').toBe(false)
+    expect(listOf(events[97]!), 'no work running in the background').toEqual([])
+    const lastPrompt = String(events[95]!['prompt'])
+    expect(lastPrompt).toContain('marker C')
+    const T0 = Math.floor(Date.now() / 1000)
+    w.weSessions = { S1: String(events[RESTART_LINE]!['session_id']) }
+    w.fxRestart = { context: '', at: { t0: T0 }, lastPrompt }
+    const early = o.staged ? 92 : 94
+    fireFrom(w, 0, early, T0 - 400)
+    await drainStaging(w)
+    if (o.checkpoints) {
+      // The agent's own tool calls, as a developer's session makes them.
+      const client = await mcpOver(w, { ccSessionId: w.weSessions['S1']! })
+      w.fxRestart.chapter = 'chapter fx8: the three-subagent sleep probes are done, marker B stopped from the workflows view; next, the restart probe'
+      w.fxRestart.bookmark = 'bookmark fx8: after marker B4, going on to marker C'
+      const chapter = parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content: w.fxRestart.chapter, metadata: { next_session: true } } }))
+      expect(chapter['nodeId'] ?? chapter['node_id'] ?? chapter['id'], `the chapter summary was stored: ${JSON.stringify(chapter)}`).toBeDefined()
+      const bookmark = parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content: w.fxRestart.bookmark, metadata: { kind: 'bookmark' } } }))
+      expect(bookmark['nodeId'] ?? bookmark['node_id'] ?? bookmark['id'], `the bookmark was stored: ${JSON.stringify(bookmark)}`).toBeDefined()
+    }
+    // The turn after the checkpoints (marker C), received after them.
+    fireFrom(w, early + 1, RESTART_LINE - 1, T0 + 10 + (early + 1))
+    if (!o.staged) await drainStaging(w)
+    w.fxRestart.at['before'] = T0 + 10 + (RESTART_LINE - 1)
+    const left = w.store!.store.countUnprocessedStaging()
+    if (o.staged) {
+      expect(left, 'the last captured events wait in the staging place').toBeGreaterThan(0)
+      expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `%${lastPrompt.slice(0, 40)}%`), 'the last prompt is not in the store yet').toEqual([])
+    } else {
+      expect(left).toBe(0)
+      expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `%${lastPrompt.slice(0, 40)}%`).length, 'the history is in the journal').toBeGreaterThan(0)
+    }
+    expect(sql(w, "SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''", w.weSessions['S1']!)).toEqual([{ ended: null }])
+  }
+
+  /** The developer runs /restart: the client's resume start under the same
+   *  id, then the resumed session's next turn; the server (restarted with
+   *  the client) drains. Keeps what the start handed the agent. */
+  async function restartFires(w: Fx8World): Promise<void> {
+    const T0 = w.fxRestart!.at['t0']!
+    const at = T0 + 10 + RESTART_LINE
+    w.fxRestart!.at['resume'] = at
+    const out = fireFrom(w, RESTART_LINE, RESTART_LINE, at)
+    w.fxRestart!.context = contextOf(out)
+    fireFrom(w, RESTART_LINE + 1, RESTART_AFTER, at + 1)
+    await drainStaging(w)
+  }
+
+  /** The lines of a re-orientation packet (D187's): the chapter summary, the
+   *  bookmark, the developer's turns, and the reminder to checkpoint. */
+  const packetLinesIn = (ctx: string): { chapters: number; bookmarks: number; turns: number; other: string[] } => {
+    const lines = ctx.split('\n')
+    const chapters = lines.filter((l) => /^Chapter summary, /.test(l)).length
+    const bookmarks = lines.filter((l) => /^Bookmark, /.test(l)).length
+    const turns = lines.filter((l) => /^ {2}- ".*" \(\d+ characters?\)$/.test(l)).length
+    const other = lines.filter((l) => /^(Since the (bookmark|chapter summary):|No developer turn has arrived since|No chapter summary or bookmark exists for this session)/.test(l)
+      || l === CHAPTER_HOWTO || l === CHAPTER_NUDGE || /^Handoff /.test(l))
+    return { chapters, bookmarks, turns, other }
+  }
+
+  reg.define(/^a Claude Code session "S1" with history in the journal, a chapter summary and a bookmark, and no work running in the background$/, async (w: Fx8World) => {
+    await restartableSession(w, { checkpoints: true, staged: false })
+    // The store holds what a /clear's packet would be made of: both checkpoints and a turn after them.
+    const noted = sql<{ content: string }>(w, "SELECT content FROM nodes WHERE content LIKE 'chapter fx8:%' OR content LIKE 'bookmark fx8:%'")
+    expect(noted).toHaveLength(2)
+    expect(sql(w, "SELECT 1 FROM nodes WHERE source_label = 'auto-capture' AND json_extract(metadata_json, '$.role') = 'user'").length, 'developer turns are in the journal').toBeGreaterThan(0)
+  })
+
+  reg.define(/^the developer runs \/restart to apply an update of the client and the client resumes the session under the same session id "S1"$/, async (w: Fx8World) => {
+    const resume = w.fxRec!.events[RESTART_LINE]!
+    expect(resume['session_id']).toBe(w.weSessions!['S1'])
+    expect(resume).toHaveProperty('seconds_since_last_response')
+    await restartFires(w)
+    // The resumed session is the same: its events carry the id S1.
+    expect(new Set(w.fxRec!.events.slice(RESTART_LINE, RESTART_AFTER + 1).map((e) => e['session_id']))).toEqual(new Set([w.weSessions!['S1']]))
+  })
+
+  reg.define(/^the context the session-start hook emits after the restart carries (?:0) chapter summaries, (?:0) bookmarks and (?:0) recent developer turns$/, (w: Fx8World) => {
+    const ctx = w.fxRestart!.context
+    const found = packetLinesIn(ctx)
+    expect(ctx, `the start said: ${ctx}`).not.toMatch(/chapter summary|bookmark/i)
+    expect([found.chapters, found.bookmarks, found.turns], 'no checkpoint and no turn in the context').toEqual([0, 0, 0])
+    expect(found.other).toEqual([])
+    // The text of the checkpoints and of the turn after them is not in it.
+    for (const text of [w.fxRestart!.chapter!, w.fxRestart!.bookmark!, w.fxRestart!.lastPrompt.slice(0, 40)]) expect(ctx).not.toContain(text)
+    // And the store holds all three: a /clear would have carried them.
+    for (const text of [w.fxRestart!.chapter!, w.fxRestart!.bookmark!]) expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `${text}%`)).toHaveLength(1)
+    expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ? AND created_at > (SELECT MAX(created_at) FROM nodes WHERE content LIKE ?)', `%${w.fxRestart!.lastPrompt.slice(0, 40)}%`, `${w.fxRestart!.bookmark!}%`)).toHaveLength(1)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the rows from before and after the restart under the session "S1"$/, (w: Fx8World) => {
+    const S1 = w.weSessions!['S1']!
+    const resume = w.fxRestart!.at['resume']!
+    const rows = sql<{ session_key: string; created_at: number }>(w, "SELECT session_key, created_at FROM nodes WHERE json_extract(metadata_json, '$._cc_session_id') = ? OR session_key = ?", S1, S1)
+    const before = rows.filter((r) => r.created_at < resume)
+    const after = rows.filter((r) => r.created_at >= resume)
+    expect(before.length, 'rows from before the restart under S1').toBeGreaterThan(0)
+    expect(after.length, 'rows from after the restart under S1').toBeGreaterThan(0)
+    // One thread: the resumed turn's prompt is a row of S1, and no row of the resumed turn is under another session.
+    const turn = String(w.fxRec!.events[RESTART_LINE + 2]!['prompt'])
+    expect(sql<{ session_key: string }>(w, 'SELECT session_key FROM nodes WHERE content LIKE ?', `%${turn.slice(0, 30)}%`)).toEqual([{ session_key: S1 }])
+    expect(sql(w, 'SELECT session_id FROM session_registry WHERE session_id = ? AND agent_id = ?', S1, '')).toHaveLength(1)
+  })
+
+  reg.define(/^a Claude Code session "S1" with history in the journal, no work running in the background, an update of the client installed, and its last captured events staged and not yet in the store$/, async (w: Fx8World) => {
+    await restartableSession(w, { checkpoints: false, staged: true })
+    // The update installed: the resume the client will send is one a restart sends (it reports how long since the last reply).
+    expect(w.fxRec!.events[RESTART_LINE]).toHaveProperty('prompt_cache_likely_expired')
+  })
+
+  reg.define(/^the developer runs \/restart and the client restarts and resumes the session, reporting the same session id$/, async (w: Fx8World) => {
+    expect(w.fxRec!.events[RESTART_LINE]!['session_id']).toBe(w.weSessions!['S1'])
+    await restartFires(w)
+  })
+
+  reg.define(/^the context the session-start hook emits after the restart carries no re-orientation packet$/, (w: Fx8World) => {
+    const ctx = w.fxRestart!.context
+    const found = packetLinesIn(ctx)
+    // The history it would have been made from is in the store, so the absence is the hook's.
+    expect(sql(w, 'SELECT 1 FROM nodes WHERE content LIKE ?', `%${w.fxRestart!.lastPrompt.slice(0, 40)}%`).length).toBeGreaterThan(0)
+    // No re-orientation of any kind: neither a /clear's packet (D187) nor the lane's own thread a fresh start opens with (D373).
+    expect(ctx, `the start said: ${ctx}`).not.toMatch(/re-orients on|re-oriented from|starts fresh|chapter summary|bookmark/i)
+    expect(found).toEqual({ chapters: 0, bookmarks: 0, turns: 0, other: [] })
+    expect(ctx).not.toContain(w.fxRestart!.lastPrompt.slice(0, 40))
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds nothing of the session "S1"'s thread recorded as ended at the restart$/, (w: Fx8World) => {
+    const S1 = w.weSessions!['S1']!
+    expect(sql(w, "SELECT ended, ended_at, ended_reason FROM session_registry WHERE session_id = ? AND agent_id = ''", S1)).toEqual([{ ended: null, ended_at: null, ended_reason: null }])
+    expect(sql(w, "SELECT 1 FROM held_events WHERE kind = 'session-end'")).toEqual([])
+    // Nothing of its lanes retired either, and no checkpoint of it superseded.
+    expect(sql(w, "SELECT 1 FROM session_registry WHERE session_id = ? AND ended IS NOT NULL", S1)).toEqual([])
+  })
+
+  reg.define(/^an agent that reads the session's history sees the rows from before and after the restart as one thread, under the session "S1"$/, async (w: Fx8World) => {
+    const S1 = w.weSessions!['S1']!
+    const client = await mcpOver(w)
+    const reply = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: S1 } }))
+    const read = reply['session_read'] as Record<string, unknown> | undefined
+    expect(read, `the read of the session: ${JSON.stringify(reply).slice(0, 600)}`).toBeDefined()
+    expect(read!['state'], 'the session reads as live, not ended').not.toBe('ended')
+    // The history: a query for the turn before and the turn after reaches both, each under S1.
+    const before = String(w.fxRec!.events[95]!['prompt']).slice(0, 12)
+    const after = String(w.fxRec!.events[RESTART_LINE + 2]!['prompt']).slice(0, 12)
+    for (const marker of [before, after]) {
+      const found = sql<{ session_key: string }>(w, 'SELECT session_key FROM nodes WHERE content LIKE ?', `%${marker}%`)
+      expect(found.length, `a row holds ${marker}`).toBeGreaterThan(0)
+      for (const f of found) expect(f.session_key).toBe(S1)
+    }
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds every event captured before the restart in the store before any event of the resumed session$/, (w: Fx8World) => {
+    const resume = w.fxRestart!.at['resume']!
+    expect(w.store!.store.countUnprocessedStaging(), 'nothing is left waiting').toBe(0)
+    const rows = sql<{ rid: number; created_at: number }>(w, "SELECT rowid AS rid, created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') IS NULL AND created_at IS NOT NULL ORDER BY rowid")
+    const pre = rows.filter((r) => r.created_at < resume)
+    const post = rows.filter((r) => r.created_at >= resume)
+    expect(pre.length, 'events captured before the restart').toBeGreaterThan(0)
+    expect(post.length, 'events of the resumed session').toBeGreaterThan(0)
+    // The ones that waited in staging are among them: the last captured prompt is a row.
+    const lastPre = sql<{ rid: number }>(w, 'SELECT rowid AS rid FROM nodes WHERE content LIKE ?', `%${w.fxRestart!.lastPrompt.slice(0, 40)}%`)
+    expect(lastPre).toHaveLength(1)
+    expect(Math.max(...pre.map((r) => r.rid))).toBeLessThan(Math.min(...post.map((r) => r.rid)))
+    expect(lastPre[0]!.rid).toBeLessThan(Math.min(...post.map((r) => r.rid)))
   })
 
   // ── who may not close a workflow's run (D543) ─────────────────────
