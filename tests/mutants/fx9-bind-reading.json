@@ -70,5 +70,32 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the line says when the run was opened",
   "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D505: the session-start packet names a brief with its key in the place of its run",
+  "file": "src/brief-policy.ts",
+  "find": "run \"${run}\", key \"${key}\", written ${writtenWords(nowSec, b.createdAt)}, `",
+  "replace": "run \"${key}\", key \"${key}\", written ${writtenWords(nowSec, b.createdAt)}, `",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an old brief and the subagent that joins",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D505: the line beside a result names a brief's run as its key (an old brief)",
+  "file": "src/workflow-result-line.ts",
+  "find": "text += `, under the brief of the run ${q(subagent.brief.run)}`",
+  "replace": "text += `, under the brief of the run ${q(subagent.brief.key ?? '')}`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an old brief and the subagent that joins",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D505: the line beside a result names no checkpoint number (an old brief)",
+  "file": "src/workflow-result-line.ts",
+  "find": "text += `, ${checkpointText(subagent.brief.checkpoints)} there`",
+  "replace": "text += `, ${checkpointText([])} there`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an old brief and the subagent that joins",
+  "note": "fx9-bind-reading, 2026-11-27"
  }
 ]
