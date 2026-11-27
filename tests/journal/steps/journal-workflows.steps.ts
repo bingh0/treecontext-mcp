@@ -139,12 +139,12 @@ export function recordedWorkflow(file: string, version: string = VERSION): Recor
 
 /** Claude Code firing the recorded session's events up to the result, or
  *  from the result on: every one through the commands install wires. */
-function replayUntilResult(w: WorkflowsWorld): void {
+export function replayUntilResult(w: WorkflowsWorld): void {
   const wf = w.wf!
   const fired = replayRecordedSession(w, wf.events, { lines: (l) => l < wf.resultLine })
   expect(fired.find((f) => f.line === wf.launchLine)?.hooks, 'the launch reached no hook install wires').toEqual(['post-tool-use'])
 }
-function replayFromResult(w: WorkflowsWorld): void {
+export function replayFromResult(w: WorkflowsWorld): void {
   const wf = w.wf!
   const fired = replayRecordedSession(w, wf.events, { lines: (l) => l >= wf.resultLine })
   w.beside = emittedBeside(fired, wf.resultLine)
@@ -173,10 +173,10 @@ export function oneLineBeside(w: { beside?: string | null }): string {
 }
 
 /** The agent ids of the subagents the recording started, in its order. */
-const startedAgents = (wf: RecordedWorkflow): string[] =>
+export const startedAgents = (wf: RecordedWorkflow): string[] =>
   wf.events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
 
-const sql = <T>(w: WorkflowsWorld, query: string, ...params: Array<string | number>): T[] => {
+export const sql = <T>(w: WorkflowsWorld, query: string, ...params: Array<string | number>): T[] => {
   const db = new DatabaseSync(w.dbPath!, { readOnly: true })
   try { return db.prepare(query).all(...params) as T[] } finally { db.close() }
 }
@@ -195,7 +195,7 @@ function runRecordAgents(wf: RecordedWorkflow): Array<{ agentId: string; phase: 
 /** The labels the client's own run file gave a recorded workflow's
  *  subagents (`run-files/`, read as a file only to hold a Given's names to
  *  the recording), by agent id. */
-function runFileLabels(version: string, wf: RecordedWorkflow): Map<string, string> {
+export function runFileLabels(version: string, wf: RecordedWorkflow): Map<string, string> {
   const base = join(RECORDED_HOOK_EVENTS, version, 'run-files', wf.file.replace(/\.ndjson$/, ''))
   const session = readdirSync(base)[0]!
   const lines = readFileSync(join(base, session, 'subagents', 'workflows', wf.run, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean)
@@ -206,7 +206,7 @@ function runFileLabels(version: string, wf: RecordedWorkflow): Map<string, strin
 /** The scenario's names for a recorded workflow's subagents, held to the
  *  labels the client's run file gave them: each name the scenario uses must
  *  be exactly one subagent's label. */
-function namedByLabel(version: string, wf: RecordedWorkflow, names: readonly string[]): Record<string, string> {
+export function namedByLabel(version: string, wf: RecordedWorkflow, names: readonly string[]): Record<string, string> {
   const labels = runFileLabels(version, wf)
   const out: Record<string, string> = {}
   for (const n of names) {
@@ -250,13 +250,13 @@ async function agentReadsRun(w: WorkflowsWorld, run: string): Promise<Array<{ co
 /** The run an agent reads through the tools, the whole reply: its head
  *  (the lanes, each subagent's outcome, the run file's extra detail) and
  *  its entries. */
-async function agentReadsRunWhole(w: WorkflowsWorld, run: string): Promise<Record<string, unknown>> {
+export async function agentReadsRunWhole(w: WorkflowsWorld, run: string): Promise<Record<string, unknown>> {
   const client = w.client ?? await mcpOver(w)
   return parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run } }))
 }
 
-interface LaneOfRead { agent_id: string; writer: string; outcome: string; clientWords: string | null; summary: string | null; extra_detail?: { mark: string; from: string; key: string; label: string | null; one_piece_of_work_with: string[] } }
-const laneOfRead = (w: WorkflowsWorld, name: string): LaneOfRead => {
+export interface LaneOfRead { agent_id: string; writer: string; outcome: string; clientWords: string | null; summary: string | null; extra_detail?: { mark: string; from: string; key: string; label: string | null; one_piece_of_work_with: string[] } }
+export const laneOfRead = (w: WorkflowsWorld, name: string): LaneOfRead => {
   const id = w.named![name]!
   const lanes = (w.runRead!['lanes'] ?? []) as LaneOfRead[]
   const l = lanes.find((x) => x.agent_id === id)
@@ -267,10 +267,10 @@ const laneOfRead = (w: WorkflowsWorld, name: string): LaneOfRead => {
 /** The hook clock (tests/helpers/hook-clock.mjs): a hook process reads
  *  `at` at the moment its read of the payload returns. */
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
-const hookClockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+export const hookClockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
 /** A moment of yesterday (UTC) by its time of day, in unix seconds. */
-const yesterdayAt = (hms: string): number => Date.parse(`${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}T${hms}Z`) / 1000
-const timeOfDay = (sec: number): string => new Date(sec * 1000).toISOString().slice(11, 19)
+export const yesterdayAt = (hms: string): number => Date.parse(`${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}T${hms}Z`) / 1000
+export const timeOfDay = (sec: number): string => new Date(sec * 1000).toISOString().slice(11, 19)
 
 /** D802: workflow-identical-notes (2.1.328): three default subagents each
  *  call treecontext_insert with "no issues found". The recording's replies
@@ -678,14 +678,20 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   // "audit" names the recorded workflow, as RECORDED_AS does above. Row
   // 0|2 matches no definition (no recording launches a workflow that
   // starts no subagent and has subagents making calls) and stays held.
-  const BY_SIZE: Record<string, string> = { '1|1': 'workflow-1-subagent-1-call.ndjson', '3|2': 'workflow-3-subagents-2-calls.ndjson' }
+  // fx9: the 0-subagent row is the 2.1.332 recording r1-zero-subagent-workflow
+  // (a script that starts no subagent, typed by drive/scenarios, D1223).
+  const BY_SIZE: Record<string, { file: string; version: string }> = {
+    '1|1': { file: 'workflow-1-subagent-1-call.ndjson', version: '2.1.328' },
+    '3|2': { file: 'workflow-3-subagents-2-calls.ndjson', version: '2.1.328' },
+    '0|2': { file: 'r1-zero-subagent-workflow.ndjson', version: '2.1.332' },
+  }
 
   /** The recorded workflow of `n` default subagents each making `c` calls
    *  and ending with a final message, held to the recording's own events. */
   const recordedOfSize = (n: number, c: number): RecordedWorkflow => {
-    const file = BY_SIZE[`${n}|${c}`]
-    expect(file, `no recording holds a workflow of ${n} subagents making ${c} calls each`).toBeDefined()
-    const wf = recordedWorkflow(file!, '2.1.328')
+    const at = BY_SIZE[`${n}|${c}`]
+    expect(at, `no recording holds a workflow of ${n} subagents making ${c} calls each`).toBeDefined()
+    const wf = recordedWorkflow(at!.file, at!.version)
     // The main agent launched it: the launch's payload names no subagent.
     expect(wf.events[wf.launchLine]!['agent_id']).toBeUndefined()
     const starts = wf.events.filter((e) => e['hook_event_name'] === 'SubagentStart')
@@ -706,9 +712,9 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     await openCaptureWorld(w)
   })
 
-  reg.define(/^the main agent launches the workflow "audit" whose script runs (1|3) default subagents of agent type "workflow-subagent", each making (1|2) tool calls and ending with a final message$/, (w: WorkflowsWorld, n: unknown, c: unknown) => {
+  reg.define(/^the main agent launches the workflow "audit" whose script runs (0|1|3) default subagents of agent type "workflow-subagent", each making (1|2) tool calls and ending with a final message$/, (w: WorkflowsWorld, n: unknown, c: unknown) => {
     w.wf = recordedOfSize(Number(n), Number(c))
-    clientRunFilesBeside(w, '2.1.328', w.wf.file)
+    clientRunFilesBeside(w, BY_SIZE[`${n}|${c}`]!.version, w.wf.file)
     replayUntilResult(w)
     expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'")).toEqual([])
   })

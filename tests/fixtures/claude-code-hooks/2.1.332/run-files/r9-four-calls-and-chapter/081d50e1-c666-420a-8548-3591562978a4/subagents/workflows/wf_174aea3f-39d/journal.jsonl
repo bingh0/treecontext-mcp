@@ -1,0 +1,5 @@
+{"type":"launched"}
+{"type":"started","key":"v2:754535172e659123ebe667ed6726afe45b01fee2e22d711b77db8fe544b3133a","agentId":"ac06980543e9d9832","label":"a1","phase":"Run"}
+{"type":"started","key":"v2:bdfb5808ff0307a26b47d09c9365c76fa947ff171b50b29cefc52f2931b34b06","agentId":"a744635db6c1fff86","label":"a2","phase":"Run"}
+{"type":"result","key":"v2:bdfb5808ff0307a26b47d09c9365c76fa947ff171b50b29cefc52f2931b34b06","agentId":"a744635db6c1fff86","result":"CSRF token mismatch","remoteControlDeviceReport":false,"toolsUsed":["ToolSearch","mcp__treecontext__treecontext_insert","SubagentHandback"],"sessionId":"081d50e1-c666-420a-8548-3591562978a4"}
+{"type":"result","key":"v2:754535172e659123ebe667ed6726afe45b01fee2e22d711b77db8fe544b3133a","agentId":"ac06980543e9d9832","result":"2 files changed","remoteControlDeviceReport":false,"toolsUsed":["Bash","SubagentHandback"],"sessionId":"081d50e1-c666-420a-8548-3591562978a4"}

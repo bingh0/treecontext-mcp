@@ -219,9 +219,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // listed for its row 1|2|1 (one subagent beside a main agent at work:
     // no recording).
     scenarios: [
-      "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",
-      "<subagents> subagents making the identical call keep <subagents> rows, one in each lane",
       "no subagent's lane is left without the identical call its subagent made",
       // D802 (read list 2, B2 and B4 reworded to the fixed build, D512 and
       // D796's import case bound from workflow-identical-notes): held, the

@@ -1,0 +1,65 @@
+[
+ {
+  "name": "D521: a run that started no subagent gets no line beside its result",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "  const m = census.open?.metadata ?? {}\n",
+  "replace": "  if (census.subagents.length === 0) return null\n  const m = census.open?.metadata ?? {}\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow of 0 default subagents making 2 tool calls each",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D521: a run with no lane is never closed at its result",
+  "file": "src/flat-store.ts",
+  "find": "      if (governing === undefined || governing.task_id !== o.taskId) return null",
+  "replace": "      if (governing === undefined || governing.task_id !== o.taskId || this.db.prepare('SELECT 1 FROM session_registry WHERE workflow_run = ? LIMIT 1').get(run) === undefined) return null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow of 0 default subagents making 2 tool calls each",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: a subagent's second identical call is folded into its first, whatever its call id",
+  "file": "src/flat-store.ts",
+  "find": "    const id = callIdOf(meta)\n    if (id === null) {\n      const anchor = this.persistence.liveAnchor(",
+  "replace": "    const id = null as string | null\n    if (id === null) {\n      const anchor = this.persistence.liveAnchor(",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: every subagent row of the identical call is stamped with one agent id",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = 'one-lane'\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: a subagent's identical call keeps the type's writer name, not its own",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = row.agentType ?? stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: a row of the identical call carries the moment it was stored, not its event's",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: the main agent's identical call is stamped as a subagent's",
+  "file": "src/server/ingestion.ts",
+  "find": "          } else if (row.agentType != null || row.agentId != null) {\n            // D488, D560:",
+  "replace": "          } else if (true) {\n            // D488, D560:",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ }
+]
