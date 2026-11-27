@@ -32,6 +32,7 @@ import { buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.
 import { briefsForPacket } from '../../../src/brief-policy.js'
 import { launchesOf } from './journal-workflow-briefs.steps.js'
 import { openRunsOf, composeRunsSection } from '../../../src/packet-runs.js'
+import { type WorkflowOutageWorld, fire as outageFire, lockWrites, unlock, drain, gapsOfLane, wiredLines } from './journal-workflow-outage.steps.js'
 
 export interface WorkflowReadingWorld extends CaptureWorld {
   /** The recorded run the scenario's "r7" stands for. */
@@ -1091,5 +1092,70 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     // 14:02 local, to the minute, the moment the launch's result reached the hook
     expect([at.getHours(), at.getMinutes()]).toEqual([14, 2])
     expect(Math.abs(at.getTime() / 1000 - opened)).toBeLessThan(2)
+  })
+
+  // ── D573: what the journal saw of each subagent, with a capture gap ──
+  // workflow-subagent-endings (2.1.327), 8 subagents. "agent-a22" is the
+  // recording's subagent of the custom type `limited` (maxTurns 1): its
+  // start, one Bash call, no stop and no failure. The capture gap is the
+  // server's own mark, made by the test as the outage rows do (the store
+  // locked and the places a hook keeps a waiting event in unwritable, so the
+  // hook loses the event and says what it lost): the call's PostToolUse and
+  // PostToolBatch reach the hooks while the journal can save nothing. "agent-a01" is the first subagent of the recording that
+  // stopped with a final message.
+  const ENDINGS_327 = { version: '2.1.327', file: 'workflow-subagent-endings.ndjson' }
+  reg.define(/^the workflow run "r7" whose subagent "agent-a22" sent its start and no stop, left no summary, and whose lane holds a capture gap$/, async (w: WorkflowReadingWorld) => {
+    const events = recordedSession(ENDINGS_327.version, ENDINGS_327.file)
+    const launchAt = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)
+    const launch = workflowLaunchOf(events[launchAt]!['tool_name'], events[launchAt]!['tool_response'])!
+    const resultAt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launch.taskId)
+    const limited = [...new Set(events.filter((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'limited').map((e) => String(e['agent_id'])))]
+    expect(limited, 'one subagent of the custom type limited').toHaveLength(1)
+    const a22 = limited[0]!
+    expect(events.filter((e) => e['agent_id'] === a22).map((e) => e['hook_event_name'])).toEqual(['SubagentStart', 'PreToolUse', 'PostToolUse', 'PostToolBatch'])
+    const stopped = events.filter((e) => e['hook_event_name'] === 'SubagentStop' && typeof e['last_assistant_message'] === 'string' && e['last_assistant_message'] !== '')
+    const a01 = String(stopped[0]!['agent_id'])
+    Object.assign(w, { run: launch.run, label: launch.label, events, resultAt, agents: { 'agent-a22': a22, 'agent-a01': a01 } })
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, ENDINGS_327.version, ENDINGS_327.file)
+    const ow = w as WorkflowReadingWorld & WorkflowOutageWorld
+    ow.wo = { events, file: ENDINGS_327.file, run: launch.run, task: launch.taskId!, locker: null, fired: [], outageFrom: launchAt + 1, resultLine: resultAt,
+      agents: [...new Set(events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])))] }
+    const lostLines = new Set(events.flatMap((e, i) => (e['agent_id'] === a22 && ['PostToolUse', 'PostToolBatch'].includes(String(e['hook_event_name'])) ? [i] : [])))
+    expect(lostLines.size).toBe(2)
+    const first = Math.min(...lostLines)
+    outageFire(ow, wiredLines(ow.wo, 0, first))
+    await lockWrites(ow)
+    outageFire(ow, [...lostLines].sort((x, y) => x - y), { lost: () => true })
+    await unlock(ow)
+    await drain(w.dbPath!)
+    outageFire(ow, wiredLines(ow.wo, first, resultAt + 1).filter((l) => !lostLines.has(l)))
+    await drain(w.dbPath!)
+    expect(gapsOfLane(ow, a22), 'the lane of agent-a22 holds a gap').toHaveLength(1)
+    expect(ow.wo.fired.filter((f) => f.lost).every((f) => f.agent === a22)).toBe(true)
+  })
+
+  reg.define(/^whose subagent "agent-a01" sent its start and its stop and left a summary$/, async (w: WorkflowReadingWorld) => {
+    const a01 = w.agents!['agent-a01']!
+    expect(w.events!.filter((e) => e['agent_id'] === a01).map((e) => e['hook_event_name'])).toEqual(expect.arrayContaining(['SubagentStart', 'SubagentStop']))
+    const rows = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect(rows.prepare("SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?").all(a01), 'its summary row').toHaveLength(1)
+    } finally { rows.close() }
+  })
+
+  reg.define(/^the agent that reads the run sees for "agent-a22" that its start arrived, its stop did not, it left no summary, and its lane has a gap$/, (w: WorkflowReadingWorld) => {
+    const rr = runReadOf(w)
+    const entry = rr.named.find((n) => n.agent_id === w.agents!['agent-a22'])
+    expect(entry, 'agent-a22 is named').toBeDefined()
+    expect(entry!.saw).toEqual({ start: 'arrived', stop: 'did not arrive', summary: 'none', lane: 'has 1 gap' })
+  })
+
+  reg.define(/^the agent sees for "agent-a01" that its start and its stop arrived and it left a summary$/, (w: WorkflowReadingWorld) => {
+    const rr = runReadOf(w)
+    const listed = rr.ended_with_a_summary.listed as Array<{ agent_id: string; saw: Record<string, string> }>
+    const entry = listed.find((n) => n.agent_id === w.agents!['agent-a01'])
+    expect(entry, 'agent-a01 is listed').toBeDefined()
+    expect(entry!.saw).toEqual({ start: 'arrived', stop: 'arrived', summary: 'left', lane: 'has no gap' })
   })
 }

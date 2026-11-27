@@ -97,5 +97,50 @@
   "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
   "filter": "an old brief and the subagent that joins",
   "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says a subagent's stop arrived though it did not",
+  "file": "src/run-read.ts",
+  "find": "stop: stopped ? 'arrived' : 'did not arrive',",
+  "replace": "stop: 'arrived',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says a subagent's stop did not arrive though it did",
+  "file": "src/run-read.ts",
+  "find": "stop: stopped ? 'arrived' : 'did not arrive',",
+  "replace": "stop: 'did not arrive',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says every subagent left a summary",
+  "file": "src/run-read.ts",
+  "find": "summary: lane.outcome === OUTCOME_WITH_SUMMARY ? 'left' : 'none',",
+  "replace": "summary: 'left',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says no lane has a gap",
+  "file": "src/run-read.ts",
+  "find": "lane: gaps > 0 ? `has ${plural(gaps, 'gap')}` : 'has no gap',",
+  "replace": "lane: 'has no gap',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says a start did not arrive",
+  "file": "src/run-read.ts",
+  "find": "start: 'arrived',",
+  "replace": "start: 'did not arrive',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
  }
 ]

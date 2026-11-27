@@ -669,7 +669,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
-      "a read of a run says what the journal saw of each subagent",
       "a default subagent in a workflow of 3 searches its own lane and its launch",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
