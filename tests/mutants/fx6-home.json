@@ -129,7 +129,7 @@
   "name": "D1190: a changed file is traced",
   "file": "tests/helpers/real-home-guard.ts",
   "find": "  if (entry.endsWith(' (changed)')) return false\n",
-  "replace": "",
+  "replace": "  void entry\n",
   "test": "tests/real-home-guard.test.ts",
   "filter": "a changed file is never traced",
   "note": "fx6-home pass 3, D1190, 2026-11-27"
@@ -138,7 +138,7 @@
   "name": "D1190: the off switch leaks into the guard's own tests",
   "file": "tests/real-home-guard.test.ts",
   "find": "      delete process.env['TC_SUITE_HOME_GUARD']\n",
-  "replace": "",
+  "replace": "  void 0\n",
   "test": "tests/real-home-guard.test.ts",
   "filter": "does not turn these tests red",
   "note": "fx6-home pass 3, D1190, 2026-11-27"
