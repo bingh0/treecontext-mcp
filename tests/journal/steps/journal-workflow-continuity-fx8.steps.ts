@@ -1,0 +1,656 @@
+/**
+ * journal-workflow-continuity: the scenarios bound in the fx8 round, every
+ * one from a recording that already existed (D634, D664). Held to the
+ * recordings: a scenario whose numbers the recording does not hold is not
+ * bound here (tests/journal/wip-register.ts says which, and why).
+ *
+ * Every Given is a recorded session (tests/fixtures/claude-code-hooks)
+ * replayed event by event through the commands install wires
+ * (`replayRecordedSession`), the recorded line `i` of a scenario received
+ * at the hook's own clock BASE + i (10:00 yesterday and on), so a moment the
+ * store holds names the line that caused it. A prefix of a recording is a
+ * session that has not got further. No payload is written by hand.
+ *
+ *  - stop family (D610, D615, D632): 2.1.327 workflow-stopped-by-tool (a
+ *    workflow of 3, "s1" stopped at line 10, "s2" and "s3" each inside a
+ *    call, the main agent's TaskStop at 18, the next Stop at 25 listing no
+ *    task); 2.1.328 two-workflows-one-name-one-stopped (two workflows named
+ *    "audit-sweep", TaskStop of the first at 20, the Stop at 24 listing the
+ *    second's task only); 2.1.327 terminal-clear-stop-restart step A (the
+ *    /clear at 26 and 27, the new session's Stop at 34 still listing the
+ *    workflow); 2.1.327 workflow-stopped-and-relaunched (the relaunch's
+ *    task listed by the Stop at 35);
+ *  - relaunch family (D524, D616): 2.1.327 workflow-stopped-and-relaunched
+ *    (1 finished, 2 mid call; TaskStop at 21, relaunch at 27 and 28, no Stop
+ *    between), 2.1.328 workflow-relaunch-2-replayed-1-ran and
+ *    workflow-relaunch-of-finished-run (3 finished, relaunched at 15 and 16,
+ *    no subagent event for the replayed);
+ *  - who may close a workflow's run (D543): the library's and the tools'
+ *    refusal, over 2.1.328 workflow-main-agent-works-alongside.
+ *
+ * An agent reading a run reads it through the export tool's `run`, served
+ * over the store (`mcpOver`), with the reader's clock (only Date) set to a
+ * moment named. A reader of the store by plain SQL reads the file with
+ * node:sqlite, read-only. "r1" and "s2" are handles for the client's ids.
+ */
+import { expect } from 'vitest'
+import { type Registry } from 'gherkin-node-test/vitest'
+import { openCaptureWorld, drainStaging } from '../capture-harness.js'
+import { recordedSession, clientRunFilesBeside } from '../standins.js'
+import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
+import { OUTCOME_LIVE, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
+import { WORKFLOW_RUN_CLOSE_REFUSAL, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../../../src/workflow-run-close.js'
+import {
+  type WorkflowEndsWorld, yesterdayLocal, sql, fire, contextOf, readRunAt, headOf, lanesOf, laneRowsOf, oneLaneOf,
+} from './journal-workflow-continuity-ends.steps.js'
+
+/** A launch of a recording: the client's run and task ids, the line it was
+ *  received at, and the agents the recording starts after it, in order. */
+interface Launch { run: string; task: string; line: number; agents: string[]; version: string }
+
+export interface Fx8World extends WorkflowEndsWorld {
+  /** The recording a scenario replays. */
+  fxRec?: { version: string; file: string; events: Array<Record<string, unknown>> }
+  /** The launches of the recording, in the order the client made them. */
+  fxLaunches?: Launch[]
+  /** Recorded lines the steps name: what each fires (by what it stands for). */
+  fxLine?: Record<string, number>
+  /** Moments of the lines the steps fired (unix seconds), by name. */
+  fxAt?: Record<string, number>
+  /** What the replayed subagents' rows were before the relaunch. */
+  fxBefore?: Record<string, string>
+  /** The lines a hook printed beside the relaunched workflow's result. */
+  fxBeside?: string[]
+  /** What the close refused: the library's error. */
+  fxRefusal?: unknown
+}
+
+const BASE = (): number => yesterdayLocal(10)
+/** The moment line `i` of a scenario's recording is received. */
+const momentOf = (i: number): number => BASE() + i
+/** Claude Code firing the recorded lines `from` to `to`, line i at BASE + i. */
+const fireLines = (w: Fx8World, from: number, to: number): string[] => fire(w, w.fxRec!.events, from, to, momentOf(from))
+
+function open(version: string, file: string): { version: string; file: string; events: Array<Record<string, unknown>> } {
+  return { version, file, events: recordedSession(version, file) }
+}
+
+/** Every launch of the recording up to a line, with the agents it starts
+ *  before the next launch (or the line). */
+function launchesOf(events: Array<Record<string, unknown>>, version: string): Launch[] {
+  const out: Launch[] = []
+  events.forEach((e, i) => {
+    if (e['hook_event_name'] === 'PostToolUse') {
+      const l = workflowLaunchOf(e['tool_name'], e['tool_response'])
+      if (l !== null) out.push({ run: l.run, task: l.taskId!, line: i, agents: [], version })
+    }
+    if (e['hook_event_name'] === 'SubagentStart' && out.length > 0) out[out.length - 1]!.agents.push(String(e['agent_id']))
+  })
+  return out
+}
+
+/** The first line at or after `from` of an event name. */
+function lineOf(events: Array<Record<string, unknown>>, name: string, from = 0, pick: (e: Record<string, unknown>) => boolean = () => true): number {
+  const i = events.findIndex((e, n) => n >= from && e['hook_event_name'] === name && pick(e))
+  expect(i, `the recording holds no ${name} from line ${from}`).toBeGreaterThan(-1)
+  return i
+}
+
+const listOf = (e: Record<string, unknown>): string[] =>
+  (Array.isArray(e['background_tasks']) ? (e['background_tasks'] as Array<Record<string, unknown>>) : []).map((t) => String(t['id']))
+
+/** The moment the store holds for a line is the hook's clock reading when
+ *  it ran: the nominal moment of the line, to within a second or two. */
+const near = (actual: number | null | undefined, nominal: number, what: string): number => {
+  expect(actual, `${what}: the store holds a moment`).toBeTypeOf('number')
+  expect(actual! - nominal, `${what} is the moment of its line`).toBeGreaterThanOrEqual(0)
+  expect(actual! - nominal, `${what} is the moment of its line`).toBeLessThan(2)
+  return actual!
+}
+
+const isoOf = (t: number): string => new Date(t * 1000).toISOString()
+
+/** Lines [from, to] of a recording hold no event of a kind. */
+const holdsNone = (events: Array<Record<string, unknown>>, from: number, to: number, ...names: string[]): boolean =>
+  !events.slice(from, to + 1).some((e) => names.includes(String(e['hook_event_name'])))
+
+/** Everything the registry holds of a lane, with its rows, as one string
+ *  (what "the same rows as before" compares). */
+function laneImage(w: Fx8World, agent: string): string {
+  const reg = sql(w, 'SELECT * FROM session_registry WHERE agent_id = ?', agent)
+  const rows = sql(w, "SELECT node_id, content, created_at, session_key, metadata_json FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid", agent)
+  return JSON.stringify({ reg, rows })
+}
+
+const runStateOf = async (w: Fx8World, run: string, at: number): Promise<string> => {
+  const read = await readRunAt(w, run, at)
+  expect(read['run_read'], `no run_read: ${JSON.stringify(sql(w, 'SELECT agent_id, workflow_run, session_id, stopped_at, ended FROM session_registry'))} ${JSON.stringify(sql(w, 'SELECT run, task_id, ended_at, unlisted_at FROM workflow_launches'))}`).toBeDefined()
+  return String(headOf(read).facts['state'])
+}
+
+/** A Given that replays a recording from its first line to `upTo` and keeps
+ *  the launches. The names "s1", "s2", "s3" are the first launch's agents,
+ *  in the order the recording starts them. */
+async function replayUpTo(w: Fx8World, version: string, file: string, upTo: number, o: { runFiles?: boolean } = {}): Promise<void> {
+  await openCaptureWorld(w)
+  // Two workflows at once in one session: the client's run files beside the session are what tell their subagents apart (workflow-placement).
+  if (o.runFiles === true) clientRunFilesBeside(w, version, file)
+  w.fxRec = open(version, file)
+  w.fxLaunches = launchesOf(w.fxRec.events, version)
+  w.fxLine = {}
+  w.fxAt = {}
+  fireLines(w, 0, upTo)
+  await drainStaging(w)
+  const first = w.fxLaunches[0]!
+  w.weRun = { run: first.run, task: first.task, names: Object.fromEntries(first.agents.map((id, i) => [`s${i + 1}`, id])), events: w.fxRec.events }
+  w.weSessions = { S1: String(w.fxRec.events[0]!['session_id']) }
+}
+
+const launchRows = (w: Fx8World, run: string): Array<{ task_id: string; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }> =>
+  sql(w, 'SELECT task_id, launched_at, ended_at, unlisted_at, unlisted_by FROM workflow_launches WHERE run = ? ORDER BY launched_at, rowid', run)
+
+const kindRows = (w: Fx8World, kind: string, run: string): Array<{ created_at: number; session_key: string; metadata_json: string }> =>
+  sql(w, "SELECT created_at, session_key, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$.run') = ? ORDER BY created_at, rowid", kind, run)
+
+export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
+  // ── a stop by the main agent (D610, D615) ─────────────────────────
+  // workflow-stopped-by-tool (2.1.327): the launch at line 4, "s1" stopping
+  // at 10, "s2" and "s3" inside a call (12 and 11), the main agent's
+  // TaskStop at 18 and 19, the next Stop at 25 listing no task.
+  const STOPPED = { version: '2.1.327', file: 'workflow-stopped-by-tool.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" has 3 subagents, "s1" ended and "s2" and "s3" not yet ended, running in the session that launched it$/, async (w: Fx8World) => {
+    const events = recordedSession(STOPPED.version, STOPPED.file)
+    const stop = lineOf(events, 'PreToolUse', 0, (e) => e['tool_name'] === 'TaskStop')
+    await replayUpTo(w, STOPPED.version, STOPPED.file, stop - 1)
+    w.fxLine = { stop, list: lineOf(events, 'Stop', stop) }
+    const lanes = sql<{ agent_id: string; stopped_at: number | null; ended: string | null }>(w, 'SELECT agent_id, stopped_at, ended FROM session_registry WHERE workflow_run = ?', w.weRun!.run)
+    expect(lanes).toHaveLength(3)
+    expect(lanes.filter((l) => l.stopped_at !== null).map((l) => l.agent_id)).toEqual([w.weRun!.names['s1']])
+    expect(lanes.filter((l) => l.stopped_at === null && l.ended === null).map((l) => l.agent_id).sort()).toEqual([w.weRun!.names['s2']!, w.weRun!.names['s3']!].sort())
+    expect(launchRows(w, w.weRun!.run).map((l) => [l.ended_at, l.unlisted_at])).toEqual([[null, null]])
+  })
+
+  reg.define(/^the main agent stops the workflow before it finishes$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const stop = w.fxLine!['stop']!, list = w.fxLine!['list']!
+    // The main agent's own call of the client's stop tool, naming the workflow's task.
+    expect(events[stop]).toMatchObject({ tool_name: 'TaskStop', tool_input: { task_id: w.weRun!.task } })
+    expect(events[stop]!['agent_id']).toBeUndefined()
+    fireLines(w, stop, list - 1)
+    await drainStaging(w)
+    w.fxAt!['stop'] = momentOf(stop + 1)
+    // The journal has not noticed anything yet: the call is not a list.
+    expect(launchRows(w, w.weRun!.run).map((l) => [l.ended_at, l.unlisted_at])).toEqual([[null, null]])
+  })
+
+  reg.define(/^the client's next list of what runs in the background no longer names that workflow and no result has arrived for it$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const list = w.fxLine!['list']!
+    expect(events[list]!['hook_event_name']).toBe('Stop')
+    expect(listOf(events[list]!), 'the list names no task').toEqual([])
+    expect(events.slice(0, list + 1).some((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === w.weRun!.task), 'no result has arrived').toBe(false)
+    fireLines(w, list, list)
+    await drainStaging(w)
+    w.weAt = { ...w.weAt, noticed: near(launchRows(w, w.weRun!.run)[0]!.unlisted_at, momentOf(list), 'the launch\'s unlisting') }
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it "stopped before finishing", at the moment the journal noticed that list$/, async (w: Fx8World) => {
+    const head = headOf(await readRunAt(w, w.weRun!.run, w.weAt!['noticed']! + 600))
+    expect(head.facts['state']).toBe('stopped before finishing')
+    expect(head.facts['noticed_at']).toBe(isoOf(w.weAt!['noticed']!))
+    // Not closed: no result came.
+    expect(kindRows(w, 'run-close', w.weRun!.run)).toEqual([])
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds no time recorded for the stop other than that moment$/, (w: Fx8World) => {
+    const [launch] = launchRows(w, w.weRun!.run)
+    expect(launch!.unlisted_at, 'the launch says it was dropped from the list at the moment of the list').toBe(w.weAt!['noticed'])
+    // The moment of the stop call (the TaskStop's own events, a second or
+    // two earlier) is in no column of the run's launch or of its lanes.
+    const stopMoments = [momentOf(w.fxLine!['stop']!), momentOf(w.fxLine!['stop']! + 1)]
+    const cells = [
+      ...Object.values(sql<Record<string, unknown>>(w, 'SELECT * FROM workflow_launches WHERE run = ?', w.weRun!.run)[0]!),
+      ...sql<Record<string, unknown>>(w, 'SELECT * FROM session_registry WHERE workflow_run = ?', w.weRun!.run).flatMap((r) => Object.values(r)),
+    ]
+    for (const m of stopMoments) expect(cells.filter((c) => typeof c === 'number' && c >= m && c < m + 1.5), `a cell holds the moment of the stop call ${m}`).toEqual([])
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees "s2" and "s3" "ended without a stop event", each settled at the moment the journal noticed that list$/, async (w: Fx8World) => {
+    const read = await readRunAt(w, w.weRun!.run, w.weAt!['noticed']! + 600)
+    const lanes = lanesOf(read)
+    expect(lanes).toHaveLength(3)
+    for (const n of ['s2', 's3']) {
+      const lane = lanes.find((l) => l.agent_id === w.weRun!.names[n])
+      expect([n, lane?.outcome, lane?.settledAt]).toEqual([n, OUTCOME_NO_STOP, w.weAt!['noticed']])
+    }
+    // "s1" ended by its own stop, long before: not settled by the list.
+    expect(lanes.find((l) => l.agent_id === w.weRun!.names['s1'])?.outcome).toBe(OUTCOME_WITH_SUMMARY)
+  })
+
+  // ── two workflows of one name (D632) ─────────────────────────────
+  // two-workflows-one-name-one-stopped (2.1.328): "audit-sweep" launched
+  // at 4 (task wnco7vs10) and at 9 (task wtohrsu3l); the main agent's
+  // TaskStop of the first at 20; the next Stop (24) lists the second only.
+  const TWO = { version: '2.1.328', file: 'two-workflows-one-name-one-stopped.ndjson' }
+
+  reg.define(/^two workflows named "audit-sweep" running in one session, the run "r1" under the task id "t1" and the run "r2" under the task id "t2"$/, async (w: Fx8World) => {
+    const events = recordedSession(TWO.version, TWO.file)
+    const stop = lineOf(events, 'PreToolUse', 0, (e) => e['tool_name'] === 'TaskStop')
+    await replayUpTo(w, TWO.version, TWO.file, stop - 1, { runFiles: true })
+    w.fxLine = { stop, list: lineOf(events, 'Stop', stop) }
+    expect(w.fxLaunches).toHaveLength(2)
+    const [a, b] = w.fxLaunches!
+    expect(a!.run).not.toBe(b!.run)
+    for (const l of w.fxLaunches!) {
+      expect(events[l.line]!['tool_response']).toMatchObject({ workflowName: 'audit-sweep' })
+      expect(launchRows(w, l.run).map((r) => [r.task_id, r.ended_at, r.unlisted_at])).toEqual([[l.task, null, null]])
+    }
+  })
+
+  reg.define(/^the workflow under the task id "t1" is stopped before it finishes$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const stop = w.fxLine!['stop']!, list = w.fxLine!['list']!
+    expect(events[stop]).toMatchObject({ tool_name: 'TaskStop', tool_input: { task_id: w.fxLaunches![0]!.task } })
+    fireLines(w, stop, list - 1)
+    await drainStaging(w)
+  })
+
+  reg.define(/^the client's next list of what runs in the background carries the task id "t2" and not "t1", and no result has arrived for either$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const list = w.fxLine!['list']!
+    expect(listOf(events[list]!)).toEqual([w.fxLaunches![1]!.task])
+    expect(events.slice(0, list + 1).some((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null), 'no result has arrived').toBe(false)
+    fireLines(w, list, list)
+    await drainStaging(w)
+    w.weAt = { ...w.weAt, noticed: momentOf(list) }
+  })
+
+  reg.define(/^an agent that reads the run "(r1|r2)" sees it "stopped before finishing"$/, async (w: Fx8World, which: unknown) => {
+    const l = w.fxLaunches![which === 'r1' ? 0 : 1]!
+    expect(w.fxLaunches!.length).toBe(2)
+    expect(await runStateOf(w, l.run, w.weAt!['noticed']! + 600)).toBe('stopped before finishing')
+  })
+
+  reg.define(/^an agent that reads the run "r2" sees it open, not "stopped before finishing"$/, async (w: Fx8World) => {
+    const l = w.fxLaunches![1]!
+    const head = headOf(await readRunAt(w, l.run, w.weAt!['noticed']! + 600))
+    expect(head.facts['state']).toBe('open')
+    expect(head.facts['noticed_at']).toBeUndefined()
+    // Its own subagents were not settled by a list that named it.
+    expect(sql<{ ended: string | null }>(w, 'SELECT ended FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL', l.run).map((r) => r.ended)).not.toEqual([])
+    for (const r of sql<{ ended: string | null }>(w, 'SELECT ended FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL', l.run)) expect(r.ended).toBeNull()
+  })
+
+  // ── a relaunch whose run the list names under its new task (D632) ────
+  const RELAUNCHED = { version: '2.1.327', file: 'workflow-stopped-and-relaunched.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" was stopped and relaunched, the relaunch running under the new task id "t2"$/, async (w: Fx8World) => {
+    const events = recordedSession(RELAUNCHED.version, RELAUNCHED.file)
+    const launches = launchesOf(events, RELAUNCHED.version)
+    expect(launches).toHaveLength(2)
+    const list = lineOf(events, 'Stop', launches[1]!.line)
+    await replayUpTo(w, RELAUNCHED.version, RELAUNCHED.file, list - 1)
+    w.fxLine = { list }
+    expect(launches[1]!.run).toBe(launches[0]!.run)
+    expect(launches[1]!.task).not.toBe(launches[0]!.task)
+    expect(launchRows(w, launches[0]!.run).map((l) => l.task_id)).toEqual([launches[0]!.task, launches[1]!.task])
+  })
+
+  reg.define(/^the client's next list of what runs in the background names the workflow under the task id "t2" and no result has arrived for it$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const list = w.fxLine!['list']!
+    const [first, second] = w.fxLaunches!
+    expect(listOf(events[list]!)).toEqual([second!.task])
+    expect(events.slice(0, list + 1).some((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null), 'no result has arrived').toBe(false)
+    fireLines(w, list, list)
+    await drainStaging(w)
+    w.weAt = { ...w.weAt, noticed: momentOf(list) }
+    // The list dropped the stopped launch's task: that launch reads unlisted.
+    const rows = launchRows(w, first!.run)
+    expect(rows.map((r) => [r.task_id, r.unlisted_at !== null, r.ended_at])).toEqual([[first!.task, true, null], [second!.task, false, null]])
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it open, not "stopped before finishing"$/, async (w: Fx8World) => {
+    const run = w.weRun?.run ?? w.fxLaunches![0]!.run
+    const head = headOf(await readRunAt(w, run, w.weAt!['noticed']! + 600))
+    expect(head.facts['state']).toBe('open')
+    expect(head.facts['noticed_at']).toBeUndefined()
+  })
+
+  // ── a /clear's session whose list still names the workflow (D610) ────
+  // terminal-clear-stop-restart step A (2.1.327): launch at 15, the three
+  // subagents each inside a call, SessionEnd "clear" at 26, the new session's
+  // start at 27, its Stop at 34 still listing the workflow under its task.
+  const CLEARED = { version: '2.1.327', file: 'terminal-clear-stop-restart.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" was launched in the session "S1" and is still running after a \/clear started the session "S2"$/, async (w: Fx8World) => {
+    const events = recordedSession(CLEARED.version, CLEARED.file)
+    const end = lineOf(events, 'SessionEnd', 0, (e) => e['reason'] === 'clear')
+    expect(events[end + 1]).toMatchObject({ hook_event_name: 'SessionStart', source: 'clear' })
+    // S1 up to the /clear, then the /clear's end and the new session's start.
+    await replayUpTo(w, CLEARED.version, CLEARED.file, end + 1)
+    w.weSessions = { S1: String(events[0]!['session_id']), S2: String(events[end + 1]!['session_id']) }
+    expect(w.weSessions['S1']).not.toBe(w.weSessions['S2'])
+    // The workflow's first list in S2 is the Stop after the new session's prompt.
+    w.fxLine = { end, list: lineOf(events, 'Stop', end + 1) }
+    // The recording goes on to a second workflow (marker B, after a stop): not part of this Given.
+    w.fxLaunches = w.fxLaunches!.filter((l) => l.line < end)
+    expect(w.fxLaunches).toHaveLength(1)
+    expect(launchRows(w, w.weRun!.run).map((l) => [l.ended_at, l.unlisted_at])).toEqual([[null, null]])
+    expect(sql<{ session_id: string }>(w, 'SELECT session_id FROM workflow_launches WHERE run = ?', w.weRun!.run)).toEqual([{ session_id: w.weSessions['S1'] }])
+  })
+
+  reg.define(/^the workflow goes on running$/, async (w: Fx8World) => {
+    // The new session works and the workflow's subagents are still inside
+    // their calls: the recording's lines after the /clear's start, up to
+    // the list, none of them a result or a subagent's stop.
+    const events = w.fxRec!.events
+    const end = w.fxLine!['end']!, list = w.fxLine!['list']!
+    expect(holdsNone(events, end + 2, list - 1, 'SubagentStop')).toBe(true)
+    expect(events.slice(0, list).some((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt']) !== null)).toBe(false)
+    fireLines(w, end + 2, list - 1)
+    await drainStaging(w)
+  })
+
+  reg.define(/^the client's next list in the session "S2" still names that workflow$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const list = w.fxLine!['list']!
+    expect(events[list]!['session_id']).toBe(w.weSessions!['S2'])
+    expect(listOf(events[list]!)).toEqual([w.weRun!.task])
+    fireLines(w, list, list)
+    await drainStaging(w)
+    w.weAt = { ...w.weAt, noticed: momentOf(list) }
+  })
+
+  // ── a relaunch (D524, D616) ───────────────────────────────────────
+
+  /** What a relaunch scenario needs of its recording: its two launches,
+   *  the stop and the relaunch's lines, the result's line. */
+  const relaunchLines = (events: Array<Record<string, unknown>>, version: string): { launches: Launch[]; result: number } => {
+    const launches = launchesOf(events, version)
+    expect(launches).toHaveLength(2)
+    const result = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launches[1]!.task)
+    expect(result, 'the relaunch\'s result is in the recording').toBeGreaterThan(launches[1]!.line)
+    return { launches, result }
+  }
+
+  // 2.1.328 workflow-relaunch-2-replayed-1-ran: the launch at 4, "s1" and
+  // "s2" stopped (9, 11), "s3" inside a call (12), the TaskStop at 18, the
+  // relaunch at 24 and 25 (the new task), one new start (26) and its stop
+  // (33), the result at 34. The two replayed send no event.
+  const TWO_REPLAYED = { version: '2.1.328', file: 'workflow-relaunch-2-replayed-1-ran.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" of (?:3) subagents was stopped with (?:2) finished, each with a lane and a summary, and (?:1) unfinished$/, async (w: Fx8World) => {
+    const events = recordedSession(TWO_REPLAYED.version, TWO_REPLAYED.file)
+    const { launches, result } = relaunchLines(events, TWO_REPLAYED.version)
+    const relaunch = launches[1]!.line - 1
+    // Replayed up to the line before the relaunch's own call.
+    await replayUpTo(w, TWO_REPLAYED.version, TWO_REPLAYED.file, relaunch - 1)
+    w.fxLine = { relaunch, result }
+    expect(launches[0]!.agents).toHaveLength(3)
+    // "s1" and "s2" ended with a stop (and so a summary row), "s3" inside a call.
+    const lanes = sql<{ agent_id: string; stopped_at: number | null }>(w, 'SELECT agent_id, stopped_at FROM session_registry WHERE workflow_run = ?', w.weRun!.run)
+    expect(lanes.filter((l) => l.stopped_at !== null).map((l) => l.agent_id).sort()).toEqual([w.weRun!.names['s1']!, w.weRun!.names['s2']!].sort())
+    expect(lanes.filter((l) => l.stopped_at === null)).toHaveLength(1)
+    for (const n of ['s1', 's2']) expect(laneRowsOf(w, w.weRun!.names[n]!).map((r) => r.what), `${n}'s lane`).toEqual(['summary'])
+    w.fxBefore = Object.fromEntries(['s1', 's2'].map((n) => [n, laneImage(w, w.weRun!.names[n]!)]))
+    expect(launchRows(w, w.weRun!.run).map((l) => [l.ended_at, l.unlisted_at])).toEqual([[null, null]])
+  })
+
+  reg.define(/^the workflow is relaunched, the client replaying the (?:2) from their saved results with no event for them, and the (?:1) running and ending with a final message$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const relaunch = w.fxLine!['relaunch']!, result = w.fxLine!['result']!
+    const [first, second] = w.fxLaunches!
+    // The relaunch names the run it resumes; the client's events after it: one start and its stop, none for the replayed.
+    expect(events[relaunch]).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'Workflow', tool_input: { resumeFromRunId: first!.run } })
+    expect(second!.agents).toHaveLength(1)
+    expect(second!.agents).not.toContain(first!.agents[0])
+    expect(events.slice(second!.line, result).filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => e['agent_id'])).toEqual(second!.agents)
+    fireLines(w, relaunch, result - 1)
+    await drainStaging(w)
+    w.fxAt!['relaunch'] = near(launchRows(w, first!.run)[1]?.launched_at, momentOf(second!.line), 'the relaunch\'s launch')
+    // Reopened and open: the relaunch's launch has no result yet.
+    expect(launchRows(w, first!.run).map((l) => [l.task_id, l.ended_at])).toEqual([[first!.task, null], [second!.task, null]])
+  })
+
+  reg.define(/^the relaunched workflow's result arrives$/, async (w: Fx8World) => {
+    const result = w.fxLine!['result']!
+    const events = w.fxRec!.events
+    w.fxBeside = fireLines(w, result, result)
+    await drainStaging(w)
+    w.fxAt!['result'] = near(launchRows(w, w.fxLaunches![0]!.run)[1]?.ended_at, momentOf(result), 'the relaunch\'s result')
+    // The rest of the session after the result: its reply and its Stop.
+    const stop = lineOf(events, 'Stop', result)
+    fireLines(w, result + 1, stop)
+    await drainStaging(w)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds one run "r1", reopened at the relaunch and closed again when the result arrived$/, (w: Fx8World) => {
+    const [first, second] = w.fxLaunches!
+    const runs = sql<{ run: string }>(w, 'SELECT DISTINCT run FROM workflow_launches')
+    expect(runs).toEqual([{ run: first!.run }])
+    const rows = launchRows(w, first!.run)
+    expect(rows.map((l) => l.task_id)).toEqual([first!.task, second!.task])
+    // The relaunch's launch began at the relaunch and ended at the result.
+    expect(rows[1]!.launched_at).toBe(w.fxAt!['relaunch'])
+    expect(rows[1]!.ended_at).toBe(w.fxAt!['result'])
+    expect(kindRows(w, 'run-open', first!.run), 'one open row for the one run').toHaveLength(1)
+    // The close row, the newest, is the relaunch's result's, naming its task.
+    const closes = kindRows(w, 'run-close', first!.run)
+    const newest = closes[closes.length - 1]!
+    expect(newest.created_at).toBe(w.fxAt!['result'])
+    expect(JSON.parse(newest.metadata_json)['task_id']).toBe(second!.task)
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees it launched twice, with the moment of each launch$/, async (w: Fx8World) => {
+    const read = await readRunAt(w, w.fxLaunches![0]!.run, w.fxAt!['result']! + 600)
+    const head = headOf(read)
+    expect(head.facts['launched']).toBe('2 times')
+    // The moment of each launch: what the read says of the run, its facts and
+    // its counts, holds the moment of the first launch and the moment of the
+    // relaunch (to the second: the read's own form is an ISO time).
+    const rows = launchRows(w, w.fxLaunches![0]!.run)
+    expect(rows).toHaveLength(2)
+    const said = JSON.stringify(head)
+    for (const [i, l] of rows.entries()) expect(said, `the read names the moment of launch ${i + 1} (${isoOf(l.launched_at)})`).toContain(isoOf(l.launched_at).slice(0, 19))
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds one lane and one summary (?:each for the|for each of the) (\d+) replayed subagents, the same rows as before the relaunch$/, (w: Fx8World, n: unknown) => {
+    const replayed = Object.keys(w.fxBefore!)
+    expect(replayed).toHaveLength(Number(n))
+    for (const name of replayed) {
+      const id = w.weRun!.names[name]!
+      expect(sql(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', id), `${name} has one lane`).toHaveLength(1)
+      expect(laneRowsOf(w, id).filter((r) => r.what === 'summary'), `${name} has one summary`).toHaveLength(1)
+      expect(laneImage(w, id), `${name}'s rows are as before the relaunch`).toBe(w.fxBefore![name])
+    }
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds each of the (\d+) subagents that ran again as a new subagent with a lane of its own$/, (w: Fx8World, n: unknown) => {
+    const [first, second] = w.fxLaunches!
+    expect(second!.agents).toHaveLength(Number(n))
+    for (const id of second!.agents) {
+      expect(first!.agents, 'a new agent id').not.toContain(id)
+      const lane = oneLaneOf(w, id)
+      expect(lane.started_at).toBeGreaterThanOrEqual(w.fxAt!['relaunch']!)
+      expect(sql(w, 'SELECT workflow_run FROM session_registry WHERE agent_id = ?', id)).toEqual([{ workflow_run: first!.run }])
+      expect(laneRowsOf(w, id).map((r) => r.what), 'its own calls and its summary').toContain('summary')
+    }
+    // Every lane of the run: the 3 of the earlier launch and the new ones, each its own.
+    expect(sql(w, 'SELECT DISTINCT agent_id FROM session_registry WHERE workflow_run = ?', first!.run)).toHaveLength(first!.agents.length + second!.agents.length)
+  })
+
+  reg.define(/^the line the journal puts beside the workflow's result says (\d+) subagents were replayed from saved results and (\d+) ran$/, (w: Fx8World, replayed: unknown, ran: unknown) => {
+    const line = contextOf(w.fxBeside ?? [])
+    expect(line.startsWith(`treecontext: workflow run "${w.fxLaunches![0]!.run}" `), `the result's hook printed: ${JSON.stringify(w.fxBeside)}`).toBe(true)
+    expect(line).toContain(`Launched 2 times: ${String(replayed)} subagents were replayed and ${String(ran)} ran.`)
+  })
+
+  // 2.1.328 workflow-relaunch-of-finished-run: the launch at 4 and its
+  // 3 subagents, all stopped (9 to 11), the result at 14, the relaunch at
+  // 15 and 16 (a new task), no subagent event for it, its result at 18.
+  const FINISHED = { version: '2.1.328', file: 'workflow-relaunch-of-finished-run.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" of (?:3) subagents finished with all (?:3) ended with a summary, and is relaunched$/, async (w: Fx8World) => {
+    const events = recordedSession(FINISHED.version, FINISHED.file)
+    const { launches, result } = relaunchLines(events, FINISHED.version)
+    const firstResult = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launches[0]!.task)
+    expect(firstResult).toBeGreaterThan(-1)
+    await replayUpTo(w, FINISHED.version, FINISHED.file, firstResult)
+    w.fxLine = { relaunch: launches[1]!.line - 1, result, firstResult }
+    expect(launches[0]!.agents).toHaveLength(3)
+    // Finished: closed, every lane ended with its summary.
+    expect(launchRows(w, w.weRun!.run).map((l) => l.ended_at !== null)).toEqual([true])
+    for (const n of ['s1', 's2', 's3']) expect(laneRowsOf(w, w.weRun!.names[n]!).map((r) => r.what), `${n}'s lane`).toEqual(['summary'])
+    w.fxBefore = Object.fromEntries(['s1', 's2', 's3'].map((n) => [n, laneImage(w, w.weRun!.names[n]!)]))
+    expect(await runStateOf(w, w.weRun!.run, momentOf(firstResult) + 1)).toBe('closed')
+    // The relaunch (the call and its result) is what the Given then fires.
+    fireLines(w, firstResult + 1, launches[1]!.line + 1)
+    await drainStaging(w)
+    w.fxAt!['relaunch'] = near(launchRows(w, w.weRun!.run)[1]?.launched_at, momentOf(launches[1]!.line), 'the relaunch\'s launch')
+  })
+
+  reg.define(/^the client replays the (?:3) from their saved results with no event for them$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const result = w.fxLine!['result']!
+    const second = w.fxLaunches![1]!
+    // Not one subagent event between the relaunch and its result.
+    expect(second.agents).toEqual([])
+    expect(holdsNone(events, second.line, result, 'SubagentStart', 'SubagentStop')).toBe(true)
+    expect(await runStateOf(w, w.weRun!.run, w.fxAt!['relaunch']! + 1), 'the relaunch reopened the finished run').toBe('open')
+    fireLines(w, second.line + 2, result - 1)
+    await drainStaging(w)
+  })
+
+  // ── a relaunch before any list without the workflow (D616) ─────────
+  // workflow-stopped-and-relaunched (2.1.327): the launch at 10, "s1" stopped
+  // at 16, "s2" and "s3" each inside a call (17, 18), the main agent's
+  // TaskStop at 21, the relaunch at 27 and 28 (a new task, the same run),
+  // the two interrupted pieces of work started again at 29 and 30, the
+  // Stop at 35 listing the relaunch's task. No Stop falls between the stop
+  // and the relaunch, so no list has been seen without the workflow.
+  const STOPPED_RELAUNCHED = { version: '2.1.327', file: 'workflow-stopped-and-relaunched.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" of (?:3) subagents was stopped with (?:1) finished, each with a summary, and (?:2) in the middle of their work$/, async (w: Fx8World) => {
+    const events = recordedSession(STOPPED_RELAUNCHED.version, STOPPED_RELAUNCHED.file)
+    const launches = launchesOf(events, STOPPED_RELAUNCHED.version)
+    expect(launches).toHaveLength(2)
+    const stop = lineOf(events, 'PreToolUse', 0, (e) => e['tool_name'] === 'TaskStop')
+    // The relaunch's own call (its PreToolUse) is the line before its result.
+    const relaunch = lineOf(events, 'PreToolUse', stop, (e) => e['tool_name'] === 'Workflow')
+    await replayUpTo(w, STOPPED_RELAUNCHED.version, STOPPED_RELAUNCHED.file, relaunch - 1)
+    w.fxLine = { stop, relaunch, list: lineOf(events, 'Stop', launches[1]!.line) }
+    expect(events[stop]).toMatchObject({ tool_name: 'TaskStop', tool_input: { task_id: launches[0]!.task } })
+    expect(launches[0]!.agents).toHaveLength(3)
+    const lanes = sql<{ agent_id: string; stopped_at: number | null }>(w, 'SELECT agent_id, stopped_at FROM session_registry WHERE workflow_run = ?', w.weRun!.run)
+    expect(lanes.filter((l) => l.stopped_at !== null).map((l) => l.agent_id)).toEqual([w.weRun!.names['s1']])
+    for (const n of ['s2', 's3']) expect(laneRowsOf(w, w.weRun!.names[n]!), `${n} is inside a call that never returned`).toEqual([])
+    expect(laneRowsOf(w, w.weRun!.names['s1']!).map((r) => r.what), 's1 ended with its summary').toEqual(['summary'])
+    w.fxBefore = { s1: laneImage(w, w.weRun!.names['s1']!) }
+  })
+
+  reg.define(/^no list of what runs in the background has been seen without that workflow$/, (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const { stop, relaunch } = { stop: w.fxLine!['stop']!, relaunch: w.fxLine!['relaunch']! }
+    // No Stop (the event that carries a list) between the stop and the relaunch, and the store has the launch listed still.
+    expect(holdsNone(events, stop, relaunch, 'Stop', 'SubagentStop')).toBe(true)
+    expect(launchRows(w, w.weRun!.run).map((l) => [l.ended_at, l.unlisted_at, l.unlisted_by])).toEqual([[null, null, null]])
+  })
+
+  reg.define(/^the relaunch arrives, naming the run "r1", and the client starts the (?:2) interrupted pieces of work again and replays the (?:1) from their saved results$/, async (w: Fx8World) => {
+    const events = w.fxRec!.events
+    const relaunch = w.fxLine!['relaunch']!
+    const [first, second] = w.fxLaunches!
+    expect(events[relaunch]).toMatchObject({ tool_name: 'Workflow', tool_input: { resumeFromRunId: first!.run } })
+    expect(second!.agents).toHaveLength(2)
+    // The client starts two new pieces of work, the finished one sends nothing.
+    expect(second!.agents.filter((id) => first!.agents.includes(id))).toEqual([])
+    const lastStart = Math.max(...second!.agents.map((id) => events.findIndex((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_id'] === id)))
+    fireLines(w, relaunch, lastStart)
+    await drainStaging(w)
+    w.fxAt!['relaunch'] = near(launchRows(w, first!.run)[1]?.launched_at, momentOf(second!.line), 'the relaunch\'s launch')
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the run "r1" reopened, and no second run$/, async (w: Fx8World) => {
+    const [first, second] = w.fxLaunches!
+    expect(sql<{ run: string }>(w, 'SELECT DISTINCT run FROM workflow_launches')).toEqual([{ run: first!.run }])
+    expect(launchRows(w, first!.run).map((l) => [l.task_id, l.ended_at])).toEqual([[first!.task, null], [second!.task, null]])
+    expect(kindRows(w, 'run-open', first!.run), 'one open row, no second run').toHaveLength(1)
+    expect(sql(w, "SELECT DISTINCT json_extract(metadata_json, '$.run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') IN ('run-open', 'run-close')")).toEqual([{ run: first!.run }])
+    expect(await runStateOf(w, first!.run, w.fxAt!['relaunch']! + 600), 'the run reads open at the relaunch').toBe('open')
+  })
+
+  reg.define(/^an agent that reads the run "r1" sees the (\d+) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx8World, n: unknown) => {
+    const [first] = w.fxLaunches!
+    const read = await readRunAt(w, first!.run, w.fxAt!['relaunch']! + 600)
+    const settled = ['s2', 's3'].map((name) => lanesOf(read).find((l) => l.agent_id === w.weRun!.names[name]))
+    expect(settled).toHaveLength(Number(n))
+    for (const lane of settled) expect([lane?.outcome, lane?.settledAt]).toEqual([OUTCOME_NO_STOP, w.fxAt!['relaunch']])
+    // "s1" ended with its summary before, and is not settled at the relaunch.
+    expect(lanesOf(read).find((l) => l.agent_id === w.weRun!.names['s1'])?.outcome).toBe(OUTCOME_WITH_SUMMARY)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds each of the (\d+) pieces of work started again as a new subagent with a lane of its own, apart from the lanes of the earlier launch$/, (w: Fx8World, n: unknown) => {
+    const [first, second] = w.fxLaunches!
+    expect(second!.agents).toHaveLength(Number(n))
+    const earlier = new Set(first!.agents)
+    for (const id of second!.agents) {
+      expect(earlier.has(id), 'a new agent id').toBe(false)
+      expect(oneLaneOf(w, id).started_at).toBeGreaterThanOrEqual(w.fxAt!['relaunch']!)
+      expect(sql<{ ended: string | null; stopped_at: number | null }>(w, 'SELECT ended, stopped_at FROM session_registry WHERE agent_id = ?', id), 'working, settled by nothing').toEqual([{ ended: null, stopped_at: null }])
+    }
+    // Every lane of the run: the 3 of the earlier launch and the 2 new ones, each its own.
+    expect(sql(w, 'SELECT DISTINCT agent_id FROM session_registry WHERE workflow_run = ?', first!.run)).toHaveLength(first!.agents.length + second!.agents.length)
+    // The earlier launch's two interrupted lanes still read as theirs: not reused for the new work.
+    for (const name of ['s2', 's3']) expect(sql(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', w.weRun!.names[name]!)).toHaveLength(1)
+  })
+
+  // ── who may not close a workflow's run (D543) ─────────────────────
+  // workflow-main-agent-works-alongside (2.1.328), cut at its first
+  // subagent stop with the workflow still listed, as D542's rows are.
+  const ALONGSIDE = { version: '2.1.328', file: 'workflow-main-agent-works-alongside.ndjson' }
+
+  reg.define(/^a workflow whose run "r1" is open$/, async (w: Fx8World) => {
+    const events = recordedSession(ALONGSIDE.version, ALONGSIDE.file)
+    const cut = lineOf(events, 'SubagentStop')
+    expect(listOf(events[cut]!), 'the list at the cut names the workflow').toContain(launchesOf(events, ALONGSIDE.version)[0]!.task)
+    await replayUpTo(w, ALONGSIDE.version, ALONGSIDE.file, cut)
+    // The close steps' own world: the run and the session whose main agent asks.
+    const wcl = w as unknown as { wclRun?: unknown; wclSession?: string }
+    wcl.wclRun = { run: w.weRun!.run, task: w.weRun!.task, names: w.weRun!.names, version: ALONGSIDE.version, file: ALONGSIDE.file }
+    wcl.wclSession = w.weSessions!['S1']!
+    expect(launchRows(w, w.weRun!.run).map((l) => [l.ended_at, l.unlisted_at])).toEqual([[null, null]])
+    // Its rows as the store holds them now: what a refusal must leave alone.
+    w.fxBefore = { rows: JSON.stringify(sql(w, "SELECT node_id, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY node_id", w.weRun!.run)) }
+    expect(JSON.parse(w.fxBefore['rows']!).length, 'the run has rows to compare').toBeGreaterThan(1)
+  })
+
+  reg.define(/^an external harness asks through the library to close the run "r1"$/, async (w: Fx8World) => {
+    // A harness has no session: it names itself, as it does opening a run.
+    w.fxRefusal = await w.store!.closeRun({ run: w.weRun!.run, reason: 'the work is done', by: 'harness' }).then(() => null, (e: unknown) => e)
+  })
+
+  reg.define(/^an external harness receives a refusal saying that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends$/, (w: Fx8World) => {
+    const err = w.fxRefusal as Error | null
+    expect(err, 'the library refused the close').not.toBeNull()
+    expect(err!.name).toBe('WorkflowRunCloseRefusedError')
+    expect(err!.message).toBe(WORKFLOW_RUN_CLOSE_REFUSAL)
+    expect(err!.message).toMatch(/never closed by hand.*when the workflow finishes, when it is stopped, or when its session ends/)
+  })
+
+  reg.define(/^an agent receives a refusal saying that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends$/, (w: Fx8World) => {
+    const reply = (w as unknown as { wclClosed?: { reply: Record<string, unknown> } }).wclClosed?.reply
+    expect(reply, 'the tools answered').toBeDefined()
+    expect(reply).toEqual({ refused: true, kind: WORKFLOW_RUN_CLOSE_REFUSAL_KIND, run: w.weRun!.run, reason: WORKFLOW_RUN_CLOSE_REFUSAL })
+    expect(String(reply!['reason'])).toMatch(/never closed by hand.*when the workflow finishes, when it is stopped, or when its session ends/)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the run "r1" open$/, (w: Fx8World) => {
+    const run = w.weRun!.run
+    expect(kindRows(w, 'run-close', run), 'no close row was written').toEqual([])
+    expect(launchRows(w, run).map((l) => [l.ended_at, l.unlisted_at]), 'the launch is still open').toEqual([[null, null]])
+    expect(JSON.stringify(sql(w, "SELECT node_id, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.run') = ? ORDER BY node_id", run))).toBe(w.fxBefore!['rows'])
+    expect(OUTCOME_LIVE).toBeDefined()
+  })
+}
