@@ -281,8 +281,15 @@ describe('a door in a sandbox that keeps the machine\'s /proc (D403)', () => {
     const { db, pid } = await wrapperIn(HOST_PROC_BWRAP, 'doomed')
     const ns = String(registrationOf(db, 'doomed')['proc_ns'])
     // The sandbox's first process ends: the kernel ends every process in it.
-    const init = linuxLookInNamespace(ns, 1).hostPid
-    expect(init).not.toBeNull()
+    // Under a loaded machine the sandbox's first process is not always
+    // readable at the first look (seen twice in full-suite runs, never when
+    // the file runs alone): look again for a few seconds before judging.
+    let init = linuxLookInNamespace(ns, 1).hostPid
+    for (const until = Date.now() + 5_000; init === null && Date.now() < until;) {
+      await new Promise((r) => setTimeout(r, 50))
+      init = linuxLookInNamespace(ns, 1).hostPid
+    }
+    expect(init, `the sandbox's first process, looked for in ${ns}: ${JSON.stringify(linuxLookInNamespace(ns, 1))}`).not.toBeNull()
     process.kill(init!, 'SIGKILL')
     const deadline = Date.now() + 10_000
     while (linuxLookInNamespace(ns, pid).seen && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
