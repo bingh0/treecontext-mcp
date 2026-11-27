@@ -1218,7 +1218,9 @@ function withoutSession(rows: Array<Record<string, unknown>>, drop: string): Arr
 function copyGivenHolds(w: ForksWorld): void {
   const fk = fkOf(w)
   expect(forkRowOf(w, fk.sessions['S2']!)).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy' })
-  // The client's word on how the copy came to be (the provenance row's via), not only the link's origin and kind.
+  // The client's word on how the copy came to be (the provenance row's via), not only the link's origin and kind:
+  // the committed projection's own row says "background", and the link keeps that word.
+  expect(copyProvenance(fk)[0]!['sessions']).toEqual([{ type: 'claude_code_session', id: fk.sessions['S1'], via: 'background' }])
   expect(sql(w, "SELECT json_extract(value, '$.via') AS via FROM store_config WHERE key = ?", FORK_LINK_PREFIX + fk.sessions['S2']!)).toEqual([{ via: 'background' }])
   for (const n of ['s2', 's3']) expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', fk.run!.names[n]!), n).toEqual([{ stopped_at: null, ended: null }])
   fk.snapshot = snapshotOf(w, fk.sessions['S1']!)
@@ -1231,9 +1233,9 @@ function copyGivenHolds(w: ForksWorld): void {
  * here no file), so it is a fork whose origin is not known; before its
  * first prompt the client writes the provenance row naming the original
  * (the README: `derived-from`, via "background", line 8 of the finished
- * file). That row is TEST-MADE here from the README's words (the finished
- * transcript is not committed): one row, the copy's id, the original's id,
- * the client's via. The prompt's pre-step links the copy by it.
+ * file). That row is the client's, read from the committed projection of the
+ * finished transcript (only its place in time is the test's). The prompt's
+ * pre-step links the copy by it.
  */
 async function copyTakesATurn(w: ForksWorld): Promise<Fk> {
   const fk = await copyTurnUpToStart(w)
@@ -1257,9 +1259,16 @@ async function copyTurnUpToStart(w: ForksWorld): Promise<Fk> {
   return fk
 }
 
-/** The copy's provenance row (TEST-MADE from the README's words: one row,
- *  the copy's id, the original's, via "background"). */
-const copyProvenance = (fk: Fk): Array<Record<string, unknown>> => [{ type: 'derived-from', v: 1, sessionId: fk.sessions['S2'], sessions: [{ type: 'claude_code_session', id: fk.sessions['S1'], via: 'background' }] }]
+/** The copy's provenance row, as the client wrote it: the `derived-from` row
+ *  of the copy's committed transcript projection (fcdf3c67-..., see the
+ *  README's last section), its ids as recorded. */
+const copyProvenance = (fk: Fk): Array<Record<string, unknown>> => {
+  const row = transcriptRowsOf(fk.sessions['S2']!).filter((r) => r['type'] === 'derived-from')
+  expect(row, "the copy's projection holds one provenance row").toHaveLength(1)
+  expect(row[0]!['sessionId']).toBe(fk.sessions['S2'])
+  expect(JSON.stringify(row[0]!['sessions'])).toContain(fk.sessions['S1']!)
+  return row
+}
 
 /** After the copy's start: its lines up to its first prompt, the
  *  provenance row written before the prompt, the prompt fired (its output
@@ -1287,7 +1296,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
 
   // rec5e: the copy's start finds no row of the original (the field's
   // order), its provenance row is written before its first prompt
-  // (TEST-MADE from the README's words), and the prompt links it; then the
+  // (the committed projection's row), and the prompt links it; then the
   // original's subagents stop and its result arrives under S1.
   reg.define(/^the developer types \/fork, the client starting the session "S2" with the source "fork" in another process and sending no end for the session "S1", and "s2" and "s3" stop under the session "S1" and the workflow's result arrives there$/, async (w: ForksWorld) => {
     const fk = fkOf(w)
@@ -1367,8 +1376,8 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
   // ── a copy told once, after the event that linked it (D905, D907) ──
 
   // rec5e: the copy's start (no row of the original there), its prompt,
-  // its Stop (an empty list), its end; the provenance row (TEST-MADE from
-  // the README's words) written before the prompt, or after it and before
+  // its Stop (an empty list), its end; the provenance row (the
+  // committed projection's) written before the prompt, or after it and before
   // the Stop. Each of the copy's events' context kept.
   reg.define(/^the developer types \/fork, the session "S2" starts with its transcript naming no session, and the transcript names "S1" (by its prompt|only after its prompt, by its turn's end)$/, async (w: ForksWorld, when: unknown) => {
     expect(w.fk?.given).toBe('two live in S1')

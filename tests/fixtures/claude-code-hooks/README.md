@@ -519,12 +519,14 @@ each have their own. No payload names a process, so which sessions share one
 is the test's assumption (D897), not the recording's.
 
 The forks' transcripts (`transcripts/`) are reduced projections of the
-client's own transcript files of four forks, one file each, named by the
+client's own transcript files of five forks, one file each, named by the
 fork's session id: the `/fork` copy of `terminal-fork-with-workflow-running`
 (`c28e13bd-…`), the `--fork-session` copy of `terminal-fork-session-flag`
 (`5fa3e940-…`), the branch of `terminal-branch-with-subagents-running`
 (`f6baaacd-…`) and the fork of `terminal-exit-move-to-background`
-(`4b06f3ae-…`). For each row of the client's file only the keys `type`,
+(`4b06f3ae-…`) and the `/fork` copy of
+`terminal-fork-copy-takes-a-turn-then-stopped` (`fcdf3c67-…`, added later from
+the client's finished file, 73 lines of which 64 are kept). For each row of the client's file only the keys `type`,
 `sessionId`, `session_id`, `requestSessionId`, `uuid`, `parentUuid` and
 `timestamp` are kept, where the row has them, in that order, and of a
 `forkedFrom` object (the branch's carried rows only) its `sessionId` alone;
@@ -536,7 +538,7 @@ the rest), and the rows whose `type` is `ai-title`, `agent-name` or
 `session-owner` are dropped whole. Nothing else is changed, added or
 reordered: the ids and timestamps are the client's. They are read by the
 fork link as the client's transcript (src/forks.ts `originFromTranscript`):
-the provenance row first (its `via` is `background` for the `/fork` copy,
+the provenance row first (its `via` is `background` for the two `/fork` copies,
 `fork` for the `--fork-session` copy and the background fork, `branch` for
 the branch, whose transcript holds a second row naming the original with
 `branch` and `fork`), then the rows carried from the original, which name
@@ -660,9 +662,10 @@ each session):
 - At the start of the `/fork` copy (the third recording) the transcript file
   existed with 2 lines and no row of the original. The row that names the
   original (a `derived-from` row with `via` `background`, line 8 of the finished
-  transcript, which is not committed) is written after the start hook and before
-  the copy's first prompt: that is the owner's reading of the finished
-  transcript, not something a payload says.
+  transcript, line 5 of the committed projection
+  `transcripts/fcdf3c67-2466-4a1e-809b-99ea6c9eeab7.jsonl`) is written after the
+  start hook and before the copy's first prompt: that is the owner's reading of
+  the finished transcript, not something a payload says.
 
 | Recording | What it shows |
 | --- | --- |
