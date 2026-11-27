@@ -9,14 +9,14 @@ Feature: Journal search modes — a BM25 core, recency-fused at the surface, eve
   ruling of 2026-08-01: broad orientation queries should favor the latest
   thread); the library default stays 0, and the served default never
   applies to adaptive queries or non-relevance orderings. Dense
-  embeddings earned no default seat in testing; the flat journal ships
-  with no dense path at all today — if dense ever lands (charter: only
-  on unequivocal testing), it enters as an explicit opt-in fused by RRF,
-  never a dependency. Every mode and weight is a read-time choice — the
+  search is not planned (D1230): it never worked in testing, the flat
+  journal has no dense path, and whether any new idea could make it work
+  is an open research question. Every mode and weight is a read-time choice — the
   stored journal is one record serving them all.
 
-  Charter details: (a) search with BM25, (c) optional dense plus RRF off
-  by default, (e) role as a first-class ranking signal.
+  Charter details: (a) search with BM25, (e) role as a first-class
+  ranking signal. (The charter's detail (c), optional dense plus RRF,
+  is not planned: D1230.)
   Boundary with journal-recall: that file pins that search finds things
   (including with no model installed at all); THIS file pins how ranking
   is shaped and that every shaping knob is per-query.
@@ -192,45 +192,3 @@ Feature: Journal search modes — a BM25 core, recency-fused at the surface, eve
     # CONTAINS — round-3 S4 found fusion doing exactly that. On this
     # corpus the fused page loses the strongest match entirely; the pin
     # is that the chronological listing keeps it, first.
-
-  @D5
-  Scenario: a present embedding model changes nothing until asked
-    Given a store where an ONNX model is installed and reachable
-    When a default-configured search runs
-    Then results are identical to the same search with no model present
-    # journal-recall pins the no-model half (lexical works bare); this pins
-    # the converse — availability is not consent. Nothing loads or scores
-    # with a model until dense retrieval is explicitly configured.
-    # Registered wip 2026-07-31: the Given is unestablishable in this build
-    # — no code reads any model path (src/embeddings/ was deleted with the
-    # tree era), so a binding could only fake "installed and reachable" and
-    # would stay green if dense auto-activation were ever reintroduced. It
-    # binds together with the dense-fusion scenario below, whose activation
-    # path is the one this Given must name.
-
-  @D5
-  Scenario: dense fusion is an explicit opt-in that fuses, never replaces
-    Given a store explicitly configured for dense retrieval
-    When a query runs
-    Then lexical and dense rankings are fused by reciprocal rank fusion
-    And removing the configuration restores pure lexical results
-    # Spec ahead of code: the flat journal has no dense path today, and per
-    # charter it stays absent until dense testing is unequivocal — possibly
-    # forever. Binding note (updated 2026-07-23): gnt's wip register is
-    # scenario-scoped, so when the rest of this file binds, this scenario
-    # alone stays open as { feature, scenarios } — no file-level hostage.
-    # Ratified tier ladder (2026-07-23): BM25 | BM25+static | BM25+int8
-    # ONNX — every tier BM25-anchored; pure dense has no seat at any tier.
-    #
-    # RESERVED SHAPES — scenarios to add when dense lands, not before:
-    # 1. A configured dense store whose embedder is unreachable degrades
-    #    LOUDLY — it never silently serves lexical results as hybrid.
-    #    (Covers in-process model load failure and a dead remote embedder
-    #    alike; mechanism-neutral, no transport named in steps.)
-    # 2. Remote and local embedders rank identically — the embedder-
-    #    locality analog of journal-library's same-truth scenario.
-    # 3. Embeddings carry model provenance (model id + dimensions), and a
-    #    query under a different model fails loudly or re-embeds — vectors
-    #    from different spaces are never silently compared. (Added by the
-    #    first completeness-critic pass 2026-07-24: called load-bearing in
-    #    the tier-ladder review, then dropped from the batch.)

@@ -23,8 +23,9 @@ the dual-tree + promotion pipeline, and query fusion were each built,
 benchmarked, and removed — machinery a single-author chat journal
 measurably did not need. What survived is a flat SQLite store with BM25.
 The places the dead ends proved we may someday need more are held open as
-explicit seams, not speculative code: dense retrieval enters (if ever) as
-a fused, opt-in second ranked list (search-modes); embedder tiers swap
+explicit seams, not speculative code: dense retrieval is not planned
+(D1230; if a new idea is ever proposed it would enter as a fused, opt-in
+second ranked list); embedder tiers swap
 behind the provider interface (BM25 | +static | +int8 ONNX — every tier
 BM25-anchored); capture accepts any platform's events through the library
 surface, with Claude Code as the reference platform; namespaces already
@@ -38,7 +39,7 @@ because we paid to find out where they don't.
 | `journal-capture.feature` | What enters the journal: user/tool/agent events, filtering, platform payload shapes, honesty about gaps | a, g |
 | `journal-recall.feature` | The core job: cold-start orientation, search, temporal access, full-fidelity export | pitch, e |
 | `journal-storage.feature` | SQLite + zstd full journal, preview/index split, retention, budget valve | b |
-| `journal-search-modes.feature` | BM25 default, role weights, recency fusion at the MCP surface; no dense path (it enters, if ever, as an opt-in fused list) | a, c, e |
+| `journal-search-modes.feature` | BM25 default, role weights, recency fusion at the MCP surface; no dense path (dense search is not planned, D1230) | a, c, e |
 | `journal-namespaces.feature` | Multi-agent orchestration, worktree isolation, merge | h |
 | `journal-media.feature` | Stored descriptions with URI links to pdf/image/video/audio | i |
 | `journal-library.feature` | Library API usable without the MCP server | f |
