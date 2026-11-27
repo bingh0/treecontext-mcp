@@ -569,7 +569,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
       "a brief for `general-purpose` reaches its subagents outside a workflow and inside one",
       "an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result",
-      "an old brief and the subagent that joins its run are said by name",
     ],
   },
   {
@@ -680,7 +679,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
       "the line beside a run's result names the subagents worth a look and counts the rest",
-      "the line says when the run was opened before this session's /clear",
       "the line beside a result says when the journal was down or cannot be read",
       "the line beside the result stays under 3000 characters where naming every subagent would take <full>",
       "a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late",
@@ -696,7 +694,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
-      "a read of a run says what the journal saw of each subagent",
       "a default subagent in a workflow of 3 searches its own lane and its launch",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
@@ -754,9 +751,7 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     reason: 'The fork unit is built (D860, D861, D862 and the rulings beside them); the scenarios named here wait for a recording that joins a /clear and a /branch, or hold outline rows no recording holds (the comment above). Leaves when they bind.',
     ruledOn: '2026-11-21',
     scenarios: [
-      'a /branch of a session that continues a /clear carries the open run launched before the /clear',
       "a copy's turn while the original's workflow runs, its list of background tasks <list>, neither carries nor judges the original's run",
-      "a copy that <ending> while the original's workflow runs stops nothing of the original's",
     ],
   },
 ]

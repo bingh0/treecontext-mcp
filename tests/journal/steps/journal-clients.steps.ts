@@ -13,8 +13,10 @@ import { launcherCliPath } from '../../../src/server/installer.js'
 import { agyHooksPath, getAgent, getHookSettingsPath } from '../../../src/server/agents.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { TS_ROOT } from '../proc.js'
-import { writeFakeAgy, recordedSession, runWorker, agyEventOf } from '../standins.js'
-import { openRunWorld, type RunWorld } from '../run-world.js'
+import { writeFakeAgy, recordedSession, replayRecordedSession, runWorker, agyEventOf } from '../standins.js'
+import { TICKET_ENV, WORKER_SESSION_ENV } from '../../../src/ticket.js'
+import { drainStaging } from '../capture-harness.js'
+import { openRunWorld, waitForFile, type RunWorld } from '../run-world.js'
 import { SUBAGENT_SUMMARY_KIND } from '../../../src/handoff.js'
 import { type InstallWorld, codexReading, tcCli, openInstallWorld, realAgy, agentConfigPath, mcpLauncherIn, setFakeCodex, pathWithoutCodex, putAgyOnPath, agyMcpList, layEarlierGeminiInstall } from '../install-harness.js'
 import { CODEX_APPROVALS_FLOOR } from '../../../src/server/codex-client.js'
@@ -1086,13 +1088,30 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
     expect(JSON.parse(readFileSync(agySettingsFile(w), 'utf8')) as Record<string, unknown>).not.toHaveProperty('toolPermission')
   })
 
+  // agy's two recorded events reach the hook install writes for agy while the
+  // worker runs, as the ticketed worker's did (journal-workers.steps.ts, D416):
+  // under the ticket and the lane the door handed the worker, through the
+  // commands install wires for agy. The stand-in worker then ends as the
+  // recording shows agy did: nothing on its output, the one line on its error
+  // stream, exit 0.
   reg.define(/^the worker's run through `treecontext run` ends$/, async (w: ClientsWorld) => {
     const r = rw(w)
     const refusal = r.facts!['refusal'] as { prompt: string; stderr: string }
+    const go = join(r.home!, 'agy-refusal-go')
+    const envFile = join(r.home!, 'agy-refusal-env.json')
+    const events = recordedSession('1.5.3', 'headless-refusal.ndjson', 'agy')
     await runWorker(r, {
       spawner: 'wrapper', ticket: { run: 'agy-refusal', key: 'refusal', role: 'agy-worker', parent: { id: r.sessionId!, cli: 'agy' } },
-      prompt: refusal.prompt, plan: { first: { stderr: refusal.stderr, exit: 0 } },
+      prompt: refusal.prompt, plan: { first: { stderr: refusal.stderr, exit: 0, envTo: envFile, waitFor: go } },
+    }, 'worker', async () => {
+      await waitForFile(`${go}.ready`)
+      const env = JSON.parse(readFileSync(envFile, 'utf8')) as Record<string, string>
+      expect(env[TICKET_ENV], 'the door handed the worker no ticket').toBeTruthy()
+      expect(env[WORKER_SESSION_ENV], 'the door handed the worker no lane').toBeTruthy()
+      replayRecordedSession(r, events, { env: { [TICKET_ENV]: env[TICKET_ENV]!, [WORKER_SESSION_ENV]: env[WORKER_SESSION_ENV]! } })
+      writeFileSync(go, 'go')
     })
+    await drainStaging(r)
   })
 
   reg.define(/^agy has fired no event after the refusal, and the worker printed nothing and exited with code 0$/, (w: ClientsWorld) => {
@@ -1104,6 +1123,17 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
     expect(refusal.names).toEqual(['SessionStart', 'PreInvocation'])
     expect(out.stdout).toBe('')
     expect(out.exitCode).toBe(0)
+    // What the journal holds of agy's conversation after those two events
+    // reached its hook in the worker's session: no captured tool call, no
+    // reply, no stop.
+    const lane = (out as unknown as { sessionId: string }).sessionId
+    const db = new DatabaseSync(r.dbPath!, { readOnly: true })
+    try {
+      const rows = db.prepare("SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$.tool_name') AS tool FROM nodes WHERE session_key = ?").all(lane) as Array<{ kind: string | null; tool: string | null }>
+      expect(rows.filter((x) => x.tool !== null), 'a tool call of the refused worker was captured').toEqual([])
+      // the first moment and the turn's prompt (from agy's two events), and the door's summary row: no call, no reply
+      expect(rows.map((x) => x.kind).sort(), 'the worker\'s lane holds what agy\'s two events and the door wrote, and nothing after the refusal').toEqual(['first-moment', SUBAGENT_SUMMARY_KIND, 'turn-prompt'])
+    } finally { db.close() }
   })
 
   reg.define(/^the worker's summary row carries agy's own line from its error stream$/, (w: ClientsWorld) => {

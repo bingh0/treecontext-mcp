@@ -1,0 +1,164 @@
+[
+ {
+  "name": "fx9 D891: a branch of a cleared session is handed none of the work its origin held",
+  "file": "src/fork-move.ts",
+  "find": "const line = registryChainOf(db, origin).filter((s) => s !== fork)\n  if (line.length === 0) return out",
+  "replace": "const line: string[] = []\n  if (line.length === 0) return out",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "a /branch of a session that continues a /clear",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D891: a branch's carried subagent that stopped reads as ended without a summary",
+  "file": "src/subagent-endings.ts",
+  "find": "outcome: summarized ? OUTCOME_WITH_SUMMARY : OUTCOME_NO_SUMMARY, settledAt: e.stoppedAt, settledBy: 'its stop event'",
+  "replace": "outcome: OUTCOME_NO_SUMMARY, settledAt: e.stoppedAt, settledBy: 'its stop event'",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "a /branch of a session that continues a /clear",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D891: a run closed by the result in a branch of a cleared session reads as still open",
+  "file": "src/run-read.ts",
+  "find": "census.closed ? 'closed'\n      : census.unlistedAt",
+  "replace": "census.closed ? 'open'\n      : census.unlistedAt",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "a /branch of a session that continues a /clear",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D866: a copy's exit by the developer stops the original's open runs",
+  "file": "src/session-ends.ts",
+  "find": "if (reason === EXIT_REASON) stopCarriedBy(db, e.sessionId, e.receivedAt, noticer)",
+  "replace": "if (reason === EXIT_REASON) stopWithSession(db, [forkLinkOf(db, e.sessionId)?.origin ?? e.sessionId], e.receivedAt, noticer)",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is exited by the developer",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D866: a copy's exit is recorded as the end of its original",
+  "file": "src/session-ends.ts",
+  "find": ").run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, e.sessionId, SESSION_GONE, e.receivedAt)",
+  "replace": ").run(SESSION_ENDED_BY_EVENT, e.receivedAt, noticer, forkLinkOf(db, e.sessionId)?.origin ?? e.sessionId, SESSION_GONE, e.receivedAt)",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is exited by the developer",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D866: a read of an ended session gives the reason \"other\" whatever the client said",
+  "file": "src/session-ends.ts",
+  "find": "reason: reason !== null ? { text: reason, mark: o.clientWordsMark }",
+  "replace": "reason: reason !== null ? { text: 'other', mark: o.clientWordsMark }",
+  "test": "tests/journal/shards/journal-forks.test.ts",
+  "filter": "is exited by the developer",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D642: the line beside a result gives the moment it is made as the time the run was opened",
+  "file": "src/workflow-result-line.ts",
+  "find": "`, opened at ${iso(run.openedBeforeClearAt)} before this",
+  "replace": "`, opened at ${iso(Date.now() / 1000)} before this",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line says when the run was opened",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D642: the line beside a result says a /clear was a /branch",
+  "file": "src/workflow-result-line.ts",
+  "find": "run.carriedByBranch === true ? '/branch' : '/clear'}`}`",
+  "replace": "run.carriedByBranch === true ? '/branch' : '/branch'}`}`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line says when the run was opened",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D505: the session-start packet names a brief with its key in the place of its run",
+  "file": "src/brief-policy.ts",
+  "find": "run \"${run}\", key \"${key}\", written ${writtenWords(nowSec, b.createdAt)}, `",
+  "replace": "run \"${key}\", key \"${key}\", written ${writtenWords(nowSec, b.createdAt)}, `",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an old brief and the subagent that joins",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D505: the line beside a result names a brief's run as its key (an old brief)",
+  "file": "src/workflow-result-line.ts",
+  "find": "text += `, under the brief of the run ${q(subagent.brief.run)}`",
+  "replace": "text += `, under the brief of the run ${q(subagent.brief.key ?? '')}`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an old brief and the subagent that joins",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D505: the line beside a result names no checkpoint number (an old brief)",
+  "file": "src/workflow-result-line.ts",
+  "find": "text += `, ${checkpointText(subagent.brief.checkpoints)} there`",
+  "replace": "text += `, ${checkpointText([])} there`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an old brief and the subagent that joins",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says a subagent's stop arrived though it did not",
+  "file": "src/run-read.ts",
+  "find": "stop: stopped ? 'arrived' : 'did not arrive',",
+  "replace": "stop: 'arrived',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says a subagent's stop did not arrive though it did",
+  "file": "src/run-read.ts",
+  "find": "stop: stopped ? 'arrived' : 'did not arrive',",
+  "replace": "stop: 'did not arrive',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says every subagent left a summary",
+  "file": "src/run-read.ts",
+  "find": "summary: lane.outcome === OUTCOME_WITH_SUMMARY ? 'left' : 'none',",
+  "replace": "summary: 'left',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says no lane has a gap",
+  "file": "src/run-read.ts",
+  "find": "lane: gaps > 0 ? `has ${plural(gaps, 'gap')}` : 'has no gap',",
+  "replace": "lane: 'has no gap',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D573: a read says a start did not arrive",
+  "file": "src/run-read.ts",
+  "find": "start: 'arrived',",
+  "replace": "start: 'did not arrive',",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run says what the journal saw",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D414: agy's first invocation settles the turn as a stop",
+  "file": "src/hooks/agy.ts",
+  "find": "      }, undefined, { deadlineAt })\n    }\n    return\n  }\n  if (event === 'PostToolUse') {",
+  "replace": "      }, undefined, { deadlineAt })\n    }\n    settle(dbPath, conversationId, input['transcriptPath'], true, deadlineAt, at)\n    return\n  }\n  if (event === 'PostToolUse') {",
+  "test": "tests/journal/shards/journal-clients.test.ts",
+  "filter": "a headless agy worker returns nothing",
+  "note": "fx9-bind-reading, 2026-11-27"
+ },
+ {
+  "name": "fx9 D414: a ticketed agy worker's start is not registered as the worker's",
+  "file": "src/hooks/agy.ts",
+  "find": "if (ticketTextIn(process.env) !== null) workerStart(dbPath, conversationId, deadlineAt)",
+  "replace": "if (false as boolean) workerStart(dbPath, conversationId, deadlineAt)",
+  "test": "tests/journal/shards/journal-clients.test.ts",
+  "filter": "a headless agy worker returns nothing",
+  "note": "fx9-bind-reading, 2026-11-27"
+ }
+]

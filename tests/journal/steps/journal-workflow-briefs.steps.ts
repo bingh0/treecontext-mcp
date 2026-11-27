@@ -1077,4 +1077,36 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     expect(ids.size).toBe(Number(n))
     expect([...ids].sort()).toEqual([...w.launch!.reviewers].sort())
   })
+
+  // ── fx9, read list MOVED: an old brief and the subagent that joins its run ──
+  // The checkpoint number is a size that does not repeat (D664's note): the
+  // harness writes numbers 1 to 3 through the library, as earlier legs
+  // did, and the recorded reviewer of the second launch of
+  // workflow-reviewers-one-then-one-then-two (a launch with nothing to do
+  // with the run "login-rework"), replayed through this build, writes
+  // number 4. The session that starts is a session start's hook over the
+  // store after the brief was written and before the launch.
+  define(/^a session starts, and an unrelated workflow starts a subagent of the type "reviewer" that writes checkpoint number (4) under "login-form" and its result arrives$/, async (w, n) => {
+    expect(w.brief, 'the Given wrote the brief').toEqual({ run: 'login-rework', key: 'login-form' })
+    await seedCheckpoints(w, 'login-rework', 'login-form', Number(n) - 1, 'reviewer')
+    w.readerText = await readerOutput(w, 'the session-start packet')
+    const launch = launchOf2b(w, 1, 1, 0)
+    expect(launch.run, 'the launch is not the brief\'s run').not.toBe('login-rework')
+    await replayLaunch(w, launch)
+    expect(writtenBy(w, launch).size, 'the reviewer wrote through this build').toBe(1)
+  })
+
+  define(/^the session-start packet names the brief with the role "reviewer", the run "login-rework" and the key "login-form"$/, (w) => {
+    const line = w.readerText!.split('\n').find((l) => l.includes('Brief in effect: role "reviewer", run "login-rework", key "login-form"'))
+    expect(line, `no line names the brief:\n${w.readerText}`).toBeDefined()
+    expect(line).toContain('written 9 days ago')
+  })
+
+  define(/^the line beside the workflow's result names the reviewer subagent by its id with the run "login-rework" and checkpoint number (4)$/, (w, num) => {
+    const wrote = [...writtenBy(w, w.launch!).entries()]
+    expect(wrote).toHaveLength(1)
+    const [reviewer, node] = wrote[0]!
+    expect(numberOf(w, node!)).toBe(Number(num))
+    expect(besideTheResult(w)).toMatch(new RegExp(`"${reviewer}"[^;]*, under the brief of the run "login-rework" and the key "login-form", writing checkpoint ${num} there`))
+  })
 }

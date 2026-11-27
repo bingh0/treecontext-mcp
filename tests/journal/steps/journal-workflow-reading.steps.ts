@@ -32,6 +32,7 @@ import { buildClearPacket, PACKET_BUDGET_CHARS } from '../../../src/checkpoints.
 import { briefsForPacket } from '../../../src/brief-policy.js'
 import { launchesOf } from './journal-workflow-briefs.steps.js'
 import { openRunsOf, composeRunsSection } from '../../../src/packet-runs.js'
+import { type WorkflowOutageWorld, fire as outageFire, lockWrites, unlock, drain, gapsOfLane, wiredLines } from './journal-workflow-outage.steps.js'
 
 export interface WorkflowReadingWorld extends CaptureWorld {
   /** The recorded run the scenario's "r7" stands for. */
@@ -81,6 +82,9 @@ export interface WorkflowReadingWorld extends CaptureWorld {
   agents?: Record<string, string>
   otherRun?: string
   lanesWithout?: string[]
+  /** D642's row: the moment the run opened (the test's clock) and the first recorded line not yet fired. */
+  openedAt?: number
+  nextLine?: number
 }
 
 /** A label as the read gives it: quoted, cut, marked as the client's. */
@@ -1029,5 +1033,129 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(w.packet).toMatch(/3 not yet ended/)
     // step-lint: allow unearned-absence -- the needle is the composer's own overflow phrase (src/packet-runs.ts), which tests/packet-runs.test.ts finds in a packet whose names gave way
     expect(w.packet).not.toContain('counted and not named')
+  })
+
+  // ── D498/D642: when the run was opened, before this session's /clear ──
+  // Step A of terminal-clear-stop-restart (2.1.327), the recording the /clear
+  // row above replays, now with the moments the scenario names given to the
+  // hooks through the hook clock (TC_HOOK_CLOCK_AT): the launch's result at
+  // 14:02 yesterday, the /clear's end at 14:30, the notification's prompt at
+  // 15:10. The clock is the test's (the hook receives the recorded payload
+  // as it is); every other event of the recording is a second after the one
+  // before it.
+  const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+  const yesterday = (h: number, m: number): number => {
+    const d = new Date(Date.now() - 86_400_000)
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, 0).getTime() / 1000
+  }
+  const fireAt = (w: WorkflowReadingWorld, line: number, at: number): ReturnType<typeof replayRecordedSession> =>
+    replayRecordedSession(w, w.events!, { lines: (l) => l === line, env: clockAt(at) })
+
+  reg.define(/^the workflow run "r7" opened at 14:02, and the developer typed \/clear at 14:30$/, async (w: WorkflowReadingWorld) => {
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const launchAt = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)
+    const launch = workflowLaunchOf(events[launchAt]!['tool_name'], events[launchAt]!['tool_response'])!
+    const resultAt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launch.taskId)
+    const clearAt = events.findIndex((e, i) => i > launchAt && e['hook_event_name'] === 'SessionEnd' && e['reason'] === 'clear')
+    expect(events[clearAt + 1]).toMatchObject({ hook_event_name: 'SessionStart', source: 'clear' })
+    Object.assign(w, { run: launch.run, label: launch.label, events, resultAt,
+      launchSession: String(events[launchAt]!['session_id']), resultSession: String(events[resultAt]!['session_id']) })
+    expect(w.resultSession).not.toBe(w.launchSession)
+    await openCaptureWorld(w)
+    const open = yesterday(14, 2)
+    // the lines up to the launch's result: before it, one a second back from 14:02
+    for (let i = 0; i <= launchAt; i++) fireAt(w, i, open - (launchAt - i))
+    for (let i = launchAt + 1; i < clearAt; i++) fireAt(w, i, open + (i - launchAt))
+    fireAt(w, clearAt, yesterday(14, 30))
+    fireAt(w, clearAt + 1, yesterday(14, 30) + 1)
+    w.openedAt = open
+    w.nextLine = clearAt + 2
+    await drainStaging(w)
+  })
+
+  reg.define(/^the workflow's result arrives at 15:10 in the session that began after the \/clear$/, (w: WorkflowReadingWorld) => {
+    const at = yesterday(15, 10)
+    const first = w.nextLine!
+    // what the recording sends between the /clear and the result, a second apart from 14:31 on
+    for (let i = first; i < w.resultAt!; i++) fireAt(w, i, yesterday(14, 31) + (i - first))
+    const fired = fireAt(w, w.resultAt!, at)
+    expect(fired[0]!.payload['session_id']).toBe(w.resultSession)
+    w.beside = emittedBeside(fired, w.resultAt!)
+  })
+
+  reg.define(/^the new session's agent receives beside the result one line that gives 14:02 as the time the run "r7" was opened and says that this was before this session's \/clear$/, (w: WorkflowReadingWorld) => {
+    const line = oneLineBeside(w)
+    const opened = w.openedAt!
+    const m = line.match(/, opened at (\d{4}-\d\d-\d\dT[\d:.]+Z) before this session's \/clear: /)
+    expect(m, `the line names no moment of opening before the /clear: ${line}`).not.toBeNull()
+    const at = new Date(m![1]!)
+    // 14:02 local, to the minute, the moment the launch's result reached the hook
+    expect([at.getHours(), at.getMinutes()]).toEqual([14, 2])
+    expect(Math.abs(at.getTime() / 1000 - opened)).toBeLessThan(2)
+  })
+
+  // ── D573: what the journal saw of each subagent, with a capture gap ──
+  // workflow-subagent-endings (2.1.327), 8 subagents. "agent-a22" is the
+  // recording's subagent of the custom type `limited` (maxTurns 1): its
+  // start, one Bash call, no stop and no failure. The capture gap is the
+  // server's own mark, made by the test as the outage rows do (the store
+  // locked and the places a hook keeps a waiting event in unwritable, so the
+  // hook loses the event and says what it lost): the call's PostToolUse and
+  // PostToolBatch reach the hooks while the journal can save nothing. "agent-a01" is the first subagent of the recording that
+  // stopped with a final message.
+  const ENDINGS_327 = { version: '2.1.327', file: 'workflow-subagent-endings.ndjson' }
+  reg.define(/^the workflow run "r7" whose subagent "agent-a22" sent its start and no stop, left no summary, and whose lane holds a capture gap$/, async (w: WorkflowReadingWorld) => {
+    const events = recordedSession(ENDINGS_327.version, ENDINGS_327.file)
+    const launchAt = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)
+    const launch = workflowLaunchOf(events[launchAt]!['tool_name'], events[launchAt]!['tool_response'])!
+    const resultAt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launch.taskId)
+    const limited = [...new Set(events.filter((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'limited').map((e) => String(e['agent_id'])))]
+    expect(limited, 'one subagent of the custom type limited').toHaveLength(1)
+    const a22 = limited[0]!
+    expect(events.filter((e) => e['agent_id'] === a22).map((e) => e['hook_event_name'])).toEqual(['SubagentStart', 'PreToolUse', 'PostToolUse', 'PostToolBatch'])
+    const stopped = events.filter((e) => e['hook_event_name'] === 'SubagentStop' && typeof e['last_assistant_message'] === 'string' && e['last_assistant_message'] !== '')
+    const a01 = String(stopped[0]!['agent_id'])
+    Object.assign(w, { run: launch.run, label: launch.label, events, resultAt, agents: { 'agent-a22': a22, 'agent-a01': a01 } })
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, ENDINGS_327.version, ENDINGS_327.file)
+    const ow = w as WorkflowReadingWorld & WorkflowOutageWorld
+    ow.wo = { events, file: ENDINGS_327.file, run: launch.run, task: launch.taskId!, locker: null, fired: [], outageFrom: launchAt + 1, resultLine: resultAt,
+      agents: [...new Set(events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])))] }
+    const lostLines = new Set(events.flatMap((e, i) => (e['agent_id'] === a22 && ['PostToolUse', 'PostToolBatch'].includes(String(e['hook_event_name'])) ? [i] : [])))
+    expect(lostLines.size).toBe(2)
+    const first = Math.min(...lostLines)
+    outageFire(ow, wiredLines(ow.wo, 0, first))
+    await lockWrites(ow)
+    outageFire(ow, [...lostLines].sort((x, y) => x - y), { lost: () => true })
+    await unlock(ow)
+    await drain(w.dbPath!)
+    outageFire(ow, wiredLines(ow.wo, first, resultAt + 1).filter((l) => !lostLines.has(l)))
+    await drain(w.dbPath!)
+    expect(gapsOfLane(ow, a22), 'the lane of agent-a22 holds a gap').toHaveLength(1)
+    expect(ow.wo.fired.filter((f) => f.lost).every((f) => f.agent === a22)).toBe(true)
+  })
+
+  reg.define(/^whose subagent "agent-a01" sent its start and its stop and left a summary$/, async (w: WorkflowReadingWorld) => {
+    const a01 = w.agents!['agent-a01']!
+    expect(w.events!.filter((e) => e['agent_id'] === a01).map((e) => e['hook_event_name'])).toEqual(expect.arrayContaining(['SubagentStart', 'SubagentStop']))
+    const rows = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect(rows.prepare("SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?").all(a01), 'its summary row').toHaveLength(1)
+    } finally { rows.close() }
+  })
+
+  reg.define(/^the agent that reads the run sees for "agent-a22" that its start arrived, its stop did not, it left no summary, and its lane has a gap$/, (w: WorkflowReadingWorld) => {
+    const rr = runReadOf(w)
+    const entry = rr.named.find((n) => n.agent_id === w.agents!['agent-a22'])
+    expect(entry, 'agent-a22 is named').toBeDefined()
+    expect(entry!.saw).toEqual({ start: 'arrived', stop: 'did not arrive', summary: 'none', lane: 'has 1 gap' })
+  })
+
+  reg.define(/^the agent sees for "agent-a01" that its start and its stop arrived and it left a summary$/, (w: WorkflowReadingWorld) => {
+    const rr = runReadOf(w)
+    const listed = rr.ended_with_a_summary.listed as Array<{ agent_id: string; saw: Record<string, string> }>
+    const entry = listed.find((n) => n.agent_id === w.agents!['agent-a01'])
+    expect(entry, 'agent-a01 is listed').toBeDefined()
+    expect(entry!.saw).toEqual({ start: 'arrived', stop: 'arrived', summary: 'left', lane: 'has no gap' })
   })
 }
