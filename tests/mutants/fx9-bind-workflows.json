@@ -1,0 +1,308 @@
+[
+ {
+  "name": "D521: a run that started no subagent gets no line beside its result",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "  const m = census.open?.metadata ?? {}\n",
+  "replace": "  if (census.subagents.length === 0) return null\n  const m = census.open?.metadata ?? {}\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow of 0 default subagents making 2 tool calls each",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D521: a run with no lane is never closed at its result",
+  "file": "src/flat-store.ts",
+  "find": "      if (governing === undefined || governing.task_id !== o.taskId) return null",
+  "replace": "      if (governing === undefined || governing.task_id !== o.taskId || this.db.prepare('SELECT 1 FROM session_registry WHERE workflow_run = ? LIMIT 1').get(run) === undefined) return null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow of 0 default subagents making 2 tool calls each",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: a subagent's second identical call is folded into its first, whatever its call id",
+  "file": "src/flat-store.ts",
+  "find": "    const id = callIdOf(meta)\n    if (id === null) {\n      const anchor = this.persistence.liveAnchor(",
+  "replace": "    const id = null as string | null\n    if (id === null) {\n      const anchor = this.persistence.liveAnchor(",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: every subagent row of the identical call is stamped with one agent id",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = 'one-lane'\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: a subagent's identical call keeps the type's writer name, not its own",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = row.agentType ?? stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: a row of the identical call carries the moment it was stored, not its event's",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D509: the main agent's identical call is stamped as a subagent's",
+  "file": "src/server/ingestion.ts",
+  "find": "          } else if (row.agentType != null || row.agentId != null) {\n            // D488, D560:",
+  "replace": "          } else if (true) {\n            // D488, D560:",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "subagents making the identical call keep",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: the result of one workflow settles every other run's live subagents (1 and 2)",
+  "file": "src/subagent-endings.ts",
+  "find": "      WHERE workflow_run = ? AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,\n  ).run(ENDED_NO_STOP, o.at, o.by, run, o.at)",
+  "replace": "      WHERE workflow_run IS NOT NULL AND ? IS NOT NULL AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL AND ${hasEndingColumns(db) ? 'COALESCE(resumed_at, started_at)' : 'started_at'} <= ?`,\n  ).run(ENDED_NO_STOP, o.at, o.by, run, o.at)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflows of 1 and 2 subagents running at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: a subagent row names no run (1 and 2 at once)",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflows of 1 and 2 subagents running at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: two overlapping workflows' identical calls fold into one row across their lanes",
+  "file": "src/flat-store.ts",
+  "find": "         AND fingerprint = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.tool_use_id') = ? LIMIT 1`,\n    ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id)",
+  "replace": "         AND fingerprint = ? AND dedup_class = 'auto' AND ? IS NOT NULL LIMIT 1`,\n    ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "two overlapping workflows keep identical calls apart",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: a workflow's close row names another run than its own",
+  "file": "src/flat-store.ts",
+  "find": "          kind: RUN_CLOSE_KIND, run, [REASON_KEY]: workflowRunCloseReason(o.status),",
+  "replace": "          kind: RUN_CLOSE_KIND, run: `x-${run}`, [REASON_KEY]: workflowRunCloseReason(o.status),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "two overlapping workflows keep identical calls apart",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D525: a subagent row of two overlapping workflows names no run",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "two overlapping workflows keep identical calls apart",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D527: a run is opened for the saved workflow too (rows 0|1 and 1|0)",
+  "file": "src/flat-store.ts",
+  "find": "      const open = runOpenOf(this.db, this.treeId, run)\n      const completed = o.status === CLIENT_COMPLETED_STATUS",
+  "replace": "      const open = runOpenOf(this.db, this.treeId, run)\n      this.persistence.insertNode(this.treeId, { nodeId: randomUUID().replace(/-/g, ''), treeId: this.treeId, parentId: null, depth: 0, isLeaf: true, content: `run inner opened`, summary: '', createdAt: o.at, updatedAt: o.at, summaryStale: false, readOnly: false, decayExempt: false, decayRate: undefined, utilityScore: 0.5, sourceLabel: null, metadata: { kind: 'run-open', run: `${run}-inner` } })\n      const completed = o.status === CLIENT_COMPLETED_STATUS",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "running a workflow of",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D527: a subagent of the saved workflow is registered under no lane of its own (rows 0|1 and 1|0)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  ).run(sessionId, agentId, agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)\n}\n\n/** Retire a subagent",
+  "replace": "  ).run(sessionId, agentId + '-x', agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)\n}\n\n/** Retire a subagent",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "running a workflow of",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D483: the reply a subagent handed back is no summary of its lane",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    let report: string | null = stop.reply?.text ?? null",
+  "replace": "    let report: string | null = null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D483: a subagent's summary row replaces the chapter rows already written",
+  "file": "src/flat-store.ts",
+  "find": "      retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)\n      // The reply is held on the lane's row",
+  "replace": "      this.db.prepare(\"DELETE FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'chapter'\").run()\n      retireSubagent(this.db, lane.sessionId, ref.agentId, o.at)\n      // The reply is held on the lane's row",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D484: a lane's summary row is stamped with no agent id, so no query of the lane finds it",
+  "file": "src/flat-store.ts",
+  "find": "        _writer: writer, _writer_agent_id: ref.agentId, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,",
+  "replace": "        _writer: writer, _writer_agent_id: undefined, _writer_src: 'hook', [WRITER_RUN_KEY]: lane.run,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D484: a lane's tool call rows carry the moment they were stored, not their events'",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "final message alone is its summary|lane can still be queried",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D536: a subagent that stopped leaving no summary is counted as one with a summary",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'no-summary':\n        noSummary++",
+  "replace": "      case 'no-summary':\n        summary++",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with a summary, . leaving none and",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D536: a subagent refused by the model is counted as one that stopped leaving no summary",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'no-stop':\n        noStop++",
+  "replace": "      case 'no-stop':\n        noSummary++",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with a summary, . leaving none and",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D536: a refused subagent's read keeps none of the client's words",
+  "file": "src/subagent-endings.ts",
+  "find": "clientError: failureErrorOf(e.payload), failure: true",
+  "replace": "clientError: null, failure: true",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with a summary, . leaving none and",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D495: a subagent that sent no stop event is left running when the workflow's result arrives",
+  "file": "src/flat-store.ts",
+  "find": "        settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT, keepReply: unended })",
+  "replace": "        void unended",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent that never sent a stop event",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D495: a subagent settled with no stop event is given a reason nobody stated",
+  "file": "src/subagent-endings.ts",
+  "find": "    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${o.keepReply === true ? '' : releaseClause(db)}",
+  "replace": "    `UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?, client_error = 'unknown'${o.keepReply === true ? '' : releaseClause(db)}",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent that never sent a stop event",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D608: a subagent settled by a failure event still reads as ended while it acts again",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL,",
+  "replace": "`UPDATE session_registry SET stopped_at = NULL, noticed_at = NULL,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "acts again under the same id",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D608: the point where a subagent settled by a failure event was resumed is never marked in its lane",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "try { opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at }) } finally { await opened.store.close() }",
+  "replace": "try { void 0 } finally { await opened.store.close() }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "acts again under the same id",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D607: the client's failure event settles a subagent with none of the client's words",
+  "file": "src/subagent-endings.ts",
+  "find": "clientError: failureErrorOf(e.payload), failure: true",
+  "replace": "clientError: null, failure: true",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "acts again under the same id",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D608: a resumed subagent that ended with a summary still reads as ended while it works again",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL,",
+  "replace": "`UPDATE session_registry SET ended = NULL, noticed_at = NULL,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "latest ending",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a subagent row is stamped with no agent id, so no history holds it",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a subagent row names no run",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a row of the main agent is stamped as a subagent's",
+  "file": "src/server/ingestion.ts",
+  "find": "          } else if (row.agentType != null || row.agentId != null) {\n            // D488, D560:",
+  "replace": "          } else if (true) {\n            // D488, D560:",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D560 (1|2|1): a captured row carries the moment it was stored, not its event's",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "with 1 subagents and 2 agents writing at once",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D328: a leg with no stop event reads as ended without a stop event while it is live",
+  "file": "src/key-lookup.ts",
+  "find": "  const state: LegState['state'] = isLiveLeg(leg) ? 'live'",
+  "replace": "  const state: LegState['state'] = leg.startedAt < 1e12 ? OUTCOME_NO_STOP",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "until it is settled, a subagent whose stop",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D328: a live leg's last write is not read",
+  "file": "src/key-lookup.ts",
+  "find": "legStateOf(leg, isLiveLeg(leg) ? lastWriteOf(db, treeId, leg) : null,",
+  "replace": "legStateOf(leg, null,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "until it is settled, a subagent whose stop",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ },
+ {
+  "name": "D328: a leg's start is the moment of its last write",
+  "file": "src/key-lookup.ts",
+  "find": "state, keyless: isKeylessLeg(leg), checkpointsWritten, startedAt: leg.startedAt, lastWriteAt,",
+  "replace": "state, keyless: isKeylessLeg(leg), checkpointsWritten, startedAt: lastWriteAt ?? leg.startedAt, lastWriteAt,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "until it is settled, a subagent whose stop",
+  "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
+ }
+]

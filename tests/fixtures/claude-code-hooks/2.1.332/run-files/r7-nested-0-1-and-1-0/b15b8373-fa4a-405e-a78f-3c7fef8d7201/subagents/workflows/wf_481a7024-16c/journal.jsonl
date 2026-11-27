@@ -1,0 +1,3 @@
+{"type":"launched"}
+{"type":"started","key":"v2:b3cfac505fdcc7e5f798d1a32f81108fdc87a94de49dcfde9364e7f8fd665ca4","agentId":"a6e31265d40d7bb0d","label":"inner-1","phase":"▸ child1"}
+{"type":"result","key":"v2:b3cfac505fdcc7e5f798d1a32f81108fdc87a94de49dcfde9364e7f8fd665ca4","agentId":"a6e31265d40d7bb0d","result":"inner1","remoteControlDeviceReport":false,"toolsUsed":["Bash","SubagentHandback"],"sessionId":"b15b8373-fa4a-405e-a78f-3c7fef8d7201"}

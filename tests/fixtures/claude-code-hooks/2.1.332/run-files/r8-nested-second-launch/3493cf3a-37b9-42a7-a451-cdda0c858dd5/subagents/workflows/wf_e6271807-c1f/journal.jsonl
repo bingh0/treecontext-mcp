@@ -1,0 +1,11 @@
+{"type":"launched"}
+{"type":"started","key":"v2:7bb4aa2300081d61d07719e9dd4c52dee83f3b4d30cdc427f366996dfc0575d8","agentId":"adb13951480d2358c","label":"outer-1","phase":"Outer"}
+{"type":"started","key":"v2:98f3a47095f70705ecea9fe298f0c3087f4c02880deadadb04984ff855d0006d","agentId":"ac5819506d091674e","label":"outer-2","phase":"Outer"}
+{"type":"result","key":"v2:7bb4aa2300081d61d07719e9dd4c52dee83f3b4d30cdc427f366996dfc0575d8","agentId":"adb13951480d2358c","result":"outer1","remoteControlDeviceReport":false,"toolsUsed":["Bash","SubagentHandback"],"sessionId":"3493cf3a-37b9-42a7-a451-cdda0c858dd5"}
+{"type":"result","key":"v2:98f3a47095f70705ecea9fe298f0c3087f4c02880deadadb04984ff855d0006d","agentId":"ac5819506d091674e","result":"outer2","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"3493cf3a-37b9-42a7-a451-cdda0c858dd5"}
+{"type":"started","key":"v2:56ed4d6523cafce92a5d294041603f0dbe76ecf8e3aa9843082117500c3a122b","agentId":"afedc01435a432e58","label":"inner-1","phase":"▸ child"}
+{"type":"started","key":"v2:fe373e1391228f492b6819b614aa97826462962d39707b512ae7b7b0dbba9d60","agentId":"ada728b1413b00d7d","label":"inner-2","phase":"▸ child"}
+{"type":"started","key":"v2:17b727d47d2102f85eda3bc9c521a97126c123edab343d1739670a22a4cc53ef","agentId":"a06fbcd24ea73e3c5","label":"inner-3","phase":"▸ child"}
+{"type":"result","key":"v2:fe373e1391228f492b6819b614aa97826462962d39707b512ae7b7b0dbba9d60","agentId":"ada728b1413b00d7d","result":"inner2","remoteControlDeviceReport":false,"toolsUsed":["Bash","SubagentHandback"],"sessionId":"3493cf3a-37b9-42a7-a451-cdda0c858dd5"}
+{"type":"result","key":"v2:17b727d47d2102f85eda3bc9c521a97126c123edab343d1739670a22a4cc53ef","agentId":"a06fbcd24ea73e3c5","result":"inner3","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"3493cf3a-37b9-42a7-a451-cdda0c858dd5"}
+{"type":"result","key":"v2:56ed4d6523cafce92a5d294041603f0dbe76ecf8e3aa9843082117500c3a122b","agentId":"afedc01435a432e58","result":"inner1","remoteControlDeviceReport":false,"toolsUsed":["Bash"],"sessionId":"3493cf3a-37b9-42a7-a451-cdda0c858dd5"}

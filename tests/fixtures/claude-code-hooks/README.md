@@ -672,3 +672,66 @@ each session):
 | `terminal-branch-then-exit-with-subagents-running.ndjson` | 28 lines, 2 sessions (the original `e72d1ec2`, 26 lines; the branch `d6af9808`, 2 lines). A workflow of 3 `workflow-subagent` (`SubagentStart` 9, 11, 12): `fast` finishes (`SubagentStop` 20); `slow1` and `slow2` are inside `sh pause.sh 90` (`PreToolUse` 21 and 25; `slow2` read `pause.sh` first, 22 to 24); the original's `Stop` (16) lists the workflow `running`. `/branch`: `SessionEnd` `resume` at 26, `SessionStart` `fork` at 27 under a new id, with the same `prompt_id` as the end (and `session_title` ending `(Branch)`, `seconds_since_last_response` 8, `context_tokens` 45645, no `InstructionsLoaded`). Then `SessionEnd` `prompt_input_exit` at 28, about six seconds after the branch started. Nothing follows: no `PostToolUse` or `SubagentStop` for the two carried subagents under either id, and no notification. The main agent read `pause.sh` first with `cat` (4 to 6). The run's journal holds only `fast`'s result; there is no run record (no session saw the run finish). No untyped `SubagentStop` in this recording. |
 | `terminal-branch-then-clear-with-subagents-running.ndjson` | 52 lines, 3 sessions (the original `ef7d95fc`, 21 lines; the branch `ef004da1`, 2; the third `4db641ad`, 29). The same up to the branch: `SessionEnd` `resume` 21, `SessionStart` `fork` 22 (`seconds_since_last_response` 3, `context_tokens` 45125). Then `/clear` in the branch, about five seconds later: `SessionEnd` `clear` 23, `SessionStart` `clear` 24 under a third id (no `model`; its `session_title` still ends `(Branch)`). Under the third id arrive the two subagents' `PostToolUse` (25, 28), `PostToolBatch` (26, 29), `SubagentStop` (27, 30) and the notification (31, `completed`, result `["quick","slow1","slow2"]`, with the original's tool-use id and paths). Then an `InstructionsLoaded` (32) and three calls of the main agent's own: `ToolSearch` (33, 34), `treecontext_status` (36, 37: the scratch store `rec5f-3b2b30`, 11 nodes, no resume pointers) and `treecontext_query` (39, 40: four rows of the probe's own earlier turns, three under the original's session id and the notification under the third's), its orientation reply (42 to 51), and `SessionEnd` `prompt_input_exit` 52. The third session's `Stop` (51) lists no background task: the workflow had finished. The original's `Stop` (14) listed it `running`. The journal is under the original's folder (the `fast` result under the original's session id, the two slow ones' under the third's); the run record is under the third's. No untyped `SubagentStop`. |
 | `terminal-fork-copy-takes-a-turn-then-stopped.ndjson` | 37 lines, 2 sessions (the original `598c6e4a`, 31 lines; the copy `fcdf3c67`, 6). A workflow with 240-second pauses (`SubagentStart` 6, 8, 9; `fast` stops at 15; `PreToolUse` 16, 17; the original's `Stop` 11 lists the workflow `running`). `/fork`: `SessionStart` `fork` at 18 under a new id (no `model`, `seconds_since_last_response` 6, `context_tokens` 45082); the original gets no `SessionEnd` and no pause in its own events. The copy takes one prompt, `say hello` (20), and answers that the background workflow is still running (21); its `Stop` (22) carries `background_tasks` as an empty list, while the original's workflow is still running. The copy ends with `SessionEnd` `other` at 23 (`claude stop`), 168 seconds before the original's subagents return. The original then gets the two subagents' `PostToolUse` (24, 26), `PostToolBatch` (25, 27), `SubagentStop` (28, 29) and the notification (30, `completed`), answers (31 to 33; the `Stop` at 33 lists no background task), takes a `say hello` (34 to 36) and ends `prompt_input_exit` (37). The run took 244 seconds. Journal and run record are both under the original's folder. No untyped `SubagentStop`. |
+
+## 2.1.332 (recorded 2026-11-27, Linux)
+
+Recordings made by a script typing at the client (D1223), not by the owner
+at the keyboard: `drive/drive.py` and `drive/lib.py` start `claude --model
+sonnet` (permission mode auto) in a fresh probe directory whose project
+settings register a dump hook on every event name, type the prompts, and
+leave each dump file as the client wrote it. Each recording's script is
+`drive/scenarios/<name>.py`, named below. The main agent ran on Sonnet and
+every workflow and Agent-tool subagent on haiku. The client's version, read
+from its own transcripts (the `version` field), is `2.1.332` throughout. As
+before, each `.ndjson` is the dump files in name order, one payload per line;
+the `.probe` files the dump hook writes beside them are left out.
+
+Scrubbed in this order, the same string for the same string throughout a
+recording: the client's folder name for the probe directory becomes
+`-probe-work`; the probe directory `/probe/work` (also where the client cut a
+path short in a run record: a path beginning with the probe directory's
+folder name); the client's configuration directory `/home/dev/.claude`; the
+home directory `/home/dev`; the user name as a whole word `dev`. A search of
+every committed file for the user name, the home directory, the machine name
+and the probe directory's real name finds none of them. Read in full before
+committing (D577): every prompt, every final and intermediate message, every
+`tool_input` and `tool_response`, the `InstructionsLoaded` payloads (the path
+`/home/dev/.claude/CLAUDE.md` and `memory_type` `User`; no text of the file),
+and the run files. Nothing names a person or project material: the models'
+text is the probes' own words (`no issues found`, `a1`, `(silence)`).
+Free text the client's helper agents wrote after a turn (an untyped
+`SubagentStop`, as in 2.1.330) is a few words about the probe.
+
+Run files (`run-files/<recording>/<session>/subagents/workflows/<runId>/journal.jsonl`
+and `.../workflows/<runId>.json`) are the client's own, scrubbed the same way;
+the agents' transcripts and the saved scripts are left out. They are read as
+files, never replayed.
+
+New facts these recordings hold:
+
+- **A workflow subagent hands its report back through `SubagentHandback`.**
+  Most end so: a PostToolUse of `SubagentHandback` whose `tool_input.message`
+  is the report, and a `SubagentStop` with no `last_assistant_message` (a
+  few stops carry only closing words).
+- **A subagent told to run a bare `sleep` is refused** (as in 2.1.330): no
+  PreToolUse, no stop, no failure (`r10`).
+- **A subagent of a custom type with `maxTurns` that reaches its limit sends
+  no stop and no failure** (`r10`, `r11`).
+
+| Recording | Script | What it shows |
+| --- | --- | --- |
+| `r1-zero-subagent-workflow.ndjson` | `r1-zero-subagent-workflow.py` | A workflow whose script starts no subagent: 0 SubagentStart, 0 workflow-subagent SubagentStop; the notification arrives in the launch's own turn. |
+| `r2-identical-read-twice.ndjson` | `r2-identical-read-twice.py` | A workflow of 2, then one of 3, in two turns: `a1` makes Read, Bash echo, Read of the one file; the others one Read; the main agent reads the same file once per turn; every Read has the same input. |
+| `r3-workflow-notes-twice.ndjson` | `r3-workflow-notes-twice.py` | A workflow of 1, then of 2: `a1` calls `treecontext_insert` "no issues found" twice (a 6 s pause between), `a2` once; the main agent inserts nothing. |
+| `r4-agent-tool-notes.ndjson` | `r4-agent-tool-notes.py` | One turn with 1 Agent-tool subagent, one with 2; each inserts "no issues found" once; the main agent inserts it twice per turn after its subagents stop. |
+| `r5-workflows-1-and-2-at-once.ndjson` | `r5-workflows-1-and-2-at-once.py` | Two Workflow calls in one message: A of 1 subagent (45 s pause), B of 2 quick ones; B's notification first. |
+| `r6-two-workflows-identical-read.ndjson` | `r6-two-workflows-identical-read.py` | Workflows A (3) and B (2) in one message; `a1` and `b1` each Read the same file about a second apart. |
+| `r7-nested-0-1-and-1-0.ndjson` | `r7-nested-0-1-and-1-0.py` | A workflow of 0 subagents running a saved workflow of 1, then one of 1 running one of 0. |
+| `r8-nested-second-launch.ndjson` | `r8-nested-second-launch.py` | The same 2-outer, 3-inner script launched twice: two run ids, 10 starts. |
+| `r9-four-calls-and-chapter.ndjson` | `r9-four-calls-and-chapter.py` | `a1`: 4 Bash calls, ends "2 files changed"; `a2`: inserts a chapter row then ends "CSRF token mismatch". |
+| `r10-unstopped-plus-turn-limited.ndjson` | `r10-unstopped-plus-turn-limited.py` | Two workflows of 3: a final subagent, one refused a bare `sleep` (no call, no stop), one turn-limited (1 call, then 4 calls). |
+| `r11-one-never-stops.ndjson` | `r11-one-never-stops.py` | A workflow of 3: two stop, `a2` (turn-limited) makes 1 call and never stops. |
+| `r12-refused-mixes.ndjson` | `r12-refused-mixes.py` | A workflow of 1 refused by the model (`model_not_found`); a workflow of 4: final, schema-failed (no message), two refused. |
+| `r13-resume-after-failure.ndjson` | `r13b-resume-after-failure-cap.py` | An Agent-tool subagent stopped by `max_output_tokens` (StopFailure), then resumed by SendMessage under the same agent id, making 1 call. |
+| `r14-one-subagent-beside-main.ndjson` | `r14-one-subagent-beside-main.py` | A workflow of 1 (one call, a 14 s pause) while the main agent makes 3 Bash calls. |
+| `r-legs.ndjson` | `r-legs.py` | Three briefs (general-purpose, reviewer, builder; run `login-rework`); an Agent-tool reviewer returns in the turn, an Agent-tool builder after it, a workflow subagent; each writes a checkpoint. |

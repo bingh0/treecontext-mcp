@@ -218,10 +218,25 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // its events received at moments the binding sets). D560's outline stays
     // listed for its row 1|2|1 (one subagent beside a main agent at work:
     // no recording).
+    // Unit fx9-bind-workflows (2026-11-27), from the 25 sessions a script typed
+    // (D1223, tests/fixtures/claude-code-hooks/2.1.332): bound D487/D521's
+    // 0-subagent row (r1), D509's rows 2 and 3 (r2), D525's row 1|2 and its
+    // identical-call scenario (r5, r6), D527's rows 0|1 and 1|0 (r7), D483 and
+    // D484 (r9), D495 (r11), D536's rows 0|0|1 and 1|1|2 (r12), D607/D608's
+    // failure then resume (r13), D560's row 1|2|1 (r14), D328's live leg
+    // (r-legs), and the D608 Given now asserts the lane reads live after the
+    // resume. Still listed, each reported: D511 and D537 (r3, r4: the insert
+    // replies and twin rows need the server-driven replay; not yet bound);
+    // D527's grouping scenario (HELD ON A PRODUCT GAP: nothing in src/ reads a
+    // run file's phase, so no read shows "started by B" or "unknown";
+    // tests/journal/steps/journal-workflows-fx9-held.steps.ts, unregistered);
+    // D494's outline (r10: the client's turn-limited subagent's transcript ends
+    // with its tool result, never an assistant message, and the subagent that
+    // "ended before any call" tried one the client refused); D328's cut-never
+    // scenario (needs a beta.4 store), its next-session-start scenario and
+    // D594 (no recording).
     scenarios: [
-      "a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent",
       "a workflow subagent run in a temporary worktree of its own keeps its rows in its own lane",
-      "<subagents> subagents making the identical call keep <subagents> rows, one in each lane",
       "no subagent's lane is left without the identical call its subagent made",
       // D802 (read list 2, B2 and B4 reworded to the fixed build, D512 and
       // D796's import case bound from workflow-identical-notes): held, the
@@ -238,29 +253,19 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
       "a reader looking at once after the result finds no lane incomplete and no summary missing",
       "no row of a headless run appears only when a later session starts",
-      "workflows of <a> and <b> subagents running at once keep two runs, each lane naming its own",
-      "two overlapping workflows keep identical calls apart and each closes its own run",
-      "a workflow of <outer> subagents running a workflow of <inner> is one run of <total> subagents",
       "the inner workflow's grouping is extra detail, shown where found and unknown where not",
       "a structured reply or a plain final message is the subagent's summary, found through the run",
       "a subagent whose last act was a structured reply is never left without a summary row",
-      "a subagent's final message alone is its summary, and a closing summary of its own is kept on top",
-      "a workflow subagent's lane can still be queried after it ended, its very end included",
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
-      "a subagent that never sent a stop event is neither left running nor given what nobody stated",
-      "<summary> with a summary, <nosummary> leaving none and <nostop> without a stop event are counted apart",
       "a stalled subagent and one the developer stopped read as one of the three outcomes by the same test",
       "the client's failure event settles a subagent at once as ended without a stop event",
-      "a subagent settled by a failure event that acts again under the same id is live again",
       "a resumed subagent keeps its one lane and is counted once",
       "a subagent that stalls after <calls> tool calls and is started again reads as two subagents",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
-      "until it is settled, a subagent whose stop event never came reads as live with its start and last write",
       "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
       "a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it",
-      "with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone",
       "under load every row keeps its own writer and event time, with no order made up between agents",
       "no row of a large workflow is missing its writer or the time its event happened",
     ],
