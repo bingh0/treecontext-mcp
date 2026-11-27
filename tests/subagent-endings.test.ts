@@ -16,9 +16,9 @@ import { recordedSession, replayRecordedSession, replayedTranscriptPath, clientR
 import {
   subagentOutcomeOf, outcomeCounts, endingOf, settleSubagent, replyOfCall, lanesOfRun, startOrResume, remarksBeforeReply, REMARKS_TRANSCRIPT_MAX_BYTES, REMARKS_UNKNOWN, EXTRA_DETAIL_MARK, readRunFile, readClientFile, recordReply, replyOf, releaseReply, replyCutMark,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_CUT, ENDED_NO_STOP,
-  NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, RESUMED_KIND, RESUMED_MARK, TURN_FAILED_KIND, CLIENT_WORDS_MARK, noticedByUnlisted, type EndingEvidence,
+  NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, NOTICED_BY_RELAUNCH, RESUMED_KIND, RESUMED_MARK, TURN_FAILED_KIND, CLIENT_WORDS_MARK, noticedByUnlisted, type EndingEvidence,
 } from '../src/subagent-endings.js'
-import { registerSubagent, retireAllSubagents, carryHeldWork, SESSION_LINK_PREFIX, MAIN_WRITER, type GitSelf } from '../src/persistence/session-registry.js'
+import { registerSubagent, retireSubagent, retireAllSubagents, carryHeldWork, SESSION_LINK_PREFIX, MAIN_WRITER, type GitSelf } from '../src/persistence/session-registry.js'
 import { placementsOf } from '../src/persistence/lane-scope.js'
 import { laneOfRow, MAIN_LANE } from '../src/references.js'
 import { columnIndex } from '../src/persistence/fts-columns.js'
@@ -1216,4 +1216,74 @@ describe('a workflow lane\'s start held through the upgrade, its session cleared
     await drainAll(w)
     expect(laneOf(w)).toEqual(want)
   }, 300_000)
+})
+
+describe('a relaunch settles the earlier launch\'s unfinished subagents at its moment, and nothing that is not that launch\'s (D616, D625; unit fx9-fix)', () => {
+  // Below the charter, where the recordings hold no such case: a lane of the
+  // new launch whose start reached the store before the launch's own row, a
+  // lane of another run, a lane of the run under a session outside the
+  // relauncher's /clear chain, a held reply, the relaunch's launch delivered
+  // twice. The charter binds the recorded case (workflow-stopped-and-
+  // relaunched, 2.1.327: journal-workflow-continuity's D616 row 3|1|2).
+  const lane = (db: DatabaseSync, session: string, agent: string, run: string, at: number): void => {
+    registerSubagent(db, session, agent, 'workflow-subagent', MAIN, at)
+    db.prepare('UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id = ?').run(run, session, agent)
+  }
+  const endings = (path: string) => rows<{ agent_id: string; ended: string | null; noticed_at: number | null; noticed_by: string | null }>(path, "SELECT agent_id, ended, noticed_at, noticed_by FROM session_registry WHERE agent_id != '' ORDER BY agent_id")
+  const launchOf = (w: CaptureWorld, session: string, run: string, task: string, at: number): void => {
+    w.store!.openWorkflowRun({ sessionId: session, launch: { run, taskId: task, label: run, transcriptDir: null }, at })
+  }
+
+  it('the earlier launch\'s live lanes are settled at the relaunch by it; a stopped lane, a lane of the new launch, another run\'s and another session\'s are left as they were; the reply is kept', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
+    launchOf(w, 's1', 'r1', 't1', 10)
+    launchOf(w, 's1', 'r2', 'u1', 10.5)
+    withDb(w.dbPath!, (db) => {
+      lane(db, 's1', 'a1', 'r1', 11)
+      lane(db, 's1', 'a2', 'r1', 12)
+      lane(db, 's1', 'a3', 'r1', 13)
+      lane(db, 's1', 'b1', 'r2', 13.5)
+      lane(db, 's9', 'c1', 'r1', 14)
+      expect(retireSubagent(db, 's1', 'a3', 15)).toBe(true)
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 16)).toBe(true)
+      // A start of the new launch that reached the store before the launch's row.
+      lane(db, 's1', 'n1', 'r1', 20.5)
+    })
+    launchOf(w, 's1', 'r1', 't2', 20)
+    expect(endings(w.dbPath!)).toEqual([
+      { agent_id: 'a1', ended: ENDED_NO_STOP, noticed_at: 20, noticed_by: NOTICED_BY_RELAUNCH },
+      { agent_id: 'a2', ended: ENDED_NO_STOP, noticed_at: 20, noticed_by: NOTICED_BY_RELAUNCH },
+      { agent_id: 'a3', ended: null, noticed_at: null, noticed_by: null },
+      { agent_id: 'b1', ended: null, noticed_at: null, noticed_by: null },
+      { agent_id: 'c1', ended: null, noticed_at: null, noticed_by: null },
+      { agent_id: 'n1', ended: null, noticed_at: null, noticed_by: null },
+    ])
+    withDb(w.dbPath!, (db) => {
+      expect(endingOf(db as never, 's1', 'a1')?.outcome).toBe(OUTCOME_NO_STOP)
+      expect(replyOf(db, { sessionId: 's1', agentId: 'a1' })).toEqual(reply)
+    })
+  })
+
+  it('the relaunch\'s launch delivered again, and a first launch, settle nothing', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    withDb(w.dbPath!, (db) => { lane(db, 's1', 'a0', 'r1', 9) })
+    // A first launch of a run with a live lane already placed in it.
+    launchOf(w, 's1', 'r1', 't1', 10)
+    launchOf(w, 's1', 'r1', 't2', 20)
+    withDb(w.dbPath!, (db) => { lane(db, 's1', 'n1', 'r1', 21) })
+    launchOf(w, 's1', 'r1', 't2', 22)
+    expect(endings(w.dbPath!).map((e) => [e.agent_id, e.ended, e.noticed_at])).toEqual([['a0', ENDED_NO_STOP, 20], ['n1', null, null]])
+  })
+
+  it('a launch of the run from a session outside the launcher\'s /clear chain settles nothing of it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    launchOf(w, 's1', 'r1', 't1', 10)
+    withDb(w.dbPath!, (db) => { lane(db, 's1', 'a1', 'r1', 11); lane(db, 's9', 'c1', 'r1', 12) })
+    launchOf(w, 's9', 'r1', 't9', 20)
+    expect(endings(w.dbPath!).map((e) => [e.agent_id, e.ended])).toEqual([['a1', null], ['c1', null]])
+  })
 })

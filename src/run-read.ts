@@ -301,6 +301,10 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     ...(census.open !== null ? { opened_at: iso(census.open.createdAt) } : {}),
     ...(census.closedAt !== null && census.closed === true ? { closed_at: iso(census.closedAt) } : {}),
     launched: census.launches === 0 ? LAUNCH_NOT_SEEN : census.launches === 1 ? 'once' : `${census.launches} times`,
+    // D524: a run launched more than once reads with the moment of each
+    // launch, oldest first (the first is the run's opening, the others its
+    // relaunches); a run launched once has its moment in opened_at.
+    ...(census.launches > 1 && (census.launchedAt ?? []).length === census.launches ? { launched_at: census.launchedAt!.map(iso) } : {}),
     // D886, D888, D904: for a run a fork's link moved, the session it was
     // launched in, the fork it went with and by what, and the run's session
     // now (for an exit, a kill and the client's list alike, the fork's). A

@@ -1,0 +1,92 @@
+[
+  {
+    "name": "D524: the read of a run launched twice gives no moment of each launch",
+    "file": "src/run-read.ts",
+    "find": "...(census.launches > 1 && (census.launchedAt ?? []).length === census.launches ? { launched_at:",
+    "replace": "...(census.launches > 99 && (census.launchedAt ?? []).length === census.launches ? { launched_at:",
+    "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+    "filter": "a relaunch of a finished run with all 3 replayed reads as one run launched twice",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D524: the census gives the first launch's moment for each launch (2 replayed, 1 ran)",
+    "file": "src/workflow-run-census.ts",
+    "find": "launchedAt: launchRows.map((r) => r.launched_at),",
+    "replace": "launchedAt: launchRows.map(() => launchRows[0]!.launched_at),",
+    "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+    "filter": "a relaunch with 2 replayed and 1 run again reads as one run launched twice",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616: a relaunch settles none of the earlier launch's unfinished subagents",
+    "file": "src/flat-store.ts",
+    "find": "if (earlier) settleLanesOfEarlierLaunch(this.db, o.launch.run, { at: o.at, sessions: chain })",
+    "replace": "if (false && earlier) settleLanesOfEarlierLaunch(this.db, o.launch.run, { at: o.at, sessions: chain })",
+    "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+    "filter": "settles the earlier launch's 2 unfinished subagents at the relaunch",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616: the earlier launch's subagents are settled at a moment before the relaunch's",
+    "file": "src/flat-store.ts",
+    "find": "if (earlier) settleLanesOfEarlierLaunch(this.db, o.launch.run, { at: o.at, sessions: chain })",
+    "replace": "if (earlier) settleLanesOfEarlierLaunch(this.db, o.launch.run, { at: o.at - 1, sessions: chain })",
+    "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+    "filter": "settles the earlier launch's 2 unfinished subagents at the relaunch",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616 property 2: a relaunch settles a lane of the new launch whose start reached the store first",
+    "file": "src/subagent-endings.ts",
+    "find": ").run(ENDED_NO_STOP, o.at, NOTICED_BY_RELAUNCH, run, ...o.sessions, o.at) as { changes?: number }",
+    "replace": ").run(ENDED_NO_STOP, o.at, NOTICED_BY_RELAUNCH, run, ...o.sessions, o.at + 1e6) as { changes?: number }",
+    "test": "tests/subagent-endings.test.ts",
+    "filter": "the earlier launch's live lanes are settled at the relaunch by it",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616 property 2: a relaunch settles a lane of the run under a session outside its /clear chain",
+    "file": "src/subagent-endings.ts",
+    "find": "WHERE workflow_run = ? AND session_id IN (${o.sessions.map(() => '?').join(', ')}) AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL",
+    "replace": "WHERE workflow_run = ? AND (session_id IN (${o.sessions.map(() => '?').join(', ')}) OR 1) AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL",
+    "test": "tests/subagent-endings.test.ts",
+    "filter": "the earlier launch's live lanes are settled at the relaunch by it",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616: a relaunch settles a lane that ended with its stop",
+    "file": "src/subagent-endings.ts",
+    "find": "WHERE workflow_run = ? AND session_id IN (${o.sessions.map(() => '?').join(', ')}) AND agent_id != '' AND stopped_at IS NULL AND ended IS NULL",
+    "replace": "WHERE workflow_run = ? AND session_id IN (${o.sessions.map(() => '?').join(', ')}) AND agent_id != '' AND ended IS NULL",
+    "test": "tests/subagent-endings.test.ts",
+    "filter": "the earlier launch's live lanes are settled at the relaunch by it",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616/D914: a relaunch's settling releases the reply a lane holds before the run's result",
+    "file": "src/subagent-endings.ts",
+    "find": "`UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?\n      WHERE workflow_run = ? AND session_id IN",
+    "replace": "`UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${releaseClause(db)}\n      WHERE workflow_run = ? AND session_id IN",
+    "test": "tests/subagent-endings.test.ts",
+    "filter": "the earlier launch's live lanes are settled at the relaunch by it",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616: the relaunch's launch delivered again settles the new launch's lanes",
+    "file": "src/flat-store.ts",
+    "find": "if (launched && existing) {",
+    "replace": "if (existing) {",
+    "test": "tests/subagent-endings.test.ts",
+    "filter": "delivered again, and a first launch, settle nothing",
+    "note": "fx9-fix, 2026-11-27"
+  },
+  {
+    "name": "D616 property 2: a launch from a session outside the launcher's /clear chain counts as a relaunch",
+    "file": "src/flat-store.ts",
+    "find": "WHERE run = ? AND task_id != ? AND launched_at < ? AND session_id IN (${chain.map(() => '?').join(', ')}) LIMIT 1`)",
+    "replace": "WHERE run = ? AND task_id != ? AND launched_at < ? AND (session_id IN (${chain.map(() => '?').join(', ')}) OR 1) LIMIT 1`)",
+    "test": "tests/subagent-endings.test.ts",
+    "filter": "outside the launcher's /clear chain settles nothing of it",
+    "note": "fx9-fix, 2026-11-27"
+  }
+]
