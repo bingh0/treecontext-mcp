@@ -44,7 +44,7 @@ import { FORK_LINK_PREFIX, forkLinksOf, movedNow, parseForkLink, type ForkLink }
 import { SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
 import { STORE_SAFETY_CAP } from './persistence/capture-constants.js'
 import { heldEventContent, prefixWithin } from './persistence/json-cut.js'
-import { movedFromOf, returnedFromOf, mergeLaneSpan, plainSpan, takenBackCutSql, spanBeforeJson, type LaneSpan } from './fork-owner.js'
+import { movedFromOf, returnedFromOf, heldSpan, mergeLaneSpan, plainSpan, takenBackCutSql, spanBeforeJson, type LaneSpan } from './fork-owner.js'
 
 export { ENDED_NO_STOP } from './persistence/session-registry.js'
 
@@ -323,7 +323,7 @@ function movedSessionsOf(db: RegistryHandle, r: Pick<RawReg, 'session_id' | 'age
   // sessions too, where its rows of the branch's time are; D1141: only
   // those written before the take-back.
   const back = returnedFromOf(db, r.session_id, r.agent_id)
-  return mergeLaneSpan(plainSpan(from.flatMap((f) => sessionsContinuing(db, f))), { sessions: back.map((h) => h.session), before: Object.fromEntries(back.map((h) => [h.session, h.takenBackAt])) })
+  return mergeLaneSpan(plainSpan(from.flatMap((f) => sessionsContinuing(db, f))), heldSpan(back))
 }
 
 /** A session and the sessions that continue it across a /clear, the
@@ -589,6 +589,15 @@ export interface StoreLane {
   resumed_at: number | null
   outcome: SubagentOutcome
   settled_at: number | null
+}
+
+/** The key of a lane in its list's row counts (flat-store.ts
+ *  laneRowCounts, search-aside.ts laneList): its registration's session
+ *  and its agent id, so two lanes of one agent id in one list (a branch's
+ *  own lane beside the original's, D1141's fence) each read their own
+ *  count (gate D-forks-5). */
+export function laneRowKey(l: Pick<StoreLane, 'session_id' | 'agent_id'>): string {
+  return `${l.session_id}\u0000${l.agent_id}`
 }
 
 function toStoreLanes(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[]): StoreLane[] {

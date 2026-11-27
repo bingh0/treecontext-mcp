@@ -2,8 +2,8 @@
  {
   "name": "D1140: a lane's sessions leave out the branch that held it",
   "file": "src/fork-owner.ts",
-  "find": "  for (const h of returnedFromOf(db, sessionId, agentId)) mergeLaneSpan(out, { sessions: [h.session], before: { [h.session]: h.takenBackAt } })\n",
-  "replace": "  void returnedFromOf\n",
+  "find": "  return mergeLaneSpan(plainSpan([sessionId, ...from]), heldSpan(returnedFromOf(db, sessionId, agentId)))\n",
+  "replace": "  void returnedFromOf; return plainSpan([sessionId, ...from])\n",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "legSummaryOf",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
@@ -155,11 +155,11 @@
  {
   "name": "D1141: a lane's span takes the branch's sessions with no bound",
   "file": "src/fork-owner.ts",
-  "find": "mergeLaneSpan(out, { sessions: [h.session], before: { [h.session]: h.takenBackAt } })",
-  "replace": "mergeLaneSpan(out, plainSpan([h.session]))",
+  "find": "  return mergeLaneSpan(plainSpan([sessionId, ...from]), heldSpan(returnedFromOf(db, sessionId, agentId)))\n",
+  "replace": "  return mergeLaneSpan(plainSpan([sessionId, ...from]), plainSpan(returnedFromOf(db, sessionId, agentId).map((h) => h.session)))\n",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "BACK 1",
-  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26; re-aimed fx6-back (heldSpan)"
  },
  {
   "name": "D1141: the SQL cut of a span's bound cuts nothing",
@@ -173,11 +173,11 @@
  {
   "name": "D1141: the list of lanes takes the branch's sessions with no bound",
   "file": "src/fork-owner.ts",
-  "find": "before: Object.fromEntries(held.map((h) => [h.session, h.takenBackAt])) })",
-  "replace": "before: {} })",
+  "find": "before: { ...l.before } }, heldSpan(held))",
+  "replace": "before: { ...l.before } }, plainSpan(held.map((h) => h.session)))",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "BACK 1",
-  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26; re-aimed fx6-back (heldSpan)"
  },
  {
   "name": "D1141: a lane's row count counts the branch's rows after the take-back",
@@ -191,11 +191,11 @@
  {
   "name": "D1141: a lane's ending reads the branch's summary after the take-back",
   "file": "src/subagent-endings.ts",
-  "find": "before: Object.fromEntries(back.map((h) => [h.session, h.takenBackAt])) })",
-  "replace": "before: {} })",
+  "find": "heldSpan(back))",
+  "replace": "plainSpan(back.map((h) => h.session)))",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "BACK 1",
-  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26"
+  "note": "fx5-lane second pass, D1141 (coordinator under D878), review BACK, 2026-11-26; re-aimed fx6-back (heldSpan)"
  },
  {
   "name": "D1141: the twin lookup of a lane takes the branch's notes after the take-back",

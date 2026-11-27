@@ -33,7 +33,7 @@
  */
 import { clientLabel, RUN_READ_PAGE } from './run-read.js'
 import { RESULT_LINE_LIMIT } from './workflow-result-line.js'
-import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, RUN_NOT_YET_KNOWN, type StoreLane } from './subagent-endings.js'
+import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, RUN_NOT_YET_KNOWN, laneRowKey, type StoreLane } from './subagent-endings.js'
 import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
 
 /** The query tool's parameter that asks for the list of lanes with no
@@ -319,7 +319,7 @@ export function laneList(
         run: l.run,
         started_at: iso(l.started_at),
         ended_at: iso(l.settled_at),
-        rows: rows.get(l.agent_id) ?? 0,
+        rows: rows.get(laneRowKey(l)) ?? 0,
         outcome: l.outcome,
       }
     }),

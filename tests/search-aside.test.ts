@@ -27,7 +27,7 @@ import { workflowLaunchOf } from '../src/workflow-runs.js'
 import {
   countLine, composeBreadcrumbs, laneList, SEARCH_ASIDE_LIMIT, NOTHING_ANYWHERE, type TrailMatch, type RunLabels,
 } from '../src/search-aside.js'
-import { lanesOfRun, endingOf, OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, subagentLanesOfStore, type StoreLane } from '../src/subagent-endings.js'
+import { lanesOfRun, endingOf, OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, subagentLanesOfStore, laneRowKey, type StoreLane } from '../src/subagent-endings.js'
 import { readRunCensus } from '../src/workflow-run-census.js'
 import { FTS_COLUMNS, columnForIndex, ftsColumnValues } from '../src/persistence/fts-columns.js'
 import { indexTextFor, applyLiftedBoundaries } from '../src/persistence/index-text.js'
@@ -144,7 +144,7 @@ describe('the list of lanes with no summary (D556), composed over the store\'s r
     }))
     lanes.push(lane(OUTCOME_WITH_SUMMARY, 999))
     const labels = (run: string): RunLabels => ({ run: null, lanes: new Map(run === 'r7' ? [['a4', 'security pass'], ['a8', 'security pass']] : []) })
-    const rows = (ls: readonly StoreLane[]): Map<string, number> => new Map(ls.map((l) => [l.agent_id, 48]))
+    const rows = (ls: readonly StoreLane[]): Map<string, number> => new Map(ls.map((l) => [laneRowKey(l), 48]))
     const all = laneList(lanes, {}, labels, rows)
     expect(all).toMatchObject({ count: 120, of: 120, page: 1, pages: 3 })
     expect(all['next']).toBe('pass page 2 in list_lanes_with_no_summary for the next 50')
@@ -155,6 +155,13 @@ describe('the list of lanes with no summary (D556), composed over the store\'s r
     const one = (laneList(lanes, { run: 'r7', agent_type: 'tester', outcome: OUTCOME_NO_STOP, after: 5, before: 5 }, labels, rows)['lanes'] as Array<Record<string, unknown>>)
     expect(one).toEqual([{ agent_id: 'a5', type: 'tester', run: 'r7', started_at: '1970-01-01T00:00:05.000Z', ended_at: null, rows: 48, outcome: OUTCOME_NO_STOP }])
     expect(() => laneList(lanes, { outcome: OUTCOME_WITH_SUMMARY }, labels, rows)).toThrow(/is not on this list/)
+  })
+
+  it('two lanes of one agent id (a branch\'s own lane beside the original\'s, D1141\'s fence) each show their own row count (gate D-forks-5)', () => {
+    const two: StoreLane[] = [{ ...lane(OUTCOME_NO_STOP, 1), agent_id: 'a1', session_id: 'S1' }, { ...lane(OUTCOME_LIVE, 2), agent_id: 'a1', session_id: 'S2' }]
+    const rows = (ls: readonly StoreLane[]): Map<string, number> => new Map(ls.map((l) => [laneRowKey(l), l.session_id === 'S1' ? 3 : 7]))
+    const listed = laneList(two, {}, () => ({ run: null, lanes: new Map() }), rows)['lanes'] as Array<{ agent_id: string; rows: number }>
+    expect(listed.map((l) => [l.agent_id, l.rows])).toEqual([['a1', 3], ['a1', 7]])
   })
 })
 

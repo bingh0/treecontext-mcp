@@ -362,9 +362,7 @@ export function spanBeforeJson(span: LaneSpan): string {
 export function laneSpanWithMoved(db: RegistryHandle, sessionId: string, agentId: string): LaneSpan {
   let from: string[] = []
   try { from = movedFromOf(db, [sessionId], agentId) } catch { from = [] }
-  const out = plainSpan([sessionId, ...from])
-  for (const h of returnedFromOf(db, sessionId, agentId)) mergeLaneSpan(out, { sessions: [h.session], before: { [h.session]: h.takenBackAt } })
-  return out
+  return mergeLaneSpan(plainSpan([sessionId, ...from]), heldSpan(returnedFromOf(db, sessionId, agentId)))
 }
 
 /** A span with each unbounded session's /clear successors taken in
@@ -385,20 +383,38 @@ export function continuedSpan(span: LaneSpan, continuing: (s: string) => string[
  *  stored on the row; the row is never rewritten. */
 export interface BranchHeld { branch: string; takenBackAt: number; takenBackBy: string }
 
+/** A session a lane taken back reads (returnedLanesOf): one the branch
+ *  held it in, bounded by the take-back; or, `unbounded`, one of the
+ *  original's /clear line the lane was moved from, where the take-back
+ *  was made by a later session of that line (gate D-forks-1): its rows
+ *  of before the /branch are the lane's whole. */
+export type ReturnedFrom = { session: string; unbounded?: true } & BranchHeld
+
+/** The span of returnedLanesOf's sessions for one lane: each branch
+ *  session bounded by its take-back, each `unbounded` one not. */
+export function heldSpan(held: readonly ReturnedFrom[]): LaneSpan {
+  return { sessions: held.map((h) => h.session), before: Object.fromEntries(held.filter((h) => h.unbounded !== true).map((h) => [h.session, h.takenBackAt])) }
+}
+
 /** D1140: the sessions that held `agentId`'s lane while a /branch held it,
  *  before a session of `sessionId`'s /clear line took it back (the link's
  *  moved set notes the lane `returned` to it): the branch and the sessions
  *  continuing it across a /clear, each with the take-back. Its rows stay
  *  under those sessions (D904), so every read of the lane reads them too.
  *  None where no fork was ever linked (one read of the index). */
-export function returnedFromOf(db: RegistryHandle, sessionId: string, agentId: string): Array<{ session: string } & BranchHeld> {
+export function returnedFromOf(db: RegistryHandle, sessionId: string, agentId: string): ReturnedFrom[] {
   return returnedLanesOf(db, sessionId).get(agentId) ?? []
 }
 
 /** returnedFromOf for every lane taken back to `sessionId`'s /clear line,
- *  by agent id: one walk of the line's forks for all its lanes. */
-export function returnedLanesOf(db: RegistryHandle, sessionId: string): Map<string, Array<{ session: string } & BranchHeld>> {
-  const out = new Map<string, Array<{ session: string } & BranchHeld>>()
+ *  by agent id: one walk of the line's forks for all its lanes. Where the
+ *  take-back was made by a later session of the original's /clear line
+ *  than the one the lane was moved from (the original resumed, cleared,
+ *  and its successor starting the subagent again), that session and those
+ *  between it and the taker are the lane's too, unbounded: what the
+ *  subagent wrote there before the /branch (D1140, gate D-forks-1). */
+export function returnedLanesOf(db: RegistryHandle, sessionId: string): Map<string, ReturnedFrom[]> {
+  const out = new Map<string, ReturnedFrom[]>()
   try {
     if (!anyForkLinked(db)) return out
     const line = new Set(candidateOrigins(db, sessionId))
@@ -411,6 +427,13 @@ export function returnedLanesOf(db: RegistryHandle, sessionId: string): Map<stri
           for (const s of candidateOrigins(db, f.session)) {
             if (line.has(s) || held.some((o) => o.session === s)) continue
             held.push({ session: s, branch: f.session, takenBackAt: back.at, takenBackBy: back.to })
+          }
+          if (back.to !== l.from) {
+            const toLine = registryChainOf(db, back.to)
+            const at = toLine.indexOf(l.from)
+            for (const s of at > 0 ? toLine.slice(1, at + 1) : [l.from]) {
+              if (!held.some((o) => o.session === s)) held.push({ session: s, unbounded: true, branch: f.session, takenBackAt: back.at, takenBackBy: back.to })
+            }
           }
           out.set(l.agent, held)
         }
@@ -428,13 +451,13 @@ export function returnedLanesOf(db: RegistryHandle, sessionId: string): Map<stri
  *  linked (one read of the index). */
 export function withReturnedHistory<L extends { session_id: string; agent_id: string; sessions: readonly string[]; before?: Readonly<Record<string, number>> }>(db: RegistryHandle, lanes: L[]): L[] {
   try { if (lanes.length === 0 || !anyForkLinked(db)) return lanes } catch { return lanes }
-  const bySession = new Map<string, Map<string, Array<{ session: string } & BranchHeld>>>()
+  const bySession = new Map<string, Map<string, ReturnedFrom[]>>()
   return lanes.map((l) => {
     let back = bySession.get(l.session_id)
     if (back === undefined) { back = returnedLanesOf(db, l.session_id); bySession.set(l.session_id, back) }
     const held = back.get(l.agent_id) ?? []
     if (held.length === 0) return l
-    const span = mergeLaneSpan({ sessions: [...l.sessions], before: { ...l.before } }, { sessions: held.map((h) => h.session), before: Object.fromEntries(held.map((h) => [h.session, h.takenBackAt])) })
+    const span = mergeLaneSpan({ sessions: [...l.sessions], before: { ...l.before } }, heldSpan(held))
     return Object.keys(span.before).length === 0 && span.sessions.length === l.sessions.length ? l : { ...l, sessions: span.sessions, before: span.before }
   })
 }

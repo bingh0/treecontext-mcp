@@ -1,0 +1,47 @@
+[
+ {
+  "name": "D-forks-1: a take-back by the original's /clear successor leaves the lane's `from` out",
+  "file": "src/fork-owner.ts",
+  "find": "          if (back.to !== l.from) {",
+  "replace": "          if (false) {",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "the take-back made by the original",
+  "note": "fx6-back, Fable gate, 2026-11-26, D-forks-1 (D1140)"
+ },
+ {
+  "name": "D-forks-1: the original's /clear line before the taker bounded by the take-back",
+  "file": "src/fork-owner.ts",
+  "find": "held.filter((h) => h.unbounded !== true)",
+  "replace": "held.filter(() => true)",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "the take-back made by the original",
+  "note": "fx6-back, Fable gate, 2026-11-26, D-forks-1 (D1141: a session the lane was moved from has no bound)"
+ },
+ {
+  "name": "D-forks-1: the original's line between the lane's `from` and the taker read as nothing",
+  "file": "src/fork-owner.ts",
+  "find": "for (const s of at > 0 ? toLine.slice(1, at + 1) : [l.from]) {",
+  "replace": "for (const s of at > 0 ? [] : [l.from]) {",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "the take-back made by the original",
+  "note": "fx6-back, Fable gate, 2026-11-26, D-forks-1 (D1140)"
+ },
+ {
+  "name": "D-forks-5: the list's row counts keyed by agent id alone",
+  "file": "src/subagent-endings.ts",
+  "find": "  return `${l.session_id}\\u0000${l.agent_id}`",
+  "replace": "  return l.agent_id",
+  "test": "tests/forks-followups-events.test.ts",
+  "filter": "BACK 1",
+  "note": "fx6-back, Fable gate, 2026-11-26, D-forks-5 (D1165)"
+ },
+ {
+  "name": "D-forks-5: the list of lanes reads a count by agent id",
+  "file": "src/search-aside.ts",
+  "find": "        rows: rows.get(laneRowKey(l)) ?? 0,",
+  "replace": "        rows: rows.get(l.agent_id) ?? 0,",
+  "test": "tests/search-aside.test.ts",
+  "filter": "two lanes of one agent id",
+  "note": "fx6-back, Fable gate, 2026-11-26, D-forks-5 (D1165)"
+ }
+]
