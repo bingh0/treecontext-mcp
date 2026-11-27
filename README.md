@@ -588,9 +588,9 @@ adds `_insert` and nothing that removes. Details in
 - **Something looks off?** Run `treecontext doctor` first.
 - **Capture is verified live on Claude Code, on Codex CLI from 0.167.0
   with its hooks trusted, and on Antigravity CLI from 1.5.3.** A teammate
-  on Cursor, VS Code or OpenCode, or on an older Codex or Antigravity CLI,
-  gets the tools: they can search and
-  write notes, but nothing of their session is captured for them (§6).
+  on Cursor, VS Code or OpenCode, on an older Codex or Antigravity CLI, or
+  on either with its hooks not installed, gets the tools: they can search
+  and write notes, but nothing of their session is captured for them (§6).
 - **The main checkout is a lane like any worktree.** In the main checkout
   or a linked worktree, `treecontext_status`, the fresh-start packet and
   the orientation search are scoped to the session's own lane: its own

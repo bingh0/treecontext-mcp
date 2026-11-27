@@ -450,6 +450,14 @@ re-decided, and the previous text is in git history.
   lane. The list of lanes then shows two lanes for one subagent, each
   with its own row count. No recording shows the client allowing it.
   Reopens when one does. (D1168, 2026-11-26)
+- **A finished subagent messaged again after a /clear** — a subagent the
+  Agent tool started that had finished before a `/clear`, and is messaged
+  again under the same id in the session the `/clear` continued, is
+  recorded as a second lane under the continuing session, not revived in
+  its first lane. The list of lanes then shows two lanes for one
+  subagent, each with its own row count. Nothing is lost: both lanes'
+  rows stay in the journal. No recording shows the client allowing it.
+  Reopens when one does. (D987, D1222, 2026-11-27)
 - **The journal has not caught up at a workflow's result, or at a session's
   exit right after it** — what was captured in the last seconds (a server
   drains every 5 seconds; a burst of many subagents takes longer) waits in

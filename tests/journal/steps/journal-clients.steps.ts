@@ -458,9 +458,10 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
     expect(readme.replace(/\s+/g, ' ')).toContain('below 1.5.3 Antigravity CLI, get the tools only')
     const team = readme.slice(readme.indexOf('### Working as a team'))
     expect(readme.indexOf('### Working as a team'), 'README has no team section').toBeGreaterThanOrEqual(0)
-    // D412: capture is verified live on Claude Code and on Codex CLI from
-    // 0.167.0; a teammate on agy with no hooks gets the tools only.
-    expect(team.slice(0, 3000).replace(/\s+/g, ' ')).toMatch(/Capture is verified live on Claude Code, and on Codex CLI from 0\.167\.0[^.]*\.\*\* A teammate on Antigravity CLI[^.]*gets the tools[^.]*nothing of their session is captured/)
+    // D412, D413: capture is verified live on Claude Code, on Codex CLI from
+    // 0.167.0 and on Antigravity CLI from 1.5.3; a teammate on an older agy,
+    // or on agy with its hooks not installed (this teammate), gets the tools only.
+    expect(team.slice(0, 3000).replace(/\s+/g, ' ')).toMatch(/Capture is verified live on Claude Code, on Codex CLI from 0\.167\.0 with its hooks trusted, and on Antigravity CLI from 1\.5\.3\.\*\* A teammate on [^.]*older Codex or Antigravity CLI, or on either with its hooks not installed, gets the tools[^.]*nothing of their session is captured/)
     // And the block install wrote into agy's own instructions file,
     // ~/.gemini/GEMINI.md, which the teammate's agent reads every session:
     // capture is Claude Code's, and Codex's or agy's only where their hooks

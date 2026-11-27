@@ -7754,3 +7754,16 @@ D1220 2026-11-27 [V] ratifies D980
   resp:  each writer's temporary file is created exclusively under a random name and a leftover goes by its age alone, past an hour; no process id is judged anywhere in the install record, the bindings or the client files, as `D980` has it [V]
   touches: D980
 # the owner's answer of 2026-11-23 ("agree with all your recommendations"; "D974, D977, D978, D979, D980 ratified"; session 37725f66, node d1baec16), entered on 2026-11-27
+
+D1221 2026-11-27 [V] ratifies D987
+  resp:  an event of an earlier session's subagent under the session a `/clear` continued acts on the registration in the event's own session where it has one, else on the one the store holds for that session, read once from the stored holder, as `D987` has it [V]
+  touches: D987
+# the owner's answer of 2026-11-27 ("agree with d609 rec") to the one question left of the older list (reconstructed 2026-11-27 from the fix round's second pass, findings 35 and 53): his ratification of the coordinator's decision under `D878`
+
+D1222 2026-11-27 [V]
+  trig:  a subagent the Agent tool started that had finished before a `/clear` is messaged again under the same id in the session the `/clear` continued [V]
+  resp:  it is recorded as a second lane under the continuing session, not revived in its first lane as `D608` and `D609` would have it: two registrations, no resume mark, each lane with its own row count (`D1165`); nothing is lost and no owner is wrong; not promised, and it reopens when a recording shows the client letting a conversation message a finished subagent after a `/clear`, the step added to the recording `D1168` asks for [V]
+  ->     fence-deferred finished-subagent-messaged-after-clear
+  serves: N33 N35
+  touches: D608 D609 D987 D1168 D1165
+# the owner's answer of 2026-11-27 ("agree with d609 rec"): the two-lane case after a `/clear` is accepted and fenced as `D1168` fences it at a `/branch`; the other answer, reviving the first lane in the start-or-resume lookup, was a medium change to code that took several rounds to settle, with no recording showing the case
