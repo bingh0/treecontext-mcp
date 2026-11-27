@@ -672,3 +672,55 @@ each session):
 | `terminal-branch-then-exit-with-subagents-running.ndjson` | 28 lines, 2 sessions (the original `e72d1ec2`, 26 lines; the branch `d6af9808`, 2 lines). A workflow of 3 `workflow-subagent` (`SubagentStart` 9, 11, 12): `fast` finishes (`SubagentStop` 20); `slow1` and `slow2` are inside `sh pause.sh 90` (`PreToolUse` 21 and 25; `slow2` read `pause.sh` first, 22 to 24); the original's `Stop` (16) lists the workflow `running`. `/branch`: `SessionEnd` `resume` at 26, `SessionStart` `fork` at 27 under a new id, with the same `prompt_id` as the end (and `session_title` ending `(Branch)`, `seconds_since_last_response` 8, `context_tokens` 45645, no `InstructionsLoaded`). Then `SessionEnd` `prompt_input_exit` at 28, about six seconds after the branch started. Nothing follows: no `PostToolUse` or `SubagentStop` for the two carried subagents under either id, and no notification. The main agent read `pause.sh` first with `cat` (4 to 6). The run's journal holds only `fast`'s result; there is no run record (no session saw the run finish). No untyped `SubagentStop` in this recording. |
 | `terminal-branch-then-clear-with-subagents-running.ndjson` | 52 lines, 3 sessions (the original `ef7d95fc`, 21 lines; the branch `ef004da1`, 2; the third `4db641ad`, 29). The same up to the branch: `SessionEnd` `resume` 21, `SessionStart` `fork` 22 (`seconds_since_last_response` 3, `context_tokens` 45125). Then `/clear` in the branch, about five seconds later: `SessionEnd` `clear` 23, `SessionStart` `clear` 24 under a third id (no `model`; its `session_title` still ends `(Branch)`). Under the third id arrive the two subagents' `PostToolUse` (25, 28), `PostToolBatch` (26, 29), `SubagentStop` (27, 30) and the notification (31, `completed`, result `["quick","slow1","slow2"]`, with the original's tool-use id and paths). Then an `InstructionsLoaded` (32) and three calls of the main agent's own: `ToolSearch` (33, 34), `treecontext_status` (36, 37: the scratch store `rec5f-3b2b30`, 11 nodes, no resume pointers) and `treecontext_query` (39, 40: four rows of the probe's own earlier turns, three under the original's session id and the notification under the third's), its orientation reply (42 to 51), and `SessionEnd` `prompt_input_exit` 52. The third session's `Stop` (51) lists no background task: the workflow had finished. The original's `Stop` (14) listed it `running`. The journal is under the original's folder (the `fast` result under the original's session id, the two slow ones' under the third's); the run record is under the third's. No untyped `SubagentStop`. |
 | `terminal-fork-copy-takes-a-turn-then-stopped.ndjson` | 37 lines, 2 sessions (the original `598c6e4a`, 31 lines; the copy `fcdf3c67`, 6). A workflow with 240-second pauses (`SubagentStart` 6, 8, 9; `fast` stops at 15; `PreToolUse` 16, 17; the original's `Stop` 11 lists the workflow `running`). `/fork`: `SessionStart` `fork` at 18 under a new id (no `model`, `seconds_since_last_response` 6, `context_tokens` 45082); the original gets no `SessionEnd` and no pause in its own events. The copy takes one prompt, `say hello` (20), and answers that the background workflow is still running (21); its `Stop` (22) carries `background_tasks` as an empty list, while the original's workflow is still running. The copy ends with `SessionEnd` `other` at 23 (`claude stop`), 168 seconds before the original's subagents return. The original then gets the two subagents' `PostToolUse` (24, 26), `PostToolBatch` (25, 27), `SubagentStop` (28, 29) and the notification (30, `completed`), answers (31 to 33; the `Stop` at 33 lists no background task), takes a `say hello` (34 to 36) and ends `prompt_input_exit` (37). The run took 244 seconds. Journal and run record are both under the original's folder. No untyped `SubagentStop`. |
+
+## 2.1.332 (recorded 2026-11-27, Linux)
+
+Recordings of sessions typed by a script (D1223): the script starts the client
+in a pseudo-terminal, pastes the prompt and types the `/clear`, `/branch` or
+`/exit` the recording names, at the moments it waits for; the owner's
+configuration and the treecontext MCP server and hooks were loaded, each into a
+throwaway store. The client version was read from its own transcripts
+(`version` `2.1.332`). The main agent ran on `claude-sonnet-5-5` and every
+workflow subagent on haiku, in the permission mode `auto`. Each recording is
+the dump hook's files in name order, one payload per line, no event dropped or
+reordered (the dump hook was registered on every event name); the script of
+each is `drive/scenarios/<name>.py` of the recorder's kit (named in the table).
+The `.probe` files the newer dump hook writes beside each payload are not
+events and are not committed.
+
+Scrubbed as the 2.1.330 set, with its five substitutions in the same order (the
+client's folder name for the scratch path `-probe-work`; the scratch directory
+`/probe/work`; the configuration directory `/home/dev/.claude`; the home
+directory `/home/dev`; the user name as a whole word `dev`), and no sixth (no
+`treecontext run` worker ran, so there is no sign-in notice). The client's own
+shortening of a long path (`...[truncated N chars]`) can cut the configuration
+directory short; where it did, the visible beginning of that path, which named
+the tool that holds the account directory, reads `/home/dev/.claude…`. The
+scrub changed no event name, key order or line count. A search of every line for
+the user name, the home directory, the scratch directory and the host name finds
+none of them. `InstructionsLoaded` names the user's instruction file by path
+only (`/home/dev/.claude/CLAUDE.md`, `memory_type` `User`), as in the earlier
+sets; the payload carries none of its text.
+
+Read, every line: the prompts (the script's pasted prompts, each a probe of the
+workflow tool), every final message, every `tool_input` and `tool_response`,
+and the `SessionStart` and `InstructionsLoaded` fields. The only model-written
+free text is a one-word reply (`quick`, `slow1`, `slow2`) and two sentences about
+the probe's own workflow in the main agent's final messages. Nothing private
+was found. Kept: the `sk-` inside `task-notification` and `token` in
+`context_tokens`: not credentials; session, agent, task, run and tool-call ids
+and the `/tmp/claude-1000/...` task paths: the client's own, as before.
+
+| Recording | What it shows |
+| --- | --- |
+| `clear-then-branch-with-workflow-running.ndjson` | 40 lines, 3 sessions (the original `e5732a7f`, 19 lines; the session the `/clear` started `c510ad55`, 2; the branch `f5fac541`, 19). Script `drive/scenarios/r-clear-branch.py`. A workflow of 3 (`fast`, `slow1`, `slow2`; `SubagentStart` 6, 8, 9); `fast` stops at 18; `slow1` and `slow2` are inside `sh pause.sh 75` (`PreToolUse` 16, 17) when `/clear` is typed: `SessionEnd` `clear` 19, `SessionStart` `clear` 20. `/branch` is then typed in the new session: `SessionEnd` `resume` 21 for `c510ad55`, `SessionStart` `fork` 22 for `f5fac541`, the same prompt id on both, the session title ending `(Branch)`. The two slow subagents' calls return (23, 25), they hand back and stop (31, 34) and the notification arrives (35), all under the branch's session id; the branch ends `prompt_input_exit` (40). One client process for the three sessions (the dump hook's process facts). No untyped `SubagentStop` after the `/clear`. |
+| `fork-session-copy-exit-while-workflow-running.ndjson` | 45 lines, 2 sessions (the original `d3033d7e`, 42 lines; the copy `ce8cbfaf`, 3). Script `drive/scenarios/r-copy-exit.py`. A workflow of 3 (`SubagentStart` 6, 8, 9); `fast` stops at 23; `slow1` and `slow2` are inside `sh pause.sh 120` (`PreToolUse` 16, 24) when a copy is made from a second terminal with `claude --resume <original> --fork-session`: `SessionStart` `fork` 25 (no prompt id), `InstructionsLoaded` 26, and `/exit` typed in it: `SessionEnd` `prompt_input_exit` 27, while the original's two subagents are still inside their calls. Their calls return (28, 31), they stop (30, 36) and the notification arrives (37) under the original's session id; the original ends `prompt_input_exit` (45). The copy's transcript is committed as a projection (below). The copy is made by `--fork-session`, not by `/fork`: the client's own `derived-from` row says `via` `fork`. A first try, `/fork` typed and the copy attached from a second terminal with `claude attach`, did not record a `SessionEnd` for the copy at all (the client detached to its agent list) and is not committed. |
+
+`transcripts/ce8cbfaf-d7c8-4df5-8999-fdd486d77994.jsonl` is the reduced
+projection of the client's own transcript file of the copy, made as the
+projections of 2.1.330 are (the keys `type`, `sessionId`, `session_id`,
+`requestSessionId`, `uuid`, `parentUuid` and `timestamp` of each row; of a
+`derived-from` row `type`, `v`, `sessionId` and, of each entry of `sessions`,
+`type`, `id` and `via`; the rows of type `ai-title`, `agent-name` and
+`session-owner` dropped; nothing added or reordered). Its provenance row names
+the original with `via` `fork`.
