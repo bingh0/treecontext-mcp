@@ -153,11 +153,11 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
 
   @D534
   Scenario: a brief for `general-purpose` reaches its subagents outside a workflow and inside one
-    Given a brief addressed to the agent type `general-purpose` naming the run "login-rework" and the key "login-form"
-    When the main agent starts a `general-purpose` subagent through the Agent tool, and a workflow starts a `general-purpose` subagent that writes checkpoint number 4 under the key "login-form" and its result arrives
+    Given a brief addressed to the agent type `general-purpose` naming the run "login-rework" and the key "gp"
+    When the main agent starts a `general-purpose` subagent through the Agent tool, and a workflow starts a `general-purpose` subagent that writes checkpoint number 1 under the key "gp" and its result arrives
     Then the context the subagent-start hook emits for the Agent tool's subagent carries the brief
     And the context the subagent-start hook emits for the workflow's `general-purpose` subagent carries the brief
-    And the line beside the workflow's result names the workflow's subagent with the run "login-rework" and checkpoint number 4
+    And the line beside the workflow's result names the workflow's subagent with the run "login-rework" and checkpoint number 1
 
   @D534
   Scenario: a brief for a custom agent type draws no line on a built-in type's reach

@@ -205,11 +205,11 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D522
   Scenario Outline: a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers
-    Given the workflow run "r7" of <subagents> subagents and <workers> workers: <summarized> ended with a summary and <nostop> ended without a stop event, <briefed> of the <subagents> having worked under a brief of the run "r2"
+    Given the workflow run "r7" of <subagents> subagents and <workers> workers: <summarized> ended with a summary and <nostop> ended without a stop event, <briefed> of the <subagents> having worked under a brief of the run "login-rework"
     When an agent reads the run "r7" in the conversation
     Then the agent that reads the run sees the run's facts and its counts for the whole run: <subagents> subagents, <summarized> ended with a summary, <nostop> ended without a stop event, <briefed> under a brief and <workers> workers
     And the agent sees each of the <nostop> that ended without a stop event named with its id, its label when known and what its lane holds
-    And the agent sees each of the <briefed> that worked under a brief named with the run "r2"
+    And the agent sees each of the <briefed> that worked under a brief named with the run "login-rework"
     And the agent sees each of the <workers> workers under the subagent that started it
 
     Examples:
@@ -435,9 +435,9 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D479
   Scenario: a harness reads a workflow's run by the means it reads its own
     Given the harness's run "r1" whose key "login-form" holds checkpoint number 4
-    And the workflow run "r7" in the same store, of 3 subagents, each with a summary and each lane holding 2 tool calls, its subagent "agent-a07" having worked under a brief naming the run "login-rework" and the key "search-box", and written checkpoint number 2 there
-    When a harness with no model asks for the checkpoint in effect under the key "search-box" on the run "login-rework"
-    Then the harness receives checkpoint number 2 with the writer "agent-a07" and the run's facts beside it
+    And the workflow run "r7" in the same store, of 3 subagents, each with a summary and the lanes holding 1, 3 and 1 tool calls, its subagent "agent-a07" having worked under a brief naming the run "login-rework" and the key "login-form", and written checkpoint number 1 there
+    When a harness with no model asks for the checkpoint in effect under the key "login-form" on the run "login-rework"
+    Then the harness receives checkpoint number 1 with the writer "agent-a07" and the run's facts beside it
     And the harness sees the workflow launch "r7" named beside the leg of "agent-a07"
     When a harness with no model asks for the checkpoint in effect under the key "login-form" on the run "r1"
     Then the harness receives checkpoint number 4 of "r1" and nothing of "r7"

@@ -780,3 +780,21 @@ in the 75 s the script waited after it no event arrived: no stop for `slow1` or
 `slow2`, no task notification. Scrubbed as above (the account's configuration
 directory reads `/home/dev/.claude`); the prompt, the main agent's closing
 message and the tool payloads were read in full: the probe's own words only.
+
+`stuck-runs-chain.ndjson` (script `drive/scenarios/stuck-runs-chain.py`, typed
+by a script as the others of this section are, D1223). 70 lines, 3 sessions of
+one chain: `eb32f04b` (lines 0 to 23), `60c4cac6` (24 to 67) and `5cfc4ca3`
+(68, 69). Session 1 starts 2 workflow runs in one message (`wstuck1`
+`wf_5e0a4bed-82c`, `wstuck2` `wf_80e03ab6-705`, one `workflow-subagent` each,
+inside `sh pause.sh 130`); `/clear` (`SessionEnd` 23, `SessionStart` 24). Session 2
+starts 5 more in one message (`wstuck3` to `wstuck7`, `sh pause.sh 110`);
+`/clear` (`SessionEnd` 67, `SessionStart` 68). Every one of the 7 subagents is
+inside its pause at each `/clear`: 7 `SubagentStart`, no workflow-subagent
+`SubagentStop`, no task notification, so 2 runs are open at the first `/clear`
+and 7 at the second. The third session ends with reason `other` (the `/exit`
+typed after the `/clear`). Scrubbed as above (the account's configuration
+directory reads `/home/dev/.claude`, the probe folder `/probe/work`); the two
+prompts, the two closing messages, the untyped helper's `SubagentStop` (message
+`check on the two workflows`) and every tool payload were read in full: the
+probe's own words only. No run files are committed: no scenario bound to it
+reads the client's run files.

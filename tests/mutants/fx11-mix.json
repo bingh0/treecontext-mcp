@@ -1,0 +1,146 @@
+[
+ {
+  "name": "fx11 D522 [2]: the read counts no worker in a run whose subagent started one",
+  "file": "src/run-read.ts",
+  "find": "    workers: workers.length,\n  }",
+  "replace": "    workers: 0,\n  }",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the read counts no subagent under a brief in a run whose reviewer was briefed",
+  "file": "src/run-read.ts",
+  "find": "    under_a_brief: briefed.length,\n    workers",
+  "replace": "    under_a_brief: 0,\n    workers",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the read names a briefed subagent under the wrong brief run",
+  "file": "src/run-read.ts",
+  "find": "brief_run: p.s.brief!.run,",
+  "replace": "brief_run: p.s.brief!.key,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the read names no subagent that ended without a stop event",
+  "file": "src/run-read.ts",
+  "find": "const named = others.map(",
+  "replace": "const named = others.filter((p) => p.lane.outcome !== OUTCOME_NO_STOP).map(",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: a worker's entry names the declared parent as the subagent that started it",
+  "file": "src/run-read.ts",
+  "find": "    started_by: w.under,",
+  "replace": "    started_by: w.declaredParent ?? w.under,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the workers tree hangs a worker under its own lane, not the subagent's",
+  "file": "src/run-read.ts",
+  "find": "    return { lane, marked: below.get(lane)![0]!.underKind, workers: listed }",
+  "replace": "    return { lane: listed.length > 0 ? String(listed[0]!['lane']) : lane, marked: below.get(lane)![0]!.underKind, workers: listed }",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the line beside the result counts the workers with the subagents",
+  "file": "src/workflow-result-line.ts",
+  "find": "plural(run.workers.length, 'worker')} apart from them.",
+  "replace": "plural(run.workers.length + 1, 'worker')} apart from them.",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: a harness's export of a run with no form named, run by the shell, is the whole form",
+  "file": "src/server/cli.ts",
+  "find": "      await runExportOfRun(args, store, args.exportWhole ? 'whole' : 'skeleton')",
+  "replace": "      await runExportOfRun(args, store, 'whole')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: the key lookup's run facts count one leg too many",
+  "file": "src/key-lookup.ts",
+  "find": "      legs_run: l.facts.legsRun,",
+  "replace": "      legs_run: l.facts.legsRun + 1,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: the key lookup names no workflow run beside a leg",
+  "file": "src/key-lookup.ts",
+  "find": "...(g.registration.workflowRun !== null ? { workflow_run: g.registration.workflowRun } : {})",
+  "replace": "...(g.registration.workflowRun === null ? { workflow_run: g.registration.workflowRun } : {})",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: a workflow subagent's row names its writer without its agent id",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId",
+  "replace": "            meta._writer = stamp.writer.split('@')[0]\n            if (row.agentId != null) meta._writer_agent_id = row.agentId",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: plain SQL on a workflow's run misses the rows that name it as their writer's run",
+  "file": "src/runs.ts",
+  "find": "OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$._writer_run') = ?1)",
+  "replace": "OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$._writer_run') = 'none')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: plain SQL on a workflow's run names no lane beside a row",
+  "file": "src/runs.ts",
+  "find": "       COALESCE(r.agent_id, json_extract(g.metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.agent_id')) AS leg_agent,",
+  "replace": "       NULL AS leg_agent,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: a key lookup of a harness's run lists the legs of workflow runs",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "'SELECT * FROM session_registry WHERE run = ? ORDER BY started_at, session_id, agent_id').all(run)",
+  "replace": "'SELECT * FROM session_registry WHERE run = ? OR workflow_run IS NOT NULL ORDER BY started_at, session_id, agent_id').all(run)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D534: no subagent of the type general-purpose is handed the brief for it",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 0) { say(null); return }",
+  "replace": "if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 1) { say(null); return }",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "a brief for `general-purpose` reaches",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D534: the line beside the result names the wrong checkpoint number for the briefed subagent",
+  "file": "src/workflow-result-line.ts",
+  "find": "    return `writing checkpoint ${String(distinct[0])}`",
+  "replace": "    return `writing checkpoint ${String(Number(distinct[0]) + 1)}`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "a brief for `general-purpose` reaches",
+  "note": "fx11-mix, 2026-11-28"
+ }
+]

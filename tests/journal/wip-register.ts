@@ -563,7 +563,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    deferred to after the release (D810, against D326).
     scenarios: [
       "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
-      "a brief for `general-purpose` reaches its subagents outside a workflow and inside one",
       "an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result",
     ],
   },
@@ -682,7 +681,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "when the briefs' one line is not enough, the named subagents give way to counts",
       "with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line",
       "the lines that never give way stay while the briefs and the named subagents do",
-      "a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers",
       "a read of a run too large to list counts the subagents that ended with a summary and says how to read them",
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
@@ -700,7 +698,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // reviewers under a brief), D568 and D589 (workflow-subagent-endings,
       // 8 subagents) and the read of an open run (terminal-clear-with-
       // subagents-running); wholly bound now, they left this list.
-      "a harness reads a workflow's run by the means it reads its own",
     ],
   },
   // The fork charter (2026-11-21): a session the client starts with the

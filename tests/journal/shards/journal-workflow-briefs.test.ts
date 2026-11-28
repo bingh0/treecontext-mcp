@@ -8,5 +8,6 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { runCharterShard } from '../shard.js'
 import { type WorkflowBriefsWorld, workflowBriefsDefiner } from '../steps/journal-workflow-briefs.steps.js'
 import { type WorkflowWorkersWorld, workflowWorkersDefiner } from '../steps/journal-workflow-workers.steps.js'
+import { workflowBriefsFx11MixDefiner } from '../steps/journal-workflow-briefs-fx11-mix.steps.js'
 
-runCharterShard('journal-workflow-briefs', (reg: Registry<WorkflowBriefsWorld & WorkflowWorkersWorld>) => { workflowBriefsDefiner(reg); workflowWorkersDefiner(reg) })
+runCharterShard('journal-workflow-briefs', (reg: Registry<WorkflowBriefsWorld & WorkflowWorkersWorld>) => { workflowBriefsDefiner(reg); workflowWorkersDefiner(reg); workflowBriefsFx11MixDefiner(reg as never) })
