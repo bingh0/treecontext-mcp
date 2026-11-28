@@ -86,5 +86,59 @@
   "replace": "    void err\n    return 0",
   "test": "tests/place-at-packet-debug.test.ts",
   "note": "fx15-rest, 2026-11-28; item 4"
+ },
+ {
+  "name": "fx15 D539: the briefs never give way to one line",
+  "file": "src/brief-policy.ts",
+  "find": "return total <= room ? b.live : [b.oneLine]",
+  "replace": "return b.live",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the named subagents never give way to counts",
+  "file": "src/packet-runs.ts",
+  "find": "if (lineLen(full) <= room) return full",
+  "replace": "return full",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the named subagents give way too soon",
+  "file": "src/packet-runs.ts",
+  "find": "    if (total <= budget) best = k",
+  "replace": "    if (total <= budget - 40) best = k",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the named subagents give way too late",
+  "file": "src/packet-runs.ts",
+  "find": "    if (total <= budget) best = k",
+  "replace": "    if (total <= budget + 40) best = k",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the lines that never give way are dropped from the packet",
+  "file": "src/checkpoints.ts",
+  "find": "return [...opening, ...kept, ...section, ...tail].join('\\n')",
+  "replace": "return [...opening, ...section, ...tail].join('\\n')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the chapter summary is cut for the packet's limit",
+  "file": "src/checkpoints.ts",
+  "find": "const CHAPTER_LINE_CHARS = 280",
+  "replace": "const CHAPTER_LINE_CHARS = 200",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
  }
 ]
