@@ -15,7 +15,6 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { drainStaging, openCaptureWorld } from '../capture-harness.js'
 import { clientRunFilesBeside, recordedSession, replayRecordedSession } from '../standins.js'
-import { GUESSED_WRITER_SRCS } from '../../../src/persistence/curated-index.js'
 import { type ReplayedEvent } from '../standins.js'
 import { openRunWorld, briefFor, startContext, blocks, rawRegistration } from '../run-world.js'
 import { hookJson } from '../capture-harness.js'
@@ -124,7 +123,7 @@ export const workflowsFx18Definer = (reg: Registry<WorkflowsWorld>): void => {
     expect(nodes.map((x) => [x.nodeId, x.content])).toEqual([[String(h.reply['node_id']), 'no issues found']])
     const m = nodes[0]!.metadata
     // Provisional: a guessed writer, with the subagents it may be, never a confirmed one.
-    expect(GUESSED_WRITER_SRCS).toContain(m['_writer_src'])
+    expect(m['_writer_src'], 'stamped as a guess while 3 subagents and the main agent are live').toBe('concurrent')
     expect(m['_writer_agent_id']).toBeUndefined()
     expect(((m['_writer_candidates'] ?? []) as Array<{ agent_id: string }>).map((x) => x.agent_id).sort()).toEqual([...startedAgents(w.wf!)].sort())
   })

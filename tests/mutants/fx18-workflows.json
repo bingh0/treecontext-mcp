@@ -1,0 +1,173 @@
+[
+ {
+  "name": "fx18 D513/D1490: the drain stamps a captured call at the drain, not at its event",
+  "file": "src/server/ingestion.ts",
+  "find": "const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a headless run that exited with no server open",
+  "note": "fx18-workflows, 2026-11-28; D514 row: each row dated at its event's moment (the call row)"
+ },
+ {
+  "name": "fx18 D514/D1490: a workflow subagent's summary row is dated a second after its stop",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "opened.store.retireWorkflowLane(ref, { report: content, at,",
+  "replace": "opened.store.retireWorkflowLane(ref, { report: content, at: at + 1,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a headless run that exited with no server open",
+  "note": "fx18-workflows, 2026-11-28; D514 row: each row dated at its event's moment (the summary row)"
+ },
+ {
+  "name": "fx18 D513/D1490: the drain leaves a subagent's captured calls out of its lane",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (row.agentId != null) meta._writer_agent_id = row.agentId\n            meta._writer_src = 'hook'\n            if (stamp.run",
+  "replace": "            if (row.agentId != null) meta._writer_agent_id = undefined\n            meta._writer_src = 'hook'\n            if (stamp.run",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "when the result of 1 subagent of 1 tool call arrives",
+  "note": "fx18-workflows, 2026-11-28; D513 row 1: the lane read after the drain holds its 1 tool call row"
+ },
+ {
+  "name": "fx18 D513/D1490: a lane read by its subagent's id finds none of its rows",
+  "file": "src/flat-store.ts",
+  "find": "`tree_id = ? AND (${w} = ? OR json_extract(metadata_json, '$._writer_agent_id') = ?",
+  "replace": "`tree_id = ? AND (${w} = ? OR json_extract(metadata_json, '$._writer_agent_id') = 'x' || ?",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "when the result of 1 subagent of 1 tool call arrives",
+  "note": "fx18-workflows, 2026-11-28; D513 row 1 Then 3 (the lane of one subagent, read by its id after the drain)"
+ },
+ {
+  "name": "fx18 D513/D1490: the drain leaves a subagent's captured calls out of its lane (headless exit)",
+  "file": "src/server/ingestion.ts",
+  "find": "            if (row.agentId != null) meta._writer_agent_id = row.agentId\n            meta._writer_src = 'hook'\n            if (stamp.run",
+  "replace": "            if (row.agentId != null) meta._writer_agent_id = undefined\n            meta._writer_src = 'hook'\n            if (stamp.run",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a headless session that exits as soon as its workflow finishes",
+  "note": "fx18-workflows, 2026-11-28; D513 row 2: all 3 lanes after the next drain, each with its 2 calls"
+ },
+ {
+  "name": "fx18 D513/D1490: a note written while subagents are live is stamped as the session's own, not as a guess",
+  "file": "src/persistence/session-registry.ts",
+  "find": "return { src: 'concurrent', writer: selfWriterOf(self), ...where(self), candidates }",
+  "replace": "return { src: 'self', writer: selfWriterOf(self), ...where(self), candidates }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a headless session that exits as soon as its workflow finishes",
+  "note": "fx18-workflows, 2026-11-28; D513 row 2: the note exported before its writer is confirmed reads as provisionally attributed"
+ },
+ {
+  "name": "fx18 D485/D1492: a briefed leg's start no longer names who will checkpoint at the end",
+  "file": "src/first-moment.ts",
+  "find": "as the one who will checkpoint \"${f.key}\" at the end`",
+  "replace": "as the one who will checkpoint \"${f.key}\"`",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent is told at its start",
+  "note": "fx18-workflows, 2026-11-28; workflows:431 Then 1 (the checkpointer line)"
+ },
+ {
+  "name": "fx18 D485/D1492: a leg of an inferred key is not told its first write makes the key its own",
+  "file": "src/first-moment.ts",
+  "find": "          + 'Your first write under a key of the run makes that key your own.'",
+  "replace": "          + ''",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent is told at its start",
+  "note": "fx18-workflows, 2026-11-28; workflows:431 Then 1 (the inferred-key line)"
+ },
+ {
+  "name": "fx18 D485/D1491: a leg whose key is its own is never sent back",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "&& owesCheckpoint(leg) && leg.sendBacks < 1 && !checkpointSinceStart",
+  "replace": "&& owesCheckpoint(leg) && leg.sendBacks < 0 && !checkpointSinceStart",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent is told at its start",
+  "note": "fx18-workflows, 2026-11-28; workflows:431 Then 2 (the first stop blocked once)"
+ },
+ {
+  "name": "fx18 D485/D1491: a send-back is never counted on the registration, so a leg is sent back again",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "db.prepare('UPDATE session_registry SET send_backs = send_backs + 1 WHERE session_id = ? AND agent_id = ?').run(ref.sessionId, ref.agentId)",
+  "replace": "db.prepare('UPDATE session_registry SET send_backs = send_backs WHERE session_id = ? AND agent_id = ?').run(ref.sessionId, ref.agentId)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent is told at its start",
+  "note": "fx18-workflows, 2026-11-28; workflows:431 Then 3 (the second stop not blocked); the once is held twice (owesSendBack and recordWorkerSendBack each refuse a second), so a mutant at either guard alone survives; the count both read is the one site, and it also lights Then 2's count"
+ },
+ {
+  "name": "fx18 D485/D1491: a leg's stop after its send-back leaves it live",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "const r = store.retireHooksLeg(ref, { report: o.content, at: o.at, replyCut: o.replyCut ?? null })",
+  "replace": "const r = { summaryId: null as string | null }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent is told at its start",
+  "note": "fx18-workflows, 2026-11-28; workflows:431 Then 3 (its second stop not blocked, and it ends there); the not-blocked clause is held twice, see the count row"
+ },
+ {
+  "name": "fx18 D485/D1491: a briefed workflow subagent of an inferred key that wrote nothing is sent back",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "return leg.run !== null && leg.key !== null && legOwnsKey(leg)",
+  "replace": "return leg.run !== null && leg.key !== null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a briefed workflow subagent is told at its start",
+  "note": "fx18-workflows, 2026-11-28; workflows:431 Then 4 (the one that wrote nothing stops unasked, keyless)"
+ },
+ {
+  "name": "fx18 D328: the Agent tool's return settles its subagent a second late",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "{ at, by: NOTICED_BY_AGENT_RETURN }",
+  "replace": "{ at: at + 1, by: NOTICED_BY_AGENT_RETURN }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "never called cut",
+  "note": "fx18-workflows, 2026-11-28; workflows:403 Then 1 (settled then, by the client's event)"
+ },
+ {
+  "name": "fx18 D328: a subagent settled without its stop is given an exit time",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?${ending ? ', client_error = ?' : ''}${releaseClause(db)}\n      WHERE session_id = ? AND agent_id = ? AND agent_id != ''",
+  "replace": "`UPDATE session_registry SET ended = ?, noticed_at = ?, noticed_by = ?, stopped_at = started_at${ending ? ', client_error = ?' : ''}${releaseClause(db)}\n      WHERE session_id = ? AND agent_id = ? AND agent_id != ''",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "never called cut",
+  "note": "fx18-workflows, 2026-11-28; workflows:403 Then 2 (no exit time other than the moment noticed)"
+ },
+ {
+  "name": "fx18 D328: a subagent ended without its stop reads as cut",
+  "file": "src/subagent-endings.ts",
+  "find": "    return { outcome: OUTCOME_NO_STOP, settledAt: e.noticedAt, settledBy: e.noticedBy, clientWords: e.clientError }",
+  "replace": "    return { outcome: OUTCOME_CUT, settledAt: e.noticedAt, settledBy: e.noticedBy, clientWords: e.clientError }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "never called cut",
+  "note": "fx18-workflows, 2026-11-28; workflows:403 Then 3 (explorer never read as cut)"
+ },
+ {
+  "name": "fx18 D328: a worker the door saw ended by a signal reads as ended without a stop event",
+  "file": "src/run-export.ts",
+  "find": "if (leg.ended === ENDED_NO_STOP || (leg.ended === 'cut' && leg.kind !== 'worker')) return `it ${OUTCOME_NO_STOP}`",
+  "replace": "if (leg.ended === ENDED_NO_STOP || leg.ended === 'cut') return `it ${OUTCOME_NO_STOP}`",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "never called cut",
+  "note": "fx18-workflows, 2026-11-28; workflows:403 Then 4 (the worker read as cut)"
+ },
+ {
+  "name": "fx18 D328/D547: an earlier build's cut subagent reads as live",
+  "file": "src/subagent-endings.ts",
+  "find": "if (e.ended === ENDED_NO_STOP || (e.ended === 'cut' && e.kind !== 'worker')) {",
+  "replace": "if (e.ended === ENDED_NO_STOP) {",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "never called cut",
+  "note": "fx18-workflows, 2026-11-28; workflows:403 Then 5 (scout read as ended without a stop event, its lane)"
+ },
+ {
+  "name": "fx18 D328/D547: an earlier build's cut leg's registration reads as cut",
+  "file": "src/run-export.ts",
+  "find": "if (leg.ended === ENDED_NO_STOP || (leg.ended === 'cut' && leg.kind !== 'worker')) return `it ${OUTCOME_NO_STOP}`",
+  "replace": "if (leg.ended === ENDED_NO_STOP) return `it ${OUTCOME_NO_STOP}`",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "never called cut",
+  "note": "fx18-workflows, 2026-11-28; workflows:403 Then 5 (scout's registration in the run's export)"
+ },
+ {
+  "name": "fx18 D328/D547: the upgrade gives an old subagent a reason the client never stated",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  ['client_error', 'TEXT'],",
+  "replace": "  ['client_error', \"TEXT DEFAULT 'unstated'\"],",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "never called cut",
+  "note": "fx18-workflows, 2026-11-28; workflows:403 Then 6 (no reason added to scout)"
+ }
+]
