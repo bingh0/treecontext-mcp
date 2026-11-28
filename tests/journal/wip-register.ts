@@ -161,11 +161,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // outline stays listed for its other rows, whose Given matches no
     // definition (D487's 0|2: no workflow that starts no subagent; D536's
     // 1|1|2 and 0|0|1: no recording of those sizes). Defined but held: the
-    // D513 outline's row 1|1 binds its first Then (the line's count) and
-    // leaves the two reading the run "before the next hook event" unbound:
-    // the subagent's captured call waits in staging for the server's drain
-    // when the line is emitted, so the journal has not caught up by then
-    // (D513's own promise, not built). D525's row 3|2 and D526 bound every
+    // D513 outline's row 1|1 binds its first Then (the line's count); its two
+    // reads, reworded to the next drain (D1490), bound in fx18-workflows. D525's row 3|2 and D526 bound every
     // Then (two-workflows-at-once); unit 13, the read of a run, bound the
     // one reading each subagent of "A" as "not yet ended", the word the
     // owner ruled on 2026-11-19 for a subagent with no stop event at the
@@ -246,16 +243,19 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // refused explorer of r13-refused-explorer), workflows:468 (D594, 3
     // subagents, skip-orientation), D492 (headless-two-replies) and D536's
     // stalled scenario (stalled-and-no-summary).
+    // Unit fx18-workflows (2026-11-28, the owner's rulings 1 and 5 of the
+    // held rows) bound D513's two scenarios and D514's, reworded to what is
+    // built (D1490: rows at the next drain of a server open on the store,
+    // else at the next start, nothing lost, each at its event's moment;
+    // workflow-1-subagent-1-call, workflow-identical-notes), and D485's
+    // briefed scenario, reworded to D326 (D1491, D1492: sent back once once
+    // its key is its own; workflow-named-agent-type).
     scenarios: [
       // D802 (read list 2, B2 and B4 reworded to the fixed build, D512 and
       // D796's import case bound from workflow-identical-notes; the D511 and
       // D537 outlines bound by fx10 from r3 and r4, 2.1.332): nothing of
       // D802 is held now.
-      "when the result of 1 subagent of 1 tool call arrives, its line counts the whole run",
-      "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
-      "no row of a headless run appears only when a later session starts",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
-      "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
     ],
   },
   {
@@ -512,80 +512,75 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // outage with a gap, the launch result with no run id, the open run).
     ],
   },
-  {
-    feature: 'journal-workflow-briefs',
-    reason: 'Scoped before its build (D499, D500, D502, D505, D507 and the rulings beside them): briefs, checkpoints and workers inside a workflow. Leaves when its scenarios bind.',
-    ruledOn: '2026-11-19',
-    // Unit 17 bound the briefs' own scenarios: D502's refusal, D503, D532's
-    // stored brief and its three readers, D534's outline and its custom
-    // type, D505's two lifetime scenarios and its readers outline. Left open,
-    // each with why: D534's `general-purpose` scenario and D505's unrelated
-    // launch outline and D506 need the line beside a workflow's result for a
-    // brief's subagents (the result-line work of unit 11, whose subagents of a
-    // briefed type no recording holds beyond "reviewer"), and the first has
-    // no recording of a workflow starting a `general-purpose` subagent; the
-    // D499, D500 and D549 scenarios and the workers' scenarios (D507, D508,
-    // D530, D531, D633) are other units'.
-    // The charter pass of D693 for units 16 and 18 (2026-11-20) reworded
-    // one row: the D500/D499 outline's row of 1 reviewer and 0 default
-    // subagents reads 2 and 0, the size of workflow-named-agent-type
-    // (2.1.328); the brief and the checkpoint in effect are the journal's
-    // own state, written through the library.
-    // Unit 16 (2026-11-21) bound, from workflow-reviewers-under-a-brief
-    // (2.1.330: a brief, a launch of 2 reviewers and 2 default subagents,
-    // then a launch of 1 reviewer), D500's routes to a reviewer's and a
-    // default subagent's lane and the outline's rows of 2|0 and 2|2. Left
-    // open, each with why: D499's brief's run naming each leg's launch says
-    // "a reviewer leg ... that ran in a first workflow launch" and "the
-    // first leg ... and the second leg", one leg a launch, where the
-    // recording's first launch ran 2 reviewer legs (its unit 16 fix round,
-    // the owner to reword it to the legs of each launch or record one);
-    // D499's registration, D500's default subagents and the outline's rows
-    // of 1 reviewer and 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64)
-    // name a launch of 1 reviewer beside 2 default subagents, which no
-    // recording holds (the recorded launch has 2 reviewers); D500's next
-    // number and D549's outline have the reviewer write its checkpoint
-    // under the key "login-form", and the recorded reviewers wrote theirs
-    // under the run "wrev" and the key "review", so no replay of them
-    // reaches "login-form"; D549's 64 reviewers are an extreme size (D665)
-    // and no recording holds a reviewer that stops before it writes its
-    // checkpoint. Still waiting on a recording: a workflow starting a
-    // `general-purpose` subagent.
-    // Unit 18 (2026-11-21) bound five of the workers' scenarios from the
-    // 2.1.330 recordings of workflow subagents starting `treecontext run`
-    // workers (D508's /clear, D530's detached worker, D531's outline and
-    // its ticket-alone scenario, D633's once). Left open, each because no
-    // recording holds its size and D664 has a size built from a recording,
-    // never a recorded payload repeated: D507's tree scenario and its
-    // outline's rows of 3 default subagents (the recordings hold 1 or 2
-    // subagents, every one of which starts a worker); D530's chain outline
-    // at depth 3 (the recording of a worker starting a worker is depth 2);
-    // D530/D633's two workers still going under one subagent after the
-    // result (the detached recording has one). The build behind them is
-    // tried on the recorded sizes in tests/worker-starts.test.ts.
-    // Read list 3, answered 2026-11-21 (D803): the chain outline became a
-    // plain scenario at depth 2 and the outlived scenario two of one worker
-    // each (D808), bound from workflow-worker-starts-a-worker and
-    // workflow-detached-worker-alive-at-result, so they left this list.
-    // The recordings the owner made for D811 (2b, 1g and 1h, 2.1.330)
-    // bound D499's legs of each launch, the D500/D499 outline's rows of 1
-    // reviewer beside 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64),
-    // D507's tree scenario and its count-line outline (3|1, 1|1, 3|2).
-    // Then D499's registration, its When at the subagents' stops (D812),
-    // D500's next number and its default subagents, and D549's outline
-    // bound from 2b, each recorded reviewer's treecontext_insert made
-    // through this build's server at its recorded moment (D802's bridge).
-    // The D505 outline bound whole by fx13-text-reading (2026-11-28, D1327):
-    // 1 reviewer among 3 (the first launch of recording 2b) and 2 among 2
-    // (its third launch).
-    // Held:
-    //  - D549's 64 reviewers each sent back once: an extreme size (D665),
-    //    and whether a reviewer of an inferred key is sent back at all is
-    //    deferred to after the release (D810, against D326).
-    scenarios: [
-      "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
-    ],
-  },
+  // journal-workflow-briefs (ruled 2026-11-19): scoped before its build (D499,
+  // D500, D502, D505, D507 and the rulings beside them): briefs, checkpoints
+  // and workers inside a workflow; it left when its scenarios bound.
+  // Unit 17 bound the briefs' own scenarios: D502's refusal, D503, D532's
+  // stored brief and its three readers, D534's outline and its custom
+  // type, D505's two lifetime scenarios and its readers outline. Left open,
+  // each with why: D534's `general-purpose` scenario and D505's unrelated
+  // launch outline and D506 need the line beside a workflow's result for a
+  // brief's subagents (the result-line work of unit 11, whose subagents of a
+  // briefed type no recording holds beyond "reviewer"), and the first has
+  // no recording of a workflow starting a `general-purpose` subagent; the
+  // D499, D500 and D549 scenarios and the workers' scenarios (D507, D508,
+  // D530, D531, D633) are other units'.
+  // The charter pass of D693 for units 16 and 18 (2026-11-20) reworded
+  // one row: the D500/D499 outline's row of 1 reviewer and 0 default
+  // subagents reads 2 and 0, the size of workflow-named-agent-type
+  // (2.1.328); the brief and the checkpoint in effect are the journal's
+  // own state, written through the library.
+  // Unit 16 (2026-11-21) bound, from workflow-reviewers-under-a-brief
+  // (2.1.330: a brief, a launch of 2 reviewers and 2 default subagents,
+  // then a launch of 1 reviewer), D500's routes to a reviewer's and a
+  // default subagent's lane and the outline's rows of 2|0 and 2|2. Left
+  // open, each with why: D499's brief's run naming each leg's launch says
+  // "a reviewer leg ... that ran in a first workflow launch" and "the
+  // first leg ... and the second leg", one leg a launch, where the
+  // recording's first launch ran 2 reviewer legs (its unit 16 fix round,
+  // the owner to reword it to the legs of each launch or record one);
+  // D499's registration, D500's default subagents and the outline's rows
+  // of 1 reviewer and 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64)
+  // name a launch of 1 reviewer beside 2 default subagents, which no
+  // recording holds (the recorded launch has 2 reviewers); D500's next
+  // number and D549's outline have the reviewer write its checkpoint
+  // under the key "login-form", and the recorded reviewers wrote theirs
+  // under the run "wrev" and the key "review", so no replay of them
+  // reaches "login-form"; D549's 64 reviewers are an extreme size (D665)
+  // and no recording holds a reviewer that stops before it writes its
+  // checkpoint. Still waiting on a recording: a workflow starting a
+  // `general-purpose` subagent.
+  // Unit 18 (2026-11-21) bound five of the workers' scenarios from the
+  // 2.1.330 recordings of workflow subagents starting `treecontext run`
+  // workers (D508's /clear, D530's detached worker, D531's outline and
+  // its ticket-alone scenario, D633's once). Left open, each because no
+  // recording holds its size and D664 has a size built from a recording,
+  // never a recorded payload repeated: D507's tree scenario and its
+  // outline's rows of 3 default subagents (the recordings hold 1 or 2
+  // subagents, every one of which starts a worker); D530's chain outline
+  // at depth 3 (the recording of a worker starting a worker is depth 2);
+  // D530/D633's two workers still going under one subagent after the
+  // result (the detached recording has one). The build behind them is
+  // tried on the recorded sizes in tests/worker-starts.test.ts.
+  // Read list 3, answered 2026-11-21 (D803): the chain outline became a
+  // plain scenario at depth 2 and the outlived scenario two of one worker
+  // each (D808), bound from workflow-worker-starts-a-worker and
+  // workflow-detached-worker-alive-at-result, so they left this list.
+  // The recordings the owner made for D811 (2b, 1g and 1h, 2.1.330)
+  // bound D499's legs of each launch, the D500/D499 outline's rows of 1
+  // reviewer beside 2 default subagents (1|2|3|3, 1|2|3|1, 1|2|3|64),
+  // D507's tree scenario and its count-line outline (3|1, 1|1, 3|2).
+  // Then D499's registration, its When at the subagents' stops (D812),
+  // D500's next number and its default subagents, and D549's outline
+  // bound from 2b, each recorded reviewer's treecontext_insert made
+  // through this build's server at its recorded moment (D802's bridge).
+  // The D505 outline bound whole by fx13-text-reading (2026-11-28, D1327):
+  // 1 reviewer among 3 (the first launch of recording 2b) and 2 among 2
+  // (its third launch).
+  // journal-workflow-briefs left this register on 2026-11-28 (fx18-workflows):
+  // its last held scenario, D549's 64 reviewers each sent back once, was
+  // struck by the owner's ruling (D1491, D1493: D326 stands, and 64 is an
+  // extreme size, D665).
   {
     feature: 'journal-workflow-reading',
     reason: 'Scoped before its build (D496, D491, D522, D551, D556, D567 and the rulings beside them): the line beside a result, the packet, a read of a run, searches and exports. Leaves when its scenarios bind.',
