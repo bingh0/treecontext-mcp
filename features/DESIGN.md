@@ -802,7 +802,8 @@ selected (D613, D614).
   subagents' trails and counts the lanes that have no summary, which it
   can list and walk. What is added to a conversation unasked, the
   packet and the line beside a result, is held under one size.
-  [ruled: D553, D556, D538, D584]
+  [ruled: D553, D556, D538, D584] That an addition of exactly the limit is over it
+  is held by the unit tests of the line and the packet. [ruled: D1382]
 - **Settled during the build from the record (2026-11-19), ratified by
   the visionary (2026-11-20, D771 to D784).** A run stopped unfinished stays in the
   doctor's section while the store keeps it, and a row about briefs is
@@ -895,6 +896,10 @@ selected (D613, D614).
   itself. [ruled: D654] Where a scenario says a row or a line is
   marked, the build fixes one literal for each mark in the design tier
   and the binding asserts it. [ruled: D655]
+  Which recorded session holds each case of the reading, continuity,
+  briefs and fork features is ruled row by row, a session typed by a
+  script counting as a recording. [ruled: D1223, D1325, D1326, D1327,
+  D1328, D1329, D1331, D1332, D1334, D1335, D1336, D1337, D1338]
 - **Electives (Phase 5½, 2026-11-18).** Every development and build
   dependency at its latest stable version for the release, as for every
   release. [ruled: D322, reaffirmed by D605] No requirement on the
@@ -1083,3 +1088,4 @@ newest lines had been prepended out of order.*
 - **2026-11-23** — the install record and the store bindings keep no lock file (D970 to D980): the rulings' bullet cites them.
 - **2026-11-26** — the fix round's backup rule (D1160 to D1164): two ruled-structure lines, a migration's fresh copy first and migration 045 safe twice.
 - **2026-11-27** — the beta.5 section brought to the build's head: the fork unit and the fix round's rulings entered (D860 to D907, D1040 to D1190), `StopFailure` wired (D607), the held calls at a result or exit restated as D1182 fences them (D672, D513, D514), and the metapackage line says its plan is historical.
+- **2026-11-28** — the debt rounds' rulings cited (D1223, D1325 to D1329, D1331, D1332, D1334 to D1338, D1382): the two sentences added to the lines on what is added unasked and on how the contract is bound; no constraint changed.
