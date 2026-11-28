@@ -43,5 +43,59 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "install writes Antigravity CLI its own named hook beside the developer's",
   "note": "fx17-misc, 2026-11-28; D413 fourth Then (the script's name in the written commands)"
+ },
+ {
+  "name": "fx17 live-caller: the query ignores the call record (searches read by the time rule)",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(liveCtx, cc, told.caller)",
+  "replace": "const stamp = writerStamp(liveCtx, cc, null)",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; calls 3 to 7: the caller each search is answered as"
+ },
+ {
+  "name": "fx17 live-caller: the insert ignores the call record (notes read by the registry)",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(resolve(), ccResolution, told.caller)",
+  "replace": "const stamp = writerStamp(resolve(), ccResolution, null)",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; calls 1 and 2: the writer each insert names, at the call"
+ },
+ {
+  "name": "fx17 live-caller: the record's agent id is dropped (a subagent read as the main agent)",
+  "file": "src/server/server.ts",
+  "find": "return { caller: { sessionId: r.sessionId, agentId: r.agentId, agentType: r.agentType }, why: null }",
+  "replace": "return { caller: { sessionId: r.sessionId, agentId: null, agentType: r.agentType }, why: null }",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; every call: the caller the record names"
+ },
+ {
+  "name": "fx17 live-caller: the hook writes the record of a subagent's call as the main agent's",
+  "file": "src/hooks/call-record.ts",
+  "find": "return { sessionId, agentId: str(p['agent_id']), agentType: str(p['agent_type']), toolName, callId, at }",
+  "replace": "return { sessionId, agentId: null, agentType: null, toolName, callId, at }",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; the hook's side: the agent fields of the PreToolUse"
+ },
+ {
+  "name": "fx17 live-caller: the main agent told by its record is not given its own lane",
+  "file": "src/server/server.ts",
+  "find": "const placed = (stamp.src === 'self' || (stamp.src === 'call' && stamp.agentId === undefined)) && cc.ccSessionId",
+  "replace": "const placed = stamp.src === 'self' && cc.ccSessionId",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; call 3: the main agent's scope.lane"
+ },
+ {
+  "name": "fx17 live-caller: the echo heal leaves the source it found (the call's)",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "const next: Record<string, unknown> = { ...meta, _writer: writer, _writer_src: 'echo' }",
+  "replace": "const next: Record<string, unknown> = { ...meta, _writer: writer }",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; the stored notes' _writer_src echo (D1350: the echo drains and confirms the stamp)"
  }
 ]
