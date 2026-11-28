@@ -5,10 +5,12 @@
  * tests/journal/wip-register.ts, each with why.
  *
  * Bound here:
- *  - the D542 outline "<run> is still closed by hand through the tools"
- *    is held in wip for its third row only: no recording binds it (see the
- *    wip register); its first two rows, a run an agent and a run a harness
- *    opened itself, still close through the tools, and are checked here;
+ *  - the D542 outline "<run> is still closed by hand through the tools":
+ *    its first two rows, a run an agent and a run a harness opened itself,
+ *    still close through the tools; its third row, the main agent closing the
+ *    run a brief names while a workflow's reviewers work, is bound from
+ *    2.1.332 main-agent-closes-run-under-brief through D802's bridge (D1300 to
+ *    D1308, unit fx13-text-continuity);
  *  - "a workflow's run whose result never arrives stays open, reading when
  *    the journal last heard from it" (D543, D529);
  *  - "... reads stopped before finishing once the client no longer lists
@@ -51,6 +53,11 @@ export interface WorkflowCloseWorld extends CaptureWorld {
   wclRows?: string[]
   /** What an agent's read of the run returned. */
   wclRead?: Record<string, unknown>
+  /** The recording of a main agent closing the run a brief names while a
+   *  workflow's reviewers work (D542's third row, D802's bridge): its events,
+   *  the line of the close's own call, the server the recording's session's
+   *  agents share, and this build's reply to each recorded insert by call id. */
+  wclBrief?: { events: Array<Record<string, unknown>>; close: number; client: Awaited<ReturnType<typeof mcpOver>>; replies: Record<string, string> }
 }
 
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
@@ -144,6 +151,57 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
     expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'")).toEqual([])
   })
 
+  // The third row, a main agent closing the run a brief names (D542): 2.1.332
+  // main-agent-closes-run-under-brief, a brief for `reviewer` (run
+  // login-rework), a workflow of 2 reviewers inside a pause, and the main
+  // agent's own run-close at line 23 with its echo at 24. The recorded echo
+  // carries the probe machine's server's reply (its own node id); each
+  // recorded treecontext_insert is made through THIS build's server at its
+  // recorded moment, by the session's one server, the call's id in `_meta` as
+  // Claude Code sends it, and the echo carries this build's reply (D802's
+  // bridge, the standins header's table). Nothing else of the recording changes.
+  const BRIEFED = { version: '2.1.332', file: 'main-agent-closes-run-under-brief.ndjson' }
+  const INSERT = 'mcp__treecontext__treecontext_insert'
+  const isInsert = (e: Record<string, unknown>): boolean => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === INSERT
+
+  /** Fire the recording's lines `from` to `to`, then make each recorded insert at its line through this build's server. */
+  const replayThrough = async (w: WorkflowCloseWorld, b: NonNullable<WorkflowCloseWorld['wclBrief']>, from: number, to: number): Promise<void> => {
+    let at = from
+    for (let line = from; line <= to; line++) {
+      if (!isInsert(b.events[line]!)) continue
+      const start = at, upTo = line
+      replayRecordedSession(w, b.events, { lines: (l) => l >= start && l <= upTo, insertReplies: b.replies })
+      at = line + 1
+      if (line === b.close) continue
+      const pre = b.events[line]!
+      const id = String(pre['tool_use_id'])
+      const res = await b.client.callTool({ name: 'treecontext_insert', arguments: pre['tool_input'] as Record<string, unknown>, _meta: { 'claudecode/toolUseId': id } }) as { content: Array<{ type: string; text: string }> }
+      b.replies[id] = res.content[0]!.text
+    }
+    const start = at
+    replayRecordedSession(w, b.events, { lines: (l) => l >= start && l <= to, insertReplies: b.replies })
+  }
+
+  reg.define(/^the run "login-rework" a brief names, with a workflow subagent "s2" working under that brief$/, async (w: WorkflowCloseWorld) => {
+    await openCaptureWorld(w)
+    const events = recordedSession(BRIEFED.version, BRIEFED.file)
+    const close = events.findIndex((e) => isInsert(e) && JSON.stringify(e['tool_input']).includes('"run-close"'))
+    expect(close, 'the recording holds the main agent\'s run-close').toBeGreaterThan(-1)
+    expect(events[close]!['agent_id'], 'the main agent\'s own call').toBeUndefined()
+    const client = await mcpOver(w, { ccSessionId: String(events[0]!['session_id']), projectDir: w.proj! })
+    w.wclBrief = { events, close, client, replies: {} }
+    w.wclSession = String(events[0]!['session_id'])
+    // Up to the line before the close: the brief written, the workflow launched, both reviewers inside their pause.
+    await replayThrough(w, w.wclBrief, 0, close - 1)
+    await drainStaging(w)
+    const brief = sql<{ node_id: string }>(w, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief' AND json_extract(metadata_json, '$.run') = 'login-rework'")
+    expect(brief, 'the brief the run names is in the store').toHaveLength(1)
+    const lanes = sql<{ agent_id: string; agent_type: string; stopped_at: number | null }>(w, 'SELECT agent_id, agent_type, stopped_at FROM session_registry WHERE agent_id != \'\'')
+    expect(lanes.map((l) => l.agent_type), 'a workflow of 2 reviewers (a named type is placed in its run by its stop, D499)').toEqual(['reviewer', 'reviewer'])
+    expect(lanes.filter((l) => l.stopped_at === null), 'both are working, under the brief').toHaveLength(2)
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close'")).toEqual([])
+  })
+
   // The run a scenario names "r1" is the client's id for the recorded workflow.
   const runNamed = (w: WorkflowCloseWorld, run: string): string => (w.wclRun !== undefined && run === 'r1' ? w.wclRun.run : run)
   const rowsOfRun = (w: WorkflowCloseWorld, run: string): string[] =>
@@ -165,6 +223,22 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
   })
 
   reg.define(/^(an agent|a harness|the main agent|the workflow's own subagent "s2") asks through the tools to close the run "([^"]+)"$/, async (w: WorkflowCloseWorld, closer: unknown, run: unknown) => {
+    if (w.wclBrief !== undefined) {
+      // The recorded call, made through this build's server at its line; its echo then carries this build's reply.
+      const b = w.wclBrief
+      const pre = b.events[b.close]!
+      expect(closer, 'the recording is the main agent\'s own call').toBe('the main agent')
+      expect(JSON.stringify(pre['tool_input'])).toContain(`"run":"${String(run)}"`)
+      const id = String(pre['tool_use_id'])
+      replayRecordedSession(w, b.events, { lines: (l) => l === b.close, insertReplies: b.replies })
+      const res = await b.client.callTool({ name: 'treecontext_insert', arguments: pre['tool_input'] as Record<string, unknown>, _meta: { 'claudecode/toolUseId': id } }) as { content: Array<{ type: string; text: string }> }
+      b.replies[id] = res.content[0]!.text
+      w.wclClosed = { run: String(run), reply: JSON.parse(res.content[0]!.text) as Record<string, unknown> }
+      // The echo (PostToolUse, PostToolBatch) with this build's reply, then the rest of the session up to the result.
+      replayRecordedSession(w, b.events, { lines: (l) => l >= b.close + 1 && l <= b.close + 2, insertReplies: b.replies })
+      await drainStaging(w)
+      return
+    }
     w.wclRows = w.wclRun !== undefined ? rowsOfRun(w, runNamed(w, String(run))) : []
     run = runNamed(w, String(run))
     // A harness has no session behind it (no registration to stamp from): it
@@ -187,9 +261,11 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
     // The agent's name is the one the store stamped from its registration
     // (the session's own agent is "main"); a harness names itself. (The
     // outline's third row, a main agent closing the run a brief names while a
-    // workflow's subagents work, is held in wip: the store cannot name the
-    // closer until the call's echo arrives, see tests/workflow-run-close.test.ts.)
-    expect([rows[0]!.by, rows[0]!.why, rows[0]!.door]).toEqual([closer === 'a harness' ? 'harness' : 'main', 'the work is done', 'tools'])
+    // workflow's subagents work, names the closer once the call's echo has
+    // arrived: the recorded echo, carrying this build's reply, is replayed.)
+    // The reason is what the call said: a recorded call's own, else the one the When wrote.
+    const said = w.wclBrief === undefined ? 'the work is done' : String(((w.wclBrief.events[w.wclBrief.close]!['tool_input'] as Record<string, unknown>)['metadata'] as Record<string, unknown>)['reason'])
+    expect([rows[0]!.by, rows[0]!.why, rows[0]!.door]).toEqual([closer === 'a harness' ? 'harness' : 'main', said, 'tools'])
   })
 
   reg.define(/^the agent that asked for the close receives a refusal saying that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends$/, (w: WorkflowCloseWorld) => {

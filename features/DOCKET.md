@@ -4087,7 +4087,7 @@ D524 2026-11-16 [I>V]
   resp:  it is one run, launched twice: the same run is reopened by the relaunch and closed again when the result arrives, and reads as launched twice with the moment of each; the replayed subagents keep the lanes and summaries they already have and nothing of theirs is written a second time; the subagent that ran is handled as a piece of work started again, as `D523` has it; the line beside the result says how many subagents were replayed from saved results and how many ran [I>V]
   why:   {3}, {2} and {1} are the example run of `D487` with a subagent on each side of the stop; the spread, a relaunch in which every subagent is replayed and one in which none is, is asked later in coverage forcing [I>V]
   sib:   none -- a relaunch that doubles the lanes of subagents that never ran again, or a result whose reader cannot tell fresh work from replayed, is what this prevents, not a behaviour
-  spread: a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice
+  spread: a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch
   serves: N33 N34 N35
   touches: D487 D496 D498 D517 D519 D523 D504
 # roads not taken: two runs, linked, the relaunch listing only what ran; one run with the relaunch unmarked
@@ -7843,104 +7843,6 @@ D1263 2026-11-28 [I]
   touches: D1168 D1222 D1261 D637 D608
 # the coordinator's reading under the owner's delegation (`D878`), 2026-11-28, as the adversarial review of item 2b.1 asked ("D1168 should be read again with the re-rule"); no build: subagent-endings.ts startOrResume finds a carried registration as before and walks the /clear chain only for a workflow's lanes
 
-D1325 2026-11-28 [I>V]
-  resp:  the line beside a workflow's result is held by three scenarios, one for each recording, in place of one run of sixty-eight: a relaunch of three subagents with two replayed and one run anew (the line counts its four subagents, names the earlier attempt that never stopped, and says two were replayed and one ran); a run of three with a reviewer under a brief that writes a checkpoint and starts a worker, a default subagent, and a subagent limited to one turn that sends no stop (the line names the reviewer with its run and its checkpoint number, names the limited one with its label and its call count, and counts the worker apart); and a subagent that stopped leaving no summary, named with its label, beside a worker still going when the result arrives, named as still going; no scenario has many kinds of subagent worth a look in one line, so the order the line uses when there are many kinds is held by the unit test of the line only [I>V]
-  ->     structural
-  serves: N33 N34 N35
-  touches: D498
-# the owner's answer of 2026-11-28 to item 1.1 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recordings are `workflow-relaunch-2-replayed-1-ran` (2.1.328), `r-mix` (2.1.332), `workflow-structured-reply-fails-validation` (2.1.327) and `workflow-detached-worker-alive-at-result` (2.1.330)
-
-D1326 2026-11-28 [I>V]
-  resp:  the packet's section on the runs still open after a `/clear` is held by a run of three subagents, one ended and two not yet ended, and a second run with no label known; the packet names the first with its counts and the moment it was last heard from, names the second as "label unknown", says the two subagents not yet ended are "not yet ended", repeats no status word of the client's, and counts the ended one without naming it; the count of ended subagents that gave no stop, in a run still open, is not promised by a scenario, and the checks that the packet carries neither "paused" nor "waiting" are dropped, since the client sends neither word and a check that they are absent would prove nothing [I>V]
-  ->     structural
-  serves: N33 N34 N35
-  touches: D491 D524
-# the owner's answer of 2026-11-28 to item 1.2 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `terminal-clear-with-subagents-running` (2.1.330)
-
-D1327 2026-11-28 [I>V]
-  resp:  an unrelated launch with reviewers under an old brief is held by two rows: one reviewer among the launch's three subagents (the first launch of `workflow-reviewers-one-then-one-then-two`), and two reviewers among two (its third launch); the reviewers are picked out from the default subagents in the first and named each in the second; the row of one reviewer among one is not kept [I>V]
-  ->     structural
-  serves: N33 N34 N38
-  touches: D505
-# the owner's answer of 2026-11-28 to item 1.5 of the debt list (the interviewer's proposal "A, and change row 1 to launch 1's 1 of 3", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation")
-
-D1328 2026-11-28 [I>V]
-  resp:  the exit of a copy while the original's workflow runs is held by a copy made with `claude --resume <original> --fork-session` and exited with /exit in it, the client giving the reason "prompt_input_exit"; a copy made by `/fork`, attached from a second terminal and exited there, fires no session end (the client detaches it to its agent list), so no scenario waits on that route; the scenario's comment says so [I>V]
-  ->     structural
-  serves: N33 N35
-  touches: D866 D880
-# the owner's answer of 2026-11-28 to item 2b.8 of the debt list (the interviewer's proposal, accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recordings are `fork-session-copy-exit-while-workflow-running` (2.1.332, `rec-b6-r-copy-exit-2`) and, as the finding, `rec-b6-r-copy-exit`
-
-D1329 2026-11-28 [I>V]
-  resp:  the row of a copy's turn whose list of background tasks names the original's workflow running is dropped, and the scenario keeps the row whose list names no task: on `2.1.330` and `2.1.332` a copy's list names none of the original's work, and `D887` already says the copy's list never judges the original's work; the scenario is no longer an outline [I>V]
-  ->     structural
-  serves: N33 N35
-  touches: D865 D887
-# the owner's answer of 2026-11-28 to item 2b.9 of the debt list (the interviewer's proposal "drop row 1", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); row 2 was bound from `rec5e`
-
-D1330 2026-11-28 [I>V]
-  resp:  five scenarios of the reading feature at extreme sizes are dropped, each with its smaller row or its unit test staying: the line beside a result under three thousand characters with a run of a thousand subagents (its unit test runs, and about forty subagents with no summary would be needed to reach it); the packet counting subagents not yet ended past its limit, a thousand subagents (the reworded scenario of three subagents runs, and a unit test); the packet giving way to counts at four hundred subagents not yet ended (the small row of the lines that never give way is still to be reworded; a unit test runs); a read of a run too large to list, a thousand subagents (the size is the point; a unit test runs); breadcrumbs counting lanes too many to name, a thousand subagents (the reworded scenario of three runs, and a unit test); and the row of three hundred and forty-nine lanes of the count line is dropped from its outline, the rows of none and of three staying; a size of thousands is a unit test's, not promised by a scenario [I>V]
-  ->     fence-declined extreme-sizes
-  serves: N39 N33 N34
-  touches: D665 D630 D491 D539 D522 D551 D556
-# the owner's answer of 2026-11-28 to item 2a of the debt list (the interviewer's proposal "drop", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the other rows of that item are the workflow and continuity features'
-
-D1331 2026-11-28 [I>V]
-  resp:  an Agent-tool subagent always starts in the background, so the scenario of a briefed leg's pointer says a leg returns within the turn or after it, not "directly"; the reviewer's pointer comes beside its return within the turn and the builder's beside its return after the turn has ended, the same one added line [I>V]
-  ->     structural
-  serves: N33 N34 N38
-  touches: D369
-# the owner's answer of 2026-11-28 to item 2b.3 of the debt list (the interviewer's proposal "reword to returns within the turn", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `r-legs` (2.1.332), where both Agent-tool subagents start with the status "async_launched"
-
-D1332 2026-11-28 [I>V]
-  resp:  a run in which every subagent ended with a summary is held at three subagents, labeled `w3x2` (the recorded name): the line names the run and its label, carries the run's counts and the line on how to read the run and one lane, and names no subagent; the half of the scenario that had a second run read "label unknown" is dropped: the client's launch always carries a label, and a run whose launch the journal never saw (the one way a label can be unknown) gets the line of `D497`, which gives no counts, so no replay shows a run with counts and no label, whether the run file is left out or the launch is [I>V]
-  ->     structural
-  serves: N33 N34 N35
-  touches: D498 D497
-# the owner's answer of 2026-11-28 to item 2b.7 of the debt list (the interviewer's proposal "bind the half the same way, and if that cannot work, split the scenario and drop the half", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"), with the rewording of the literals under `D693` (sixty-four subagents, the label "audit the login flow") that the read list proposed; the builder tried both ways of showing it on `workflow-main-agent-works-alongside` (2.1.328): leaving the run file out leaves the label, which the launch carries; leaving the launch out makes the line say "label unknown" and "gives no counts"
-
-D1333 2026-11-28 [I>V]
-  resp:  the scenario of sixty-four reviewers sent back once each stays held: whether a reviewer of an inferred key is sent back at all is deferred to after `beta.5` (`D810`, against `D326`), and sixty-four is an extreme size (`D665`); the register keeps its reason [I>V]
-  ->     fence-deferred reviewers-sent-back-once-each
-  serves: N33 N34
-  touches: D549 D810 D326 D665
-# the owner's answer of 2026-11-28 to item 2c.1 of the debt list (the interviewer's proposal "hold both", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the other scenario of that item is the workflow feature's
-
-D1334 2026-11-28 [I>V]
-  resp:  the check that a real agy run fires both the developer's hook and treecontext's, and that agy's log records no error for the file, is made from a recording of agy `1.5.18`, a session typed by a script (`rec-b6-agy-hooks-2`), not by hand at the release gate: the developer's own named hook fired for every event, treecontext's named hook fired as well, and agy's log names no error for a hooks file; it is not a run of `1.5.3`, the first version whose hooks install writes [I>V]
-  ->     structural
-  serves: N35 N33
-  touches: D413 D417 D1223
-# the owner's answer of 2026-11-28 to item 3.6 of the debt list (the interviewer's proposal "B, record one agy session", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important")
-
-D1335 2026-11-28 [I>V]
-  resp:  three rewordings of the third round are kept: the summary of a small run's read is "login checked", a summary unlike its subagent's label, so that the check "a pointer and not the text" can fail on the text (`rec-b6-r-mix-summary`); the search phrase of the breadcrumbs scenario is two words, which match by word under `D554`; and the lanes of the read after a `/clear` are two lanes still empty at the `/clear`; the driver's rule for later recordings is that a summary is never its subagent's label [I>V]
-  ->     structural
-  serves: N33 N34
-  touches: D522 D551 D554 D693
-# the owner's answer of 2026-11-28 to item 3.13 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"), with the re-recording of R-mix that the list asked for made as `rec-b6-r-mix-summary`
-
-D1336 2026-11-28 [I>V]
-  resp:  a large inline read of a run switches from listing its lanes with a summary to counting them a little sooner than before, because each lane now carries more detail (its label, the client's status word and its prompt); this is accepted for `beta.5`: the lanes without a summary are always named, and the file and the pages list every lane [I>V]
-  ->     structural
-  serves: N33 N34
-  touches: D522
-# the owner's answer of 2026-11-28 to item 3.17 of the debt list (the interviewer's proposal "A, accept for beta.5", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"); the adversarial review put the cost at about twelve per cent fewer lanes listed, and a cheap trim (leaving out the default "none" of the inner workflow) is left for later
-
-D1337 2026-11-28 [I>V]
-  resp:  the packet's give-way to one line for the open runs stuck for days is held by the row of six stuck runs and one still going; the row of one stuck run is dropped, since with two open runs the packet has room for both and "would not all fit" is false at that size, and it repeated the packet scenario of three subagents; the scenario is no longer an outline [I>V]
-  ->     structural
-  serves: N33 N34
-  touches: D539 D491
-# the owner's answer of 2026-11-28 to item 3.20 of the debt list (the interviewer's proposal, changed to "drop row 1" by the adversarial review under his standing delegation, `DECISIONS.md`: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the row of six binds from `rec-b6-stuck-runs-turns-2`, each run launched in its own turn
-
-D1338 2026-11-28 [I>V]
-  resp:  the general-purpose brief row is bound from one recording alone, `rec-b6-r-legs-gp` (a session with a brief for `general-purpose`, an Agent-tool `general-purpose` subagent and a workflow `general-purpose` subagent), in place of a join of two recordings; the recording of `r-legs` that other rows use is not replaced [I>V]
-  ->     structural
-  serves: N33 N34 N38
-  touches: D534 D499
-# the owner's answer of 2026-11-28 to item 3.21 of the debt list (the interviewer's proposal "B", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"), narrowed by the adversarial review to a separate recording
-
 D1275 2026-11-28 [I>V]
   resp:  the scenario of the client's failure event settling a subagent at once is worded as the recording holds it: the subagent of the Agent tool is refused by the model before its first turn, as the workflow's subagent is, and the client's error for both is `model_not_found`; a failure for a rate limit or a server error of the client's service is not tested, because nobody can make the client send one on demand, and `D607` still says what the journal does with one [I>V]
   ->     boundary
@@ -8075,3 +7977,166 @@ D1292 2026-11-28 [I>V]
   serves: N27 N28 N32
   touches: D328 D693 D664
 # the interviewer's proposal (the owner's list, item 3.19, both questions) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation ... all the 3.* all seem important"); `rulings-attack.md` agrees that no Then reads the checkpoint; the recording is `rec-b6-killed-reviewer-then-new-session`
+
+D1300 2026-11-28 [I>V]
+  resp:  the two scenarios of `D563`, a journal that is behind and a disk with no room left, run at a small size: six captured tool calls waiting, and for the disk room for the four notes and two tool calls only, so a gap of four; the order of writing (what an agent chose to write first, captured tool calls after) and the gap marked where the calls not saved belong are what they test, and a size of thousands is a unit test's, not promised by a scenario [I>V]
+  ->     structural
+  serves: N33 N34 N39
+  touches: D563 D665
+# the owner's answer of 2026-11-28 to item 1.4 of the debt list (the interviewer's proposal, accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"); the other three rows of that item (the headless ones) are the workflow feature's; the rows may still wait on `D513`'s "caught up when the result arrives", which is not built, and would then move to not built
+
+D1301 2026-11-28 [I>V]
+  resp:  where a scenario of the field check (`D570`, `D612`) needs a payload that lacks what the client has not promised to send and no recording holds one, a recording may be replayed with the ONE field or event its sign names taken out, and nothing else: nothing is added, no value is changed, no field is renamed; a function with its own row in the stand-in table (`recordedSessionWithout`) does it at test time from the named recording, and no derived file is committed; the scenario's comment names the recording and the field or event; a control replays the same recording whole and the doctor finds no finding; the client version a scenario names is the recording's own, so the hand-written `9.9.0` goes; a row that would need a type renamed, not taken out, is left to a unit test and says so; the one derived file that may be committed is the cut-down transcript of the remark before a structured reply, made by a committed script and named as derived in the fixtures' README [I>V]
+  ->     structural
+  serves: N35 N33
+  touches: D570 D612 D634 D664 D1223 D802
+# the owner's answer of 2026-11-28 to item 3.1 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"), narrowed by the adversarial review of the recommendation under his standing delegation for choices in the weeds: the review found that a recorded payload with a field removed is not what the stand-in table's two bridges do (they put this build's own value where the recording had another server's), so the rule takes out and never adds or changes; the rows it opens are the second and third of the field-check outline, the packet scenario that carries a new finding and the doctor's listing of runs, all in the continuity feature
+
+D1302 2026-11-28 [I>V]
+  resp:  where the developer stops a workflow from the client's own view of its workflows before it finishes, while none of its subagents has ended, the stop reads as `D610` has it, and every subagent that had not ended, all three of the run, is settled at the moment the journal noticed as ended without a stop event; the scenario of a stop by the main agent keeps one subagent ended before the stop, which is where an ended subagent staying ended is promised; the one outline of the two is split in two scenarios, since the recording of the developer's stop holds no ended subagent; this narrows the example of `D610` and changes nothing else of it [I>V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D610
+# the owner's answer of 2026-11-28 to item 1.6 of the debt list (the interviewer's proposal "yes, split it", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is the stop from `/workflows` typed by a script (`terminal-clear-stop-restart`, step B), whose stop comes before any subagent ends
+
+D1303 2026-11-28 [I>V]
+  resp:  the row of three hundred and forty-nine lanes with a tied reply and five without one is dropped from the scenarios of `D558`, a size of the extremes `D665` declines; the smaller rows stay, and the size is a unit test's [I>V]
+  ->     fence-declined extreme-sizes
+  serves: N39 N33 N34
+  touches: D558 D665
+# the owner's answer of 2026-11-28 to item 2a of the debt list (the interviewer's proposal "drop", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); nothing of the pass that fills in a summary is built, so the row had no smaller one that runs
+
+D1304 2026-11-28 [I>V]
+  resp:  where a workflow's result arrives with no subagent start or stop event and the client's own notice carries the count of subagents the workflow started, the scenario that says the doctor names such a result as either a workflow that started no subagents or a broken assumption is dropped: the client's notice says none started, so the journal can tell the two apart and says nothing for a workflow that started none; the bound scenario of a workflow of no subagents covers it; the clause of `D570` stays as the guard for a client that stops sending the count, with no scenario; this narrows `D570` and changes nothing else of it [I>V]
+  ->     structural
+  serves: N35
+  touches: D570 D521 D612
+# the owner's answer of 2026-11-28 to item 2b.2 of the debt list (the interviewer's proposal "drop", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `workflow-zero-subagents` (2.1.332)
+
+D1305 2026-11-28 [I>V]
+  trig:  a workflow's run whose session the journal never identified is noticed gone, and no hook of that session fired [I>V]
+  resp:  the run reads "not yet known" and the journal does not settle it as "never identified" in `beta.5`: building it would write the client's process onto the run row at the insert and read those rows at every session start, a change to what is stored and a read on an ordinary hook, with no recording of the case; the scenario of `D540` for that row stays on the debt register with its reason, and the notes of `beta.5` say a run whose session vanished without any hook firing reads "not yet known"; held past `beta.5`; a later build may weigh the stdio server noticing its own client gone instead [I>V]
+  ->     fence-deferred run-never-identified-noticed-gone
+  serves: N33 N34
+  touches: D540 D639 D528
+# the owner's answer of 2026-11-28 to item 3.4 of the debt list (the interviewer's proposal "B, hold it past beta.5", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"); no build and no change to what is stored
+
+D1306 2026-11-28 [I>V]
+  trig:  a store imported from the machine that ran a session holds evidence of who opened a run that this store reads as "never identified" [I>V]
+  resp:  held past `beta.5` with the sentence of `D639` unchanged and not struck: that the opener is named when evidence turns up later, for example a store imported from the machine that ran the session; the scenario stays on the debt register with its reason and is decided, build it matched by session id or let an import never change a local run, when the recording of a session registered on another machine exists; the notes of `beta.5` say an imported store does not yet name such an opener [I>V]
+  ->     fence-deferred imported-store-names-never-identified-opener
+  serves: N33 N34
+  touches: D540 D639 D652
+# the owner's answer of 2026-11-28 to item 3.5 of the debt list, as the final disposition has it (`DECISIONS.md`: the review found that striking the sentence also promised a display of the imported account that is not built); the case needs a store reached from two machines and a session never identified, so users lose next to nothing in `beta.5`
+
+D1307 2026-11-28 [I>V]
+  resp:  a relaunch in which none of the subagents is replayed is its own scenario, a run launched three times: the client stopped it and relaunched it twice, and each relaunch's subagents ran again; it leaves the outline of replayed and run again, which keeps the row of two replayed and one run again [I>V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D524 D616
+# the owner's answer of 2026-11-28 to item 3.14 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `workflow-relaunched-twice-none-replayed` (2.1.328), which stops and relaunches twice; the fix round of the same day amends the `spread:` line of `D524`, which named the outline of replayed and run again that D1307 took apart (its one remaining row is a plain scenario, and the guard against a one-row outline allows no other form), to the outline of `D616`, whose rows run the relaunch at 0 and at 1 finished of 3
+
+D1308 2026-11-28 [I>V]
+  resp:  the moment of each launch of a relaunched run is in the read of the run, and the line beside the result says only how many launches there were with the counts of subagents replayed and run again; the line stays short and does not give each launch's moment [I>V]
+  ->     structural
+  serves: N33 N39
+  touches: D524
+# the owner's answer of 2026-11-28 to item 3.16 of the debt list (the interviewer's proposal "leave the line short", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); no change: the read gives each launch's moment, and the line has the counts `D524` asks for
+
+D1325 2026-11-28 [I>V]
+  resp:  the line beside a workflow's result is held by three scenarios, one for each recording, in place of one run of sixty-eight: a relaunch of three subagents with two replayed and one run anew (the line counts its four subagents, names the earlier attempt that never stopped, and says two were replayed and one ran); a run of three with a reviewer under a brief that writes a checkpoint and starts a worker, a default subagent, and a subagent limited to one turn that sends no stop (the line names the reviewer with its run and its checkpoint number, names the limited one with its label and its call count, and counts the worker apart); and a subagent that stopped leaving no summary, named with its label, beside a worker still going when the result arrives, named as still going; no scenario has many kinds of subagent worth a look in one line, so the order the line uses when there are many kinds is held by the unit test of the line only [I>V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D498
+# the owner's answer of 2026-11-28 to item 1.1 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recordings are `workflow-relaunch-2-replayed-1-ran` (2.1.328), `r-mix` (2.1.332), `workflow-structured-reply-fails-validation` (2.1.327) and `workflow-detached-worker-alive-at-result` (2.1.330)
+
+D1326 2026-11-28 [I>V]
+  resp:  the packet's section on the runs still open after a `/clear` is held by a run of three subagents, one ended and two not yet ended, and a second run with no label known; the packet names the first with its counts and the moment it was last heard from, names the second as "label unknown", says the two subagents not yet ended are "not yet ended", repeats no status word of the client's, and counts the ended one without naming it; the count of ended subagents that gave no stop, in a run still open, is not promised by a scenario, and the checks that the packet carries neither "paused" nor "waiting" are dropped, since the client sends neither word and a check that they are absent would prove nothing [I>V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D491 D524
+# the owner's answer of 2026-11-28 to item 1.2 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `terminal-clear-with-subagents-running` (2.1.330)
+
+D1327 2026-11-28 [I>V]
+  resp:  an unrelated launch with reviewers under an old brief is held by two rows: one reviewer among the launch's three subagents (the first launch of `workflow-reviewers-one-then-one-then-two`), and two reviewers among two (its third launch); the reviewers are picked out from the default subagents in the first and named each in the second; the row of one reviewer among one is not kept [I>V]
+  ->     structural
+  serves: N33 N34 N38
+  touches: D505
+# the owner's answer of 2026-11-28 to item 1.5 of the debt list (the interviewer's proposal "A, and change row 1 to launch 1's 1 of 3", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation")
+
+D1328 2026-11-28 [I>V]
+  resp:  the exit of a copy while the original's workflow runs is held by a copy made with `claude --resume <original> --fork-session` and exited with /exit in it, the client giving the reason "prompt_input_exit"; a copy made by `/fork`, attached from a second terminal and exited there, fires no session end (the client detaches it to its agent list), so no scenario waits on that route; the scenario's comment says so [I>V]
+  ->     structural
+  serves: N33 N35
+  touches: D866 D880
+# the owner's answer of 2026-11-28 to item 2b.8 of the debt list (the interviewer's proposal, accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recordings are `fork-session-copy-exit-while-workflow-running` (2.1.332, `rec-b6-r-copy-exit-2`) and, as the finding, `rec-b6-r-copy-exit`
+
+D1329 2026-11-28 [I>V]
+  resp:  the row of a copy's turn whose list of background tasks names the original's workflow running is dropped, and the scenario keeps the row whose list names no task: on `2.1.330` and `2.1.332` a copy's list names none of the original's work, and `D887` already says the copy's list never judges the original's work; the scenario is no longer an outline [I>V]
+  ->     structural
+  serves: N33 N35
+  touches: D865 D887
+# the owner's answer of 2026-11-28 to item 2b.9 of the debt list (the interviewer's proposal "drop row 1", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); row 2 was bound from `rec5e`
+
+D1330 2026-11-28 [I>V]
+  resp:  five scenarios of the reading feature at extreme sizes are dropped, each with its smaller row or its unit test staying: the line beside a result under three thousand characters with a run of a thousand subagents (its unit test runs, and about forty subagents with no summary would be needed to reach it); the packet counting subagents not yet ended past its limit, a thousand subagents (the reworded scenario of three subagents runs, and a unit test); the packet giving way to counts at four hundred subagents not yet ended (the small row of the lines that never give way is still to be reworded; a unit test runs); a read of a run too large to list, a thousand subagents (the size is the point; a unit test runs); breadcrumbs counting lanes too many to name, a thousand subagents (the reworded scenario of three runs, and a unit test); and the row of three hundred and forty-nine lanes of the count line is dropped from its outline, the rows of none and of three staying; a size of thousands is a unit test's, not promised by a scenario [I>V]
+  ->     fence-declined extreme-sizes
+  serves: N39 N33 N34
+  touches: D665 D630 D491 D539 D522 D551 D556
+# the owner's answer of 2026-11-28 to item 2a of the debt list (the interviewer's proposal "drop", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the other rows of that item are the workflow and continuity features'
+
+D1331 2026-11-28 [I>V]
+  resp:  an Agent-tool subagent always starts in the background, so the scenario of a briefed leg's pointer says a leg returns within the turn or after it, not "directly"; the reviewer's pointer comes beside its return within the turn and the builder's beside its return after the turn has ended, the same one added line [I>V]
+  ->     structural
+  serves: N33 N34 N38
+  touches: D369
+# the owner's answer of 2026-11-28 to item 2b.3 of the debt list (the interviewer's proposal "reword to returns within the turn", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `r-legs` (2.1.332), where both Agent-tool subagents start with the status "async_launched"
+
+D1332 2026-11-28 [I>V]
+  resp:  a run in which every subagent ended with a summary is held at three subagents, labeled `w3x2` (the recorded name): the line names the run and its label, carries the run's counts and the line on how to read the run and one lane, and names no subagent; the half of the scenario that had a second run read "label unknown" is dropped: the client's launch always carries a label, and a run whose launch the journal never saw (the one way a label can be unknown) gets the line of `D497`, which gives no counts, so no replay shows a run with counts and no label, whether the run file is left out or the launch is [I>V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D498 D497
+# the owner's answer of 2026-11-28 to item 2b.7 of the debt list (the interviewer's proposal "bind the half the same way, and if that cannot work, split the scenario and drop the half", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"), with the rewording of the literals under `D693` (sixty-four subagents, the label "audit the login flow") that the read list proposed; the builder tried both ways of showing it on `workflow-main-agent-works-alongside` (2.1.328): leaving the run file out leaves the label, which the launch carries; leaving the launch out makes the line say "label unknown" and "gives no counts"
+
+D1333 2026-11-28 [I>V]
+  resp:  the scenario of sixty-four reviewers sent back once each stays held: whether a reviewer of an inferred key is sent back at all is deferred to after `beta.5` (`D810`, against `D326`), and sixty-four is an extreme size (`D665`); the register keeps its reason [I>V]
+  ->     fence-deferred reviewers-sent-back-once-each
+  serves: N33 N34
+  touches: D549 D810 D326 D665
+# the owner's answer of 2026-11-28 to item 2c.1 of the debt list (the interviewer's proposal "hold both", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the other scenario of that item is the workflow feature's
+
+D1334 2026-11-28 [I>V]
+  resp:  the check that a real agy run fires both the developer's hook and treecontext's, and that agy's log records no error for the file, is made from a recording of agy `1.5.18`, a session typed by a script (`rec-b6-agy-hooks-2`), not by hand at the release gate: the developer's own named hook fired for every event, treecontext's named hook fired as well, and agy's log names no error for a hooks file; it is not a run of `1.5.3`, the first version whose hooks install writes [I>V]
+  ->     structural
+  serves: N35 N33
+  touches: D413 D417 D1223
+# the owner's answer of 2026-11-28 to item 3.6 of the debt list (the interviewer's proposal "B, record one agy session", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important")
+
+D1335 2026-11-28 [I>V]
+  resp:  three rewordings of the third round are kept: the summary of a small run's read is "login checked", a summary unlike its subagent's label, so that the check "a pointer and not the text" can fail on the text (`rec-b6-r-mix-summary`); the search phrase of the breadcrumbs scenario is two words, which match by word under `D554`; and the lanes of the read after a `/clear` are two lanes still empty at the `/clear`; the driver's rule for later recordings is that a summary is never its subagent's label [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D522 D551 D554 D693
+# the owner's answer of 2026-11-28 to item 3.13 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"), with the re-recording of R-mix that the list asked for made as `rec-b6-r-mix-summary`
+
+D1336 2026-11-28 [I>V]
+  resp:  a large inline read of a run switches from listing its lanes with a summary to counting them a little sooner than before, because each lane now carries more detail (its label, the client's status word and its prompt); this is accepted for `beta.5`: the lanes without a summary are always named, and the file and the pages list every lane [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D522
+# the owner's answer of 2026-11-28 to item 3.17 of the debt list (the interviewer's proposal "A, accept for beta.5", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"); the adversarial review put the cost at about twelve per cent fewer lanes listed, and a cheap trim (leaving out the default "none" of the inner workflow) is left for later
+
+D1337 2026-11-28 [I>V]
+  resp:  the packet's give-way to one line for the open runs stuck for days is held by the row of six stuck runs and one still going; the row of one stuck run is dropped, since with two open runs the packet has room for both and "would not all fit" is false at that size, and it repeated the packet scenario of three subagents; the scenario is no longer an outline [I>V]
+  ->     structural
+  serves: N33 N34
+  touches: D539 D491
+# the owner's answer of 2026-11-28 to item 3.20 of the debt list (the interviewer's proposal, changed to "drop row 1" by the adversarial review under his standing delegation, `DECISIONS.md`: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the row of six binds from `rec-b6-stuck-runs-turns-2`, each run launched in its own turn
+
+D1338 2026-11-28 [I>V]
+  resp:  the general-purpose brief row is bound from one recording alone, `rec-b6-r-legs-gp` (a session with a brief for `general-purpose`, an Agent-tool `general-purpose` subagent and a workflow `general-purpose` subagent), in place of a join of two recordings; the recording of `r-legs` that other rows use is not replaced [I>V]
+  ->     structural
+  serves: N33 N34 N38
+  touches: D534 D499
+# the owner's answer of 2026-11-28 to item 3.21 of the debt list (the interviewer's proposal "B", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"), narrowed by the adversarial review to a separate recording

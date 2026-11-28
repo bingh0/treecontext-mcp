@@ -240,6 +240,11 @@ re-decided, and the previous text is in git history.
   effort, attended to in the design so that it does not simply break.
   Reopens when someone runs at such a size and reports an issue, which
   is then tested and fixed. (D665, 2026-11-19)
+- **A lane count of three hundred and forty-nine, five of them without a
+  reply** — the row of that size is dropped from the scenarios that say a
+  summary is filled in from the reply it ties to; the smaller rows stay,
+  and the size is a unit test's. Reopens when someone runs at such a size
+  and reports an issue. (D1303, D665, 2026-11-28)
 
 ## Deferred
 
@@ -524,6 +529,17 @@ re-decided, and the previous text is in git history.
   original's notes, turns and supersessions as they stood at the fork is
   left for a later release. Reopens when a user asks for it or the
   pointer is shown not to be enough. (D899, 2026-11-21)
+- **A run whose session the journal never identified, noticed gone** — in
+  beta.5 such a run reads "not yet known"; settling it as "never
+  identified" would write the client's process onto the run row at the
+  insert and read those rows at every session start, with no recording of
+  the case. Reopens when a recording of the case exists. (D1305, D540,
+  2026-11-28)
+- **A store imported from the machine that ran a session naming the
+  opener of a run read as "never identified"** — held with the sentence of
+  D639 unchanged; whether to match by session id or let an import never
+  change a local run is decided when the recording of a session registered
+  on another machine exists. Reopens then. (D1306, D639, 2026-11-28)
 
 ## Named assumptions
 

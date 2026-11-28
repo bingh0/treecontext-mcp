@@ -138,19 +138,19 @@ function storeAtSchema(dbPath: string, version: number): void {
   } finally { raw.close() }
 }
 
-const BASE = (): number => yesterdayLocal(10)
+export const BASE = (): number => yesterdayLocal(10)
 /** The moment line `i` of a scenario's recording is received. */
-const momentOf = (i: number): number => BASE() + i
+export const momentOf = (i: number): number => BASE() + i
 /** Claude Code firing the recorded lines `from` to `to`, line i at BASE + i. */
-const fireLines = (w: Fx8World, from: number, to: number): string[] => fire(w, w.fxRec!.events, from, to, momentOf(from))
+export const fireLines = (w: Fx8World, from: number, to: number): string[] => fire(w, w.fxRec!.events, from, to, momentOf(from))
 
-function open(version: string, file: string): { version: string; file: string; events: Array<Record<string, unknown>> } {
+export function open(version: string, file: string): { version: string; file: string; events: Array<Record<string, unknown>> } {
   return { version, file, events: recordedSession(version, file) }
 }
 
 /** Every launch of the recording up to a line, with the agents it starts
  *  before the next launch (or the line). */
-function launchesOf(events: Array<Record<string, unknown>>, version: string): Launch[] {
+export function launchesOf(events: Array<Record<string, unknown>>, version: string): Launch[] {
   const out: Launch[] = []
   events.forEach((e, i) => {
     if (e['hook_event_name'] === 'PostToolUse') {
@@ -163,25 +163,25 @@ function launchesOf(events: Array<Record<string, unknown>>, version: string): La
 }
 
 /** The first line at or after `from` of an event name. */
-function lineOf(events: Array<Record<string, unknown>>, name: string, from = 0, pick: (e: Record<string, unknown>) => boolean = () => true): number {
+export function lineOf(events: Array<Record<string, unknown>>, name: string, from = 0, pick: (e: Record<string, unknown>) => boolean = () => true): number {
   const i = events.findIndex((e, n) => n >= from && e['hook_event_name'] === name && pick(e))
   expect(i, `the recording holds no ${name} from line ${from}`).toBeGreaterThan(-1)
   return i
 }
 
-const listOf = (e: Record<string, unknown>): string[] =>
+export const listOf = (e: Record<string, unknown>): string[] =>
   (Array.isArray(e['background_tasks']) ? (e['background_tasks'] as Array<Record<string, unknown>>) : []).map((t) => String(t['id']))
 
 /** The moment the store holds for a line is the hook's clock reading when
  *  it ran: the nominal moment of the line, to within a second or two. */
-const near = (actual: number | null | undefined, nominal: number, what: string): number => {
+export const near = (actual: number | null | undefined, nominal: number, what: string): number => {
   expect(actual, `${what}: the store holds a moment`).toBeTypeOf('number')
   expect(actual! - nominal, `${what} is the moment of its line`).toBeGreaterThanOrEqual(0)
   expect(actual! - nominal, `${what} is the moment of its line`).toBeLessThan(2)
   return actual!
 }
 
-const isoOf = (t: number): string => new Date(t * 1000).toISOString()
+export const isoOf = (t: number): string => new Date(t * 1000).toISOString()
 
 /** Lines [from, to] of a recording hold no event of a kind. */
 const holdsNone = (events: Array<Record<string, unknown>>, from: number, to: number, ...names: string[]): boolean =>
@@ -189,7 +189,7 @@ const holdsNone = (events: Array<Record<string, unknown>>, from: number, to: num
 
 /** Everything the registry holds of a lane, with its rows, as one string
  *  (what "the same rows as before" compares). */
-function laneImage(w: Fx8World, agent: string): string {
+export function laneImage(w: Fx8World, agent: string): string {
   const reg = sql(w, 'SELECT * FROM session_registry WHERE agent_id = ?', agent)
   const rows = sql(w, "SELECT node_id, content, created_at, session_key, metadata_json FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid", agent)
   return JSON.stringify({ reg, rows })
@@ -204,7 +204,7 @@ const runStateOf = async (w: Fx8World, run: string, at: number): Promise<string>
 /** A Given that replays a recording from its first line to `upTo` and keeps
  *  the launches. The names "s1", "s2", "s3" are the first launch's agents,
  *  in the order the recording starts them. */
-async function replayUpTo(w: Fx8World, version: string, file: string, upTo: number, o: { runFiles?: boolean } = {}): Promise<void> {
+export async function replayUpTo(w: Fx8World, version: string, file: string, upTo: number, o: { runFiles?: boolean } = {}): Promise<void> {
   await openCaptureWorld(w)
   // Two workflows at once in one session: the client's run files beside the session are what tell their subagents apart (workflow-placement).
   if (o.runFiles === true) clientRunFilesBeside(w, version, file)
@@ -219,10 +219,10 @@ async function replayUpTo(w: Fx8World, version: string, file: string, upTo: numb
   w.weSessions = { S1: String(w.fxRec.events[0]!['session_id']) }
 }
 
-const launchRows = (w: Fx8World, run: string): Array<{ task_id: string; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }> =>
+export const launchRows = (w: Fx8World, run: string): Array<{ task_id: string; launched_at: number; ended_at: number | null; unlisted_at: number | null; unlisted_by: string | null }> =>
   sql(w, 'SELECT task_id, launched_at, ended_at, unlisted_at, unlisted_by FROM workflow_launches WHERE run = ? ORDER BY launched_at, rowid', run)
 
-const kindRows = (w: Fx8World, kind: string, run: string): Array<{ created_at: number; session_key: string; metadata_json: string }> =>
+export const kindRows = (w: Fx8World, kind: string, run: string): Array<{ created_at: number; session_key: string; metadata_json: string }> =>
   sql(w, "SELECT created_at, session_key, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$.run') = ? ORDER BY created_at, rowid", kind, run)
 
 /** The lines of a re-orientation packet (D187's): the chapter summary, the
@@ -293,6 +293,16 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     expect(launch!.unlisted_at, 'the launch says it was dropped from the list at the moment of the list').toBe(w.weAt!['noticed'])
     // The moment of the stop call (the TaskStop's own events, a second or
     // two earlier) is in no column of the run's launch or of its lanes.
+    // A stop the developer made from the client's own view sends no event at
+    // all (D1302): nothing is left of the stop to find, and what is read is
+    // that the launch's row holds no moment between the last list that named
+    // the workflow and the list that dropped it, other than the list's.
+    if (w.fxLine!['stop'] === undefined) {
+      const last = w.fxLine!['lastNamed']!
+      const launchCells = Object.values(sql<Record<string, unknown>>(w, 'SELECT * FROM workflow_launches WHERE run = ?', w.weRun!.run)[0]!)
+      expect(launchCells.filter((c) => typeof c === 'number' && c > momentOf(last) + 1.5 && c < w.weAt!['noticed']!), 'a moment of the launch between the last list that named it and the list that dropped it').toEqual([])
+      return
+    }
     const stopMoments = [momentOf(w.fxLine!['stop']!), momentOf(w.fxLine!['stop']! + 1)]
     const cells = [
       ...Object.values(sql<Record<string, unknown>>(w, 'SELECT * FROM workflow_launches WHERE run = ?', w.weRun!.run)[0]!),
@@ -513,7 +523,7 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     const events = w.fxRec!.events
     w.fxBeside = fireLines(w, result, result)
     await drainStaging(w)
-    w.fxAt!['result'] = near(launchRows(w, w.fxLaunches![0]!.run)[1]?.ended_at, momentOf(result), 'the relaunch\'s result')
+    w.fxAt!['result'] = near(launchRows(w, w.fxLaunches![0]!.run)[w.fxLaunches!.length - 1]?.ended_at, momentOf(result), 'the relaunch\'s result')
     // The rest of the session after the result: its reply and its Stop.
     const stop = lineOf(events, 'Stop', result)
     fireLines(w, result + 1, stop)

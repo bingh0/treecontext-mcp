@@ -454,13 +454,49 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    through 0.1.0-beta.4's hooks, and a reading of which reply the
     //    records tie to one subagent (0.1.0-beta.4 journaled every subagent
     //    of a type under one writer). Row 349|5 is an extreme size (D665).
+    // Unit fx13-text-continuity (2026-11-28, the owner's rulings D1300 to
+    // D1308, tests/journal/steps/journal-workflow-continuity-fx13.steps.ts and
+    // the fx8, close and main steps it touches). Bound: a workflow stopped by
+    // the developer (terminal-clear-stop-restart step B), the stop by the main
+    // agent and the relaunch of 2 replayed and 1 run again (the old outlines'
+    // plain scenarios), D542's third row (main-agent-closes-run-under-brief,
+    // 2.1.332, the D802 bridge), and the field check's second and third rows,
+    // the packet that carries a new finding once (D1301:
+    // `recordedSessionWithout` takes the launch's run id or the default
+    // subagents' type out of workflow-3-subagents-2-calls; the control is the
+    // recording replayed whole in "the doctor adds nothing else for
+    // workflows"). Still held, each with its reason:
+    //  - "a relaunch with 0 replayed reads as launched three times" (D524,
+    //    D1307): every step runs from workflow-relaunched-twice-none-replayed
+    //    but the last. PRODUCT FINDING: the line says "Launched 3 times; how
+    //    many subagents were replayed is not known", because the client's
+    //    notice of a relaunch that served nothing from cache carries no
+    //    "Resume: N of M saved results served from cache" line, and the build
+    //    does not read the line's absence as none. The held step is written as
+    //    D524 says it (workflowContinuityFx13HeldDefiner, not registered);
+    //  - "a run whose session <ending> without being identified" (D540,
+    //    D1305) row "is noticed gone": held past beta.5 by the owner; a run
+    //    whose session vanished with no hook firing reads "not yet known"
+    //    (CHANGELOG, "Not in this build yet");
+    //  - "a run \"never identified\" is named when evidence turns up later"
+    //    (D639, D1306): held past beta.5 with D639's sentence unchanged,
+    //    decided when the recording of a session registered on another
+    //    machine exists;
+    //  - the two D563 scenarios (sizes made small by D1300, 6 captured tool
+    //    calls and room for 2): text only; a journal behind with its
+    //    summaries waiting needs the waiting ledger's harness, and D513's
+    //    "caught up when the result arrives" is not built (CHANGELOG), so the
+    //    first would read "not built";
+    //  - the two D558 scenarios (the row of 349 dropped by D1303): the pass
+    //    over lanes is not built;
+    //  - the doctor's section listing a run open, a run stopped with its
+    //    session, a run with a gap and the finding of the run id: it composes
+    //    four recordings in one store; left whole, below.
     scenarios: [
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
-      "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
-      "a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice",
-      "<run> is still closed by hand through the tools",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
+      "a relaunch with 0 replayed reads as launched three times",
       "a run \"never identified\" is named when evidence turns up later",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
       "a lane whose reply the records do not tie to its subagent is left without a summary",
@@ -469,9 +505,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // The D564, D579 and D645 outlines became plain scenarios at their row
       // of 1 (D694, D732, 2026-11-20), the row unit 9 bound over
       // workflow-1-subagent-1-call; wholly bound now, they left this list.
-      "when <sign>, the doctor and the status say the assumption looks broken, from the moment the journal first saw it",
-      "a new finding rides once in the next session's packet, even when other sections give way",
-      "a result with no subagent event that may be a workflow that started no subagents is said to be either",
       // The D572 outline left this list in unit fx10-read (2026-11-27): a
       // lane read gives each subagent's label, its client status word, its
       // prompt and the saved workflow that started it, and the run's status

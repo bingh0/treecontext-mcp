@@ -721,7 +721,7 @@ selected (D613, D614).
   the interview opened on, restated under D612] Six things the client does for a workflow and has not promised
   are held as named assumptions on the fence and watched in the field,
   the journal noticing from what it does and does not receive. [ruled:
-  D612, D585] Where the documented rule cannot tell which of two open
+  D612, D585, D1301, D1304] Where the documented rule cannot tell which of two open
   runs a subagent belongs to, undocumented signals serve as hints, never
   as load: the subagent stays in its own lane with its run "not yet
   known" until its stop event's transcript path or the client's run file
@@ -741,7 +741,7 @@ selected (D613, D614).
   conversation going on and needs no rule for a workflow, the client
   refusing to restart while work runs in the background. The moment
   recorded for a stop or a death is the moment the journal noticed.
-  [ruled: D519, D528, D615, D524, D489, D603] A run closes on the result
+  [ruled: D519, D528, D615, D524, D489, D603, D1302, D1307, D1308] A run closes on the result
   of any of its launches; which run a subagent may join is read from the
   client's documented list of what runs in the background; a result
   whose status is not completed closes the run in the client's word,
@@ -763,7 +763,7 @@ selected (D613, D614).
   lanes are laid side by side by their times, and no order is made up
   between two agents' rows of one instant. Under load the journal may
   be late and is never incomplete; curated rows are written first and
-  given up last. [ruled: D560, D563, D564] The subagents' summaries are
+  given up last. [ruled: D560, D563, D564, D1300] The subagents' summaries are
   in the store at the result; captured calls of the last seconds before a
   result or a headless exit wait in the store and become rows when the next
   server on that store starts, nothing lost. [ruled: D672 as D1182 fences

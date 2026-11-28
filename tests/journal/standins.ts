@@ -135,6 +135,15 @@
  *  |                                        | the map names is replaced by the text this build's server   |
  *  |                                        | returned for it; the input, the ids, the agent fields and   |
  *  |                                        | every other field and byte stay the client's               |
+ *  | `recordedSessionWithout` (D1301)       | a client release that stops sending ONE thing the journal   |
+ *  |                                        | rests on (D570, D612): the recording of the named file read |
+ *  |                                        | with the one event kind, or the one field of the one event  |
+ *  |                                        | kind (at a path, optionally of one subagent type or one     |
+ *  |                                        | tool), TAKEN OUT, at test time; nothing is added, no value  |
+ *  |                                        | is changed, no field renamed, and no derived file is        |
+ *  |                                        | committed; it throws where nothing was taken out and says   |
+ *  |                                        | how many events and fields went; a control replays the same |
+ *  |                                        | recording whole and the journal finds no finding            |
  *  | `replayRecordedSession` with a Codex   | Codex CLI firing a recorded set's hook events (D409): the    |
  *  |   set (`recordedSession(..., 'codex')`)| same rules, the events of tests/fixtures/codex-hooks, the   |
  *  |                                        | commands of the block install writes for Codex             |
@@ -1207,6 +1216,57 @@ export function recordedSession(version: string, file: string, client: RecordedC
       RECORDED.set(e, client)
       return e
     })
+}
+
+/** What `recordedSessionWithout` takes out of a recording (D1301): a whole
+ *  kind of event, or one field of the events of one kind (a nested field by
+ *  its path), narrowed to a tool or to a subagent type where it says so. */
+export type TakenOut =
+  | { events: readonly string[] }
+  | { field: readonly string[]; of: { event: string; tool?: string; agentType?: string } }
+
+/**
+ * A recording read with the ONE thing a sign of the field check names taken
+ * out, at test time (D1301, the narrow rule): the recording `version/file` as
+ * `recordedSession` reads it, every event of the named kinds dropped, or the
+ * named field deleted from the named events. Nothing is added, no value is
+ * changed and no key renamed: every derived event is a copy of a recorded one
+ * with a key gone, and is handed to `replayRecordedSession` as a recorded
+ * event (the stand-in table says so). It throws when nothing was taken out
+ * (a taking that names what the recording does not hold shows nothing) and
+ * says how many went in `taken`.
+ */
+export function recordedSessionWithout(version: string, file: string, taking: TakenOut | readonly TakenOut[]): { events: Array<Record<string, unknown>>; taken: number } {
+  const takings: readonly TakenOut[] = Array.isArray(taking) ? taking : [taking as TakenOut]
+  const whole = recordedSession(version, file)
+  const events: Array<Record<string, unknown>> = []
+  let taken = 0
+  for (const e of whole) {
+    if (takings.some((t) => 'events' in t && t.events.includes(String(e['hook_event_name'])))) { taken++; continue }
+    let copy: Record<string, unknown> | null = null
+    for (const t of takings) {
+      if ('events' in t) continue
+      const of = t.of
+      const hit = e['hook_event_name'] === of.event && (of.tool === undefined || e['tool_name'] === of.tool) && (of.agentType === undefined || e['agent_type'] === of.agentType)
+      if (!hit) continue
+      const target: Record<string, unknown> = copy ?? structuredClone(e)
+      let at: Record<string, unknown> = target
+      for (const key of t.field.slice(0, -1)) {
+        const next = at[key]
+        if (next === null || typeof next !== 'object' || Array.isArray(next)) { at = {}; break }
+        at = next as Record<string, unknown>
+      }
+      const last = t.field[t.field.length - 1]!
+      if (!(last in at)) continue
+      delete at[last]
+      taken++
+      copy = target
+    }
+    if (copy !== null) RECORDED.set(copy, 'claude-code')
+    events.push(copy ?? e)
+  }
+  if (taken === 0) throw new Error(`recordedSessionWithout: ${version}/${file} holds nothing of ${JSON.stringify(taking)} to take out`)
+  return { events, taken }
 }
 
 /** Why a file named to `recordedSession` is not a recording of hook
