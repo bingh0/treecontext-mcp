@@ -16,5 +16,23 @@
   "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
   "filter": "an unrelated launch of 2 subagents",
   "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D522: a read of a small run puts the summary's text in the entry beside its pointer",
+  "file": "src/run-read.ts",
+  "find": "...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary } : {}),",
+  "replace": "...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary, summary_text: 'login checked' } : {}),",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a small run lists",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D522: a read of a small run points to the subagent, not to its summary row",
+  "file": "src/run-read.ts",
+  "find": "...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary } : {}),",
+  "replace": "...(withSummary && lane.summary !== null ? { summary_pointer: s.id } : {}),",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a small run lists",
+  "note": "fx13-text-reading, 2026-11-28"
  }
 ]
