@@ -461,7 +461,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     When an agent reads the run of each launch
     Then an agent that reads the lane of "auth-reviewer" in the first run sees its prompt at its start, marked as extra detail
     And an agent that reads the lane of "auth-reviewer" in the second run sees "the prompt was not found" at its start
-    And a reader of the store by plain SQL finds the workflow's script captured with each launch, and the label "auth-reviewer" of that subagent in each run
+    And an agent that reads the run finds the workflow's script captured with each launch, and the label "auth-reviewer" of that subagent in each run
     And the agent sees both subagents of each run ended with a summary, each lane holding 3 tool call rows
 
   # Rebuilding each agent's history
