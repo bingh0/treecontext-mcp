@@ -216,7 +216,7 @@ export const workflowsFx16HeldDefiner = (reg: Registry<WorkflowsWorld>): void =>
       const lane = laneOfRead(w, String(name))
       expect([lane.outcome, lane.clientWords], String(name)).toEqual([OUTCOME_NO_STOP, null])
       const entry = head(w).named.find((x) => x.agent_id === id)!
-      expect(Object.keys(entry), 'no client words beside it').not.toContain('clientWords')
+      expect(Object.keys(entry).sort(), 'what the read says of it, and no client words beside it').toEqual(['agent_id', 'label', 'lane_holds', 'outcome', 'saw'])
       expect(sql(w, 'SELECT client_error FROM session_registry WHERE agent_id = ?', id)).toEqual([{ client_error: null }])
     }
   })

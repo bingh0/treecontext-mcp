@@ -238,6 +238,21 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // "ended before any call" tried one the client refused); D328's cut-never
     // scenario (needs a beta.4 store), its next-session-start scenario and
     // D594 (no recording).
+    // Unit fx16-bind (2026-11-28) bound D608's first scenario, the Agent-tool
+    // half (agent-tool-resumed-after-summary, 2.1.328). Still listed:
+    //  - D494's outline: r10 (2.1.332) holds both rows (workflowsFx16HeldDefiner,
+    //    unregistered: every step but one runs and passes), and the one step is
+    //    held on a PRODUCT-OR-SCENARIO point for the owner: the client's
+    //    PostToolBatch of the refused subagent carries the command it refused,
+    //    and the build stores it as a tool call row, so "a2"'s lane is not
+    //    empty ("its lane holds 1 tool call") where the scenario says it holds
+    //    no row;
+    //  - D607: the scenario says a workflow of 3, and no recording holds a
+    //    workflow of 3 with one subagent refused (r12: 1 and 4; workflow-
+    //    subagent-endings, 2.1.327: 8), and the Agent-tool explorer refused is
+    //    rec-b6-r13's first way, not ingested; both for the owner to word;
+    //  - D492: no recording of a workflow of 2, "a1" a remark then a structured
+    //    reply, "a2" a plain final message (headless-remark-reply holds "a1" alone).
     scenarios: [
       // D802 (read list 2, B2 and B4 reworded to the fixed build, D512 and
       // D796's import case bound from workflow-identical-notes; the D511 and
