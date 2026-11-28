@@ -11,8 +11,8 @@
  {
   "name": "D651: only this run's worktree name reads as a temporary worktree (S3)",
   "file": "src/subagent-endings.ts",
-  "find": "    && new RegExp(`^${escapeRe(run)}-\\d+$`).test(basename(cwd))",
-  "replace": "    && (new RegExp(`^${escapeRe(run)}-\\d+$`).test(basename(cwd)) || true)",
+  "find": ".test(basename(cwd))",
+  "replace": ".test(basename(cwd)) || true",
   "test": "tests/ran-in-of.test.ts",
   "note": "fx11-workflows, 2026-11-28"
  },
