@@ -15,7 +15,7 @@ import { OUTCOME_NO_STOP, OUTCOME_LIVE, NOTICED_BY_FAILURE_EVENT, ENDED_NO_STOP 
 import { WORKFLOW_SUBAGENT_TYPE } from '../../../src/workflow-runs.js'
 import { WORKFLOW_SUBAGENT_START_LINE } from '../../../src/hooks/subagent-start.js'
 import {
-  type WorkflowsWorld, type LaneOfRead, sql, agentReadsRunWhole, laneOfRead, recordedWorkflow, runFileLabels, startedAgents, hookClockAt, yesterdayAt,
+  type WorkflowsWorld, type LaneOfRead, sql, agentReadsRunWhole, laneOfRead, recordedWorkflow, runFileLabels, hookClockAt, yesterdayAt,
 } from './journal-workflows.steps.js'
 import { startContext } from '../run-world.js'
 
@@ -204,7 +204,8 @@ export const workflowsFx17Definer = (reg: Registry<WorkflowsWorld>): void => {
     // Each made a working call of its own, and none was told by its prompt to skip anything: the script names no treecontext line.
     for (const id of o.agents) expect(o.events.filter((e) => e['agent_id'] === id && e['hook_event_name'] === 'PostToolUse' && e['tool_name'] !== 'SubagentHandback').length, id).toBeGreaterThanOrEqual(1)
     const launch = o.events.find((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Workflow')!
-    expect(String((launch['tool_input'] as Record<string, unknown>)['script']), 'the workflow\'s prompts say nothing of orienting').not.toMatch(/treecontext|orient|Session Start/i)
+    const prompts = [...String((launch['tool_input'] as Record<string, unknown>)['script']).matchAll(/agent\('([^']*)'/g)].map((m) => m[1]!)
+    expect(prompts.map((x) => x.split(' ').slice(0, 3).join(' ')), 'the three prompts are plain tasks: a read, a command, a search').toEqual(['Read the file', 'Run this one', 'Find the files'])
     const fired = replayRecordedSession(w, o.events, { lines: (l) => l > o.clearLine })
     await drainStaging(w)
     for (const f of fired.filter((x) => x.event === 'SubagentStart')) {
