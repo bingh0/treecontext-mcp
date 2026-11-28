@@ -26,7 +26,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/client'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
@@ -136,3 +136,29 @@ describe('the searches of r-search (2.1.332), told by their call records', () =>
     expect(first.scope['caller_record']).toBe("no record of this call's caller was found")
   }, 240_000)
 })
+
+// D1243's hint at 2.1.332, as the client sent it: r-search-2 kept what the
+// client sent the MCP server beside its hook payloads (a pass-through proxy
+// in front of the installed server, drive/probe/mcp-tee-proxy.py). Every
+// tools/call carries in `_meta` the id the call's PreToolUse gave it, the
+// query calls of subagents and of the main agent alike.
+describe('the client\'s id for a call, in the request (r-search-2, 2.1.332)', () => {
+  it('every tools/call carries the tool_use_id of its PreToolUse, the searches among them', () => {
+    const dir = join(dirname(new URL(import.meta.url).pathname), 'fixtures', 'claude-code-hooks', '2.1.332')
+    const requests = readFileSync(join(dir, 'r-search-2.mcp-requests.jsonl'), 'utf8').trim().split('\n')
+      .map((l) => JSON.parse(l) as { t: number; request: { method?: string; params?: { name?: string; _meta?: Record<string, unknown> } } })
+      .filter((r) => r.request.method === 'tools/call')
+    const pre = recordedSession('2.1.332', 'r-search-2.ndjson').filter((e) => e['hook_event_name'] === 'PreToolUse' && String(e['tool_name']).includes('__treecontext_'))
+    expect(requests.map((r) => r.request.params!.name).sort()).toEqual(pre.map((e) => String(e['tool_name']).replace(/^mcp__treecontext__/, '')).sort())
+    expect(requests.filter((r) => r.request.params!.name === 'treecontext_query')).toHaveLength(4)
+    for (const r of requests) {
+      const id = r.request.params!._meta?.['claudecode/toolUseId']
+      const hook = pre.find((e) => e['tool_use_id'] === id)
+      expect(hook, `no PreToolUse gave the id ${String(id)}`).toBeDefined()
+      expect(r.request.params!.name).toBe(String(hook!['tool_name']).replace(/^mcp__treecontext__/, ''))
+    }
+    // A subagent's search and the main agent's both.
+    expect(new Set(pre.filter((e) => e['tool_name'] === 'mcp__treecontext__treecontext_query').map((e) => e['agent_id'] ?? 'main')).size).toBe(4)
+  })
+})
+

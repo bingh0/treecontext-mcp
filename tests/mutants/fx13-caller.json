@@ -259,5 +259,68 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "named agent type searches its role",
   "note": "fx13-caller, 2026-11-28"
+ },
+ {
+  "name": "fx13 D1240: a default subagent's scope drops its run's launch (reading:250)",
+  "file": "src/flat-store.ts",
+  "find": "    if (type !== null && lane?.run) for (const id of this.launchIdsOf(lane.run)) ids.add(id)\n",
+  "replace": "    // mutant: no launch\n",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "searches its own lane and its launch",
+  "note": "fx13-caller, 2026-11-28"
+ },
+ {
+  "name": "fx13 D1240: a subagent told by its record is not given the subagent scope (reading:250)",
+  "file": "src/server/server.ts",
+  "find": "if ((stamp.src === 'provisional' || callSubagent) && stamp.writer && cc.ccSessionId",
+  "replace": "if (stamp.src === 'provisional' && stamp.writer && cc.ccSessionId",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "searches its own lane and its launch",
+  "note": "fx13-caller, 2026-11-28"
+ },
+ {
+  "name": "fx13 D1240: a default subagent's reply does not say its own lane was searched (reading:250)",
+  "file": "src/server/server.ts",
+  "find": "? `its own lane (${stamp.writer}), the launch of the workflow run",
+  "replace": "? `its lane (${stamp.writer}), the launch of the workflow run",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "searches its own lane and its launch",
+  "note": "fx13-caller, 2026-11-28"
+ },
+ {
+  "name": "fx13 D1240: a caller that cannot be told is answered from the whole store, not its own agent's lane (reading:378)",
+  "file": "src/server/server.ts",
+  "find": "            if (placed) {\n              queryOpts.lane = placed\n              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                caller:",
+  "replace": "            if (placed) {\n              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                caller:",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "caller cannot be told is answered",
+  "note": "fx13-caller, 2026-11-28"
+ },
+ {
+  "name": "fx13 D1240: a caller that cannot be told gets no breadcrumbs and no count line (reading:378)",
+  "file": "src/server/server.ts",
+  "find": "                widen: 'pass scope \"all\" to search the whole store',\n              }\n              aside = { lane: placed }\n            } else {\n              scopeNote = { searched: 'the whole store', why: `the caller could not be told apart:",
+  "replace": "                widen: 'pass scope \"all\" to search the whole store',\n              }\n            } else {\n              scopeNote = { searched: 'the whole store', why: `the caller could not be told apart:",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "caller cannot be told is answered",
+  "note": "fx13-caller, 2026-11-28"
+ },
+ {
+  "name": "fx13 D1240: the reason clause is dropped in D646's branch (reading:378)",
+  "file": "src/server/server.ts",
+  "find": "                caller: `the caller could not be told apart: ${why}, so this search is answered as the session's own agent's would be, from its own lane`,\n                ...(told.why !== null ? { [CALL_RECORD_WHY_KEY]: told.why } : {}),",
+  "replace": "                caller: `the caller could not be told apart: ${why}, so this search is answered as the session's own agent's would be, from its own lane`,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "caller cannot be told is answered",
+  "note": "fx13-caller, 2026-11-28"
+ },
+ {
+  "name": "fx13 D1240: a subagent told by its record gets the count line (reading:378)",
+  "file": "src/server/server.ts",
+  "find": "            queryOpts.laneScope = laneScope\n            const own =",
+  "replace": "            queryOpts.laneScope = laneScope\n            aside = { lane: null }\n            const own =",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "caller cannot be told is answered",
+  "note": "fx13-caller, 2026-11-28"
  }
 ]
