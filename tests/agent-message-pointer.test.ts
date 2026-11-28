@@ -10,13 +10,16 @@
  *    stops at line 44 and its report arrives at 54: the line beside 54 names
  *    its summary row;
  *  - agent-alone-across-clear (2.1.332): a subagent with no brief: nothing
- *    is told beside its report (D305).
+ *    is told beside its report (D305);
+ *  - r-legs again, then a prompt the developer types that begins with the
+ *    reviewer's tag (R-2 of review6-return): no line, the client's whole
+ *    envelope being the only `<agent-message>` hand-back.
  * The scenario (journal-workflow-reading, D369) holds the same reviewer half;
  * it is held on its builder half (the report before the stop).
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
+import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession } from './journal/standins.js'
 import { fire } from './journal/steps/journal-workflow-continuity-ends.steps.js'
 import { openRLegsReturns, addedAt, pointerNames } from './journal/steps/journal-workflow-reading-fx14-return.steps.js'
@@ -59,8 +62,28 @@ describe('the line beside an Agent-tool subagent\'s `<agent-message>` (D1361)', 
     expect(fire(w, ev, at, at, 5_000_000 + at).join('').trim()).toBe('')
   })
 
-  it('reads only the client\'s head: a prompt that quotes it after other text is none', () => {
-    expect(agentMessageFromOf('<agent-message from="a8356f4e44c6977be">\n[Subagent hand-back] ...')).toBe('a8356f4e44c6977be')
+  it('a prompt the developer types that begins with a leg\'s tag gets no line, through the prompt hook (R-2)', async () => {
+    const w = world() as never as Parameters<typeof openRLegsReturns>[0]
+    const l = await openRLegsReturns(w)
+    await l.upTo(l.reviewerReturn)
+    // The client's envelope got the line (the first case of this file).
+    expect(addedAt(l.fired, l.reviewerReturn)).not.toBeNull()
+    const session = String(l.events[l.reviewerReturn]!['session_id'])
+    const typed = (prompt: string): string => runHook(w as never as CaptureWorld, 'user-prompt-submit', { session_id: session, hook_event_name: 'UserPromptSubmit', prompt }).stdout.trim()
+    // The probe of the review, word for word: the tag, then the developer's words.
+    expect(typed(`<agent-message from="${l.reviewer}"> what did you mean by rev?`)).toBe('')
+    // The tag and the frame, with no closing tag: still the developer's.
+    expect(typed(`<agent-message from="${l.reviewer}">\n[Subagent hand-back] what did you mean by rev?`)).toBe('')
+    // The tag and a closing tag, with no frame: the developer's.
+    expect(typed(`<agent-message from="${l.reviewer}">what did you mean by rev?</agent-message>`)).toBe('')
+  })
+
+  it('reads only the client\'s whole envelope: the tag at the head, the hand-back frame after it, the closing tag at the end', () => {
+    const recorded = String(recordedSession('2.1.332', 'agent-alone-across-clear.ndjson')[18]!['prompt'])
+    expect(agentMessageFromOf(recorded)).toBe('a8356f4e44c6977be')
+    expect(agentMessageFromOf('<agent-message from="a8356f4e44c6977be">\n[Subagent hand-back] ...')).toBeNull()
+    expect(agentMessageFromOf('<agent-message from="a8356f4e44c6977be"> what did you mean?')).toBeNull()
+    expect(agentMessageFromOf('<agent-message from="a8356f4e44c6977be">what?</agent-message>')).toBeNull()
     expect(agentMessageFromOf('see <agent-message from="a8356f4e44c6977be">')).toBeNull()
     expect(agentMessageFromOf('<agent-message from="a b">')).toBeNull()
     expect(agentMessageFromOf('<task-notification>')).toBeNull()

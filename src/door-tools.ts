@@ -80,13 +80,27 @@ export function mayBeTaskNotification(prompt: unknown): boolean {
  *  2.1.327 for the Agent tool (D1361). */
 export const AGENT_MESSAGE_OPEN = '<agent-message from="'
 
-/** The agent id the client's `<agent-message>` names in its head, or null
- *  for a prompt that is none: the prompt hook's first test, so an ordinary
- *  prompt loads none of the door's graph and makes no read for it. */
+/** The frame the client puts right after the tag of a subagent's
+ *  hand-back, and the tag that closes the envelope (every recorded
+ *  `<agent-message>`: r-legs 54 and 67, r-legs-gp 68, 69 and 84,
+ *  agent-alone-across-clear 18, agent-foreground-interrupted-clear-2 16). */
+export const AGENT_MESSAGE_FRAME = '\n[Subagent hand-back] '
+export const AGENT_MESSAGE_CLOSE = '</agent-message>'
+
+/** The agent id the client's `<agent-message>` hand-back names, or null for
+ *  a prompt that is none: the prompt hook's first test, so an ordinary
+ *  prompt loads none of the door's graph and makes no read for it. Only the
+ *  client's whole envelope is one (R-2 of review6-return): the tag, the
+ *  hand-back frame right after it, and the closing tag at the end, as
+ *  readTaskNotificationOf requires a notification's inner tags; a prompt
+ *  the developer typed that only begins with the tag is the developer's. */
 export function agentMessageFromOf(prompt: unknown): string | null {
   if (typeof prompt !== 'string') return null
   const head = prompt.trimStart()
   if (!head.startsWith(AGENT_MESSAGE_OPEN)) return null
   const m = /^<agent-message from="([A-Za-z0-9_-]{1,128})">/.exec(head)
-  return m ? m[1]! : null
+  if (!m) return null
+  if (!head.startsWith(AGENT_MESSAGE_FRAME, m[0].length)) return null
+  if (!head.trimEnd().endsWith(AGENT_MESSAGE_CLOSE)) return null
+  return m[1]!
 }

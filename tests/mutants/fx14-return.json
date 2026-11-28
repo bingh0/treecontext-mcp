@@ -151,5 +151,23 @@
   "test": "tests/agent-tool-handback-return.test.ts",
   "filter": "property 3",
   "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [5]: a prompt that begins with the tag is the client's whatever follows it (R-2, the frame)",
+  "file": "src/door-tools.ts",
+  "find": "if (!head.startsWith(AGENT_MESSAGE_FRAME, m[0].length)) return null",
+  "replace": "",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "a prompt the developer types",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [6]: an envelope with no closing tag is the client's (R-2, the close)",
+  "file": "src/door-tools.ts",
+  "find": "if (!head.trimEnd().endsWith(AGENT_MESSAGE_CLOSE)) return null",
+  "replace": "",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "a prompt the developer types",
+  "note": "fx14-return fix round, 2026-11-28"
  }
 ]
