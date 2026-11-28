@@ -53,12 +53,11 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D498
   Scenario: a run in which every subagent ended with a summary gets its name, its counts and the reading line alone
-    Given the workflow run "r7" labeled "w3x2" and the workflow run "r8" with no label known, each of 3 subagents that all ended with a summary, none under a brief, and no workers
-    When each workflow's result arrives in the conversation
-    Then the main agent receives beside the result of "r7" one line that names the run "r7" and its label "w3x2"
-    And the main agent receives beside the result of "r8" one line that names the run "r8" and reads "label unknown" for its label
-    And each line carries the run's counts and the line on how to read the run and one subagent's lane
-    And each line names no subagent
+    Given the workflow run "r7" labeled "w3x2" of 3 subagents that all ended with a summary, none under a brief, and no workers
+    When the workflow's result arrives in the conversation
+    Then the main agent receives beside the result one line that names the run "r7" and its label "w3x2"
+    And that line carries the run's counts and the line on how to read the run and one subagent's lane
+    And that line names no subagent
 
   @D498
   Scenario: the line beside a relaunch's result says how many subagents were replayed and how many ran, and names the earlier attempt that never stopped

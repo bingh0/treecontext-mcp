@@ -7833,11 +7833,11 @@ D1331 2026-11-28 [I>V]
 # the owner's answer of 2026-11-28 to item 2b.3 of the debt list (the interviewer's proposal "reword to returns within the turn", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `r-legs` (2.1.332), where both Agent-tool subagents start with the status "async_launched"
 
 D1332 2026-11-28 [I>V]
-  resp:  a run in which every subagent ended with a summary is held at three subagents, the first labeled `w3x2` (the recorded name) and the second with no label known: the client's launch always carries a label, so "label unknown" is made by leaving the run file out of a replay, as the lane detail's is; the line names the run and its label, or reads "label unknown", and counts the run and names no subagent [I>V]
+  resp:  a run in which every subagent ended with a summary is held at three subagents, labeled `w3x2` (the recorded name): the line names the run and its label, carries the run's counts and the line on how to read the run and one lane, and names no subagent; the half of the scenario that had a second run read "label unknown" is dropped: the client's launch always carries a label, and a run whose launch the journal never saw (the one way a label can be unknown) gets the line of `D497`, which gives no counts, so no replay shows a run with counts and no label, whether the run file is left out or the launch is [I>V]
   ->     structural
   serves: N33 N34 N35
-  touches: D498
-# the owner's answer of 2026-11-28 to item 2b.7 of the debt list (the interviewer's proposal "bind the half the same way", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"), with the rewording of the literals under `D693` (sixty-four subagents, the label "audit the login flow") that the read list proposed
+  touches: D498 D497
+# the owner's answer of 2026-11-28 to item 2b.7 of the debt list (the interviewer's proposal "bind the half the same way, and if that cannot work, split the scenario and drop the half", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"), with the rewording of the literals under `D693` (sixty-four subagents, the label "audit the login flow") that the read list proposed; the builder tried both ways of showing it on `workflow-main-agent-works-alongside` (2.1.328): leaving the run file out leaves the label, which the launch carries; leaving the launch out makes the line say "label unknown" and "gives no counts"
 
 D1333 2026-11-28 [I>V]
   resp:  the scenario of sixty-four reviewers sent back once each stays held: whether a reviewer of an inferred key is sent back at all is deferred to after `beta.5` (`D810`, against `D326`), and sixty-four is an extreme size (`D665`); the register keeps its reason [I>V]
