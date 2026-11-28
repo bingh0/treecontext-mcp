@@ -849,3 +849,26 @@ started in the same folder by a new client: a `reviewer` (`a11ba3c6`) starts
 `login-form`, 36, 37) and a hand-back, and stops (43); the session ends (47).
 Scrubbed as above; the prompts, the insert and the closing messages were read
 in full: the probe's own words only.
+
+`kill-after-result-notified.ndjson` and `kill-after-result-unrecorded.ndjson`
+(script `drive/scenarios/kill-after-result.py`, typed by a script as the
+others of this section are, D1223; its first try, one subagent making 1 Bash
+call and not 3, is not committed). One script in both: a workflow `wprompts` of
+2 `workflow-subagent` whose prompts are computed from data (`items.map(x =>
+agent('...' + x ...))`, labels `auth-reviewer` and `search-reviewer`), each
+making 3 Bash calls (`echo auth-1` to `echo auth-3`, `echo search-1` to
+`echo search-3`) and handing back `auth` and `search`. In `-notified` (38
+lines, session `b9cbb3c8`) the client was killed with SIGKILL at the first
+dump of the result's notification: the dump ends with that notification (line
+37), after the two stops (33, 36), and the client's run record is complete
+(`run-files/kill-after-result-notified/.../workflows/wf_62d27743-95d.json`,
+each agent's `promptPreview`, its journal with a `result` line for each). In
+`-unrecorded` (37 lines, session `8d8372d5`) it was killed at the last
+subagent stop, before the notification: the dump holds no notification, and
+the client left NO run record, only the run's `journal.jsonl` (one `launched`
+and two `started` lines, no `result`), so the only place each subagent's prompt
+is is that subagent's own transcript, which is not committed (it carries the
+account's own instructions). Client fact: the run record is written before the
+notification reaches the hooks, so no kill after the result leaves it absent;
+the second recording is a kill one step earlier. Scrubbed as above; the prompts
+and every payload were read in full: the probe's own words only.

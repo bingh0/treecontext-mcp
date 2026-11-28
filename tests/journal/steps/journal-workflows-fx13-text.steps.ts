@@ -10,15 +10,18 @@
  *   (the client's own rows of the remark and of the reply call, by
  *   `derive-remark-transcript.mjs`, lines taken out and nothing else).
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { clientRunFilesBeside, RECORDED_HOOK_EVENTS, recordedSession, replayRecordedSession } from '../standins.js'
 import { openRunWorld, briefFor, startContext } from '../run-world.js'
+import { mcpOver, parseTool } from '../world.js'
 import { ENDED_NO_STOP, OUTCOME_NO_STOP } from '../../../src/subagent-endings.js'
-import { type WorkflowsWorld, recordedWorkflow, namedByLabel, replayUntilResult, sql, hookClockAt } from './journal-workflows.steps.js'
+import { type WorkflowsWorld, recordedWorkflow, namedByLabel, replayUntilResult, sql, hookClockAt, agentReadsRunWhole } from './journal-workflows.steps.js'
+import { OUTCOME_WITH_SUMMARY, EXTRA_DETAIL_MARK } from '../../../src/subagent-endings.js'
 
 const VERSION = '2.1.332'
 const FILE = 'headless-remark-reply.ndjson'
@@ -158,5 +161,135 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
     expect(context, 'the new reviewer was handed a context').not.toBeNull()
     // The words as a literal (D655): its predecessor's lane by session and agent, the count of rows it left (its call never returned; the first moment its start was handed is no work of its own).
     expect(context).toContain(`treecontext: your predecessor, the reviewer leg in the lane of session ${k.s1}, agent ${k.leg}, ended without a stop event, leaving 0 rows and no checkpoint under "login-form". You start as a recovery leg: read its trail in the store, write the checkpoint it did not, and continue.`)
+  })
+
+  // ── D533 (item 3.15): a subagent's prompt, found and not found ────────
+  // Two recordings of one script (`drive/scenarios/kill-after-result.py`:
+  // the prompts are computed, `items.map(x => agent('... ' + x ...))`, two
+  // subagents "auth-reviewer" and "search-reviewer", three Bash calls each):
+  // `kill-after-result-notified` (the client killed at the first dump of the
+  // result's notification: its run record is complete, with each agent's
+  // `promptPreview`) and `kill-after-result-unrecorded` (killed at the last
+  // subagent stop, before the notification: no run record at all, the
+  // client's journal holding only `launched` and two `started`).
+  const KA = { found: 'kill-after-result-notified.ndjson', lost: 'kill-after-result-unrecorded.ndjson' } as const
+  interface KaRun { file: string; events: Array<Record<string, unknown>>; session: string; run: string; label: Record<string, string> }
+  type KaWorld = WorkflowsWorld & { ka?: { found: KaRun; lost: KaRun; whole?: { nodes?: Array<{ content: string; metadata: Record<string, unknown> }>; workflow_prompts?: Array<{ run: string; agent_id: string; prompt: { mark?: string; text: string } }> }; reads?: { found: Record<string, unknown>; lost: Record<string, unknown> } } }
+
+  function kaRun(file: string): KaRun {
+    const events = recordedSession(VERSION, file)
+    const launch = events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    expect(launch, `${file}: one launch`).toHaveLength(1)
+    const run = String((launch[0]!['tool_response'] as Record<string, unknown>)['runId'])
+    const session = String(events[0]!['session_id'])
+    const journal = readFileSync(join(RECORDED_HOOK_EVENTS, VERSION, 'run-files', file.replace(/\.ndjson$/, ''), session, 'subagents', 'workflows', run, 'journal.jsonl'), 'utf8')
+      .split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
+    const label: Record<string, string> = {}
+    for (const l of journal) if (l['type'] === 'started') label[String(l['label'])] = String(l['agentId'])
+    expect(Object.keys(label).sort()).toEqual(['auth-reviewer', 'search-reviewer'])
+    for (const [name, id] of Object.entries(label)) {
+      const mine = events.filter((e) => e['agent_id'] === id)
+      expect(mine.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Bash'), `${file}: ${name}'s calls`).toHaveLength(3)
+      expect(mine.filter((e) => e['hook_event_name'] === 'SubagentStop'), `${file}: ${name} stopped`).toHaveLength(1)
+    }
+    return { file, events, session, run, label }
+  }
+
+  reg.define(/^a workflow whose script builds each subagent's prompt from data, launched twice, the subagents "auth-reviewer" and "search-reviewer" each making 3 tool calls and ending with a final message$/, async (w: WorkflowsWorld) => {
+    const found = kaRun(KA.found)
+    const lost = kaRun(KA.lost)
+    // The same script, launched in two sessions: each subagent's prompt is built from the item, not written in the script.
+    const scriptOf = (r: KaRun): string => String((r.events.find((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')!['tool_input'] as Record<string, unknown>)['script'])
+    expect(scriptOf(found)).toBe(scriptOf(lost))
+    expect(scriptOf(found)).toContain("agent('Make exactly three Bash tool calls")
+    expect(scriptOf(found)).not.toContain('echo auth-1')
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, VERSION, KA.found)
+    clientRunFilesBeside(w, VERSION, KA.lost)
+    ;(w as KaWorld).ka = { found, lost }
+  })
+
+  reg.define(/^in the first launch the client wrote its run record, which gives each subagent's prompt, before the workflow's result reached the journal$/, (w: WorkflowsWorld) => {
+    const { found } = (w as KaWorld).ka!
+    const record = JSON.parse(readFileSync(join(w.proj!, found.session, 'workflows', `${found.run}.json`), 'utf8')) as { workflowProgress: Array<{ label?: string; promptPreview?: string }> }
+    const prompts = record.workflowProgress.filter((p) => p.label !== undefined)
+    expect(prompts.map((p) => p.label).sort()).toEqual(['auth-reviewer', 'search-reviewer'])
+    for (const p of prompts) expect(p.promptPreview, `the record gives ${String(p.label)}'s prompt`).toMatch(/^Make exactly three Bash tool calls/)
+    // The result is the last line the hooks were handed: the record was written before it.
+    const last = found.events[found.events.length - 1]!
+    expect([last['hook_event_name'], String(last['prompt']).startsWith('<task-notification>')]).toEqual(['UserPromptSubmit', true])
+  })
+
+  reg.define(/^in the second launch the client was killed before the workflow's result and wrote no run record, so the only place a subagent's prompt is, is that subagent's own transcript$/, (w: WorkflowsWorld) => {
+    const { lost } = (w as KaWorld).ka!
+    expect(existsSync(join(w.proj!, lost.session, 'workflows', `${lost.run}.json`)), 'no run record').toBe(false)
+    expect(readdirSync(join(w.proj!, lost.session)).sort(), 'the client left only its journal of the run').toEqual(['subagents'])
+    expect(lost.events.some((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith('<task-notification>')), 'no result reached the hooks').toBe(false)
+    const journal = readFileSync(join(w.proj!, lost.session, 'subagents', 'workflows', lost.run, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => (JSON.parse(l) as { type: string }).type)
+    expect(journal, 'the journal holds no result line').toEqual(['launched', 'started', 'started'])
+  })
+
+  reg.define(/^an agent reads the run of each launch$/, async (w: WorkflowsWorld) => {
+    const ka = (w as KaWorld).ka!
+    replayRecordedSession(w, ka.found.events)
+    replayRecordedSession(w, ka.lost.events)
+    await drainStaging(w)
+    // The runs through the tools; the prompts' words travel only in the whole export (D591), which an agent that reads a lane asks for.
+    const projectDir = mkdtempSync(join(tmpdir(), 'tc-fx13-'))
+    w.defer(() => rmSync(projectDir, { recursive: true, force: true }))
+    w.client = w.client ?? await mcpOver(w, { projectDir })
+    ka.reads = { found: await agentReadsRunWhole(w, ka.found.run), lost: await agentReadsRunWhole(w, ka.lost.run) }
+    parseTool(await w.client.callTool({ name: 'treecontext_export', arguments: { form: 'whole', secrets_acknowledged: true, path: 'handoffs/whole.json' } }))
+    ka.whole = JSON.parse(readFileSync(join(projectDir, 'handoffs', 'whole.json'), 'utf8')) as NonNullable<typeof ka.whole>
+  })
+
+  type PromptLane = { agent_id: string; label?: string; outcome: string; prompt?: unknown }
+  const lanesOf = (r: Record<string, unknown>): PromptLane[] => (r['lanes'] ?? []) as PromptLane[]
+
+  reg.define(/^an agent that reads the lane of "auth-reviewer" in the first run sees its prompt at its start, marked as extra detail$/, (w: WorkflowsWorld) => {
+    const ka = (w as KaWorld).ka!
+    const lane = lanesOf(ka.reads!.found).find((l) => l.agent_id === ka.found.label['auth-reviewer'])!
+    expect(lane.prompt).toEqual({ found: true, says: 'a prompt was found; export the run whole to read it' })
+    // Whole: the run's export holds the prompt's words, the record's own, marked as extra detail.
+    const record = JSON.parse(readFileSync(join(w.proj!, ka.found.session, 'workflows', `${ka.found.run}.json`), 'utf8')) as { workflowProgress: Array<{ label?: string; promptPreview?: string }> }
+    const given = record.workflowProgress.find((p) => p.label === 'auth-reviewer')!.promptPreview!
+    expect(given).toContain('echo auth-1')
+    const held = ka.whole!.workflow_prompts!.filter((x) => x.run === ka.found.run && x.agent_id === ka.found.label['auth-reviewer'])
+    expect(held).toHaveLength(1)
+    expect([held[0]!.prompt.mark, held[0]!.prompt.text]).toEqual([EXTRA_DETAIL_MARK, given])
+  })
+
+  reg.define(/^an agent that reads the lane of "auth-reviewer" in the second run sees "the prompt was not found" at its start$/, (w: WorkflowsWorld) => {
+    const ka = (w as KaWorld).ka!
+    for (const name of ['auth-reviewer', 'search-reviewer']) {
+      const lane = lanesOf(ka.reads!.lost).find((l) => l.agent_id === ka.lost.label[name])!
+      expect(lane.prompt, name).toEqual({ found: false, says: 'unknown: the prompt was not found' })
+      expect(ka.whole!.workflow_prompts!.filter((x) => x.agent_id === ka.lost.label[name]), `${name}: no prompt in the whole export either`).toEqual([])
+    }
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the workflow's script captured with each launch, and the label "auth-reviewer" of that subagent in each run$/, (w: WorkflowsWorld) => {
+    const ka = (w as KaWorld).ka!
+    // The launch's own row, whose content is compressed in the file, read as the whole export gives it back.
+    const launches = ka.whole!.nodes!.filter((n) => n.metadata['tool_name'] === 'Workflow')
+    expect(launches).toHaveLength(2)
+    for (const l of launches) expect(l.content).toContain("export const meta = { name: 'wprompts'")
+    for (const r of [ka.found, ka.lost]) {
+      const lane = lanesOf(ka.reads![r === ka.found ? 'found' : 'lost']!).find((l) => l.agent_id === r.label['auth-reviewer'])!
+      expect(lane.label, 'the client\'s word, quoted').toBe(JSON.stringify('auth-reviewer'))
+    }
+  })
+
+  reg.define(/^the agent sees both subagents of each run ended with a summary, each lane holding 3 tool call rows$/, (w: WorkflowsWorld) => {
+    const n = 3
+    const ka = (w as KaWorld).ka!
+    for (const [which, r] of [['found', ka.found], ['lost', ka.lost]] as const) {
+      for (const [name, id] of Object.entries(r.label)) {
+        const lane = lanesOf(ka.reads![which]!).find((l) => l.agent_id === id)!
+        expect(lane.outcome, `${which} ${name}`).toBe(OUTCOME_WITH_SUMMARY)
+        const rows = sql<{ tool: string | null }>(w, "SELECT json_extract(metadata_json, '$.tool_name') AS tool FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", id)
+        expect(rows.filter((x) => x.tool !== null && x.tool !== 'SubagentHandback'), `${which} ${name}: its calls`).toHaveLength(Number(n))
+      }
+    }
   })
 }

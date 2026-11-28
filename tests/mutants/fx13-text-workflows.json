@@ -87,5 +87,59 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "where the client's events never show it over",
   "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D533: a prompt the run record gives is never read",
+  "file": "src/subagent-endings.ts",
+  "find": "        : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),",
+  "replace": "        : { found: false as const, says: PROMPT_NOT_FOUND })(undefined),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a prompt of the run record is read as empty words",
+  "file": "src/subagent-endings.ts",
+  "find": "mark: EXTRA_DETAIL_MARK, from: RUN_RECORD_SOURCE, text: p.text,",
+  "replace": "mark: EXTRA_DETAIL_MARK, from: RUN_RECORD_SOURCE, text: '',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a prompt nothing reveals is passed off as found",
+  "file": "src/subagent-endings.ts",
+  "find": "        : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),",
+  "replace": "        : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id) ?? { text: 'a guess', chars: 7 }),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a lane's label is not read from the client's run file",
+  "file": "src/subagent-endings.ts",
+  "find": "  const label = runFile?.byAgent.get(agentId)?.label ?? null\n  const rec = runFile?.record?.agents.get(agentId)",
+  "replace": "  const label = null as string | null\n  const rec = runFile?.record?.agents.get(agentId)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a subagent that handed back its report reads as ended with no summary",
+  "file": "src/subagent-endings.ts",
+  "find": "outcome: summarized ? OUTCOME_WITH_SUMMARY : OUTCOME_NO_SUMMARY",
+  "replace": "outcome: OUTCOME_NO_SUMMARY",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a subagent row is stamped with no agent id, so no lane holds its calls",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
  }
 ]
