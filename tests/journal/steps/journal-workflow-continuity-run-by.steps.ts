@@ -364,10 +364,6 @@ export const workflowContinuityRunByDefiner = (reg: Registry<RunByWorld>): void 
     openByThisBuild(w)
   })
 
-  reg.define(/^0\.1\.0-beta\.5 opens that store for the first time$/, (w: RunByWorld) => {
-    openByThisBuild(w)
-  })
-
   reg.define(/^0\.1\.0-beta\.5 opens that store and the first session after the upgrade starts$/, async (w: RunByWorld) => {
     const rb = rbOf(w)
     openByThisBuild(w)
