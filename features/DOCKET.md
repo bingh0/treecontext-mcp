@@ -8321,3 +8321,28 @@ D1458 2026-11-28 [V] ratifies D1371
   resp:  a relaunch says `0 subagents were replayed` only on the client's own numbers, as `D1371` has it [V]
   touches: D1371
 # the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1480 2026-11-28 [V] amends D528
+  resp:  a store that this machine made with this build's own hooks, the session's hooks run under a host-name namespace of this machine's kernel (`unshare -r --uts`, the name set there to `other-machine`), counts as "a session registered on another machine": the hooks wrote the session's registration as they always do, its host column read from the namespace, and nothing in the store was written or edited by hand; the store is copied out with `VACUUM INTO` and committed with its maker, the fixtures' README naming the method; the scenario reads the committed file and never makes a namespace at test time, so it does not depend on a host that allows one; with that store, `D528`'s sentence is held by a scenario: a session registered on another machine is left as it is, and a reader is told it cannot be checked from here [V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D528 D1223 D1300
+# the owner, 2026-11-28, on item 6 of the held rows: "agree with all seven rulings"; the ruling as put to him: "A session on another machine (D528, 1 row): a store made on this machine by the real hooks under a different machine name counts; nothing in it is edited."; the adversarial reviewer's route (`held-attack-A.md`): the machine identity is the host name in the session's registration row (`judgeSessionProcess`, `src/session-ends.ts`), which a host-name namespace stages on this machine, so the laptop's recording the earlier notes asked for is not needed and would only have brought a private host name; no behaviour changes and no word of `D528` changes, the scenario of its sentence being bound and not held
+
+D1481 2026-11-28 [V]
+  pre:   a workflow's run that was open, with a subagent not yet ended, when it was exported from another store, and a run of this store's own still open [V]
+  trig:  the run is imported into this store, the next session starts and the developer runs the doctor [V]
+  resp:  the packet handed to the new session's agent and the doctor name this store's own run among the runs still open and not the imported one; nothing in this store settles the imported run or closes it, so a reader of the store by plain SQL finds no close of it written here and no launch of it [V]
+  sib:   none -- an imported run reading as open for good in a store where nobody can close it and nothing will ever end it is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D652 D542 D543 D528 D574
+# the owner, 2026-11-28, on item 7 of the held rows: "agree with all seven rulings"; the ruling as put to him: "An imported open run (D652, 1 row): split. Bound now: it stays out of the open-run lists and nothing here closes it. Its read was to be held for beta.6; HIS ANSWER CHANGES THIS HALF: fix it in beta.5, minimally"; the split is the adversarial reviewer's (`held-attack-B.md`); `D652`'s sentence is not changed, it is held by two scenarios and not one, and this row is the first: the response is `D652`'s own words for the lists and the close, with what a reader by plain SQL finds added, which the scenario's last Then reads; the title of the scenario drops "kept as left", the words of the read it no longer holds
+
+D1482 2026-11-28 [V]
+  pre:   a workflow's run that was open, with a subagent not yet ended, when it was exported from another store [V]
+  trig:  the run is imported into this store and an agent reads it [V]
+  resp:  the read says that the run was in progress when exported, with the count of its subagents as the exporter held it, marked as imported and as the exporter's account, and says that the subagents still working, "not yet ended" when exported, have no summary; it does not say the run is open here, shows no lane the file did not carry, and never gives a count of zero for a file that carried none; where the file carries no account of the run's state the read says so [V]
+  sib:   none -- an imported run read as though it were still going here, or a count of zero for a run whose file said nothing, is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D652 D1481 D165 D360
+# the owner, 2026-11-28, on item 7 of the held rows, in his words: "agree with all seven rulings" and, on the import: "in terms of the import - it does seem a little loose and we need to fix it ... it seems we just need to accurately indicate the there's an in progress situation (accurate) count but there's no summary."; the ruling as put to him: "the importing store says accurately that the run was in progress when exported, with a true count, and that the subagents still working have no summary (unit fx18-import, design first)"; replaces the read the second scenario of `D652` held ("as the exporter left it, open with s2 not yet ended, marked as imported", a read this build could not give, a run's export carrying no lane registrations); the scenario's words are written here and its build and binding are unit fx18-import's, which may restate this row whole where the design makes a sentence more exact; the open-run lists are `D1481`'s and stay as they are
