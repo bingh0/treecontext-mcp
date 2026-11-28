@@ -23,7 +23,7 @@ import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from './journal/standins.js'
 import type { FlatStore } from '../src/flat-store.js'
-import { workflowRunOfTranscriptPath } from '../src/workflow-runs.js'
+import { AGENT_TOOL_NAMED_WAIT, workflowRunOfTranscriptPath } from '../src/workflow-runs.js'
 import { endingOf, NOTICED_BY_FAILURE_EVENT, OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_SUMMARY as N, OUTCOME_NO_STOP as X, OUTCOME_LIVE as L, CLIENT_DETAIL_SAYS } from '../src/subagent-endings.js'
 
 const defers: Array<() => unknown> = []
@@ -203,7 +203,11 @@ describe('every recorded subagent reads as one of the three outcomes, or live, b
           const placed = PLACED[file]?.find((p) => a.startsWith(p[0]))
           if (placed) expect([reg?.workflow_placed_by, reg?.workflow_wait], `${a}: placed`).toEqual([placed[1], null])
           else if (reg && reg.workflow_run !== null) expect(['start', 'launch'], `${a}: placed by ${reg.workflow_placed_by}`).toContain(reg.workflow_placed_by)
-          if (reg) expect(reg.workflow_wait, `${a}: left waiting for its run`).toBeNull()
+          // No lane is left waiting for its run. A subagent the Agent tool's
+          // own result named carries the mark that says so (D1351,
+          // AGENT_TOOL_NAMED_WAIT) and is in no run; every other lane carries none.
+          if (reg && reg.workflow_wait === AGENT_TOOL_NAMED_WAIT) expect([g.type !== 'workflow-subagent', reg.workflow_run], `${a}: marked as the Agent tool's own`).toEqual([true, null])
+          else if (reg) expect(reg.workflow_wait, `${a}: left waiting for its run`).toBeNull()
           if (reg) expect(reg.workflow_run, `${a}: not the run the client's own record puts it in`).toBe(recordedRun.get(a) ?? null)
           if (reg && g.type !== 'workflow-subagent' && !placed) expect(reg.workflow_run, `${a}: a subagent of no workflow placed in a run`).toBeNull()
           census.push([file, a.slice(0, 8), g.type || '(no type)', reg ? (reg.workflow_run !== null ? `${reg.workflow_placed_by ?? 'start'}:${reg.workflow_run}` : reg.workflow_wait === 1 ? 'not placed (waiting)' : 'no workflow') : 'unregistered', g.seen.join(','), outcome, e?.settledBy ?? '', e?.clientWords ?? '', sums[0] ? JSON.stringify(sums[0].content.slice(0, 40)) : 'none'].join('\t'))
