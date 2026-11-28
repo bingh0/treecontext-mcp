@@ -238,7 +238,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And a reader of the store by plain SQL finds each of the 1 subagents that ran again as a new subagent with a lane of its own
     And the line the journal puts beside the workflow's result says 2 subagents were replayed from saved results and 1 ran
 
-  @D524
+  @D524 @D1371
   Scenario: a relaunch with 0 replayed reads as launched three times
     Given a workflow whose run "r1" of 3 subagents was stopped with 3 unfinished, relaunched with none of the 3 replayed, and stopped again
     And the workflow is relaunched a second time, the client again replaying none of the 3 from saved results, and the 3 running and ending with a final message
