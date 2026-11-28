@@ -484,6 +484,16 @@ ratification. [ruled: D253] The constraints the build must not cross:
   whatever else is live; every other caller as before, the reply saying
   why no record told it where the time rule cannot. The insert's stamp
   is unchanged. [ruled: D1240, D1241, D1242, D1243]
+  Amended 2026-11-28, the insert: a row written through the tools on
+  Claude Code is stamped at the call with the agent its call's record
+  names (`call`, exact), so a subagent's note is in its own lane and its
+  reply names it before any echo; the registry's reading stamps only a
+  call with no record, its reply saying why, and the echo still
+  confirms, winning where it names another agent (a field-check sign).
+  A subagent the Agent tool's own result named is no workflow's lane,
+  whatever its turn launches after. The record is also written beside
+  the store of the session's project directory where the event's
+  directory is bound to another. [ruled: D1350, D1351, D1352]
 - **Deferred, after the betas**: nothing of the beta.2 set remains
   unbuilt (references, the file-bound handoff, doctor per client, self
   registration and the subagent set all landed on 2026-10-08); what

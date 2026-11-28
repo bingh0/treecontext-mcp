@@ -1,0 +1,155 @@
+[
+ {
+  "name": "fx14 D1350: the insert ignores the call record",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(resolve(), ccResolution, told.caller)",
+  "replace": "const stamp = writerStamp(resolve(), ccResolution, null)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "whose calls carry their own record are each told at the call",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: the insert ignores the call record (Agent-tool subagents and the main agent)",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(resolve(), ccResolution, told.caller)",
+  "replace": "const stamp = writerStamp(resolve(), ccResolution, null)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "Agent-tool subagents and the main agent whose calls carry their own record",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: a call stamp is read as a guess (no fold, no slot)",
+  "file": "src/persistence/curated-index.ts",
+  "find": "export const GUESSED_WRITER_SRCS: readonly string[] = ['provisional', 'concurrent', 'ambiguous']",
+  "replace": "export const GUESSED_WRITER_SRCS: readonly string[] = ['provisional', 'concurrent', 'ambiguous', 'call']",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "whose calls carry their own record are each told at the call",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: a call stamp is read as a guess (the main agent's repeat)",
+  "file": "src/persistence/curated-index.ts",
+  "find": "export const GUESSED_WRITER_SRCS: readonly string[] = ['provisional', 'concurrent', 'ambiguous']",
+  "replace": "export const GUESSED_WRITER_SRCS: readonly string[] = ['provisional', 'concurrent', 'ambiguous', 'call']",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "Agent-tool subagents and the main agent whose calls carry their own record",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: the reply of a guessed stamp does not say why no record told it (D511's last Then)",
+  "file": "src/server/server.ts",
+  "find": "if (NON_EXACT_STAMPS.has(stamp.src) && told.why !== null) response[CALL_RECORD_WHY_KEY] = told.why",
+  "replace": "if (false) response[CALL_RECORD_WHY_KEY] = told.why",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "workflow subagents writing \"no issues found\" leave a row in each lane",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: the reply of a guessed stamp does not say why (D420's world)",
+  "file": "src/server/server.ts",
+  "find": "if (NON_EXACT_STAMPS.has(stamp.src) && told.why !== null) response[CALL_RECORD_WHY_KEY] = told.why",
+  "replace": "if (false) response[CALL_RECORD_WHY_KEY] = told.why",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a supersession whose echo never comes stays pending",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: the reply of a guessed stamp does not say why (D796's Given)",
+  "file": "src/server/server.ts",
+  "find": "if (NON_EXACT_STAMPS.has(stamp.src) && told.why !== null) response[CALL_RECORD_WHY_KEY] = told.why",
+  "replace": "if (false) response[CALL_RECORD_WHY_KEY] = told.why",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "imported twice lands once",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: a supersession under a call stamp is held pending",
+  "file": "src/flat-store.ts",
+  "find": "&& (meta?.['_writer_src'] === 'provisional' || meta?.['_writer_src'] === 'ambiguous')",
+  "replace": "&& (meta?.['_writer_src'] === 'provisional' || meta?.['_writer_src'] === 'ambiguous' || meta?.['_writer_src'] === 'call')",
+  "test": "tests/server/insert-call-record.test.ts",
+  "filter": "supersedes its earlier one at once",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: a run's by waits for the echo under a call stamp",
+  "file": "src/server/server.ts",
+  "find": "const NON_EXACT_STAMPS: ReadonlySet<string> = new Set(['provisional', 'concurrent', 'ambiguous'])",
+  "replace": "const NON_EXACT_STAMPS: ReadonlySet<string> = new Set(['provisional', 'concurrent', 'ambiguous', 'call'])",
+  "test": "tests/server/insert-call-record.test.ts",
+  "filter": "names its opener at once",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350: a checkpoint past the cap under a call stamp is held pending",
+  "file": "src/flat-store.ts",
+  "find": "if (stamp !== 'provisional' && stamp !== 'concurrent' && stamp !== 'ambiguous') {",
+  "replace": "if (stamp !== 'provisional' && stamp !== 'concurrent' && stamp !== 'ambiguous' && stamp !== 'call') {",
+  "test": "tests/server/insert-call-record.test.ts",
+  "filter": "refused for the writer its record names",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350 S3: a record and its echo that disagree raise no sign",
+  "file": "src/server/ingestion.ts",
+  "find": "else noteSighting(this.ctx.store.database, { id: 'call-echo'",
+  "replace": "else void (this.ctx.store.database, { id: 'call-echo'",
+  "test": "tests/insert-caller-recorded.test.ts",
+  "filter": "a record and its echo that disagree",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350 S3: an agreeing echo never clears the sign",
+  "file": "src/server/ingestion.ts",
+  "find": "if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)",
+  "replace": "if (healed.callAgreed) void row.timestamp",
+  "test": "tests/insert-caller-recorded.test.ts",
+  "filter": "a record and its echo that disagree",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1350 S3: the heal reads every call stamp as agreeing",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "if (before.src === 'call') result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)",
+  "replace": "if (before.src === 'call') result.callAgreed = true",
+  "test": "tests/insert-caller-recorded.test.ts",
+  "filter": "a record and its echo that disagree",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1352: the record is not written beside the project directory's store",
+  "file": "src/hooks/call-record.ts",
+  "find": "return project === here ? [here] : [project, here]",
+  "replace": "return [here]",
+  "test": "tests/hooks/call-record.test.ts",
+  "filter": "another repository",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1352: the record is written beside the project's store alone (the event's directory dropped)",
+  "file": "src/hooks/call-record.ts",
+  "find": "return project === here ? [here] : [project, here]",
+  "replace": "return [project]",
+  "test": "tests/hooks/call-record.test.ts",
+  "filter": "another repository",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1351: the Agent tool's result leaves no mark on a subagent not waiting",
+  "file": "src/workflow-runs.ts",
+  "find": "AND workflow_wait IS NULL AND workflow_run IS NULL`,\n  ).run(...chain, agentId)",
+  "replace": "AND workflow_wait IS NULL AND workflow_run IS NULL AND 0`,\n  ).run(...chain, agentId)",
+  "test": "tests/search-caller-recorded.test.ts",
+  "filter": "each search is answered as the agent that made it",
+  "note": "fx14-insert, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1351: the wait ignores the Agent tool's mark",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL AND COALESCE(workflow_wait, -1) != ${AGENT_TOOL_NAMED_WAIT}`",
+  "replace": "WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL`",
+  "test": "tests/search-caller-recorded.test.ts",
+  "filter": "each search is answered as the agent that made it",
+  "note": "fx14-insert, 2026-11-28"
+ }
+]
