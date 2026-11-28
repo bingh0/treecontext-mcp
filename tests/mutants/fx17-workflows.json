@@ -133,5 +133,86 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a turn-limited subagent of",
   "note": "fx17-workflows, 2026-11-28; Then 9 (what the read says of a subagent, no client words beside it)"
+ },
+ {
+  "name": "fx17 D607: the failure event settles the subagent without the client's stated error",
+  "file": "src/subagent-endings.ts",
+  "find": "clientError: failureErrorOf(e.payload), failure: true })",
+  "replace": "clientError: null, failure: true })",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "failure event settles a subagent at once",
+  "note": "fx17-workflows, 2026-11-28; D607 Then 1 (model_not_found marked as the client's words)"
+ },
+ {
+  "name": "fx17 D607: the run read marks the client's words as another's",
+  "file": "src/run-read.ts",
+  "find": "client_words_mark: \"the client's words\"",
+  "replace": "client_words_mark: \"the model's words\"",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "failure event settles a subagent at once",
+  "note": "fx17-workflows, 2026-11-28; D607 Then 1 (marked as the client's words)"
+ },
+ {
+  "name": "fx17 D607: the run read gives a reason of its own beside the client's words",
+  "file": "src/run-read.ts",
+  "find": "...(s.clientWords !== null ? { clientWords: s.clientWords, client_words_mark: \"the client's words\" } : {}),",
+  "replace": "...(s.clientWords !== null ? { clientWords: s.clientWords, client_words_mark: \"the client's words\", reason: 'the model refused it' } : {}),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "failure event settles a subagent at once",
+  "note": "fx17-workflows, 2026-11-28; D607 Then 2 (no reason beside a2 other than the client's)"
+ },
+ {
+  "name": "fx17 D607: the failure event settles a subagent under the workflow's name, not its own",
+  "file": "src/subagent-endings.ts",
+  "find": "at: e.receivedAt, by: NOTICED_BY_FAILURE_EVENT, clientError",
+  "replace": "at: e.receivedAt, by: NOTICED_BY_WORKFLOW_RESULT, clientError",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "failure event settles a subagent at once",
+  "note": "fx17-workflows, 2026-11-28; D607 Then 2 (no reason but the client's: noticed by the failure event)"
+ },
+ {
+  "name": "fx17 D607: the failure event settles a subagent a moment after it arrived",
+  "file": "src/subagent-endings.ts",
+  "find": "at: e.receivedAt, by: NOTICED_BY_FAILURE_EVENT, clientError",
+  "replace": "at: e.receivedAt + 5, by: NOTICED_BY_FAILURE_EVENT, clientError",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "failure event settles a subagent at once",
+  "note": "fx17-workflows, 2026-11-28; D607 Then 3 (settled before any session start, at the event's moment)"
+ },
+ {
+  "name": "fx17 D607: a failure event naming an Agent-tool subagent settles nothing",
+  "file": "src/subagent-endings.ts",
+  "find": "  if (!hasRegistry(db) || !hasLegEnded(db)) return false\n  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)",
+  "replace": "  if (!hasRegistry(db) || !hasLegEnded(db) || ref.agentId.startsWith('a83f')) return false\n  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "failure event settles a subagent at once",
+  "note": "fx17-workflows, 2026-11-28; D607 Then 3 (explorer settled)"
+ },
+ {
+  "name": "fx17 D594: a subagent's call is journaled without its writer, so its lane holds none",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "      ...payloadWriter(input),\n      // D400: the client's id for the call, on every captured call; a",
+  "replace": "      // D400: the client's id for the call, on every captured call; a",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "told to skip the orientation routine",
+  "note": "fx17-workflows, 2026-11-28; D594 Then 1 (at least 1 captured call in each lane)"
+ },
+ {
+  "name": "fx17 D594: a Read by a subagent is journaled as a call of the status tool",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "      toolName: tool_name,\n      timestamp: at,",
+  "replace": "      toolName: tool_name === 'Read' ? 'mcp__treecontext__treecontext_status' : tool_name,\n      timestamp: at,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "told to skip the orientation routine",
+  "note": "fx17-workflows, 2026-11-28; D594 Then 2 (the first captured call is not a call of the status, export or query tool)"
+ },
+ {
+  "name": "fx17 D594: the subagent's start line no longer says it need not run the routine",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "'treecontext: you are a workflow subagent. You need not run the Session Start routine (treecontext_status",
+  "replace": "'treecontext: you are a workflow subagent. You may run the Session Start routine (treecontext_status",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "told to skip the orientation routine",
+  "note": "fx17-workflows, 2026-11-28; D594 Then 3 (the one line saying it need not run the routine)"
  }
 ]

@@ -263,10 +263,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "no row of a headless run appears only when a later session starts",
       "a structured reply or a plain final message is the subagent's summary, found through the run",
       "a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test",
-      "the client's failure event settles a subagent at once as ended without a stop event",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
-      "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
     ],
   },
   {
