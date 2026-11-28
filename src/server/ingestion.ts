@@ -52,6 +52,7 @@ import { settlePendingHeldEvents, pendingLedgerExists, clearWaitingMarks, settle
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveEarlierCallEntries } from '../persistence/call-resolution.js'
 import { agentStampOf, WRITER_RUN_KEY, restampPlacedLanes, lanesAwaitingRestamp } from '../workflow-runs.js'
+import { noteSighting, noteWorking } from '../field-check.js'
 import { ownerOf } from '../fork-owner.js'
 
 /**
@@ -1160,6 +1161,15 @@ export class IngestionLoop {
                     echoCallId: row.toolUseId ?? null,
                   })
                   dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })
+                  // D1350's sign S3: the call's own record and its echo
+                  // named different agents (the echo won); seen working
+                  // again the next time they agree.
+                  if (healed.callAgreed !== undefined) {
+                    try {
+                      if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)
+                      else noteSighting(this.ctx.store.database, { id: 'call-echo', at: row.timestamp, version: null, task: row.toolUseId ?? null })
+                    } catch { /* the check never costs the drain */ }
+                  }
                   // D302: a leg whose key the echo settled under a run it
                   // had no run of (an ambiguous key across runs) opens that
                   // run as at a registration; a no-op otherwise.

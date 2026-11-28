@@ -728,8 +728,9 @@ export function createServer(
       }),
     },
     async ({ content, decay_exempt, metadata, supersedes, media_ref }, ctx?: unknown) => {
-      // D1240: this call's record is consumed at once, used or not.
-      takeCall(ctx, 'treecontext_insert')
+      // D1240: this call's record is consumed at once, used or not; D1350:
+      // it names the writer the row is stamped with (below).
+      const call = takeCall(ctx, 'treecontext_insert')
       const t0 = Date.now()
       // D837: the client's call id, where it sends one (Claude Code puts it
       // in the request's `_meta` as `claudecode/toolUseId`, the id its hooks
@@ -825,7 +826,12 @@ export function createServer(
         // Claude Code session UUID); rung 4 ("absent") writes nothing
         // rather than guess.
         const ccResolution = resolveCcSessionFor(ctx)
-        const stamp = writerStamp(resolve(), ccResolution)
+        // D1350 (amending D240's insert clause): the call's own record, where
+        // it is usable, names the writer exactly at the call (`call`); the
+        // registry's reading (self, concurrent, provisional, ambiguous) and
+        // the echo's correction of it are for a call with no record.
+        const told = callerOf(call, ccResolution, resolve() as Stamping)
+        const stamp = writerStamp(resolve(), ccResolution, told.caller)
         // D376: a store that records writers says so of a caller it could
         // not place, `_writer_src` `unregistered`: the undetermined
         // writers' lane, never main's (references.ts UNKNOWN_LANE).
@@ -1028,6 +1034,9 @@ export function createServer(
           // subagents, said so, never presented as fact.
           response.writer = stamp.writer ?? null
           response.writer_src = stamp.src
+          // D1350: a stamp the registry could only read says why the call's
+          // own record did not name the writer, as a search does (D1241).
+          if (NON_EXACT_STAMPS.has(stamp.src) && told.why !== null) response[CALL_RECORD_WHY_KEY] = told.why
           if (stamp.src === 'ambiguous') {
             const names = (stamp.candidates ?? []).map((c) => c.agent_type ?? c.agent_id)
             response.writer_candidates = stamp.candidates
