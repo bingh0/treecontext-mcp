@@ -100,6 +100,10 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   /** D1362: where stopBeforeHandback is set, the texts of the summary rows
    *  that earlier stop left (earlierSummaryTextsOf); empty else. */
   earlierSummaries: string[]
+  /** D1362: where stopBeforeHandback is set, the sessions continuing the
+   *  lane's (sessionsContinuing of registeredAt), read once here for both
+   *  the earlier summaries' read and the retire (B-2); null else. */
+  continuing: string[] | null
   /** The session the registration sits in (laneRegistrationOf): the event's
    *  own, or, for a workflow's lane stopping across a /clear, the earlier
    *  session that registered it. */
@@ -112,16 +116,22 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   let reply: HeldReply | null = null
   let stopBeforeHandback: number | null = null
   let earlierSummaries: string[] = []
+  let continuing: string[] | null = null
   let registeredAt: string | null = null
   try {
     if (ref) registeredAt = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId
     if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
-    if (ref) ({ reply, stopBeforeHandback } = replyAtStopOf(db, ref))
+    let life: number | null = null
+    if (ref) ({ reply, stopBeforeHandback, life } = replyAtStopOf(db, ref))
     // D1362: read only at the stop after a hand-back made after the
-    // subagent's own stop, never at an ordinary stop.
-    if (ref && stopBeforeHandback !== null) {
+    // subagent's own stop, never at an ordinary stop. The lane's session,
+    // the life and the sessions are the ones this stop reads anyway (B-2):
+    // the sessions continuing the lane's are read once, here, and handed to
+    // the retire (endAfterHandback), which read them itself before.
+    if (ref && stopBeforeHandback !== null && life !== null) {
       const at = registeredAt ?? ref.sessionId
-      earlierSummaries = earlierSummaryTextsOf(db, ref, { earlierStop: stopBeforeHandback, sessions: [ref.sessionId, ...sessionsContinuing(db as never, at)] })
+      continuing = sessionsContinuing(db as never, at)
+      earlierSummaries = earlierSummaryTextsOf(db, ref.agentId, { life, earlierStop: stopBeforeHandback, sessions: [ref.sessionId, at, ...continuing] })
     }
     if (ref && hasLegColumns(db)) {
       // The leg's registration sits where the lane's does (a reviewer
@@ -138,7 +148,7 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   } catch (err) {
     dbg('hook:subagent-stop', 'registration read FAILED — stops as a subagent, its report kept a subagent summary', { error: err instanceof Error ? err.message : String(err) })
   }
-  return { leg, checkpointSinceStart, internal, workflowRun, reply, stopBeforeHandback, earlierSummaries, registeredAt }
+  return { leg, checkpointSinceStart, internal, workflowRun, reply, stopBeforeHandback, earlierSummaries, continuing, registeredAt }
 }
 
 function retire(db: DatabaseType, actingSession: string, agentId: string, at: number): void {
@@ -436,7 +446,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // costs one guard wait and then the write's, never more (D163's sum).
     // A lookup that cannot read the store in that budget is no evidence:
     // the stop is a subagent's and the report a subagent summary (D263).
-    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null, stopBeforeHandback: null, earlierSummaries: [], registeredAt: null }
+    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null, stopBeforeHandback: null, earlierSummaries: [], continuing: null, registeredAt: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
     // D669: a workflow's subagent whose run its start could not name is
@@ -569,7 +579,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     const andRetire = lane
       ? afterHandback !== null
         ? (w: DatabaseType) => {
-          const made = endAfterHandback(w, lane, { earlierStop: afterHandback, at, keepSummary, sessions: [ref!.sessionId, lane.sessionId, stop.registeredAt ?? lane.sessionId, ...sessionsContinuing(w as never, stop.registeredAt ?? lane.sessionId)] })
+          const made = endAfterHandback(w, lane, { earlierStop: afterHandback, at, keepSummary, sessions: [ref!.sessionId, lane.sessionId, stop.registeredAt ?? lane.sessionId, ...(stop.continuing ?? sessionsContinuing(w as never, stop.registeredAt ?? lane.sessionId))] })
           dbg('hook:subagent-stop', 'ended at the stop after its hand-back; its earlier stop\'s summary is its history', { agentId: lane.agentId, made })
         }
         : (w: DatabaseType) => retire(w, lane.sessionId, lane.agentId, at)

@@ -1052,26 +1052,26 @@ function demoteEarlierSummary(
  * stop then keeps that row as the summary (endAfterHandback keepSummary).
  * The stop compares them as the dedup does (contentFingerprint, imported
  * there so an ordinary stop loads no more modules).
+ * The caller hands in what it already read (B-2, property 3): the start of
+ * the latest life (replyAtStopOf) and the sessions the rows may sit under
+ * (the lane's, read once for this stop and its retire), so this costs the
+ * two statements below and no more.
  */
 export function earlierSummaryTextsOf(
-  db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { earlierStop: number; sessions: readonly string[] },
+  db: RegistryHandle, agentId: string, o: { life: number; earlierStop: number; sessions: readonly string[] },
 ): string[] {
   const out: string[] = []
-  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
-  const s = lane?.sessionId ?? ref.sessionId
-  const life = db.prepare('SELECT COALESCE(resumed_at, started_at) AS life FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, ref.agentId) as { life: number } | undefined
-  if (life === undefined) return out
-  const sessions = [...new Set([...o.sessions, s])]
+  const sessions = [...new Set(o.sessions)]
   const marks = sessions.map(() => '?').join(', ')
   try {
     for (const r of db.prepare(
       `SELECT content FROM staging WHERE session_id IN (${marks}) AND agent_id = ? AND kind = ? AND processed = 0 AND timestamp >= ? AND timestamp <= ?`,
-    ).all(...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as Array<{ content: string }>) out.push(r.content)
+    ).all(...sessions, agentId, SUBAGENT_SUMMARY_KIND, o.life, o.earlierStop) as Array<{ content: string }>) out.push(r.content)
   } catch { /* a staging table with no kind column holds no summary row */ }
   for (const r of db.prepare(
     `SELECT content FROM nodes WHERE session_key IN (${marks}) AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ?
       AND created_at >= ? AND created_at <= ?`,
-  ).all(...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as Array<{ content: string }>) out.push(r.content)
+  ).all(...sessions, agentId, SUBAGENT_SUMMARY_KIND, o.life, o.earlierStop) as Array<{ content: string }>) out.push(r.content)
   return out
 }
 
@@ -1092,9 +1092,10 @@ export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: s
 
 /** The reply a subagent handed back in its latest life (replyOf), and,
  *  where it is a hand-back made after the subagent's own stop (D1360,
- *  recordReply), that earlier stop's moment; read in one statement. */
-export function replyAtStopOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }): { reply: HeldReply | null; stopBeforeHandback: number | null } {
-  const none = { reply: null, stopBeforeHandback: null }
+ *  recordReply), that earlier stop's moment and the start of its latest
+ *  life (D1362's read, earlierSummaryTextsOf); read in one statement. */
+export function replyAtStopOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }): { reply: HeldReply | null; stopBeforeHandback: number | null; life: number | null } {
+  const none = { reply: null, stopBeforeHandback: null, life: null }
   if (!hasRegistry(db) || !hasEndingColumns(db)) return none
   const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
@@ -1106,7 +1107,7 @@ export function replyAtStopOf(db: RegistryHandle, ref: { sessionId: string; agen
     if (typeof v.tool !== 'string' || typeof v.text !== 'string') return none
     const reply = { tool: v.tool, text: v.text, cut: v.cut !== null && typeof v.cut === 'object' ? v.cut as Record<string, number> : null }
     const after = v.tool === HANDBACK_TOOL_NAME && r.stopped_at !== null && r.ended === null && r.reply_at >= r.stopped_at ? r.stopped_at : null
-    return { reply, stopBeforeHandback: after }
+    return { reply, stopBeforeHandback: after, life: r.resumed_at ?? r.started_at }
   } catch { return none }
 }
 
