@@ -97,6 +97,8 @@ export interface WorkflowsWorld extends RunWorld {
   /** The recorded project directory, where a scenario replays each
    *  event's recorded cwd (D651: a subagent's temporary worktree). */
   recordedCwdRoot?: string
+  /** Where a scenario names the moment the hook receives the result (unix seconds), the replay from the result sets the hook's clock at it. */
+  resultClock?: number
   /** The client version of the two-at-once recording in use (fx9: 2.1.332 for the row of 1 and 2). */
   twoVersion?: string
 
@@ -155,7 +157,7 @@ export function replayUntilResult(w: WorkflowsWorld): void {
 }
 export function replayFromResult(w: WorkflowsWorld): void {
   const wf = w.wf!
-  const fired = replayRecordedSession(w, wf.events, { lines: (l) => l >= wf.resultLine, ...cwdOpts(w) })
+  const fired = replayRecordedSession(w, wf.events, { lines: (l) => l >= wf.resultLine, ...cwdOpts(w), ...(w.resultClock !== undefined ? { env: { ...hookClockAt(w.resultClock), TC_HOOK_CLOCK_FROZEN: '1' } } : {}) })
   w.beside = emittedBeside(fired, wf.resultLine)
 }
 /** A scenario that replays each event's recorded cwd (D651, finding E-4)
