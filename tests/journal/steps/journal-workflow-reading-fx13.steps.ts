@@ -12,10 +12,9 @@
  * The scenario's "agent-a01" and its like are names for recorded agent ids,
  * as the other steps of this feature use them.
  *
- * Held, written as they should be and not registered (workflowReadingFx13HeldDefiner):
- *  - D369, a briefed leg's pointer: on 2.1.332 (r-legs) the Agent tool's
- *    subagent returns as an `<agent-message>` prompt, and no hook adds the
- *    pointer beside it (see the report of this unit).
+ * D369, a briefed leg's pointer beside its return, is bound in
+ * journal-workflow-reading-fx14-return.steps.ts (unit fx14-return, D1361),
+ * from r-legs' own inserts.
  */
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
@@ -27,7 +26,6 @@ import { runInvocationsOf } from '../../../src/worker-starts.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../../../src/workflow-runs.js'
 import { replayedCountOf } from '../../../src/hooks/workflow-result.js'
-import { legPointerFor } from '../../../src/hooks/post-tool-door.js'
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
 import { type WorkflowReadingWorld } from './journal-workflow-reading.steps.js'
 
@@ -266,73 +264,5 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
 
   reg.define(/^that line says (2) subagents were replayed and (1) ran$/, (w: Fx13World, replayed: unknown, ran: unknown) => {
     expect(oneLineBeside(w)).toContain(` Launched 2 times: ${String(replayed)} subagents were replayed and ${String(ran)} ran.`)
-  })
-}
-
-// ── D369 (held): a briefed leg's pointer beside its return ──────────────
-// Written as the scenario says it, for the day a hook adds the pointer beside
-// an `<agent-message>` (r-legs, 2.1.332): the reviewer's return comes within
-// the turn, before the main agent's Stop; the builder's after it. Not
-// registered: today no line is added beside either return (the report).
-export const workflowReadingFx13HeldDefiner = (reg: Registry<Fx13World>): void => {
-  const R_LEGS = { version: '2.1.332', file: 'r-legs.ndjson' }
-  const open = async (w: Fx13World): Promise<NonNullable<Fx13World["legs13"]>> => {
-    if (w.legs13) return w.legs13
-    const events = recordedSession(R_LEGS.version, R_LEGS.file)
-    const typeOf = (t: string): string => String(events.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === t)!['agent_id'])
-    const returnOf = (id: string): number => events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith(`<agent-message from="${id}">`))
-    const reviewer = typeOf('reviewer'), builder = typeOf('builder')
-    w.legs13 = { events, reviewer, builder, reviewerReturn: returnOf(reviewer), builderReturn: returnOf(builder), fired: [] }
-    await openCaptureWorld(w)
-    await w.store!.writeBrief('review the login form', { run: 'r1', key: 'login-form', role: 'reviewer', by: 'main' })
-    await w.store!.writeBrief('build the login form', { run: 'r1', key: 'login-form', role: 'builder', by: 'main' })
-    return w.legs13
-  }
-
-  reg.define(/^a reviewer leg under the run "r1" and the key "login-form" that the Agent tool starts in the background and that returns within the turn$/, async (w: Fx13World) => {
-    const l = await open(w)
-    const stopAt = l.events.findIndex((e, i) => i > 20 && e['hook_event_name'] === 'Stop')
-    expect(l.reviewerReturn, 'the reviewer returns before the main agent\'s next stop').toBeLessThan(stopAt)
-  })
-
-  reg.define(/^a builder leg under the run "r1" and the key "login-form" that the Agent tool starts in the background and that returns after the turn has ended$/, async (w: Fx13World) => {
-    const l = await open(w)
-    const stopAt = l.events.findIndex((e, i) => i > 20 && e['hook_event_name'] === 'Stop')
-    expect(l.builderReturn, 'the builder returns after the main agent\'s stop').toBeGreaterThan(stopAt)
-  })
-
-  reg.define(/^the reviewer leg finishes and its return reaches the main agent within the turn$/, async (w: Fx13World) => {
-    const l = w.legs13!
-    l.fired.push(...replayRecordedSession(w, l.events, { lines: (n) => n <= l.reviewerReturn }))
-    await drainStaging(w)
-  })
-
-  const addedAt = (l: NonNullable<Fx13World["legs13"]>, line: number): string | null => {
-    const f = l.fired.find((x) => x.line === line)
-    const out = f?.stdout.join('').trim() ?? ''
-    return out === '' ? null : String(((JSON.parse(out) as Record<string, Record<string, unknown>>)['hookSpecificOutput'] ?? {})['additionalContext'] ?? '')
-  }
-
-  reg.define(/^the main agent receives, beside the reviewer's return, one added line naming the summary row, its writer "reviewer", the run "r1" and the key "login-form"$/, (w: Fx13World) => {
-    const l = w.legs13!
-    const added = addedAt(l, l.reviewerReturn)
-    expect(added, 'a line beside the reviewer\'s return').not.toBeNull()
-    expect(added).toBe(legPointerFor(w.dbPath!, String(l.events[0]!['session_id']), l.reviewer))
-    expect(added).toMatch(/writer "reviewer", run "r1"/)
-    expect(added).toContain('"login-form"')
-  })
-
-  reg.define(/^the builder leg's return arrives later in the conversation as a notification$/, async (w: Fx13World) => {
-    const l = w.legs13!
-    l.fired.push(...replayRecordedSession(w, l.events, { lines: (n) => n > l.reviewerReturn && n <= l.builderReturn }))
-    await drainStaging(w)
-  })
-
-  reg.define(/^the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "r1" and the key "login-form"$/, (w: Fx13World) => {
-    const l = w.legs13!
-    const added = addedAt(l, l.builderReturn)
-    expect(added, 'a line beside the builder\'s return').not.toBeNull()
-    expect(added).toMatch(/writer "builder", run "r1"/)
-    expect(added).toContain('"login-form"')
   })
 }

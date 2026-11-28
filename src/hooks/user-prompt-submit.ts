@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -103,7 +103,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // workflow run whose launch gave the client that task closes now, by
     // nobody's call. The prompt itself is staged above as any prompt is.
     // One notification per prompt, its fields from its head only.
-    if (!mayBeTaskNotification(userMessage) || typeof session_id !== 'string' || session_id === '') tell([])
+    // D1361: on Claude Code 2.1.332 a background Agent-tool subagent's report
+    // arrives as an `<agent-message>` prompt, no task notification: a briefed
+    // leg's pointer to its summary row is told beside it (D369, D535). Only a
+    // prompt that is one loads the door's graph and reads the store for it.
+    const agentFrom = typeof session_id === 'string' && session_id !== '' ? agentMessageFromOf(userMessage) : null
+    if (agentFrom !== null) await (await import('./user-prompt-door.js')).agentMessageAtDoor(dbPath, session_id as string, agentFrom, tell)
+    else if (!mayBeTaskNotification(userMessage) || typeof session_id !== 'string' || session_id === '') tell([])
     else await (await import('./user-prompt-door.js')).notificationAtDoor(dbPath, session_id, input, userMessage, at, tell)
 
   } catch (error) {

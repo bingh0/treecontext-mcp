@@ -647,13 +647,17 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    needs the worker started through the door and kept running (as the
     //    workers feature does for its detached worker) in one store with the
     //    validation-failure recording, which this unit did not build;
-    //  - a briefed leg's pointer beside its return (D369, D1331): text only;
-    //    PRODUCT DEFECT found while binding it on r-legs (2.1.332): the Agent
-    //    tool's subagents return as `<agent-message>` prompts, and no hook
-    //    adds the pointer beside them (the late pointer of D535 rides on the
-    //    `<task-notification>` of 2.1.327); legPointerFor itself gives the
-    //    line once asked. The steps are written, not registered
-    //    (workflowReadingFx13HeldDefiner);
+    //  - a briefed leg's pointer beside its return (D369, D1331, D1361): the
+    //    prompt hook now tells the pointer beside the `<agent-message>` of
+    //    2.1.332 (unit fx14-return), and the steps are registered
+    //    (journal-workflow-reading-fx14-return.steps.ts, r-legs' own inserts
+    //    through the server); the reviewer's half passes. Held on two PRODUCT
+    //    DEFECTS in the builder's half: its report (r-legs 67) comes before
+    //    its stop (69), so no summary row exists when the line is told; and,
+    //    started in the turn that launched the workflow, it is marked as maybe
+    //    the workflow's (D671) though the Agent tool's result named it, and
+    //    settled at the workflow's result (55) before its hand-back, so it
+    //    leaves no summary row at all;
     //  - the packet's section on the open runs (D1326): text only; its
     //    second run "with no label known" is no run any recording holds beside
     //    the recording of the first (terminal-clear-with-subagents-running);
