@@ -8,6 +8,15 @@
   "note": "fx18-migration (item M, D1520): an Agent-tool subagent or a briefed leg written after the link must be carried"
  },
  {
+  "name": "m053: INSERT trigger keeps 050's type clause (session-ends Neon 2)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "COALESCE(NEW.kind, '') != 'worker'\n     BEGIN",
+  "replace": "COALESCE(NEW.kind, '') != 'worker'\n       AND (COALESCE(NEW.agent_type, '') = 'workflow-subagent' OR NEW.workflow_run IS NOT NULL OR COALESCE(NEW.workflow_wait, 0) = 1)\n     BEGIN",
+  "test": "tests/session-ends.test.ts",
+  "note": "fx18-migration (item M, D1520): the reworded Neon 2: a late Agent-tool start goes with the line and the successor's exit settles it",
+  "filter": "Neon 2 under D1261"
+ },
+ {
   "name": "m053: INSERT trigger carries a worker",
   "file": "src/persistence/session-registry.ts",
   "find": "     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker'\n     BEGIN",
