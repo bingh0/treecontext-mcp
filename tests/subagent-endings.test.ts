@@ -722,7 +722,8 @@ describe('the registration an event acts on across a /clear is the one the store
       // Unwaited, it is still the registration the /clear carried.
       expect(laneRegistrationOf(db as never, 'S2', 'A')?.sessionId).toBe('S1')
       expect(settleSubagent(db as never, { sessionId: 'S2', agentId: 'A' }, { at: 12, by: 'test' })).toBe(true)
-      expect(reg(db, 'A')).toEqual([{ session_id: 'S1', workflow_run: null, workflow_wait: null, stopped: 0, ended: ENDED_NO_STOP, carried_by: 'S2' }])
+      // D1351: unwaited, it carries the Agent tool's mark (0, read as not waiting).
+      expect(reg(db, 'A')).toEqual([{ session_id: 'S1', workflow_run: null, workflow_wait: 0, stopped: 0, ended: ENDED_NO_STOP, carried_by: 'S2' }])
     })
   })
 
@@ -824,7 +825,8 @@ describe('the registration an event acts on across a /clear is the one the store
         { session_id: 'S2', workflow_run: null, workflow_wait: null, stopped: 0, ended: null, carried_by: null },
       ])
       expect(unwaitAgentToolSubagent(db as never, 'S2', 'A', 14)).toBe(false)
-      expect(reg(db, 'A').map((r) => [r['session_id'], r['workflow_wait']])).toEqual([['S1', 1], ['S2', null]])
+      // D1351: the plain subagent the Agent tool named carries its mark (0); the earlier session's lane still waits.
+      expect(reg(db, 'A').map((r) => [r['session_id'], r['workflow_wait']])).toEqual([['S1', 1], ['S2', 0]])
     })
   })
 })
