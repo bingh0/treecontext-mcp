@@ -832,3 +832,20 @@ account's own instructions in its request rows. The control is
 itself, and among rows the rule must take out the script keeps those two lines
 and nothing else. The one scenario that reads it is `a subagent whose last act
 was a structured reply is never left without a summary row`.
+
+`killed-reviewer-then-new-session.ndjson` (script
+`drive/scenarios/killed-reviewer-then-new-session.py`, typed by a script as
+the others of this section are, D1223). 48 lines, 2 sessions (the first
+`ea80b69d`, lines 0 to 20; the second `5dab2c0a`, 21 to 47). Session 1: the
+main agent inserts a brief (`metadata` `kind` `brief`, `run` `login-rework`,
+`key` `login-form`, `brief_for` `reviewer`, `checkpointer` `reviewer`; 6, 7) and
+starts a `reviewer` in the background (`SubagentStart` 14) that begins a `sh
+pause.sh 120` call (`PreToolUse` 20); then the CLIENT PROCESS WAS KILLED with
+SIGKILL (a subagent has no process of its own: the process tree under the pane
+held the client, its MCP servers and the one Bash process, so no subagent can
+be killed alone): the reviewer sends no stop and the session no end. Session 2,
+started in the same folder by a new client: a `reviewer` (`a11ba3c6`) starts
+(25), makes one Bash call, one checkpoint insert (`run` `login-rework`, `key`
+`login-form`, 36, 37) and a hand-back, and stops (43); the session ends (47).
+Scrubbed as above; the prompts, the insert and the closing messages were read
+in full: the probe's own words only.

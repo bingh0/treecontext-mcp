@@ -252,7 +252,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "the client's failure event settles a subagent at once as ended without a stop event",
       "a resumed subagent keeps its one lane and is counted once",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
-      "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
       "a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it",
