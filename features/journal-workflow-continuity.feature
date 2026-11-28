@@ -257,7 +257,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And a reader of the store by plain SQL finds one lane and one summary each for the 3 replayed subagents, the same rows as before the relaunch
     And the line the journal puts beside the workflow's result says 3 subagents were replayed from saved results and 0 ran
 
-  @D616
+  @D616 @D524
   Scenario Outline: a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch
     Given a workflow whose run "r1" of <total> subagents was stopped with <finished> finished, each with a summary, and <working> in the middle of their work
     And no list of what runs in the background has been seen without that workflow
