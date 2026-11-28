@@ -472,6 +472,18 @@ ratification. [ruled: D253] The constraints the build must not cross:
   "writer unknown", its own lane for supersession, never main's; a row
   with no stamp at all stays main's. Nothing new is stamped and nothing
   stored is rewritten. [ruled: D372, D373, D374, D375, D376, D377]
+  Amended 2026-11-28: on Claude Code a treecontext call's agent is read
+  from the call's own record before any time rule. Install wires
+  PreToolUse for treecontext's own tools to a hook that writes one file
+  per call, named by the call's id, saying the session and the calling
+  agent (a subagent names an agent id; a type alone is the main agent),
+  deciding no permission; the server reads it by the request's own id
+  inside the handler and deletes it, every handler at its start. A
+  caller told by its record searches as a `provisional` one does, or,
+  the main agent, its own lane with the breadcrumbs and the count line,
+  whatever else is live; every other caller as before, the reply saying
+  why no record told it where the time rule cannot. The insert's stamp
+  is unchanged. [ruled: D1240, D1241, D1242, D1243]
 - **Deferred, after the betas**: nothing of the beta.2 set remains
   unbuilt (references, the file-bound handoff, doctor per client, self
   registration and the subagent set all landed on 2026-10-08); what

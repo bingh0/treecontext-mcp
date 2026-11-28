@@ -56,11 +56,11 @@ import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
-import { readFindings, type FieldFinding } from './field-check.js'
+import { readFindings, noteSighting, noteWorking, type FieldFinding, type Sighting, type AssumptionId } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
 import { WORKER_CURATED_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, CURATED_TEXT_CLASSES_SQL, isCuratedNoteClass } from './persistence/curated-index.js'
-import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, ownLiveSubagents, registrationSessionOf, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, type WriterStamp, type GitSelf } from './persistence/session-registry.js'
+import { resolveWriter, selfOf, selfWriterOf, agentWriterOf, liveSubagents, ownLiveSubagents, registrationSessionOf, retireSubagent, stampMetadata, legTraceOf, hasMainCheckoutSession, registryHeldSession, MAIN_WRITER, STORE_WRITER, WORKFLOW_SUBAGENT_AGENT_TYPE, callerSessionAgrees, type WriterStamp, type GitSelf, type CallCaller } from './persistence/session-registry.js'
 import {
   legOf, legsOfRun, workersOfParent, registerSubagentLeg, registerWorkerLeg, recordWorkerProcess, recordOpenedRun, recordSendBack,
   retireLeg, retirePhantoms, settleLegKey, legWriterOf, workerLaneOf, hasLegColumns, mintWorkerSessionId, legReturnStamp, isLiveLeg, WORKER_AGENT_ID,
@@ -910,9 +910,28 @@ export class FlatStore implements MemoryStore {
 
   /** D190: how a row written through the tools by `sessionId` is stamped,
    *  read from the session registry (persistence/session-registry.ts). */
-  writerStampFor(sessionId: string | null): WriterStamp {
+  writerStampFor(sessionId: string | null, caller: CallCaller | null = null): WriterStamp {
     this.ensureOpen()
-    return resolveWriter(this.db, sessionId)
+    return resolveWriter(this.db, sessionId, caller)
+  }
+
+  /** D1240: whether a call record's session is the connection's or one it
+   *  continues across a /clear. */
+  callerSessionAgrees(sessionId: string, callerSession: string): boolean {
+    this.ensureOpen()
+    return callerSessionAgrees(this.db, sessionId, callerSession)
+  }
+
+  /** The field check's sighting and its working moment, for a sign the
+   *  server sees at a call (D1240's S1 and S2). */
+  noteFieldSighting(s: Sighting): boolean {
+    this.ensureOpen()
+    try { return noteSighting(this.db, s) } catch { return false }
+  }
+
+  noteFieldWorking(id: AssumptionId, at: number): boolean {
+    this.ensureOpen()
+    return noteWorking(this.db, id, at)
   }
 
   /**

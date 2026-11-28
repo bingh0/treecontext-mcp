@@ -14,6 +14,7 @@
  * replay wrote reads it as (D240). Where a test composes a size no
  * recording holds, it says so and calls the pure composer.
  */
+import { CALL_RECORD_WHY } from '../src/server/server.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -539,7 +540,9 @@ describe('a caller that cannot be told, with no workflow lane live (D240 stands;
         await drainStaging(w)
         const r = await search(w, session, { query, top_k: 10 })
         const all = await search(w, session, { query, top_k: 10, scope: 'all' })
-        expect(r['scope']).toEqual({ searched: 'the whole store', why: WHOLE[stamp.src] })
+        // D1240: the client sends no id in this replay, so the reply says why
+        // no call record told the caller.
+        expect(r['scope']).toEqual({ searched: 'the whole store', why: WHOLE[stamp.src], caller_record: CALL_RECORD_WHY.noId })
         expect(hits(r).map((h) => h.nodeId).sort()).toEqual(hits(all).map((h) => h.nodeId).sort())
         expect(Object.keys(r).sort()).toEqual(['results', 'scope'])
         counts.push(hits(r).length)

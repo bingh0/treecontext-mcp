@@ -7,6 +7,7 @@
 
 import { TICKET_ENV, WORKER_SESSION_ENV } from '../ticket.js'
 import { HOOK_CLIENT_FLAG, CLAUDE_CODE_CLIENT } from '../hooks/hook-client.js'
+import { CALL_RECORD_MATCHER, CALL_RECORD_TIMEOUT_S } from '../hooks/call-record.js'
 import {
   existsSync, readFileSync, writeFileSync, renameSync, mkdirSync,
   unlinkSync, readdirSync, lstatSync, statSync, rmSync,  realpathSync, readlinkSync, chmodSync,
@@ -1366,6 +1367,10 @@ REMINDER
 `
 }
 
+/** The hook scripts whose stdout is `{}` and exit 0 whatever node does:
+ *  agy's (D413) and the call record's (D1240). */
+const PRINTS_EMPTY_OBJECT: ReadonlySet<string> = new Set(['agy', 'call-record'])
+
 export function hookScriptContent(event: string, debug = false): string {
   const cliPath = resolveCliPath()
   if (process.platform === 'win32') {
@@ -1381,7 +1386,7 @@ export function hookScriptContent(event: string, debug = false): string {
     // already an ordinary child and the script's own status is the last word:
     // one line covers a missing module, a missing interpreter and anything
     // else, where the POSIX branch needs a pre-exec guard.
-    return `@echo off\r\nREM treecontext: ${event} hook\r\nREM Installed by: treecontext install\r\nsetlocal\r\n${dbgLine}${windowsNodeResolveSnippet(verifiedNode())}${windowsCliResolveSnippet(cliPath)}"%TC_NODE%" "%TC_CLI%" hook ${event} %* ${event === 'agy' ? '>nul 2>nul\r\necho {}' : '2>nul'}\r\nexit /b 0\r\n`
+    return `@echo off\r\nREM treecontext: ${event} hook\r\nREM Installed by: treecontext install\r\nsetlocal\r\n${dbgLine}${windowsNodeResolveSnippet(verifiedNode())}${windowsCliResolveSnippet(cliPath)}"%TC_NODE%" "%TC_CLI%" hook ${event} %* ${PRINTS_EMPTY_OBJECT.has(event) ? '>nul 2>nul\r\necho {}' : '2>nul'}\r\nexit /b 0\r\n`
   }
   const prefix = debug ? 'TREECONTEXT_DEBUG=1 ' : ''
   // Resolve node at runtime via the shared snippet (PATH → nvm/fnm glob →
@@ -1416,7 +1421,10 @@ export function hookScriptContent(event: string, debug = false): string {
   // its script runs node as a child, never through exec (agy's hooks carry
   // no pid-keyed identity), lets nothing node prints through, and answers
   // `{}` and exit 0 whatever node does: missing, too old, a CLI that throws.
-  if (event === 'agy') {
+  // The call record (D1240) answers the same way: a PreToolUse hook decides
+  // no permission, and a client that reads the Claude settings file (VS Code)
+  // documents `{}` as "no decision".
+  if (PRINTS_EMPTY_OBJECT.has(event)) {
     return `#!/bin/bash
 # treecontext: ${event} hook
 # Installed by: treecontext install
@@ -1490,6 +1498,8 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     'stop-failure': hookScriptContent('stop-failure', debug),
     // D413: Antigravity CLI's named hook, the event after the script's path.
     'agy': hookScriptContent('agy', debug),
+    // D1240: who makes each treecontext call (PreToolUse).
+    'call-record': hookScriptContent('call-record', debug),
   }
   const scripts: Array<[string, string]> = claudeHookScriptPaths().map((p) => {
     const stem = basename(p).slice(TC_HOOK_PREFIX.length).replace(/\.cmd$/, '')
@@ -2124,6 +2134,37 @@ export function claudeCaptureEventsUnwired(settings: Record<string, unknown>): s
   return Object.keys(claudeHooksBlock()).filter((event) => !(event in view))
 }
 
+/** The tool name a search is called by under the server key install
+ *  writes; the call record's entry must cover it (D1240). */
+export const CALL_RECORD_PROBE_TOOL = 'mcp__treecontext__treecontext_query'
+
+/**
+ * D1240: the owned PreToolUse entries that run the call-record hook, and
+ * whether any of them covers a search, its matcher tested as the client
+ * tests it (a regex anchored at both ends; none, empty or `*` match every
+ * tool). Null where the settings hold no such entry (the capture-events row
+ * names an unwired PreToolUse); otherwise the matchers, and false when none
+ * matches the query tool, so every search falls back to the time rule.
+ */
+export function claudeCallRecordCoverage(settings: Record<string, unknown>): { matchers: Array<string | null>; coversQuery: boolean } | null {
+  const hooks = settings['hooks']
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null
+  const arr = (hooks as Record<string, unknown>)['PreToolUse']
+  if (!Array.isArray(arr)) return null
+  const matchers: Array<string | null> = []
+  for (const m of arr as LooseMatcher[]) {
+    if (!m || typeof m !== 'object' || !Array.isArray(m.hooks)) continue
+    if (!m.hooks.some((h) => typeof h?.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}call-record`))) continue
+    matchers.push(typeof m.matcher === 'string' ? m.matcher : null)
+  }
+  if (matchers.length === 0) return null
+  const covers = (matcher: string | null): boolean => {
+    if (matcher === null || matcher === '' || matcher === '*') return true
+    try { return new RegExp(`^(?:${matcher})$`).test(CALL_RECORD_PROBE_TOOL) } catch { return false }
+  }
+  return { matchers, coversQuery: matchers.some(covers) }
+}
+
 /** What the journal misses while an event of the block is not wired,
  *  for doctor's row; an event with no entry here is named alone. */
 const CLAUDE_EVENT_MISSED: Readonly<Record<string, string>> = {
@@ -2138,6 +2179,7 @@ const CLAUDE_EVENT_MISSED: Readonly<Record<string, string>> = {
   SessionStart: 'no session is registered and no re-orientation packet is shown',
   SessionEnd: "a session's end is not read",
   StopFailure: 'a failed subagent reads live until its workflow finishes',
+  PreToolUse: "a subagent's search made while another agent of the session is active cannot be told from the main agent's",
 }
 
 /** Doctor's words for the unwired events: each event and what is missed,
@@ -2179,6 +2221,7 @@ function applyClaudeHookBlock(
   const subagentStopCmd = hookCmd('subagent-stop')
   const sessionEndCmd = hookCmd('session-end')
   const stopFailureCmd = hookCmd('stop-failure')
+  const callRecordCmd = hookCmd('call-record')
 
   const ownedPrefixes = [TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES]
   const isOwned = (cmd: string) => ownedPrefixes.some(p => cmd.includes(p))
@@ -2307,6 +2350,17 @@ function applyClaudeHookBlock(
     hooks.StopFailure = stopFailure
   }
 
+  // D1240: who makes each treecontext call (hooks/call-record.ts). PreToolUse
+  // of treecontext's own tools only, under any server key; Claude Code's own
+  // block alone (a copy for another client has no call id to join it to), and
+  // never Codex's, whose PreToolUse is its own (D408). The timeout bounds what
+  // a node start that hangs can hold the call for.
+  if (client !== null) {
+    const preToolUse = hooks.PreToolUse ?? []
+    ensureHookEntries(preToolUse, CALL_RECORD_MATCHER, [callRecordCmd], CALL_RECORD_TIMEOUT_S)
+    hooks.PreToolUse = preToolUse
+  }
+
   return hooks
 }
 
@@ -2330,6 +2384,7 @@ const CLAUDE_HOOK_PURPOSE: Readonly<Record<string, string>> = {
   SubagentStop: 'subagent report capture',
   SessionEnd: "the session's end and the reason the client gave",
   StopFailure: 'a turn that ended on an error, a subagent\'s naming it',
+  PreToolUse: 'who makes each treecontext call',
 }
 
 /** The install summary's hook lines, one per event of the block install
@@ -5190,8 +5245,8 @@ export function unmanagedHookState(
  */
 export const CLIENT_HOOK_MODES: Readonly<Record<string, string>> = {
   codex: CODEX_HOOK_MODE,
-  vscode: 'reads the Claude settings file when its Claude-hooks setting is on (chat.useClaudeHooks, off by default; read as-is, matcher values ignored; also reads .github/hooks/*.json)',
-  cursor: 'reads the Claude settings file by default (as-is, through its Include Third-Party configs setting)',
+  vscode: 'reads the Claude settings file when its Claude-hooks setting is on (chat.useClaudeHooks, off by default; read as-is, matcher values ignored; also reads .github/hooks/*.json); with it on, the call-record hook (PreToolUse) runs on every tool call, writes nothing for a tool not treecontext\'s and answers {}, VS Code\'s documented "no decision"',
+  cursor: 'reads the Claude settings file by default (as-is, through its Include Third-Party configs setting), and so runs the call-record hook (PreToolUse) where its matcher matches a tool name Cursor gives; it answers {} and decides nothing, and what Cursor makes of that answer is not documented',
   opencode: 'offers no shell hooks, so the tools are its whole surface (the MCP tools; JS/TS plugins are not hooks)',
   agy: 'keeps its own hook configuration, which install leaves alone, so the tools are its whole surface (~/.gemini/config/hooks.json, workspace .agents/hooks.json; no adapter, nothing is captured)',
 }
@@ -7363,6 +7418,19 @@ export async function doctor(): Promise<DiagnosticResult[]> {
             results.push({
               check: `${agent.name}: capture events`, status: 'warn',
               detail: `not wired: ${claudeUnwiredEventsDetail(missing)}`,
+              fix: `treecontext install --force --agent ${agent.slug}`,
+            })
+          }
+        }
+        if (settingsPath && existsSync(settingsPath)) {
+          // D1240 (the attack on its design, break 3): the call record's
+          // entry is present but its matcher, hand-edited or narrowed, no
+          // longer covers a search, which every other row passes.
+          const cover = claudeCallRecordCoverage(readJsonSafe(settingsPath))
+          if (cover !== null && !cover.coversQuery) {
+            results.push({
+              check: `${agent.name}: call record`, status: 'warn',
+              detail: `the PreToolUse entry that records who makes each treecontext call has the matcher ${cover.matchers.map((m) => JSON.stringify(m ?? '')).join(', ')}, which does not match ${CALL_RECORD_PROBE_TOOL}, so ${CLAUDE_EVENT_MISSED['PreToolUse']}`,
               fix: `treecontext install --force --agent ${agent.slug}`,
             })
           }

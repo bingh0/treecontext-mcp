@@ -58,6 +58,21 @@ describe('the Claude Code event list', () => {
     m.events.find((e) => e.event === 'Stop')!.disposition = 'not-captured'
     expect(all(m).join('\n')).toMatch(/Stop is not captured and names nothing[\s\S]*Stop is listed as not captured but install's block wires it/)
   })
+  // D1240: PreToolUse is wired for treecontext's own tools only, and names
+  // what is lost for every other tool; that pairing needs its scope.
+  it('holds PreToolUse wired with a scope, and goes red without the scope, without the loss line or without the entry', () => {
+    const pre = (l: EventList) => l.events.find((e) => e.event === 'PreToolUse')!
+    const l = clone()
+    expect(pre(l)).toMatchObject({ disposition: 'wired', scope: expect.stringMatching(/treecontext's own tools only/), lost: expect.any(String) })
+    const noScope = clone()
+    delete pre(noScope).scope
+    expect(all(noScope)).toEqual([expect.stringMatching(/PreToolUse is wired and also names what is lost/)])
+    const noLoss = clone()
+    delete pre(noLoss).lost
+    expect(all(noLoss)).toEqual([expect.stringMatching(/PreToolUse is wired for part of what it fires on and names nothing lost/)])
+    const block = Object.keys(claudeHooksBlock()).filter((e) => e !== 'PreToolUse')
+    expect(all(clone(), block)).toEqual([expect.stringMatching(/PreToolUse is listed as wired but install's block does not hold it/)])
+  })
 })
 
 describe('the replay refuses a payload that is not a recording', () => {

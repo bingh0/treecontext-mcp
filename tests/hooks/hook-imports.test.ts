@@ -67,6 +67,16 @@ const STOP_EXTRA = [
 ]
 BASELINE['stop'] = [...COMMON, ...STOP_EXTRA]
 
+/** D1240: the call record's own fire, a leaf (hooks/call-record.ts): the
+ *  CLI entry and the store lookup it already loads, the gap ledger's temp
+ *  place and the echo's tool reader; never hooks/shared.ts, the store, its
+ *  leases or SQLite. Its budget is this list. */
+const CALL_RECORD = [
+  'debug.ts', 'hooks/admission.ts', 'hooks/call-record.ts', 'hooks/gap-ledger.ts', 'hooks/replay-context.ts',
+  'persistence/capture-constants.ts', 'persistence/echo-index.ts', 'persistence/index-text.ts',
+  'server/bindings.ts', 'server/cli.ts', 'server/hook-dispatch.ts', 'server/policy.ts', 'tools/store-name.ts',
+]
+
 /** Records every src module the child loads, by its file URL. */
 const RECORDER = `import { registerHooks } from 'node:module'
 import { writeFileSync } from 'node:fs'
@@ -131,6 +141,18 @@ describe('an ordinary hook fire loads only what an ordinary fire needs (#65)', (
         // The ordinary fire really ran the hook (not an early exit).
         expect(list, hook).toContain(`hooks/${hook}.ts`)
       }
+      // D1240: the call record of a recorded search (r-search, 2.1.332, the
+      // first subagent's PreToolUse), by its installed command's dispatch.
+      const search = recordedSession('2.1.332', 'r-search.ndjson')[38]!
+      expect(search).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'mcp__treecontext__treecontext_query' })
+      const callRecord = loaded('call-record', search)
+      if (process.env['TC_IMPORTS_PRINT']) console.log(JSON.stringify(callRecord))
+      expect(callRecord, 'the call record loads exactly its leaf list').toEqual([...CALL_RECORD].sort())
+      expect(callRecord).not.toContain('hooks/shared.ts')
+      expect(callRecord).not.toContain('persistence/node-sqlite.ts')
+      // It really wrote the record (not an early exit), beside the store.
+      const written = spawnSync('find', [home, '-path', `*/call-records.d/${String(search['tool_use_id'])}.json`], { encoding: 'utf8' }).stdout.trim()
+      expect(written, 'the call record was written').toMatch(/call-records\.d/)
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }, 180_000)
 })

@@ -85,6 +85,13 @@ export async function dispatchHook(event: string): Promise<void> {
         await mod.main(input)
         break
       }
+      case 'call-record': {
+        // D1240: who makes a treecontext call. A leaf: no fork pre-step,
+        // no hooks/shared.ts (hooks/call-record.ts says why).
+        const mod = await import('../hooks/call-record.js')
+        await mod.main()
+        break
+      }
       case 'session-end': {
         const mod = await import('../hooks/session-end.js')
         await mod.main()

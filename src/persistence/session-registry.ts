@@ -966,7 +966,28 @@ export function newestMainEvent(db: RegistryHandle, sessionId: string): number |
  *    worker in another store. The ticket's word, vouched for by nothing
  *    here, and never read as a registered worker's stamp (`declared`).
  */
-export type WriterSource = 'registry' | 'provisional' | 'concurrent' | 'self' | 'ambiguous' | 'unregistered' | 'echo' | 'hook' | 'declared' | 'store' | 'ticket-claim'
+export type WriterSource = 'registry' | 'provisional' | 'concurrent' | 'self' | 'ambiguous' | 'unregistered' | 'echo' | 'hook' | 'declared' | 'store' | 'ticket-claim' | 'call'
+
+/**
+ * The agent that made a treecontext call, read from the call's own record
+ * (hooks/call-record.ts, D1240): the session the client's PreToolUse named
+ * and its agent fields. A subagent is a record WITH an agent id; a record
+ * with a type alone is the main agent's (a session started with `--agent`
+ * gives its main thread a type and no id).
+ */
+export interface CallCaller {
+  sessionId: string
+  agentId: string | null
+  agentType: string | null
+}
+
+/** Whether a call record's session is the connection's, or one the
+ *  connection's continues across a /clear (registryChainOf): a subagent's
+ *  PreToolUse sent in the old session while the server already reads the
+ *  new one (D1240). */
+export function callerSessionAgrees(db: RegistryHandle, sessionId: string, callerSession: string): boolean {
+  return callerSession === sessionId || registryChainOf(db, sessionId).includes(callerSession)
+}
 
 export interface WriterStamp {
   src: WriterSource
@@ -1001,7 +1022,7 @@ export function legTraceOf(l: { parentSession: string | null; parentSrc: string 
   }
 }
 
-export function resolveWriter(db: RegistryHandle, sessionId: string | null): WriterStamp {
+export function resolveWriter(db: RegistryHandle, sessionId: string | null, caller: CallCaller | null = null): WriterStamp {
   if (!sessionId || !hasRegistry(db)) return { src: 'unregistered' }
   // A worker's session is the worker's lane (D288, D295): every row its
   // tools write is the worker's, under the role its ticket declared.
@@ -1019,11 +1040,24 @@ export function resolveWriter(db: RegistryHandle, sessionId: string | null): Wri
     }
   }
   const self = selfOf(db, sessionId)
-  const live = liveSubagents(db, sessionId)
   const where = (r: RegistryRow | null): Pick<WriterStamp, 'worktree' | 'branch'> => ({
     ...(r?.worktree ? { worktree: r.worktree } : {}),
     ...(r?.branch ? { branch: r.branch } : {}),
   })
+  // D1240: the call's own record names its agent, exactly; the time rule
+  // below is consulted only without one (or with one of another session).
+  // A subagent's lane and run come from its own registration, across a
+  // /clear and after its end (agentStampOf), its type and id where no start
+  // registered it. The main agent's record is its self; where no self is
+  // registered the time rule answers, as before.
+  if (caller !== null && callerSessionAgrees(db, sessionId, caller.sessionId)) {
+    if (caller.agentId !== null) {
+      const stamp = agentStampOf(db, caller.sessionId, caller.agentType, caller.agentId)
+      return { src: 'call', writer: stamp.writer, agentId: caller.agentId, ...(stamp.run !== null ? { run: stamp.run } : {}), ...where(self) }
+    }
+    if (self) return { src: 'call', writer: selfWriterOf(self), ...where(self) }
+  }
+  const live = liveSubagents(db, sessionId)
   const candidates = live.map((a) => ({ agent_id: a.agentId, agent_type: a.agentType }))
   if (live.length > 0) {
     const oldestStart = Math.min(...live.map((a) => a.startedAt))

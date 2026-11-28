@@ -36,6 +36,16 @@
  * worker ended, reported an output with no line of the door's (seen at the
  * tie, the worker then tied by its command); seen working again when a
  * call's door line ties a worker.
+ * D1242 adds the two the call record (D1240) rests on, seen by the server
+ * at a call, each from what that call shows, never from an earlier sighting
+ * (every session starts a new server):
+ *  - `call-id`: a call came with no id of the client's while the record its
+ *    PreToolUse hook wrote for the same session and tool, moments before,
+ *    was there (server.ts takeCall); seen working again when a call carries
+ *    an id;
+ *  - `call-record`: calls in a row carried the client's id and found no
+ *    record, while the settings wire the hook; seen working again when a
+ *    record is found.
  * Where the journal is unsure, it says nothing: a missed finding is
  * acceptable, a false one is not.
  *
@@ -84,7 +94,7 @@ export { FIELD_SCRIPT_PREFIX }
 /** The store_config key prefix of a finding. */
 export const FIELD_FINDING_PREFIX = 'field_finding:'
 
-export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results' | 'worker-door-line'
+export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results' | 'worker-door-line' | 'call-id' | 'call-record'
 
 /** The assumption each finding is about, in the scenarios' words. */
 export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
@@ -95,6 +105,8 @@ export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
   'run-file': 'the client\'s run file of a workflow is found where the journal looks for it',
   'two-results': 'a message from the client holds one task notification',
   'worker-door-line': 'the output the client reports for a Bash call that ran `treecontext run` and waited holds the door\'s line naming the worker',
+  'call-id': 'a treecontext call\'s request carries the client\'s own id for the call (`_meta` `claudecode/toolUseId`), the id its PreToolUse hook gives it',
+  'call-record': 'the PreToolUse hook install wires leaves a record of who makes each treecontext call',
 }
 
 export const ASSUMPTION_IDS = Object.keys(ASSUMPTION_WORDS) as AssumptionId[]
@@ -110,6 +122,8 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
   'run-file': (f) => `the result of the run ${f.run ?? 'unknown'} came with no run file where the journal looks for it, though the files of its subagents are there`,
   'two-results': (f) => `a message${f.task !== null ? ` opening with the notification of task ${f.task}` : ''} appears to hold more than one task notification`,
   'worker-door-line': (f) => `a Bash call${f.task !== null ? ` (${f.task})` : ''} that ran \`treecontext run\` and waited for its worker${f.run !== null ? ` of the run ${f.run}` : ''} reported an output with no line of the door's`,
+  'call-id': (f) => `a treecontext call${f.task !== null ? ` (${f.task})` : ''} came with no id of the client's while the record its PreToolUse wrote for it was there`,
+  'call-record': (f) => `${f.agents ?? 'several'} treecontext calls in a row carried the client's id but found no record of their caller, though the settings wire the hook that writes it`,
 }
 
 export interface FieldFinding {

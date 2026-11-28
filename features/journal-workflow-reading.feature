@@ -248,11 +248,11 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D545
   Scenario: a default subagent in a workflow of 3 searches its own lane and its launch
-    Given the workflow run "r7" of 3 default subagents, among them "agent-a05", launched under the main agent's plan "plan: echo each step"
-    And its own lane, the launch of "r7" and its script each hold a row mentioning "echo", and every other subagent of "r7" holds a row mentioning "echo"
-    And a store holding the lanes of default subagents of earlier, unrelated workflows, each mentioning "echo"
-    When "agent-a05" searches "echo" without asking for more
-    Then the reply "agent-a05" receives draws on its own lane, the launch of "r7", the script captured with the launch and the plan "plan: echo each step"
+    Given the workflow run "r7" of 3 default subagents, among them "agent-a05", launched under the main agent's plan "Plan: trace the CSRF token mismatch in the login form and report it"
+    And its own lane, the launch of "r7" and its script each hold a row mentioning "CSRF token mismatch", and every other subagent of "r7" holds a row mentioning "CSRF token mismatch"
+    And a store holding the lanes of default subagents of earlier, unrelated workflows, each mentioning "CSRF token mismatch"
+    When "agent-a05" searches "CSRF token mismatch" without asking for more
+    Then the reply "agent-a05" receives draws on its own lane, the launch of "r7", the script captured with the launch and the plan "Plan: trace the CSRF token mismatch in the login form and report it"
     And the reply carries no row of any other subagent of "r7" or of any other workflow
     And the reply "agent-a05" receives says its own lane and the launch of "r7" were searched
 
@@ -268,8 +268,8 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D545
   Scenario: a workflow subagent of a named agent type searches its role's earlier trail and the plan as today
     Given the workflow run "r7" whose subagent "agent-a08" is of the agent type "reviewer"
-    And an earlier reviewer subagent whose trail mentions "login form fixtures", and the main agent's plan "plan: wire the login form"
-    When "agent-a08" searches "login" without asking for more
+    And an earlier reviewer subagent whose trail mentions "reviewer 1 checked the login form: ok", and the main agent's plan "Plan: trace the CSRF token mismatch in the login form and report it"
+    When "agent-a08" searches "reviewer 1 checked the login form" without asking for more
     Then the reply "agent-a08" receives carries the earlier reviewer's trail and the plan
 
   @D546
@@ -376,12 +376,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D646
   Scenario: a search whose caller cannot be told is answered as the session's own agent's
-    Given a session whose own agent and the workflow run "r7" of 64 default subagents, among them "agent-a05", are live at once
-    And the main agent's note "CSRF token mismatch seen in staging", the subagent "agent-a01"'s summary "CSRF token mismatch traced to login.ts", and the subagent "agent-a17"'s tool call whose output mentions "CSRF token mismatch"
-    And 349 subagent lanes of that session's chain that have no summary
+    Given a session whose own agent and the workflow run "r7" of 3 default subagents, among them "agent-a05", are live at once
+    And the main agent's note "Plan: trace the CSRF token mismatch in the login form and report it", the subagent "agent-a01"'s summary "CSRF token mismatch seen.", and the subagent "agent-a17"'s tool call whose output mentions "CSRF token mismatch"
+    And 2 subagent lanes of that session's chain that have no summary
     When a search for "CSRF token mismatch" comes from an agent of that session the journal cannot tell
     Then the search reply returns the note and the summary as hits, and no tool call of "agent-a17"
-    And the search reply names "agent-a17" as a breadcrumb and ends with the line counting 349 subagent lanes of that session's chain with no summary
+    And the search reply names "agent-a17" as a breadcrumb and ends with the line counting 2 subagent lanes of that session's chain with no summary
     And the search reply says the caller could not be told, and that this is why it was answered so
     When "agent-a05" searches "CSRF token mismatch" and the journal can tell it is that default subagent
     Then the reply "agent-a05" receives says its own lane and the launch of "r7" were searched, names no lane as a breadcrumb and carries no line counting lanes with no summary
