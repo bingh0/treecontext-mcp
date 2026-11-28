@@ -191,10 +191,13 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
 }
 
 /** F3: no subagent survives its session's (re)start: every subagent still
- *  registered live under the session (and, on a clear, under the one it
- *  continues) is retired. D490, D637: a /clear leaves a workflow's
- *  subagents not yet ended; they work on into the new session. */
+ *  registered live under the session is retired. D490, D1261 (re-ruling
+ *  D637): a /clear settles none: the client stops neither a workflow's
+ *  subagents nor the Agent tool's, and both work on into the new session,
+ *  carried to it with the /clear's link (session-ends.ts recordClearLink);
+ *  what is still live then is settled when that session ends. */
 export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
+  if (source === 'clear') return
   for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
     // D966: only what the session holds: a resume of a session that a /clear
     // continued never retires what the /clear carried to its continuation
@@ -202,7 +205,7 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
     // N F-12, D1041: only what began by the start's moment: a start replayed
     // late never retires a subagent the session it continues started after
     // it (that session resumed elsewhere before the drain, D966, D988).
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', held: true, startedBy: at })
+    const n = retireAllSubagents(db, id, at, undefined, { held: true, startedBy: at })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }

@@ -455,7 +455,7 @@ describe('bookmarks per session per lane (F2, D241)', () => {
 })
 
 describe('no subagent survives its session\'s restart (F3)', () => {
-  it('a compact retires none, and a /clear retires the predecessor\'s (F-B)', async () => {
+  it('a compact retires none, and a /clear retires none either: the predecessor\'s live subagent is carried on (F-B, D1261)', async () => {
     const w = mkWorld()
     try {
       await openWorld(w); sessionStart(w); await client(w)
@@ -465,12 +465,11 @@ describe('no subagent survives its session\'s restart (F3)', () => {
       expect(rawAll(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', 'agent-c')).toEqual([{ stopped_at: null }])
       clear(w)
       expect(w.sessionId).not.toBe(first)
-      // D547: settled as ended with no stop event, noticed by the start,
-      // with no exit time.
-      const [row] = rawAll<{ session_id: string; stopped_at: number | null; ended: string | null; noticed_at: number | null }>(w, 'SELECT session_id, stopped_at, ended, noticed_at FROM session_registry WHERE agent_id = ?', 'agent-c')
-      expect(row!.session_id).toBe(first)
-      expect([row!.stopped_at, row!.ended]).toEqual([null, 'no-stop'])
-      expect(row!.noticed_at).not.toBeNull()
+      // D1261 (re-ruling D637): the client does not stop an Agent-tool
+      // subagent at a /clear (agent-alone-across-clear, 2.1.332): it is left
+      // not yet ended in its one registration, carried to the new session.
+      const [row] = rawAll<{ session_id: string; stopped_at: number | null; ended: string | null; carried_by: string | null }>(w, 'SELECT session_id, stopped_at, ended, carried_by FROM session_registry WHERE agent_id = ?', 'agent-c')
+      expect(row).toEqual({ session_id: first, stopped_at: null, ended: null, carried_by: w.sessionId })
     } finally { await done(w) }
   }, 120_000)
 

@@ -230,7 +230,7 @@ export function recordClearLink(db: RegistryHandle, successor: string, predecess
       // bounds the carry whatever the process: a /resume typed in the same
       // terminal starts the earlier session again in that very process.
       const startedElsewhere = same === false || (p?.resumed_at != null && p.resumed_at > at)
-      carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)
+      carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null, { agentTool: true })
       if (same === true && p !== undefined && s !== undefined && s.pid === null && registryHasColumn(db, PROC_FROM_COLUMN)) {
         db.prepare(
           `UPDATE session_registry SET host = ?, pid = ?, proc_start = ?, proc_start_token = ?${ns ? ', proc_ns = ?' : ''}, ${PROC_FROM_COLUMN} = ?

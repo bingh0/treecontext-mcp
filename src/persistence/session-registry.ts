@@ -413,7 +413,7 @@ export function heldBySql(alias = ''): string {
  * The caller holds the transaction that records the link. Returns how many
  * rows it carried.
  */
-export function carryHeldWork(db: RegistryHandle, from: string, to: string, bound: number | null): number {
+export function carryHeldWork(db: RegistryHandle, from: string, to: string, bound: number | null, o: { agentTool?: boolean } = {}): number {
   if (from === to || !hasRegistry(db) || !hasCarrier(db)) return 0
   let n = 0
   const by = bound === null ? '' : ' AND launched_at <= ?'
@@ -425,9 +425,14 @@ export function carryHeldWork(db: RegistryHandle, from: string, to: string, boun
   // D1005: a subagent's latest life (a resume's moment, else its start) is
   // the bound moveOpenWork reads too.
   const life = registryHasColumn(db, 'resumed_at') ? 'COALESCE(resumed_at, started_at)' : 'started_at'
+  // D1261 (re-ruling D637): `agentTool`, the Agent tool's live subagents
+  // too: the client does not stop them at a /clear, and their later events
+  // and stops come under the new session id. Migration 050 carries as it
+  // always did (the builds before it had settled them at the /clear).
+  const which = o.agentTool === true ? '' : `
+       AND (COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}'${lanes}${waiting})`
   n += (db.prepare(
-    `UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE ${heldBySql()} AND agent_id != '' AND stopped_at IS NULL${ended}${notWorker(db)}
-       AND (COALESCE(agent_type, '') = '${WORKFLOW_SUBAGENT_TYPE_NAME}'${lanes}${waiting})${bound === null ? '' : ` AND ${life} <= ?`}`,
+    `UPDATE session_registry SET ${CARRIER_COLUMN} = ? WHERE ${heldBySql()} AND agent_id != '' AND stopped_at IS NULL${ended}${notWorker(db)}${which}${bound === null ? '' : ` AND ${life} <= ?`}`,
   ).run(to, from, from, ...(bound === null ? [] : [bound])) as { changes?: number }).changes ?? 0
   // The earlier session's conversation has moved on (unbounded: it was not
   // started again elsewhere): its own row, and those of the sessions whose
@@ -497,7 +502,7 @@ export function carryAfterReplay(db: RegistryHandle, sessionId: string, at: numb
     }
     if (to === null) break
     if (from === sessionId) n += recarryTriggerStamped(db, sessionId, to, start)
-    n += carryHeldWork(db, from, to, start)
+    n += carryHeldWork(db, from, to, start, { agentTool: true })
     line.push(to)
     from = to
   }

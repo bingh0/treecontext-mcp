@@ -60,5 +60,50 @@
   "test": "tests/hooks/session-start-restart.test.ts",
   "filter": "only a resume",
   "note": "fx13-clear, 2026-11-28"
+ },
+ {
+  "name": "fx13-clear D1261 [1]: a /clear settles the session's live subagents",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (source === 'clear') return\n",
+  "replace": "  if (source === 'compact') return\n",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "at a /clear an Agent-tool subagent still working",
+  "note": "fx13-clear, 2026-11-28"
+ },
+ {
+  "name": "fx13-clear D1261 [2]: a /clear's link does not carry the Agent tool's live subagents",
+  "file": "src/session-ends.ts",
+  "find": "carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null, { agentTool: true })",
+  "replace": "carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "at a /clear an Agent-tool subagent still working",
+  "note": "fx13-clear, 2026-11-28"
+ },
+ {
+  "name": "fx13-clear D1261 [3]: the carry takes the Agent tool's subagents only without agentTool",
+  "file": "src/persistence/session-registry.ts",
+  "find": "const which = o.agentTool === true ? ''",
+  "replace": "const which = o.agentTool !== true ? ''",
+  "test": "tests/agent-subagent-across-clear.test.ts",
+  "filter": "migration 050",
+  "note": "fx13-clear, 2026-11-28"
+ },
+ {
+  "name": "fx13-clear D1261 [4]: the session's exit leaves a carried Agent-tool subagent live",
+  "file": "src/session-ends.ts",
+  "find": "carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null, { agentTool: true })",
+  "replace": "carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)",
+  "test": "tests/agent-subagent-across-clear.test.ts",
+  "filter": "exits before it stops",
+  "note": "fx13-clear, 2026-11-28"
+ },
+ {
+  "name": "fx13-clear D1261 [5]: a resume after the /clear registers a second lane",
+  "file": "src/session-ends.ts",
+  "find": "carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null, { agentTool: true })",
+  "replace": "carryHeldWork(db, predecessor, successor, startedElsewhere ? at : null)",
+  "test": "tests/agent-subagent-across-clear.test.ts",
+  "filter": "revived in its one lane",
+  "note": "fx13-clear, 2026-11-28"
  }
 ]

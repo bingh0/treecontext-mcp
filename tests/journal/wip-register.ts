@@ -325,11 +325,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    nothing (the doctor reads "none ... no finding of the check"); the
     //    scenario's condition (a result the journal cannot tell) does not arise
     //    with this client, for the owner;
-    //  - D637's Agent-tool subagent at a /clear (clear-with-agent-subagent-and-
-    //    workflow): the client does NOT stop it (it goes on under the new
-    //    session id and ends with its own stop events), and the build keeps it
-    //    "not yet ended" (a subagent started in the message that launched a
-    //    workflow is a waiting lane, kept at a /clear), for the owner;
+    //  - (D637's Agent-tool subagent at a /clear: re-ruled by D1261, built and
+    //    bound by unit fx13-clear, 2026-11-28, from agent-alone-across-clear,
+    //    2.1.332: left not yet ended, carried, ends in its one lane;)
     //  - D542's run a brief names (main-agent-closes-run-under-brief): the
     //    echo the client sent names the node the RECORDED store wrote; the
     //    store under test answers the same call with a node of its own, so the
@@ -465,7 +463,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    records tie to one subagent (0.1.0-beta.4 journaled every subagent
     //    of a type under one writer). Row 349|5 is an extreme size (D665).
     scenarios: [
-      "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
