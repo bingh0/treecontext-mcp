@@ -573,7 +573,9 @@ the visionary ratified on 2026-11-01, D345).
   return. [ruled: D1363] The gate's rulings sharpen it: a
   key the hooks door inferred from the role's newest brief never
   triggers the send-back, only a key the leg wrote under does [ruled:
-  D326]; a brief is in effect until a newer one for the same role and
+  D326], a workflow's subagent under a brief included, its start naming
+  who will checkpoint the key and that its first write under a key of
+  the run makes that key its own [ruled: D1491, D1492]; a brief is in effect until a newer one for the same role and
   key supersedes it or its run closes [ruled: D327]; a hooks-door leg
   that is cut is known cut at its session's next start, resume or
   clear, as the hook already retires subagents left live [ruled:

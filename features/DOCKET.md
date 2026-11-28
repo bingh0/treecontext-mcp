@@ -8338,7 +8338,7 @@ D1491 2026-11-28 [V] amends D810
 
 D1492 2026-11-28 [I]
   resp:  the ask at its start that `D583` promises a workflow subagent under a brief and a key is the line its first moment carries naming the role its brief names as the one who will checkpoint the key at the end, beside the line, while its key is only inferred, that its first write under a key of the run makes that key its own; no line asking for a summary of its own is added; the reworded scenario of `D485` asserts both lines and names the reviewer, the agent type of the recording it binds from (`D693`) [I]
-  ->     boundary
+  ->     structural
   serves: N33 N34
   touches: D583 D485 D1491 D693
 # the builder's proposal of unit fx18-workflows (debt round 8) for the owner's read: the ruling of `D1491` says a briefed subagent is sent back for its checkpoint and does not say what it is asked at its start; the scenario said "asks it to end with a summary of its own", and no line of the build says that; the first moment's checkpointer line (`src/first-moment.ts`) is the ask for every briefed leg, an inferred key included, as the ruling's adversarial review found (`held-attack-J.md`, finding 4); the promise is not made smaller: the start names who will checkpoint and how its key becomes its own, which the old words left unsaid
