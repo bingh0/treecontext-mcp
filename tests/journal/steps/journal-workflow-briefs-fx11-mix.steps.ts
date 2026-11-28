@@ -1,21 +1,17 @@
 /**
- * journal-workflow-briefs, unit fx11-mix: a brief for `general-purpose`
- * reaches its subagents outside a workflow and inside one (D534), from
- * r-legs (2.1.332) and agent-tool-background-return (2.1.327).
+ * journal-workflow-briefs: a brief for `general-purpose` reaches its
+ * subagents outside a workflow and inside one (D534), from r-legs-gp
+ * (2.1.332) alone (D1338: it was a join of r-legs and
+ * agent-tool-background-return until then).
  *
- * r-legs is one session: three briefs of the main agent (for the types
- * general-purpose, reviewer and builder, run "login-rework", keys "gp",
- * "review", "build"), two Agent-tool subagents (a reviewer and a builder:
- * the recorded Agent-tool subagents are not of the type general-purpose)
- * and a workflow whose one subagent is a `general-purpose` that writes a
- * checkpoint. The Agent-tool half of the scenario therefore comes from the
- * other recording, agent-tool-background-return, whose one Agent-tool
- * subagent is a `general-purpose` one: its start is fired in the r-legs
- * session (the one rewrite of the replay is the session id, as
- * journal-workflows does for the same recording). Only the gp brief is
- * written, by the recorded insert through this build's server at its
+ * r-legs-gp is one session typed by a script: three briefs of the main
+ * agent (for the types general-purpose, reviewer and builder, run
+ * "login-rework", keys "gp", "review", "build"), three Agent-tool subagents
+ * (a general-purpose one, a reviewer and a builder) and a workflow whose one
+ * subagent is a `general-purpose` that writes a checkpoint. Only the gp brief
+ * is written, by the recorded insert through this build's server at its
  * recorded moment (D802's bridge); so is the workflow subagent's
- * checkpoint. The other two recorded inserts are echoes the hooks make.
+ * checkpoint. The other recorded inserts are echoes the hooks make.
  */
 import { expect } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
@@ -24,13 +20,14 @@ import { mcpOver } from '../world.js'
 import { type RunWorld, stringSteps, openRunWorld, startContext } from '../run-world.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, type ReplayedEvent } from '../standins.js'
 import { drainStaging } from '../capture-harness.js'
-import { taskNotificationOf } from '../../../src/workflow-runs.js'
+import { taskNotificationOf, workflowLaunchOf } from '../../../src/workflow-runs.js'
 
 interface Fx11BriefsWorld extends RunWorld {
   gpb?: {
     events: Array<Record<string, unknown>>
     gp: string
     toolStart: string
+    toolStartAt: number
     contextOfTool?: string | null
     contextOfWorkflow?: string | null
     fired: ReplayedEvent[]
@@ -40,7 +37,7 @@ interface Fx11BriefsWorld extends RunWorld {
 }
 
 const VERSION = '2.1.332'
-const FILE = 'r-legs.ndjson'
+const FILE = 'r-legs-gp.ndjson'
 const sql = <T>(w: RunWorld, query: string, ...params: Array<string | number>): T[] => {
   const db = new DatabaseSync(w.dbPath!, { readOnly: true })
   try { return db.prepare(query).all(...params) as T[] } finally { db.close() }
@@ -72,10 +69,15 @@ export const workflowBriefsFx11MixDefiner = (reg: Registry<Fx11BriefsWorld>): vo
     const gpAt = events.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert'
       && (e['tool_input'] as { metadata?: Record<string, unknown> }).metadata?.['brief_for'] === 'general-purpose')
     expect(events[gpAt]!['tool_input']).toMatchObject({ content: BRIEF_TEXT, metadata: { kind: 'brief', run: 'login-rework', key: 'gp', brief_for: 'general-purpose' } })
-    const tool = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
-    const toolStart = tool.find((e) => e['hook_event_name'] === 'SubagentStart')!
-    expect(toolStart['agent_type']).toBe('general-purpose')
-    const gp = events.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'general-purpose')!
+    // The two general-purpose starts of the one recording: the Agent tool's
+    // (before the workflow is launched) and the workflow's (after).
+    const launchAt = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null)
+    const starts = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'general-purpose' ? [i] : []))
+    expect(starts, 'one general-purpose start by the Agent tool, one by the workflow').toHaveLength(2)
+    const [toolStartAt, gpStartAt] = starts as [number, number]
+    expect([toolStartAt < launchAt, gpStartAt > launchAt]).toEqual([true, true])
+    const toolStart = events[toolStartAt]!
+    const gp = events[gpStartAt]!
     const checkpointAt = events.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['agent_id'] === gp['agent_id'] && e['tool_name'] === 'mcp__treecontext__treecontext_insert')
     const resultAt = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.status === 'completed')
     expect([checkpointAt, resultAt].every((n) => n > 0)).toBe(true)
@@ -86,9 +88,9 @@ export const workflowBriefsFx11MixDefiner = (reg: Registry<Fx11BriefsWorld>): vo
     if (own !== undefined) w.client = own
     else delete w.client
     from = 0
-    w.gpb = { events, gp: String(gp['agent_id']), toolStart: String(toolStart['agent_id']), fired: [], resultAt, checkpointAt }
-    // The session to the end of its first turn: the briefs, the gp one written.
-    const second = events.findIndex((e, i) => i > 0 && e['hook_event_name'] === 'UserPromptSubmit')
+    w.gpb = { events, gp: String(gp['agent_id']), toolStart: String(toolStart['agent_id']), toolStartAt, fired: [], resultAt, checkpointAt }
+    // The session to the first turn's stop: the briefs, the gp one written.
+    const second = events.findIndex((e, i) => i > 0 && e['hook_event_name'] === 'UserPromptSubmit' && i > gpAt + 1)
     await insertThrough(w, gpAt)
     w.gpb.fired.push(...upTo(w, second - 1))
     await drainStaging(w)
@@ -96,13 +98,14 @@ export const workflowBriefsFx11MixDefiner = (reg: Registry<Fx11BriefsWorld>): vo
 
   define(/^the main agent starts a `general-purpose` subagent through the Agent tool, and a workflow starts a `general-purpose` subagent that writes checkpoint number 1 under the key "gp" and its result arrives$/, async (w) => {
     const g = w.gpb!
-    // The Agent-tool half: agent-tool-background-return's start, in this session.
-    const tool = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
-    const startAt = tool.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
-    const toolFired = replayRecordedSession(w, tool, { sessionId: String(g.events[0]!['session_id']), lines: (l) => l === startAt })
-    expect(toolFired.map((f) => f.hooks)).toEqual([['subagent-start']])
-    g.contextOfTool = startContext(toolFired[0]!.stdout.join(''))
+    // The Agent-tool half: the recording's own start of its general-purpose subagent.
+    const toolFired = upTo(w, g.toolStartAt)
+    const toolStart = toolFired.find((f) => f.line === g.toolStartAt)!
+    expect(toolStart.hooks).toEqual(['subagent-start'])
+    g.contextOfTool = startContext(toolStart.stdout.join(''))
+    g.fired.push(...toolFired)
     // The workflow half: the rest of the session through the result, the gp subagent's checkpoint made through this build.
+    g.fired.push(...upTo(w, g.checkpointAt - 1))
     await insertThrough(w, g.checkpointAt)
     // What the server's drain lands before the result arrives, seconds later in the recording.
     g.fired.push(...upTo(w, g.resultAt - 1))
