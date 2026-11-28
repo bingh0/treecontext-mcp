@@ -140,5 +140,23 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the lines that never give way stay",
   "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
- }
+ },
+{
+ "name": "fx15 D556: the lane list reports a lane's end as its start (review7-rest A)",
+ "file": "src/search-aside.ts",
+ "find": "        ended_at: iso(l.settled_at),",
+ "replace": "        ended_at: iso(l.started_at),",
+ "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+ "filter": "the list of lanes with no summary is a request of its own",
+ "note": "fx15-rest fix round 2, 2026-11-28; the end read as the start, reading:338"
+},
+{
+ "name": "fx15 D556: the lane list reports 1 row for every lane (review7-rest B)",
+ "file": "src/search-aside.ts",
+ "find": "        rows: rows.get(laneRowKey(l)) ?? 0,",
+ "replace": "        rows: 1,",
+ "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+ "filter": "the list of lanes with no summary is a request of its own",
+ "note": "fx15-rest fix round 2, 2026-11-28; a constant for the count of rows, reading:338"
+}
 ]

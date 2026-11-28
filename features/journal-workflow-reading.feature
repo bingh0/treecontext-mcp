@@ -306,16 +306,23 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   # (2.1.328), "r3" workflow-structured-reply-fails-validation (2.1.327), "r7"
   # workflow-stall-restarts (2.1.327) and "r5"
   # session-killed-with-workflow-running (2.1.328); each is received on the
-  # clock of its own time of day, so that a time narrows.
+  # clock of its own time of day, so that a time narrows; the lines of "r3"
+  # arrive a minute apart, so that its lane's start and its end read
+  # different minutes. Literals reworded (D693), old beside new: "agent-a33"
+  # -> "val-fail"; "reviewer" -> "workflow-subagent"; run "r7" -> "r3"; end
+  # 14:20 -> 14:18 (the first rewording read 14:10 and could not tell an end
+  # from a start); 48 rows -> 1 row (the count is read from the store's own
+  # rows by SQL, for every lane); 349 lanes -> 16; the window 14:00 to 14:30
+  # -> 14:05 to 14:15.
   @D556
   Scenario: the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome
     Given a store holding 16 subagent lanes that have no summary
-    And among them "val-fail" of the type "workflow-subagent" in the run "r3", started at 14:10 and ended at 14:10 holding 1 row, stopped leaving no summary
+    And among them "val-fail" of the type "workflow-subagent" in the run "r3", started at 14:10 and ended at 14:18 holding 1 row, stopped leaving no summary
     And a lane of the type "workflow-subagent" started at 14:00 and a lane of the type "limited3" started at 14:05, both with no summary
     And 3 of them in the run "r5" not yet ended and 8 in "r7" ended without a stop event
     And 2 of them labeled "try-1-395"
     When the main agent asks for the list of lanes that have no summary, narrowed to 14:05 to 14:15 and the agent type "workflow-subagent"
-    Then the main agent receives "val-fail" with its type "workflow-subagent", its run "r3", its start 14:10 and end 14:10, 1 row and the outcome "stopped leaving no summary"
+    Then the main agent receives "val-fail" with its type "workflow-subagent", its run "r3", its start 14:10 and end 14:18, 1 row and the outcome "stopped leaving no summary"
     And the main agent receives no lane that started outside 14:05 to 14:15 or of another type
     And the list the main agent receives holds "val-fail" and neither the "workflow-subagent" lane started at 14:00 nor the "limited3" lane started at 14:05
     When the main agent asks for the list of lanes that have no summary, narrowed to the run "r7" and the outcome "ended without a stop event"

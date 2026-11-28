@@ -10,8 +10,9 @@
  *            (type "limited") and "bad-model", both ended with no stop;
  *      "r2"  workflow-turn-limits-3-and-6 (2.1.328), at 14:05: the types
  *            "limited3" and "limited6", ended with no stop;
- *      "r3"  workflow-structured-reply-fails-validation (2.1.327), at
- *            14:10: "val-fail", stopped leaving no summary;
+ *      "r3"  workflow-structured-reply-fails-validation (2.1.327), from
+ *            14:05, a minute a line: "val-fail", started at 14:10 and
+ *            ended at 14:18, stopped leaving no summary;
  *      "r7"  workflow-stall-restarts (2.1.327), at 14:30: eight lanes ended
  *            with no stop, two of them the stalled attempts of one piece,
  *            both labeled "try-1-395";
@@ -28,6 +29,7 @@
 import { expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { RECORDED_HOOK_EVENTS, recordedSession, recordedSessionWithout, replayRecordedSession, clientRunFilesBeside, briefAsAnEarlierBuildWrote } from '../standins.js'
@@ -52,10 +54,10 @@ interface Fx15World extends WorkflowReadingWorld, WorkflowOutageWorld {
   }
 }
 
-const RECORDINGS: Array<{ name: string; version: string; file: string; hour: number; minute: number }> = [
+const RECORDINGS: Array<{ name: string; version: string; file: string; hour: number; minute: number; every?: number }> = [
   { name: 'r1', version: '2.1.327', file: 'workflow-subagent-endings.ndjson', hour: 14, minute: 0 },
   { name: 'r2', version: '2.1.328', file: 'workflow-turn-limits-3-and-6.ndjson', hour: 14, minute: 5 },
-  { name: 'r3', version: '2.1.327', file: 'workflow-structured-reply-fails-validation.ndjson', hour: 14, minute: 10 },
+  { name: 'r3', version: '2.1.327', file: 'workflow-structured-reply-fails-validation.ndjson', hour: 14, minute: 5, every: 60 },
   { name: 'r7', version: '2.1.327', file: 'workflow-stall-restarts.ndjson', hour: 14, minute: 30 },
   { name: 'r5', version: '2.1.328', file: 'session-killed-with-workflow-running.ndjson', hour: 15, minute: 10 },
 ]
@@ -84,6 +86,15 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
     return reply['list_lanes_with_no_summary'] as { count: number; lanes: Listed[] }
   }
 
+  /** How many rows the store itself holds for a lane, by SQL on its nodes:
+   *  never the product's own count. */
+  const storeRowsOf = (w: Fx15World, agentId: string): number => {
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      return Number((db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?`).get(agentId) as { n: number }).n)
+    } finally { db.close() }
+  }
+
   const laneBy = (w: Fx15World, pick: (l: Listed) => boolean, what: string): Listed => {
     const found = state(w).all.filter(pick)
     expect(found, `exactly one lane is ${what}`).toHaveLength(1)
@@ -101,9 +112,11 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
       expect(launch.length, `${r.file} launches one workflow`).toBe(1)
       runs[r.name] = launch[0]!.run
       // Each line reaches its hook a second after the one before (D653's
-      // clock): a stop after its start, a settlement after its stop.
+      // clock): a stop after its start, a settlement after its stop. The
+      // recording of "r3" a minute after, so that its lane's start and end
+      // read different minutes.
       const from = yesterdayLocal(r.hour, r.minute)
-      for (let i = 0; i < events.length; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: clockAt(from + i) })
+      for (let i = 0; i < events.length; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: clockAt(from + i * (r.every ?? 1)) })
       await drainStaging(w)
       asker = String(events[0]!['session_id'])
     }
@@ -111,9 +124,14 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
     const all = await list(w, {})
     expect(all.count, `the lanes the store lists with no summary: ${all.lanes.map((l) => [l.type, l.label?.text, l.run, l.started_at, l.outcome].join(' ')).join('\n')}`).toBe(Number(n))
     w.f15.all = all.lanes
+    // The count of rows of every lane is the store's own, and not every
+    // lane holds 1: a count that were a constant would fail here.
+    const counts = all.lanes.map((l) => storeRowsOf(w, l.agent_id))
+    all.lanes.forEach((l, i) => expect(l.rows, `${l.agent_id}'s rows, the store holds ${String(counts[i])}`).toBe(counts[i]))
+    expect(counts.some((c) => c !== 1), `a lane whose count is not 1 (counts ${counts.join(',')})`).toBe(true)
   })
 
-  reg.define(/^among them "(val-fail)" of the type "([^"]+)" in the run "(r3)", started at (14:10) and ended at (14:10) holding (1) row, stopped leaving no summary$/, (w: Fx15World, label: unknown, type: unknown, run: unknown, start: unknown, end: unknown, rows: unknown) => {
+  reg.define(/^among them "(val-fail)" of the type "([^"]+)" in the run "(r3)", started at (14:10) and ended at (14:18) holding (1) row, stopped leaving no summary$/, (w: Fx15World, label: unknown, type: unknown, run: unknown, start: unknown, end: unknown, rows: unknown) => {
     const f = state(w)
     const lane = laneBy(w, (l) => l.label?.text === `"${String(label)}"`, `labeled "${String(label)}"`)
     expect(lane.type).toBe(String(type))
@@ -121,6 +139,7 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
     expect(hhmm(lane.started_at)).toBe(String(start))
     expect(hhmm(lane.ended_at)).toBe(String(end))
     expect(lane.rows).toBe(Number(rows))
+    expect(storeRowsOf(w, lane.agent_id), 'the store\'s own rows of the lane').toBe(Number(rows))
     expect(lane.outcome).toBe('stopped leaving no summary')
   })
 
@@ -164,7 +183,7 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
     return r!
   }
 
-  reg.define(/^the main agent receives "(val-fail)" with its type "([^"]+)", its run "(r3)", its start (14:10) and end (14:10), (1) row and the outcome "([^"]+)"$/, (w: Fx15World, label: unknown, type: unknown, run: unknown, start: unknown, end: unknown, rows: unknown, outcome: unknown) => {
+  reg.define(/^the main agent receives "(val-fail)" with its type "([^"]+)", its run "(r3)", its start (14:10) and end (14:18), (1) row and the outcome "([^"]+)"$/, (w: Fx15World, label: unknown, type: unknown, run: unknown, start: unknown, end: unknown, rows: unknown, outcome: unknown) => {
     const r = replied(w)
     const lane = r.lanes.find((l) => l.label?.text === `"${String(label)}"`)
     expect(lane, 'the lane is on the list').toBeDefined()
@@ -173,6 +192,7 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
     expect(hhmm(lane!.started_at)).toBe(String(start))
     expect(hhmm(lane!.ended_at)).toBe(String(end))
     expect(lane!.rows).toBe(Number(rows))
+    expect(lane!.rows, 'the store\'s own rows of the lane').toBe(storeRowsOf(w, lane!.agent_id))
     expect(lane!.outcome).toBe(String(outcome))
   })
 
