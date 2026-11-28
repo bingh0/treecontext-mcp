@@ -120,6 +120,8 @@ export const workflowReadingFx11MixDefiner = (reg: Registry<Fx11World>): void =>
     await drainStaging(w)
     // The result arrives: the line the journal emits beside it is kept.
     w.beside = emittedBeside(replayRecordedSession(w, events, { lines: (l) => l === wf.resultLine }), wf.resultLine)
+    // The brief the Given names: one row, for the type of the one subagent under it.
+    expect(readerOf(w).prepare("SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief' AND json_extract(metadata_json, '$.run') = 'login-rework'").get()).toEqual({ n: Number(briefed) })
     w.mix = { agents, worker: out.sessionId!, writer: agents.reviewer, call: callAt }
   })
 
@@ -260,7 +262,6 @@ export const workflowReadingFx11MixDefiner = (reg: Registry<Fx11World>): void =>
     expect(reply.legs).toEqual([])
     // The store holds the workflow's run beside r1 (its lanes and its checkpoint), none of it in this reply.
     expect(readerOf(w).prepare("SELECT COUNT(*) AS n FROM session_registry WHERE workflow_run = ?").get(w.hr!.run)).toEqual({ n: 3 })
-    // step-lint: allow unearned-absence -- the Given put the workflow's run, its lanes and its checkpoint in this store; the assertion above reads them there
     for (const needle of [w.hr!.run, ...w.hr!.lanes, 'reviewer 1 checked']) expect(JSON.stringify(reply)).not.toContain(needle)
   })
 
@@ -287,7 +288,6 @@ export const workflowReadingFx11MixDefiner = (reg: Registry<Fx11World>): void =>
     ].sort())
     // The skeleton carries no lane's captured calls: the store holds them.
     expect(readerOf(w).prepare("SELECT COUNT(*) AS n FROM nodes WHERE content LIKE '%echo d1%'").get()).toEqual({ n: 1 })
-    // step-lint: allow unearned-absence -- the assertion above reads the Bash call "echo d1" in the store
     expect(f.nodes.filter((x) => x.content.includes('echo d1'))).toEqual([])
   })
 
