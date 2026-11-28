@@ -1,0 +1,92 @@
+[
+ {
+  "name": "fx14-tidy D908 guard: a resume of a session found gone is read as a /restart",
+  "file": "src/session-ends.ts",
+  "find": "  return row !== undefined && row.ended === null\n}",
+  "replace": "  return row !== undefined && (row.ended === null || row.ended === 'gone')\n}",
+  "test": "tests/hooks/session-start-restart.test.ts",
+  "filter": "found gone",
+  "note": "fx14-tidy, 2026-11-28; review5-clear NOTE 1"
+ },
+ {
+  "name": "fx14 D498: a relaunch's line prints another label for the earlier attempt",
+  "file": "src/workflow-result-line.ts",
+  "find": "    text += ` (label ${q(subagent.label)})`",
+  "replace": "    text += ` (label ${q(subagent.toolCalls === 0 ? 'other' : subagent.label)})`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a relaunch's result",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet's line of a run drops the run's label",
+  "file": "src/packet-runs.ts",
+  "find": "return label === null ? 'label unknown'",
+  "replace": "return label === null || label !== null ? 'label unknown'",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet's line of a run counts one subagent too many not yet ended",
+  "file": "src/packet-runs.ts",
+  "find": "${r.notYetEnded.length} not yet ended, ${r.noStop} gave no stop",
+  "replace": "${r.notYetEnded.length + 1} not yet ended, ${r.noStop} gave no stop",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet's line of a run gives another moment for the last event heard",
+  "file": "src/packet-runs.ts",
+  "find": "`last heard from at ${heardAt(r.lastHeard, nowSec)}`",
+  "replace": "`last heard from at ${heardAt(r.lastHeard - 7200, nowSec)}`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet names only the later subagents not yet ended",
+  "file": "src/packet-runs.ts",
+  "find": "r.notYetEnded.slice(0, k).map(pointer)",
+  "replace": "r.notYetEnded.slice(1, k).map(pointer)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet names a subagent not yet ended without its label",
+  "file": "src/packet-runs.ts",
+  "find": "return s.label === null ? s.id :",
+  "replace": "return s.label === null || s.label !== null ? s.id :",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet's line of a run says the client's status word",
+  "file": "src/packet-runs.ts",
+  "find": "still open: ${plural(r.total, 'subagent')}",
+  "replace": "still open (the client says running): ${plural(r.total, 'subagent')}",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet names the subagents that ended",
+  "file": "src/packet-runs.ts",
+  "find": "notYetEnded: census.subagents.filter((s) => s.outcome === 'live')",
+  "replace": "notYetEnded: census.subagents.filter((s) => s.outcome === 'live' || s.outcome !== 'live')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ },
+ {
+  "name": "fx14 D491: the packet's line on how to read a run is not there",
+  "file": "src/packet-runs.ts",
+  "find": "const READ_LINE = \"Read a run:",
+  "replace": "const READ_LINE = \"Read the run:",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx14-tidy, 2026-11-28"
+ }
+]
