@@ -217,27 +217,28 @@ Feature: Forks — a session the client starts as a fork of another, linked by e
     And an agent that reads the run "r1" sees it finished, closed at the moment its result arrived in the session "S1", with 3 lanes, each registered in the session "S1"
     And a reader of the store by plain SQL finds no row of the run "r1" or of its subagents under the session "S2"
 
-  # Rests on no recording yet: waits for rec5e (a /fork with the workflow
-  # running, the copy attached, one prompt typed in it, left). Whether the
-  # copy's turn lists the original's workflow is not known; the rule gives
-  # one reading for both. Replay: per-session client.
+  # Rests on rec5e (a /fork with the workflow running, the copy attached,
+  # one prompt typed in it, left): on 2.1.330 the copy's list of background
+  # tasks names none of the original's work, so the scenario has the one
+  # reading, a list naming no task. A list naming the original's workflow
+  # running was never shown by the client and its row is dropped (D1329).
+  # Replay: per-session client.
   @D865
-  Scenario Outline: a copy's turn while the original's workflow runs, its list of background tasks <list>, neither carries nor judges the original's run
+  Scenario: a copy's turn while the original's workflow runs, its list of background tasks naming no task, neither carries nor judges the original's run
     Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" recorded as forked from "S1" as a copy from its first event on
-    When the developer types a prompt in the session "S2" and its turn ends, its list of background tasks <list>
+    When the developer types a prompt in the session "S2" and its turn ends, its list of background tasks naming no task
     Then an agent that reads the run "r1" sees it open in the session "S1", with "s2" and "s3" each "not yet ended", not "stopped before finishing"
     And a reader of the store by plain SQL finds no row of the run "r1" or of its subagents under the session "S2"
 
-    Examples:
-      | list                                   |
-      | naming the original's workflow running |
-      | naming no task                         |
-
-  # Rows 1 and 2 rest on no recording yet: rec5e binds the claude stop row
-  # (the copy stopped before the result); the exit row would need a /fork,
-  # then an exit typed in the copy, before the result. Row 3 rests on none:
-  # replay with the client ended by the test, the copy under a stand-in of
-  # its own, then a later session's start. Replay: per-session client.
+  # Rows 1 and 2 rest on recordings: rec5e binds the claude stop row (the
+  # copy stopped before the result); the exit row binds from a copy made by
+  # `claude --resume <original> --fork-session` and exited with /exit in it
+  # (fork-session-copy-exit-while-workflow-running, 2.1.332), because a copy
+  # made by /fork, attached from a second terminal and exited there, fires
+  # no session end (the client detaches to its agent list; rec-b6-r-copy-exit,
+  # D1328). Row 3 rests on none: replay with the client ended by the test,
+  # the copy under a stand-in of its own, then a later session's start.
+  # Replay: per-session client.
   @D866
   Scenario Outline: a copy that <ending> while the original's workflow runs stops nothing of the original's
     Given a workflow whose run "r1" in the session "S1" has "s2" and "s3" "not yet ended", and the session "S2" recorded as forked from "S1" as a copy from its first event on
