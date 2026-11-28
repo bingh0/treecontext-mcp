@@ -557,13 +557,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // D500's next number and its default subagents, and D549's outline
     // bound from 2b, each recorded reviewer's treecontext_insert made
     // through this build's server at its recorded moment (D802's bridge).
+    // The D505 outline bound whole by fx13-text-reading (2026-11-28, D1327):
+    // 1 reviewer among 3 (the first launch of recording 2b) and 2 among 2
+    // (its third launch).
     // Held:
     //  - D549's 64 reviewers each sent back once: an extreme size (D665),
     //    and whether a reviewer of an inferred key is sent back at all is
     //    deferred to after the release (D810, against D326).
     scenarios: [
       "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
-      "an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result",
     ],
   },
   {
@@ -678,22 +680,19 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // is the canary that turns when one is built.
     scenarios: [
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
-      "the line beside a run's result names the subagents worth a look and counts the rest",
-      "the line beside the result stays under 3000 characters where naming every subagent would take <full>",
-      "a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late",
+      "the line beside a relaunch's result says how many subagents were replayed and how many ran, and names the earlier attempt that never stopped",
+      "the line beside a result names a subagent under a brief and one that ended without a stop event, and counts a worker apart",
+      "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+      "a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later",
       "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",
-      "subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole",
-      "when the briefs' one line is not enough, the named subagents give way to counts",
-      "with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line",
+      "with 6 runs stuck open for days the most recently heard from are named and the others counted in one line",
       "the lines that never give way stay while the briefs and the named subagents do",
-      "a read of a run too large to list counts the subagents that ended with a summary and says how to read them",
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
       "a default subagent in a workflow of 3 searches its own lane and its launch",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
-      "breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted",
       "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",
       "the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome",
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
@@ -737,14 +736,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   //  - a copy that ends while the original's workflow runs: row 1 (claude
   //    stop) binds from rec5e and row 3 (killed) with the copy's client
   //    ended by the test; row 2 (an exit typed in the copy) has no recording;
-  {
-    feature: 'journal-forks',
-    reason: 'The fork unit is built (D860, D861, D862 and the rulings beside them); the scenarios named here wait for a recording that joins a /clear and a /branch, or hold outline rows no recording holds (the comment above). Leaves when they bind.',
-    ruledOn: '2026-11-21',
-    scenarios: [
-      "a copy's turn while the original's workflow runs, its list of background tasks <list>, neither carries nor judges the original's run",
-    ],
-  },
+  // journal-forks left this register on 2026-11-28 (fx13-text-reading): the
+  // last scenario, a copy's turn while the original's workflow runs, had
+  // one row no recording holds (a list naming the original's workflow); the
+  // owner dropped it (D1329, item 2b.9) and the row naming no task is bound.
 ]
 
 /** The runner's wip entries for every ruling: the feature's stem while

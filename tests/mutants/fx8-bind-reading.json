@@ -5,7 +5,7 @@
   "find": "text += `, under the brief of the run ${q(subagent.brief.run)}`",
   "replace": "text += `, under the brief of the run ${q(subagent.brief.key ?? '')}`",
   "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
-  "filter": "an unrelated launch of 1 subagents",
+  "filter": "an unrelated launch of 3 subagents",
   "note": "fx8-bind-reading, 2026-11-27"
  },
  {
@@ -14,7 +14,7 @@
   "find": "text += `, ${checkpointText(subagent.brief.checkpoints)} there`",
   "replace": "text += `, ${checkpointText([])} there`",
   "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
-  "filter": "an unrelated launch of 1 subagents",
+  "filter": "an unrelated launch of 3 subagents",
   "note": "fx8-bind-reading, 2026-11-27"
  },
  {

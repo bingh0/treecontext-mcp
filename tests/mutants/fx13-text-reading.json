@@ -1,0 +1,20 @@
+[
+ {
+  "name": "fx13 D505: the line beside a result names every subagent that ended with a summary, the defaults among the reviewers",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (subagent.outcome !== 'summary' || subagent.brief !== null || true) {",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an unrelated launch of 3 subagents",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D505: the line beside a result names only the first of two reviewers",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (mentions.length < 1 && (subagent.outcome !== 'summary' || subagent.brief !== null)) {",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an unrelated launch of 2 subagents",
+  "note": "fx13-text-reading, 2026-11-28"
+ }
+]

@@ -976,17 +976,23 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     w.brief = { run: 'login-rework', key: 'login-form' }
   })
 
-  define(/^a workflow that has nothing to do with "login-rework" starts (1) subagents of the type "reviewer" among its (1), each writing a checkpoint, and its result arrives$/, async (w, reviewers, among) => {
-    const launch = launchOf2b(w, 1, Number(reviewers), Number(among) - Number(reviewers))
+  // The two rows (D1327): 1 reviewer among 3 (the first launch of recording
+  // 2b: a reviewer beside 2 default subagents) and 2 reviewers among 2 (its
+  // third launch).
+  define(/^a workflow that has nothing to do with "login-rework" starts (1|2) subagents of the type "reviewer" among its (3|2), each writing a checkpoint, and its result arrives$/, async (w, reviewers, among) => {
+    const launch = launchOf2b(w, Number(reviewers) === 1 ? 0 : 2, Number(reviewers), Number(among) - Number(reviewers))
     expect(launch.run, 'the launch is not the brief\'s run').not.toBe(w.brief!.run)
     await replayLaunch(w, launch)
     expect(writtenBy(w, launch).size, 'the reviewer wrote through this build').toBe(Number(reviewers))
   })
 
-  define(/^the line beside the workflow's result names each of the (1) reviewers by its id with the run "login-rework" and the checkpoint number it wrote there$/, (w, n) => {
+  define(/^the line beside the workflow's result names each of the (1|2) reviewers by its id with the run "login-rework" and the checkpoint number it wrote there$/, (w, n) => {
     const line = besideTheResult(w)
     const wrote = [...writtenBy(w, w.launch!).entries()]
     expect(wrote).toHaveLength(Number(n))
+    // the reviewers are picked out from the launch's other subagents: no
+    // default subagent of it, which ended with a summary under no brief, is named
+    for (const d of w.launch!.defaults) expect(line, `the default subagent "${d}" is not named`).not.toContain(`"${d}"`)
     for (const [reviewer, node] of wrote) {
       expect(numberOf(w, node)).toBeGreaterThan(0)
       expect(line).toContain(`"${reviewer}"`)
