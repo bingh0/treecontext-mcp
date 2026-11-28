@@ -173,12 +173,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   Scenario: the lines that never give way stay while the briefs and the named subagents do
     Given the main lane's chapter summary "plan: wire the login form; next: write its tests" and its newest bookmark "at: CSRF test failing in login.test"
     And a finding of the field check not yet said, the run "r5" stopped unfinished since the last session, the run "r6" whose record was completed late, and the brief "login-form" no longer handed out
-    And 5 briefs in effect and the workflow run "r7" still open with 400 subagents not yet ended
+    And 5 briefs in effect and the workflow run "r7" still open with 2 subagents not yet ended
     And the packet does not fit even with the briefs as one line
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent carries the chapter summary and the bookmark whole, followed by 4 lines: the finding of the field check, the run "r5" stopped unfinished, the run "r6" completed late, and the brief "login-form" no longer handed out
     And the packet gives the briefs in effect as one line: 5 in effect, the age of the oldest, and that the status lists them
-    And the packet names the run "r7" with its counts, naming subagents not yet ended in turn until one more would bring the packet to 3000 characters and counting the others, the named and the counted together making 400, below those 4 lines
+    And the packet names the run "r7" with its counts, naming subagents not yet ended in turn until one more would bring the packet to 3000 characters and counting the others, the named and the counted together making 2, below those 4 lines
 
   @D522
   Scenario Outline: a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers
@@ -293,21 +293,29 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | 0         | 0        | that no subagent lane of this session's chain lacks a summary, and nothing on how to list any                                                   |
       | 3         | 3        | 3 subagent lanes of this session's chain have no summary, 3 of them not yet ended, and how to list them, the list reaching the whole store     |
 
+  # Bound from five recordings in one store (D693): the run "r1" is
+  # workflow-subagent-endings (2.1.327), "r2" workflow-turn-limits-3-and-6
+  # (2.1.328), "r3" workflow-structured-reply-fails-validation (2.1.327), "r7"
+  # workflow-stall-restarts (2.1.327) and "r5"
+  # session-killed-with-workflow-running (2.1.328); each is received on the
+  # clock of its own time of day, so that a time narrows.
   @D556
   Scenario: the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome
-    Given a store holding 349 subagent lanes that have no summary
-    And among them "agent-a33" of the type "reviewer" in the run "r7", started at 14:05 and ended at 14:20 holding 48 rows, stopped leaving no summary
-    And a lane of the type "reviewer" started at 15:10 and a lane of the type "tester" started at 14:10, both with no summary
-    And 3 of them in the run "r7" not yet ended and 4 in "r7" ended without a stop event
-    And 2 of them labeled "security pass"
-    When the main agent asks for the list of lanes that have no summary, narrowed to 14:00 to 14:30 and the agent type "reviewer"
-    Then the main agent receives "agent-a33" with its type "reviewer", its run "r7", its start 14:05 and end 14:20, 48 rows and the outcome "stopped leaving no summary"
-    And the main agent receives no lane that started outside 14:00 to 14:30 or of another type
-    And the list the main agent receives holds "agent-a33" and neither the "reviewer" lane started at 15:10 nor the "tester" lane started at 14:10
+    Given a store holding 16 subagent lanes that have no summary
+    And among them "val-fail" of the type "workflow-subagent" in the run "r3", started at 14:10 and ended at 14:10 holding 1 row, stopped leaving no summary
+    And a lane of the type "workflow-subagent" started at 14:00 and a lane of the type "limited3" started at 14:05, both with no summary
+    And 3 of them in the run "r5" not yet ended and 8 in "r7" ended without a stop event
+    And 2 of them labeled "try-1-395"
+    When the main agent asks for the list of lanes that have no summary, narrowed to 14:05 to 14:15 and the agent type "workflow-subagent"
+    Then the main agent receives "val-fail" with its type "workflow-subagent", its run "r3", its start 14:10 and end 14:10, 1 row and the outcome "stopped leaving no summary"
+    And the main agent receives no lane that started outside 14:05 to 14:15 or of another type
+    And the list the main agent receives holds "val-fail" and neither the "workflow-subagent" lane started at 14:00 nor the "limited3" lane started at 14:05
     When the main agent asks for the list of lanes that have no summary, narrowed to the run "r7" and the outcome "ended without a stop event"
-    Then the main agent receives the 4 lanes of "r7" that ended without a stop event and no other
-    When the main agent asks for the list of lanes that have no summary, narrowed to the label "security pass"
-    Then the main agent receives the 2 lanes labeled "security pass" and no other
+    Then the main agent receives the 8 lanes of "r7" that ended without a stop event and no other
+    When the main agent asks for the list of lanes that have no summary, narrowed to the outcome "not yet ended"
+    Then the main agent receives the 3 lanes of "r5" and no other
+    When the main agent asks for the list of lanes that have no summary, narrowed to the label "try-1-395"
+    Then the main agent receives the 2 lanes labeled "try-1-395" and no other
 
   @D554
   Scenario: a search that misses everywhere carries the count line alone, and more words find the record
