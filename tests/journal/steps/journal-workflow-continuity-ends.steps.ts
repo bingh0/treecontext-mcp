@@ -672,40 +672,51 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
   })
 
   // ── a session's end with another reason while its run is open (D649) ──
-  // terminal-branch-with-subagents-running (2.1.330): a workflow of 3, the
-  // first subagent stopped and "s2" and "s3" inside a call, when /branch
-  // ends the session with the reason "resume" (its SessionEnd, the
-  // recording's line 19). The recording is cut there: the branch's own
-  // session (its start with the source "fork" and every event after it)
-  // is not replayed, so what is read is the store at the end of the
-  // session the reason ended, before anything of the branch arrives. No
-  // recording holds a "logout" end with a workflow open; that row waits.
-  const BRANCHED = { version: '2.1.330', file: 'terminal-branch-with-subagents-running.ndjson' }
+  // One recording for each reason, the session cut after its SessionEnd:
+  //  - "resume": terminal-branch-with-subagents-running (2.1.330): a
+  //    workflow of 3, the first subagent stopped and "s2" and "s3" inside a
+  //    call, when /branch ends the session (its SessionEnd, line 19). The
+  //    branch's own session (its start with the source "fork" and every
+  //    event after it) is not replayed, so what is read is the store at the
+  //    end of the session the reason ended, before anything of the branch
+  //    arrives.
+  //  - "logout": logout-with-workflow (2.1.332, typed by a script): a
+  //    workflow of 3, "fast" stopped and "slow1" and "slow2" inside a call,
+  //    when /logout is typed; its SessionEnd is the last line and nothing
+  //    follows it (no stop, no notification).
+  // The Given does not know the reason, which only the When names, so the
+  // Given opens the world and the When replays the session up to the end,
+  // checks the Given's state (the run open, "s2" not yet ended) and then
+  // fires the end event.
+  const ENDED_BY: Record<string, { version: string; file: string }> = {
+    '"resume"': { version: '2.1.330', file: 'terminal-branch-with-subagents-running.ndjson' },
+    '"logout"': { version: '2.1.332', file: 'logout-with-workflow.ndjson' },
+  }
 
   reg.define(/^a session "S1" whose workflow's run "r1" is open, with the subagent "s2" "not yet ended"$/, async (w: WorkflowEndsWorld) => {
     await openCaptureWorld(w)
-    const events = recordedSession(BRANCHED.version, BRANCHED.file)
+  })
+
+  reg.define(/^the session "S1" ends and the client's session end event gives the reason ("resume"|"logout")$/, async (w: WorkflowEndsWorld, reason: unknown) => {
+    const rec = ENDED_BY[String(reason)]!
+    const events = recordedSession(rec.version, rec.file)
     const end = events.findIndex((e) => e['hook_event_name'] === 'SessionEnd')
     expect(events[end]!['session_id']).toBe(events[0]!['session_id'])
+    expect(`"${String(events[end]!['reason'])}"`).toBe(String(reason))
     fire(w, events, 0, end - 1, yesterdayLocal(10))
     await drainStaging(w)
     w.weRun = { ...workflowOf(events, end - 1), events: events.slice(0, end + 1) }
     w.weSessions = { S1: String(events[0]!['session_id']) }
+    // The Given's state, before the end event arrives.
     expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', w.weRun.names['s2']!)).toEqual([{ stopped_at: null, ended: null }])
     expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', w.weRun.run)).toEqual([{ ended_at: null, unlisted_at: null }])
-  })
-
-  reg.define(/^the session "S1" ends and the client's session end event gives the reason ("resume")$/, async (w: WorkflowEndsWorld, reason: unknown) => {
-    const events = w.weRun!.events
-    const end = events.length - 1
-    expect([events[end]!['hook_event_name'], `"${String(events[end]!['reason'])}"`]).toEqual(['SessionEnd', String(reason)])
     const at = yesterdayLocal(11)
     fire(w, events, end, end, at)
     await drainStaging(w)
     w.weAt = { ...w.weAt, end: endMomentOf(w, w.weSessions!['S1']!, at) }
   })
 
-  reg.define(/^an agent that reads the session "S1" sees it ended, with the reason "(resume)"$/, async (w: WorkflowEndsWorld, reason: unknown) => {
+  reg.define(/^an agent that reads the session "S1" sees it ended, with the reason "(resume|logout)"$/, async (w: WorkflowEndsWorld, reason: unknown) => {
     const read = await readSession(w, w.weSessions!['S1']!)
     expect(read['state']).toBe('ended')
     expect(read['ended_at']).toBe(new Date(w.weAt!['end']! * 1000).toISOString())

@@ -1234,7 +1234,7 @@ describe('a relaunch settles the earlier launch\'s unfinished subagents at its m
     w.store!.openWorkflowRun({ sessionId: session, launch: { run, taskId: task, label: run, transcriptDir: null }, at })
   }
 
-  it('the earlier launch\'s live lanes are settled at the relaunch by it; a stopped lane, a lane of the new launch, another run\'s and another session\'s are left as they were; the reply is kept', async () => {
+  it('the earlier launch\'s live lanes are settled at the relaunch by it; a stopped lane, a lane of the new launch (one starting at the relaunch\'s own moment too), another run\'s and another session\'s are left as they were; the reply is kept', async () => {
     const w = world()
     await openCaptureWorld(w)
     const reply = { tool: 'StructuredOutput', text: '{"answer":42}', cut: null }
@@ -1250,6 +1250,8 @@ describe('a relaunch settles the earlier launch\'s unfinished subagents at its m
       expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, reply, 16)).toBe(true)
       // A start of the new launch that reached the store before the launch's row.
       lane(db, 's1', 'n1', 'r1', 20.5)
+      // A start at exactly the relaunch's moment is the new launch's, not the earlier one's: the boundary is strict.
+      lane(db, 's1', 'n0', 'r1', 20)
     })
     launchOf(w, 's1', 'r1', 't2', 20)
     expect(endings(w.dbPath!)).toEqual([
@@ -1258,6 +1260,7 @@ describe('a relaunch settles the earlier launch\'s unfinished subagents at its m
       { agent_id: 'a3', ended: null, noticed_at: null, noticed_by: null },
       { agent_id: 'b1', ended: null, noticed_at: null, noticed_by: null },
       { agent_id: 'c1', ended: null, noticed_at: null, noticed_by: null },
+      { agent_id: 'n0', ended: null, noticed_at: null, noticed_by: null },
       { agent_id: 'n1', ended: null, noticed_at: null, noticed_by: null },
     ])
     withDb(w.dbPath!, (db) => {

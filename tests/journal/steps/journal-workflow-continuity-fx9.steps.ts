@@ -291,20 +291,26 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
 }
 
 /**
- * The step of the row the build does not meet yet, written as D616 says it
- * and NOT registered (as the fx8 held steps): a relaunch before any list
- * settles the earlier launch's unfinished subagents at the relaunch, each
- * "ended without a stop event". The same sentence with another number is
- * row 7's, held in workflowContinuityFx8HeldDefiner (2 subagents); when the
- * build settles at the relaunch, register one definition of the sentence,
- * for any number, and take the outline off the register.
+ * D616's sentence, for any number of unfinished subagents (rows 3|1|2 and
+ * 3|0|3 of the outline): a relaunch before any list settles the earlier
+ * launch's unfinished subagents at the relaunch, each "ended without a stop
+ * event", and settles no other. The earlier launch's lanes are all read:
+ * exactly `n` of them read as settled at the relaunch, and every other lane
+ * of that launch (the finished ones) still reads with its summary.
  */
 export const workflowContinuityFx9HeldDefiner = (reg: Registry<Fx9World>): void => {
-  reg.define(/^an agent that reads the run "r1" sees the (3) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx9World, n: unknown) => {
+  reg.define(/^an agent that reads the run "r1" sees the (\d+) subagents of the earlier launch "ended without a stop event", each settled at the moment of the relaunch$/, async (w: Fx9World, n: unknown) => {
     const first = w.fxLaunches![0]!
     const read = await readRunAt(w, first.run, w.fxAt!['relaunch']! + 600)
-    const settled = first.agents.map((id) => lanesOf(read).find((l) => l.agent_id === id))
+    const lanes = first.agents.map((id) => {
+      const lane = lanesOf(read).find((l) => l.agent_id === id)
+      expect(lane, `the read names the earlier launch's lane ${id}`).toBeDefined()
+      return lane!
+    })
+    const settled = lanes.filter((l) => l.outcome === OUTCOME_NO_STOP)
     expect(settled).toHaveLength(Number(n))
-    for (const lane of settled) expect([lane?.outcome, lane?.settledAt]).toEqual([OUTCOME_NO_STOP, w.fxAt!['relaunch']])
+    for (const lane of settled) expect(lane.settledAt).toBe(w.fxAt!['relaunch'])
+    // Every other lane of the earlier launch finished before the relaunch and is not settled by it.
+    for (const lane of lanes.filter((l) => !settled.includes(l))) expect(lane.outcome).toBe(OUTCOME_WITH_SUMMARY)
   })
 }
