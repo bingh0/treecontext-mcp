@@ -182,7 +182,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And an external harness receives a refusal saying that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends
     And a reader of the store by plain SQL finds no close of the run "r1" written in this store, and no launch of it
 
-  @D652 @D1482
+  @D652 @D1482 @D1525
   Scenario: an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary
     Given a workflow's run "r1" that was open, with "s2" "not yet ended", when it was exported from another store
     When it is imported into this store
