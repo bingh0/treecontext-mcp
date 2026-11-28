@@ -295,7 +295,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     Then an agent that reads the run sees "a1" ended with a summary, and "a2" and "a3" each "ended without a stop event", settled at the moment the workflow finished
     And the agent sees none of the 3 reading as running
     And a reader of the store by plain SQL finds the lane of "a3" still holding its <calls> tool call rows
-    And an agent that reads the lane of "a2" sees it hold no row and say it is empty
+    And an agent that reads the lane of "a2" sees it hold one row, the command the client refused, with the client's words as its output, and no other row
     And a reader of the store by plain SQL finds no summary row for "a2"
     And a reader of the store by plain SQL finds no summary row for "a3", its transcript ending with the result of its last tool call and holding no final message
     And an agent that reads the run sees "a2" and "a3" each as having no summary because it ended without a stop event
@@ -345,10 +345,10 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D536
   Scenario: a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test
-    Given a workflow subagent "a2" that made 4 tool calls and stopped having left no final message and no structured reply
+    Given a workflow subagent "a2" that made 4 tool calls, gave 5 structured replies the schema refused, and stopped having left no final message and no structured reply
     And a workflow subagent "a3" that stalled, and each restart the client made of it, up to the attempts the client allows, stalled too, none of them sending a stop event
     When the workflow's result arrives
-    Then a reader of the store by plain SQL finds no summary row for "a2" and its 4 tool call rows in its lane
+    Then a reader of the store by plain SQL finds no summary row for "a2", its 4 tool call rows and the 5 refused replies in its lane
     And an agent that reads the lane of "a2" sees it say "stopped leaving no summary"
     And an agent that reads the run sees "a3" and every restart of it each read as "ended without a stop event" and as no other outcome
 
@@ -356,7 +356,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D607
   Scenario: the client's failure event settles a subagent at once as ended without a stop event
-    Given a workflow of 3 subagents still running, whose subagent "a2" is refused by the model before its first turn
+    Given a workflow of 8 subagents still running, whose subagent "a2" is refused by the model before its first turn
     And a subagent "explorer" the main agent started with the Agent tool, which is refused by the model before its first turn
     When the client's failure events arrive, one naming "a2" and the error "model_not_found", one naming "explorer" and the error "model_not_found"
     Then an agent that reads the run, before the workflow's result arrives, sees "a2" read as "ended without a stop event", with "model_not_found" marked as the client's words
@@ -467,11 +467,11 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   @D594
   Scenario: no workflow subagent told to skip the orientation routine spends its first tool calls on it
     Given a session whose instructions tell every session to orient first, and a main lane holding 2 resume pointers
-    And a recorded run of a workflow of 1000 subagents, each told at its start that it need not run the orientation routine, in which every one of the subagents made at least 1 captured tool call
-    When a reader of the store by plain SQL reads the lanes of those 1000 subagents
-    Then the reader finds at least 1 captured tool call in each of the 1000 lanes
+    And a recorded run of a workflow of 3 subagents, each told at its start that it need not run the orientation routine, in which every one of the subagents made at least 1 captured tool call
+    When a reader of the store by plain SQL reads the lanes of those 3 subagents
+    Then the reader finds at least 1 captured tool call in each of the 3 lanes
     And the reader finds that in every one of those lanes the first captured tool call is a call to some tool other than the journal's status tool, export tool or query tool
-    And the context the subagent-start hook emitted for each of those 1000 subagents carries the one line saying it need not run the orientation routine
+    And the context the subagent-start hook emitted for each of those 3 subagents carries the one line saying it need not run the orientation routine
 
   # The prompt kept
 

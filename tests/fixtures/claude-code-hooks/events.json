@@ -151,7 +151,7 @@
       "when": "the client's configuration changes",
       "disposition": "not-captured",
       "lost": "environment events; not conversation content",
-      "observed": false
+      "observed": true
     },
     {
       "event": "CwdChanged",

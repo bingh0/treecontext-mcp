@@ -733,6 +733,9 @@ New facts these recordings hold:
 | `r11-one-never-stops.ndjson` | `r11-one-never-stops.py` | A workflow of 3: two stop, `a2` (turn-limited) makes 1 call and never stops. |
 | `r12-refused-mixes.ndjson` | `r12-refused-mixes.py` | A workflow of 1 refused by the model (`model_not_found`); a workflow of 4: final, schema-failed (no message), two refused. |
 | `r13-resume-after-failure.ndjson` | `r13b-resume-after-failure-cap.py` | An Agent-tool subagent stopped by `max_output_tokens` (StopFailure), then resumed by SendMessage under the same agent id, making 1 call. |
+| `r13-refused-explorer.ndjson` | `r13-resume-after-failure.py` | An Agent-tool subagent of the type `flaky` (its model does not exist), started in the background: a `StopFailure` `model_not_found` naming it, no stop and no call (line 7); the definition mended; the main agent's `SendMessage` to its id: a second `SubagentStart` and a second `StopFailure` `model_not_found`, again no call. The first way of the resume-after-failure recording: the client resumes it under the same id with its original model. Typed by a script, as every recording here. |
+| `skip-orientation.ndjson` | `fx16-skip-orientation.py` | 56 payloads, 2 sessions typed by a script, with this build installed in a scratch home. Session 1 (lines 0 to 14): the main agent inserts two resume pointers ("Next: add a lockout after five failed logins", "Next: write a test for an empty user name", `next_session` true, `kind` `plan`), then `/clear`. Session 2 (from line 15): a workflow `plaintasks` of three default `workflow-subagent` with plain prompts and no treecontext line, `reader` (Read `src/auth.ts`), `counter` (Bash `wc -l src/auth.ts`) and `lister` (Bash `ls`), each one working call and then `SubagentHandback`; none calls the status, export or query tool, and the main agent makes no orientation call either. 1 task notification. |
+| `stalled-and-no-summary.ndjson` | `stalled-and-no-summary.py` | 49 payloads, 1 session (`f0f60671`), one workflow `wstallnone` (run `wf_56bccf12-a78`) of 3, labels `a1`, `a2`, `a3`, a Sonnet main session. `a1` hands back "no issues found" and stops. `a2` (schema `text` of 3000 to 3001 letters) runs 4 Bash commands (`echo one` to `echo four`), then makes 5 `StructuredOutput` calls that the schema refuses (`PostToolUseFailure`) and stops with no `last_assistant_message`. `a3` (`stallMs` 300) stalls on all 6 attempts the client allows (the first and 5 restarts, 6 agent ids sharing the label and key `a3`): each has a `SubagentStart` and nothing else, no call, no stop, no failure. 1 task notification, result `["no issues found",null,null]`. Beside it, `run-files/stalled-and-no-summary/f0f60671-.../`: the run record `workflows/wf_56bccf12-a78.json` (its log names the 5 restarts) and `subagents/workflows/wf_56bccf12-a78/journal.jsonl`. |
 | `r14-one-subagent-beside-main.ndjson` | `r14-one-subagent-beside-main.py` | A workflow of 1 (one call, a 14 s pause) while the main agent makes 3 Bash calls. |
 | `r-legs.ndjson` | `r-legs.py` | Three briefs (general-purpose, reviewer, builder; run `login-rework`); an Agent-tool reviewer returns in the turn, an Agent-tool builder after it, a workflow subagent; each writes a checkpoint. |
 | `r-mix.ndjson` | `r-mix.py` | One workflow of 3 after a brief for `reviewer` (run `login-rework`, key `login-form`): `s1` (a `reviewer`) runs `treecontext run` (a worker session of its own, the second session id) and writes a checkpoint, then ends `s1`; `s2` (default) ends `s2`; `s3` (type `limited1`, `maxTurns` 1) makes 1 call and sends no stop. The result is `["s1","s2",""]`. Starts: reviewer, workflow-subagent, limited1; stops: reviewer and workflow-subagent only. The store name the worker printed (`work-3d6280`) had the probe folder's name in it: scrubbed to `work` like the folder. |
@@ -909,6 +912,29 @@ account's own instructions in its request rows. The control is
 itself, and among rows the rule must take out the script keeps those two lines
 and nothing else. The one scenario that reads it is `a subagent whose last act
 was a structured reply is never left without a summary row`.
+
+`headless-two-replies.ndjson` (script `drive/scenarios/headless-two-replies.py`,
+typed by a script as the others of this section are, D1223; headless,
+`claude -p --model haiku --allowedTools=Workflow`, no permission bypass flag).
+19 lines, 1 session (`14dd6fe0`). A workflow `wtwo` (run `wf_14b236a3-9c1`) of 2
+`workflow-subagent`: `a1` (schema `{verdict}`) wrote the text "checking the
+login form." and then, as its last act, called `StructuredOutput` with
+`verdict` "CSRF token mismatch" (`PreToolUse` 11, `PostToolUse` 12); its
+`SubagentStop` (14) carries no `last_assistant_message`; `a2` (no schema) called
+no tool and ended with the plain final message "no issues found" (its
+`SubagentStop` 10 carries it); the notification arrives (15) after both stops.
+Scrubbed as above; the prompt, the closing messages and every tool payload were
+read in full: the probe's own words only. Beside it,
+`run-files/headless-two-replies/14dd6fe0-.../`: the run record
+`workflows/wf_14b236a3-9c1.json`, `subagents/workflows/wf_14b236a3-9c1/journal.jsonl`,
+and the two subagents' transcripts `agent-a2b1b3bbc45201d64.jsonl` (`a1`: two
+rows, the remark and the call of `StructuredOutput`) and
+`agent-ad0db45695b9302c2.jsonl` (`a2`: one row, its final message), both
+**DERIVED, not the client's whole files** the same way as
+`headless-remark-reply`'s (`derive-remark-transcript.mjs`, lines taken out and
+nothing else; the whole transcripts carry the account's own instructions in
+their request rows). The one scenario that reads them is `a structured reply or
+a plain final message is the subagent's summary, found through the run`.
 
 `run-files/r10-unstopped-plus-turn-limited/0b73c90b-.../subagents/workflows/<runId>/agent-<id>.jsonl`
 (four files: the refused subagent `a2` and the turn-limited `a3` of each of the

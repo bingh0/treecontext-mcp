@@ -1,0 +1,5 @@
+{"type":"launched"}
+{"type":"started","key":"v2:7c5fae84f01fc1e55cef296e0f17b9af221fd556301500a39acb1f28fb9f38d4","agentId":"a2b1b3bbc45201d64","label":"a1","phase":"Run"}
+{"type":"started","key":"v2:f08788cd9b805293105c6787b3eb4a45b39169f53c9998d82d7b4abb627777f9","agentId":"ad0db45695b9302c2","label":"a2","phase":"Run"}
+{"type":"result","key":"v2:f08788cd9b805293105c6787b3eb4a45b39169f53c9998d82d7b4abb627777f9","agentId":"ad0db45695b9302c2","result":"no issues found","remoteControlDeviceReport":false,"sessionId":"14dd6fe0-75bf-4235-ae47-82b1259daa60"}
+{"type":"result","key":"v2:7c5fae84f01fc1e55cef296e0f17b9af221fd556301500a39acb1f28fb9f38d4","agentId":"a2b1b3bbc45201d64","result":{"verdict":"CSRF token mismatch"},"remoteControlDeviceReport":false,"toolsUsed":["StructuredOutput"],"sessionId":"14dd6fe0-75bf-4235-ae47-82b1259daa60"}

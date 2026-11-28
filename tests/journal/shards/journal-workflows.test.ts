@@ -12,6 +12,7 @@ import { workflowsFx10Definer } from '../steps/journal-workflows-fx10.steps.js'
 import { workflowsFx10NotesDefiner } from '../steps/journal-workflows-fx10-notes.steps.js'
 import { workflowsFx13TextDefiner } from '../steps/journal-workflows-fx13-text.steps.js'
 import { workflowsFx14InsertDefiner } from '../steps/journal-workflows-fx14-insert.steps.js'
-import { workflowsFx16Definer } from '../steps/journal-workflows-fx16.steps.js'
+import { workflowsFx16Definer, workflowsFx16HeldDefiner } from '../steps/journal-workflows-fx16.steps.js'
+import { workflowsFx17Definer } from '../steps/journal-workflows-fx17.steps.js'
 
-runCharterShard('journal-workflows', (reg: Registry<WorkflowsWorld>) => { workflowsDefiner(reg); workflowsFx9Definer(reg); workflowsFx9HeldDefiner(reg); workflowsFx10Definer(reg); workflowsFx10NotesDefiner(reg); workflowsFx13TextDefiner(reg); workflowsFx14InsertDefiner(reg); workflowsFx16Definer(reg) })
+runCharterShard('journal-workflows', (reg: Registry<WorkflowsWorld>) => { workflowsDefiner(reg); workflowsFx9Definer(reg); workflowsFx9HeldDefiner(reg); workflowsFx10Definer(reg); workflowsFx10NotesDefiner(reg); workflowsFx13TextDefiner(reg); workflowsFx14InsertDefiner(reg); workflowsFx16Definer(reg); workflowsFx16HeldDefiner(reg); workflowsFx17Definer(reg) })
