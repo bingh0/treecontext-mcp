@@ -20,6 +20,18 @@ import { type ReplayedEvent } from '../standins.js'
 import { openRunWorld, briefFor, startContext, blocks, rawRegistration } from '../run-world.js'
 import { hookJson } from '../capture-harness.js'
 import { sendBackReason } from '../../../src/first-moment.js'
+import { runWorker, type Outcome } from '../standins.js'
+import { waitForFile } from '../run-world.js'
+import { type TicketFields } from '../../../src/ticket.js'
+import { FlatStore } from '../../../src/flat-store.js'
+import { openNodeSqlite } from '../../../src/persistence/node-sqlite.js'
+import { ENDED_NO_STOP, OUTCOME_NO_STOP, NOTICED_BY_AGENT_RETURN } from '../../../src/subagent-endings.js'
+import { WORKER_AGENT_ID } from '../../../src/persistence/leg-registry.js'
+import { DatabaseSync } from 'node:sqlite'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
 import { OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
 import {
   type WorkflowsWorld, type LaneOfRead, sql, agentReadsRunWhole, startedAgents, notesOpen, notesInsert, notesReplay, recordedWorkflow, hookClockAt, yesterdayAt,
@@ -308,5 +320,153 @@ export const workflowsFx18Definer = (reg: Registry<WorkflowsWorld>): void => {
     const second = l.legs.find((g) => g.agentId === b.ids[1]!)!
     const first = l.legs.find((g) => g.agentId === b.ids[0]!)!
     expect([second.keyless, first.keyless]).toEqual([true, false])
+  })
+
+  // ── D328 as D547 amends it: never called cut (workflows:403) ──
+  // "explorer": agent-tool-turn-limit-6 (2.1.328), the Agent-tool subagent
+  // of the type limited6, 6 Bash calls and no stop event, the Agent tool's
+  // return (line 23) the client's event that shows it over. The worker: a
+  // `treecontext run` of this build (the stand-in child), ended by SIGTERM.
+  // "scout": tests/fixtures/installs/0.1.0-beta.4/cut-legs, a store the
+  // published 0.1.0-beta.4 wrote, its three briefed legs recorded as cut at
+  // the session's restart (2.1.327 terminal-clear-stop-restart, steps B and
+  // C), a copy of it opened by this build; "scout" is its first leg.
+  interface NeverCut { events: Array<Record<string, unknown>>; explorer: string; at: number; worker: { sessionId: string; agentId: string } | null; scoutDb: string | null; scoutStore: FlatStore | null; scoutBefore: Array<Record<string, unknown>> }
+  const neverCut = new WeakMap<WorkflowsWorld, NeverCut>()
+  const N = (w: WorkflowsWorld): NeverCut => neverCut.get(w)!
+  const CUT_LEGS = new URL('../../fixtures/installs/0.1.0-beta.4/cut-legs/treecontext.db', import.meta.url)
+  const SCOUT = 'a50f7f041a1ab57cb'
+  const regOf = (db: string, agentId: string): Array<Record<string, unknown>> => {
+    const d = new DatabaseSync(db, { readOnly: true })
+    try { return d.prepare('SELECT * FROM session_registry WHERE agent_id = ?').all(agentId) as Array<Record<string, unknown>> } finally { d.close() }
+  }
+
+  reg.define(/^a session with no workflow whose main agent started the subagent "(explorer)" with the Agent tool, which made (6) tool calls and stopped at its turn limit with no stop event sent$/, async (w: WorkflowsWorld, _name: unknown, n: unknown) => {
+    const events = recordedSession('2.1.328', 'agent-tool-turn-limit-6.ndjson')
+    const ret = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent')
+    const explorer = String((events[ret]!['tool_response'] as Record<string, unknown>)['agentId'])
+    expect(events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === explorer && e['tool_name'] === 'Bash')).toHaveLength(Number(n))
+    expect(events.filter((e) => e['hook_event_name'] === 'SubagentStop'), 'no stop event sent').toEqual([])
+    expect(events.some((e) => e['tool_name'] === 'Workflow'), 'no workflow').toBe(false)
+    await openCaptureWorld(w)
+    // Each event at a moment of yesterday's, a second after the one before (the hook's clock at its receipt).
+    const base = yesterdayAt('14:30:00')
+    for (let i = 0; i < ret; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: { ...hookClockAt(base + i), TC_HOOK_CLOCK_FROZEN: '1' } })
+    await drainStaging(w)
+    expect(regOf(w.dbPath!, explorer).map((r) => [r['ended'], r['stopped_at']]), 'live before its return').toEqual([[null, null]])
+    neverCut.set(w, { events, explorer, at: base + ret, worker: null, scoutDb: null, scoutStore: null, scoutBefore: [] })
+  })
+
+  reg.define(/^a headless worker the journal saw ended by a signal$/, async (w: WorkflowsWorld) => {
+    const go = join(w.home!, `go-${randomUUID().slice(0, 8)}`)
+    w.facts ??= {}
+    w.legs ??= {}
+    const ticket = { run: 'r2', key: 'build', role: 'builder', parent: { id: w.sessionId!, cli: 'claude-code' }, checkpointer: 'reviewer' } as TicketFields
+    const done: Promise<Outcome> = runWorker(w, { spawner: 'wrapper', prompt: 'wire the submit button', ticket, plan: { first: { waitFor: go } } }, 'worker')
+    w.defer(async () => { if (!existsSync(go)) writeFileSync(go, 'go'); await done.catch(() => undefined) })
+    await waitForFile(`${go}.ready`, 60_000)
+    const reg = sql<{ session_id: string }>(w, "SELECT session_id FROM session_registry WHERE kind = 'worker' AND agent_type = 'builder'")
+    expect(reg).toHaveLength(1)
+    process.kill(Number(readFileSync(`${go}.ready`, 'utf8')), 'SIGTERM')
+    const o = await done
+    expect(o.line, o.stderr).toContain('cut')
+    N(w).worker = { sessionId: reg[0]!.session_id, agentId: WORKER_AGENT_ID }
+    expect(sql(w, 'SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ?', reg[0]!.session_id, WORKER_AGENT_ID)).toEqual([{ ended: 'cut' }])
+  })
+
+  reg.define(/^a store holding a subagent "(scout)" recorded as cut because its stop event never came$/, async (w: WorkflowsWorld, _scout: unknown) => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-scout-'))
+    w.defer(() => rmSync(dir, { recursive: true, force: true }))
+    const db = join(dir, 'treecontext.db')
+    copyFileSync(CUT_LEGS, db)
+    const before = regOf(db, SCOUT)
+    // As 0.1.0-beta.4 wrote it: a leg retired as cut at its session's restart, no exit time.
+    expect(before.map((r) => [r['kind'], r['ended'], r['stopped_at'], r['noticed_by']])).toEqual([['subagent', 'cut', null, 'session-start hook']])
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(db)), ownsDatabase: true })
+    w.defer(async () => { await store.close() })
+    const n = N(w)
+    n.scoutDb = db
+    n.scoutStore = store
+    n.scoutBefore = before
+  })
+
+  reg.define(/^the client's events show that "(explorer)" is no longer running$/, (w: WorkflowsWorld, _n: unknown) => {
+    const n = N(w)
+    const ret = n.events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent')
+    expect((n.events[ret]!['tool_response'] as Record<string, unknown>)['status']).toBe('completed')
+    replayRecordedSession(w, n.events, { lines: (l) => l === ret, env: { ...hookClockAt(n.at), TC_HOOK_CLOCK_FROZEN: '1' } })
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds "(explorer)" settled then as "ended without a stop event", with the moment it was noticed and the client's event as what noticed it$/, (w: WorkflowsWorld, _n: unknown) => {
+    const n = N(w)
+    expect(regOf(w.dbPath!, n.explorer).map((r) => [r['ended'], r['noticed_at'], r['noticed_by']])).toEqual([[ENDED_NO_STOP, n.at, NOTICED_BY_AGENT_RETURN]])
+  })
+
+  reg.define(/^the reader finds no exit time other than the moment it was noticed, no reason the client did not state, and no summary row for "(explorer)"$/, async (w: WorkflowsWorld, _n: unknown) => {
+    const n = N(w)
+    await drainStaging(w)
+    expect(regOf(w.dbPath!, n.explorer).map((r) => [r['stopped_at'], r['client_error']])).toEqual([[null, null]])
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", n.explorer)).toEqual([])
+    // Its calls are in its lane: the absence above is of a summary, not of the lane.
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.tool_name') = 'Bash'", n.explorer)).toHaveLength(6)
+  })
+
+  // An agent's reads: the session's subagents (`list_lanes_with_no_summary`,
+  // each lane with its outcome) and a run's export (each leg's registration
+  // as the reader reads it).
+  const lanesOf = async (w: WorkflowsWorld, store: FlatStore): Promise<Array<{ agent_id: string; outcome: string }>> => {
+    const client = await mcpOver(w, {}, store)
+    const read = parseTool(await client.callTool({ name: 'treecontext_query', arguments: { list_lanes_with_no_summary: {} } }))
+    return ((read['list_lanes_with_no_summary'] as { lanes: Array<{ agent_id: string; outcome: string }> }).lanes)
+  }
+  const registrationsOf = async (w: WorkflowsWorld, store: FlatStore, run: string): Promise<string[]> => {
+    const client = await mcpOver(w, {}, store)
+    const read = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run } }))
+    return ((read['nodes'] ?? []) as Array<{ content: string; metadata: Record<string, unknown> }>).filter((x) => x.metadata['kind'] === 'leg-registration').map((x) => x.content)
+  }
+  const agentReads = new WeakMap<WorkflowsWorld, { lanes: Array<{ agent_id: string; outcome: string }>; worker: string[] }>()
+
+  reg.define(/^an agent that reads both records sees "(explorer)" read as "ended without a stop event" and never as "cut"$/, async (w: WorkflowsWorld, _n: unknown) => {
+    const n = N(w)
+    const lanes = await lanesOf(w, w.store!)
+    const worker = await registrationsOf(w, w.store!, 'r2')
+    agentReads.set(w, { lanes, worker })
+    expect(lanes.filter((l) => l.agent_id === n.explorer).map((l) => l.outcome)).toEqual([OUTCOME_NO_STOP])
+    // Never as cut, in either record.
+    expect(JSON.stringify(lanes)).not.toMatch(/"cut"/)
+    for (const line of worker) expect(line).not.toContain(n.explorer)
+  })
+
+  reg.define(/^the agent sees the headless worker read as "cut"$/, (w: WorkflowsWorld) => {
+    const r = agentReads.get(w)!
+    expect(r.worker).toHaveLength(1)
+    expect(r.worker[0]).toMatch(/^treecontext: registration of the builder worker of the run "r2" under the key "build", through the ticket door, .*; it was cut\.$/)
+    // Its cut is the worker's, never moved onto the subagent list.
+    expect(r.lanes.map((l) => l.agent_id)).toEqual([N(w).explorer])
+  })
+
+  reg.define(/^an agent that reads the record of "(scout)" sees "scout" read as "ended without a stop event"$/, async (w: WorkflowsWorld, _s: unknown) => {
+    const n = N(w)
+    const lanes = await lanesOf(w, n.scoutStore!)
+    expect(lanes.filter((l) => l.agent_id === SCOUT).map((l) => l.outcome)).toEqual([OUTCOME_NO_STOP])
+    const regs = (await registrationsOf(w, n.scoutStore!, 'r1')).filter((x) => x.includes(`(agent ${SCOUT})`))
+    expect(regs).toHaveLength(1)
+    expect(regs[0]).toMatch(/; it ended without a stop event\.$/)
+    expect(regs[0]).not.toMatch(/\bcut\b/)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds no exit time, reason or summary added to "(scout)"$/, (w: WorkflowsWorld, _s: unknown) => {
+    const n = N(w)
+    const [after] = regOf(n.scoutDb!, SCOUT)
+    const [before] = n.scoutBefore
+    // What 0.1.0-beta.4 wrote, unchanged: nothing is rewritten by a guess.
+    expect([after!['ended'], after!['stopped_at'], after!['noticed_at'], after!['noticed_by']]).toEqual([before!['ended'], null, before!['noticed_at'], before!['noticed_by']])
+    expect(after!['client_error'], 'no reason the client never stated').toBeNull()
+    const d = new DatabaseSync(n.scoutDb!, { readOnly: true })
+    try {
+      expect(d.prepare("SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'").all(SCOUT)).toEqual([])
+      // The store was opened by this build: its registry carries this build's columns.
+      expect(d.prepare('PRAGMA user_version').get()).not.toEqual({ user_version: 37 })
+    } finally { d.close() }
   })
 }
