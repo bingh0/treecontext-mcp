@@ -202,6 +202,7 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
     const scriptOf = (r: KaRun): string => String((r.events.find((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')!['tool_input'] as Record<string, unknown>)['script'])
     expect(scriptOf(found)).toBe(scriptOf(lost))
     expect(scriptOf(found)).toContain("agent('Make exactly three Bash tool calls")
+    // step-lint: allow unearned-absence -- the later Then proves the needle: the run record's promptPreview of auth-reviewer contains "echo auth-1" (the step "an agent that reads the lane of auth-reviewer in the first run")
     expect(scriptOf(found)).not.toContain('echo auth-1')
     await openCaptureWorld(w)
     clientRunFilesBeside(w, VERSION, KA.found)
@@ -268,7 +269,7 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
     }
   })
 
-  reg.define(/^a reader of the store by plain SQL finds the workflow's script captured with each launch, and the label "auth-reviewer" of that subagent in each run$/, (w: WorkflowsWorld) => {
+  reg.define(/^an agent that reads the run finds the workflow's script captured with each launch, and the label "auth-reviewer" of that subagent in each run$/, (w: WorkflowsWorld) => {
     const ka = (w as KaWorld).ka!
     // The launch's own row, whose content is compressed in the file, read as the whole export gives it back.
     const launches = ka.whole!.nodes!.filter((n) => n.metadata['tool_name'] === 'Workflow')
