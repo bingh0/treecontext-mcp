@@ -937,10 +937,15 @@ registration keeps the parent its ticket declared, unchanged.
 
 **Limits.** The journal has not caught up when a workflow's result
 arrives, or when its session exits right after it: what was captured in
-the last seconds (a server drains every 5 seconds) waits in the store and
-becomes rows when the next server on that store starts. Nothing is lost,
-but a reader who looks at once may not find the result's prompt or the
-last reply. What else is not built or not yet seen against a real client
+the last seconds waits in the store and becomes rows at the next drain of
+any treecontext server open on that store (a Claude Code session's server
+drains every session's events every 5 seconds), or, where none is open,
+when the next one starts. Nothing is lost, and each row keeps the moment
+its event was captured, but a reader who looks at once may not find a
+subagent's last tool calls, the result's prompt or the last reply. A
+workflow subagent under a brief is sent back once for its checkpoint only
+once it has written under its key; one that writes nothing stops without
+being asked. What else is not built or not yet seen against a real client
 (a session end for `logout`, `/compact` during a workflow, the extremes of
 size) is listed in the changelog under "Not in this build yet". Where the journal cannot say, it says "not built", "not yet known"
 or "never identified" and does not guess.
