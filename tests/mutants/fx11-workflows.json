@@ -17,10 +17,10 @@
   "note": "fx11-workflows, 2026-11-28"
  },
  {
-  "name": "D651 Then 1: a worktree subagent's rows name its run",
+  "name": "D651 Then 1: a worktree subagent's rows name its run (the lane's stamp carries the run)",
   "file": "src/persistence/session-registry.ts",
-  "find": "  if (stamp.run !== undefined) m['_writer_run'] = stamp.run\n",
-  "replace": "  if (stamp.run === 'x-never') m['_writer_run'] = stamp.run\n",
+  "find": "return { writer: workflowSubagentWriterOf(agentType, agentId), run: lane.run }",
+  "replace": "return { writer: workflowSubagentWriterOf(agentType, agentId), run: null }",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a workflow subagent run in a temporary worktree of its own",
   "note": "fx11-workflows, 2026-11-28"
