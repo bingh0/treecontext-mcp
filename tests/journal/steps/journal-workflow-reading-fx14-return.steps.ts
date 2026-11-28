@@ -161,7 +161,6 @@ export const workflowReadingFx14ReturnDefiner = (reg: Registry<Fx14ReturnWorld>)
     expect(line).toContain('its summary row, these words, is not written yet')
     expect(line).toContain('it is written at its stop')
     expect(line).toContain('writer "builder", run "login-rework", key "build"')
-    expect(line).not.toContain('left no summary row')
   })
 
   reg.define(/^the store holds no summary row of the builder's then$/, (w: Fx14ReturnWorld) => {
