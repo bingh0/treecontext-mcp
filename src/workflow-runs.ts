@@ -683,15 +683,16 @@ export function markWaiting(db: RegistryHandle, sessionId: string, agentId: stri
   const withCandidates = hasWorkflowCandidates(db)
   const r = db.prepare(`SELECT workflow_run, workflow_wait, kind${withCandidates ? ', workflow_candidates' : ''} FROM session_registry WHERE session_id = ? AND agent_id = ?`)
     .get(sessionId, agentId) as { workflow_run: string | null; workflow_wait: number | null; kind: string | null; workflow_candidates?: string | null } | undefined
-  // D1351: a subagent the Agent tool's result named is no workflow's lane.
-  if (!r || r.workflow_run !== null || r.kind === 'worker' || r.workflow_wait === AGENT_TOOL_NAMED_WAIT) return false
+  if (!r || r.workflow_run !== null || r.kind === 'worker') return false
   const merged = [...new Set([...candidatesOf(r.workflow_candidates ?? null), ...candidates])]
   const was = r.workflow_wait === 1
   // The read above and this write are two statements: a start's hook runs
   // beside its launch's, and the launch's open may join the lane to its run
   // between them (seen with the two hooks at once, unit 4). The write holds
   // only while the lane still names no run, so a join made in between is
-  // never left with a wait beside it.
+  // never left with a wait beside it; and never over the Agent tool's mark
+  // (D1351: a subagent its result named is no workflow's lane), whether it
+  // was there at the read or written since.
   const done = db.prepare(
     `UPDATE session_registry SET workflow_wait = 1${was ? '' : ', workflow_restamp = ?'}${withCandidates ? ', workflow_candidates = ?' : ''} WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL AND COALESCE(workflow_wait, -1) != ${AGENT_TOOL_NAMED_WAIT}`,
   ).run(...(was ? [] : [at]), ...(withCandidates ? [JSON.stringify(merged)] : []), sessionId, agentId) as { changes?: number | bigint }
