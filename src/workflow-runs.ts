@@ -683,7 +683,8 @@ export function markWaiting(db: RegistryHandle, sessionId: string, agentId: stri
   const withCandidates = hasWorkflowCandidates(db)
   const r = db.prepare(`SELECT workflow_run, workflow_wait, kind${withCandidates ? ', workflow_candidates' : ''} FROM session_registry WHERE session_id = ? AND agent_id = ?`)
     .get(sessionId, agentId) as { workflow_run: string | null; workflow_wait: number | null; kind: string | null; workflow_candidates?: string | null } | undefined
-  if (!r || r.workflow_run !== null || r.kind === 'worker') return false
+  // D1351: a subagent the Agent tool's result named is no workflow's lane.
+  if (!r || r.workflow_run !== null || r.kind === 'worker' || r.workflow_wait === AGENT_TOOL_NAMED_WAIT) return false
   const merged = [...new Set([...candidatesOf(r.workflow_candidates ?? null), ...candidates])]
   const was = r.workflow_wait === 1
   // The read above and this write are two statements: a start's hook runs
@@ -692,7 +693,7 @@ export function markWaiting(db: RegistryHandle, sessionId: string, agentId: stri
   // only while the lane still names no run, so a join made in between is
   // never left with a wait beside it.
   const done = db.prepare(
-    `UPDATE session_registry SET workflow_wait = 1${was ? '' : ', workflow_restamp = ?'}${withCandidates ? ', workflow_candidates = ?' : ''} WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL`,
+    `UPDATE session_registry SET workflow_wait = 1${was ? '' : ', workflow_restamp = ?'}${withCandidates ? ', workflow_candidates = ?' : ''} WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL AND COALESCE(workflow_wait, -1) != ${AGENT_TOOL_NAMED_WAIT}`,
   ).run(...(was ? [] : [at]), ...(withCandidates ? [JSON.stringify(merged)] : []), sessionId, agentId) as { changes?: number | bigint }
   return !was && Number(done.changes ?? 1) > 0
 }
@@ -1069,10 +1070,20 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
   return placed
 }
 
+/** `workflow_wait` of a subagent the Agent tool's own result named (its
+ *  return or its background launch): no workflow's lane, and never marked
+ *  waiting after (D1351): a workflow launched later in the same turn does
+ *  not make its run "not yet known" (D671 reads a named type started in a
+ *  launch's turn as possibly its script's; one the Agent tool named is
+ *  not). Every reader of the column reads it as not waiting, as NULL. */
+export const AGENT_TOOL_NAMED_WAIT = 0
+
 /** The Agent tool named the subagent as its own (its return, its
  *  background launch, its task notification): it is no workflow's, and a
  *  lane waiting for its run is a plain subagent again, its rows stamped
- *  anew (D669, D671's other side). Returns whether it was waiting. */
+ *  anew (D669, D671's other side); a lane not waiting is marked so that
+ *  no later launch of its turn makes it wait (D1351). Returns whether it
+ *  was waiting. */
 export function unwaitAgentToolSubagent(db: RegistryHandle, sessionId: string, agentId: string, at: number): boolean {
   if (!hasWorkflowPlacement(db)) return false
   // The registration the store holds for this event (registrationHeldOf:
@@ -1083,9 +1094,13 @@ export function unwaitAgentToolSubagent(db: RegistryHandle, sessionId: string, a
   const chain = hasCarrier(db) ? (held !== null ? [held.sessionId] : []) : registryChainOf(db, sessionId)
   if (chain.length === 0) return false
   const r = db.prepare(
-    `UPDATE session_registry SET workflow_wait = NULL, workflow_restamp = ? WHERE session_id IN (${inList(chain.length)}) AND agent_id = ?
+    `UPDATE session_registry SET workflow_wait = ${AGENT_TOOL_NAMED_WAIT}, workflow_restamp = ? WHERE session_id IN (${inList(chain.length)}) AND agent_id = ?
         AND workflow_wait = 1 AND workflow_run IS NULL`,
   ).run(at, ...chain, agentId) as { changes?: number }
+  db.prepare(
+    `UPDATE session_registry SET workflow_wait = ${AGENT_TOOL_NAMED_WAIT} WHERE session_id IN (${inList(chain.length)}) AND agent_id = ?
+        AND workflow_wait IS NULL AND workflow_run IS NULL`,
+  ).run(...chain, agentId)
   return (r.changes ?? 0) > 0
 }
 

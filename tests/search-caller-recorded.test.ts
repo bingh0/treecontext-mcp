@@ -121,6 +121,10 @@ describe('the searches of r-search (2.1.332), told by their call records', () =>
       expect(reply[COUNT_LINE_KEY]).toBeUndefined()
     }
     expect(at(121).scope['writer']).toBe(`reviewer@${agent(121)}`)
+    // D1351: an Agent-tool subagent is its type's writer whether a workflow
+    // was launched in its turn after the Agent tool's result named it (the
+    // worktree's, 152: a launch at 148) or not (the main checkout's, 72).
+    for (const line of [72, 152]) expect(at(line).scope['writer'], `line ${line}`).toBe('general-purpose')
     // The worktree session's main agent, before any subagent of its started:
     // its own lane, with the count line, and no "could not be told" note.
     const main = at(138)
