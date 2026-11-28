@@ -13,14 +13,14 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { registerSubagent, ENDED_NO_STOP } from '../src/persistence/session-registry.js'
 import { RUN_ROWS_SQL } from '../src/runs.js'
 import {
-  workflowRunOfTranscriptPath, placementOf, placeAtStop, joinWorkflowRun, restampPlacedLanes, markWaiting, runFileIsWhole, workflowLaunchOf, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, PLACED_BY_START, PLACED_BY_LAUNCH,
+  workflowRunOfTranscriptPath, placementOf, placeAtStop, placeAtPacket, joinWorkflowRun, restampPlacedLanes, markWaiting, runFileIsWhole, workflowLaunchOf, PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE, PLACED_BY_START, PLACED_BY_LAUNCH,
   RUN_NOT_YET_KNOWN, WORKFLOW_SUBAGENT_TYPE,
 } from '../src/workflow-runs.js'
 import { OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_STOP as X, PLACED_BY_WORDS, EXTRA_DETAIL_MARK, NOTICED_BY_CANDIDATE_RUNS_ENDED } from '../src/subagent-endings.js'
@@ -766,5 +766,62 @@ describe('C F-9: a branch\'s result places a waiting lane that stopped before th
   })
   it('the run relaunched in S1 after the /clear (only T1 moved, from S1): the S0 lane is placed in R1 all the same', async () => {
     expect(await run(true)).toEqual({ wait: { workflow_wait: 1, workflow_run: null }, moved: ['T1<-S1'], placed: 'R1' })
+  })
+})
+
+// fx14-place (D1370): the packet after a /clear places a lane still waiting
+// for its run by the client's run file, before any stop or result, from
+// stuck-runs-turns (2.1.332): two workflows of one subagent each, each
+// launched in its own turn, both open at the first /clear, no stop, no
+// result; the second's subagent waits (two runs were open at its start).
+describe('the packet places a waiting lane by the client run file (D669, D1370)', () => {
+  const V332 = '2.1.332'
+  const STUCK = 'stuck-runs-turns.ndjson'
+  const setUp = async (o: { compose?: (proj: string, events: Array<Record<string, unknown>>) => void } = {}): Promise<{ w: CaptureWorld; session: string; second: string; secondRun: string }> => {
+    const w = world()
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, V332, STUCK)
+    const events = recordedSession(V332, STUCK)
+    o.compose?.(w.proj!, events)
+    const end = events.findIndex((e) => e['hook_event_name'] === 'SessionEnd' && e['reason'] === 'clear')
+    replayRecordedSession(w, events, { lines: (l) => l < end })
+    const starts = events.slice(0, end).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
+    const runs = events.slice(0, end).flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])].filter((l) => l !== null) : [])).map((l) => l!.run)
+    expect(starts).toHaveLength(2)
+    expect(runs).toHaveLength(2)
+    const waiting = regs(w).find((r) => r.agent_id === starts[1])!
+    expect(waiting).toMatchObject({ workflow_run: null, workflow_wait: 1 })
+    return { w, session: String(events[0]!['session_id']), second: starts[1]!, secondRun: runs[1]! }
+  }
+  const place = (w: CaptureWorld, session: string, at: number): number => {
+    const db = new DatabaseSync(w.dbPath!)
+    try { return placeAtPacket(db as never, session, at) } finally { db.close() }
+  }
+
+  it('places the lane in the one run whose file names it, said to rest on the client\'s run file, once', async () => {
+    const { w, session, second, secondRun } = await setUp()
+    expect(place(w, session, 500)).toBe(1)
+    expect(regs(w).find((r) => r.agent_id === second)).toMatchObject({ workflow_run: secondRun, workflow_wait: null, workflow_placed_by: PLACED_BY_RUN_FILE, workflow_restamp: 500 })
+    expect(PLACED_BY_WORDS[PLACED_BY_RUN_FILE]).toBe("the client's run file")
+    expect(place(w, session, 501)).toBe(0)
+  })
+
+  it('leaves the lane not yet known when its run file is absent', async () => {
+    const { w, session, second, secondRun } = await setUp()
+    rmSync(join(w.proj!, session, 'subagents', 'workflows', secondRun, 'journal.jsonl'))
+    expect(place(w, session, 500)).toBe(0)
+    expect(regs(w).find((r) => r.agent_id === second)).toMatchObject({ workflow_run: null, workflow_wait: 1 })
+  })
+
+  it('places the lane nowhere when two runs\' files name it (composed: the first run\'s file given the second\'s start line)', async () => {
+    const { w, session, second } = await setUp({ compose: (proj, events) => {
+      const s = String(events[0]!['session_id'])
+      const runs = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])].filter((l) => l !== null) : [])).map((l) => l!.run)
+      const dir = join(proj, s, 'subagents', 'workflows')
+      const secondStarted = readFileSync(join(dir, runs[1]!, 'journal.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"started"'))
+      writeFileSync(join(dir, runs[0]!, 'journal.jsonl'), `${readFileSync(join(dir, runs[0]!, 'journal.jsonl'), 'utf8')}${secondStarted.join('\n')}\n`)
+    } })
+    expect(place(w, session, 500)).toBe(0)
+    expect(regs(w).find((r) => r.agent_id === second)).toMatchObject({ workflow_run: null, workflow_wait: 1 })
   })
 })

@@ -984,6 +984,13 @@ export function readRunFilesFor(db: RegistryHandle, run: string, sessionId: stri
   if (unplaced.length === 0) return { files }
   const runs = new Set([run, ...joinableWorkflowRunsOf(db, sessionId)])
   for (const u of unplaced) if (u.workflow_wait === 1) for (const c of candidatesOf(u.workflow_candidates)) runs.add(c)
+  return readRunFilesOf(db, runs)
+}
+
+/** The run files of `runs`, in turn, within RUN_FILES_TOTAL_MAX_BYTES in all
+ *  (each at most RUN_FILE_MAX_BYTES), with no write lock held. */
+function readRunFilesOf(db: RegistryHandle, runs: Iterable<string>): RunFilesRead {
+  const files = new Map<string, RunFileRead | null>()
   let left = RUN_FILES_TOTAL_MAX_BYTES
   for (const r of runs) {
     let one: ReturnType<typeof readOneRunFile> = null
@@ -1067,6 +1074,57 @@ export function placeFromRunFile(db: RegistryHandle, sessionId: string, at: numb
     }
   }
   return placed
+}
+
+/**
+ * The packet's placement (D669, D1370): at a /clear's session start, before
+ * the packet reads its open runs, a lane of the session's /clear line that
+ * waits for its run, or a live subagent no run names, is placed in the run
+ * whose client run file (`.../workflows/<run>/journal.jsonl`) names it among
+ * the agents it started, where exactly one launched run's file does; it
+ * then reads "placed by the client's run file" (PLACED_BY_WORDS). The client
+ * writes the `started` line at the subagent's start, so the file places a
+ * lane before any stop or result (rec-b6-stuck-runs-turns-2, 2.1.332).
+ * Files naming it in two runs, or none, place it nowhere: it stays "run not
+ * yet known" (never a guessed run). The launch order is never read for it:
+ * a workflow still running may start its next subagent in a later turn, so
+ * a start after the newest launch does not tell which of two open runs it
+ * is of. Only placement: nothing is settled or ruled out here (a result or
+ * a drop does that, placeFromRunFile). Each write holds only while the lane
+ * still names no run, so a stop's placement made in between stands.
+ *
+ * Its cost falls on a /clear's start alone, the moment the packet needs it:
+ * one read of the line's unplaced lanes; files are read (within
+ * RUN_FILES_TOTAL_MAX_BYTES, no write lock held) only where such a lane
+ * exists. No ordinary hook calls it. Nothing throws. Returns how many lanes
+ * it placed.
+ */
+export function placeAtPacket(db: RegistryHandle, sessionId: string, at: number): number {
+  try {
+    if (!hasWorkflowPlacement(db)) return 0
+    const unplaced = unplacedOf(db, sessionId).filter((u) => u.run === null)
+    if (unplaced.length === 0) return 0
+    const runs = new Set(joinableWorkflowRunsOf(db, sessionId))
+    for (const u of unplaced) if (u.workflow_wait === 1) for (const c of candidatesOf(u.workflow_candidates)) runs.add(c)
+    if (runs.size === 0) return 0
+    const read = readRunFilesOf(db, runs)
+    const launched = launchedRunsOf(db, sessionId)
+    const line = registryChainOf(db, sessionId)
+    const write = db.prepare(
+      'UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ?, workflow_restamp = ? WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL',
+    )
+    let placed = 0
+    for (const u of unplaced) {
+      const named = [...read.files.values()].filter((f): f is RunFileRead => f !== null && f.started.has(u.agent_id)).map((f) => f.run)
+      if (named.length === 0) continue
+      const runsOf = line.includes(u.session_id) ? launched : new Set([...launched, ...launchedRunsOf(db, u.session_id)])
+      const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched: runsOf })
+      if (to === null) continue
+      const done = write.run(to.run, to.by, at, u.session_id, u.agent_id) as { changes?: number | bigint }
+      placed += Number(done.changes ?? 0) > 0 ? 1 : 0
+    }
+    return placed
+  } catch { return 0 }
 }
 
 /** The Agent tool named the subagent as its own (its return, its

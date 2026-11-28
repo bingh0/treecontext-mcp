@@ -1,0 +1,38 @@
+[
+ {
+  "name": "fx14 D1370: the packet after a /clear places no waiting lane by the client's run file",
+  "file": "src/hooks/session-start.ts",
+  "find": "if (held === null) placeAtPacket(db, sessionId, hookNowSec())",
+  "replace": "if (held === null && false) placeAtPacket(db, sessionId, hookNowSec())",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "with 6 runs stuck open for days",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1370: the packet's placement takes the first run file that names a lane, guessing between two",
+  "file": "src/workflow-runs.ts",
+  "find": "      const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched: runsOf })\n      if (to === null) continue\n      const done = write.run(",
+  "replace": "      const to = named.some((r) => runsOf.has(r)) ? { run: named.find((r) => runsOf.has(r))!, by: PLACED_BY_RUN_FILE } : null\n      if (to === null) continue\n      const done = write.run(",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "D1370",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1370: the packet's placement says the lane was placed by its start",
+  "file": "src/workflow-runs.ts",
+  "find": "      const done = write.run(to.run, to.by, at, u.session_id, u.agent_id) as { changes?: number | bigint }",
+  "replace": "      const done = write.run(to.run, PLACED_BY_START, at, u.session_id, u.agent_id) as { changes?: number | bigint }",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "D1370",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1370: the packet's placement reads only the runs a waiting lane names, not the session's open runs",
+  "file": "src/workflow-runs.ts",
+  "find": "    const runs = new Set(joinableWorkflowRunsOf(db, sessionId))\n    for (const u of unplaced) if (u.workflow_wait === 1)",
+  "replace": "    const runs = new Set<string>()\n    for (const u of unplaced) if (u.workflow_wait === 1 && false)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "with 6 runs stuck open for days",
+  "note": "fx14-place, 2026-11-28"
+ }
+]

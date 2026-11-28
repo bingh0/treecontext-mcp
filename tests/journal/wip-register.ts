@@ -742,7 +742,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
       "a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later",
       "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",
-      "with 6 runs stuck open for days the most recently heard from are named and the others counted in one line",
+      // fx14-place (2026-11-28, D1370): the stuck runs bind from
+      // stuck-runs-turns, each lane placed by the client's run file at the
+      // /clear's packet; left this list.
       "the lines that never give way stay while the briefs and the named subagents do",
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;

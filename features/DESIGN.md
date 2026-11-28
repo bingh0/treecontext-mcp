@@ -726,7 +726,9 @@ selected (D613, D614).
   as load: the subagent stays in its own lane with its run "not yet
   known" until its stop event's transcript path or the client's run file
   places it, and is never put in a guessed run; both signals are named
-  assumptions on the fence. [ruled: D668, D669, D670] A placed lane's
+  assumptions on the fence; a /clear's packet reads the run files of
+  the lanes still waiting before it counts the open runs. [ruled: D668,
+  D669, D670, D1370] A placed lane's
   rows all follow it into its run, and a run counts as "not yet known"
   only the lanes that began to wait while it was joinable; a lane every
   such run's whole file rules out stops waiting. [ruled: D704, D705]
