@@ -81,7 +81,7 @@ export interface Fx8World extends WorkflowEndsWorld {
   /** The 40 sessions of the store from before beta.5, and what the first beta.5 start handed its agent. */
   fxOld?: { sessions: string[]; started: string; newSession: string }
   /** A /restart scenario: what its session's start handed the agent, the moments, the checkpoints' texts. */
-  fxRestart?: { context: string; at: Record<string, number>; chapter?: string; bookmark?: string; turn?: string; lastPrompt: string }
+  fxRestart?: { context: string; at: Record<string, number>; chapter?: string; bookmark?: string; turn?: string; lastPrompt: string; out?: string[] }
 }
 
 /** The journal of one recorded session as comparable facts: its rows (what,
@@ -749,6 +749,7 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     w.fxRestart!.at['resume'] = at
     const out = fireFrom(w, RESTART_LINE, RESTART_LINE, at)
     w.fxRestart!.context = contextOf(out)
+    w.fxRestart!.out = out
     fireFrom(w, RESTART_LINE + 1, RESTART_AFTER, at + 1)
     await drainStaging(w)
   }
@@ -800,10 +801,15 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
 
   reg.define(/^a reader of the store by plain SQL finds nothing of the session "S1"'s thread recorded as ended at the restart$/, (w: Fx8World) => {
     const S1 = w.weSessions!['S1']!
-    expect(sql(w, "SELECT ended, ended_at, ended_reason FROM session_registry WHERE session_id = ? AND agent_id = ''", S1)).toEqual([{ ended: null, ended_at: null, ended_reason: null }])
-    expect(sql(w, "SELECT 1 FROM held_events WHERE kind = 'session-end'")).toEqual([])
-    // Nothing of its lanes retired either, and no checkpoint of it superseded.
-    expect(sql(w, "SELECT 1 FROM session_registry WHERE session_id = ? AND ended IS NOT NULL", S1)).toEqual([])
+    expect(sql(w, "SELECT ended, noticed_at, noticed_by FROM session_registry WHERE session_id = ? AND agent_id = ''", S1)).toEqual([{ ended: null, noticed_at: null, noticed_by: null }])
+    // S1's own: the session the recording's /clear ended (step A) has its end, as it should.
+    expect(sql(w, "SELECT 1 FROM held_events WHERE kind = 'session-end' AND session_id = ?", S1)).toEqual([])
+    // Nothing of its lanes retired at the restart either (its lanes of steps
+    // A and B ended before it: a workflow's result, a stop from the view).
+    const resume = w.fxRestart!.at['resume']!
+    const lanes = sql<{ agent_id: string; ended: string | null; noticed_at: number | null; stopped_at: number | null }>(w, "SELECT agent_id, ended, noticed_at, stopped_at FROM session_registry WHERE session_id = ? AND agent_id != ''", S1)
+    expect(lanes.length, 'S1 holds lanes from before the restart').toBeGreaterThan(0)
+    expect(lanes.filter((l) => (l.noticed_at ?? 0) >= resume || (l.stopped_at ?? 0) >= resume), `lanes settled at or after the restart: ${JSON.stringify(lanes)}`).toEqual([])
   })
 
   reg.define(/^an agent that reads the session's history sees the rows from before and after the restart as one thread, under the session "S1"$/, async (w: Fx8World) => {

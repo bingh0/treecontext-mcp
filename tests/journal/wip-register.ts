@@ -309,11 +309,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // rows 3|2|1 and the finished run relaunched, now bound) and D616's
     // settling of the earlier launch's unfinished subagents at the relaunch
     // (rows 3|1|2 and 3|0|3, now bound). Still held:
-    //  - D603, D604, D789 against D373: a /restart is a resume, and a resume's
-    //    start hands the agent the lane's own thread (the line "re-orients on
-    //    the main lane's own thread", the lane's chapter summary and bookmark,
-    //    or "it starts fresh"), where the scenarios say no re-orientation, 0
-    //    chapter summaries and 0 bookmarks. The owner decides which ruling stands.
+    //  - (D603, D604, D789 against D373: built and bound by unit fx13-clear,
+    //    2026-11-28: a /restart, a resume under the same id with no end before
+    //    it, is handed no re-orientation, D789; every other resume keeps its
+    //    lines, D908.)
     // Unit fx9-bind-continuity (2026-11-27, D1223: sessions typed by a script
     // are recordings, 2.1.332) bound: D650's compaction while a workflow runs
     // (compact-during-workflow), D610's workflow stopped in the session a /clear
@@ -326,11 +325,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    nothing (the doctor reads "none ... no finding of the check"); the
     //    scenario's condition (a result the journal cannot tell) does not arise
     //    with this client, for the owner;
-    //  - D637's Agent-tool subagent at a /clear (clear-with-agent-subagent-and-
-    //    workflow): the client does NOT stop it (it goes on under the new
-    //    session id and ends with its own stop events), and the build keeps it
-    //    "not yet ended" (a subagent started in the message that launched a
-    //    workflow is a waiting lane, kept at a /clear), for the owner;
+    //  - (D637's Agent-tool subagent at a /clear: re-ruled by D1261, built and
+    //    bound by unit fx13-clear, 2026-11-28, from agent-alone-across-clear,
+    //    2.1.332: left not yet ended, carried, ends in its one lane;)
     //  - D542's run a brief names (main-agent-closes-run-under-brief): the
     //    echo the client sent names the node the RECORDED store wrote; the
     //    store under test answers the same call with a node of its own, so the
@@ -466,13 +463,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    records tie to one subagent (0.1.0-beta.4 journaled every subagent
     //    of a type under one writer). Row 349|5 is an extreme size (D665).
     scenarios: [
-      "at a /clear the Agent tool's live subagents are settled and the workflow's subagents are left not yet ended",
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
       "a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice",
-      "a /restart that reports the same session id afterwards is the same conversation going on",
-      "a /restart is not read as an unrelated conversation",
       "<run> is still closed by hand through the tools",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",

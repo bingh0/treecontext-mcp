@@ -2167,6 +2167,10 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   })
   reg.define(/^the hook's reply hands Codex the packet a Claude Code session gets on a resume, opening with that chapter as the lane's own$/, (w) => {
     const packet = w.codexContext!
+    // A Claude Code session quit and resumed: its quit sends its end (D519),
+    // so its resume is an ordinary one, not a /restart (D789, which a resume
+    // with no end before it is, and which is handed no re-orientation).
+    runHook(w, 'session-end', { hook_event_name: 'SessionEnd', reason: 'prompt_input_exit', cwd: w.repo! })
     const claude = sessionStart(w, w.repo!, 'resume')
     expect(packet).toBe(claude)
     expect(packet).toContain(w.planId!)

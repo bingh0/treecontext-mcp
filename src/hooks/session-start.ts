@@ -23,7 +23,7 @@ import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal, OUTAGE_RE } fro
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink, clearAwaitsLink } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink, clearAwaitsLink, isRestartStart } from '../session-ends.js'
 import { linkForkAtStart, originFromTranscript, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { inImmediate } from '../session-ends.js'
@@ -191,10 +191,13 @@ function emit(out: { additionalContext?: string; systemMessage?: string }): void
 }
 
 /** F3: no subagent survives its session's (re)start: every subagent still
- *  registered live under the session (and, on a clear, under the one it
- *  continues) is retired. D490, D637: a /clear leaves a workflow's
- *  subagents not yet ended; they work on into the new session. */
+ *  registered live under the session is retired. D490, D1261 (re-ruling
+ *  D637): a /clear settles none: the client stops neither a workflow's
+ *  subagents nor the Agent tool's, and both work on into the new session,
+ *  carried to it with the /clear's link (session-ends.ts recordClearLink);
+ *  what is still live then is settled when that session ends. */
 export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor: string | null, source: string, at: number): void {
+  if (source === 'clear') return
   for (const id of predecessor ? [sessionId, predecessor] : [sessionId]) {
     // D966: only what the session holds: a resume of a session that a /clear
     // continued never retires what the /clear carried to its continuation
@@ -202,7 +205,7 @@ export function retireLeftLive(db: DatabaseType, sessionId: string, predecessor:
     // N F-12, D1041: only what began by the start's moment: a start replayed
     // late never retires a subagent the session it continues started after
     // it (that session resumed elsewhere before the drain, D966, D988).
-    const n = retireAllSubagents(db, id, at, undefined, { keepWorkflowLanes: source === 'clear', held: true, startedBy: at })
+    const n = retireAllSubagents(db, id, at, undefined, { held: true, startedBy: at })
     if (n > 0) dbg('hook:session-start', 'retired subagents left live', { session: id, retired: n })
   }
 }
@@ -696,6 +699,16 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       recordClearLink(db as never, sessionId, to, { met: { pid: process.ppid, ...processStartOrNull(process.ppid) } })
       dbg('hook:session-start', 'session linked to the one this clear continues', { predecessor: to })
     }
+    // D789, D889: a /restart (a resume under the same id, no end recorded
+    // before it, D614) is the same conversation going on: its agent is
+    // handed no re-orientation lines. Read before the start's writes, which
+    // reopen an ended registration. A read that fails gives the lines.
+    let restart = false
+    if (!isCodexHook()) {
+      try { restart = isRestartStart(db as never, sessionId, source) } catch (err) {
+        dbg('hook:session-start', 'whether this resume is a /restart could not be read — read as a resume', { error: messageOf(err) })
+      }
+    }
     // A held start writes nothing now: its replay registers it.
     if (held === null) try {
       self = gitSelfOf(cwd ?? process.cwd())
@@ -1018,15 +1031,18 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // sit outside the start's budget: a resume's budget would cut the
         // lane's own anchor. Shown, they replace the start's "no prior
         // context" fallback, which would contradict them.
+        // D789, D889: a /restart's agent still has its conversation: no
+        // chapter, no bookmark, no line of the lane's thread and no snapshot
+        // line; the lines told once keep their own rules (kept), as a fork's.
         let own: string[] = []
-        if (self && placed) {
+        if (self && placed && !restart) {
           try {
             own = selfLines(db, self, Date.now() / 1000)
           } catch (err) {
             dbg('hook:session-start', 'self lines read FAILED', { error: messageOf(err) })
           }
         }
-        const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0, readOnly: held !== null })
+        const rest = restart ? '' : buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0, readOnly: held !== null })
         // D894: a session started again after a /branch carried its work on
         // is told, in one line, that the runs it had open went with the branch.
         let went: string[] = []

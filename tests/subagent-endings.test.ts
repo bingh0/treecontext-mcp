@@ -364,8 +364,8 @@ describe('a notification arriving after a resume (R9)', () => {
   }, 60_000)
 })
 
-describe('a /clear leaves a workflow\'s subagents as they were, a lane or not (D490, D637)', () => {
-  it('the terminal recording up to its /clear, with one more workflow subagent registered with no lane: the three lanes and it are left live; an Agent-tool subagent is settled', async () => {
+describe('a /clear leaves a workflow\'s subagents as they were, a lane or not, and the Agent tool\'s too (D490, D1261 re-ruling D637)', () => {
+  it('the terminal recording up to its /clear, with one more workflow subagent registered with no lane: the three lanes and it are left live; an Agent-tool subagent is left live too', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession(VERSION, 'terminal-clear-stop-restart.ndjson')
@@ -384,7 +384,8 @@ describe('a /clear leaves a workflow\'s subagents as they were, a lane or not (D
     const laned = reg.filter((r) => r.workflow_run !== null)
     expect(laned).toHaveLength(3)
     for (const r of [...laned, reg.find((x) => x.agent_id === 'unlaned')!]) expect([r.stopped_at, r.ended]).toEqual([null, null])
-    expect(reg.find((x) => x.agent_id === 'explorer')).toMatchObject({ stopped_at: null, ended: ENDED_NO_STOP })
+    // D1261: the client does not stop an Agent-tool subagent at a /clear (agent-alone-across-clear, 2.1.332).
+    expect(reg.find((x) => x.agent_id === 'explorer')).toMatchObject({ stopped_at: null, ended: null })
   }, 60_000)
 
   it('retireAllSubagents at a /clear keeps a workflow subagent with no lane; at a start it settles it', async () => {

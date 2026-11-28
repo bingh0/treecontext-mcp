@@ -84,7 +84,7 @@ describe('a /clear records no stop for the self of the session it continues (D39
     } finally { db.close() }
   }
 
-  it('the predecessor\'s self keeps stopped_at NULL while the clear retires its live subagent; a resume leaves it NULL', async () => {
+  it('the predecessor\'s self keeps stopped_at NULL while the clear carries its live subagent on; a resume leaves it NULL', async () => {
     const w = await world()
     runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', transcript_path: join(w.proj!, 't.jsonl') })
     runHook(w, 'subagent-start', { hook_event_name: 'SubagentStart', agent_id: 'a-helper', agent_type: 'Explore' })
@@ -93,9 +93,13 @@ describe('a /clear records no stop for the self of the session it continues (D39
     const next = `cc-${randomBytes(6).toString('hex')}`
     clearAs(w, next)
     // The clear read its predecessor: the predecessor's live subagent is
-    // retired (D240), so the clear's retire path ran on that session.
-    // D547: settled with no stop event, never an exit time.
-    expect(endedOf(w, w.root, 'a-helper'), 'the clear did not reach the session it continues').toBe('no-stop')
+    // carried to the new session, not settled (D1261, re-ruling D637: the
+    // client does not stop an Agent-tool subagent at a /clear).
+    expect(endedOf(w, w.root, 'a-helper'), 'a /clear settles no subagent').toBeNull()
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect(db.prepare('SELECT carried_by FROM session_registry WHERE session_id = ? AND agent_id = ?').get(w.root, 'a-helper'), 'the clear did not reach the session it continues').toEqual({ carried_by: next })
+    } finally { db.close() }
     // And its self is left as it was, with no stop.
     expect(row(w, w.root, '')).toEqual({ stopped_at: null })
     expect(row(w, next, '')).toEqual({ stopped_at: null })
