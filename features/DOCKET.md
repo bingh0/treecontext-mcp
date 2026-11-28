@@ -8321,3 +8321,31 @@ D1458 2026-11-28 [V] ratifies D1371
   resp:  a relaunch says `0 subagents were replayed` only on the client's own numbers, as `D1371` has it [V]
   touches: D1371
 # the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1490 2026-11-28 [V] amends D672
+  resp:  nothing drains the store at a workflow's result or before a headless session exits: what the hooks captured in the last seconds waits in the store and becomes rows at the next drain of any treecontext server open on that store, which drains the events of every session, and where none is open when the next one starts; nothing is lost, and each row keeps the moment its hook received its event; the line beside the result counts the whole run at once, and a workflow subagent's summary is a row at its stop; the session-end hook drains nothing; the three scenarios of `D513` and `D514` say so and are bound, the harness's own drain standing for the next drain [V]
+  ->     structural
+  serves: N33 N37 N39
+  touches: D672 D1213 D1182 D513 D514 D654
+# the owner's ruling of 2026-11-28, in his words: "agree with all seven rulings"; the ruling as it was put to him, the first of the seven: "Headless exit and the journal catching up (D513/D514, 3 rows): don't build the drain. A headless worker's last tool calls and summary become rows a few seconds later, when any treecontext session open on that checkout picks them up; if none is open, they wait for the next one to start; nothing is lost. He ratified the limit on 2026-11-27 (D1213). Correct the older ruling that still promises a drain (D672), reword the three scenarios to what is true, bind them."; `D672`'s drain by the session-end hook was never built; its first clause stands and is stated more exactly: a workflow subagent's summary is written as a row by its stop's hook (the recordings `workflow-1-subagent-1-call` and `workflow-identical-notes`, replayed), where the ruling as put said the summary also waits; the drain takes the oldest waiting events of every session (`claimStagingBatch`), so a session of Claude Code open on the store, whose server captures, drains a headless worker's last calls at its next tick; the three scenarios reworded under this row, unit fx18-workflows (debt round 8)
+
+D1491 2026-11-28 [V] amends D810
+  resp:  `D326` stands for a workflow subagent under a brief: one that wrote under its key, so that the key is its own, is sent back once at its stop for the checkpoint its brief names it to write, as a leg is; one that wrote nothing under its run stops unasked, and the run's facts count it as keyless; `D549`'s clause that each reviewer was sent back once if it stopped without a checkpoint is read as of a reviewer whose key is its own, and its scenario of sixty-four reviewers sent back once each is struck, an extreme size (`D665`); `D583`'s summary of its own, for a subagent under a brief, is that checkpoint [V]
+  ->     fence-declined inferred-key-send-back
+  serves: N33 N27 N37
+  touches: D810 D326 D485 D583 D549 D1333 D665
+# the owner's ruling of 2026-11-28, in his words: "agree with all seven rulings"; the ruling as it was put to him, the fifth of the seven: "A subagent sent back once (2 rows): the earlier rule (D326) stands. A briefed workflow subagent that wrote under its key is sent back once for its checkpoint: reword workflows:431 to that and bind. One that wrote nothing stops unasked. The 64-reviewer scenario (briefs:99) is struck."; it closes the question `D810` left open until after `0.1.0-beta.5` and overturns `D1333`'s keeping of the scenario of sixty-four reviewers held; `D549`'s restatement of the one send-back cites the charter's `features/journal-legs.feature:60`, which is of a leg whose key is its own, so the ruling reads it as it was ruled ("Rules as they stand", `D326` among them); nothing is built: the hook already sends back a briefed workflow subagent whose key is its own (`owesSendBack`), unit fx18-workflows (debt round 8)
+
+D1492 2026-11-28 [I]
+  resp:  the ask at its start that `D583` promises a workflow subagent under a brief and a key is the line its first moment carries naming the role its brief names as the one who will checkpoint the key at the end, beside the line, while its key is only inferred, that its first write under a key of the run makes that key its own; no line asking for a summary of its own is added; the reworded scenario of `D485` asserts both lines and names the reviewer, the agent type of the recording it binds from (`D693`) [I]
+  ->     boundary
+  serves: N33 N34
+  touches: D583 D485 D1491 D693
+# the builder's proposal of unit fx18-workflows (debt round 8) for the owner's read: the ruling of `D1491` says a briefed subagent is sent back for its checkpoint and does not say what it is asked at its start; the scenario said "asks it to end with a summary of its own", and no line of the build says that; the first moment's checkpointer line (`src/first-moment.ts`) is the ask for every briefed leg, an inferred key included, as the ruling's adversarial review found (`held-attack-J.md`, finding 4); the promise is not made smaller: the start names who will checkpoint and how its key becomes its own, which the old words left unsaid
+
+D1493 2026-11-28 [V] amends D1333
+  resp:  the scenario of sixty-four workflow reviewers sent back once each leaves the briefs feature and the suite's register: whether such a reviewer is sent back is settled by `D1491` (`D326` stands), and sixty-four is an extreme size (`D665`); the outline of one and two reviewers each writing a number of its own, and the legs feature's send-back scenarios, stay [V]
+  ->     fence-declined inferred-key-send-back
+  serves: N33 N34
+  touches: D1333 D549 D810 D1491 D665
+# the owner's ruling of 2026-11-28, in his words: "agree with all seven rulings"; the ruling as it was put to him, the fifth of the seven, its last sentence: "The 64-reviewer scenario (briefs:99) is struck."; a row of its own beside `D1491` because a header amends one row and `D1333` kept the scenario held under `D810`, which `D1491` amends; unit fx18-workflows (debt round 8)
