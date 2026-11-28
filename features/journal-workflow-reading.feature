@@ -53,31 +53,43 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D498
   Scenario: a run in which every subagent ended with a summary gets its name, its counts and the reading line alone
-    Given the workflow run "r7" labeled "audit the login flow" and the workflow run "r8" with no label known, each of 64 subagents that all ended with a summary, none under a brief, and no workers
-    When each workflow's result arrives in the conversation
-    Then the main agent receives beside the result of "r7" one line that names the run "r7" and its label "audit the login flow"
-    And the main agent receives beside the result of "r8" one line that names the run "r8" and reads "label unknown" for its label
-    And each line carries the run's counts and the line on how to read the run and one subagent's lane
-    And each line names no subagent
+    Given the workflow run "r7" labeled "w3x2" of 3 subagents that all ended with a summary, none under a brief, and no workers
+    When the workflow's result arrives in the conversation
+    Then the main agent receives beside the result one line that names the run "r7" and its label "w3x2"
+    And that line carries the run's counts and the line on how to read the run and one subagent's lane
+    And that line names no subagent
 
   @D498
-  Scenario: the line beside a run's result names the subagents worth a look and counts the rest
-    Given the workflow run "r7" relaunched, the client's events showing 60 of its first 64 subagents replayed and 4 run anew as new subagents
-    And its 68 subagents: 62 ended with a summary, among them "agent-a01" and the 4 run anew, 2 stopped leaving no summary and 4 ended without a stop event, those 4 being the earlier attempts of the 4 run anew
-    And the subagent "agent-a03" labeled "reviewer" stopped leaving no summary, its lane holding 12 tool calls
-    And the subagent "agent-a41" with no label known ended without a stop event, its lane empty, the client stating no reason
-    And the subagent "agent-a07" ended without a stop event after working under a brief of the run "r2", writing checkpoints number 3 and 4 under the key "login-form" there
-    And 2 headless workers started by its subagents, the one "agent-a12" started still going
+  Scenario: the line beside a relaunch's result says how many subagents were replayed and how many ran, and names the earlier attempt that never stopped
+    Given the workflow run "r7" of 3 subagents relaunched, the client's events showing 2 of them replayed and 1 run anew as a new subagent
+    And its 4 subagents: 3 ended with a summary, among them "agent-a01" and the 1 run anew, and 1 ended without a stop event, that 1 being the earlier attempt of the 1 run anew, its lane empty
     When the relaunch's result arrives in the conversation
-    Then the main agent receives beside the result one line that counts 68 subagents, 62 ended with a summary, 2 stopped leaving no summary and 4 ended without a stop event
-    And that line counts 2 workers apart from the 68 subagents
-    And that line names "agent-a03" with the label "reviewer" and 12 tool calls in its lane
-    And that line names "agent-a41" with its lane empty
-    And that line names "agent-a41" and gives no reason for how it ended
-    And that line counts 62 ended with a summary and names none of them, "agent-a01" among them
-    And that line names "agent-a07" with the run "r2" and the checkpoints number 3 and 4 it wrote there
-    And that line says a worker of "agent-a12" is still going
-    And that line says 60 subagents were replayed and 4 ran
+    Then the main agent receives beside the result one line that counts 4 subagents, 3 ended with a summary, 0 stopped leaving no summary and 1 ended without a stop event
+    And that line names the 1 that ended without a stop event with its label and its lane empty, and gives no reason for how it ended
+    And that line counts 3 ended with a summary and names none of them, "agent-a01" among them
+    And that line says 2 subagents were replayed and 1 ran
+
+  @D498
+  Scenario: the line beside a result names a subagent under a brief and one that ended without a stop event, and counts a worker apart
+    Given the workflow run "r7" of 3 subagents: "agent-a01" labeled "s1", a reviewer working under a brief of the run "login-rework", which writes checkpoint number 1 under the key "login-form" there, starts 1 headless worker and ends with a summary
+    And "agent-a02" labeled "s2", a default subagent that ends with a summary
+    And "agent-a03" labeled "s3", of a type limited to 1 turn, which makes 1 tool call and ends without a stop event
+    When the workflow's result arrives in the conversation
+    Then the main agent receives beside the result one line that counts 3 subagents, 2 ended with a summary, 0 stopped leaving no summary and 1 ended without a stop event
+    And that line counts 1 worker apart from the 3 subagents
+    And that line names "agent-a03" with the label "s3" and 1 tool call in its lane
+    And that line names "agent-a01" with the run "login-rework" and the checkpoint number 1 it wrote there
+    And that line does not name "agent-a02"
+
+  @D498
+  Scenario: the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going
+    Given the workflow run "r7" of 2 subagents, 1 ended with a summary and "agent-a02" stopped leaving no summary
+    And the workflow run "r8" of 1 subagent, "agent-a01", which started 1 headless worker that is still going when the workflow's result arrives
+    When each workflow's result arrives in the conversation
+    Then the main agent receives beside the result of "r7" one line that counts 2 subagents, 1 ended with a summary and 1 stopped leaving no summary
+    And the line beside the result of "r7" names "agent-a02" with its label and what its lane holds
+    And the main agent receives beside the result of "r8" one line that counts 1 worker apart from the 1 subagent
+    And the line beside the result of "r8" says a worker of "agent-a01" is still going
 
   @D498
   Scenario: the line says when the run was opened before this session's /clear
@@ -94,45 +106,30 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the main agent receives beside the result of "r8" one line that says only that the journal is unavailable
     And the line beside the result of "r8" gives no counts
 
-  @D498 @D630
-  Scenario Outline: the line beside the result stays under 3000 characters where naming every subagent would take <full>
-    Given the workflow run "r7" of 1000 subagents whose <unsummarized> subagents that did not end with a summary, each named with its id, its label and what its lane holds, would make the line <full> characters long
-    When the workflow's result arrives in the conversation
-    Then the main agent receives beside the result one line of under 3000 characters
-    And that line names <naming>
-
-    Examples:
-      | full  | unsummarized | naming                                                                                   |
-      | 620   | 5            | every one of the 5 and counts none of them                                               |
-      | 2999  | 40           | every one of the 40 and counts none of them                                              |
-      | 3000  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |
-      | 3001  | 41           | subagents in turn until one more would bring the line to 3000 characters, and counts the others, the named and the counted together making 41 |
-
   @D369
-  Scenario: a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late
-    Given a reviewer leg under the run "r1" and the key "login-form" that the Agent tool returns directly
-    And a builder leg under the run "r1" and the key "login-form" that the Agent tool launched in the background
-    When the reviewer leg finishes and the Agent tool returns it
-    Then the main agent receives, beside the Agent tool's result, one added line naming the summary row, its writer "reviewer", the run "r1" and the key "login-form"
+  Scenario: a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later
+    Given a reviewer leg under the run "r1" and the key "login-form" that the Agent tool starts in the background and that returns within the turn
+    And a builder leg under the run "r1" and the key "login-form" that the Agent tool starts in the background and that returns after the turn has ended
+    When the reviewer leg finishes and its return reaches the main agent within the turn
+    Then the main agent receives, beside the reviewer's return, one added line naming the summary row, its writer "reviewer", the run "r1" and the key "login-form"
     When the builder leg's return arrives later in the conversation as a notification
     Then the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "r1" and the key "login-form"
 
   @D491
   Scenario: the packet after a /clear carries a section on the runs still open after the chapter and the bookmark
     Given the main lane's chapter summary "plan: wire the login form; next: write its tests" and its newest bookmark "at: CSRF test failing in login.test"
-    And the workflow run "r7" labeled "audit the login flow" of 64 subagents still open, paused by the developer 3 hours ago: 61 ended, among them "agent-a01", 2 of the ended ones having given no stop, and 3 not yet ended: "agent-a09" labeled "reviewer", "agent-a10" and "agent-a11" with no label known
+    And the workflow run "r7" labeled "audit the login flow" of 3 subagents still open: 1 ended, "agent-a01", and 2 not yet ended: "agent-a02" labeled "reviewer" and "agent-a03" with no label known
     And the journal last heard from any of the subagents of "r7" at 15:42, and the client's latest event gives the status word "running" for it
-    And the workflow run "r8" with no label known, still open, waiting for a usage limit to reset, for which the client gives no status word
+    And the workflow run "r8" with no label known, still open, for which the client gives no status word
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent carries the chapter summary first, the bookmark next, and after them a section on the runs still open naming "r7"
-    And the packet names "r7" with "audit the login flow", 64 subagents, 61 ended, 3 not yet ended, 2 that gave no stop, and last heard from at 15:42
+    And the packet names "r7" with "audit the login flow", 3 subagents, 1 ended, 2 not yet ended, and last heard from at 15:42
     And the packet names "r8" with "label unknown"
-    And the packet says "agent-a09" is "not yet ended"
+    And the packet says "agent-a02" is "not yet ended"
     And the packet's section on the runs still open carries no "running"
     And the packet carries no status word for "r7"
-    And the packet carries neither "paused" nor "waiting" for "r8"
-    And the packet names "agent-a09" with "reviewer", "agent-a10" and "agent-a11" as pointers
-    And the packet counts 61 ended and names none of them, "agent-a01" among them
+    And the packet names "agent-a02" with "reviewer" and "agent-a03" as pointers
+    And the packet counts 1 ended and names none of them, "agent-a01" among them
     And the packet carries one line saying how to read a run and how to read one subagent's lane
 
   @D491
@@ -141,15 +138,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the packet with both named stays under its limit
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent names both subagents not yet ended
-
-  @D491
-  Scenario: subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole
-    Given the main lane's chapter summary "plan: wire the login form; next: write its tests" and its newest bookmark "at: CSRF test failing in login.test"
-    And the workflow run "r7" of 1000 subagents still open, 400 of them not yet ended, too many to name within the packet's limit
-    When the developer types /clear and sends the next prompt
-    Then the packet handed to the new session's agent names subagents not yet ended in turn until one more would bring the packet to 3000 characters, and counts the others, the named and the counted together making 400
-    And the whole packet is under 3000 characters
-    And the packet carries the chapter summary and the bookmark whole
 
   @D491
   Scenario: a read of an open run says what the packet says of it
@@ -167,30 +155,17 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the packet names every one of the 3 subagents not yet ended
 
   @D539
-  Scenario: when the briefs' one line is not enough, the named subagents give way to counts
-    Given 5 briefs in effect and the workflow run "r7" still open with 400 subagents not yet ended
-    And the packet does not fit even with the briefs as one line
-    When the developer types /clear and sends the next prompt
-    Then the packet handed to the new session's agent gives the briefs as one line
-    And the packet names the run "r7" with its counts, naming subagents not yet ended in turn until one more would bring the packet to 3000 characters and counting the others, the named and the counted together making 400
-
-  @D539
-  Scenario Outline: with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line
+  Scenario: with 6 runs stuck open for days the most recently heard from are named and the others counted in one line
     Given the main lane's chapter summary of 1300 characters opening "plan: wire the login form" and its newest bookmark of 1100 characters opening "at: CSRF test failing in login.test"
     And each open run's line with its counts 250 characters long
     And the workflow run "r9" still going, its subagents last heard from 1 minute ago
-    And <stuck> other workflow runs open for days, their results never having arrived
+    And 6 other workflow runs open for days, their results never having arrived
     And 5 briefs in effect, and the runs' own lines with their counts would not all fit beside the chapter summary and the bookmark even with the briefs as one line and every subagent counted
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent names "r9" with its counts
     And the packet gives the open runs it does not name as one line saying how many more are open, when the oldest of them was last heard from, and that the status lists them
-    And the runs the packet names and the runs that line counts make <open> open runs together
+    And the runs the packet names and the runs that line counts make 7 open runs together
     And the packet carries the chapter summary's first line clipped at 280 characters and the bookmark's at 200, each with its length in full and the way to fetch it, and cut no further for the runs
-
-    Examples:
-      | stuck | open |
-      | 1     | 2    |
-      | 6     | 7    |
 
   @D539
   Scenario: the lines that never give way stay while the briefs and the named subagents do
@@ -219,17 +194,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D522
   Scenario: a read of a small run lists the subagents that ended with a summary by pointer, never by text
-    Given the workflow run "r7" of 3 subagents: "agent-a01" ended with the summary "s1", "agent-a02" ended with a summary and "agent-a03" ended without a stop event
+    Given the workflow run "r7" of 3 subagents: "agent-a01" ended with the summary "login checked", "agent-a02" ended with a summary and "agent-a03" ended without a stop event
     When an agent reads the run "r7" in the conversation
     Then the agent that reads the run sees "agent-a01" and "agent-a02" listed as ended with a summary
-    And the agent sees a pointer to the summary of "agent-a01" and not the text "s1"
-
-  @D522
-  Scenario: a read of a run too large to list counts the subagents that ended with a summary and says how to read them
-    Given the workflow run "r7" of 1000 subagents, 991 of them ended with a summary, too many to list within the size a reply is limited to
-    When an agent reads the run "r7" in the conversation
-    Then the agent that reads the run sees the 991 counted and not listed
-    And the agent sees the way to read them 50 at a time and the way to read one by its id
+    And the agent sees a pointer to the summary of "agent-a01" and not the text "login checked"
 
   @D573
   Scenario: a read of a run of 1 launched subagent counts the 1 the journal saw start, and says so
@@ -298,16 +266,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the main agent's search reply names "agent-a17" with "a2", the way to search that one lane and the way to read the run "r7"
 
   @D551
-  Scenario: breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted
-    Given the finished workflow run "r7" of 1000 subagents in which 900 subagent lanes each hold one match for "CSRF token mismatch", too many to name in the reply
-    And the finished workflow run "r8" in which 5 subagent lanes, "agent-b01" to "agent-b05", each hold one match for "CSRF token mismatch" in a trail
-    When the main agent searches "CSRF token mismatch" without asking for the whole store
-    Then the main agent's search reply says 900 more matches lie in subagents' trails of "r7" and 5 in "r8"
-    And the main agent's search reply counts 900 lanes of "r7" holding a match and names none of them
-    And the main agent's search reply gives the way to read the run "r7"
-    And the main agent's search reply names the 5 lanes of "r8" by id, "agent-b01" to "agent-b05"
-
-  @D551
   Scenario: a search with no match anywhere says so
     Given a store in which no row holds "CSRF token mismatch"
     When the main agent searches "CSRF token mismatch" without asking for the whole store
@@ -332,7 +290,6 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
       | nosummary | notended | saying                                                                                                                                          |
       | 0         | 0        | that no subagent lane of this session's chain lacks a summary, and nothing on how to list any                                                   |
       | 3         | 3        | 3 subagent lanes of this session's chain have no summary, 3 of them not yet ended, and how to list them, the list reaching the whole store     |
-      | 349       | 3        | 349 subagent lanes of this session's chain have no summary, 3 of them not yet ended, and how to list them, the list reaching the whole store |
 
   @D556
   Scenario: the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome

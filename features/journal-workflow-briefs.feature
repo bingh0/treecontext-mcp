@@ -204,8 +204,8 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
 
     Examples:
       | briefed | launch |
-      | 1       | 1      |
-      | 2       | 3      |
+      | 1       | 3      |
+      | 2       | 2      |
 
   @D506
   Scenario: an old brief and the subagent that joins its run are said by name

@@ -1,0 +1,164 @@
+[
+ {
+  "name": "fx13 D505: the line beside a result names every subagent that ended with a summary, the defaults among the reviewers",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (subagent.outcome !== 'summary' || subagent.brief !== null || true) {",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an unrelated launch of 3 subagents",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D505: the line beside a result names only the first of two reviewers",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (mentions.length < 1 && (subagent.outcome !== 'summary' || subagent.brief !== null)) {",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "an unrelated launch of 2 subagents",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D522: a read of a small run puts the summary's text in the entry beside its pointer",
+  "file": "src/run-read.ts",
+  "find": "...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary } : {}),",
+  "replace": "...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary, summary_text: 'login checked' } : {}),",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a small run lists",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D522: a read of a small run points to the subagent, not to its summary row",
+  "file": "src/run-read.ts",
+  "find": "...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary } : {}),",
+  "replace": "...(withSummary && lane.summary !== null ? { summary_pointer: s.id } : {}),",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a small run lists",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line beside a result reads label unknown for a run with a label",
+  "file": "src/workflow-result-line.ts",
+  "find": "run.label === null ? 'label unknown' : `label ${q(run.label)}`",
+  "replace": "'label unknown'",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "every subagent ended with a summary gets",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line counts the subagents without a summary as those with one",
+  "file": "src/workflow-result-line.ts",
+  "find": "${summary} ended with a summary, ${noSummary} stopped leaving no summary",
+  "replace": "${noSummary} ended with a summary, ${summary} stopped leaving no summary",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "every subagent ended with a summary gets",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line leaves out how to read one subagent's lane",
+  "file": "src/workflow-result-line.ts",
+  "find": "; one subagent's lane: treecontext_export with writer set to its id.`",
+  "replace": "`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "every subagent ended with a summary gets",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line names every subagent that ended with a summary",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (subagent.outcome !== 'summary' || subagent.brief !== null || true) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "every subagent ended with a summary gets",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: a relaunch's line says as many ran as were replayed",
+  "file": "src/workflow-result-line.ts",
+  "find": "const ran = run.replayed.ran",
+  "replace": "const ran = run.replayed.replayed",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "relaunch's result says",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: a relaunch's line names no subagent that ended without a stop event",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (subagent.brief !== null) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "relaunch's result says",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: a relaunch's line counts the subagents that ended without a stop as without a summary",
+  "file": "src/workflow-result-line.ts",
+  "find": "${noSummary} stopped leaving no summary, ${noStop} ended without a stop event",
+  "replace": "${noStop} stopped leaving no summary, ${noSummary} ended without a stop event",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "relaunch's result says",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: a relaunch's line names the subagents that ended with a summary",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (subagent.outcome !== 'summary' || subagent.brief !== null || true) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "relaunch's result says",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line counts no worker apart from the subagents",
+  "file": "src/workflow-result-line.ts",
+  "find": "plural(run.workers.length, 'worker')",
+  "replace": "plural(0, 'worker')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "names a subagent under a brief and one that ended",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line gives a subagent's tool calls one too many",
+  "file": "src/workflow-result-line.ts",
+  "find": "${plural(subagent.toolCalls, 'tool call')} in its lane",
+  "replace": "${plural(subagent.toolCalls + 1, 'tool call')} in its lane",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "names a subagent under a brief and one that ended",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line leaves out a subagent's label",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.label !== null) {",
+  "replace": "if (subagent.label === null) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "names a subagent under a brief and one that ended",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line names a brief's key as its run",
+  "file": "src/workflow-result-line.ts",
+  "find": "text += `, under the brief of the run ${q(subagent.brief.run)}`",
+  "replace": "text += `, under the brief of the run ${q(subagent.brief.key ?? '')}`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "names a subagent under a brief and one that ended",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line names every subagent under no brief that ended with a summary (a run with a worker)",
+  "file": "src/workflow-result-line.ts",
+  "find": "if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "if (subagent.outcome !== 'summary' || subagent.brief !== null || true) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "names a subagent under a brief and one that ended",
+  "note": "fx13-text-reading, 2026-11-28"
+ },
+ {
+  "name": "fx13 D498: the line counts the subagent without a stop as one without a summary (a run with a worker)",
+  "file": "src/workflow-result-line.ts",
+  "find": "${summary} ended with a summary, ${noSummary} stopped leaving no summary, ${noStop} ended without a stop event",
+  "replace": "${summary} ended with a summary, ${noStop} stopped leaving no summary, ${noSummary} ended without a stop event",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "names a subagent under a brief and one that ended",
+  "note": "fx13-text-reading, 2026-11-28"
+ }
+]

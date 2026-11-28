@@ -9,5 +9,6 @@ import { workflowReadingFx10Definer } from '../steps/journal-workflow-reading-fx
 import { workflowReadingFx11MixDefiner } from '../steps/journal-workflow-reading-fx11-mix.steps.js'
 import { workflowReadingFx11SearchDefiner } from '../steps/journal-workflow-reading-fx11-search.steps.js'
 import { workflowReadingFx13CallerDefiner } from '../steps/journal-workflow-reading-fx13-caller.steps.js'
+import { workflowReadingFx13Definer } from '../steps/journal-workflow-reading-fx13.steps.js'
 
-runCharterShard('journal-workflow-reading', (reg) => { workflowReadingDefiner(reg); workflowReadingFx10Definer(reg as never); workflowReadingFx11MixDefiner(reg as never); workflowReadingFx11SearchDefiner(reg as never); workflowReadingFx13CallerDefiner(reg as never) })
+runCharterShard('journal-workflow-reading', (reg) => { workflowReadingDefiner(reg); workflowReadingFx10Definer(reg as never); workflowReadingFx11MixDefiner(reg as never); workflowReadingFx11SearchDefiner(reg as never); workflowReadingFx13CallerDefiner(reg as never); workflowReadingFx13Definer(reg as never) })

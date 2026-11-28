@@ -272,11 +272,12 @@ export const workflowReadingFx10Definer = (reg: Registry<Fx10World>): void => {
   })
 
   // ── D522: a read of a small run lists the ended by pointer, never by text ──
-  // r-mix (2.1.332): "agent-a01" is the reviewer (final message "s1"),
-  // "agent-a02" the default subagent ("s2") and "agent-a03" the turn-limited
-  // one that sent no stop. The run is read after its result arrived.
-  reg.define(/^the workflow run "r7" of 3 subagents: "agent-a01" ended with the summary "(s1)", "agent-a02" ended with a summary and "agent-a03" ended without a stop event$/, async (w: Fx10World, text: unknown) => {
-    const wf = recordedWorkflow('r-mix.ndjson', '2.1.332')
+  // r-mix-summary (2.1.332, D1335): "agent-a01" is the reviewer (its report
+  // "login checked", unlike its label "s1"), "agent-a02" the default
+  // subagent ("s2") and "agent-a03" the turn-limited one that sent no stop.
+  // The run is read after its result arrived.
+  reg.define(/^the workflow run "r7" of 3 subagents: "agent-a01" ended with the summary "(login checked)", "agent-a02" ended with a summary and "agent-a03" ended without a stop event$/, async (w: Fx10World, text: unknown) => {
+    const wf = recordedWorkflow('r-mix-summary.ndjson', '2.1.332')
     const byType = (t: string): string => String(wf.events.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === t)!['agent_id'])
     const ids = { 'agent-a01': byType('reviewer'), 'agent-a02': byType('workflow-subagent'), 'agent-a03': byType('limited1') }
     const stopped = new Set(wf.events.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id'])))
@@ -299,7 +300,7 @@ export const workflowReadingFx10Definer = (reg: Registry<Fx10World>): void => {
     expect(rr.named.map((n) => n.agent_id)).toEqual([w.agents!['agent-a03']])
   })
 
-  reg.define(/^the agent sees a pointer to the summary of "agent-a01" and not the text "(s1)"$/, async (w: Fx10World, text: unknown) => {
+  reg.define(/^the agent sees a pointer to the summary of "agent-a01" and not the text "(login checked)"$/, async (w: Fx10World, text: unknown) => {
     const entry = smallRead(w).ended_with_a_summary.listed.find((n) => n.agent_id === w.agents!['agent-a01'])!
     // The pointer is the summary's own row: reading it gives the text; the
     // entry itself carries only the pointer (no field of it holds the text
@@ -309,6 +310,10 @@ export const workflowReadingFx10Definer = (reg: Registry<Fx10World>): void => {
     expect(JSON.stringify(row)).toContain(`"${String(text)}"`)
     expect(Object.keys(entry).sort()).toEqual(['agent_id', 'label', 'lane_holds', 'outcome', 'saw', 'summary_pointer'])
     expect(entry.summary_pointer).toMatch(/^[0-9a-f]{32}$/)
+    // The text is the subagent's report, unlike its label, so its absence can
+    // be told from the label's presence: nowhere in the read of the run.
+    expect(JSON.stringify(entry), 'the entry carries the pointer, not the summary\'s text').not.toContain(String(text))
+    expect(JSON.stringify((w.read as Record<string, unknown>)['run_read']), 'the read of the run does not carry the summary\'s text').not.toContain(String(text))
   })
 
   // ── D491: the list of subagents not yet ended has no number of its own ──

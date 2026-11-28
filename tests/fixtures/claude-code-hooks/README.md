@@ -825,3 +825,24 @@ where its treecontext store lives, read `/home/dev/.claude` and `/home/dev`, the
 probe folder `/probe/work`); the prompts, every message, the hand-back and every
 tool payload, the treecontext replies included, were read in full: the probe's
 own words only.
+Three more recordings of this set, typed by a script (D1223: the real terminal
+client on a real terminal, its prompts pasted by a program that waits on the
+hook payloads between steps; nothing in a payload is written or edited by
+hand), ingested by `ingest.py` (the dump files in name order, one payload per
+line, the home path, the account name and the probe folder scrubbed as above)
+and, for the run files, `ingest_runfiles.py` (the client's `journal.jsonl` and
+run record of each run, scrubbed the same way):
+
+| Recording | Script | What it shows |
+| --- | --- | --- |
+| `r-mix-summary.ndjson` | `drive/scenarios/r-mix-summary.py` | `r-mix` again, with the one change that `s1` (a `reviewer` under the brief of run `login-rework`, key `login-form`) hands back "login checked", unlike its label. 50 lines, 2 sessions (the main session, and the worker `s1` starts with `treecontext run`). `s1` runs the worker, writes its checkpoint, then hands back through `SubagentHandback {"message": "login checked"}`; its `SubagentStop` carries NO `last_assistant_message` (`s2`'s carries `s2`): the words are in the hand-back's `PreToolUse` and `PostToolUse` and in the run's `journal.jsonl` result. `s3` (type `limited1`) makes 1 call and sends no stop. Run files under `run-files/r-mix-summary/`. |
+| `r-legs-gp.ndjson` | `drive/scenarios/r-legs-gp.py` | `r-legs` with one more Agent-tool subagent, a `general-purpose` one, under the brief `{run login-rework, key gp}`. 91 lines, 1 session. Four starts: the Agent tool's `general-purpose` (line 22), a `reviewer` (24) and a `builder` (25), then the workflow's `general-purpose` (41, label `g1`). All three Agent calls answer `async_launched`; the `general-purpose` and the `reviewer` return inside the main turn (`<agent-message>`, lines 68 and 69), the `builder` (a 30 s pause) after the main agent's `Stop` (72), its `<agent-message>` at 84. Four checkpoint inserts, one by each subagent. One workflow notification (70). Run files under `run-files/r-legs-gp/`. |
+| `stuck-runs-turns.ndjson` | `drive/scenarios/stuck-runs-turns.py` | Seven workflows of one subagent each, every one launched in a turn of its own (one `Workflow` call to a message), each subagent inside `sh pause.sh 300`; so between one launch and the next there is exactly one `SubagentStart`. 71 lines, 3 sessions (startup, then two `/clear`): 2 runs open at the first `/clear`, 7 at the second; no subagent stop and no notification before either; the last session ended by the terminal's kill (`SessionEnd` `other`). Run files under `run-files/stuck-runs-turns/` (seven `journal.jsonl`, each `launched` and `started` with the agent id and label `wturn1` to `wturn7`). |
+
+Read in full before they were committed: every prompt the script pasted, every
+subagent prompt and report (`login checked`, `s2`, `gpa`, `rev`, `bld`, `g1`,
+the builder's report of its steps), the worker's framing prompt and its output,
+every `tool_input`, `tool_response` and `last_assistant_message`, the run
+records and the journals. Nothing names a person, a machine or project
+material: the probes' own words only. The scripts' folder was `rec-b6-*` and
+reads `work` in the one store name the worker printed (`work-f7fefb`).
