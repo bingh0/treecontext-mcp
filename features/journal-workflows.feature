@@ -109,7 +109,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     Then a reader of the store by plain SQL finds a row holding "no issues found" in each of the <subagents> subagents' lanes, each with its own writer and time
     And a search of the whole store for "no issues found" returns a hit for each subagent, each naming its subagent
     And the insert reply each subagent receives for its first insert says a row was stored in its own lane
-    And a reader of the store by plain SQL finds in the lane of "a1" its first row and, written while the journal could not tell which agent was writing, the row of its second insert, marked as a twin of the first and naming it
+    And a reader of the store by plain SQL finds in the lane of "a1" its first row and, written in a call with no record of its caller while the journal could not tell which agent was writing, the row of its second insert, marked as a twin of the first and naming it
 
     Examples:
       | subagents |
@@ -129,6 +129,28 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | 1         | 2    |
       | 2         | 3    |
 
+  @D835 @D802
+  Scenario Outline: <subagents> workflow subagents whose calls carry their own record are each told at the call, and a repeat leaves one row
+    Given a workflow of <subagents> subagents, each of which writes a note to the journal with the identical text "no issues found", each call carrying its own record of its caller
+    When each subagent inserts its note
+    And the subagent "a1" inserts the note "no issues found" a second time
+    Then the insert reply each subagent receives for its first insert names that subagent as the writer, told by the call's own record
+    And a reader of the store by plain SQL finds each first note in its writer's own lane before the call's echo is captured
+    And a reader of the store by plain SQL finds the lane of "a1" holding one row with "no issues found", the row the reply to its second insert names
+
+    Examples:
+      | subagents |
+      | 1         |
+      | 2         |
+
+  @D836 @D802
+  Scenario: Agent-tool subagents and the main agent whose calls carry their own record leave one row in each lane
+    Given a session with no workflow whose main agent starts 2 subagents with the Agent tool, each call carrying its own record of its caller
+    When each subagent and the main agent inserts a note with the identical text "no issues found", the subagents while both are live
+    And the main agent inserts the note "no issues found" a second time
+    Then the insert reply each subagent receives names that subagent as the writer, and the main agent's names the main agent, each told by the call's own record
+    And a reader of the store by plain SQL finds one row holding "no issues found" in the main agent's lane and one in each subagent's lane
+
   @D512 @D802
   Scenario: a subagent's note whose text another lane holds is never left out of its lane
     Given the workflow subagent "a1" whose lane holds the note "no issues found"
@@ -138,7 +160,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D796
   Scenario: a file of notes with no ids imported twice lands once, even over a note whose writer is still a guess
-    Given a store holding the note "no issues found" written by a workflow subagent, the journal not yet having confirmed who wrote it
+    Given a store holding the note "no issues found" written by a workflow subagent in a call with no record of its caller, the journal not yet having confirmed who wrote it
     And a file holding the note "no issues found" with no id
     When the file is imported twice
     Then a reader of the store by plain SQL finds one row holding "no issues found"
@@ -159,7 +181,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And the workflow subagent "a1" that has just inserted its note
     When a reader of the store exports that note before its writer is confirmed
     And the workflow's result arrives and the session exits at once
-    Then the reader sees the note marked as provisionally attributed
+    Then the reader sees the note, written in a call with no record of its caller, marked as provisionally attributed
     And a reader of the store by plain SQL, before any later session starts, finds all 3 lanes, each holding its 1 tool call and its summary
 
   @D514

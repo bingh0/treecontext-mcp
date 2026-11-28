@@ -655,7 +655,9 @@ re-decided, and the previous text is in git history.
   falls back to the time rule with the reason; where the second fails, a
   subagent reads as the main agent. Watched in the field (`call-record`:
   calls in a row that carry the client's id and find no record while the
-  settings wire the hook). Reopens when the field check reports either
+  settings wire the hook; `call-echo`: the echo of an insert its call's
+  record stamped, D1350, naming another agent than the record had).
+  Reopens when the field check reports either
   sign, or a recording shows a call answered before its hook ended.
   (D1242, 2026-11-28)
 - **An agent that misses a search searches again** — an agent asked to

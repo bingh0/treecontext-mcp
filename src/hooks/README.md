@@ -55,9 +55,12 @@ for the three-layer model.
   trusted temp place keyed by the store's path), named by the call's
   `tool_use_id`, holding the session, `agent_id` and `agent_type` and
   nothing of the call's input; written under a private temp name and
-  renamed. The server reads it by the request's `_meta` id inside the
-  tool's handler and deletes it (server.ts takeCall), so a search is
-  answered as the agent that made it. A leaf: it never loads
+  renamed; where the session's project directory (`CLAUDE_PROJECT_DIR`)
+  is bound to another store than the event's directory, beside that
+  store too (D1352). The server reads it by the request's `_meta` id
+  inside the tool's handler and deletes it (server.ts takeCall), so a
+  search is answered as the agent that made it and a note is stamped
+  with it at the call (D1350). A leaf: it never loads
   `shared.ts`, opens no SQLite connection and takes no lock
   (tests/hooks/hook-imports.test.ts pins its modules). It decides no
   permission: its script prints `{}` and exits 0 whatever node does.
