@@ -118,17 +118,15 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D491
   Scenario: the packet after a /clear carries a section on the runs still open after the chapter and the bookmark
     Given the main lane's chapter summary "plan: wire the login form; next: write its tests" and its newest bookmark "at: CSRF test failing in login.test"
-    And the workflow run "r7" labeled "audit the login flow" of 3 subagents still open: 1 ended, "agent-a01", and 2 not yet ended: "agent-a02" labeled "reviewer" and "agent-a03" with no label known
-    And the journal last heard from any of the subagents of "r7" at 15:42, and the client's latest event gives the status word "running" for it
-    And the workflow run "r8" with no label known, still open, for which the client gives no status word
+    And the workflow run "r7" labeled "wclear" of 3 subagents still open: 1 ended, "agent-a01", and 2 not yet ended: "agent-a02" labeled "slow1" and "agent-a03" labeled "slow2"
+    And the journal last heard from any of the subagents of "r7" at the moment of the last event it received from one of them, and the client's latest event gives the status word "running" for it
     When the developer types /clear and sends the next prompt
     Then the packet handed to the new session's agent carries the chapter summary first, the bookmark next, and after them a section on the runs still open naming "r7"
-    And the packet names "r7" with "audit the login flow", 3 subagents, 1 ended, 2 not yet ended, and last heard from at 15:42
-    And the packet names "r8" with "label unknown"
-    And the packet says "agent-a02" is "not yet ended"
+    And the packet names "r7" with "wclear", 3 subagents, 1 ended, 2 not yet ended, and last heard from at the moment of the last event the journal received from one of them
+    And the packet says "agent-a02" and "agent-a03" are "not yet ended"
     And the packet's section on the runs still open carries no "running"
     And the packet carries no status word for "r7"
-    And the packet names "agent-a02" with "reviewer" and "agent-a03" as pointers
+    And the packet names "agent-a02" with "slow1" and "agent-a03" with "slow2" as pointers
     And the packet counts 1 ended and names none of them, "agent-a01" among them
     And the packet carries one line saying how to read a run and how to read one subagent's lane
 

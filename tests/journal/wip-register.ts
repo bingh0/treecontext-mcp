@@ -741,7 +741,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     scenarios: [
       "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
       "a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later",
-      "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",
       "with 6 runs stuck open for days the most recently heard from are named and the others counted in one line",
       "the lines that never give way stay while the briefs and the named subagents do",
       // The D573 outline became a plain scenario at its row of 1 (D694,
@@ -788,7 +787,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
   //    work (rec5e), so it stays unbound;
   //  - a copy that ends while the original's workflow runs: row 1 (claude
   //    stop) binds from rec5e and row 3 (killed) with the copy's client
-  //    ended by the test; row 2 (an exit typed in the copy) has no recording;
+  //    ended by the test; row 2 (an exit typed in the copy) had no recording
+  //    then, and is bound since from a copy made with --fork-session
+  //    (fork-session-copy-exit-while-workflow-running, 2.1.332; D1328);
   // journal-forks left this register on 2026-11-28 (fx13-text-reading): the
   // last scenario, a copy's turn while the original's workflow runs, had
   // one row no recording holds (a list naming the original's workflow); the
