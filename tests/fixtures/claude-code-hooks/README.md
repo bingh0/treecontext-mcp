@@ -799,3 +799,28 @@ prompts, the two closing messages, the untyped helper's `SubagentStop` (message
 `check on the two workflows`) and every tool payload were read in full: the
 probe's own words only. No run files are committed: no scenario bound to it
 reads the client's run files.
+
+`agent-alone-across-clear.ndjson` (script `drive/scenarios/agent-alone-across-clear.py`,
+typed by a script as the others of this section are, D1223; made on another
+account, with the main agent on Haiku). 42 lines, 2 sessions: `fc203d80`
+(lines 0 to 11) and `28bdd686` (12 to 41). No workflow anywhere. The main
+agent starts ONE background Agent-tool subagent (`general-purpose`,
+`a8356f4e44c6977be`: `PreToolUse` `Agent` 3, `SubagentStart` 4, the launch's
+`PostToolUse` 5 with `isAsync` true); the turn's `Stop` (8) lists it
+`running`; an untyped helper's `SubagentStop` (9, message `wait for agentdone`);
+the subagent's `PreToolUse` `Bash` `sh pause.sh 45` (10). `/clear` typed:
+`SessionEnd` `clear` (11), `SessionStart` `clear` (12) under the new id. Every
+later event of the subagent carries the NEW id: its `PostToolUse` `Bash` (13),
+a first `SubagentStop` (15, `stop_hook_active` false, `last_assistant_message`
+the literal text `SubagentHandback({message: "agentdone"})`), the hand-back's
+`PreToolUse` and `PostToolUse` (16, 17), its report as an `<agent-message>`
+prompt (18), and a second `SubagentStop` (21, `stop_hook_active` true, no
+`last_assistant_message`). The main then oriented by itself (the treecontext
+tools of the account's own install, 22 to 31; their replies read the probe's
+own store), answered one short prompt (37) and `/exit` ended it (`SessionEnd`
+`prompt_input_exit`, 41). Two more untyped helpers stop in the new session (36,
+40). Scrubbed as above (the account's configuration directory and its home,
+where its treecontext store lives, read `/home/dev/.claude` and `/home/dev`, the
+probe folder `/probe/work`); the prompts, every message, the hand-back and every
+tool payload, the treecontext replies included, were read in full: the probe's
+own words only.
