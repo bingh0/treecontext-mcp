@@ -102,7 +102,7 @@
   "name": "fx13 D1240: the doctor gloss for an unwired PreToolUse is missing",
   "file": "src/server/installer.ts",
   "find": "  PreToolUse: \"a subagent's search made while another agent of the session is active cannot be told from the main agent's\",\n",
-  "replace": "",
+  "replace": "  // mutant: line removed\n",
   "test": "tests/server/call-record-install.test.ts",
   "filter": "an install from before it",
   "note": "fx13-caller, 2026-11-28"
@@ -165,7 +165,7 @@
   "name": "fx13 D1240: the status tool leaves its record",
   "file": "src/server/server.ts",
   "find": "      takeCall(ctx, 'treecontext_status')\n",
-  "replace": "",
+  "replace": "  // mutant: line removed\n",
   "test": "tests/server/call-record-read.test.ts",
   "filter": "every other handler consumes",
   "note": "fx13-caller, 2026-11-28"
@@ -237,7 +237,7 @@
   "name": "fx13 D1240: the PreToolUse entry is not written",
   "file": "src/server/installer.ts",
   "find": "    ensureHookEntries(preToolUse, CALL_RECORD_MATCHER, [callRecordCmd], CALL_RECORD_TIMEOUT_S)\n",
-  "replace": "",
+  "replace": "  // mutant: line removed\n",
   "test": "tests/server/claude-event-list.test.ts",
   "filter": "is green as kept",
   "note": "fx13-caller, 2026-11-28"
