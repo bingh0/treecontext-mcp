@@ -676,6 +676,15 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // apart. D545's rows and the R-search rows wait on a way to name the
     // caller (the owner's decision); tests/search-caller-recorded.test.ts
     // is the canary that turns when one is built.
+    // Unit fx13-caller (2026-11-28, D1240): the caller is read from the
+    // call's own record, and the canary is a plain test. The named-type row
+    // (reading:269) binds from r-search, reworded under D693. The other four
+    // stay held on what r-search does not hold (the attack on the design,
+    // break 1): reading:250 needs the run's other lanes to mention the
+    // phrase, reading:276 an earlier run of default subagents, reading:365 a
+    // main agent's search after a helper of its lane echoed the phrase, and
+    // reading:378 a registered subagent's summary or trail that mentions it;
+    // they wait on rec-b6-r-search-2.
     scenarios: [
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
       "the line beside a run's result names the subagents worth a look and counts the rest",
@@ -691,7 +700,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
       "a default subagent in a workflow of 3 searches its own lane and its launch",
-      "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
       "breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted",
       "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",
