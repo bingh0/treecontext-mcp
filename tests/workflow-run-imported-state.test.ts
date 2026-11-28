@@ -208,6 +208,7 @@ describe('the importing store reads the run as the exporter held it, marked as i
     await importInto(a, back)
     expect(sql(a, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND session_key LIKE 'handoff:%'", STATE).length, 'the owner holds a copy of its own account by import').toBe(1)
     expect(readOf(a, run)['imported_run_state']).toBeUndefined()
+    expect(a.store!.importedRunState(run), 'the store\'s own read of an imported account is none for a run it owns').toBeNull()
     const again = exported(a, run, 'again.json')
     const ids = again.file.nodes.map((n) => String(n.nodeId))
     expect(new Set(ids).size, 'no row twice in the file').toBe(ids.length)
