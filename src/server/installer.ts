@@ -11,7 +11,7 @@ import { CALL_RECORD_MATCHER, CALL_RECORD_TIMEOUT_S } from '../hooks/call-record
 import {
   existsSync, readFileSync, writeFileSync, renameSync, mkdirSync,
   unlinkSync, readdirSync, lstatSync, statSync, rmSync,  realpathSync, readlinkSync, chmodSync,
-  copyFileSync, constants as fsConstants,
+  copyFileSync, constants as fsConstants, accessSync,
 } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
@@ -658,6 +658,10 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
   try { if (lstatSync(filePath).isSymbolicLink()) target = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }
   if (target === null) { writeReplacing(filePath, content, mode); return }
   try {
+    // Asked first: a rename in a directory that can be written would replace
+    // a read-only file there without a word, and before D1440 that file was
+    // left alone.
+    accessSync(target, fsConstants.W_OK)
     writeReplacing(target, content, mode)
   } catch (err) {
     // A link to a file that cannot be written there (a read-only copy in a

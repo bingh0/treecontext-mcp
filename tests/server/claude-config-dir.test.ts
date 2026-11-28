@@ -305,4 +305,25 @@ describe('install with CLAUDE_CONFIG_DIR unset', () => {
       chmodSync(target, 0o644)
     }
   }, 180_000)
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a settings.json linked to a read-only file in a directory that can be written is replaced the same way, and the read-only file is left as it was', () => {
+    const b = box()
+    plain(b)
+    const store = join(b.home, 'store')
+    const target = join(store, 'settings.json')
+    mkdirSync(store)
+    writeFileSync(target, JSON.stringify({ theme: 'dark' }, null, 2))
+    chmodSync(target, 0o444)
+    try {
+      symlinkSync(target, homeSettings(b))
+      const run = tc(b, ['install', '--yes'], null)
+      expect(run.status, run.out).toBe(0)
+      expect(lstatSync(homeSettings(b)).isSymbolicLink()).toBe(false)
+      expect(tcCommands(homeSettings(b)).length).toBeGreaterThan(0)
+      expect(readJson(target)).toEqual({ theme: 'dark' })
+      expect(run.out).toContain(`${homeSettings(b)} was a link to ${target}, which cannot be written there (EACCES)`)
+    } finally {
+      chmodSync(target, 0o644)
+    }
+  }, 180_000)
 })

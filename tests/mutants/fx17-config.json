@@ -178,5 +178,14 @@
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "doctor shows no config-directory row",
   "note": "fx17-config fix pass, 2026-11-28; ruling 4, review9-config R4"
+ },
+ {
+  "name": "fx17 D1440 fix OQ1: a read-only file behind a link is written over where its directory allows",
+  "file": "src/server/installer.ts",
+  "find": "    accessSync(target, fsConstants.W_OK)",
+  "replace": "    /* not asked */",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a settings.json linked to a read-only file in a directory that can be written",
+  "note": "coordinator, 2026-11-28, on review9-config-fix OQ1: the target's own write access is asked first"
  }
 ]
