@@ -654,7 +654,26 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
   // as a link to a file several profiles share (D1440), and a rename over the
   // link would cut that profile off from it. A link that points nowhere is
   // written as before.
-  try { if (lstatSync(filePath).isSymbolicLink()) filePath = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }
+  let target: string | null = null
+  try { if (lstatSync(filePath).isSymbolicLink()) target = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }
+  if (target === null) { writeReplacing(filePath, content, mode); return }
+  try {
+    writeReplacing(target, content, mode)
+  } catch (err) {
+    // A link to a file that cannot be written there (a read-only copy in a
+    // read-only directory, as a home-manager layout keeps it): what install
+    // did before D1440, the link replaced by a plain file holding the
+    // merged content, and said, so an install that wired a machine before
+    // still wires it (D1440, the fix round's ruling 1).
+    const code = (err as NodeJS.ErrnoException).code
+    if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS') throw err
+    writeReplacing(filePath, content, mode)
+    console.error(`[warn] ${filePath} was a link to ${target}, which cannot be written there (${code}): the link is replaced by a plain file holding the merged content, and ${target} is left as it was`)
+  }
+}
+
+/** Write a file by a temporary file beside it and a rename over it (atomicWrite). */
+function writeReplacing(filePath: string, content: string, mode?: number): void {
   ensureDir(filePath)
   // A file that is already there keeps its own permissions exactly (Antigravity
   // CLI and Claude Code keep theirs owner-only): a rewrite never loosens them,
@@ -666,11 +685,16 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
   }
   const tmp = `${filePath}.tmp.${process.pid}`
   writeFileSync(tmp, content, { mode: mode ?? keep ?? 0o644 })
-  if (mode === undefined && keep !== undefined && process.platform !== 'win32') chmodSync(tmp, keep)
-  // On Windows, renameSync fails if the destination exists. Remove it
-  // first for cross-platform atomic-ish write semantics.
-  try { unlinkSync(filePath) } catch { /* may not exist yet */ }
-  renameSync(tmp, filePath)
+  try {
+    if (mode === undefined && keep !== undefined && process.platform !== 'win32') chmodSync(tmp, keep)
+    // On Windows, renameSync fails if the destination exists. Remove it
+    // first for cross-platform atomic-ish write semantics.
+    try { unlinkSync(filePath) } catch { /* may not exist yet */ }
+    renameSync(tmp, filePath)
+  } catch (err) {
+    try { unlinkSync(tmp) } catch { /* already gone */ }
+    throw err
+  }
 }
 
 // ── JSON config merge ──────────────────────────────────────────────
@@ -1310,7 +1334,7 @@ export function captureHooksInstalled(
     return codexHooksPresent()
   }
   if (AS_IS_CLIENTS.has(agent.slug)) {
-    const block = opts.claudeBlockPlanned === true || claudeHooksBlockState(platform) !== 'absent'
+    const block = opts.claudeBlockPlanned === true || asIsHooksBlockState(platform) !== 'absent'
     if (!block) return false
     if (agent.slug === 'cursor') return true
     const settings = vscodeUserSettingsPath(platform)
@@ -4065,18 +4089,24 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           agentResult.actions.push(ccsResult)
           console.log(`  hooks: synced to CCS (${ccsPath}) [${ccsResult.status}]`)
         }
-        // D1440: the hooks an install from before it wrote to ~/.claude while
-        // Claude Code reads CLAUDE_CONFIG_DIR's file. Taken out where nothing
-        // reads that file, so no second block is left to fire; kept, and said,
-        // where something may.
+        // D1440: ~/.claude/settings.json while CLAUDE_CONFIG_DIR has Claude
+        // Code read another file. Where something reads it (a Claude Code
+        // profile of its own there that holds the block, or Cursor or VS
+        // Code, which read it as it is), it gets the current block, on a
+        // fresh install too: Claude Code runs a handler that is in two of
+        // its settings files once, so two blocks of the same text never both
+        // fire. Where nothing reads it, the block an install from before
+        // D1440 left there is taken out (the fix round's ruling 3).
         if (agent.slug === 'claude') {
-          const left = claudeHomeHooksLeftover(platform)
-          if (left && left.readers.length === 0) {
-            const gone = removeClaudeSettingsHooks(left.path, opts.dryRun)
+          const home = claudeHomeSettings(platform)
+          if (home && home.hooks && home.readers.length === 0) {
+            const gone = removeClaudeSettingsHooks(home.path, opts.dryRun)
             if (gone) agentResult.actions.push(gone)
-            console.log(`  hooks: ${opts.dryRun ? 'would take' : 'took'} treecontext's out of ${left.path} — Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and nothing reads that file`)
-          } else if (left) {
-            console.log(`  hooks: treecontext's also in ${left.path}, kept — ${left.readers.join('; ')}; Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set`)
+            console.log(`  hooks: ${opts.dryRun ? 'would take' : 'took'} treecontext's out of ${home.path} — Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and nothing reads that file`)
+          } else if (home && (home.hooks || home.clients.length > 0)) {
+            const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)
+            agentResult.actions.push(kept)
+            console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.join('; ')}; Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
           }
         }
         // The events listed are the block's own keys, so the summary can
@@ -5373,9 +5403,9 @@ export function vscodeClaudeHooksSetting(path: string): 'on' | 'off' | 'unset' |
  * a copy is graded by, so "installed" means this build's block, not any
  * treecontext entry at all.
  */
-export function claudeHooksBlockState(platform: Platform): 'installed' | 'stale' | 'absent' {
+export function claudeHooksBlockState(platform: Platform, file?: string | null): 'installed' | 'stale' | 'absent' {
   const claude = getAgent('claude')
-  const path = claude ? getHookSettingsPath(claude, platform) : null
+  const path = file !== undefined ? file : claude ? getHookSettingsPath(claude, platform) : null
   if (!path || !existsSync(path)) return 'absent'
   const view = ownedHookView(readJsonSafe(path)['hooks'])
   if (Object.keys(view).length === 0) return 'absent'
@@ -5388,24 +5418,49 @@ export function claudeHooksBlockState(platform: Platform): 'installed' | 'stale'
 }
 
 /**
- * D1440: treecontext's hooks in `~/.claude/settings.json` while
- * CLAUDE_CONFIG_DIR has Claude Code read another settings file, as an
- * install from before D1440 left them. Claude Code reads one user settings
- * file, so they fire for no session of the relocated profile; `readers`
+ * D1440: `~/.claude/settings.json` while CLAUDE_CONFIG_DIR has Claude Code
+ * read another settings file. Claude Code reads one user settings file, so
+ * a block there fires for no session of the relocated profile; `readers`
  * names what may still read the file: a Claude Code profile of its own in
  * `~/.claude` (claudeCodeArtifactsIn: its sessions, its sign-in, a key of the
- * developer's in that settings file), and Cursor and VS Code, which read the
- * Claude Code hooks block as it is (D154) from `~/.claude/settings.json`.
- * Null when the variable moves nothing, or that file holds none of
- * treecontext's hooks.
+ * developer's in that settings file), and Cursor and VS Code (`clients`),
+ * which read the Claude Code hooks block as it is (D154) from
+ * `~/.claude/settings.json`, not known to follow the variable. `hooks`:
+ * whether the file holds treecontext's hooks (an install from before D1440
+ * left them, or install keeps them there for a reader). Null when the
+ * variable moves nothing.
  */
-export function claudeHomeHooksLeftover(platform: Platform): { path: string; readers: string[] } | null {
+export function claudeHomeSettings(platform: Platform): { path: string; hooks: boolean; readers: string[]; clients: string[] } | null {
   if (!claudeConfigRelocated()) return null
   const path = join(claudeHomeDir(), 'settings.json')
-  if (!existsSync(path) || Object.keys(ownedHookView(readJsonSafe(path)['hooks'])).length === 0) return null
+  const hooks = existsSync(path) && Object.keys(ownedHookView(readJsonSafe(path)['hooks'])).length > 0
   const readers = claudeCodeArtifactsIn(claudeHomeDir()).map(a => `Claude Code run without CLAUDE_CONFIG_DIR reads it (${a} is there)`)
-  for (const a of detectAgents(platform).filter(x => AS_IS_CLIENTS.has(x.slug))) readers.push(`${a.name} reads it as it is`)
-  return { path, readers }
+  const clients = detectAgents(platform).filter(x => AS_IS_CLIENTS.has(x.slug)).map(a => a.name)
+  for (const name of clients) readers.push(`${name} reads it as it is`)
+  return { path, hooks, readers, clients }
+}
+
+/** claudeHomeSettings where that file holds treecontext's hooks, else null. */
+export function claudeHomeHooksLeftover(platform: Platform): { path: string; readers: string[] } | null {
+  const home = claudeHomeSettings(platform)
+  return home && home.hooks ? { path: home.path, readers: home.readers } : null
+}
+
+/**
+ * The settings file Cursor and VS Code read the Claude Code block from
+ * (D154): `~/.claude/settings.json`, whatever CLAUDE_CONFIG_DIR says, since
+ * neither is known to follow the variable (D1440, the fix round's ruling 3).
+ * With the variable unset it is the file Claude Code reads.
+ */
+export function asIsClaudeSettingsPath(platform: Platform): string | null {
+  if (claudeConfigRelocated()) return join(claudeHomeDir(), 'settings.json')
+  const claude = getAgent('claude')
+  return claude ? getHookSettingsPath(claude, platform) : null
+}
+
+/** The Claude Code block's state in the file Cursor and VS Code read (asIsClaudeSettingsPath). */
+export function asIsHooksBlockState(platform: Platform): 'installed' | 'stale' | 'absent' {
+  return claudeHooksBlockState(platform, asIsClaudeSettingsPath(platform))
 }
 
 /** Where a copying client's hooks can live, each with the hooks map found there. */
@@ -5581,12 +5636,15 @@ function clientHookReportBase(agent: AgentDefinition, platform: Platform): Clien
     }
   }
 
-  const block = claudeHooksBlockState(platform)
+  // Graded from the file these clients read (D1440): ~/.claude/settings.json,
+  // named where CLAUDE_CONFIG_DIR has Claude Code read another.
+  const block = asIsHooksBlockState(platform)
+  const where = claudeConfigRelocated() ? ` in ${asIsClaudeSettingsPath(platform)}` : ''
   const blockText = block === 'installed'
-    ? 'the Claude Code hooks block is installed'
+    ? `the Claude Code hooks block is installed${where}`
     : block === 'stale'
-      ? 'the Claude Code hooks block differs from what this build installs'
-      : 'the Claude Code hooks block is not installed'
+      ? `the Claude Code hooks block${where} differs from what this build installs`
+      : `the Claude Code hooks block is not installed${where}`
   const installClaude = 'treecontext install --agent claude'
 
   if (agent.slug === 'cursor') {

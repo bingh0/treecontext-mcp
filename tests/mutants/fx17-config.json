@@ -2,8 +2,8 @@
  {
   "name": "fx17 D1440: the hooks block goes to ~/.claude/settings.json while CLAUDE_CONFIG_DIR is set",
   "file": "src/server/agents.ts",
-  "find": "        linux: claudeSettingsPath(),",
-  "replace": "        linux: join(home(), '.claude', 'settings.json'),",
+  "find": "        get linux() { return claudeSettingsPath() },",
+  "replace": "        get linux() { return join(home(), '.claude', 'settings.json') },",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "writes the hooks block, the allow rules and the skill where Claude Code reads them",
   "note": "fx17-config, 2026-11-28; D1440 (where each file lands)"
@@ -11,8 +11,8 @@
  {
   "name": "fx17 D1440: a recorded session's hooks are not in the file Claude Code reads",
   "file": "src/server/agents.ts",
-  "find": "        linux: claudeSettingsPath(),",
-  "replace": "        linux: join(home(), '.claude', 'settings.json'),",
+  "find": "        get linux() { return claudeSettingsPath() },",
+  "replace": "        get linux() { return join(home(), '.claude', 'settings.json') },",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "a recorded session's hooks are found in the file Claude Code reads",
   "note": "fx17-config, 2026-11-28; D1440 (a replayed session's hooks read from there)"
@@ -38,7 +38,7 @@
  {
   "name": "fx17 D1440: a write to a linked settings.json replaces the link",
   "file": "src/server/installer.ts",
-  "find": "  try { if (lstatSync(filePath).isSymbolicLink()) filePath = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }",
+  "find": "  try { if (lstatSync(filePath).isSymbolicLink()) target = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }",
   "replace": "  /* a link is not followed */",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "a settings.json that links to a file several profiles share",
@@ -106,5 +106,77 @@
   "test": "tests/server/call-record-read.test.ts",
   "filter": "S2 with no settings file named reads the one Claude Code reads",
   "note": "fx17-config, 2026-11-28; D1440 (the server's read)"
+ },
+ {
+  "name": "fx17 D1440 fix R1: a link to a file that cannot be written stops install",
+  "file": "src/server/installer.ts",
+  "find": "    if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS') throw err",
+  "replace": "    throw err",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a settings.json linked to a read-only file in a read-only directory",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 1 (the old replace kept as the fallback)"
+ },
+ {
+  "name": "fx17 D1440 fix R1: the link replaced in silence",
+  "file": "src/server/installer.ts",
+  "find": "    console.error(`[warn] ${filePath} was a link to ${target}, which cannot be written there (${code}): the link is replaced by a plain file holding the merged content, and ${target} is left as it was`)",
+  "replace": "    /* said nowhere */",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a settings.json linked to a read-only file in a read-only directory",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 1 (it says so)"
+ },
+ {
+  "name": "fx17 D1440 fix R2 (review9 mutant A): Cursor and VS Code are not counted as readers of ~/.claude/settings.json",
+  "file": "src/server/installer.ts",
+  "find": "  const clients = detectAgents(platform).filter(x => AS_IS_CLIENTS.has(x.slug)).map(a => a.name)",
+  "replace": "  const clients: string[] = []",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "where Cursor is detected, install keeps the block",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 2, review9-config R2 (reviewer mutant A, the line as it now reads)"
+ },
+ {
+  "name": "fx17 D1440 fix R3: a fresh install beside Cursor writes no block where Cursor reads",
+  "file": "src/server/installer.ts",
+  "find": "          } else if (home && (home.hooks || home.clients.length > 0)) {",
+  "replace": "          } else if (home && home.hooks) {",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a fresh install writes the current block to both files",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 3 (fresh install, an as-is client detected)"
+ },
+ {
+  "name": "fx17 D1440 fix R3: a kept home block is left as an older build wrote it",
+  "file": "src/server/installer.ts",
+  "find": "            const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)",
+  "replace": "            const kept = upsertClaudeSettingsHooks(home.path, true)",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a kept block from an older build is written again",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 3 (the kept block refreshed)"
+ },
+ {
+  "name": "fx17 D1440 fix Q1: Cursor's capture graded from the file CLAUDE_CONFIG_DIR names",
+  "file": "src/server/installer.ts",
+  "find": "  if (claudeConfigRelocated()) return join(claudeHomeDir(), 'settings.json')",
+  "replace": "  /* the file Claude Code reads */",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "Cursor's capture is graded from ~/.claude/settings.json",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 3 (the as-is capture mode reads the home file)"
+ },
+ {
+  "name": "fx17 D1440 fix R4 (review9 mutant B): an unset variable reads as relocated, install",
+  "file": "src/server/agents.ts",
+  "find": "  if (!process.env.CLAUDE_CONFIG_DIR) return false",
+  "replace": "  if (!process.env.CLAUDE_CONFIG_DIR) return true",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "keeps its own block in ~/.claude/settings.json and names no other file",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 4, review9-config R4"
+ },
+ {
+  "name": "fx17 D1440 fix R4 (review9 mutant B): an unset variable reads as relocated, doctor",
+  "file": "src/server/agents.ts",
+  "find": "  if (!process.env.CLAUDE_CONFIG_DIR) return false",
+  "replace": "  if (!process.env.CLAUDE_CONFIG_DIR) return true",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "doctor shows no config-directory row",
+  "note": "fx17-config fix pass, 2026-11-28; ruling 4, review9-config R4"
  }
 ]

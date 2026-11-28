@@ -183,10 +183,12 @@ export const AGENTS: AgentDefinition[] = [
       win32: claudeUserConfigPath(),
     },
     hooks: {
+      // Read when asked, not at module load: the one answer of
+      // claudeConfigDir, at the moment of the question (D1440).
       settingsPath: {
-        linux: claudeSettingsPath(),
-        darwin: claudeSettingsPath(),
-        win32: claudeSettingsPath(),
+        get linux() { return claudeSettingsPath() },
+        get darwin() { return claudeSettingsPath() },
+        get win32() { return claudeSettingsPath() },
       },
       format: 'claude-settings',
     },
