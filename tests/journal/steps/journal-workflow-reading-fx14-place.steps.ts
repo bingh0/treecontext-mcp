@@ -209,12 +209,13 @@ export const workflowReadingFx14PlaceDefiner = (reg: Registry<PlaceWorld>): void
     const counted = Number(/^(\d+) more runs? still open/m.exec(w.packet!)![1])
     expect(named.length + counted).toBe(Number(total))
     // Each named run counts its own subagent, placed by the client's run
-    // file (D1370): none is "0 subagents", none counts a lane whose run is
-    // not yet known.
+    // file (D1370): none is "0 subagents", and the line ends at its moment
+    // (or its names), with no count of lanes whose run is not yet known.
     for (const [i, l] of lines.entries()) {
       const n = startedOf(launches.find((x) => x.run === named[i])!).length
-      expect(l, named[i]).toContain(`still open: ${String(n)} subagent, 0 ended, ${String(n)} not yet ended, 0 gave no stop; last heard from at `)
-      expect(l).not.toContain('whose run is not yet known')
+      const counts = `still open: ${String(n)} subagent, 0 ended, ${String(n)} not yet ended, 0 gave no stop; last heard from at `
+      expect(l, named[i]).toContain(counts)
+      expect(l.slice(l.indexOf(counts) + counts.length), named[i]).toMatch(/^[0-9: -]+\.( Not yet ended: [^.]+\.)?$/)
     }
   })
 
