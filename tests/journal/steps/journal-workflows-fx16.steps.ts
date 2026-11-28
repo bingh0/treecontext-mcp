@@ -157,19 +157,6 @@ export const workflowsFx16HeldDefiner = (reg: Registry<WorkflowsWorld>): void =>
     expect(rows.map((r) => /echo (\d)/.exec(r.text)?.[1])).toEqual(callsBy(w.wf!, w.named![String(a3)]!).map((e) => /echo (\d)/.exec(String((e['tool_input'] as Record<string, unknown>)['command']))![1]))
   })
 
-  reg.define(/^an agent that reads the lane of "(a2)" sees it hold no row and say it is empty$/, async (w: WorkflowsWorld, a2: unknown) => {
-    await readRun(w)
-    const id = w.named![String(a2)]!
-    // The lane exists (the subagent started) and holds nothing; the same query finds a3's rows.
-    expect(sql(w, 'SELECT 1 FROM session_registry WHERE agent_id = ?', id), 'the lane of a2 is registered').toHaveLength(1)
-    const client = w.client ?? await mcpOver(w)
-    const ask = async (agent: string): Promise<unknown[]> => ((parseTool(await client.callTool({ name: 'treecontext_query', arguments: { query: 'Bash echo sleep', top_k: 20, scope: 'all', sort_by: 'chronological', metadata_filter: { _writer_agent_id: agent } } }))['results'] ?? []) as unknown[])
-    expect((await ask(w.named!['a3']!)).length, 'the same query finds the rows of a3').toBeGreaterThan(0)
-    expect(await ask(id)).toEqual([])
-    const entry = head(w).named.find((x) => x.agent_id === id)!
-    expect(entry['lane_holds']).toBe('its lane is empty')
-  })
-
   const summaryRows = (w: WorkflowsWorld, id: string): unknown[] => sql(w, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", id)
 
   reg.define(/^a reader of the store by plain SQL finds no summary row for "(a2)"$/, (w: WorkflowsWorld, a2: unknown) => {

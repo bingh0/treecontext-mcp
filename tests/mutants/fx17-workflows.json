@@ -1,0 +1,137 @@
+[
+ {
+  "name": "fx17 D494: the workflow's result settles its lanes a moment late",
+  "file": "src/flat-store.ts",
+  "find": "settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT, keepReply: unended })",
+  "replace": "settleLiveLanesOfRun(this.db, run, { at: o.at + 1, by: NOTICED_BY_WORKFLOW_RESULT, keepReply: unended })",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 1 (settled at the moment the workflow finished)"
+ },
+ {
+  "name": "fx17 D494: the workflow's result settles its lanes under a stop event's name",
+  "file": "src/flat-store.ts",
+  "find": "settleLiveLanesOfRun(this.db, run, { at: o.at, by: NOTICED_BY_WORKFLOW_RESULT, keepReply: unended })",
+  "replace": "settleLiveLanesOfRun(this.db, run, { at: o.at, by: 'its stop event', keepReply: unended })",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 1 (settled by the workflow finishing)"
+ },
+ {
+  "name": "fx17 D494: the run read counts one subagent as not yet ended too many",
+  "file": "src/run-read.ts",
+  "find": "[OUTCOME_LIVE]: count(OUTCOME_LIVE),\n    under_a_brief",
+  "replace": "[OUTCOME_LIVE]: count(OUTCOME_LIVE) + 1,\n    under_a_brief",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 2 (none of the 3 reading as running: the count)"
+ },
+ {
+  "name": "fx17 D494: a staged call of a subagent is journaled without its writer",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "      ...payloadWriter(input),\n      // D400: the client's id for the call, on every captured call; a",
+  "replace": "      // D400: the client's id for the call, on every captured call; a",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 3 (the lane of a3 still holding its calls)"
+ },
+ {
+  "name": "fx17 D494: the client's batch account of the refused command leaves it out of the lane",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "indexLen: e.indexLen, previewLen: e.previewLen, ...writer,\n        toolUseId, capturedFrom: 'batch',",
+  "replace": "indexLen: e.indexLen, previewLen: e.previewLen,\n        toolUseId, capturedFrom: 'batch',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 4 (the lane of a2 holds the refused command: no writer, so no row)"
+ },
+ {
+  "name": "fx17 D494: the refused command is journaled without the client's words as its output",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "const e = composeToolEntry(toolName, call['tool_input'], call['tool_response'])",
+  "replace": "const e = composeToolEntry(toolName, call['tool_input'], undefined)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 4 (the client's words as its output)"
+ },
+ {
+  "name": "fx17 D494: the batch's account journals a second row for the refused command",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "  return out\n}\n\nexport async function main",
+  "replace": "  return out.flatMap((b) => (b.entry.content.includes('<tool_use_error>') ? [b, { ...b, toolUseId: b.toolUseId + 'x', entry: { ...b.entry, toolUseId: b.toolUseId + 'x' } }] : [b]))\n}\n\nexport async function main",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 4 (no other row in the lane of a2)"
+ },
+ {
+  "name": "fx17 D494: the refused command is journaled as the summary of its subagent",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "toolUseId, capturedFrom: 'batch',\n      },",
+  "replace": "toolUseId, capturedFrom: 'batch', kind: 'subagent-summary',\n      },",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 5 (no summary row for a2)"
+ },
+ {
+  "name": "fx17 D494: a call of a turn-limited subagent is journaled as its summary",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "      ...(toolUseId ? { toolUseId } : {}),\n      ...(failed ? { outcome: failureOutcome(input) } : {}),",
+  "replace": "      ...(toolUseId ? { toolUseId } : {}),\n      ...(input['agent_type'] === 'limited1' ? { kind: 'subagent-summary' } : {}),\n      ...(failed ? { outcome: failureOutcome(input) } : {}),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 6 (no summary row for a3)"
+ },
+ {
+  "name": "fx17 D494: the run read says the stop of a subagent that sent none arrived",
+  "file": "src/run-read.ts",
+  "find": "stop: stopped ? 'arrived' : 'did not arrive',",
+  "replace": "stop: 'arrived',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 7 (no summary because it ended without a stop event: the stop)"
+ },
+ {
+  "name": "fx17 D494: the run read says a subagent that left no summary left one",
+  "file": "src/run-read.ts",
+  "find": "summary: lane.outcome === OUTCOME_WITH_SUMMARY ? 'left' : 'none',",
+  "replace": "summary: 'left',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 7 (the summary)"
+ },
+ {
+  "name": "fx17 D494: the run read counts an ended-without-a-stop-event subagent too many",
+  "file": "src/run-read.ts",
+  "find": "ended_without_a_stop_event: count(OUTCOME_NO_STOP),",
+  "replace": "ended_without_a_stop_event: count(OUTCOME_NO_STOP) + 1,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 8 (the run closed, counting 1 and 2)"
+ },
+ {
+  "name": "fx17 D494: the run read counts a subagent with a summary too many",
+  "file": "src/run-read.ts",
+  "find": "ended_with_a_summary: summarized.length,\n    stopped_leaving_no_summary",
+  "replace": "ended_with_a_summary: summarized.length + 1,\n    stopped_leaving_no_summary",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 8 (the run closed, counting 1 and 2)"
+ },
+ {
+  "name": "fx17 D494: a subagent ended without a stop event reads with a reason the client never gave",
+  "file": "src/subagent-endings.ts",
+  "find": "settledBy: e.noticedBy, clientWords: e.clientError }\n  }\n  return { outcome: OUTCOME_LIVE",
+  "replace": "settledBy: e.noticedBy, clientWords: e.clientError ?? 'model_not_found' }\n  }\n  return { outcome: OUTCOME_LIVE",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 9 (no reason beside either)"
+ },
+ {
+  "name": "fx17 D494: the run read puts client words beside every subagent",
+  "file": "src/run-read.ts",
+  "find": "...(s.clientWords !== null ? { clientWords: s.clientWords,",
+  "replace": "...(s.clientWords !== null || s.id !== '' ? { clientWords: s.clientWords ?? '',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a turn-limited subagent of",
+  "note": "fx17-workflows, 2026-11-28; Then 9 (what the read says of a subagent, no client words beside it)"
+ }
+]
