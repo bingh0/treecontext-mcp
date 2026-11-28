@@ -11,7 +11,7 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { clientRunFilesBeside, recordedSession, replayRecordedSession } from '../standins.js'
-import { OUTCOME_NO_STOP, OUTCOME_LIVE, NOTICED_BY_FAILURE_EVENT, ENDED_NO_STOP } from '../../../src/subagent-endings.js'
+import { OUTCOME_NO_STOP, OUTCOME_LIVE, NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, ENDED_NO_STOP } from '../../../src/subagent-endings.js'
 import { WORKFLOW_SUBAGENT_TYPE } from '../../../src/workflow-runs.js'
 import { WORKFLOW_SUBAGENT_START_LINE } from '../../../src/hooks/subagent-start.js'
 import {
@@ -21,7 +21,7 @@ import { startContext } from '../run-world.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { RECORDED_HOOK_EVENTS } from '../standins.js'
-import { OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
+import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY } from '../../../src/subagent-endings.js'
 import { namedByLabel, replayUntilResult } from './journal-workflows.steps.js'
 
 interface BatchCall { tool_name: string; tool_input: Record<string, unknown>; tool_response: unknown; tool_use_id: string }
@@ -365,5 +365,87 @@ export const workflowsFx17Definer = (reg: Registry<WorkflowsWorld>): void => {
       expect(row.metadata['_writer_agent_id']).toBe(w.named![name])
       expect(row.metadata['kind']).toBe('subagent-summary')
     }
+  })
+
+  // ── D536: a stalled subagent and one that stopped leaving no summary, read by the same test ──
+  // stalled-and-no-summary (2.1.332, script drive/scenarios/stalled-and-no-summary.py):
+  // one workflow of 3 (labels a1, a2, a3). "a1" ends "no issues found". "a2"
+  // makes 4 Bash calls, then its 5 structured replies all fail the schema and
+  // it stops with no final message. "a3" (stallMs 300) stalls on all 6 attempts
+  // the client allows (the first and 5 restarts, 6 agent ids, one label), none
+  // sending a stop event.
+  const STALL = 'stalled-and-no-summary.ndjson'
+  const stalled = new WeakMap<WorkflowsWorld, string[]>()
+
+  reg.define(/^a workflow subagent "(a2)" that made (4) tool calls, gave (5) structured replies the schema refused, and stopped having left no final message and no structured reply$/, async (w: WorkflowsWorld, a2: unknown, calls: unknown, refused: unknown) => {
+    w.wf = recordedWorkflow(STALL, VERSION)
+    const labels = runFileLabels(VERSION, w.wf)
+    const ids = [...labels].filter(([, l]) => l === String(a2)).map(([id]) => id)
+    expect(ids, 'the run file labels exactly one subagent "a2"').toHaveLength(1)
+    const id = ids[0]!
+    w.named = { [String(a2)]: id }
+    const mine = w.wf.events.filter((e) => e['agent_id'] === id)
+    expect(mine.filter((e) => e['hook_event_name'] === 'PostToolUse').map((e) => e['tool_name']), 'its working calls').toEqual(Array.from({ length: Number(calls) }, () => 'Bash'))
+    // Its structured replies were every one refused by the schema: none was given.
+    const replies = mine.filter((e) => e['tool_name'] === 'StructuredOutput')
+    expect(replies.filter((e) => e['hook_event_name'] === 'PostToolUseFailure'), 'each refused by the schema').toHaveLength(Number(refused))
+    expect(replies.filter((e) => e['hook_event_name'] === 'PostToolUse'), 'no structured reply succeeded').toEqual([])
+    const stops = mine.filter((e) => e['hook_event_name'] === 'SubagentStop')
+    expect(stops).toHaveLength(1)
+    expect(stops[0]!['last_assistant_message'], 'its stop carries no final message').toBeUndefined()
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, VERSION, w.wf.file)
+  })
+
+  reg.define(/^a workflow subagent "(a3)" that stalled, and each restart the client made of it, up to the attempts the client allows, stalled too, none of them sending a stop event$/, (w: WorkflowsWorld, a3: unknown) => {
+    const labels = runFileLabels(VERSION, w.wf!)
+    const ids = [...labels].filter(([, l]) => l === String(a3)).map(([id]) => id)
+    // The client made 5 restarts of the first attempt, and the run record's log says each stalled.
+    expect(ids, 'the first attempt and its 5 restarts, one label').toHaveLength(6)
+    for (const id of ids) {
+      const mine = w.wf!.events.filter((e) => e['agent_id'] === id)
+      expect(mine.map((e) => e['hook_event_name']), `${id}: started, and nothing else`).toEqual(['SubagentStart'])
+    }
+    const session = String(w.wf!.events.find((e) => e['hook_event_name'] === 'SessionStart')!['session_id'])
+    const record = JSON.parse(readFileSync(join(RECORDED_HOOK_EVENTS, VERSION, 'run-files', STALL.replace(/\.ndjson$/, ''), session, 'workflows', `${w.wf!.run}.json`), 'utf8')) as { logs: string[] }
+    expect(record.logs.flatMap((l) => (/retrying \((\d)\/5\)/.exec(l)?.[1] ?? [])), 'the client\'s log: 5 restarts after the first stall').toEqual(['1', '2', '3', '4', '5'])
+    stalled.set(w, ids)
+    replayUntilResult(w)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds no summary row for "(a2)", its (4) tool call rows and the (5) refused replies in its lane$/, async (w: WorkflowsWorld, a2: unknown, calls: unknown, refused: unknown) => {
+    await drainStaging(w)
+    const id = w.named![String(a2)]!
+    expect(summariesOf(w, id)).toEqual([])
+    const rows = sql<{ tool: string | null; use: string | null; outcome: string | null }>(w, "SELECT json_extract(metadata_json, '$.tool_name') AS tool, json_extract(metadata_json, '$.tool_use_id') AS use, json_extract(metadata_json, '$.outcome') AS outcome FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY created_at, rowid", id)
+    const events = w.wf!.events.filter((e) => e['agent_id'] === id)
+    const callsOf = (name: string): string[] => events.filter((e) => e['hook_event_name'] === name).map((e) => String(e['tool_use_id']))
+    const worked = rows.filter((r) => r.outcome === null)
+    expect(worked.map((r) => [r.tool, r.use]).sort(), 'its working calls, each as the client recorded it').toEqual(callsOf('PostToolUse').map((u) => ['Bash', u]).sort())
+    expect(worked).toHaveLength(Number(calls))
+    const failed = rows.filter((r) => r.outcome === 'failed')
+    expect(failed.map((r) => [r.tool, r.use]).sort(), 'its refused replies, each marked failed').toEqual(callsOf('PostToolUseFailure').map((u) => ['StructuredOutput', u]).sort())
+    expect(failed).toHaveLength(Number(refused))
+    expect(rows, 'and no other row of a call').toHaveLength(Number(calls) + Number(refused))
+  })
+
+  reg.define(/^an agent that reads the lane of "(a2)" sees it say "(stopped leaving no summary)"$/, async (w: WorkflowsWorld, a2: unknown, words: unknown) => {
+    w.runRead = await agentReadsRunWhole(w, w.wf!.run)
+    expect(laneOfRead(w, String(a2)).outcome).toBe(String(words))
+    expect(laneOfRead(w, String(a2)).outcome).toBe(OUTCOME_NO_SUMMARY)
+  })
+
+  reg.define(/^an agent that reads the run sees "(a3)" and every restart of it each read as "(ended without a stop event)" and as no other outcome$/, (w: WorkflowsWorld, _a3: unknown, words: unknown) => {
+    const ids = stalled.get(w)!
+    const lanes = (w.runRead!['lanes'] ?? []) as LaneOfRead[]
+    for (const id of ids) {
+      const mine = lanes.filter((l) => l.agent_id === id)
+      expect(mine.map((l) => l.outcome), id).toEqual([String(words)])
+      // Settled by the workflow's result, not by the session ending after it.
+      expect((mine[0] as LaneOfRead & { settledBy?: string }).settledBy, `${id} settled by the workflow finishing`).toBe(NOTICED_BY_WORKFLOW_RESULT)
+    }
+    // Every outcome of the run, counted: the 6 attempts are the "ended without a stop event" and nothing else is.
+    const counts = (w.runRead!['run_read'] as { counts: Record<string, number> }).counts
+    expect(counts).toMatchObject({ subagents: 8, ended_with_a_summary: 1, stopped_leaving_no_summary: 1, ended_without_a_stop_event: 6, 'not yet ended': 0 })
   })
 }

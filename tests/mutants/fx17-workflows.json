@@ -259,5 +259,50 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "plain final message is the subagent",
   "note": "fx17-workflows, 2026-11-28; D492 Then 6 (following each pointer reaches the summary)"
+ },
+ {
+  "name": "fx17 D536: a workflow subagent that stopped with nothing to report is given a summary row",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "retireWorkflowLane(ref, { report: content, at,",
+  "replace": "retireWorkflowLane(ref, { report: content ?? 'stopped', at,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "stalled subagent and one that stopped",
+  "note": "fx17-workflows, 2026-11-28; D536 Then 1 (no summary row for a2)"
+ },
+ {
+  "name": "fx17 D536: a refused structured reply is journaled as a call that worked",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "      ...(failed ? { outcome: failureOutcome(input) } : {}),\n      // D404",
+  "replace": "      // D404",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "stalled subagent and one that stopped",
+  "note": "fx17-workflows, 2026-11-28; D536 Then 1 (a2's refused replies kept in its lane, marked failed)"
+ },
+ {
+  "name": "fx17 D536: a lane with no summary row reads as ended with a summary",
+  "file": "src/subagent-endings.ts",
+  "find": "return { outcome: summarized ? OUTCOME_WITH_SUMMARY : OUTCOME_NO_SUMMARY, settledAt",
+  "replace": "return { outcome: OUTCOME_WITH_SUMMARY, settledAt",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "stalled subagent and one that stopped",
+  "note": "fx17-workflows, 2026-11-28; D536 Then 2 (the lane of a2 says stopped leaving no summary)"
+ },
+ {
+  "name": "fx17 D536: the workflow's result settles no lane that never stopped",
+  "file": "src/subagent-endings.ts",
+  "find": "run, o.at) as { changes?: number }\n  return r.changes ?? 0\n}\n\n/** D616",
+  "replace": "run, o.at - 1000000000) as { changes?: number }\n  return r.changes ?? 0\n}\n\n/** D616",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "stalled subagent and one that stopped",
+  "note": "fx17-workflows, 2026-11-28; D536 Then 3 (a3 and every restart read as ended without a stop event)"
+ },
+ {
+  "name": "fx17 D536: the run read counts one ended-without-a-stop-event subagent too many",
+  "file": "src/run-read.ts",
+  "find": "ended_without_a_stop_event: count(OUTCOME_NO_STOP),",
+  "replace": "ended_without_a_stop_event: count(OUTCOME_NO_STOP) + 1,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "stalled subagent and one that stopped",
+  "note": "fx17-workflows, 2026-11-28; D536 Then 3 (and as no other outcome: the counts)"
  }
 ]
