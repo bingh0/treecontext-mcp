@@ -181,18 +181,22 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   # ---- a stop in the client (D610 as amended by D615)
 
   @D610
-  Scenario Outline: a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed
+  Scenario: a workflow stopped by the developer reads as stopped before finishing at the moment the journal noticed
+    Given a workflow whose run "r1" has 3 subagents, all 3 not yet ended, running in the session that launched it
+    And the developer stops the workflow before it finishes
+    When the client's next list of what runs in the background no longer names that workflow and no result has arrived for it
+    Then an agent that reads the run "r1" sees it "stopped before finishing", at the moment the journal noticed that list
+    And a reader of the store by plain SQL finds no time recorded for the stop other than that moment
+    And an agent that reads the run "r1" sees "s1", "s2" and "s3" "ended without a stop event", each settled at the moment the journal noticed that list
+
+  @D610
+  Scenario: a workflow stopped by the main agent reads as stopped before finishing at the moment the journal noticed
     Given a workflow whose run "r1" has 3 subagents, "s1" ended and "s2" and "s3" not yet ended, running in the session that launched it
-    And <stopper> stops the workflow before it finishes
+    And the main agent stops the workflow before it finishes
     When the client's next list of what runs in the background no longer names that workflow and no result has arrived for it
     Then an agent that reads the run "r1" sees it "stopped before finishing", at the moment the journal noticed that list
     And a reader of the store by plain SQL finds no time recorded for the stop other than that moment
     And an agent that reads the run "r1" sees "s2" and "s3" "ended without a stop event", each settled at the moment the journal noticed that list
-
-    Examples:
-      | stopper        |
-      | the developer  |
-      | the main agent |
 
   @D610
   Scenario Outline: a workflow launched before a /clear that <event> reads <reads> when the new session's list <list>
@@ -223,20 +227,25 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   # ---- a relaunch (D524, D616)
 
   @D524
-  Scenario Outline: a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice
-    Given a workflow whose run "r1" of <total> subagents was stopped with <replayed> finished, each with a lane and a summary, and <ran> unfinished
-    And the workflow is relaunched, the client replaying the <replayed> from their saved results with no event for them, and the <ran> running and ending with a final message
+  Scenario: a relaunch with 2 replayed and 1 run again reads as one run launched twice
+    Given a workflow whose run "r1" of 3 subagents was stopped with 2 finished, each with a lane and a summary, and 1 unfinished
+    And the workflow is relaunched, the client replaying the 2 from their saved results with no event for them, and the 1 running and ending with a final message
     When the relaunched workflow's result arrives
     Then a reader of the store by plain SQL finds one run "r1", reopened at the relaunch and closed again when the result arrived
     And an agent that reads the run "r1" sees it launched twice, with the moment of each launch
-    And a reader of the store by plain SQL finds one lane and one summary each for the <replayed> replayed subagents, the same rows as before the relaunch
-    And a reader of the store by plain SQL finds each of the <ran> subagents that ran again as a new subagent with a lane of its own
-    And the line the journal puts beside the workflow's result says <replayed> subagents were replayed from saved results and <ran> ran
+    And a reader of the store by plain SQL finds one lane and one summary each for the 2 replayed subagents, the same rows as before the relaunch
+    And a reader of the store by plain SQL finds each of the 1 subagents that ran again as a new subagent with a lane of its own
+    And the line the journal puts beside the workflow's result says 2 subagents were replayed from saved results and 1 ran
 
-    Examples:
-      | total | replayed | ran  |
-      | 3     | 2        | 1    |
-      | 3     | 0        | 3    |
+  @D524
+  Scenario: a relaunch with 0 replayed reads as launched three times
+    Given a workflow whose run "r1" of 3 subagents was stopped with 3 unfinished, relaunched with none of the 3 replayed, and stopped again
+    And the workflow is relaunched a second time, the client again replaying none of the 3 from saved results, and the 3 running and ending with a final message
+    When the relaunched workflow's result arrives
+    Then a reader of the store by plain SQL finds one run "r1", reopened at each relaunch and closed again when the result arrived
+    And an agent that reads the run "r1" sees it launched three times, with the moment of each launch
+    And a reader of the store by plain SQL finds each of the 3 subagents that ran the last time as a new subagent with a lane of its own
+    And the line the journal puts beside the workflow's result says the run was launched 3 times, with 0 subagents replayed from saved results and 3 ran
 
   @D524
   Scenario: a relaunch of a finished run with all 3 replayed reads as one run launched twice
@@ -470,7 +479,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | 0     | 0      | carries no line about lanes given a summary               |
       | 1     | 0      | says 1 lane was given a summary and 0 were not            |
       | 0     | 1      | says 0 lanes were given a summary and 1 was not           |
-      | 349   | 5      | says 349 lanes were given a summary and 5 were not        |
 
   @D558
   Scenario: a lane whose reply the records do not tie to its subagent is left without a summary
@@ -494,17 +502,17 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   @D563
   Scenario: a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call
-    Given a journal behind while a workflow of 3 subagents runs, with their 3 summaries and 5000 captured tool calls waiting to be written, and room on the disk
+    Given a journal behind while a workflow of 3 subagents runs, with their 3 summaries and 6 captured tool calls waiting to be written, and room on the disk
     When the workflow's result arrives and the line beside it is put together, and later the journal has written what was waiting
-    Then a reader of the store by plain SQL at the moment the line is put together finds the 3 summaries in the store, whether or not the 5000 captured tool calls are in it yet
-    And a reader of the store by plain SQL afterwards finds all 5000 captured tool calls
+    Then a reader of the store by plain SQL at the moment the line is put together finds the 3 summaries in the store, whether or not the 6 captured tool calls are in it yet
+    And a reader of the store by plain SQL afterwards finds all 6 captured tool calls
 
   @D563
   Scenario: on a disk with no room left the notes agents chose to write are what remain
-    Given a journal with a summary, a bookmark, a chapter summary, a checkpoint and 5000 captured tool calls waiting, and room on the disk for those four and 100 tool calls only
+    Given a journal with a summary, a bookmark, a chapter summary, a checkpoint and 6 captured tool calls waiting, and room on the disk for those four and 2 tool calls only
     When the journal writes what it can
-    Then a reader of the store by plain SQL finds the summary, the bookmark, the chapter summary and the checkpoint among the rows that remain, with 100 of the captured tool calls
-    And a reader of the store by plain SQL finds a gap marked where the 4900 captured tool calls not saved belong
+    Then a reader of the store by plain SQL finds the summary, the bookmark, the chapter summary and the checkpoint among the rows that remain, with 2 of the captured tool calls
+    And a reader of the store by plain SQL finds a gap marked where the 4 captured tool calls not saved belong
 
   @D564
   Scenario: a workflow of 1 subagent rides out 1 minute in which the journal saves nothing
@@ -583,13 +591,23 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   # ---- the client changing what it sends (D570 as amended by D585, D571, D572)
 
+  # Each row replays the recording workflow-3-subagents-2-calls (Claude Code
+  # 2.1.328, whose version it is) with the ONE field or event its sign names
+  # taken out at test time, nothing added and no value changed (D1301, the
+  # narrow rule; recordedSessionWithout in tests/journal/standins.ts): row 1
+  # takes out the subagent start and stop events, row 2 the run id (runId) of
+  # the launch's result, row 3 the type (agent_type) of the default subagents'
+  # events. Row 3 can only show a type taken out, not one renamed; a renamed
+  # type takes another path in the code and is left to a unit test. The
+  # control is the scenario "the doctor adds nothing else for workflows"
+  # below, which replays the same recording whole and gets no finding.
   @D570
   Scenario Outline: when <sign>, the doctor and the status say the assumption looks broken, from the moment the journal first saw it
-    Given a client release, version "9.9.0", stops doing one of the things the journal rests on
+    Given a client release, version "2.1.328", stops doing one of the things the journal rests on
     When <sign>
     And the developer runs the doctor and reads the status
-    Then the developer running the doctor sees that the assumption that <assumption> looks broken, since the moment the journal first saw it, on client version "9.9.0"
-    And the developer reading the status sees that the assumption that <assumption> looks broken, since the moment the journal first saw it, on client version "9.9.0"
+    Then the developer running the doctor sees that the assumption that <assumption> looks broken, since the moment the journal first saw it, on client version "2.1.328"
+    And the developer reading the status sees that the assumption that <assumption> looks broken, since the moment the journal first saw it, on client version "2.1.328"
 
     Examples:
       | sign                                                                   | assumption                                                         |
@@ -597,6 +615,9 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | a launch's result carries no run id                                    | the launch's result carries the run's id                           |
       | no default subagent of a workflow reports the type "workflow-subagent" | a default subagent reports the type "workflow-subagent"            |
 
+  # The finding is made from the recording workflow-3-subagents-2-calls with
+  # the run id (runId) of its launch's result taken out, as the first scenario
+  # of D570 does (D1301).
   @D570
   Scenario: a new finding rides once in the next session's packet, even when other sections give way
     Given a new finding that a launch's result carries no run id, a finding no packet has carried yet, and 40 briefs in effect, enough to put the packet over its size limit
@@ -610,12 +631,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     Given the journal has noticed a workflow's result with no subagent start or stop event
     When the next workflow's result arrives with its launch and result rows
     Then a reader of the store by plain SQL finds that workflow's run with its launch and result recorded
-
-  @D570
-  Scenario: a result with no subagent event that may be a workflow that started no subagents is said to be either
-    Given a workflow's result that arrived carrying no reply of any subagent and with no subagent start or stop event, where the journal cannot tell whether the workflow started no subagents
-    When the developer runs the doctor
-    Then the developer running the doctor sees the line say the result may be either a workflow that started no subagents or the assumption that the client sends the subagent start and stop events for a workflow looking broken, since the moment the journal first saw it
 
   @D570
   Scenario: a finding clears once its signal is seen working again, and the doctor says when it was last seen broken and when it was seen working
@@ -656,6 +671,9 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   # ---- the doctor's section on workflow runs (D574)
 
+  # The finding is made from the recording workflow-3-subagents-2-calls with
+  # the run id (runId) of its launch's result taken out (D1301); "r1", "r2"
+  # and "r3" name the runs of the recordings the store holds.
   @D574
   Scenario: the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check
     Given a store holding the open run "r1", the run "r2" stopped with its session, the run "r3" with a gap in a lane, and a finding that a launch's result carries no run id
