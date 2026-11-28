@@ -137,7 +137,7 @@ describe('the packet after a /clear, from the recorded step A of terminal-clear-
 })
 
 describe('the states earlier units brought in', () => {
-  it('two workflows at once (a lane whose run is not yet known when it starts): both runs open, named once each, and a /clear keeps their lanes', async () => {
+  it('two workflows at once (a lane whose run is not yet known when it starts): both runs open, named once each, and a /clear places each lane by the client\'s run file (D1370)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.328', 'two-workflows-at-once.ndjson')
@@ -147,10 +147,21 @@ describe('the states earlier units brought in', () => {
     const runLines = packet.split('\n').filter((l) => l.startsWith('Workflow run "'))
     expect(runLines).toHaveLength(2)
     expect(new Set(runLines.map((l) => /run "([^"]+)"/.exec(l)![1])).size).toBe(2)
-    // Lanes whose run the journal does not yet know are counted in neither
-    // run, and each run says that some may be its own (D669).
-    for (const l of runLines) expect(l).toMatch(/still open: \d+ subagents?, \d+ ended, \d+ not yet ended, \d+ gave no stop; (last heard from at \d\d:\d\d|the journal has heard from none of its subagents)\./)
-    expect(runLines.some((l) => /\d+ lanes? whose run is not yet known may be its own, counted in none\./.test(l))).toBe(true)
+    // Before the /clear a lane whose run the journal did not yet know was
+    // counted in neither run (D669); the /clear's packet placed each by the
+    // client's run file (D1370), so the two runs count every start between
+    // them and neither says a lane may be its own.
+    for (const l of runLines) expect(l).toMatch(/still open: \d+ subagents?, \d+ ended, \d+ not yet ended, \d+ gave no stop; (last heard from at \d\d:\d\d|the journal has heard from none of its subagents)\.( Not yet ended: [^.]+\.)?$/)
+    const starts = events.slice(0, 15).filter((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'workflow-subagent').length
+    expect(starts).toBeGreaterThan(0)
+    expect(runLines.map((l) => Number(/still open: (\d+) subagents?/.exec(l)![1])).reduce((a, b) => a + b, 0)).toBe(starts)
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const lanes = db.prepare("SELECT workflow_run AS run, workflow_wait AS wait FROM session_registry WHERE agent_type = 'workflow-subagent'").all() as Array<{ run: string | null; wait: number | null }>
+      expect(lanes).toHaveLength(starts)
+      for (const l of lanes) expect(l).toMatchObject({ wait: null })
+      expect(lanes.every((l) => l.run !== null)).toBe(true)
+    } finally { db.close() }
     expect(packet).not.toMatch(/running/)
     // One reading line for the section, not one a run.
     expect(packet.split('\n').filter((l) => l.startsWith('Read a run:'))).toHaveLength(1)

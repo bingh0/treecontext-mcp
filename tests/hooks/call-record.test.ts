@@ -96,6 +96,56 @@ describe('the call-record hook, by its CLI dispatch', () => {
     }
   })
 
+  // D1350 (the review of D1240, its sign S2): an agent that changed
+  // directory into another repository calls the server of the session's own
+  // store. The payload's cwd is changed on purpose to that other directory;
+  // CLAUDE_PROJECT_DIR is what the client sets for every hook it runs.
+  it('an agent in another repository\'s directory: the record is also written beside the session\'s project store', () => {
+    const root = scratch()
+    const home = join(root, 'home')
+    const proj = join(root, 'work')
+    const other = join(root, 'elsewhere')
+    for (const d of [home, proj, other]) mkdirSync(d, { recursive: true })
+    const env = { TREECONTEXT_BINDINGS_FILE: join(home, '.treecontext', 'bindings.json') }
+    const run = (cwd: string, extra: Record<string, string> = {}): void => {
+      const r = spawnCli(['hook', 'call-record'], { home, cwd, input: JSON.stringify({ ...SUBAGENT_SEARCH, cwd }), env: { ...env, ...extra } })
+      expect(r.status).toBe(0)
+      expect(r.stdout.trim()).toBe('{}')
+    }
+    const placesUnder = (): string[] => {
+      const out: string[] = []
+      const walk = (d: string): void => {
+        let names: string[] = []
+        try { names = readdirSync(d) } catch { return }
+        for (const n of names) { const p = join(d, n); if (n === CALL_RECORDS_DIR) out.push(p); else walk(p) }
+      }
+      walk(home)
+      return out.sort()
+    }
+    const name = `${String(SUBAGENT_SEARCH['tool_use_id'])}.json`
+    // Where each directory's store keeps its records: one fire in each, then cleared.
+    run(proj)
+    const projPlace = placesUnder()[0]!
+    rmSync(projPlace, { recursive: true, force: true })
+    run(other)
+    const otherPlace = placesUnder()[0]!
+    rmSync(otherPlace, { recursive: true, force: true })
+    expect(otherPlace).not.toBe(projPlace)
+    // Without the project directory, the record lands beside the other store only.
+    run(other)
+    expect(placesUnder()).toEqual([otherPlace])
+    rmSync(otherPlace, { recursive: true, force: true })
+    // With it, beside the project's store too, where the session's server reads it.
+    run(other, { CLAUDE_PROJECT_DIR: proj })
+    expect(placesUnder()).toEqual([otherPlace, projPlace].sort())
+    expect(readdirSync(projPlace)).toEqual([name])
+    expect(readdirSync(otherPlace)).toEqual([name])
+    rmSync(projPlace, { recursive: true, force: true }); rmSync(otherPlace, { recursive: true, force: true })
+    // The project's own directory: one record, beside its store alone.
+    run(proj, { CLAUDE_PROJECT_DIR: proj })
+    expect(placesUnder()).toEqual([projPlace])
+  })
+
   it('answers {} with exit 0 on input that is not JSON', () => {
     const r = fire(null, 'not json at all {')
     expect(r.status).toBe(0)

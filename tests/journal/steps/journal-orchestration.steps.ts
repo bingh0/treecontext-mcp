@@ -30,6 +30,7 @@ import { runWorker, preCompact, recordedSession, replayRecordedSession, type Rep
 import { placementsOf } from '../../../src/persistence/lane-scope.js'
 import { laneOfRow, UNKNOWN_LANE } from '../../../src/references.js'
 import { TICKET_ENV } from '../../../src/ticket.js'
+import { CALL_RECORD_WHY } from '../../../src/server/server.js'
 
 // ── journal-orchestration ───────────────────────────────────────────────
 //
@@ -941,7 +942,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     w.noteReply = parseTool(res)
     w.noteId = w.noteReply['node_id'] as string
     // The case under test: the stamp is the tester's, provisionally.
-    expect(w.noteReply, JSON.stringify(w.noteReply)).toMatchObject({ writer: 'tester', writer_src: 'provisional', deduplicated: false })
+    expect(w.noteReply, JSON.stringify(w.noteReply)).toMatchObject({ writer: 'tester', writer_src: 'provisional', deduplicated: false, caller_record: CALL_RECORD_WHY.noId })
     w.entries = { ...w.entries, [text]: { id: w.noteId, text } }
   }
   const echoHeld = async (w: OrchestrationWorld): Promise<void> => {
@@ -1007,7 +1008,10 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     w.chapterRow = rawRow(w, chapter.id)
     expectLive(w, chapter.id)
   })
-  reg.define(/^one tester subagent live, the orchestrator silent since it started$/, (w) => {
+  // D1350: the world of D420 is a call with no record of its caller: the
+  // orchestrator's calls carry no id of the client's (heldInsert sends no
+  // `_meta`), and the reply says so (`caller_record`, checked there).
+  reg.define(/^one tester subagent live, the orchestrator silent since it started, and the orchestrator's calls carrying no record of their caller$/, (w) => {
     if (!w.testerLive) {
       w.testerId ??= `agent-${randomBytes(4).toString('hex')}`
       subagentStart(w, w.testerId, 'tester')

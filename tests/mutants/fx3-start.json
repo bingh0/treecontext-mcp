@@ -90,15 +90,6 @@
   "note": "fx3-start, 2026-11-24 item 1 (the door line's extra)"
  },
  {
-  "name": "N F-12: a replayed /clear retires only what began by its moment",
-  "file": "src/hooks/session-start.ts",
-  "find": "{ keepWorkflowLanes: source === 'clear', held: true, startedBy: at }",
-  "replace": "{ keepWorkflowLanes: source === 'clear', held: true }",
-  "test": "tests/session-start-outage.test.ts",
-  "filter": "N F-12:",
-  "note": "fx3-start, 2026-11-24 item 2 (N F-12, D1041)"
- },
- {
   "name": "C F-12 guard: a /clear start waits behind its predecessor",
   "file": "src/hooks/session-start.ts",
   "find": "const waitAlso = [predecessor, forkOrigin].filter((s): s is string => s !== null)",

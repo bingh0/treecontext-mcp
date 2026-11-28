@@ -17,13 +17,15 @@
  * from r-legs' own inserts.
  */
 import { expect } from 'vitest'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { openRunWorld } from '../run-world.js'
 import { mcpOver } from '../world.js'
 import { type TicketFields } from '../../../src/ticket.js'
 import { runInvocationsOf } from '../../../src/worker-starts.js'
-import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker } from '../standins.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker, RECORDED_HOOK_EVENTS } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../../../src/workflow-runs.js'
 import { replayedCountOf } from '../../../src/hooks/workflow-result.js'
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
@@ -46,6 +48,20 @@ const idsOf = (events: Events): { starts: string[]; stopped: string[] } => {
   const starts = events.filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
   const stopped = [...new Set(events.filter((e) => e['hook_event_name'] === 'SubagentStop' && starts.includes(String(e['agent_id']))).map((e) => String(e['agent_id'])))]
   return { starts, stopped }
+}
+
+/** The label the client's own journal of a run gave a subagent when it
+ *  started it, read as a file only to hold a scenario's name to the recording
+ *  (not any label the line prints). */
+function recordedLabelOf(version: string, file: string, run: string, agentId: string): string {
+  const base = join(RECORDED_HOOK_EVENTS, version, 'run-files', file.replace(/\.ndjson$/, ''))
+  const [sessionDir] = readdirSync(base)
+  const journal = join(base, sessionDir!, 'subagents', 'workflows', run, 'journal.jsonl')
+  const started = readFileSync(journal, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l['type'] === 'started' && l['agentId'] === agentId)
+  expect(started, `the run journal records ${agentId}'s start once`).toHaveLength(1)
+  const label = String(started[0]!['label'])
+  expect(label).not.toBe('')
+  return label
 }
 
 export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
@@ -121,6 +137,7 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
     expect(checkpointAt).toBeGreaterThan(callAt)
     Object.assign(w, { run: wf.run, label: wf.label, events, resultAt: wf.resultLine })
     w.x13 = { events, starts, stopped, unstopped: starts.filter((id) => !stopped.includes(id)) }
+    expect(recordedLabelOf(MIX.version, MIX.file, wf.run, agents.reviewer), 'the label the recording gives the reviewer').toBe(String(label))
     ;(w as Fx13World & { mix13?: Record<string, string> }).mix13 = { ...agents, labelOfReviewer: String(label) }
     await openRunWorld(w, { sessionStart: false })
     clientRunFilesBeside(w, MIX.version, wf.file)
@@ -157,7 +174,7 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
     const x = w.x13!
     const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
     expect(x.stopped).toContain(a['default']!)
-    expect(String(label)).toBe('s2')
+    expect(recordedLabelOf(MIX.version, MIX.file, String(w.run), a['default']!), 'the label the recording gives the default subagent').toBe(String(label))
   })
 
   reg.define(/^"agent-a03" labeled "(s3)", of a type limited to 1 turn, which makes (1) tool call and ends without a stop event$/, (w: Fx13World, label: unknown, calls: unknown) => {
@@ -165,7 +182,7 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
     const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
     expect(x.unstopped).toEqual([a['limited']!])
     expect(x.events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === a['limited'])).toHaveLength(Number(calls))
-    expect(String(label)).toBe('s3')
+    expect(recordedLabelOf(MIX.version, MIX.file, String(w.run), a['limited']!), 'the label the recording gives the limited subagent').toBe(String(label))
   })
 
   reg.define(/^the main agent receives beside the result one line that counts (3) subagents, (2) ended with a summary, (0) stopped leaving no summary and (1) ended without a stop event$/, (w: Fx13World, total: unknown, withSummary: unknown, noSummary: unknown, noStop: unknown) => {
@@ -251,7 +268,8 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
   reg.define(/^that line names the (1) that ended without a stop event with its label and its lane empty, and gives no reason for how it ended$/, (w: Fx13World, _n: unknown) => {
     const line = oneLineBeside(w)
     const [attempt] = w.x13!.unstopped
-    expect(line).toMatch(new RegExp(`Worth a look: "${attempt}" \\(label "[^"]+"\\) ended without a stop event, its lane empty\\.`))
+    const label = recordedLabelOf(RELAUNCH.version, RELAUNCH.file, String(w.run), String(attempt))
+    expect(line).toContain(`Worth a look: "${attempt}" (label "${label}") ended without a stop event, its lane empty.`)
     // step-lint: allow unearned-absence -- the needle is the composer's own phrase for a client-stated reason (src/workflow-result-line.ts); tests/workflow-result-line-hook.test.ts finds it in the line of the refused subagent of workflow-subagent-endings
     expect(line).not.toContain("the client stated")
   })

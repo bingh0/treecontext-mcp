@@ -21,6 +21,7 @@ import { recordedSession } from '../standins.js'
 import { MAIN_WRITER } from '../../../src/persistence/session-registry.js'
 import { TWIN_OF_KEY } from '../../../src/persistence/writer-heal.js'
 import { WORKFLOW_SUBAGENT_TYPE } from '../../../src/workflow-runs.js'
+import { CALL_RECORD_WHY } from '../../../src/server/server.js'
 import { type WorkflowsWorld, type RecordedWorkflow, sql, notesReplay, notesInsert } from './journal-workflows.steps.js'
 import { turnWindow, turnLines, FX9_VERSION } from './journal-workflows-fx9.steps.js'
 
@@ -188,14 +189,17 @@ export const workflowsFx10NotesDefiner = (reg: Registry<WorkflowsWorld>): void =
     }
   })
 
-  reg.define(/^a reader of the store by plain SQL finds in the lane of "a1" its first row and, written while the journal could not tell which agent was writing, the row of its second insert, marked as a twin of the first and naming it$/, (w: WorkflowsWorld) => {
+  reg.define(/^a reader of the store by plain SQL finds in the lane of "a1" its first row and, written in a call with no record of its caller while the journal could not tell which agent was writing, the row of its second insert, marked as a twin of the first and naming it$/, (w: WorkflowsWorld) => {
     const twice = plan!.who[plan!.second[0]!]!
     const firstK = plan!.first.find((j) => plan!.who[j] === twice)!
     const secondK = plan!.second[0]!
     const r1 = replyOf(w, firstK)
     const r2 = replyOf(w, secondK)
-    // Written while the journal could not tell: the reply stamped a guess.
+    // Written in a call with no record of its caller (D1350: these inserts
+    // carry no id of the client's), while the journal could not tell: the
+    // reply stamped a guess, and says why no record told the writer.
     expect(r2['writer_src']).toBe('concurrent')
+    expect(r2['caller_record']).toBe(CALL_RECORD_WHY.noId)
     expect(r2['deduplicated']).toBe(false)
     const lane = noteRows(w).filter((r) => r.agent === twice)
     expect(lane.map((r) => r.node_id).sort()).toEqual([String(r1['node_id']), String(r2['node_id'])].sort())

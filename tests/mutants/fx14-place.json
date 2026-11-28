@@ -1,0 +1,74 @@
+[
+ {
+  "name": "fx14 D1370: the packet after a /clear places no waiting lane by the client's run file",
+  "file": "src/hooks/session-start.ts",
+  "find": "if (held === null) placeAtPacket(db, sessionId, hookNowSec())",
+  "replace": "if (held === null && false) placeAtPacket(db, sessionId, hookNowSec())",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "with 6 runs stuck open for days",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1370: the packet's placement takes the first run file that names a lane, guessing between two",
+  "file": "src/workflow-runs.ts",
+  "find": "      const to = placementOf({ current: { run: null, by: null }, stopPath: null, runFiles: named, launched: runsOf })\n      if (to === null) continue\n      const done = write.run(",
+  "replace": "      const to = named.some((r) => runsOf.has(r)) ? { run: named.find((r) => runsOf.has(r))!, by: PLACED_BY_RUN_FILE } : null\n      if (to === null) continue\n      const done = write.run(",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "D1370",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1370: the packet's placement says the lane was placed by its start",
+  "file": "src/workflow-runs.ts",
+  "find": "      const done = write.run(to.run, to.by, at, u.session_id, u.agent_id) as { changes?: number | bigint }",
+  "replace": "      const done = write.run(to.run, PLACED_BY_START, at, u.session_id, u.agent_id) as { changes?: number | bigint }",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "D1370",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1370: the packet's placement reads no run file",
+  "file": "src/workflow-runs.ts",
+  "find": "    const runs = new Set(joinableWorkflowRunsOf(db, sessionId))\n    for (const u of unplaced) if (u.workflow_wait === 1)",
+  "replace": "    const runs = new Set<string>()\n    for (const u of unplaced) if (u.workflow_wait === 1 && false)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "with 6 runs stuck open for days",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: a relaunch that served nothing from cache reads its replayed count as not known",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "  return usage !== null && usage.count !== null && usage.count === ran ? 0 : null\n",
+  "replace": "  return null\n",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a relaunch with 0 replayed reads as launched three times",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: the prompt hook does not hand the notification's usage to the line",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "resultLineAfterClose(db, owner, done, diagnostics, read.usage)",
+  "replace": "resultLineAfterClose(db, owner, done, diagnostics, null)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a relaunch with 0 replayed reads as launched three times",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: none replayed is read without the client's count meeting the starts",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "usage.count !== null && usage.count === ran ? 0 : null",
+  "replace": "usage.count !== null ? 0 : null",
+  "test": "tests/workflow-result-line-hook.test.ts",
+  "filter": "none replayed only where",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: none replayed is read beside a Resume sentence that is not the diagnostics' first line",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "if (diagnostics === null || SERVED_ANYWHERE_RE.test(diagnostics)) return null",
+  "replace": "if (diagnostics === null || RESUME_RE.test(diagnostics)) return null",
+  "test": "tests/workflow-result-line-hook.test.ts",
+  "filter": "none replayed only where",
+  "note": "fx14-place, 2026-11-28"
+ }
+]

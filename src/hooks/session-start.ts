@@ -34,6 +34,7 @@ import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
+import { placeAtPacket } from '../workflow-runs.js'
 import { lateRunTold } from '../persistence/outage.js'
 import { nameRunRowsOfSession, savepointHandle, takeRunByPassReport, takeRunByPassReportOf, keepRunByPassReportFor, runByPassLine } from '../persistence/run-by-names.js'
 
@@ -966,6 +967,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           } else {
             // D491, D529, D643: the runs still open, after the lines that never give way.
             let runsPlacement: Parameters<typeof buildClearPacket>[5]
+            // D669, D1370: a lane still waiting for its run is placed by the
+            // client's run file before the open runs are read, so the packet
+            // counts it in its run; only a writable start places.
+            if (held === null) placeAtPacket(db, sessionId, hookNowSec())
             try {
               const open = openRunsOf(db, hookTreeOf(db, hookNamespaceOf(db, dbPath, sessionId)), chain)
               if (open.length > 0) {

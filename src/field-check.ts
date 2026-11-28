@@ -46,6 +46,11 @@
  *  - `call-record`: calls in a row carried the client's id and found no
  *    record, while the settings wire the hook; seen working again when a
  *    record is found.
+ * D1350 adds the one the insert's stamp at the call rests on, seen at the
+ * drain:
+ *  - `call-echo`: the echo of an insert its call's own record stamped named
+ *    another agent (by id) than the record had (writer-heal.ts
+ *    `callAgreed`; the echo wins); seen working again when an echo agrees.
  * Where the journal is unsure, it says nothing: a missed finding is
  * acceptable, a false one is not.
  *
@@ -94,7 +99,7 @@ export { FIELD_SCRIPT_PREFIX }
 /** The store_config key prefix of a finding. */
 export const FIELD_FINDING_PREFIX = 'field_finding:'
 
-export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results' | 'worker-door-line' | 'call-id' | 'call-record'
+export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results' | 'worker-door-line' | 'call-id' | 'call-record' | 'call-echo'
 
 /** The assumption each finding is about, in the scenarios' words. */
 export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
@@ -107,6 +112,7 @@ export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
   'worker-door-line': 'the output the client reports for a Bash call that ran `treecontext run` and waited holds the door\'s line naming the worker',
   'call-id': 'a treecontext call\'s request carries the client\'s own id for the call (`_meta` `claudecode/toolUseId`), the id its PreToolUse hook gives it',
   'call-record': 'the PreToolUse hook install wires leaves a record of who makes each treecontext call',
+  'call-echo': 'a treecontext call\'s own record and its echo name the same agent',
 }
 
 export const ASSUMPTION_IDS = Object.keys(ASSUMPTION_WORDS) as AssumptionId[]
@@ -124,6 +130,7 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
   'worker-door-line': (f) => `a Bash call${f.task !== null ? ` (${f.task})` : ''} that ran \`treecontext run\` and waited for its worker${f.run !== null ? ` of the run ${f.run}` : ''} reported an output with no line of the door's`,
   'call-id': (f) => `a treecontext call${f.task !== null ? ` (${f.task})` : ''} came with no id of the client's while the record its PreToolUse wrote for it was there`,
   'call-record': (f) => `${f.agents ?? 'several'} treecontext calls in a row carried the client's id but found no record of their caller, though the settings wire the hook that writes it`,
+  'call-echo': (f) => `the echo of a treecontext insert${f.task !== null ? ` (${f.task})` : ''} named another agent than the call's own record had, and the row was moved to the echo's`,
 }
 
 export interface FieldFinding {

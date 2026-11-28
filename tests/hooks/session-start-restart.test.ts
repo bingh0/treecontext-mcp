@@ -15,7 +15,7 @@ import * as shared from '../../src/hooks/shared.js'
 import { main } from '../../src/hooks/session-start.js'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { runMigrations } from '../../src/persistence/migrations.js'
-import { actOnSessionEnd, isRestartStart } from '../../src/session-ends.js'
+import { actOnSessionEnd, isRestartStart, settleGoneSession, SESSION_GONE } from '../../src/session-ends.js'
 
 /** The words of the lane's own line (checkpoints.ts selfLines). */
 const SELF_LINE = /re-orients on the main lane's own thread/
@@ -78,6 +78,23 @@ describe('SessionStart at a /restart and at a resume', () => {
     start('s-e', 'startup')
     endSession('s-e', 'prompt_input_exit')
     const ctx = start('s-e', 'resume')
+    expect(ctx).toMatch(SELF_LINE)
+    expect(ctx).toMatch(/No prior snapshot/)
+  })
+
+  it('D908 guard: a resume of a session a later start found gone (its client\'s process no longer runs) gets its lines', () => {
+    start('s-g', 'startup')
+    const db = new DatabaseSync(dbPath)
+    try {
+      // The write a later session's start makes when it finds this one gone
+      // (D528): the registration's own tuple, judged as it stands. The
+      // test's start records no client process, so one is put in the row.
+      db.prepare("UPDATE session_registry SET host = 'testhost', pid = 4242 WHERE session_id = 's-g' AND agent_id = ''").run()
+      const row = db.prepare("SELECT host, pid, proc_start AS start, proc_start_token AS token, proc_ns AS ns, COALESCE(resumed_at, started_at) AS life FROM session_registry WHERE session_id = 's-g' AND agent_id = ''").get() as { host: string | null; pid: number; start: number | null; token: string | null; ns: string | null; life: number }
+      expect(settleGoneSession(db as never, { session: 's-g', ...row }, { noticingSession: 's-later', at: Date.now() / 1000 }), 'found gone and settled').toBe(true)
+      expect(db.prepare("SELECT ended FROM session_registry WHERE session_id = 's-g' AND agent_id = ''").get()).toEqual({ ended: SESSION_GONE })
+    } finally { db.close() }
+    const ctx = start('s-g', 'resume')
     expect(ctx).toMatch(SELF_LINE)
     expect(ctx).toMatch(/No prior snapshot/)
   })

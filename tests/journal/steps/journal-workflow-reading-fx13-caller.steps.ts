@@ -34,7 +34,11 @@
  * "agent-a17": echoes, searches at line 78). reading:378's search the
  * journal cannot tell is b3's, made with its id but with its PreToolUse
  * reaching no hook, as on an install from before the call record (D1240);
- * the one it can tell is b2's, its PreToolUse replayed.
+ * the one it can tell is b2's, its PreToolUse replayed. The Then of
+ * reading:378 "and no tool call of agent-a17" is not held by this file: at the
+ * recorded top_k of 3 the whole-store hits equal the main lane's, so a search
+ * that wrongly covers the whole store would pass it. That clause is held by
+ * search-aside's D646 unit test (the lane filter of D646's branch).
  *
  * Not bound, and why (the unit's report): reading:276 (in both recordings
  * the launch's script and the plan mention the searched phrase, which the

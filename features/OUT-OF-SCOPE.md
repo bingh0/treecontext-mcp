@@ -245,6 +245,18 @@ re-decided, and the previous text is in git history.
   summary is filled in from the reply it ties to; the smaller rows stay,
   and the size is a unit test's. Reopens when someone runs at such a size
   and reports an issue. (D1303, D665, 2026-11-28)
+- **Five scenarios of the reading feature at extreme sizes** — the line
+  beside a result held under three thousand characters for a run of a
+  thousand subagents, the packet counting subagents not yet ended past its
+  limit, the packet giving way to counts at four hundred subagents not yet
+  ended, a read of a run too large to list, and breadcrumbs counting lanes
+  too many to name; each is dropped with its smaller row or its unit test
+  staying. Reopens when someone runs at such a size and reports an issue.
+  (D1330, D665, 2026-11-28)
+- **Dense search, of any kind** — not planned: it never worked in testing,
+  and whether a new idea could make it work is an open research question;
+  its two scenarios left the feature file and the wip register. Reopens
+  only if a new idea is proposed. (D1230, 2026-11-27)
 
 ## Deferred
 
@@ -415,8 +427,9 @@ re-decided, and the previous text is in git history.
   back once for its checkpoint, as D549 says of its reviewers, or stops
   unasked, as D326 has a leg of an inferred key. Until then the build
   does as D326 has it, and D549's scenario of 64 reviewers each sent back
-  once stays held. Reopens after the release of `0.1.0-beta.5`. (D810,
-  2026-11-21)
+  once stays held; the owner kept the scenario held on 2026-11-28 and
+  the register keeps its reason. Reopens after the release of
+  `0.1.0-beta.5`. (D810, 2026-11-21; D1333, 2026-11-28)
 - **Both the original and its branch live after a /resume** — after
   `/resume` on the original of a `/branch`, with both sessions then live
   and typed in, what each later does with the work the branch holds is
@@ -655,7 +668,9 @@ re-decided, and the previous text is in git history.
   falls back to the time rule with the reason; where the second fails, a
   subagent reads as the main agent. Watched in the field (`call-record`:
   calls in a row that carry the client's id and find no record while the
-  settings wire the hook). Reopens when the field check reports either
+  settings wire the hook; `call-echo`: the echo of an insert its call's
+  record stamped, D1350, naming another agent than the record had).
+  Reopens when the field check reports either
   sign, or a recording shows a call answered before its hook ended.
   (D1242, 2026-11-28)
 - **An agent that misses a search searches again** — an agent asked to
@@ -2036,3 +2051,9 @@ The owner's acceptance of item 3.18 of the debt list on 2026-11-28
 (D1240 to D1243) added one Named assumption, the order of a call and its
 PreToolUse hook and who a hook names (D1242), and widened the client's
 call id entry in place to its second reader and its watch (D1243).
+The debt rounds' rulings of 2026-11-28 left the fence two entries to
+cite: the owner's drop of five extreme-size scenarios of the reading
+feature (D1330, a Declined entry) and his keeping the scenario of
+sixty-four reviewers held (D1333, in the Deferred entry D810 opened); and
+D1230's declined dense search, ruled on 2026-11-27, is now an entry of
+its own beside the Pure-dense retrieval entry it restates.

@@ -76,6 +76,10 @@ export interface WriterHealResult {
   supersededByNewer?: string
   /** A run open's or close's `by`, pending at insert, set by this echo. */
   runBy?: string
+  /** D1350: the row was stamped at the call by its own record (`call`), and
+   *  the echo named the same agent (`true`) or another (`false`, the field
+   *  check's sign `call-echo`: the echo wins, as any heal does). */
+  callAgreed?: boolean
 }
 
 function parse(json: string | null): Record<string, unknown> | null {
@@ -362,6 +366,12 @@ export function healWriterFromEcho(db: Database, opts: {
 
     const now = Date.now() / 1000
     const result: WriterHealResult = { outcome: changed ? 'corrected' : 'confirmed' }
+    // D1350: a row its call's record stamped names its agent exactly; an
+    // echo that names another agent for the same call is the sign that the
+    // record or the request's id broke (D1242, D1243). The echo wins, as
+    // for any stamp. Agents are compared by id alone: a record and an echo
+    // of a main thread started with `--agent` both carry no id.
+    if (before.src === 'call') result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)
     if (newLane !== oldLane) {
       const sel = db.prepare('SELECT created_at, read_only, metadata_json FROM nodes WHERE node_id = ? AND tree_id = ?')
       const upd = db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?')

@@ -83,6 +83,10 @@ export const LEAK_KEYS = [
   // own sandbox check and version read (D381, D387), so an inherited one
   // would point those at the developer's real configuration.
   'CODEX_HOME',
+  // Claude Code sets it for every hook it runs: the call-record hook also
+  // writes beside the store its project directory resolves to (D1350's S2
+  // bound), which for an inherited one is the developer's real store.
+  'CLAUDE_PROJECT_DIR',
 ]
 
 /**

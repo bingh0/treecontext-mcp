@@ -206,6 +206,26 @@ export function settingsWireCallRecord(settingsPath: string): boolean {
   } catch { return false }
 }
 
+/**
+ * The stores a record is written beside (review of D1240, its sign S2): the
+ * one the event's directory is bound to, as every hook finds its store, and,
+ * where the session's project directory (`CLAUDE_PROJECT_DIR`, which Claude
+ * Code documents and sets for every hook it runs: the directory the session
+ * started in, where it also starts the session's MCP server) is bound to
+ * another, that one too. An agent that changed directory into another
+ * repository (an added directory) makes its calls to the server of the
+ * session's own store, which would find no record beside it: three such calls
+ * in a row would read as a hook that leaves no records. One resolve more only
+ * where the two directories differ; a record the other store's server never
+ * consumes is swept with the rest.
+ */
+export function recordStoresOf(cwd: string, projectDir: string | undefined, storeOf: (dir: string) => string): string[] {
+  const here = storeOf(cwd)
+  if (projectDir === undefined || projectDir === '' || projectDir === cwd) return [here]
+  const project = storeOf(projectDir)
+  return project === here ? [here] : [project, here]
+}
+
 /** The hook (`treecontext hook call-record`): one record for the call the
  *  payload names, in the store the event's directory is bound to. Prints
  *  `{}`, decides nothing, and every failure is silent: a call whose record
@@ -219,8 +239,9 @@ export async function main(): Promise<void> {
       const cwd = (payload as Record<string, unknown>)['cwd']
       const { resolveStoreName } = await import('../server/bindings.js')
       const { resolveStorePath } = await import('../server/cli.js')
-      const dbPath = resolveStorePath(resolveStoreName(typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd()).storeName)
-      if (writeCallRecord(dbPath, rec) && Math.floor(Math.random() * CALL_RECORD_SWEEP_ONE_IN) === 0) sweepCallRecords(dbPath)
+      for (const dbPath of recordStoresOf(typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd(), process.env['CLAUDE_PROJECT_DIR'], (d) => resolveStorePath(resolveStoreName(d).storeName))) {
+        if (writeCallRecord(dbPath, rec) && Math.floor(Math.random() * CALL_RECORD_SWEEP_ONE_IN) === 0) sweepCallRecords(dbPath)
+      }
     }
   } catch { /* nothing a hook could do would help the call */ }
   try { process.stdout.write('{}\n') } catch { /* the script prints it too */ }
