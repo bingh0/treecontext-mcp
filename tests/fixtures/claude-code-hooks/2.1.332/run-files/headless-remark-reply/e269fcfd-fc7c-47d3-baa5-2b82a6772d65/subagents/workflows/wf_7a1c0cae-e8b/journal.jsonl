@@ -1,0 +1,3 @@
+{"type":"launched"}
+{"type":"started","key":"v2:7c5fae84f01fc1e55cef296e0f17b9af221fd556301500a39acb1f28fb9f38d4","agentId":"a09c56bce6e245180","label":"a1","phase":"Run"}
+{"type":"result","key":"v2:7c5fae84f01fc1e55cef296e0f17b9af221fd556301500a39acb1f28fb9f38d4","agentId":"a09c56bce6e245180","result":{"verdict":"CSRF token mismatch"},"remoteControlDeviceReport":false,"toolsUsed":["StructuredOutput"],"sessionId":"e269fcfd-fc7c-47d3-baa5-2b82a6772d65"}

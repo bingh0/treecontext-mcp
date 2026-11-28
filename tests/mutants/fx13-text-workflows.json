@@ -1,0 +1,46 @@
+[
+ {
+  "name": "D1282: a resumed subagent's earlier summary stands for its second stop",
+  "file": "src/subagent-endings.ts",
+  "find": "const summarized = e.summaryAt !== null && e.summaryAt >= life",
+  "replace": "const summarized = e.summaryAt !== null",
+  "test": "tests/subagent-resume-second-stop.test.ts",
+  "note": "fx13-text-workflows, 2026-11-28 (2b.6: the D608 guard, a unit test below the charter)"
+ },
+ {
+  "name": "D493: a subagent's structured reply is not kept as its summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "let report: string | null = stop.reply?.text ?? null",
+  "replace": "let report: string | null = null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28 (items 1.7, 2c.4, 3.3 B)"
+ },
+ {
+  "name": "D493: the remark is kept as a second summary row",
+  "file": "src/flat-store.ts",
+  "find": "kind: SUBAGENT_REMARKS_KIND, source: 'auto-capture'",
+  "replace": "kind: SUBAGENT_SUMMARY_KIND, source: 'auto-capture'",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28"
+ },
+ {
+  "name": "D493: the remark is not kept in the lane",
+  "file": "src/flat-store.ts",
+  "find": "if (o.remarks && o.remarks.length > 0) {",
+  "replace": "if (o.remarks && o.remarks.length > 99999) {",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28"
+ },
+ {
+  "name": "D493: the summary row holds the remark with the reply",
+  "file": "src/flat-store.ts",
+  "find": "summaryId = this.insertDoorRowSync(o.report, {",
+  "replace": "summaryId = this.insertDoorRowSync((o.remarks ?? []).join('\\n\\n') + o.report, {",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28"
+ }
+]

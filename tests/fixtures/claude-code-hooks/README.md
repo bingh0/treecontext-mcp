@@ -799,3 +799,36 @@ prompts, the two closing messages, the untyped helper's `SubagentStop` (message
 `check on the two workflows`) and every tool payload were read in full: the
 probe's own words only. No run files are committed: no scenario bound to it
 reads the client's run files.
+
+`headless-remark-reply.ndjson` (script `drive/scenarios/headless-remark-reply.py`,
+typed by a script as the others of this section are, D1223; the one session
+here that ran headless, `claude -p --model haiku --permission-mode
+bypassPermissions`, no terminal). 23 lines, 1 session (`e269fcfd`). A workflow
+`wremark` of 1 `workflow-subagent` (`SubagentStart` 11) labeled `a1`, with a
+schema `{verdict}`: the subagent wrote the text "checking the login form."
+and then, as its last act, called `StructuredOutput` with `verdict` "CSRF token
+mismatch" (`PreToolUse` 13, `PostToolUse` 14); its `SubagentStop` (18) carries
+no `last_assistant_message`, so the remark is in no hook event, only in the
+subagent's own transcript; the notification arrives (19) after the stop. The
+client returned after 14 s and the notification was still delivered and
+dumped. Scrubbed as above; the prompt, the closing messages and every tool
+payload were read in full: the probe's own words only (the status tool's reply
+names the probe store `work-f2fbbc`, the probe folder's name scrubbed to
+`work`).
+
+Beside it, `run-files/headless-remark-reply/e269fcfd-.../`: the run record
+`workflows/wf_7a1c0cae-e8b.json` and `subagents/workflows/wf_7a1c0cae-e8b/journal.jsonl`
+as the others are, and the subagent's transcript
+`subagents/workflows/wf_7a1c0cae-e8b/agent-a09c56bce6e245180.jsonl`, which is
+**DERIVED, not the client's whole file** (D1278): the client's transcript was
+scrubbed as above and then cut by `derive-remark-transcript.mjs`, which
+TAKES LINES OUT and adds and changes nothing: it keeps, byte for byte and in
+order, the rows of type `assistant` that hold a text block with some text or a
+`tool_use` block (here two rows: the remark, and the call of `StructuredOutput`)
+and leaves out every other row (the prompt, the attachments, the request shapes
+and blobs, the thinking row, the tool's result): the whole file carries the
+account's own instructions in its request rows. The control is
+`tests/derive-remark-transcript.test.ts`: cut again the committed file is
+itself, and among rows the rule must take out the script keeps those two lines
+and nothing else. The one scenario that reads it is `a subagent whose last act
+was a structured reply is never left without a summary row`.
