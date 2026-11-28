@@ -20,8 +20,8 @@
  {
   "name": "fx16 D608: a resumed subagent stays settled by its first summary",
   "file": "src/subagent-endings.ts",
-  "find": "`UPDATE session_registry SET stopped_at = NULL, ended = NULL, noticed_at = NULL",
-  "replace": "`UPDATE session_registry SET ended = NULL, noticed_at = NULL",
+  "find": "if (e.stoppedAt !== null && e.stoppedAt >= life) {",
+  "replace": "if (e.stoppedAt !== null) {",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a resumed subagent keeps its one lane and is counted once",
   "note": "fx16-bind, 2026-11-28; D608 Then 2 (live)"
