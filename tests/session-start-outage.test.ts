@@ -633,7 +633,13 @@ describe('a resume held behind an earlier outage of its session (#62, D373, D908
           return String((JSON.parse(out.join('')) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext)
         } finally { vi.restoreAllMocks() }
       }
+      // D789: a resume with no end before it is a /restart, handed no
+      // re-orientation; this one follows an exit, an ordinary resume (D908).
+      const { actOnSessionEnd } = await import('../src/session-ends.js')
+      const exited = (): void => actOnSessionEnd(db as never, { sessionId: 'S1', payload: JSON.stringify({ reason: 'prompt_input_exit' }), receivedAt: Date.now() / 1000 + 1 })
+      exited()
       expect(await packet()).toContain(chapter.nodeId)
+      exited()
       markSessionWaiting(path, 'S1')
       markSessionOutage(path, 'S1', 'database is locked', Date.now())
       const heldPacket = await packet()

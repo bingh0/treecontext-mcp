@@ -309,11 +309,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // rows 3|2|1 and the finished run relaunched, now bound) and D616's
     // settling of the earlier launch's unfinished subagents at the relaunch
     // (rows 3|1|2 and 3|0|3, now bound). Still held:
-    //  - D603, D604, D789 against D373: a /restart is a resume, and a resume's
-    //    start hands the agent the lane's own thread (the line "re-orients on
-    //    the main lane's own thread", the lane's chapter summary and bookmark,
-    //    or "it starts fresh"), where the scenarios say no re-orientation, 0
-    //    chapter summaries and 0 bookmarks. The owner decides which ruling stands.
+    //  - (D603, D604, D789 against D373: built and bound by unit fx13-clear,
+    //    2026-11-28: a /restart, a resume under the same id with no end before
+    //    it, is handed no re-orientation, D789; every other resume keeps its
+    //    lines, D908.)
     // Unit fx9-bind-continuity (2026-11-27, D1223: sessions typed by a script
     // are recordings, 2.1.332) bound: D650's compaction while a workflow runs
     // (compact-during-workflow), D610's workflow stopped in the session a /clear
@@ -471,8 +470,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a workflow stopped by <stopper> reads as stopped before finishing at the moment the journal noticed",
       "a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice",
-      "a /restart that reports the same session id afterwards is the same conversation going on",
-      "a /restart is not read as an unrelated conversation",
       "<run> is still closed by hand through the tools",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",

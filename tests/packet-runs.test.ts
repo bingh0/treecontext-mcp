@@ -485,6 +485,7 @@ describe('a packet of exactly its limit is over it and gives way (D630), tested 
     await openCaptureWorld(w)
     let events: Events | null = null
     let sessionId = 'resume-session-0001'
+    let fired = 0
     if (source === 'clear') {
       events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
       replayRecordedSession(w, events, { lines: (l) => l < 26 })
@@ -492,7 +493,11 @@ describe('a packet of exactly its limit is over it and gives way (D630), tested 
     }
     const fire = (): string => {
       if (events !== null) return contextAt(replayRecordedSession(w, events, { lines: (l) => l === 26 || l === 27 }), 27)
-      const out = runHook(w, 'session-start', { hook_event_name: 'SessionStart', source, session_id: sessionId }).stdout.trim()
+      // D789: a second resume under one id with no end between is a /restart,
+      // which is handed no re-orientation; each start here is an ordinary
+      // resume, of a session this store has not registered yet.
+      fired += 1
+      const out = runHook(w, 'session-start', { hook_event_name: 'SessionStart', source, session_id: `${sessionId}-${String(fired)}` }).stdout.trim()
       return out === '' ? '' : contextOf(out)
     }
     expect(sessionId).toBeTruthy()

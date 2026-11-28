@@ -577,6 +577,21 @@ export function markStartedAgain(db: RegistryHandle, sessionId: string, at: numb
   if (registryHasColumn(db, CARRIER_COLUMN)) db.prepare(`UPDATE session_registry SET ${CARRIER_COLUMN} = NULL WHERE session_id = ? AND agent_id = ''`).run(sessionId)
 }
 
+/** D789 (amending D603), D614: a /restart is a resume start under the same
+ *  session id with no session end recorded before it: the registration this
+ *  start resumes is still open (`ended` empty). An exit, a /clear or a
+ *  session found gone records an end, so a resume after any of them is an
+ *  ordinary resume (D373, D908). A crash followed by `--resume` reads as a
+ *  restart too; that agent also has its conversation back. Read BEFORE the
+ *  start's own writes: recordSessionProcess reopens an ended registration.
+ *  Claude Code only: Codex sends no session-end event, so the caller asks
+ *  this for a Claude Code start alone. */
+export function isRestartStart(db: RegistryHandle, sessionId: string, source: string): boolean {
+  if (source !== 'resume' || !hasRegistry(db) || !registryHasColumn(db, 'ended')) return false
+  const row = db.prepare("SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''").get(sessionId) as { ended: string | null } | undefined
+  return row !== undefined && row.ended === null
+}
+
 // ── A later start finds a session gone (D528) ──────────────────────
 
 /** Why a session was left as it is. */

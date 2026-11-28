@@ -23,7 +23,7 @@ import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal, OUTAGE_RE } fro
 import { HOOK_BUSY_SLICE_MS } from './hook-deadline.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
 import { hasHeldEvents, takeReplayReport, doorReplayLine, sessionsWaiting, markSessionOutage, readPendingLines, heldEventOfLine } from '../persistence/held-events.js'
-import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink, clearAwaitsLink } from '../session-ends.js'
+import { recordSessionProcess, noticeGoneSessions, markStartedAgain, processIdentityOf, recordableClientProcess, recordClearLink, clearAwaitsLink, isRestartStart } from '../session-ends.js'
 import { linkForkAtStart, originFromTranscript, forkStartLine, originChapterAsOfFork, copyChapterPointerLine, forkLinkOf as forkLinkOfStart, type ForkLink } from '../forks.js'
 import { markForkPending, forgetForkMarkers, forgetAwaitsPrompt, markForkTell, markAwaitsPrompt } from './fork-event.js'
 import { inImmediate } from '../session-ends.js'
@@ -696,6 +696,16 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       recordClearLink(db as never, sessionId, to, { met: { pid: process.ppid, ...processStartOrNull(process.ppid) } })
       dbg('hook:session-start', 'session linked to the one this clear continues', { predecessor: to })
     }
+    // D789, D889: a /restart (a resume under the same id, no end recorded
+    // before it, D614) is the same conversation going on: its agent is
+    // handed no re-orientation lines. Read before the start's writes, which
+    // reopen an ended registration. A read that fails gives the lines.
+    let restart = false
+    if (!isCodexHook()) {
+      try { restart = isRestartStart(db as never, sessionId, source) } catch (err) {
+        dbg('hook:session-start', 'whether this resume is a /restart could not be read — read as a resume', { error: messageOf(err) })
+      }
+    }
     // A held start writes nothing now: its replay registers it.
     if (held === null) try {
       self = gitSelfOf(cwd ?? process.cwd())
@@ -1018,15 +1028,18 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // sit outside the start's budget: a resume's budget would cut the
         // lane's own anchor. Shown, they replace the start's "no prior
         // context" fallback, which would contradict them.
+        // D789, D889: a /restart's agent still has its conversation: no
+        // chapter, no bookmark, no line of the lane's thread and no snapshot
+        // line; the lines told once keep their own rules (kept), as a fork's.
         let own: string[] = []
-        if (self && placed) {
+        if (self && placed && !restart) {
           try {
             own = selfLines(db, self, Date.now() / 1000)
           } catch (err) {
             dbg('hook:session-start', 'self lines read FAILED', { error: messageOf(err) })
           }
         }
-        const rest = buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0, readOnly: held !== null })
+        const rest = restart ? '' : buildRehydrationPayload(db, sessionId, source, dbPath, { selfLinesShown: own.length > 0, readOnly: held !== null })
         // D894: a session started again after a /branch carried its work on
         // is told, in one line, that the runs it had open went with the branch.
         let went: string[] = []
