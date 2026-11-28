@@ -5,10 +5,12 @@
  * tests/journal/wip-register.ts, each with why.
  *
  * Bound here:
- *  - the D542 outline "<run> is still closed by hand through the tools"
- *    is held in wip for its third row only: no recording binds it (see the
- *    wip register); its first two rows, a run an agent and a run a harness
- *    opened itself, still close through the tools, and are checked here;
+ *  - the D542 outline "<run> is still closed by hand through the tools":
+ *    its first two rows, a run an agent and a run a harness opened itself,
+ *    still close through the tools; its third row, the main agent closing the
+ *    run a brief names while a workflow's reviewers work, is bound from
+ *    2.1.332 main-agent-closes-run-under-brief through D802's bridge (D1300 to
+ *    D1308, unit fx13-text-continuity);
  *  - "a workflow's run whose result never arrives stays open, reading when
  *    the journal last heard from it" (D543, D529);
  *  - "... reads stopped before finishing once the client no longer lists
@@ -259,8 +261,8 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
     // The agent's name is the one the store stamped from its registration
     // (the session's own agent is "main"); a harness names itself. (The
     // outline's third row, a main agent closing the run a brief names while a
-    // workflow's subagents work, is held in wip: the store cannot name the
-    // closer until the call's echo arrives, see tests/workflow-run-close.test.ts.)
+    // workflow's subagents work, names the closer once the call's echo has
+    // arrived: the recorded echo, carrying this build's reply, is replayed.)
     // The reason is what the call said: a recorded call's own, else the one the When wrote.
     const said = w.wclBrief === undefined ? 'the work is done' : String(((w.wclBrief.events[w.wclBrief.close]!['tool_input'] as Record<string, unknown>)['metadata'] as Record<string, unknown>)['reason'])
     expect([rows[0]!.by, rows[0]!.why, rows[0]!.door]).toEqual([closer === 'a harness' ? 'harness' : 'main', said, 'tools'])
