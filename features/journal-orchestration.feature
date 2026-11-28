@@ -393,7 +393,7 @@ Feature: Orchestration inside one store — lanes that stay their own
   @D420 @D240
   Scenario Outline: an orchestrator's bookmark written while one subagent was live supersedes its own earlier one once its echo names the orchestrator, <how>
     Given the orchestrator's bookmark "next: wire the submit button" in the main lane
-    And one tester subagent live, the orchestrator silent since it started
+    And one tester subagent live, the orchestrator silent since it started, and the orchestrator's calls carrying no record of their caller
     When the orchestrator inserts the bookmark "next: write the form's tests" through the tools, <how>
     Then the reply says the supersession of "next: wire the submit button" is pending until the call's echo names the writer, and never that it was left live as another writer's
     When the call's echo is captured and ingestion runs
@@ -413,7 +413,7 @@ Feature: Orchestration inside one store — lanes that stay their own
   @D420 @D169
   Scenario Outline: a supersession held under a provisional stamp leaves <owner>'s entry live after the echo
     Given <target>
-    And one tester subagent live, the orchestrator silent since it started
+    And one tester subagent live, the orchestrator silent since it started, and the orchestrator's calls carrying no record of their caller
     When the orchestrator inserts a bookmark through the tools superseding that entry, and the call's echo is captured and ingestion runs
     Then that entry is still live and unchanged
     And the orchestrator's bookmark records it as referenced, where its writer sees it as referenced-by
@@ -426,7 +426,7 @@ Feature: Orchestration inside one store — lanes that stay their own
   @D420
   Scenario: a supersession whose echo never comes stays pending, and says so
     Given the orchestrator's bookmark "next: wire the submit button" in the main lane
-    And one tester subagent live, the orchestrator silent since it started
+    And one tester subagent live, the orchestrator silent since it started, and the orchestrator's calls carrying no record of their caller
     When the orchestrator inserts a bookmark superseding it through the tools, and no echo of that call is ever captured
     Then "next: wire the submit button" is still live
     And the new bookmark shows its supersession of "next: wire the submit button" as pending
