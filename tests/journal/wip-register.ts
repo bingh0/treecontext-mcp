@@ -519,7 +519,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // prompt and the saved workflow that started it, and the run's status
       // word, each "unknown" where its run file cannot be read; bound with
       // the committed file left out of the replay.
-      "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+      // The D574 doctor-section scenario left this list in unit fx17-misc
+      // (2026-11-28): four recordings replayed into one store (the exit, the
+      // outage with a gap, the launch result with no run id, the open run).
     ],
   },
   {

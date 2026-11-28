@@ -97,5 +97,77 @@
   "test": "tests/live-caller-recorded.test.ts",
   "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
   "note": "fx17-misc, 2026-11-28; the stored notes' _writer_src echo (D1350: the echo drains and confirms the stamp)"
+ },
+ {
+  "name": "fx17 D574 doctor section: a run still open is read as stopped",
+  "file": "src/field-check.ts",
+  "find": "    else out.open.push(l.run)",
+  "replace": "    else out.stopped.push({ run: l.run, at: l.launched_at })",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the open part names r1"
+ },
+ {
+  "name": "fx17 D574 doctor section: a run stopped with its session is read as one the client's list dropped",
+  "file": "src/field-check.ts",
+  "find": "const withSession = sessionStopNoticerOf(l.unlisted_by)",
+  "replace": "const withSession = null",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the stopped part names r2 as stopped with its session"
+ },
+ {
+  "name": "fx17 D574 doctor section: a gap in a lane is not read",
+  "file": "src/field-check.ts",
+  "find": "AND EXISTS (SELECT 1 FROM nodes n WHERE n.source_label = 'capture-gap' AND",
+  "replace": "AND EXISTS (SELECT 1 FROM nodes n WHERE n.source_label = 'capture-gapx' AND",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the gap part names r3"
+ },
+ {
+  "name": "fx17 D574 doctor section: the section leaves the findings out",
+  "file": "src/field-check.ts",
+  "find": "const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }",
+  "replace": "const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: [], any: false }",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the finding about the run id"
+ },
+ {
+  "name": "fx17 D574 doctor section: the gaps are not said",
+  "file": "src/field-check.ts",
+  "find": "  if (r.gaps.length > 0) parts.push(`with a gap in a lane: ${named(r.gaps)}`)",
+  "replace": "  // mutant: line removed",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the gap part"
+ },
+ {
+  "name": "fx17 D574 doctor section: a finding the check raised reads as cleared",
+  "file": "src/field-check.ts",
+  "find": "parts.push(`${f.clearedAt !== null ? 'finding, cleared' : 'finding'}: ${findingDetail(f)}`)",
+  "replace": "parts.push(`finding, cleared: ${findingDetail(f)}`)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the finding stands, not cleared"
+ },
+ {
+  "name": "fx17 D574 doctor section: the row is the doctor's ok where a run stopped or has a gap",
+  "file": "src/field-check.ts",
+  "find": "status: r.findings.some((f) => f.clearedAt === null) || stopped ? 'warn' : 'ok',",
+  "replace": "status: 'ok',",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the row's status"
+ },
+ {
+  "name": "fx17 D574 doctor section: a launch result without a run id raises no sighting",
+  "file": "src/field-check.ts",
+  "find": "      noteSighting(db, { id: 'launch-run-id', at: e.at, version: clientVersionOf(e.transcriptPath), task: none.task })",
+  "replace": "      void none",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the finding about the run id is raised by the recording's launch result"
  }
 ]
