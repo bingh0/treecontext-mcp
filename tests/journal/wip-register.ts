@@ -672,20 +672,17 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // default subagent's own; it waits for a recording whose main agent is
     // silent from a subagent's start to its search.
     scenarios: [
-      "the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop",
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
       "the line beside a run's result names the subagents worth a look and counts the rest",
       "the line beside a result says when the journal was down or cannot be read",
       "the line beside the result stays under 3000 characters where naming every subagent would take <full>",
       "a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late",
       "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",
-      "the list of subagents not yet ended has no number of its own",
       "subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole",
       "when the briefs' one line is not enough, the named subagents give way to counts",
       "with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line",
       "the lines that never give way stay while the briefs and the named subagents do",
       "a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers",
-      "a read of a small run lists the subagents that ended with a summary by pointer, never by text",
       "a read of a run too large to list counts the subagents that ended with a summary and says how to read them",
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
@@ -693,11 +690,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a default subagent in a workflow of 3 searches its own lane and its launch",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
-      "the main agent's search returns its own rows and the summaries and points into the trail for the rest",
       "breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted",
       "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",
       "the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome",
-      "a search that misses everywhere carries the count line alone, and more words find the record",
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
       "a search whose caller cannot be told is answered as the session's own agent's",
       // fx8-bind-reading (2026-11-27) bound the D567 outline's row 2 (the
@@ -706,8 +701,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // 8 subagents) and the read of an open run (terminal-clear-with-
       // subagents-running); wholly bound now, they left this list.
       "a harness reads a workflow's run by the means it reads its own",
-      "the session after a /clear reads what each subagent of a running workflow was doing, each apart",
-      "no subagent's row reads as another's after a /clear",
     ],
   },
   // The fork charter (2026-11-21): a session the client starts with the

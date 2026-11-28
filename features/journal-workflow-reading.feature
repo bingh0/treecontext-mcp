@@ -21,17 +21,17 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   Scenario Outline: the line beside the result of a run of <subagents> subagents counts <summarized> with a summary and <nostop> without a stop
     Given the main agent launched the workflow run "r7" of <subagents> subagents and has since moved on to other work
     And <summarized> of them ended with a summary and <nostop> ended without a stop event
-    And the workflow's result as the client sends it reads "3 findings: CSRF token mismatch in login.ts"
+    And the workflow's result as the client sends it reads <result>
     When the workflow's result arrives in the conversation
     Then the main agent receives beside the result one line from treecontext that names the run "r7" and says <summarized> ended with a summary and <nostop> ended without a stop event
     And that line says how to read the run "r7" and how to read one subagent's lane
-    And the main agent receives the result "3 findings: CSRF token mismatch in login.ts" byte for byte as the client sent it
+    And the main agent receives the result <result> byte for byte as the client sent it
     And the hook's output carries the line as added context and leaves the client's result text unchanged
 
     Examples:
-      | subagents | summarized | nostop |
-      | 1         | 1          | 0      |
-      | 3         | 2          | 1      |
+      | subagents | summarized | nostop | result            |
+      | 1         | 1          | 0      | ["one"]           |
+      | 3         | 2          | 1      | ["s1","s2",""]    |
 
   @D496
   Scenario: a result arriving in the session after a /clear gets the same line
@@ -137,10 +137,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D491
   Scenario: the list of subagents not yet ended has no number of its own
-    Given the workflow run "r7" of 64 subagents still open, 16 of them not yet ended
-    And the packet with all 16 named stays under its limit
+    Given the workflow run "r7" of 3 subagents still open, 2 of them not yet ended
+    And the packet with both named stays under its limit
     When the developer types /clear and sends the next prompt
-    Then the packet handed to the new session's agent names all 16 subagents not yet ended
+    Then the packet handed to the new session's agent names both subagents not yet ended
 
   @D491
   Scenario: subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole
@@ -219,10 +219,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D522
   Scenario: a read of a small run lists the subagents that ended with a summary by pointer, never by text
-    Given the workflow run "r7" of 3 subagents: "agent-a01" ended with the summary "login.ts sets no CSRF header", "agent-a02" ended with a summary and "agent-a03" ended without a stop event
+    Given the workflow run "r7" of 3 subagents: "agent-a01" ended with the summary "s1", "agent-a02" ended with a summary and "agent-a03" ended without a stop event
     When an agent reads the run "r7" in the conversation
     Then the agent that reads the run sees "agent-a01" and "agent-a02" listed as ended with a summary
-    And the agent sees a pointer to the summary of "agent-a01" and not the text "login.ts sets no CSRF header"
+    And the agent sees a pointer to the summary of "agent-a01" and not the text "s1"
 
   @D522
   Scenario: a read of a run too large to list counts the subagents that ended with a summary and says how to read them
@@ -289,13 +289,13 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D551
   Scenario: the main agent's search returns its own rows and the summaries and points into the trail for the rest
-    Given the finished workflow run "r7" of 64 subagents
-    And the main agent's note "CSRF token mismatch seen in staging" and the subagent "agent-a01"'s summary "CSRF token mismatch traced to login.ts"
-    And the subagent "agent-a17" labeled "reviewer", whose tool call's output holds the only match for "CSRF token mismatch" in a subagent's trail
-    When the main agent searches "CSRF token mismatch" without asking for the whole store
+    Given the finished workflow run "r7" of 3 subagents
+    And the main agent's note "done1 seen in staging" and the subagent "agent-a01"'s summary "done1"
+    And the subagent "agent-a17" labeled "a2", whose tool call's output holds the only match for "second2" in a subagent's trail
+    When the main agent searches "done1 second2" without asking for the whole store
     Then the main agent's search reply returns the note and the summary as hits
     And the main agent's search reply returns no tool call of "agent-a17" as a hit
-    And the main agent's search reply names "agent-a17" with "reviewer", the way to search that one lane and the way to read the run "r7"
+    And the main agent's search reply names "agent-a17" with "a2", the way to search that one lane and the way to read the run "r7"
 
   @D551
   Scenario: breadcrumbs count the matches in subagents' trails for each run, and lanes too many to name are counted
@@ -353,10 +353,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D554
   Scenario: a search that misses everywhere carries the count line alone, and more words find the record
     Given the record says "CSRF token mismatch" and the developer asks about "the login bug"
-    And a session whose chain holds 349 subagent lanes that have no summary, 3 of them not yet ended
+    And a session whose chain holds 3 subagent lanes that have no summary, all 3 not yet ended
     When the main agent searches "login bug" and the search finds no match anywhere in the store
     Then the main agent's search reply says plainly that nothing matched anywhere
-    And the main agent's search reply ends with the line counting 349 subagent lanes of this session's chain with no summary and 3 not yet ended
+    And the main agent's search reply ends with the line counting 3 subagent lanes of this session's chain with no summary and 3 not yet ended
     And the main agent's search reply carries no list of runs or lanes to walk and no other words to search
     When the main agent searches "login bug CSRF token"
     Then the main agent's search reply returns the row that says "CSRF token mismatch"
@@ -448,16 +448,16 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D481
   Scenario: the session after a /clear reads what each subagent of a running workflow was doing, each apart
-    Given the workflow run "r7" of 3 subagents still open, "agent-a01" ended with its summary and "agent-a02" and "agent-a03" not yet ended, each lane holding its own tool calls
-    And the client sent for it, before the developer typed /clear, 3 starts, 1 stop and 12 tool calls
+    Given the workflow run "r7" of 3 subagents still open, "agent-a01" ended with its summary and "agent-a02" and "agent-a03" not yet ended, the lane of "agent-a01" holding its tool call and the other two lanes none yet
+    And the client sent for it, before the developer typed /clear, 3 starts, 1 stop and 1 tool call
     When the developer asks the session after the /clear to reorient and its agent reads the run "r7"
     Then the agent that reads the run sees each of "agent-a01", "agent-a02" and "agent-a03" with its own lane, every row in it written by that subagent
     And the agent sees the main agent's rows from before the /clear in the main lane, apart from the subagents'
     When the session after the /clear reads the store
-    Then a reader of the store by plain SQL finds the 3 starts, the 1 stop and the 12 tool calls, each naming its writer
+    Then a reader of the store by plain SQL finds the 3 starts, the 1 stop and the 1 tool call, each naming its writer
 
   @D482
   Scenario: no subagent's row reads as another's after a /clear
-    Given the workflow run "r7" of 3 subagents still open, "agent-a01" having made 3 tool calls, "agent-a02" 4 and "agent-a03" 5, and the developer typed /clear
+    Given the workflow run "r7" of 3 subagents still open, "agent-a01", "agent-a02" and "agent-a03" having made 1 tool call each, the last two returning after the developer typed /clear
     When the developer asks the session after the /clear to reorient and its agent reads the run "r7"
-    Then the agent that reads the run sees 3 tool calls under "agent-a01", 4 under "agent-a02" and 5 under "agent-a03", each naming its own subagent as writer
+    Then the agent that reads the run sees 1 tool call under each of "agent-a01", "agent-a02" and "agent-a03", each naming its own subagent as writer

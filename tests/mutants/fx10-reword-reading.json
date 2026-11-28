@@ -1,0 +1,164 @@
+[
+ {
+  "name": "fx10 D481: a subagent's call row names a cut-off id as its writer after a /clear",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId",
+  "replace": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId.slice(0, 8)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "reads what each subagent of a running workflow",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D481: a subagent's stop is not recorded in its lane's registration",
+  "file": "src/persistence/session-registry.ts",
+  "find": "\"UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at IS NULL\"",
+  "replace": "\"UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at IS NOT NULL\"",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "reads what each subagent of a running workflow",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D481: a subagent's own writer name is another's after a /clear",
+  "file": "src/persistence/session-registry.ts",
+  "find": "return `${agentWriterOf(agentType, agentId)}@${agentId}`",
+  "replace": "return `${agentWriterOf(agentType, agentId)}@${agentId.slice(0, 8)}`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "reads what each subagent of a running workflow",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D482: a subagent's call row names a cut-off id as its writer after a /clear (D482)",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId",
+  "replace": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId.slice(0, 8)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "no subagent's row reads as another's",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D496: the line counts a subagent that sent no stop twice",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'no-stop':\n        noStop++",
+  "replace": "      case 'no-stop':\n        noStop += 2",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside the result of a run of",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D496: the line counts a subagent with a summary twice",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'summary':\n        summary++",
+  "replace": "      case 'summary':\n        summary += 2",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside the result of a run of",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D496: the line beside the result leaves out how to read one subagent's lane",
+  "file": "src/workflow-result-line.ts",
+  "find": "; one subagent's lane: treecontext_export with writer set to its id",
+  "replace": "; one subagent's lane: treecontext_export",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside the result of a run of",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D496: the hook rewrites the client's prompt beside the line",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } })",
+  "replace": "JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text }, updatedPrompt: text })",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside the result of a run of",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D522: a read of a run lists a subagent's summary by its text beside the pointer",
+  "file": "src/run-read.ts",
+  "find": "    ...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary } : {}),",
+  "replace": "    ...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary, summary_text: 'text' } : {}),",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a small run",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D522: a read of a run points to a summary that is not the subagent's",
+  "file": "src/run-read.ts",
+  "find": "    ...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary } : {}),",
+  "replace": "    ...(withSummary && lane.summary !== null ? { summary_pointer: lane.summary.split('').reverse().join('') } : {}),",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a small run",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D491: the packet names only the first subagent not yet ended and counts the rest",
+  "file": "src/packet-runs.ts",
+  "find": "  const full = [...runs.map((r) => base(r) + namesPart(r, r.notYetEnded.length)), READ_LINE]",
+  "replace": "  const full = [...runs.map((r) => base(r) + namesPart(r, Math.min(1, r.notYetEnded.length))), READ_LINE]",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the list of subagents not yet ended has no number of its own",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D551: the breadcrumbs leave out the way to read the run",
+  "file": "src/search-aside.ts",
+  "find": "      if (r.run !== null) e['read_run'] = readRunWords(r.run)",
+  "replace": "      if (r.run === null) e['read_run'] = ''",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "returns its own rows and the summaries and points into the trail",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D551: the breadcrumbs name a lane without its label",
+  "file": "src/search-aside.ts",
+  "find": "          if (label !== null) lane['label'] = clientLabel(label)\n          lane['matches']",
+  "replace": "          lane['matches']",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "returns its own rows and the summaries and points into the trail",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D551: the main agent's search returns the helpers' trail rows as hits",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "    + ` AND (${j('_writer_agent_id')} IS NULL OR ${reportKinds}))`)",
+  "replace": "    + ` AND (${j('_writer_agent_id')} IS NULL OR ${j('_writer_agent_id')} IS NOT NULL OR ${reportKinds}))`)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "returns its own rows and the summaries and points into the trail",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D554: a search that misses everywhere does not say so",
+  "file": "src/server/server.ts",
+  "find": "        else if (found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE",
+  "replace": "        else if (found.anywhere === false) out['said'] = NOTHING_ANYWHERE",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a search that misses everywhere carries the count line alone",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D554: a search that misses everywhere carries no count of the lanes with no summary",
+  "file": "src/server/server.ts",
+  "find": "      line = countLine(lanes ? (sessionId !== null ? store.subagentLanes(sessionId) : store.subagentLanes()) : [], sessionId !== null ? 'chain' : 'store')",
+  "replace": "      line = countLine([], sessionId !== null ? 'chain' : 'store')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a search that misses everywhere carries the count line alone",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D554: a search that misses everywhere lists the runs to walk",
+  "file": "src/server/server.ts",
+  "find": "        if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs\n        else if (found.anywhere === false)",
+  "replace": "        out['trails'] = { runs: [] }\n        if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs\n        else if (found.anywhere === false)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a search that misses everywhere carries the count line alone",
+  "note": "fx10-reword-reading, 2026-11-27"
+ },
+ {
+  "name": "fx10 D554: a search's words must all match, so more words find nothing",
+  "file": "src/flat-store.ts",
+  "find": "  return tokens.map((t) => `\"${t.replace(/\"/g, '\"\"')}\"`).join(' OR ')",
+  "replace": "  return tokens.map((t) => `\"${t.replace(/\"/g, '\"\"')}\"`).join(' AND ')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a search that misses everywhere carries the count line alone",
+  "note": "fx10-reword-reading, 2026-11-27"
+ }
+]

@@ -3,8 +3,8 @@
  * The host skips, the shared debt register and the run manifest are
  * tests/journal/shard.ts's.
  */
-import { type Definer } from 'gherkin-node-test/vitest'
 import { runCharterShard } from '../shard.js'
-import { type WorkflowReadingWorld, workflowReadingDefiner } from '../steps/journal-workflow-reading.steps.js'
+import { workflowReadingDefiner } from '../steps/journal-workflow-reading.steps.js'
+import { workflowReadingFx10Definer } from '../steps/journal-workflow-reading-fx10.steps.js'
 
-runCharterShard('journal-workflow-reading', workflowReadingDefiner satisfies Definer<WorkflowReadingWorld>)
+runCharterShard('journal-workflow-reading', (reg) => { workflowReadingDefiner(reg); workflowReadingFx10Definer(reg as never) })
