@@ -85,7 +85,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   Scenario: the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going
     Given the workflow run "r7" of 2 subagents, 1 ended with a summary and "agent-a02" stopped leaving no summary
     And the workflow run "r8" of 1 subagent, "agent-a01", which started 1 headless worker that is still going when the workflow's result arrives
-    When each workflow's result arrives in the conversation
+    When each workflow's result arrives in the conversation and the journal can be read
     Then the main agent receives beside the result of "r7" one line that counts 2 subagents, 1 ended with a summary and 1 stopped leaving no summary
     And the line beside the result of "r7" names "agent-a02" with its label and what its lane holds
     And the main agent receives beside the result of "r8" one line that counts 1 worker apart from the 1 subagent
