@@ -147,7 +147,7 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
   })
 
   reg.define(/^the packet says "agent-a02" and "agent-a03" are "not yet ended"$/, (w: Fx14World) => {
-    const names = w.packet!.split('\n').filter((l) => l.startsWith(' Not yet ended:') || l.includes('Not yet ended:'))
+    const names = w.packet!.split('\n').filter((l) => l.includes('Not yet ended:'))
     expect(names, 'one line says which are not yet ended').toHaveLength(1)
     const ids = w.c14!.ids
     expect(names[0]).toContain(ids['agent-a02'])
@@ -157,8 +157,9 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
   })
 
   reg.define(/^the packet's section on the runs still open carries no "(running)"$/, (w: Fx14World, word: unknown) => {
-    const section = w.packet!.split('\n').filter((l) => l.includes(`"${w.run!}"`) || l.includes('Not yet ended:'))
-    expect(section.length, 'the section holds the run line and the names line').toBe(2)
+    // The run's one line holds its counts and the pointers it names.
+    const section = w.packet!.split('\n').filter((l) => l.includes(`"${w.run!}"`) && l.includes('Not yet ended:'))
+    expect(section, 'the run\'s line carries its counts and its names').toHaveLength(1)
     // step-lint: allow unearned-absence -- tests/mutants/fx14-tidy.json row "fx14 D491: the packet's line of a run says the client's status word" makes the line say it and turns this red
     for (const l of section) expect(l).not.toContain(String(word))
   })
