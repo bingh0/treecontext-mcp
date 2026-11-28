@@ -661,7 +661,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    client's own journal.jsonl (`started` carries the agent id) or by
     //    the launch order;
     //  - the lines that never give way (reading:196) and the list of lanes
-    //    with no summary (reading:338): their literal rewordings are not made.
+    //    with no summary (reading:338): reworded under D693 and bound by unit
+    //    fx15-rest (2026-11-28), five recordings in one store for the list,
+    //    four recordings and a store for the packet; both left this list.
     // The count line's outline (D556) left the list: its 349 row was dropped
     // (D1330) and its two other rows, 0|0 and 3|3, were bound already.
     // The charter edit of D693 (2026-11-20) reworded to the recordings the
