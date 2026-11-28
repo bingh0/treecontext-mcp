@@ -124,5 +124,23 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "a harness reads a workflow",
   "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D534: no subagent of the type general-purpose is handed the brief for it",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 0) { say(null); return }",
+  "replace": "if (briefsInEffect(db, hookTreeOf(db, namespace), agentType).length === 1) { say(null); return }",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "a brief for `general-purpose` reaches",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D534: the line beside the result names the wrong checkpoint number for the briefed subagent",
+  "file": "src/workflow-result-line.ts",
+  "find": "    return `writing checkpoint ${String(distinct[0])}`",
+  "replace": "    return `writing checkpoint ${String(Number(distinct[0]) + 1)}`",
+  "test": "tests/journal/shards/journal-workflow-briefs.test.ts",
+  "filter": "a brief for `general-purpose` reaches",
+  "note": "fx11-mix, 2026-11-28"
  }
 ]

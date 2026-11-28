@@ -563,7 +563,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    deferred to after the release (D810, against D326).
     scenarios: [
       "many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup",
-      "a brief for `general-purpose` reaches its subagents outside a workflow and inside one",
       "an unrelated launch of <launch> subagents with <briefed> reviewers names each reviewer beside the result",
     ],
   },
