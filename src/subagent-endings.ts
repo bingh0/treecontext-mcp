@@ -322,7 +322,7 @@ const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** D651: where a lane's subagent ran, beside its lane, where it was not
  *  its session's directory; nothing where it was, or where neither the
  *  client's layout nor the session's own directory tells. */
-function ranInOf(run: string, cwd: string | null, sessionCwd: string | null): Pick<LaneRead, 'ran_in'> {
+export function ranInOf(run: string, cwd: string | null, sessionCwd: string | null): Pick<LaneRead, 'ran_in'> {
   if (cwd === null || cwd === sessionCwd) return {}
   const temporary = basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude'
     && new RegExp(`^${escapeRe(run)}-\\d+$`).test(basename(cwd))
