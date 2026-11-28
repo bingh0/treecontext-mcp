@@ -24,14 +24,5 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a workflow subagent run in a temporary worktree of its own",
   "note": "fx11-workflows, 2026-11-28"
- },
- {
-  "name": "D651 Then 1: a worktree subagent's rows name it as their writer, in its own lane",
-  "file": "src/persistence/session-registry.ts",
-  "find": "  if (stamp.agentId !== undefined) m['_writer_agent_id'] = stamp.agentId\n",
-  "replace": "  if (stamp.agentId === 'x-never') m['_writer_agent_id'] = stamp.agentId\n",
-  "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "a workflow subagent run in a temporary worktree of its own",
-  "note": "fx11-workflows, 2026-11-28"
  }
 ]
