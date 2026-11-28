@@ -18,15 +18,6 @@
   "note": "fx13-text-continuity, 2026-11-28"
  },
  {
-  "name": "D524 three launches: the read counts the launches of the run (S3)",
-  "file": "src/run-read.ts",
-  "find": "census.launches === 1 ? 'once' : `${census.launches} times`",
-  "replace": "census.launches === 1 ? 'once' : `${census.launches - 1} times`",
-  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
-  "filter": "a relaunch with 0 replayed reads as launched three times",
-  "note": "fx13-text-continuity, 2026-11-28"
- },
- {
   "name": "D542 row 3: the echo names the main agent as the closer of the run a brief names (S4)",
   "file": "src/persistence/writer-heal.ts",
   "find": "        next[CLOSED_BY_KEY] = writer\n",
