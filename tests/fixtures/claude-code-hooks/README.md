@@ -825,6 +825,7 @@ where its treecontext store lives, read `/home/dev/.claude` and `/home/dev`, the
 probe folder `/probe/work`); the prompts, every message, the hand-back and every
 tool payload, the treecontext replies included, were read in full: the probe's
 own words only.
+
 Three more recordings of this set, typed by a script (D1223: the real terminal
 client on a real terminal, its prompts pasted by a program that waits on the
 hook payloads between steps; nothing in a payload is written or edited by
