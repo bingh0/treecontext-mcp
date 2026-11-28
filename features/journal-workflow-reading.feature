@@ -348,16 +348,16 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D590
   Scenario: the breadcrumbs and the count line go to a session's own agent and to no subagent
-    Given a session in the worktree "subproject" that launched the finished workflow run "r7", whose subagent "agent-a17" holds the only match for "CSRF token mismatch" in a tool call's output
-    And 349 subagent lanes of the worktree session's chain that have no summary
-    And the subagent "agent-a05" of the run "r7", and a tester subagent the Agent tool started
+    Given a session in the worktree "wt1" that launched the workflow run "r7", still going, whose subagent "agent-a17" echoed "CSRF token mismatch" in a tool call's output and stopped, the only subagent lane that holds a match for it
+    And 2 subagent lanes of the worktree session's chain that have no summary and are not yet ended: the subagent "agent-a05" of the run "r7" and a third subagent of it
+    And a tester subagent the Agent tool started
     When the worktree session's own agent searches "CSRF token mismatch" without asking for the whole store
     Then the worktree session's agent's search reply names "agent-a17" as a breadcrumb
-    And that reply ends with the line counting 349 subagent lanes of the worktree session's chain with no summary
-    When "agent-a05" searches "CSRF token mismatch" without asking for more
-    Then the reply "agent-a05" receives names no lane as a breadcrumb and carries no line counting lanes with no summary
+    And that reply ends with the line counting 2 subagent lanes of the worktree session's chain with no summary
     When the tester searches "CSRF token mismatch" without asking for more
     Then the reply the tester receives names no lane as a breadcrumb and carries no line counting lanes with no summary
+    When "agent-a05" reads the file "phrase.txt" and then searches "CSRF token mismatch" without asking for more
+    Then the reply "agent-a05" receives names no lane as a breadcrumb and carries no line counting lanes with no summary
 
   @D646
   Scenario: a search whose caller cannot be told is answered as the session's own agent's

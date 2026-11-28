@@ -79,5 +79,50 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
   "note": "fx18-reading, 2026-11-28; the row is the words it handed back"
+ },
+ {
+  "name": "fx18-reading L reading:347: a subagent told by its call record is given the breadcrumbs and the count line",
+  "file": "src/server/server.ts",
+  "find": "            queryOpts.laneScope = laneScope\n",
+  "replace": "            queryOpts.laneScope = laneScope\n            aside = { lane: null }\n",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "breadcrumbs and the count line go",
+  "note": "fx18-reading, 2026-11-28; D590 a subagent's own search carries neither (tester, a05)"
+ },
+ {
+  "name": "fx18-reading L reading:347: a subagent searches the whole store",
+  "file": "src/server/server.ts",
+  "find": "            queryOpts.laneScope = laneScope\n",
+  "replace": "",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "breadcrumbs and the count line go",
+  "note": "fx18-reading, 2026-11-28; D590 a subagent is answered from its own lane (a17's row not handed to it)"
+ },
+ {
+  "name": "fx18-reading L reading:347: the worktree session's own agent is given no breadcrumbs",
+  "file": "src/server/server.ts",
+  "find": "const cut = lane !== null && lanes && store.laneHasHelpers(lane)",
+  "replace": "const cut = false",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "breadcrumbs and the count line go",
+  "note": "fx18-reading, 2026-11-28; D590 the breadcrumbs go to a session's own agent"
+ },
+ {
+  "name": "fx18-reading L reading:347: the worktree session's own agent is given no count line",
+  "file": "src/server/server.ts",
+  "find": "    out[COUNT_LINE_KEY] = line\n    return out",
+  "replace": "    return out",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "breadcrumbs and the count line go",
+  "note": "fx18-reading, 2026-11-28; D590 the count line goes to a session's own agent"
+ },
+ {
+  "name": "fx18-reading L reading:347: the count line counts no lane",
+  "file": "src/server/server.ts",
+  "find": "      lanes = store.hasSubagentLanes()",
+  "replace": "      lanes = false",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "breadcrumbs and the count line go",
+  "note": "fx18-reading, 2026-11-28; D590 the line counts 2 subagent lanes with no summary"
  }
 ]
