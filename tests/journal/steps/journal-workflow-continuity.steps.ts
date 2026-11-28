@@ -73,10 +73,11 @@ import { type Fx13ClearWorld, workflowContinuityFx13ClearDefiner } from './journ
 import { workflowContinuityFx13Definer, workflowContinuityFx13RelaunchLineDefiner } from './journal-workflow-continuity-fx13.steps.js'
 import { workflowContinuityFx14ReturnDefiner } from './journal-workflow-continuity-fx14-return.steps.js'
 import { workflowContinuityFx17MiscDefiner } from './journal-workflow-continuity-fx17-misc.steps.js'
+import { type Fx18RuleWorld, workflowContinuityFx18RuleDefiner } from './journal-workflow-continuity-fx18-rule.steps.js'
 
 type HookBlock = Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; timeout?: number }> }>>
 
-export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld, WorkflowOutageWorld, WorkflowEndsWorld, RunByWorld, Fx8World, Fx9World, Fx10World, Fx13ClearWorld {
+export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, WorkflowCloseWorld, WorkflowOutageWorld, WorkflowEndsWorld, RunByWorld, Fx8World, Fx9World, Fx10World, Fx13ClearWorld, Fx18RuleWorld {
   wcSettings?: HookBlock
   wcList?: EventList
   wcDoctor?: CliRun
@@ -423,6 +424,7 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   workflowContinuityFx13RelaunchLineDefiner(reg)
   workflowContinuityFx14ReturnDefiner(reg)
   workflowContinuityFx17MiscDefiner(reg)
+  workflowContinuityFx18RuleDefiner(reg)
   reg.define(/^a fresh install of (\S+)$/, async (w: WorkflowContinuityWorld, release: unknown) => {
     const r = isThisRelease(String(release))
     expect(r.ok, `this build is not cut for ${String(release)}: ${r.why}`).toBe(true)

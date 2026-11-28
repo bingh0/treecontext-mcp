@@ -438,24 +438,12 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // outline's rows for a result (workflow-3-subagents-2-calls), a kill
     // (session-killed-with-workflow-running) and an unlisting
     // (workflow-stopped-by-tool). Still held, each with what would unblock it:
-    //  - the "never identified" row "is noticed gone": a session the journal
-    //    never identified has no registration, so no client process is on
-    //    record for a later start to find gone; it would need the server to
-    //    record its client's process on the row it could not place;
-    //  - "named when evidence turns up later": nothing ties an imported
-    //    run row from another store to this store's unidentified row (the
-    //    run's name alone is not evidence of who wrote this row); needs a
-    //    ruling on what an import may correct, and a recorded store pair;
+    //  - the "never identified" row "is noticed gone": see its reason below
+    //    (D1305, D1464);
     //  - the relaunch of a run reading "stopped before finishing": no
     //    recording holds a stop, a list that drops it, then a relaunch
     //    (workflow-stopped-and-relaunched relaunches before any list drops
     //    it; workflow-relaunch-of-finished-run relaunches a finished run);
-    //  - D558's two scenarios: the pass over lanes is not built; it needs an
-    //    older store holding workflow lanes with structured replies, which
-    //    the generator above could record by replaying a 2.1.327 workflow
-    //    through 0.1.0-beta.4's hooks, and a reading of which reply the
-    //    records tie to one subagent (0.1.0-beta.4 journaled every subagent
-    //    of a type under one writer). Row 349|5 is an extreme size (D665).
     // Unit fx13-text-continuity (2026-11-28, the owner's rulings D1300 to
     // D1308, tests/journal/steps/journal-workflow-continuity-fx13.steps.ts and
     // the fx8, close and main steps it touches). Bound: a workflow stopped by
@@ -473,20 +461,14 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    no "Resume:" sentence and the client's agent_count meeting the 3 new
     //    starts read as none replayed; it left this list);
     //  - "a run whose session <ending> without being identified" (D540,
-    //    D1305) row "is noticed gone": held past beta.5 by the owner; a run
-    //    whose session vanished with no hook firing reads "not yet known"
-    //    (CHANGELOG, "Not in this build yet");
-    //  - "a run \"never identified\" is named when evidence turns up later"
-    //    (D639, D1306): held past beta.5 with D639's sentence unchanged,
-    //    decided when the recording of a session registered on another
-    //    machine exists;
-    //  - the two D563 scenarios (sizes made small by D1300, 6 captured tool
-    //    calls and room for 2): text only; a journal behind with its
-    //    summaries waiting needs the waiting ledger's harness, and D513's
-    //    "caught up when the result arrives" is not built (CHANGELOG), so the
-    //    first would read "not built";
-    //  - the two D558 scenarios (the row of 349 dropped by D1303): the pass
-    //    over lanes is not built;
+    //    D1305, D1464) row "is noticed gone": held past beta.5 by the owner;
+    //    a workflow's run opened in a session the journal never registered,
+    //    whose client then went with no end event of that session reaching
+    //    the journal, reads "not yet known" until evidence names it
+    //    (CHANGELOG, "Not in this build yet"); how a later build settles it
+    //    is not decided: the run is opened by a hook, so the server's notice
+    //    of its own client gone reaches only rows it can prove were its own,
+    //    weighed in beta.6 after the drain at a session's end;
     //  - the doctor's section listing a run open, a run stopped with its
     //    session, a run with a gap and the finding of the run id: it composes
     //    four recordings in one store; left whole, below.
@@ -494,11 +476,12 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
-      "a run \"never identified\" is named when evidence turns up later",
-      "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
-      "a lane whose reply the records do not tie to its subagent is left without a summary",
-      "a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call",
-      "on a disk with no room left the notes agents chose to write are what remain",
+      // Unit fx18-rule (debt round 8, the owner's rulings of 2026-11-28):
+      // D558's four rows and the disk-full row struck (D1460, D1461); the
+      // imported-store row reworded and bound (D1462, two stores, this
+      // build's export and import); the behind-journal row's Given reworded
+      // and bound (D1463, workflow-3-subagents-2-calls, no lock):
+      // tests/journal/steps/journal-workflow-continuity-fx18-rule.steps.ts.
       // The D564, D579 and D645 outlines became plain scenarios at their row
       // of 1 (D694, D732, 2026-11-20), the row unit 9 bound over
       // workflow-1-subagent-1-call; wholly bound now, they left this list.
