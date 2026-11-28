@@ -169,14 +169,22 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the runs the packet names and the runs that line counts make 7 open runs together
     And the packet carries the chapter summary's first line clipped at 280 characters and the bookmark's at 200, each with its length in full and the way to fetch it, and cut no further for the runs
 
+  # Bound from four recordings and a store, the first events of each before
+  # the /clear (D693): the run "r7" is terminal-clear-with-subagents-running
+  # (2.1.330), the run "r5" workflow-stopped-by-tool (2.1.327), the run "r6"
+  # workflow-1-subagent-1-call (2.1.328) received while the store could not
+  # be written, and the finding comes from workflow-3-subagents-2-calls with
+  # the run id of its launch's result taken out (D1301). A chapter summary of
+  # 1300 characters and a bookmark of the longest first line the packet shows
+  # whole, each referred to by a later note, put the packet over its limit.
   @D539
   Scenario: the lines that never give way stay while the briefs and the named subagents do
-    Given the main lane's chapter summary "plan: wire the login form; next: write its tests" and its newest bookmark "at: CSRF test failing in login.test"
+    Given the main lane's chapter summary of 1300 characters whose first line is 278 characters, opening "plan: wire the login form; next: write its tests", and its newest bookmark whose first line is 200 characters, opening "at: CSRF test failing in login.test", each referred to by a later note
     And a finding of the field check not yet said, the run "r5" stopped unfinished since the last session, the run "r6" whose record was completed late, and the brief "login-form" no longer handed out
     And 5 briefs in effect and the workflow run "r7" still open with 2 subagents not yet ended
     And the packet does not fit even with the briefs as one line
     When the developer types /clear and sends the next prompt
-    Then the packet handed to the new session's agent carries the chapter summary and the bookmark whole, followed by 4 lines: the finding of the field check, the run "r5" stopped unfinished, the run "r6" completed late, and the brief "login-form" no longer handed out
+    Then the packet handed to the new session's agent carries the chapter summary's first line with its length in full and the way to fetch it, and the bookmark's first line whole, never cut for the briefs or the run, followed by 4 lines: the finding of the field check, the run "r5" stopped unfinished, the run "r6" completed late, and the brief "login-form" no longer handed out
     And the packet gives the briefs in effect as one line: 5 in effect, the age of the oldest, and that the status lists them
     And the packet names the run "r7" with its counts, naming subagents not yet ended in turn until one more would bring the packet to 3000 characters and counting the others, the named and the counted together making 2, below those 4 lines
 
