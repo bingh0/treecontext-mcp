@@ -154,10 +154,14 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Then the packet handed to the new session's agent gives the briefs as one line: 5 in effect, the oldest 9 days old, and that the status lists them
     And the packet names every one of the 3 subagents not yet ended
 
-  @D539
+  # Bound from stuck-runs-turns (2.1.332): seven workflows of one subagent
+  # each, every one launched in its own turn, none with a stop or a result at
+  # the second /clear; "r9" is the last launched. The lengths of the run lines
+  # are the recorded runs' own (D693); the days are the test's clock.
+  @D539 @D1370
   Scenario: with 6 runs stuck open for days the most recently heard from are named and the others counted in one line
     Given the main lane's chapter summary of 1300 characters opening "plan: wire the login form" and its newest bookmark of 1100 characters opening "at: CSRF test failing in login.test"
-    And each open run's line with its counts 250 characters long
+    And each open run's line with its counts 160 to 171 characters long
     And the workflow run "r9" still going, its subagents last heard from 1 minute ago
     And 6 other workflow runs open for days, their results never having arrived
     And 5 briefs in effect, and the runs' own lines with their counts would not all fit beside the chapter summary and the bookmark even with the briefs as one line and every subagent counted
