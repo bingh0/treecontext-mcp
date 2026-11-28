@@ -241,5 +241,32 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
   "note": "fx17-misc, 2026-11-28; r8's count and mention (the hook's census)"
+ },
+ {
+  "name": "fx17 D546 default subagent's search: a default subagent's search reaches every default subagent's lane",
+  "file": "src/flat-store.ts",
+  "find": "    return { writers: [role], ids: [...ids] }\n  }\n\n  /** A workflow run's launch as rows",
+  "replace": "    return { writers: [role], ids: [...ids], writerPrefixes: [`${WORKFLOW_SUBAGENT_AGENT_TYPE}@`] }\n  }\n\n  /** A workflow run's launch as rows",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a default subagent's search does not return every default subagent of every workflow",
+  "note": "fx17-misc, 2026-11-28; its hits are its own lane's alone, not every default subagent of every workflow"
+ },
+ {
+  "name": "fx17 D546 default subagent's search: a default subagent's search reaches every lane of its run",
+  "file": "src/flat-store.ts",
+  "find": "    return { writers: [role], ids: [...ids] }\n  }\n\n  /** A workflow run's launch as rows",
+  "replace": "    return { writers: [role], ids: [...ids], ...(lane?.run ? { runs: [lane.run] } : {}) }\n  }\n\n  /** A workflow run's launch as rows",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a default subagent's search does not return every default subagent of every workflow",
+  "note": "fx17-misc, 2026-11-28; its hits are its own lane's alone, not its run's"
+ },
+ {
+  "name": "fx17 D546 default subagent's search: the search ignores the call record (the reviewer read as the main agent)",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(liveCtx, cc, told.caller)",
+  "replace": "const stamp = writerStamp(liveCtx, cc, null)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a default subagent's search does not return every default subagent of every workflow",
+  "note": "fx17-misc, 2026-11-28; the caller the search is answered as"
  }
 ]

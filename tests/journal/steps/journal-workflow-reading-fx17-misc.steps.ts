@@ -30,20 +30,24 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type RunWorld, openRunWorld } from '../run-world.js'
+import type { Client } from '@modelcontextprotocol/client'
 import { RECORDED_HOOK_EVENTS, recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker, type Outcome, type ReplayedEvent } from '../standins.js'
+import { mcpOver, parseTool } from '../world.js'
 import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { type TicketFields } from '../../../src/ticket.js'
-import { drainStaging } from '../capture-harness.js'
+import { drainStaging, openCaptureWorld, type CaptureWorld } from '../capture-harness.js'
 
 interface Recorded { file: string; version: string; events: Array<Record<string, unknown>>; run: string; resultAt: number; agents: string[] }
 
-export interface Fx17ReadWorld extends RunWorld {
+export interface Fx17ReadWorld extends RunWorld, CaptureWorld {
   f17r?: {
     r7: Recorded & { stopless: string; summarized: string; label: string }
     r8?: Recorded & { call: number; worker: string }
     lines?: { r7: string; r8: string }
     finish?: () => Promise<Outcome>
   }
+  /** reading:276: r-search-3's main checkout session, the reviewers' run. */
+  f17s?: { events: Array<Record<string, unknown>>; next: number; replies: Record<string, string>; client: Client; plan: string; run: string; earlier: string[]; reviewers: string[]; a05: string; line: number; reply?: Record<string, unknown> }
 }
 
 const sql = <T>(w: RunWorld, query: string, ...params: Array<string | number>): T[] => {
@@ -200,5 +204,100 @@ export const workflowReadingFx17MiscDefiner = (reg: Registry<Fx17ReadWorld>): vo
     const { lines } = w.f17r!
     const r8 = w.f17r!.r8!
     expect(lines!.r8).toContain(`a worker of "${r8.agents[0]!}" is still going`)
+  })
+
+  // ── reading:276 (D546), from r-search-3 (2.1.332) ────────────────────
+  //
+  // The main checkout's session of rec-b6-r-search-3-2: the plan note (line
+  // 6, no search phrase in it), an earlier workflow `wearlier` of 2 default
+  // subagents (a7f8..., a071...) that each Read `phrase.txt` and echoed the
+  // phrase "amber gasket mismatch", and the run "r7" = `wreviewers` of 3
+  // default subagents that each Read the file and searched the phrase (lines
+  // 70, 72, 73). The phrase is in no script, prompt or plan: only in the
+  // file, so the only rows that mention it are the subagents' own. The
+  // scenario's "agent-a05" is the reviewer whose search comes first (line
+  // 70). Replayed through the hooks install wires, the call record's
+  // PreToolUse among them; the plan is inserted, and the search made,
+  // through this build's server with the client's id (D1240, D837).
+  const RS3 = 'r-search-3.ndjson'
+  const RS3_PLAN = 6
+  const RS3_SEARCH = 70
+  const PHRASE = 'amber gasket mismatch'
+  const rs3Replay = (w: Fx17ReadWorld, to: number): void => {
+    const s = w.f17s!
+    replayRecordedSession(w, s.events, { insertReplies: s.replies, lines: (l) => l >= s.next && l <= to })
+    s.next = to + 1
+  }
+  /** Every row of the store that mentions the phrase, by the library's own search of the whole store. */
+  const rs3Rows = async (w: Fx17ReadWorld): Promise<Array<{ id: string; agent: string | null; tool: string | null; content: string }>> =>
+    (await w.store!.query(PHRASE, { topK: 200 })).filter((h) => h.content.includes(PHRASE)).map((h) => ({
+      id: h.nodeId, agent: (h.metadata?.['_writer_agent_id'] as string | undefined) ?? null, tool: (h.metadata?.['tool_name'] as string | undefined) ?? null, content: h.content,
+    }))
+
+  reg.define(/^the workflow run "r7" of 3 default subagents, among them "agent-a05", whose own lane holds the one row that mentions "amber gasket mismatch", its launch, script and plan mentioning no "amber gasket mismatch"$/, async (w: Fx17ReadWorld) => {
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.332', RS3)
+    const client = await mcpOver(w, { ccSessionId: String(events[0]!['session_id']), projectDir: w.proj!, info: { storePath: w.dbPath! } })
+    w.f17s = { events, next: 0, replies: {}, client, plan: '', run: '', earlier: [], reviewers: [], a05: '', line: RS3_SEARCH }
+    const s = w.f17s
+    // The plan note, through this build's server where its PreToolUse stands.
+    const planEvent = events[RS3_PLAN]!
+    expect(planEvent).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'mcp__treecontext__treecontext_insert' })
+    rs3Replay(w, RS3_PLAN)
+    await drainStaging(w)
+    const res = await client.callTool({ name: 'treecontext_insert', arguments: planEvent['tool_input'] as never, _meta: { 'claudecode/toolUseId': String(planEvent['tool_use_id']) } })
+    s.replies[String(planEvent['tool_use_id'])] = (res as { content: Array<{ text: string }> }).content[0]!.text
+    s.plan = String(parseTool(res)['node_id'])
+    // Everything up to just before the first reviewer's search.
+    rs3Replay(w, RS3_SEARCH - 1)
+    await drainStaging(w)
+    const launches = events.slice(0, RS3_SEARCH).filter((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow').map((e) => String((e['tool_response'] as Record<string, unknown>)['runId']))
+    expect(launches, 'the earlier workflow and the reviewers\'').toHaveLength(2)
+    s.run = launches[1]!
+    const secondLaunch = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow' && (e['tool_response'] as Record<string, unknown>)['runId'] === s.run)
+    s.earlier = [...new Set(events.slice(0, secondLaunch).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])))]
+    s.reviewers = [...new Set(events.slice(secondLaunch, RS3_SEARCH).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id'])))]
+    s.a05 = String(events[RS3_SEARCH]!['agent_id'])
+    expect(s.reviewers).toHaveLength(3)
+    expect(s.reviewers).toContain(s.a05)
+    const rows = await rs3Rows(w)
+    // Its own lane holds one row that mentions the phrase: its Read of the file.
+    expect(rows.filter((r) => r.agent === s.a05).map((r) => r.tool)).toEqual(['Read'])
+    // Neither the launch (its script), nor the plan, nor any row of the main lane mentions it.
+    expect(rows.filter((r) => r.tool === 'Workflow'), 'a launch row that mentions the phrase').toEqual([])
+    expect(rows.find((r) => r.id === s.plan), 'the plan mentions the phrase').toBeUndefined()
+    expect(rows.filter((r) => r.agent === null).map((r) => r.content.slice(0, 40)), 'a row of the main lane that mentions it').toEqual([])
+  })
+
+  reg.define(/^1 earlier workflow run whose 2 default subagents' lanes mention "amber gasket mismatch"$/, async (w: Fx17ReadWorld) => {
+    const s = w.f17s!
+    expect(s.earlier).toHaveLength(2)
+    const rows = await rs3Rows(w)
+    for (const a of s.earlier) expect(rows.some((r) => r.agent === a), `a row of ${a}`).toBe(true)
+    // And the other two subagents of r7 hold a row each.
+    for (const a of s.reviewers.filter((x) => x !== s.a05)) expect(rows.some((r) => r.agent === a), `a row of ${a}`).toBe(true)
+  })
+
+  reg.define(/^"agent-a05" searches "amber gasket mismatch", the words it read from "phrase\.txt", without asking for more$/, async (w: Fx17ReadWorld) => {
+    const s = w.f17s!
+    const e = s.events[RS3_SEARCH]!
+    expect(e).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'mcp__treecontext__treecontext_query', tool_input: { query: PHRASE }, agent_id: s.a05 })
+    rs3Replay(w, RS3_SEARCH)
+    await drainStaging(w)
+    s.reply = parseTool(await s.client.callTool({ name: 'treecontext_query', arguments: e['tool_input'] as never, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } }))
+  })
+
+  reg.define(/^the reply "agent-a05" receives holds 1 hit, its own row that mentions "amber gasket mismatch"$/, async (w: Fx17ReadWorld) => {
+    const s = w.f17s!
+    const hits = ((s.reply!['results'] ?? []) as Array<Record<string, unknown>>)
+    const own = (await rs3Rows(w)).filter((r) => r.agent === s.a05)
+    expect(own, 'its own lane holds the one row').toHaveLength(1)
+    expect(hits.map((h) => String(h['nodeId'])), JSON.stringify(s.reply).slice(0, 1500)).toEqual([own[0]!.id])
+    expect(((hits[0]!['metadata'] ?? {}) as Record<string, unknown>)['_writer_agent_id']).toBe(s.a05)
+    // Searched as the default subagent it is: its own lane, its run's launch and the plan.
+    expect((s.reply!['scope'] as Record<string, unknown>)['searched']).toContain(`its own lane (workflow-subagent@${s.a05})`)
+    // Not for want of matches: the whole store holds a row of every other default subagent of the store.
+    const rows = await rs3Rows(w)
+    for (const a of [...s.earlier, ...s.reviewers.filter((x) => x !== s.a05)]) expect(rows.some((r) => r.agent === a), a).toBe(true)
   })
 }

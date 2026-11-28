@@ -766,7 +766,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
-      "a default subagent's search does not return every default subagent of every workflow",
+      // fx17-misc (2026-11-28): D546's scenario binds from r-search-3 (2.1.332):
+      // the phrase is in no script or plan, only in a file the subagents read,
+      // so the rows that mention it are the subagents' own; reworded under
+      // D693 and D665 (its phrase, its 1 earlier run of 2); it left this list.
       // fx15-rest (2026-11-28): reading:338 reworded to five recordings in one
       // store and bound; it left this list.
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
