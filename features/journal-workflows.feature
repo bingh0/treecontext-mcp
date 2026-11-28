@@ -458,7 +458,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     Given a workflow whose script builds each subagent's prompt from data, launched twice, the subagents "auth-reviewer" and "search-reviewer" each making 3 tool calls and ending with a final message
     And in the first launch the client wrote its run record, which gives each subagent's prompt, before the workflow's result reached the journal
     And in the second launch the client was killed before the workflow's result and wrote no run record, so the only place a subagent's prompt is, is that subagent's own transcript
-    When an agent reads both runs
+    When an agent reads the run of each launch
     Then an agent that reads the lane of "auth-reviewer" in the first run sees its prompt at its start, marked as extra detail
     And an agent that reads the lane of "auth-reviewer" in the second run sees "the prompt was not found" at its start
     And a reader of the store by plain SQL finds the workflow's script captured with each launch, and the label "auth-reviewer" of that subagent in each run
