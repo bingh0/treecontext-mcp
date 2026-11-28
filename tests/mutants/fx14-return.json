@@ -74,8 +74,8 @@
  {
   "name": "fx14-return D1360 [8]: a structured reply after a stop is held as a hand-back is (T5 guard)",
   "file": "src/subagent-endings.ts",
-  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? registryColumns(db) : null",
-  "replace": "const cols = registryColumns(db)",
+  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? tableCols : null",
+  "replace": "const cols = tableCols",
   "test": "tests/subagent-endings.test.ts",
   "filter": "a held reply is released wherever the subagent ends",
   "note": "fx14-return, 2026-11-28"
@@ -124,5 +124,32 @@
   "test": "tests/agent-message-pointer.test.ts",
   "filter": "reads only the client",
   "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1362 [1]: a hand-back that says what its first stop said is staged beside it, and the lane ends with no summary (R-1)",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "const keepSummary = afterHandback !== null && content !== null",
+  "replace": "const keepSummary = false && afterHandback !== null && content !== null",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "the words it closed with",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1362 [2]: the stop after the hand-back reads no earlier summary, so equal words are never seen (R-1)",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "earlierSummaries = earlierSummaryTextsOf(db, ref,",
+  "replace": "earlierSummaries = ([] as string[]) || earlierSummaryTextsOf(db, ref,",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "the words it closed with",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [10]: a hand-back's hold reads the registry's columns a second time (R-3, property 3)",
+  "file": "src/subagent-endings.ts",
+  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? tableCols : null",
+  "replace": "const cols = reply.tool === HANDBACK_TOOL_NAME ? registryColumns(db) : null",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "property 3",
+  "note": "fx14-return fix round, 2026-11-28"
  }
 ]

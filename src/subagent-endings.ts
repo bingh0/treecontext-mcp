@@ -969,10 +969,15 @@ const HANDBACK_TOOL_NAME = 'SubagentHandback'
  *  (retired with its return, `ended` set) and a subagent settled without a
  *  stop still refuse a reply after their end (T5): nothing would read it. */
 export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }, reply: HeldReply, at: number): boolean {
-  if (!hasRegistry(db) || !hasEndingColumns(db)) return false
+  // One read of the registry's columns (R-3, property 3): the ending
+  // columns' check and the after-stop clause's read the same answer, so a
+  // hand-back's PostToolUse reads the table's columns once, as before D1360.
+  if (!hasRegistry(db)) return false
+  const tableCols = registryColumns(db)
+  if (!tableCols.has('resumed_at')) return false
   const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
-  const cols = reply.tool === HANDBACK_TOOL_NAME ? registryColumns(db) : null
+  const cols = reply.tool === HANDBACK_TOOL_NAME ? tableCols : null
   const afterStop = cols !== null && cols.has('workflow_run') && cols.has('workflow_wait')
     ? ` OR (stopped_at <= ? AND workflow_run IS NULL AND COALESCE(workflow_wait, 0) = 0${cols.has('kind') ? " AND COALESCE(kind, '') != 'worker'" : ''})`
     : ''
@@ -997,7 +1002,7 @@ export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentI
  * stop's own and the lane's). Returns how many rows were made history.
  */
 export function endAfterHandback(
-  db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { earlierStop: number; at: number; sessions: readonly string[] },
+  db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { earlierStop: number; at: number; sessions: readonly string[]; keepSummary?: boolean },
 ): number {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return 0
   const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
@@ -1007,22 +1012,67 @@ export function endAfterHandback(
   const sessions = [...new Set(o.sessions)]
   const marks = sessions.map(() => '?').join(', ')
   let made = 0
+  // D1362: the hand-back said what its first stop said (the store's own
+  // identity of text, contentFingerprint): that row already holds the
+  // hand-back's words and stays the summary; nothing was staged beside it.
+  if (o.keepSummary !== true) made = demoteEarlierSummary(db, ref.agentId, { sessions, marks, life: life.life, earlierStop: o.earlierStop, at: o.at })
+  db.prepare("UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL")
+    .run(o.at, s, ref.agentId, o.earlierStop)
+  releaseReply(db, { sessionId: s, agentId: ref.agentId })
+  return made
+}
+
+/** endAfterHandback's demotion: the earlier stop's summary row, staged or
+ *  drained, keeps its text, writer and moment and loses the summary's kind. */
+function demoteEarlierSummary(
+  db: RegistryHandle, agentId: string, o: { sessions: string[]; marks: string; life: number; earlierStop: number; at: number },
+): number {
+  const { sessions, marks } = o
+  let made = 0
   try {
     const staged = db.prepare(
       `UPDATE staging SET kind = NULL WHERE session_id IN (${marks}) AND agent_id = ? AND kind = ? AND processed = 0 AND timestamp >= ? AND timestamp <= ?`,
-    ).run(...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as { changes?: number }
+    ).run(...sessions, agentId, SUBAGENT_SUMMARY_KIND, o.life, o.earlierStop) as { changes?: number }
     made += staged.changes ?? 0
   } catch { /* a staging table with no kind column holds no summary row */ }
   const kept = db.prepare(
     `UPDATE nodes SET metadata_json = json_remove(metadata_json, '$.kind'), updated_at = ?
       WHERE session_key IN (${marks}) AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ?
         AND created_at >= ? AND created_at <= ?`,
-  ).run(o.at, ...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as { changes?: number }
+  ).run(o.at, ...sessions, agentId, SUBAGENT_SUMMARY_KIND, o.life, o.earlierStop) as { changes?: number }
   made += kept.changes ?? 0
-  db.prepare("UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL")
-    .run(o.at, s, ref.agentId, o.earlierStop)
-  releaseReply(db, { sessionId: s, agentId: ref.agentId })
   return made
+}
+
+/**
+ * D1362: the texts of the summary rows a subagent's earlier stop left in
+ * its latest life, staged or drained, read only at the stop after a
+ * hand-back it made after that stop (subagent-stop.ts). Where the hand-back's text is one of them, the
+ * drain's lane dedup would fold the hand-back's summary into that row; the
+ * stop then keeps that row as the summary (endAfterHandback keepSummary).
+ * The stop compares them as the dedup does (contentFingerprint, imported
+ * there so an ordinary stop loads no more modules).
+ */
+export function earlierSummaryTextsOf(
+  db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { earlierStop: number; sessions: readonly string[] },
+): string[] {
+  const out: string[] = []
+  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
+  const s = lane?.sessionId ?? ref.sessionId
+  const life = db.prepare('SELECT COALESCE(resumed_at, started_at) AS life FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, ref.agentId) as { life: number } | undefined
+  if (life === undefined) return out
+  const sessions = [...new Set([...o.sessions, s])]
+  const marks = sessions.map(() => '?').join(', ')
+  try {
+    for (const r of db.prepare(
+      `SELECT content FROM staging WHERE session_id IN (${marks}) AND agent_id = ? AND kind = ? AND processed = 0 AND timestamp >= ? AND timestamp <= ?`,
+    ).all(...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as Array<{ content: string }>) out.push(r.content)
+  } catch { /* a staging table with no kind column holds no summary row */ }
+  for (const r of db.prepare(
+    `SELECT content FROM nodes WHERE session_key IN (${marks}) AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ?
+      AND created_at >= ? AND created_at <= ?`,
+  ).all(...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as Array<{ content: string }>) out.push(r.content)
+  return out
 }
 
 /** Release a subagent's held reply: its stop wrote what it holds into the

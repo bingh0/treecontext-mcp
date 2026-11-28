@@ -454,6 +454,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the payload's text being only its closing words; a pinned payload
   shape below the feature layer, no scenario's words changed. [ruled:
   D371]
+  Amended 2026-11-28: an Agent-tool subagent the client sends back to
+  hand back the very words it closed with keeps its first stop's row as
+  its one summary, nothing staged beside it, and ends once, at the stop
+  after its hand-back. [ruled: D1362]
   Amended 2026-11-02: the main checkout is a lane like any worktree.
   Status is scoped to the session's own lane for both, the block
   counting other lanes and naming at most three with kind and age, never
