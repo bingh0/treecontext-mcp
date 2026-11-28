@@ -371,7 +371,7 @@ This detects your installed agents and wires treecontext into them. Add
 | Path | What it is |
 | --- | --- |
 | `~/.claude.json` | registers the treecontext MCP server at user scope (the file Claude Code actually reads; `$CLAUDE_CONFIG_DIR/.claude.json` when that is set) |
-| `~/.claude/settings.json` | registers 11 hooks: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd` and `StopFailure` (the three tool events run one script, `tc-post-tool-use`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
+| `~/.claude/settings.json` | registers 12 hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd` and `StopFailure` (the three tool events run one script, `tc-post-tool-use`; `PreToolUse` runs `tc-call-record` for treecontext's own tools only, matcher `mcp__.*__treecontext_.*`, with a 10-second `timeout`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
 | `~/.claude/hooks/tc-*` | the hook wrapper scripts themselves (`.cmd` on Windows) |
 | `~/.claude/skills/treecontext-reference/SKILL.md` | the reference skill your agent loads on demand |
 | `~/.claude/settings.json` (again) | `permissions.allow` gets `mcp__treecontext__treecontext_status`, `_query`, `_export` and `_insert`, the tool approvals below |

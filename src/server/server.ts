@@ -505,6 +505,19 @@ export function createServer(
       return typeof s.sessionGaveWayTo === 'function' && s.sessionGaveWayTo(cached, named) === true
     } catch { return false }
   }
+  /** One resolution a call (property 3, D1170): the call record's take and
+   *  the handler after it read the client's session once between them, so
+   *  a beacon that names another session costs one store read a call, not
+   *  one for each of them. Keyed by the request's own context object. */
+  const resolvedForCall = new WeakMap<object, CcSessionResolution>()
+  const resolveCcSessionFor = (ctx: unknown): CcSessionResolution => {
+    if (typeof ctx !== 'object' || ctx === null) return resolveCcSession()
+    const had = resolvedForCall.get(ctx)
+    if (had !== undefined) return had
+    const cc = resolveCcSession()
+    resolvedForCall.set(ctx, cc)
+    return cc
+  }
   const ticketClaim = serverOpts.ticketClaim ?? null
   const claims = (cc: CcSessionResolution): boolean => ticketClaim !== null && cc.ccSessionId === ticketClaim.session
 
@@ -596,7 +609,7 @@ export function createServer(
     try {
       if (callId === null) {
         // S1: the record its PreToolUse wrote is there, the id is not.
-        const cc = resolveCcSession()
+        const cc = resolveCcSessionFor(ctx)
         if (cc.ccSessionId !== null && !cc.ambiguous) {
           const waiting = unconsumedRecordsOf(dbPath, cc.ccSessionId, tool, now, CALL_ID_SIGN_WINDOW_S)
           if (waiting.length > 0) fieldStore()?.noteFieldSighting?.({ id: 'call-id', at: now, version: null, task: waiting[0]!.callId })
@@ -811,7 +824,7 @@ export function createServer(
         // `_cc_session_src` are the resolution-ladder result (the real
         // Claude Code session UUID); rung 4 ("absent") writes nothing
         // rather than guess.
-        const ccResolution = resolveCcSession()
+        const ccResolution = resolveCcSessionFor(ctx)
         const stamp = writerStamp(resolve(), ccResolution)
         // D376: a store that records writers says so of a caller it could
         // not place, `_writer_src` `unregistered`: the undetermined
@@ -1383,7 +1396,7 @@ export function createServer(
         // lane's helpers' trails.
         let scopeNote: Record<string, unknown> | undefined
         let aside: { lane: string | null } | null = null
-        const cc = resolveCcSession()
+        const cc = resolveCcSessionFor(ctx)
         const scoping = liveCtx as Stamping
         // D1240: the call's own record, where it is usable, tells the caller
         // exactly; without it the time rule answers, and where that rule
@@ -1661,7 +1674,7 @@ export function createServer(
       let lane: string | undefined
       let flatWhy: { worker: string } | { unplaced: string } | undefined
       if (scope !== 'all') {
-        const cc = resolveCcSession()
+        const cc = resolveCcSessionFor(ctx)
         const placing = c as Stamping
         if (typeof placing.placedLaneOf === 'function') {
           try {

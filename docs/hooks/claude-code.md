@@ -11,6 +11,7 @@ are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 |---|---|---|
 | `SessionStart` | `startup`, `resume`, `clear`, `compact`, `fork` (one entry each) | `tc-session-reminder`, then `tc-session-start` |
 | `PreCompact` | none | `tc-pre-compact` |
+| `PreToolUse` | `mcp__.*__treecontext_.*` (`timeout` 10 s) | `tc-call-record` |
 | `PostToolUse` | none | `tc-post-tool-use` |
 | `PostToolUseFailure` | none | `tc-post-tool-use` |
 | `PostToolBatch` | none | `tc-post-tool-use` |
