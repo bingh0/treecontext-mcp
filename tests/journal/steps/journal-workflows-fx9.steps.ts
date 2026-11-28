@@ -406,7 +406,7 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
   })
 
   reg.define(/^a later session queries the lane of "(a1)"$/, async (w: WorkflowsWorld, name: unknown) => { asked.set(w, await laneQuery(w, String(name))) })
-  reg.define(/^the later session's query reply holds the (4) tool call rows of "(a1)" and, after them, the row with "(2 files changed)", the last the lane holds$/, (w: WorkflowsWorld, n: unknown, _a1: unknown, summary: unknown) => {
+  reg.define(/^the later session's query reply holds the (4) tool call rows of "(a1)", then the row of the client's hand-back call, and, after them, the row with "(2 files changed)", the last the lane holds$/, (w: WorkflowsWorld, n: unknown, _a1: unknown, summary: unknown) => {
     const hits = asked.get(w)!
     // The lane: the 4 Bash calls, then the call of the client's hand-back tool
     // (how 2.1.332 delivers the report: one more tool row, kept as captured),

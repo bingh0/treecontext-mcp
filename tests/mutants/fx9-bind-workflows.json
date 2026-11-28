@@ -5,7 +5,7 @@
   "find": "  const m = census.open?.metadata ?? {}\n",
   "replace": "  if (census.subagents.length === 0) return null\n  const m = census.open?.metadata ?? {}\n",
   "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "a workflow of 0 default subagents making 2 tool calls each",
+  "filter": "a workflow of 0 default subagents is one run with no lane",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  },
  {
@@ -14,7 +14,7 @@
   "find": "      if (governing === undefined || governing.task_id !== o.taskId) return null",
   "replace": "      if (governing === undefined || governing.task_id !== o.taskId || this.db.prepare('SELECT 1 FROM session_registry WHERE workflow_run = ? LIMIT 1').get(run) === undefined) return null",
   "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "a workflow of 0 default subagents making 2 tool calls each",
+  "filter": "a workflow of 0 default subagents is one run with no lane",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  },
  {
@@ -248,7 +248,7 @@
   "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
   "replace": "            meta._writer = stamp.writer\n",
   "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "with 1 subagents and 2 agents writing at once",
+  "filter": "with 1 subagent and 2 agents writing at once",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  },
  {
@@ -257,7 +257,7 @@
   "find": "            if (stamp.run !== null) meta[WRITER_RUN_KEY] = stamp.run\n",
   "replace": "            if (false) meta[WRITER_RUN_KEY] = stamp.run\n",
   "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "with 1 subagents and 2 agents writing at once",
+  "filter": "with 1 subagent and 2 agents writing at once",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  },
  {
@@ -266,7 +266,7 @@
   "find": "          } else if (row.agentType != null || row.agentId != null) {\n            // D488, D560:",
   "replace": "          } else if (true) {\n            // D488, D560:",
   "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "with 1 subagents and 2 agents writing at once",
+  "filter": "with 1 subagent and 2 agents writing at once",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  },
  {
@@ -275,7 +275,7 @@
   "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
   "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
   "test": "tests/journal/shards/journal-workflows.test.ts",
-  "filter": "with 1 subagents and 2 agents writing at once",
+  "filter": "with 1 subagent and 2 agents writing at once",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"
  },
  {

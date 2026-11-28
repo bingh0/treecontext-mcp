@@ -1,0 +1,163 @@
+[
+ {
+  "name": "D1282: a resumed subagent's earlier summary stands for its second stop",
+  "file": "src/subagent-endings.ts",
+  "find": "const summarized = e.summaryAt !== null && e.summaryAt >= life",
+  "replace": "const summarized = e.summaryAt !== null",
+  "test": "tests/subagent-resume-second-stop.test.ts",
+  "note": "fx13-text-workflows, 2026-11-28 (2b.6: the D608 guard, a unit test below the charter)"
+ },
+ {
+  "name": "D493: a subagent's structured reply is not kept as its summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "let report: string | null = stop.reply?.text ?? null",
+  "replace": "let report: string | null = null",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28 (items 1.7, 2c.4, 3.3 B)"
+ },
+ {
+  "name": "D493: the remark is kept as a second summary row",
+  "file": "src/flat-store.ts",
+  "find": "kind: SUBAGENT_REMARKS_KIND, source: 'auto-capture'",
+  "replace": "kind: SUBAGENT_SUMMARY_KIND, source: 'auto-capture'",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28"
+ },
+ {
+  "name": "D493: the remark is not kept in the lane",
+  "file": "src/flat-store.ts",
+  "find": "if (o.remarks && o.remarks.length > 0) {",
+  "replace": "if (o.remarks && o.remarks.length > 99999) {",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28"
+ },
+ {
+  "name": "D493: the summary row holds the remark with the reply",
+  "file": "src/flat-store.ts",
+  "find": "summaryId = this.insertDoorRowSync(o.report, {",
+  "replace": "summaryId = this.insertDoorRowSync((o.remarks ?? []).join('\\n\\n') + o.report, {",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent whose last act was a structured reply",
+  "note": "fx13-text-workflows, 2026-11-28"
+ },
+ {
+  "name": "D328: a session start that finds a client gone leaves its subagents live",
+  "file": "src/session-ends.ts",
+  "find": "  stopCarriedBy(db, judged.session, o.at, noticer)\n  // Settled only where",
+  "replace": "  // Settled only where",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: a leg settled at a session start carries no moment of the notice",
+  "file": "src/session-ends.ts",
+  "find": "  stopCarriedBy(db, judged.session, o.at, noticer)\n  // Settled only where",
+  "replace": "  stopCarriedBy(db, judged.session, 0, noticer)\n  // Settled only where",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: what noticed a gone session is not the later session's start",
+  "file": "src/session-ends.ts",
+  "find": "return `the start of session ${noticingSession}, which found its process gone`",
+  "replace": "return `the client's list of background tasks`",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: the next leg is never told it is a recovery leg",
+  "file": "src/first-moment.ts",
+  "find": "if (f.predecessor) parts.push(recoveryLine(f.predecessor, f.key))",
+  "replace": "if (f.predecessor && false) parts.push(recoveryLine(f.predecessor, f.key))",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: the recovery line does not say the predecessor ended without a stop event",
+  "file": "src/first-moment.ts",
+  "find": "p.ended === 'no-stop' ? OUTCOME_NO_STOP",
+  "replace": "p.ended === 'no-stop' ? 'was cut'",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D533: a prompt the run record gives is never read",
+  "file": "src/subagent-endings.ts",
+  "find": "        : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),",
+  "replace": "        : { found: false as const, says: PROMPT_NOT_FOUND })(undefined),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a prompt of the run record is read as empty words",
+  "file": "src/subagent-endings.ts",
+  "find": "mark: EXTRA_DETAIL_MARK, from: RUN_RECORD_SOURCE, text: p.text,",
+  "replace": "mark: EXTRA_DETAIL_MARK, from: RUN_RECORD_SOURCE, text: '',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a prompt nothing reveals is passed off as found",
+  "file": "src/subagent-endings.ts",
+  "find": "        : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id)),",
+  "replace": "        : { found: false as const, says: PROMPT_NOT_FOUND })(runFile?.prompts.get(r.agent_id) ?? { text: 'a guess', chars: 7 }),",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a lane's label is not read from the client's run file",
+  "file": "src/subagent-endings.ts",
+  "find": "  const label = runFile?.byAgent.get(agentId)?.label ?? null\n  const rec = runFile?.record?.agents.get(agentId)",
+  "replace": "  const label = null as string | null\n  const rec = runFile?.record?.agents.get(agentId)",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a subagent that handed back its report reads as ended with no summary",
+  "file": "src/subagent-endings.ts",
+  "find": "outcome: summarized ? OUTCOME_WITH_SUMMARY : OUTCOME_NO_SUMMARY",
+  "replace": "outcome: OUTCOME_NO_SUMMARY",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D533: a subagent row is stamped with no agent id, so no lane holds its calls",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a subagent's prompt is kept as extra detail",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D561: a subagent row is stamped with no agent id, so no history holds it",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "no row of a large workflow is missing",
+  "note": "fx13-text-workflows, 2026-11-28 (item 1.4)"
+ },
+ {
+  "name": "D561: a captured row carries the moment it was stored, not its event's",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "no row of a large workflow is missing",
+  "note": "fx13-text-workflows, 2026-11-28 (item 1.4)"
+ }
+]

@@ -847,3 +847,75 @@ every `tool_input`, `tool_response` and `last_assistant_message`, the run
 records and the journals. Nothing names a person, a machine or project
 material: the probes' own words only. The scripts' folder was `rec-b6-*` and
 reads `work` in the one store name the worker printed (`work-f7fefb`).
+`headless-remark-reply.ndjson` (script `drive/scenarios/headless-remark-reply.py`,
+typed by a script as the others of this section are, D1223; the one session
+here that ran headless, `claude -p --model haiku --permission-mode
+bypassPermissions`, no terminal). 23 lines, 1 session (`e269fcfd`). A workflow
+`wremark` of 1 `workflow-subagent` (`SubagentStart` 11) labeled `a1`, with a
+schema `{verdict}`: the subagent wrote the text "checking the login form."
+and then, as its last act, called `StructuredOutput` with `verdict` "CSRF token
+mismatch" (`PreToolUse` 13, `PostToolUse` 14); its `SubagentStop` (18) carries
+no `last_assistant_message`, so the remark is in no hook event, only in the
+subagent's own transcript; the notification arrives (19) after the stop. The
+client returned after 14 s and the notification was still delivered and
+dumped. Scrubbed as above; the prompt, the closing messages and every tool
+payload were read in full: the probe's own words only (the status tool's reply
+names the probe store `work-f2fbbc`, the probe folder's name scrubbed to
+`work`).
+
+Beside it, `run-files/headless-remark-reply/e269fcfd-.../`: the run record
+`workflows/wf_7a1c0cae-e8b.json` and `subagents/workflows/wf_7a1c0cae-e8b/journal.jsonl`
+as the others are, and the subagent's transcript
+`subagents/workflows/wf_7a1c0cae-e8b/agent-a09c56bce6e245180.jsonl`, which is
+**DERIVED, not the client's whole file** (D1278): the client's transcript was
+scrubbed as above and then cut by `derive-remark-transcript.mjs`, which
+TAKES LINES OUT and adds and changes nothing: it keeps, byte for byte and in
+order, the rows of type `assistant` that hold a text block with some text or a
+`tool_use` block (here two rows: the remark, and the call of `StructuredOutput`)
+and leaves out every other row (the prompt, the attachments, the request shapes
+and blobs, the thinking row, the tool's result): the whole file carries the
+account's own instructions in its request rows. The control is
+`tests/derive-remark-transcript.test.ts`: cut again the committed file is
+itself, and among rows the rule must take out the script keeps those two lines
+and nothing else. The one scenario that reads it is `a subagent whose last act
+was a structured reply is never left without a summary row`.
+
+`killed-reviewer-then-new-session.ndjson` (script
+`drive/scenarios/killed-reviewer-then-new-session.py`, typed by a script as
+the others of this section are, D1223). 48 lines, 2 sessions (the first
+`ea80b69d`, lines 0 to 20; the second `5dab2c0a`, 21 to 47). Session 1: the
+main agent inserts a brief (`metadata` `kind` `brief`, `run` `login-rework`,
+`key` `login-form`, `brief_for` `reviewer`, `checkpointer` `reviewer`; 6, 7) and
+starts a `reviewer` in the background (`SubagentStart` 14) that begins a `sh
+pause.sh 120` call (`PreToolUse` 20); then the CLIENT PROCESS WAS KILLED with
+SIGKILL (a subagent has no process of its own: the process tree under the pane
+held the client, its MCP servers and the one Bash process, so no subagent can
+be killed alone): the reviewer sends no stop and the session no end. Session 2,
+started in the same folder by a new client: a `reviewer` (`a11ba3c6`) starts
+(25), makes one Bash call, one checkpoint insert (`run` `login-rework`, `key`
+`login-form`, 36, 37) and a hand-back, and stops (43); the session ends (47).
+Scrubbed as above; the prompts, the insert and the closing messages were read
+in full: the probe's own words only.
+
+`kill-after-result-notified.ndjson` and `kill-after-result-unrecorded.ndjson`
+(script `drive/scenarios/kill-after-result.py`, typed by a script as the
+others of this section are, D1223; its first try, one subagent making 1 Bash
+call and not 3, is not committed). One script in both: a workflow `wprompts` of
+2 `workflow-subagent` whose prompts are computed from data (`items.map(x =>
+agent('...' + x ...))`, labels `auth-reviewer` and `search-reviewer`), each
+making 3 Bash calls (`echo auth-1` to `echo auth-3`, `echo search-1` to
+`echo search-3`) and handing back `auth` and `search`. In `-notified` (38
+lines, session `b9cbb3c8`) the client was killed with SIGKILL at the first
+dump of the result's notification: the dump ends with that notification (line
+37), after the two stops (33, 36), and the client's run record is complete
+(`run-files/kill-after-result-notified/.../workflows/wf_62d27743-95d.json`,
+each agent's `promptPreview`, its journal with a `result` line for each). In
+`-unrecorded` (37 lines, session `8d8372d5`) it was killed at the last
+subagent stop, before the notification: the dump holds no notification, and
+the client left NO run record, only the run's `journal.jsonl` (one `launched`
+and two `started` lines, no `result`), so the only place each subagent's prompt
+is is that subagent's own transcript, which is not committed (it carries the
+account's own instructions). Client fact: the run record is written before the
+notification reaches the hooks, so no kill after the result leaves it absent;
+the second recording is a kill one step earlier. Scrubbed as above; the prompts
+and every payload were read in full: the probe's own words only.

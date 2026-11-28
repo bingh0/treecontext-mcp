@@ -780,7 +780,7 @@ beyond `treecontext install`: the hooks it writes do the capturing.
 
 | It sees | It does |
 | --- | --- |
-| The line beside the result says every subagent ended with a summary | Takes the run as whole. Reads a summary by its pointer only when it needs the words: a subagent's summary was written for a script and can quote anything the subagent saw. |
+| The line beside the result says every subagent ended with a summary | Takes the run as whole. Reads a summary by its pointer only when it needs the words: a subagent's summary was written by the subagent, not for a reader, and can quote anything the subagent saw. |
 | The line names subagents that stopped leaving no summary or ended without a stop event | Reads the run (`treecontext_export` with `run`), then a lane: `treecontext_export` with `writer` set to the subagent's id. |
 | The packet after a `/clear` names a run still open | Reads it before deciding the work is done. A run reads open until its result arrives, the client's list drops it or its session ends; it cannot be closed by hand. |
 | A search reply has `trails` | Matches exist in a subagent's trail that the search does not return: search that lane (the reply gives the call) or read the run. |

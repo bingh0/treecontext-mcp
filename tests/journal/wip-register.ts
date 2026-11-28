@@ -239,29 +239,21 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // scenario (needs a beta.4 store), its next-session-start scenario and
     // D594 (no recording).
     scenarios: [
-      "no subagent's lane is left without the identical call its subagent made",
       // D802 (read list 2, B2 and B4 reworded to the fixed build, D512 and
       // D796's import case bound from workflow-identical-notes; the D511 and
       // D537 outlines bound by fx10 from r3 and r4, 2.1.332): nothing of
       // D802 is held now.
       "when the result of 1 subagent of 1 tool call arrives, its line counts the whole run",
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
-      "a reader looking at once after the result finds no lane incomplete and no summary missing",
       "no row of a headless run appears only when a later session starts",
       "a structured reply or a plain final message is the subagent's summary, found through the run",
-      "a subagent whose last act was a structured reply is never left without a summary row",
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
-      "a stalled subagent and one the developer stopped read as one of the three outcomes by the same test",
+      "a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test",
       "the client's failure event settles a subagent at once as ended without a stop event",
       "a resumed subagent keeps its one lane and is counted once",
-      "a subagent that stalls after <calls> tool calls and is started again reads as two subagents",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
-      "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
-      "a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it",
-      "under load every row keeps its own writer and event time, with no order made up between agents",
-      "no row of a large workflow is missing its writer or the time its event happened",
     ],
   },
   {
