@@ -1,0 +1,47 @@
+[
+ {
+  "name": "fx11 D498: the line says the journal was down for twice the time it was",
+  "file": "src/workflow-result-line.ts",
+  "find": "The journal was down for ${duration(run.down.seconds)} during the run; ",
+  "replace": "The journal was down for ${duration(run.down.seconds * 2)} during the run; ",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "journal was down or cannot be read",
+  "note": "fx11-search, 2026-11-28"
+ },
+ {
+  "name": "fx11 D498: the line says something was lost when nothing was",
+  "file": "src/workflow-result-line.ts",
+  "find": "      : 'nothing was lost.'",
+  "replace": "      : 'some events were lost.'",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "journal was down or cannot be read",
+  "note": "fx11-search, 2026-11-28"
+ },
+ {
+  "name": "fx11 D498: the line carries no span of the outage",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "    down: census.down,",
+  "replace": "    down: null,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "journal was down or cannot be read",
+  "note": "fx11-search, 2026-11-28"
+ },
+ {
+  "name": "fx11 D498: the unavailable line carries counts",
+  "file": "src/workflow-result-line.ts",
+  "find": "'treecontext: the journal is unavailable; treecontext doctor says why.'",
+  "replace": "'treecontext: the journal is unavailable, 3 subagents; treecontext doctor says why.'",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "journal was down or cannot be read",
+  "note": "fx11-search, 2026-11-28"
+ },
+ {
+  "name": "fx11 D498: a result met while the journal cannot be opened gets a run's line, not the unavailable one",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "    if (!opened) return { line: UNAVAILABLE_RESULT_LINE, workflow }",
+  "replace": "    if (!opened) return { line: 'treecontext: workflow run \"x\": 3 subagents, 3 ended with a summary', workflow }",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "journal was down or cannot be read",
+  "note": "fx11-search, 2026-11-28"
+ }
+]
