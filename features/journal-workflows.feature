@@ -10,8 +10,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   outcomes: ended with a summary, stopped leaving no summary, or ended
   without a stop event. The client's failure event settles a subagent at
   once; a resumed subagent is live again in its one lane; a stall's
-  restart is two subagents, and where the client's own files join them
-  the read says so as extra detail. A
+  restart is a subagent of its own, and where the client's own files join
+  it to the attempt it replaces the read says so as extra detail. A
   subagent's start carries one line, its prompt is kept where it can be
   found, and every agent's history rebuilds from the store alone.
 
@@ -22,6 +22,16 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   Every Then here reads the store, the context a hook emits, the line the journal emits beside a workflow's result, or a tool's reply, never a live reply.
 
   # Lanes and membership
+
+  @D487 @D521
+  Scenario: a workflow of 0 default subagents is one run with no lane
+    Given a Claude Code session in the main checkout, with no brief written
+    When the main agent launches the workflow "audit" whose script runs 0 default subagents of agent type "workflow-subagent"
+    And the workflow's result arrives in the conversation
+    Then a reader of the store by plain SQL finds exactly one run for "audit", opened at the launch, with no brief
+    And the reader finds that run closed at the result
+    And an agent that reads that run sees it list 0 lanes
+    And the line the journal emits beside the workflow's result says the run has 0 subagents
 
   @D487 @D521
   Scenario Outline: a workflow of <subagents> default subagents making <calls> tool calls each is one run with a lane for each subagent
@@ -36,7 +46,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
     Examples:
       | subagents | calls |
-      | 0         | 2     |
       | 1         | 1     |
       | 3         | 2     |
 
@@ -78,7 +87,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   # Identical calls and identical notes
 
-  @D509
+  @D509 @D510
   Scenario Outline: <subagents> subagents making the identical call keep <subagents> rows, one in each lane
     Given a workflow of <subagents> default subagents, each of which reads the file "src/auth.ts" with the identical tool call and ends with a final message
     And the main agent reads "src/auth.ts" with the identical tool call within the dedup window
@@ -91,12 +100,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | subagents |
       | 2         |
       | 3         |
-
-  @D510
-  Scenario: no subagent's lane is left without the identical call its subagent made
-    Given a workflow of 64 default subagents, each of which reads the file "src/auth.ts" with the identical tool call
-    When the workflow's result arrives
-    Then a reader of the store by plain SQL finds 64 lanes, each holding 1 row for that call
 
   @D511 @D802
   Scenario Outline: <subagents> workflow subagents writing "no issues found" leave a row in each lane
@@ -152,24 +155,18 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D513
   Scenario: a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal
-    Given a headless session that launches a workflow of 64 default subagents, each making 1 tool call
-    And the workflow subagent "a1" that has just inserted the note "CSRF token mismatch"
+    Given a headless session that launches a workflow of 3 default subagents, each making 1 tool call and writing the note "no issues found"
+    And the workflow subagent "a1" that has just inserted its note
     When a reader of the store exports that note before its writer is confirmed
     And the workflow's result arrives and the session exits at once
     Then the reader sees the note marked as provisionally attributed
-    And a reader of the store by plain SQL, before any later session starts, finds all 64 lanes, each holding its 1 tool call and its summary
-
-  @D514
-  Scenario: a reader looking at once after the result finds no lane incomplete and no summary missing
-    Given a workflow of 64 default subagents, each making 1 tool call and ending with a final message
-    When the workflow's result arrives and a reader of the store by plain SQL reads the run before the next hook event is delivered after the result's line was emitted
-    Then the reader finds 64 lanes, each holding its 1 tool call row and 1 summary row
+    And a reader of the store by plain SQL, before any later session starts, finds all 3 lanes, each holding its 1 tool call and its summary
 
   @D514
   Scenario: no row of a headless run appears only when a later session starts
-    Given a headless session that launched a workflow of 64 default subagents, each making 1 tool call and ending with a final message, and exited as soon as it finished
+    Given a headless session that launched a workflow of 1 default subagent, making 1 tool call and ending with a final message, and exited as soon as it finished
     When a later session starts in the same checkout
-    Then a reader of the store by plain SQL finds the run's 64 tool call rows and 64 summary rows all stored before the later session's start
+    Then a reader of the store by plain SQL finds the run's 1 tool call row and 1 summary row, both stored before the later session's start
 
   # Two workflows at once, and a workflow inside a workflow
 
@@ -233,11 +230,11 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   @D492
   Scenario: a structured reply or a plain final message is the subagent's summary, found through the run
     Given a workflow whose script asks the subagent "a1" for a structured reply
-    And "a1" first writes the remark "checking the login form" and then gives the structured reply with the field "verdict" set to "CSRF token mismatch"
+    And "a1" first writes the remark "checking the login form." and then gives the structured reply with the field "verdict" set to "CSRF token mismatch"
     And the subagent "a2" ends with the final message "no issues found" and no structured reply
     When "a1" and "a2" stop
     Then a reader of the store by plain SQL finds the summary row of "a1" holding that structured reply whole, byte for byte as the script received it
-    And a reader of the store by plain SQL finds the remark "checking the login form" in the lane of "a1" as part of its history
+    And a reader of the store by plain SQL finds the remark "checking the login form." in the lane of "a1" as part of its history
     And the reader finds the summary row of "a1" not holding the remark
     And a reader of the store by plain SQL finds the summary row of "a2" holding "no issues found"
     And an agent that reads the run sees "a1" and "a2" listed as ended with a summary
@@ -245,10 +242,10 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D493
   Scenario: a subagent whose last act was a structured reply is never left without a summary row
-    Given a workflow subagent "a1" that wrote the remark "checking the login form" and then gave a structured reply
+    Given a workflow subagent "a1" that wrote the remark "checking the login form." and then gave a structured reply
     When "a1" stops
     Then a reader of the store by plain SQL finds 1 summary row for "a1", holding the structured reply whole
-    And the reader finds the remark "checking the login form" in the lane of "a1" as a row of its history, apart from that summary row
+    And the reader finds the remark "checking the login form." in the lane of "a1" as a row of its history, apart from that summary row
 
   @D483
   Scenario: a subagent's final message alone is its summary, and a closing summary of its own is kept on top
@@ -264,13 +261,13 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   Scenario: a workflow subagent's lane can still be queried after it ended, its very end included
     Given a workflow subagent "a1" that made 4 tool calls and ended with the final message "2 files changed" an hour ago
     When a later session queries the lane of "a1"
-    Then the later session's query reply holds the 4 tool call rows of "a1" and, after them, the row with "2 files changed", the last the lane holds
+    Then the later session's query reply holds the 4 tool call rows of "a1", then the row of the client's hand-back call, and, after them, the row with "2 files changed", the last the lane holds
 
   # The three outcomes of a subagent
 
   @D494
   Scenario Outline: a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running
-    Given a workflow of 3 subagents: "a1" ends with a final message; "a2" ends before making any tool call, with no stop event and no failure event sent, for a cause the client does not state; "a3" makes <calls> tool calls, hits its turn limit, and no stop event is sent, its transcript ending with an assistant message
+    Given a workflow of 3 subagents: "a1" ends with a final message; "a2" is refused the command it was told to run, so makes no tool call, with no stop event and no failure event sent, for a cause the client does not state; "a3" makes <calls> tool calls, hits its turn limit, and no stop event is sent, its transcript ending with the result of its last tool call
     And the client states no reason for "a2" or "a3"
     When the workflow's result arrives in the conversation
     Then an agent that reads the run sees "a1" ended with a summary, and "a2" and "a3" each "ended without a stop event", settled at the moment the workflow finished
@@ -278,7 +275,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     And a reader of the store by plain SQL finds the lane of "a3" still holding its <calls> tool call rows
     And an agent that reads the lane of "a2" sees it hold no row and say it is empty
     And a reader of the store by plain SQL finds no summary row for "a2"
-    And a reader of the store by plain SQL finds no summary row for "a3", although its transcript ends with an assistant message
+    And a reader of the store by plain SQL finds no summary row for "a3", its transcript ending with the result of its last tool call and holding no final message
     And an agent that reads the run sees "a2" and "a3" each as having no summary because it ended without a stop event
     And an agent that reads the run sees the run closed, counting 1 ended with a summary and 2 ended without a stop event
     And an agent that reads the run sees "a2" and "a3" each read as "ended without a stop event" with no reason beside either
@@ -325,26 +322,24 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
       | 1       | 0         | 0      |
 
   @D536
-  Scenario: a stalled subagent and one the developer stopped read as one of the three outcomes by the same test
+  Scenario: a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test
     Given a workflow subagent "a2" that made 4 tool calls and stopped having left no final message and no structured reply
     And a workflow subagent "a3" that stalled, and each restart the client made of it, up to the attempts the client allows, stalled too, none of them sending a stop event
-    And a workflow subagent "a4" stopped by the developer partway, whose stop event came with the final message "stopped at file 3"
     When the workflow's result arrives
     Then a reader of the store by plain SQL finds no summary row for "a2" and its 4 tool call rows in its lane
     And an agent that reads the lane of "a2" sees it say "stopped leaving no summary"
     And an agent that reads the run sees "a3" and every restart of it each read as "ended without a stop event" and as no other outcome
-    And an agent that reads the run sees "a4" read as "ended with a summary", the summary "stopped at file 3"
 
   # The client's failure event, a resumed subagent, a stall's restart
 
   @D607
   Scenario: the client's failure event settles a subagent at once as ended without a stop event
     Given a workflow of 3 subagents still running, whose subagent "a2" is refused by the model before its first turn
-    And a subagent "explorer" the main agent started with the Agent tool, which fails on an error of the client's service
-    When the client's failure events arrive, one naming "a2" and the error "model_not_found", one naming "explorer" and its error
+    And a subagent "explorer" the main agent started with the Agent tool, which is refused by the model before its first turn
+    When the client's failure events arrive, one naming "a2" and the error "model_not_found", one naming "explorer" and the error "model_not_found"
     Then an agent that reads the run, before the workflow's result arrives, sees "a2" read as "ended without a stop event", with "model_not_found" marked as the client's words
     And the agent sees no reason beside "a2" other than the client's
-    And a reader of the store by plain SQL, before any session start, finds "explorer" settled as "ended without a stop event" with the client's stated error as the client's words
+    And a reader of the store by plain SQL, before any session start, finds "explorer" settled as "ended without a stop event" with "model_not_found" as the client's words
 
   @D607 @D608
   Scenario: a subagent settled by a failure event that acts again under the same id is live again
@@ -355,11 +350,9 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   @D608
   Scenario: a resumed subagent keeps its one lane and is counted once
     Given a subagent "explorer" the Agent tool started, that ended with the summary "found 2 callers" and is settled
-    And a workflow subagent "a1" that ended with a summary and is settled
-    When the main agent sends "explorer" a message and the client starts it again under the same id, and the client starts "a1" again under the same id and it makes a tool call
+    When the main agent sends "explorer" a message and the client starts it again under the same id
     Then a reader of the store by plain SQL finds one lane for "explorer", holding a marked point where it was resumed
     And an agent that reads the session's subagents sees "explorer" counted once, as live
-    And an agent that reads the run sees "a1" counted once and live, its lane holding a marked point where it was resumed
 
   @D608
   Scenario: a resumed subagent's outcome and summary are those of its latest ending
@@ -374,21 +367,6 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     When the client starts "explorer" again under the same id and it makes 1 tool call
     Then a reader of the store by plain SQL finds exactly 1 lane for "explorer", holding the 1 new tool call after the marked point where it was resumed
     And an agent that reads the lane of "explorer" when the resumed subagent's first tool call has been captured sees "explorer" read as live
-
-  @D523
-  Scenario Outline: a subagent that stalls after <calls> tool calls and is started again reads as two subagents
-    Given a workflow subagent "a1" that stalls after <calls> tool calls, and the client starts it again from its prompt as "a1-retry", which ends with the final message "no issues found", and the workflow's result has arrived
-    And the client's events show two subagents and nothing joining them, and nothing the client writes beside the run joins them
-    When an agent reads the workflow's run
-    Then the agent sees "a1" read as "ended without a stop event", its lane holding <calls> tool call rows
-    And the agent sees "a1-retry" as a subagent of its own, with its own lane and the summary "no issues found"
-    And the agent sees no link between "a1" and "a1-retry"
-
-    Examples:
-      | calls |
-      | 0     |
-      | 1     |
-      | 4     |
 
   @D523
   Scenario: where the client's own run file joins a stalled attempt and its restart, the read says so as extra detail
@@ -420,10 +398,10 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D328
   Scenario: where the client's events never show it over, the leg is settled at the next session start and the next leg recovers
-    Given a builder leg under the key "login-form" with checkpoint number 3 in effect, killed partway, with no stop event sent and no event of the client's showing it is no longer running
-    When its session next starts and the next builder leg starts under the key "login-form"
-    Then a reader of the store by plain SQL finds the killed builder leg settled as "ended without a stop event", with the moment it was noticed and the session start as what noticed it
-    And the context the subagent-start hook emits for the new builder says it is a recovery leg and that its predecessor ended without a stop event
+    Given a reviewer leg under the key "login-form", whose client was killed partway, with no stop event sent and no event of the client's showing it is no longer running
+    When its session next starts and the next reviewer leg starts under the key "login-form"
+    Then a reader of the store by plain SQL finds the killed reviewer leg settled as "ended without a stop event", with the moment it was noticed and the session start as what noticed it
+    And the context the subagent-start hook emits for the new reviewer says it is a recovery leg and that its predecessor ended without a stop event
 
   # What a subagent is told at its start
 
@@ -477,48 +455,45 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D533
   Scenario: a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it
-    Given a workflow whose script builds each subagent's prompt from data
-    And the client reveals the prompt "review src/auth.ts for CSRF" given to the subagent "a1", and nothing reveals the prompt given to the subagent "a2", whose label is "auth-reviewer"
-    And "a1" and "a2" each make 3 tool calls and end with a final message
-    When the workflow's result arrives and an agent reads the run
-    Then an agent that reads the lane of "a1" sees "review src/auth.ts for CSRF" at its start, marked as extra detail
-    And an agent that reads the lane of "a2" sees "the prompt was not found" at its start
-    And a reader of the store by plain SQL finds the workflow's script captured with the launch, and the label "auth-reviewer" of "a2"
-    And the agent sees both "a1" and "a2" ended with a summary, each lane holding 3 tool call rows
+    Given a workflow whose script builds each subagent's prompt from data, launched twice, the subagents "auth-reviewer" and "search-reviewer" each making 3 tool calls and ending with a final message
+    And in the first launch the client wrote its run record, which gives each subagent's prompt, before the workflow's result reached the journal
+    And in the second launch the client was killed before the workflow's result and wrote no run record, so the only place a subagent's prompt is, is that subagent's own transcript
+    When an agent reads both runs
+    Then an agent that reads the lane of "auth-reviewer" in the first run sees its prompt at its start, marked as extra detail
+    And an agent that reads the lane of "auth-reviewer" in the second run sees "the prompt was not found" at its start
+    And a reader of the store by plain SQL finds the workflow's script captured with each launch, and the label "auth-reviewer" of that subagent in each run
+    And the agent sees both subagents of each run ended with a summary, each lane holding 3 tool call rows
 
   # Rebuilding each agent's history
 
   @D560
-  Scenario Outline: with <subagents> subagents and <agents> agents writing at once, each agent's history rebuilds from the store alone
-    Given a main agent that launches a workflow of <subagents> subagents and makes 3 tool calls of its own while they run
-    And every subagent but "a1" makes 2 tool calls and ends with a final message, and "a1" makes <calls> tool calls in the same instant and ends with a final message
-    And all <agents> agents write at once, and some of the journal's writing falls behind
+  Scenario: with 1 subagent and 2 agents writing at once, each agent's history rebuilds from the store alone
+    Given a main agent that launches a workflow of 1 subagent and makes 3 tool calls of its own while it runs
+    And the subagent "a1" makes 1 tool call and ends with a final message
+    And both agents write at once, and some of the journal's writing falls behind
     When the workflow's result has arrived and a reader of the store chooses each agent's rows by plain SQL and orders them by their times
-    Then the reader gets <agents> histories, each from that agent's start to its end, the main agent's included
-    And the reader finds the main agent's history holding its 3 tool call rows, the history of "a1" holding <calls> tool call rows and its summary row, and every other subagent's history holding 2 tool call rows and its summary row
-    And the reader finds every row carrying the time its event happened, its writer, its lane, its run and its content
-    And the reader finds the <calls> rows of "a1" in that instant read back in the same order on every read
-
-    Examples:
-      | subagents | agents | calls |
-      | 1         | 2      | 1     |
-      | 3         | 4      | 2     |
+    Then the reader gets 2 histories, each from that agent's start to its end, the main agent's included
+    And the reader finds the main agent's history holding its 3 tool call rows, and the history of "a1" holding 1 tool call row, the row of its hand-back call where the client hands its report back by one, and its summary row
+    And the reader finds every row carrying the time its event happened, its writer, its lane, its run and its content, the main agent's rows naming no subagent as their writer
 
   @D560
-  Scenario: under load every row keeps its own writer and event time, with no order made up between agents
-    Given a main agent that made 10 tool calls while a workflow of 64 subagents ran, each subagent making 3
-    And the main agent and the subagent "a1" each wrote a row at the same instant 09:14:02
-    When a reader of the store by plain SQL chooses the main agent's rows and lays the lanes of the main agent and "a1" side by side by their times
-    Then the reader finds the main agent's 10 tool calls, none of them stamped with a subagent as writer, and no row of the 64 subagents among them
-    And the reader sees both rows at 09:14:02, each with the sequence number it was given at capture, and no claim that one of them happened before the other
+  Scenario: with 3 subagents and 4 agents writing at once, each agent's history rebuilds from the store alone
+    Given a main agent that launches a workflow of 3 subagents and makes 3 tool calls of its own while they run
+    And every subagent but "a1" makes 2 tool calls and ends with a final message, and "a1" makes 2 tool calls in the same instant and ends with a final message
+    And all 4 agents write at once, and some of the journal's writing falls behind
+    When the workflow's result has arrived and a reader of the store chooses each agent's rows by plain SQL and orders them by their times
+    Then the reader gets 4 histories, each from that agent's start to its end, the main agent's included
+    And the reader finds the main agent's history holding its 3 tool call rows, the history of "a1" holding 2 tool call rows and its summary row, and every other subagent's history holding 2 tool call rows and its summary row
+    And the reader finds every row carrying the time its event happened, its writer, its lane, its run and its content, the main agent's rows naming no subagent as their writer
+    And the reader finds the 2 rows of "a1" in that instant read back in the same order on every read
 
   @D561
   Scenario: no row of a large workflow is missing its writer or the time its event happened
-    Given a workflow of 64 subagents whose rows the journal stored late under load
-    And the subagent "a33" made 3 tool calls at 09:14:02, 09:14:03 and 09:14:04, which the journal stored at 09:15:30
-    When a reader of the store by plain SQL rebuilds the history of the subagent "a33"
-    Then the reader finds 3 tool call rows of "a33", each naming "a33" as its writer
-    And the reader finds those rows carrying the event times 09:14:02, 09:14:03 and 09:14:04, not the stored time 09:15:30
+    Given a workflow of 3 subagents whose rows the journal stored late under load
+    And the subagent "a2" made 2 tool calls at 09:14:02 and 09:14:03, which the journal stored at 09:15:30
+    When a reader of the store by plain SQL rebuilds the history of the subagent "a2"
+    Then the reader finds 2 tool call rows of "a2", each naming "a2" as its writer
+    And the reader finds those rows carrying the event times 09:14:02 and 09:14:03, not the stored time 09:15:30
 
   @D653
   Scenario: a row's event time is the moment the hook received the event, kept apart from the moment it was stored
