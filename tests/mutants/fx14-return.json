@@ -1,0 +1,92 @@
+[
+ {
+  "name": "fx14-return D1360 [1]: a hand-back after the subagent's own stop is refused, so the first stop's text stays its summary",
+  "file": "src/subagent-endings.ts",
+  "find": "AND ended IS NULL AND (stopped_at IS NULL${afterStop})`)",
+  "replace": "AND ended IS NULL AND (stopped_at IS NULL)`)",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [2]: the stop after the hand-back is not told from any other, so the lane holds two summaries",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "stop.stopBeforeHandback !== null && reportSrc === 'reply' ? stop.stopBeforeHandback : null",
+  "replace": "false ? stop.stopBeforeHandback : null",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [3]: the first stop's drained summary row is left a summary",
+  "file": "src/subagent-endings.ts",
+  "find": "SET metadata_json = json_remove(metadata_json, '$.kind'), updated_at = ?",
+  "replace": "SET metadata_json = metadata_json, updated_at = ?",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [4]: the first stop's still-staged summary row is left a summary",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE staging SET kind = NULL WHERE",
+  "replace": "`UPDATE staging SET kind = kind WHERE",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "still staged at its second stop",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [5]: the lane stays ended at its first stop, before its hand-back",
+  "file": "src/subagent-endings.ts",
+  "find": "db.prepare(\"UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "replace": "db.prepare(\"UPDATE session_registry SET stopped_at = stopped_at + 0 * ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [5b]: the lane stays ended at its first stop (the continuity row)",
+  "file": "src/subagent-endings.ts",
+  "find": "db.prepare(\"UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "replace": "db.prepare(\"UPDATE session_registry SET stopped_at = stopped_at + 0 * ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an Agent-tool subagent still working is left not yet ended",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [6]: the hand-back after the stop is not read as the summary (the continuity row's Then)",
+  "file": "src/subagent-endings.ts",
+  "find": "AND ended IS NULL AND (stopped_at IS NULL${afterStop})`)",
+  "replace": "AND ended IS NULL AND (stopped_at IS NULL)`)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an Agent-tool subagent still working is left not yet ended",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [7]: the first stop's text is dropped from the lane instead of kept as its history",
+  "file": "src/subagent-endings.ts",
+  "find": "SET metadata_json = json_remove(metadata_json, '$.kind'), updated_at = ?",
+  "replace": "SET metadata_json = json_set(metadata_json, '$._writer_agent_id', 'gone'), updated_at = ?",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [8]: a structured reply after a stop is held as a hand-back is (T5 guard)",
+  "file": "src/subagent-endings.ts",
+  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? registryColumns(db) : null",
+  "replace": "const cols = registryColumns(db)",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "a held reply is released wherever the subagent ends",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [9]: a workflow lane's hand-back after its stop is held (T5 guard)",
+  "file": "src/subagent-endings.ts",
+  "find": "OR (stopped_at <= ? AND workflow_run IS NULL AND",
+  "replace": "OR (stopped_at <= ? AND",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "a held reply is released wherever the subagent ends",
+  "note": "fx14-return, 2026-11-28"
+ }
+]
