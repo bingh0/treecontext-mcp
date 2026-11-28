@@ -1,0 +1,11 @@
+[
+ {
+  "name": "fx14-tidy D908 guard: a resume of a session found gone is read as a /restart",
+  "file": "src/session-ends.ts",
+  "find": "  return row !== undefined && row.ended === null\n}",
+  "replace": "  return row !== undefined && (row.ended === null || row.ended === 'gone')\n}",
+  "test": "tests/hooks/session-start-restart.test.ts",
+  "filter": "found gone",
+  "note": "fx14-tidy, 2026-11-28; review5-clear NOTE 1"
+ }
+]
