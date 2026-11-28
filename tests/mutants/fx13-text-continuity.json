@@ -88,5 +88,14 @@
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "when a workflow's result carrying the replies of 3 subagents arrives with no subagent start or stop event, the doctor",
   "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D570 row 1 (D1301): the Given names a client version that is not the recording's own (S12)",
+  "file": "features/journal-workflow-continuity.feature",
+  "find": "    Given a client release, version \"2.1.328\", stops doing one of the things the journal rests on",
+  "replace": "    Given a client release, version \"7.7.7\", stops doing one of the things the journal rests on",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "when a launch's result carries no run id, the doctor and the status say",
+  "note": "fx13-text-continuity fix round, 2026-11-28"
  }
 ]

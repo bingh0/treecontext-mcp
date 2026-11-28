@@ -323,11 +323,15 @@ function replaySilent(w: WorkflowContinuityWorld, agents: number, taking: TakenO
   expect(new Set(starts.map((e) => e['agent_id'])).size).toBe(agents)
   expect(stops).toHaveLength(agents)
   const { events, taken } = recordedSessionWithout(rec!.version, rec!.file, taking)
-  // The client's version, where the Given names one: the first entry of the
-  // session's transcript, at the path the replayed events carry.
+  // The client's version, where the Given names one: the recording's own
+  // (D1301), the release it was recorded under (`rec.version`, the folder and
+  // the README's heading), never the scenario's literal. The Given has checked
+  // that the feature names that release. The first entry of the session's
+  // transcript carries it, at the path the replayed events carry.
   if (w.wcVersion) {
+    expect(w.wcVersion, `the feature names client version ${w.wcVersion}; the recording ${rec!.file} was made by ${rec!.version}`).toBe(rec!.version)
     const transcript = events.find((e) => typeof e['transcript_path'] === 'string')!
-    writeFileSync(replayedTranscriptPath(w, transcript, 'transcript_path'), `${JSON.stringify({ type: 'user', version: w.wcVersion, sessionId: transcript['session_id'] })}\n`)
+    writeFileSync(replayedTranscriptPath(w, transcript, 'transcript_path'), `${JSON.stringify({ type: 'user', version: rec!.version, sessionId: transcript['session_id'] })}\n`)
   }
   const fired = replayRecordedSession(w, events)
   const silenced = (Array.isArray(taking) ? taking : [taking]).some((t) => 'events' in t)

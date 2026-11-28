@@ -4087,7 +4087,7 @@ D524 2026-11-16 [I>V]
   resp:  it is one run, launched twice: the same run is reopened by the relaunch and closed again when the result arrives, and reads as launched twice with the moment of each; the replayed subagents keep the lanes and summaries they already have and nothing of theirs is written a second time; the subagent that ran is handled as a piece of work started again, as `D523` has it; the line beside the result says how many subagents were replayed from saved results and how many ran [I>V]
   why:   {3}, {2} and {1} are the example run of `D487` with a subagent on each side of the stop; the spread, a relaunch in which every subagent is replayed and one in which none is, is asked later in coverage forcing [I>V]
   sib:   none -- a relaunch that doubles the lanes of subagents that never ran again, or a result whose reader cannot tell fresh work from replayed, is what this prevents, not a behaviour
-  spread: a relaunch with <replayed> replayed and <ran> run again reads as one run launched twice
+  spread: a relaunch before any list without it settles the earlier launch's <working> unfinished subagents at the relaunch
   serves: N33 N34 N35
   touches: D487 D496 D498 D517 D519 D523 D504
 # roads not taken: two runs, linked, the relaunch listing only what ran; one run with the relaunch unmarked
@@ -7839,7 +7839,7 @@ D1307 2026-11-28 [I>V]
   ->     structural
   serves: N33 N34 N35
   touches: D524 D616
-# the owner's answer of 2026-11-28 to item 3.14 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `workflow-relaunched-twice-none-replayed` (2.1.328), which stops and relaunches twice
+# the owner's answer of 2026-11-28 to item 3.14 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `workflow-relaunched-twice-none-replayed` (2.1.328), which stops and relaunches twice; the fix round of the same day amends the `spread:` line of `D524`, which named the outline of replayed and run again that D1307 took apart (its one remaining row is a plain scenario, and the guard against a one-row outline allows no other form), to the outline of `D616`, whose rows run the relaunch at 0 and at 1 finished of 3
 
 D1308 2026-11-28 [I>V]
   resp:  the moment of each launch of a relaunched run is in the read of the run, and the line beside the result says only how many launches there were with the counts of subagents replayed and run again; the line stays short and does not give each launch's moment [I>V]
