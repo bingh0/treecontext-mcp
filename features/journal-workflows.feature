@@ -295,7 +295,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     Then an agent that reads the run sees "a1" ended with a summary, and "a2" and "a3" each "ended without a stop event", settled at the moment the workflow finished
     And the agent sees none of the 3 reading as running
     And a reader of the store by plain SQL finds the lane of "a3" still holding its <calls> tool call rows
-    And an agent that reads the lane of "a2" sees it hold no row and say it is empty
+    And an agent that reads the lane of "a2" sees it hold one row, the command the client refused, with the client's words as its output, and no other row
     And a reader of the store by plain SQL finds no summary row for "a2"
     And a reader of the store by plain SQL finds no summary row for "a3", its transcript ending with the result of its last tool call and holding no final message
     And an agent that reads the run sees "a2" and "a3" each as having no summary because it ended without a stop event

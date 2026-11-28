@@ -8246,3 +8246,10 @@ D1383 2026-11-28 [I>V] amends D1326
   serves: N33 N34 N35
   touches: D1326 D491 D524 D1332
 # the coordinator's brief of round 6 for the owner's item 1.2 (his words in `D1326`: "i read every single one, and none of them stand out as being unreasonable from your recommendation"), the way `D1332` dropped the half of its scenario that no recording holds; the reviewer's question Q2 of `review5-text-reading.md` asked it; restates `D1326` whole without the second run; the three subagents' labels and the moment last heard from are reworded under `D693` to what `terminal-clear-with-subagents-running` (2.1.330) holds
+
+D1400 2026-11-28 [I]
+  resp:  in the scenario of a turn-limited subagent and one that ended before any call, the lane of the subagent that was refused the command it was told to run holds one row, the command the client refused, with the client's words as its output, and no other row; it makes no tool call in the sense of no tool call that ran, and the journal keeps the refused command as its own row from the client's account of the batch, as `D401` rules for any call the client resolves without an event of its own; the earlier sentence, that an agent reading the lane sees it hold no row and say it is empty, is no longer the scenario's [I]
+  ->     boundary
+  serves: N33 N35
+  touches: D1281 D401 D494 D693
+# the builder's proposal of unit fx17-workflows (debt round 7) for the owner's read, item 1 of the unit; the recording `r10-unstopped-plus-turn-limited` (2.1.332) shows the client refusing a bare `sleep 30` with no event of its own and carrying the call and its "Blocked: standalone sleep 30" error in the PostToolBatch of the subagent (line 14 of the first launch), which the build journals as `D401` rules; `D1281` reworded the subagent's story and left the "no row, empty" Then of the first draft standing, which contradicts `D401`; the reviewer of round 7's first unit (`review8-bind.md`, R3) recommended this wording, and the build follows `D401`; the promise is not made smaller: the lane's reading is stated more, not less (the row, its words, and no other row)
