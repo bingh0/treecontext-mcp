@@ -668,8 +668,14 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // the main agent's turn ends (its Stop, line 10) after all three
     // starts, so every later call of the session reads as one the journal
     // cannot tell apart (concurrent, D646) and no search is answered as a
-    // default subagent's own; it waits for a recording whose main agent is
-    // silent from a subagent's start to its search.
+    // default subagent's own. The recording r-search (2.1.332, ingested by
+    // unit fx11-search) shows this is the client's ordinary order, not a
+    // gap in the recordings: the main agent sends events of its own after
+    // every subagent's start, so the rule in resolveWriter
+    // (src/persistence/session-registry.ts) never tells a subagent's search
+    // apart. D545's rows and the R-search rows wait on a way to name the
+    // caller (the owner's decision); tests/search-caller-recorded.test.ts
+    // is the canary that turns when one is built.
     scenarios: [
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
       "the line beside a run's result names the subagents worth a look and counts the rest",

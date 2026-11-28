@@ -699,7 +699,7 @@
 {"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `Plan` is stored with one line on its reach [3]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the built-in type `general-purpose` is stored with one line on its reach [1]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief addressed to the role \"workflow-subagent\" is refused with the reason and the way to brief a workflow","status":"passed"}
-{"file":"features/journal-workflow-briefs.feature","title":"a brief for `general-purpose` reaches its subagents outside a workflow and inside one","status":"unbound"}
+{"file":"features/journal-workflow-briefs.feature","title":"a brief for `general-purpose` reaches its subagents outside a workflow and inside one","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief for a custom agent type draws no line on a built-in type's reach","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a brief stays in effect across sessions and workflow launches until its run is closed","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"a briefed subagent of a workflow is registered in both the workflow's run and its brief's run","status":"passed"}
@@ -817,7 +817,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, the label of the subagent \"s2\", reads \"label unknown\" [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, the prompt of the subagent \"s2\", reads as unknown [3]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, which subagents the inner workflow of \"s2\" started, reads as unknown [4]","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"install wires the client's session-end event and its failure event","status":"failed"}
+{"file":"features/journal-workflow-continuity.feature","title":"install wires the client's session-end event and its failure event","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"of 0 lanes with a tied reply and 0 without one, the tied are given the reply as their summary [1]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"of 0 lanes with a tied reply and 1 without one, the tied are given the reply as their summary [3]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"of 1 \"unnamed\" runs, 0 are named from the records once and 1 read \"never identified\" [2]","status":"passed"}
@@ -851,12 +851,12 @@
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent asking by name reaches its run's other subagents or the whole store","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent in a workflow of 3 searches its own lane and its launch","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent's search does not return every default subagent of every workflow","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"a harness reads a workflow's run by the means it reads its own","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a harness reads a workflow's run by the means it reads its own","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a match held only in a subagent's trail does not come back as a bare empty result","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a match only in a trail of a run of 3 leaves breadcrumbs naming the 1 lane that holds it","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a run of 1 launched subagent counts the 1 the journal saw start, and says so","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a run of 1 subagents names the 0 without a stop, the 0 under a brief and the 0 workers [1]","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"a read of a run of 3 subagents names the 1 without a stop, the 1 under a brief and the 1 workers [2]","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a read of a run of 3 subagents names the 1 without a stop, the 1 under a brief and the 1 workers [2]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a run says what the journal saw of each subagent","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a run too large to list counts the subagents that ended with a summary and says how to read them","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"a read of a small run lists the subagents that ended with a summary by pointer, never by text","status":"passed"}
@@ -878,7 +878,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"subagents not yet ended past the packet's limit are counted, the chapter and the bookmark kept whole","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the breadcrumbs and the count line go to a session's own agent and to no subagent","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the briefs give way first, to one line","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"the line beside a result says when the journal was down or cannot be read","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"the line beside a result says when the journal was down or cannot be read","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a run's result names the subagents worth a look and counts the rest","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result of a run of 1 subagents counts 1 with a summary and 0 without a stop [1]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result of a run of 3 subagents counts 2 with a summary and 1 without a stop [2]","status":"passed"}
