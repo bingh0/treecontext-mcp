@@ -20,7 +20,11 @@
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
-import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '../standins.js'
+import { openRunWorld } from '../run-world.js'
+import { mcpOver } from '../world.js'
+import { type TicketFields } from '../../../src/ticket.js'
+import { runInvocationsOf } from '../../../src/worker-starts.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker } from '../standins.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf } from '../../../src/workflow-runs.js'
 import { replayedCountOf } from '../../../src/hooks/workflow-result.js'
 import { legPointerFor } from '../../../src/hooks/post-tool-door.js'
@@ -80,6 +84,112 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
     const line = oneLineBeside(w)
     for (const id of w.x13!.starts) expect(line, `the line names ${id}`).not.toContain(id)
     expect(line).not.toContain('Worth a look')
+  })
+
+  // ── D498: a reviewer under a brief with a worker, a default subagent, a
+  // subagent limited to 1 turn ─────────────────────────────────────────────
+  // r-mix (2.1.332), replayed as journal-workflow-reading-fx11-mix replays it
+  // (D522's row of 3 subagents): the recorded worker session is left out and
+  // the worker run through the door this build ships at the moment of the
+  // call; the recorded brief and the reviewer's checkpoint are made through
+  // this build's server at their recorded moments (D802's bridge).
+  const MIX = { version: '2.1.332', file: 'r-mix.ndjson' }
+  const mixAgents = (events: Events): Record<'reviewer' | 'default' | 'limited', string> => {
+    const typeOf = (t: string): string => String(events.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === t)!['agent_id'])
+    return { reviewer: typeOf('reviewer'), default: typeOf('workflow-subagent'), limited: typeOf('limited1') }
+  }
+
+  reg.define(/^the workflow run "r7" of (3) subagents: "agent-a01" labeled "(s1)", a reviewer working under a brief of the run "login-rework", which writes checkpoint number (1) under the key "login-form" there, starts (1) headless worker and ends with a summary$/, async (w: Fx13World, n: unknown, label: unknown, _num: unknown, _workers: unknown) => {
+    const wf = recordedWorkflow(MIX.file, MIX.version)
+    const events = wf.events
+    const agents = mixAgents(events)
+    const { starts, stopped } = idsOf(events)
+    expect(starts).toHaveLength(Number(n))
+    expect(stopped).toContain(agents.reviewer)
+    // The reviewer's label, from the client's own journal of the run.
+    expect(wf.label).toBe('wmix')
+    const skip = new Set(events.filter((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt'] ?? '').startsWith('treecontext: you are ')).map((e) => String(e['session_id'])))
+    expect(skip.size, 'the recording holds one worker session').toBe(1)
+    const callAt = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === agents.reviewer && e['tool_name'] === 'Bash' && /\btreecontext run\b/.test(String((e['tool_input'] as Record<string, unknown>)['command'])))
+    expect(callAt, 'the reviewer started the worker with treecontext run').toBeGreaterThan(-1)
+    const inv = runInvocationsOf(String((events[callAt]!['tool_input'] as Record<string, unknown>)['command']))
+    expect(inv).toHaveLength(1)
+    const ticket: TicketFields = { run: inv[0]!.run!, role: inv[0]!.role!, noKey: true, parent: { id: inv[0]!.parent! } }
+    const recordedWorker = /\(session (worker-[0-9a-f]+)[,)]/.exec(String((events[callAt]!['tool_response'] as Record<string, unknown>)['stdout']))![1]!
+    const briefAt = events.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' && (e['tool_input'] as { metadata?: Record<string, unknown> }).metadata?.['kind'] === 'brief')
+    expect((events[briefAt]!['tool_input'] as { metadata: Record<string, unknown> }).metadata).toMatchObject({ brief_for: 'reviewer', run: 'login-rework', key: 'login-form' })
+    const checkpointAt = events.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['agent_id'] === agents.reviewer && e['tool_name'] === 'mcp__treecontext__treecontext_insert')
+    expect(checkpointAt).toBeGreaterThan(callAt)
+    Object.assign(w, { run: wf.run, label: wf.label, events, resultAt: wf.resultLine })
+    w.x13 = { events, starts, stopped, unstopped: starts.filter((id) => !stopped.includes(id)) }
+    ;(w as Fx13World & { mix13?: Record<string, string> }).mix13 = { ...agents, labelOfReviewer: String(label) }
+    await openRunWorld(w, { sessionStart: false })
+    clientRunFilesBeside(w, MIX.version, wf.file)
+    const main = String(events[0]!['session_id'])
+    const client = await mcpOver(w, { ccSessionId: main, projectDir: w.proj! })
+    delete w.client
+    delete (w as { clientSession?: unknown }).clientSession
+    const replies: Record<string, string> = {}
+    let from = 0
+    const upTo = (to: number, bridge: Record<string, string> = {}): void => {
+      const start = from
+      replayRecordedSession(w, events, { lines: (l, e) => l >= start && l <= to && !skip.has(String(e['session_id'])), insertReplies: replies, doorWorkerSessions: bridge })
+      from = Math.max(from, to + 1)
+    }
+    const insert = async (line: number): Promise<void> => {
+      upTo(line)
+      const pre = events[line]!
+      const res = await client.callTool({ name: 'treecontext_insert', arguments: pre['tool_input'] as Record<string, unknown>, _meta: { 'claudecode/toolUseId': String(pre['tool_use_id']) } }) as { content: Array<{ type: string; text: string }> }
+      replies[String(pre['tool_use_id'])] = res.content[0]!.text
+    }
+    await insert(briefAt)
+    await drainStaging(w)
+    upTo(callAt - 1)
+    const out = await runWorker(w, { spawner: 'wrapper', ticket, prompt: 'Reply with only the word ok.', plan: { first: { notes: 1, label: 'worker note', print: 'ok' } } }, 'worker-1')
+    expect(out.exitCode, out.stderr).toBe(0)
+    upTo(checkpointAt - 1, { [recordedWorker]: out.sessionId! })
+    await insert(checkpointAt)
+    await drainStaging(w)
+    upTo(wf.resultLine - 1)
+    await drainStaging(w)
+  })
+
+  reg.define(/^"agent-a02" labeled "(s2)", a default subagent that ends with a summary$/, (w: Fx13World, label: unknown) => {
+    const x = w.x13!
+    const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
+    expect(x.stopped).toContain(a['default']!)
+    expect(String(label)).toBe('s2')
+  })
+
+  reg.define(/^"agent-a03" labeled "(s3)", of a type limited to 1 turn, which makes (1) tool call and ends without a stop event$/, (w: Fx13World, label: unknown, calls: unknown) => {
+    const x = w.x13!
+    const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
+    expect(x.unstopped).toEqual([a['limited']!])
+    expect(x.events.filter((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === a['limited'])).toHaveLength(Number(calls))
+    expect(String(label)).toBe('s3')
+  })
+
+  reg.define(/^the main agent receives beside the result one line that counts (3) subagents, (2) ended with a summary, (0) stopped leaving no summary and (1) ended without a stop event$/, (w: Fx13World, total: unknown, withSummary: unknown, noSummary: unknown, noStop: unknown) => {
+    expect(oneLineBeside(w)).toContain(`: ${String(total)} subagents, ${String(withSummary)} ended with a summary, ${String(noSummary)} stopped leaving no summary, ${String(noStop)} ended without a stop event;`)
+  })
+
+  reg.define(/^that line counts (1) worker apart from the (3) subagents$/, (w: Fx13World, workers: unknown, _total: unknown) => {
+    expect(oneLineBeside(w)).toContain(`; ${String(workers)} worker apart from them.`)
+  })
+
+  reg.define(/^that line names "agent-a03" with the label "(s3)" and (1) tool call in its lane$/, (w: Fx13World, label: unknown, calls: unknown) => {
+    const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
+    expect(oneLineBeside(w)).toContain(`"${a['limited']}" (label "${String(label)}") ended without a stop event, ${String(calls)} tool call in its lane`)
+  })
+
+  reg.define(/^that line names "agent-a01" with the run "login-rework" and the checkpoint number (1) it wrote there$/, (w: Fx13World, num: unknown) => {
+    const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
+    expect(oneLineBeside(w)).toMatch(new RegExp(`"${a['reviewer']}"[^;]*, under the brief of the run "login-rework" and the key "login-form", writing checkpoint ${String(num)} there`))
+  })
+
+  reg.define(/^that line does not name "agent-a02"$/, (w: Fx13World) => {
+    const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
+    expect(oneLineBeside(w)).not.toContain(`"${a['default']}"`)
   })
 
   // ── D498: a relaunch's line ────────────────────────────────────────────
