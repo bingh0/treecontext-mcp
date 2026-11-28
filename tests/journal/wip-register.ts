@@ -261,7 +261,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "when the result of 1 subagent of 1 tool call arrives, its line counts the whole run",
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
       "no row of a headless run appears only when a later session starts",
-      "a structured reply or a plain final message is the subagent's summary, found through the run",
       "a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",

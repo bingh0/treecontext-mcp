@@ -912,6 +912,29 @@ itself, and among rows the rule must take out the script keeps those two lines
 and nothing else. The one scenario that reads it is `a subagent whose last act
 was a structured reply is never left without a summary row`.
 
+`headless-two-replies.ndjson` (script `drive/scenarios/headless-two-replies.py`,
+typed by a script as the others of this section are, D1223; headless,
+`claude -p --model haiku --allowedTools=Workflow`, no permission bypass flag).
+19 lines, 1 session (`14dd6fe0`). A workflow `wtwo` (run `wf_14b236a3-9c1`) of 2
+`workflow-subagent`: `a1` (schema `{verdict}`) wrote the text "checking the
+login form." and then, as its last act, called `StructuredOutput` with
+`verdict` "CSRF token mismatch" (`PreToolUse` 11, `PostToolUse` 12); its
+`SubagentStop` (14) carries no `last_assistant_message`; `a2` (no schema) called
+no tool and ended with the plain final message "no issues found" (its
+`SubagentStop` 10 carries it); the notification arrives (15) after both stops.
+Scrubbed as above; the prompt, the closing messages and every tool payload were
+read in full: the probe's own words only. Beside it,
+`run-files/headless-two-replies/14dd6fe0-.../`: the run record
+`workflows/wf_14b236a3-9c1.json`, `subagents/workflows/wf_14b236a3-9c1/journal.jsonl`,
+and the two subagents' transcripts `agent-a2b1b3bbc45201d64.jsonl` (`a1`: two
+rows, the remark and the call of `StructuredOutput`) and
+`agent-ad0db45695b9302c2.jsonl` (`a2`: one row, its final message), both
+**DERIVED, not the client's whole files** the same way as
+`headless-remark-reply`'s (`derive-remark-transcript.mjs`, lines taken out and
+nothing else; the whole transcripts carry the account's own instructions in
+their request rows). The one scenario that reads them is `a structured reply or
+a plain final message is the subagent's summary, found through the run`.
+
 `run-files/r10-unstopped-plus-turn-limited/0b73c90b-.../subagents/workflows/<runId>/agent-<id>.jsonl`
 (four files: the refused subagent `a2` and the turn-limited `a3` of each of the
 two runs) are likewise **DERIVED, not the client's whole files** (D494): the

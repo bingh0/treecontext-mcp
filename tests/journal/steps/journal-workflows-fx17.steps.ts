@@ -18,6 +18,11 @@ import {
   type WorkflowsWorld, type LaneOfRead, sql, agentReadsRunWhole, laneOfRead, recordedWorkflow, runFileLabels, hookClockAt, yesterdayAt,
 } from './journal-workflows.steps.js'
 import { startContext } from '../run-world.js'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { RECORDED_HOOK_EVENTS } from '../standins.js'
+import { OUTCOME_WITH_SUMMARY } from '../../../src/subagent-endings.js'
+import { namedByLabel, replayUntilResult } from './journal-workflows.steps.js'
 
 interface BatchCall { tool_name: string; tool_input: Record<string, unknown>; tool_response: unknown; tool_use_id: string }
 
@@ -252,6 +257,113 @@ export const workflowsFx17Definer = (reg: Registry<WorkflowsWorld>): void => {
       expect(context, `${id}: the hook emitted a context`).not.toBeNull()
       const lines = context!.split('\n').filter((l) => /need not run/i.test(l))
       expect(lines, `${id}: exactly one line says it need not run the routine`).toEqual([WORKFLOW_SUBAGENT_START_LINE])
+    }
+  })
+
+  // ── D492: a structured reply or a plain final message is the summary, found through the run ──
+  // headless-two-replies (2.1.332, script drive/scenarios/headless-two-replies.py,
+  // headless): a workflow `wtwo` of 2, "a1" (schema {verdict}) writes a remark
+  // then gives its structured reply, "a2" (no schema) ends with a plain final
+  // message. The subagents' transcripts are the DERIVED files the README names.
+  const TWO = 'headless-two-replies.ndjson'
+  const VERSION = '2.1.332'
+  const transcriptOf = (w: WorkflowsWorld, id: string): Array<{ type: string; text?: string; name?: string; input?: unknown }> => {
+    const session = String(w.wf!.events.find((e) => e['hook_event_name'] === 'SessionStart')!['session_id'])
+    const file = join(RECORDED_HOOK_EVENTS, VERSION, 'run-files', TWO.replace(/\.ndjson$/, ''), session, 'subagents', 'workflows', w.wf!.run, `agent-${id}.jsonl`)
+    return readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((l) => (JSON.parse(l) as { message: { content: Array<{ type: string; text?: string; name?: string; input?: unknown }> } }).message.content)
+  }
+  const runResult = (w: WorkflowsWorld, id: string): unknown => {
+    const session = String(w.wf!.events.find((e) => e['hook_event_name'] === 'SessionStart')!['session_id'])
+    const file = join(RECORDED_HOOK_EVENTS, VERSION, 'run-files', TWO.replace(/\.ndjson$/, ''), session, 'subagents', 'workflows', w.wf!.run, 'journal.jsonl')
+    const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { type: string; agentId?: string; result?: unknown })
+    const mine = rows.filter((r) => r.type === 'result' && r.agentId === id)
+    expect(mine, `the client's run file holds one result for ${id}`).toHaveLength(1)
+    return mine[0]!.result
+  }
+  const summariesOf = (w: WorkflowsWorld, id: string): Array<{ text: string }> => sql(w, "SELECT CAST(content AS TEXT) AS text FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'", id)
+
+  reg.define(/^a workflow whose script asks the subagent "(a1)" for a structured reply$/, async (w: WorkflowsWorld, a1: unknown) => {
+    w.wf = recordedWorkflow(TWO, VERSION)
+    w.named = namedByLabel(VERSION, w.wf, ['a1', 'a2'])
+    const script = String((w.wf.events[w.wf.launchLine - 1]!['tool_input'] as Record<string, unknown>)['script'])
+    const agents = [...script.matchAll(/agent\('[^']*', \{([^}]*)\}/g)].map((m) => m[1]!)
+    expect(agents.map((x) => [/label: '(\w+)'/.exec(x)![1], /schema: S/.test(x)])).toEqual([['a1', true], ['a2', false]])
+    expect(String(a1)).toBe('a1')
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, VERSION, w.wf.file)
+  })
+
+  reg.define(/^"(a1)" first writes the remark "(checking the login form\.)" and then gives the structured reply with the field "(verdict)" set to "(CSRF token mismatch)"$/, (w: WorkflowsWorld, a1: unknown, remark: unknown, field: unknown, value: unknown) => {
+    const id = w.named![String(a1)]!
+    const t = transcriptOf(w, id)
+    expect(t.map((b) => (b.type === 'text' ? b.text : b.name))).toEqual([String(remark), 'StructuredOutput'])
+    expect(t[1]!.input).toEqual({ [String(field)]: String(value) })
+    const mine = w.wf!.events.filter((e) => e['agent_id'] === id)
+    expect(mine.filter((e) => e['hook_event_name'] === 'PostToolUse').map((e) => e['tool_name'])).toEqual(['StructuredOutput'])
+    expect(mine.find((e) => e['hook_event_name'] === 'SubagentStop')!['last_assistant_message'], 'its stop carries no message').toBeUndefined()
+    expect(JSON.stringify(mine).includes(String(remark)), 'no hook event of the subagent holds the remark').toBe(false)
+  })
+
+  reg.define(/^the subagent "(a2)" ends with the final message "(no issues found)" and no structured reply$/, (w: WorkflowsWorld, a2: unknown, message: unknown) => {
+    const id = w.named![String(a2)]!
+    const mine = w.wf!.events.filter((e) => e['agent_id'] === id)
+    expect(mine.filter((e) => e['hook_event_name'] === 'PostToolUse' || e['hook_event_name'] === 'PreToolUse'), 'it called no tool, the structured reply included').toEqual([])
+    expect(mine.find((e) => e['hook_event_name'] === 'SubagentStop')!['last_assistant_message']).toBe(String(message))
+    expect(transcriptOf(w, id).map((b) => [b.type, b.text])).toEqual([['text', String(message)]])
+    expect(runResult(w, id)).toBe(String(message))
+  })
+
+  reg.define(/^"(?:a1)" and "(?:a2)" stop$/, async (w: WorkflowsWorld) => {
+    const stops = w.wf!.events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStop' && Object.values(w.named!).includes(String(e['agent_id'])) ? [i] : []))
+    expect(stops).toHaveLength(2)
+    expect(Math.max(...stops)).toBeLessThan(w.wf!.resultLine)
+    replayUntilResult(w)
+    await drainStaging(w)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the summary row of "(a1)" holding that structured reply whole, byte for byte as the script received it$/, (w: WorkflowsWorld, a1: unknown) => {
+    const rows = summariesOf(w, w.named![String(a1)]!)
+    expect(rows).toHaveLength(1)
+    // The script received the reply as the client's run file holds it, and the reply call's own input is the same.
+    const reply = w.wf!.events.find((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === w.named![String(a1)] && e['tool_name'] === 'StructuredOutput')!
+    expect(rows[0]!.text).toBe(JSON.stringify(runResult(w, w.named![String(a1)]!)))
+    expect(rows[0]!.text).toBe(JSON.stringify(reply['tool_input']))
+    expect(rows[0]!.text).toBe('{"verdict":"CSRF token mismatch"}')
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the remark "(checking the login form\.)" in the lane of "(a1)" as part of its history$/, (w: WorkflowsWorld, remark: unknown, a1: unknown) => {
+    const rows = sql<{ kind: string | null; text: string }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind, CAST(content AS TEXT) AS text FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-remarks'", w.named![String(a1)]!)
+    expect(rows.map((r) => r.text)).toEqual([String(remark)])
+  })
+
+  reg.define(/^the reader finds the summary row of "(a1)" not holding the remark$/, (w: WorkflowsWorld, a1: unknown) => {
+    const rows = summariesOf(w, w.named![String(a1)]!)
+    expect(rows).toHaveLength(1)
+    // The row is the reply and nothing else: its text parses to the one field the reply gave.
+    expect(JSON.parse(rows[0]!.text)).toEqual({ verdict: 'CSRF token mismatch' })
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the summary row of "(a2)" holding "(no issues found)"$/, (w: WorkflowsWorld, a2: unknown, text: unknown) => {
+    expect(summariesOf(w, w.named![String(a2)]!).map((r) => r.text)).toEqual([String(text)])
+  })
+
+  reg.define(/^an agent that reads the run sees "(a1)" and "(a2)" listed as ended with a summary$/, async (w: WorkflowsWorld, ...names: unknown[]) => {
+    w.runRead = await agentReadsRunWhole(w, w.wf!.run)
+    const lanes = (w.runRead['lanes'] ?? []) as LaneOfRead[]
+    expect(lanes).toHaveLength(names.length)
+    for (const n of names) expect(laneOfRead(w, String(n)).outcome, String(n)).toBe(OUTCOME_WITH_SUMMARY)
+  })
+
+  reg.define(/^the agent, following each summary's pointer, reaches the structured reply as the summary of "(a1)" and "(no issues found)" as the summary of "(a2)"$/, async (w: WorkflowsWorld, a1: unknown, text: unknown, a2: unknown) => {
+    const client = w.client ?? await mcpOver(w)
+    const expected: Array<[string, string]> = [[String(a1), '{"verdict":"CSRF token mismatch"}'], [String(a2), String(text)]]
+    for (const [name, content] of expected) {
+      const lane = laneOfRead(w, name)
+      expect(lane.summary, `${name} has a summary pointer`).toEqual(expect.any(String))
+      const row = (parseTool(await client.callTool({ name: 'treecontext_export', arguments: { node_id: lane.summary! } }))['nodes'] as Array<{ content: string; metadata: Record<string, unknown> }>)[0]!
+      expect(row.content).toBe(content)
+      expect(row.metadata['_writer_agent_id']).toBe(w.named![name])
+      expect(row.metadata['kind']).toBe('subagent-summary')
     }
   })
 }

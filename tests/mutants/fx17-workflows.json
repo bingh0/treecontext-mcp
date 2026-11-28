@@ -214,5 +214,50 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "told to skip the orientation routine",
   "note": "fx17-workflows, 2026-11-28; D594 Then 3 (the one line saying it need not run the routine)"
+ },
+ {
+  "name": "fx17 D492: a structured reply is held with its text spread over lines, not as the script received it",
+  "file": "src/subagent-endings.ts",
+  "find": "!Array.isArray(input) ? JSON.stringify(input) : null),\n  SubagentHandback",
+  "replace": "!Array.isArray(input) ? JSON.stringify(input, null, 1) : null),\n  SubagentHandback",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "plain final message is the subagent",
+  "note": "fx17-workflows, 2026-11-28; D492 Then 1 (the summary row holds the reply whole, byte for byte); Then 3 (the summary row not holding the remark) is implied by Then 1's equality with the reply, so its row is this one and the next"
+ },
+ {
+  "name": "fx17 D492: the remark before a structured reply is not kept in the lane",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "      ? (transcript !== null ? remarksBeforeReply(",
+  "replace": "      ? (false && transcript !== null ? remarksBeforeReply(",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "plain final message is the subagent",
+  "note": "fx17-workflows, 2026-11-28; D492 Then 2 (the remark in the lane as history)"
+ },
+ {
+  "name": "fx17 D492: the summary row of a workflow subagent that ends with a plain message is not written",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "if (!report && typeof input['last_assistant_message'] === 'string' && input['last_assistant_message'].trim() !== '') {",
+  "replace": "if (!report && stop.workflowRun === null && typeof input['last_assistant_message'] === 'string' && input['last_assistant_message'].trim() !== '') {",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "plain final message is the subagent",
+  "note": "fx17-workflows, 2026-11-28; D492 Then 4 (the summary row of a2 holds its final message)"
+ },
+ {
+  "name": "fx17 D492: a subagent with a summary row reads as stopped leaving no summary",
+  "file": "src/subagent-endings.ts",
+  "find": "const summarized = e.summaryAt !== null && e.summaryAt >= life\n",
+  "replace": "const summarized = e.summaryAt !== null && e.summaryAt >= life + 1000000\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "plain final message is the subagent",
+  "note": "fx17-workflows, 2026-11-28; D492 Then 5 (listed as ended with a summary)"
+ },
+ {
+  "name": "fx17 D492: a lane's summary pointer names no row",
+  "file": "src/subagent-endings.ts",
+  "find": "reading.outcome === OUTCOME_WITH_SUMMARY ? summary.nodeId : null,",
+  "replace": "reading.outcome === OUTCOME_WITH_SUMMARY ? summary.nodeId.split('').reverse().join('') : null,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "plain final message is the subagent",
+  "note": "fx17-workflows, 2026-11-28; D492 Then 6 (following each pointer reaches the summary)"
  }
 ]
