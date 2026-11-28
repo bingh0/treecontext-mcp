@@ -107,7 +107,7 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
     const c = w.c14!
     // The client's latest event before the /clear: the main agent's Stop
     // lists the run's task with the status word.
-    const lastStop = [...w.events!.slice(0, w.events!.findIndex((e) => e['hook_event_name'] === 'SessionEnd' && e['reason'] === 'clear'))].reverse().find((e) => e['hook_event_name'] === 'Stop')!
+    const lastStop = w.events!.slice(0, w.events!.findIndex((e) => e['hook_event_name'] === 'SessionEnd' && e['reason'] === 'clear')).reverse().find((e) => e['hook_event_name'] === 'Stop')!
     const tasks = lastStop['background_tasks'] as Array<Record<string, unknown>>
     expect(tasks.map((t) => [t['type'], t['status']])).toEqual([['workflow', String(word)]])
     // The newest moment of the store's own rows of the three subagents:
@@ -160,8 +160,7 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
     // The run's one line holds its counts and the pointers it names.
     const section = w.packet!.split('\n').filter((l) => l.includes(`"${w.run!}"`) && l.includes('Not yet ended:'))
     expect(section, 'the run\'s line carries its counts and its names').toHaveLength(1)
-    // step-lint: allow unearned-absence -- tests/mutants/fx14-tidy.json row "fx14 D491: the packet's line of a run says the client's status word" makes the line say it and turns this red
-    for (const l of section) expect(l).not.toContain(String(word))
+    expect(section.join('\n')).not.toContain(String(word))
   })
 
   reg.define(/^the packet carries no status word for "r7"$/, (w: Fx14World) => {
@@ -179,7 +178,6 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
 
   reg.define(/^the packet counts (1) ended and names none of them, "agent-a01" among them$/, (w: Fx14World, ended: unknown) => {
     expect(runLineOf(w)).toContain(`, ${String(ended)} ended, `)
-    // step-lint: allow unearned-absence -- tests/mutants/fx14-tidy.json row "fx14 D491: the packet names the subagents that ended" makes the packet name the ended one and turns this red
     expect(w.packet).not.toContain(w.c14!.ids['agent-a01'])
   })
 
