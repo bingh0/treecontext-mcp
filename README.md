@@ -155,7 +155,7 @@ re-run it, Claude Code keeps summarising idle sessions.
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
 
-- The store's schema moves from 37 to 52 (migrations 038 to 052: all
+- The store's schema moves from 37 to 53 (migrations 038 to 053: all
   add to the schema, and 044, 045, 048, 049 and 050 also change rows already
   there) the first time a beta.5 server opens it, after the automatic
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
@@ -198,12 +198,14 @@ re-run it, Claude Code keeps summarising idle sessions.
   the journal's own records, and M were not", comes in the packet of the
   next session start that runs live (a start, resume or `/clear`, not a
   compaction), once. A store with no such run is told nothing.
-- Migrations 049 to 052: 049 finishes 045's step for a store that took an
+- Migrations 049 to 053: 049 finishes 045's step for a store that took an
   early 045 (a note whose writer was only a guess leaves the curated
   slot); 050 records which session holds a `/clear` line's open work
   (`carried_by`, `proc_from`) and carries the lines already in the store;
   051 keeps the moment of the newest list of background tasks a launch
-  answered to (`list_seen_at`); 052 rebuilds two triggers of 050. All
+  answered to (`list_seen_at`); 052 rebuilds two triggers of 050, and
+  053 a third, so an Agent-tool subagent registered after a `/clear`'s
+  link goes with the line as a workflow's does. All
   add to the schema; 049 and 050 also change rows already there, as 044,
   045 and 048 do; all run behind the same copy.
 - Between `install --force` and that first open, hooks meet a store still

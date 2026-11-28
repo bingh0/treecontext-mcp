@@ -769,6 +769,10 @@ selected (D613, D614).
   never as finished; a subagent of a named agent type that the script
   starts is a lane of the run, keeping its type name. [ruled: D677, D678,
   D679, D671]
+  Amended 2026-11-28: a subagent registered under a session whose
+  conversation a `/clear` moved on, after the link, goes with the line
+  whatever started it, one the Agent tool started as a workflow's does,
+  never a worker. [ruled: D1520]
 - **Three outcomes for a subagent, and no settlement is final.** Ended
   with a summary, stopped leaving no summary, ended without a stop
   event; the journal gives no reason of its own and passes on the
