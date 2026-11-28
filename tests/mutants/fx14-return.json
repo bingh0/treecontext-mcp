@@ -88,5 +88,41 @@
   "test": "tests/subagent-endings.test.ts",
   "filter": "a held reply is released wherever the subagent ends",
   "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [1]: the prompt hook does not read an <agent-message>, so no pointer beside a leg's report",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "const agentFrom = typeof session_id === 'string' && session_id !== '' ? agentMessageFromOf(userMessage) : null",
+  "replace": "const agentFrom = typeof session_id === 'string' && session_id !== '' ? null : agentMessageFromOf(userMessage)",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "names a briefed leg",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [2]: the door reads the leg's pointer and tells nothing",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "  tell(pointer !== null ? [pointer] : [])\n}",
+  "replace": "  tell(pointer !== null ? [] : [])\n}",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "names a briefed leg",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [3]: a subagent with no brief is told a line beside its report",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "  tell(pointer !== null ? [pointer] : [])\n}",
+  "replace": "  tell([pointer ?? `treecontext: the subagent ${agentId} returned`])\n}",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "tells nothing beside the report of a subagent with no brief",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [4]: an <agent-message> quoted anywhere in a prompt is read as the client's",
+  "file": "src/door-tools.ts",
+  "find": "  if (!head.startsWith(AGENT_MESSAGE_OPEN)) return null\n  const m = /^<agent-message",
+  "replace": "  if (!head.includes(AGENT_MESSAGE_OPEN)) return null\n  const m = /<agent-message",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "reads only the client",
+  "note": "fx14-return, 2026-11-28"
  }
 ]
