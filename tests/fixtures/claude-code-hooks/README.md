@@ -799,3 +799,24 @@ prompts, the two closing messages, the untyped helper's `SubagentStop` (message
 `check on the two workflows`) and every tool payload were read in full: the
 probe's own words only. No run files are committed: no scenario bound to it
 reads the client's run files.
+
+`main-agent-closes-run-under-brief.ndjson` (script
+`drive/scenarios/main-agent-closes-run-under-brief.py`, typed by a script as the
+others of this section are, D1223). 54 lines, 1 session (`fc230f40`). The main
+agent writes a brief through `treecontext_insert` (`PreToolUse` 6, echo 7: run
+`login-rework`, key `login-form`, `brief_for` and `checkpointer` `reviewer`),
+then launches a workflow of 2 `reviewer` subagents (`wbrief`, run
+`wf_671a7ffe-8a5`; `SubagentStart` 15 and 17), each inside `sh pause.sh 40`
+(`PreToolUse` 19, 20). While both are inside their pause the main agent calls
+`treecontext_insert` with `{"kind":"run-close","run":"login-rework","reason":"closed
+by the main agent"}` (`PreToolUse` 23, its `PostToolUse` echo 24, `PostToolBatch`
+25): the reply it was given is the probe machine's server's (`writer` `main`,
+`writer_src` `concurrent`, `_by_src` `pending`), which a test replaces with this
+build's own through the insert bridge (D802). The two reviewers then write a
+checkpoint each (`PreToolUse` 35 and 41), hand back (43, 48) and stop (46, 51);
+the notification arrives at 52 and the session ends at 53. Scrubbed as above
+(the account's configuration directory reads `/home/dev/.claude`, the probe
+folder `/probe/work`); the three prompts, the helper's `SubagentStop` (message
+`I can't tell what the user would type next here, so I'm suggesting nothing.`)
+and every tool payload were read in full: the probe's own words only. No run
+files are committed: no scenario bound to it reads the client's run files.

@@ -1,0 +1,101 @@
+[
+ {
+  "name": "D610 developer's stop: the lanes still live are settled at the list that dropped the run (S1)",
+  "file": "src/workflow-runs.ts",
+  "find": "      settleLiveLanesOfRun(db, run, { at, by: noticedByUnlisted(by), keepReply: true })",
+  "replace": "      void noticedByUnlisted",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a workflow stopped by the developer reads as stopped before finishing",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D610 developer's stop: the launch is marked unlisted at the list's moment (S2)",
+  "file": "src/workflow-runs.ts",
+  "find": "UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?${setSeen} WHERE ${droppable} RETURNING run, session_id`)\n      .all(at, by,",
+  "replace": "UPDATE workflow_launches SET unlisted_at = ?, unlisted_by = ?${setSeen} WHERE ${droppable} RETURNING run, session_id`)\n      .all(at + 5, by,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a workflow stopped by the developer reads as stopped before finishing",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D524 three launches: the read counts the launches of the run (S3)",
+  "file": "src/run-read.ts",
+  "find": "census.launches === 1 ? 'once' : `${census.launches} times`",
+  "replace": "census.launches === 1 ? 'once' : `${census.launches - 1} times`",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a relaunch with 0 replayed reads as launched three times",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D542 row 3: the echo names the main agent as the closer of the run a brief names (S4)",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "        next[CLOSED_BY_KEY] = writer\n",
+  "replace": "        next[CLOSED_BY_KEY] = null\n",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a brief names, with a workflow subagent",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D570 row 2: a launch's result with no run id is a sighting of the finding (S5)",
+  "file": "src/field-check.ts",
+  "find": "      noteSighting(db, { id: 'launch-run-id', at: e.at, version: clientVersionOf(e.transcriptPath), task: none.task })",
+  "replace": "      void none",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "when a launch's result carries no run id, the doctor and the status say",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D570 row 3: no default subagent of the expected type at the result is a sighting of the finding (S6)",
+  "file": "src/field-check.ts",
+  "find": "    else if (asked) noteSighting(db, { id: 'default-type', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run, task: e.task })",
+  "replace": "    else if (asked) void 0",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "when no default subagent of a workflow reports the type",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D570 packet: a new finding is marked carried once, so a later packet has no line of it (S7)",
+  "file": "src/field-check.ts",
+  "find": "db.prepare('UPDATE store_config SET value = ? WHERE key = ?').run(JSON.stringify({ ...s, carried_at: at }), `${FIELD_FINDING_PREFIX}${f.id}`)",
+  "replace": "void s",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a new finding rides once in the next session's packet",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D570 packet: the finding's line names the moment the journal first saw it (S8)",
+  "file": "src/field-check.ts",
+  "find": "  return `treecontext: ${body}, since ${iso(f.at)}; \\`treecontext doctor\\` has the detail.`",
+  "replace": "  return `treecontext: ${body}, since ${iso(f.lastAt)}; \\`treecontext doctor\\` has the detail.`",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a new finding rides once in the next session's packet",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D570 packet: briefs that would not fit give way to one count line (S9)",
+  "file": "src/brief-policy.ts",
+  "find": "  return total <= room ? b.live : [b.oneLine]",
+  "replace": "  return b.live",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a new finding rides once in the next session's packet",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D1301: recordedSessionWithout deletes the field it is asked to take out (S10)",
+  "file": "tests/journal/standins.ts",
+  "find": "      delete at[last]\n      taken++",
+  "replace": "      taken++",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "when a launch's result carries no run id, the doctor and the status say",
+  "note": "fx13-text-continuity, 2026-11-28"
+ },
+ {
+  "name": "D1301: recordedSessionWithout drops the event kinds it is asked to take out (S11)",
+  "file": "tests/journal/standins.ts",
+  "find": "if (takings.some((t) => 'events' in t && t.events.includes(String(e['hook_event_name'])))) { taken++; continue }",
+  "replace": "if (takings.some((t) => 'events' in t && t.events.includes(String(e['hook_event_name'])))) { taken++ }",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "when a workflow's result carrying the replies of 3 subagents arrives with no subagent start or stop event, the doctor",
+  "note": "fx13-text-continuity, 2026-11-28"
+ }
+]

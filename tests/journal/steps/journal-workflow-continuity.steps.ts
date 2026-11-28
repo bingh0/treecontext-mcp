@@ -48,7 +48,7 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { TS_ROOT } from '../proc.js'
 import { type InstallWorld, openInstallWorld, tcCli, type CliRun } from '../install-harness.js'
 import { type CaptureWorld } from '../capture-harness.js'
-import { recordedSession, replayRecordedSession, replayedTranscriptPath, hookDispatchOf, hookArgsOf, RECORDED_HOOK_EVENTS } from '../standins.js'
+import { recordedSession, recordedSessionWithout, type TakenOut, replayRecordedSession, replayedTranscriptPath, hookDispatchOf, hookArgsOf, RECORDED_HOOK_EVENTS } from '../standins.js'
 import { openCaptureWorld } from '../capture-harness.js'
 import { mcpOver, parseTool } from '../world.js'
 import { spawnCli } from '../../helpers/cli-spawn.js'
@@ -64,11 +64,12 @@ import { FlatStore } from '../../../src/flat-store.js'
 import { IngestionLoop } from '../../../src/server/ingestion.js'
 import { type WorkflowCloseWorld, workflowContinuityCloseDefiner } from './journal-workflow-continuity-close.steps.js'
 import type { WorkflowOutageWorld } from './journal-workflow-outage.steps.js'
-import { type WorkflowEndsWorld, workflowContinuityEndsDefiner } from './journal-workflow-continuity-ends.steps.js'
+import { type WorkflowEndsWorld, workflowContinuityEndsDefiner, contextOf } from './journal-workflow-continuity-ends.steps.js'
 import { type RunByWorld, workflowContinuityRunByDefiner } from './journal-workflow-continuity-run-by.steps.js'
 import { type Fx8World, workflowContinuityFx8Definer } from './journal-workflow-continuity-fx8.steps.js'
 import { type Fx9World, workflowContinuityFx9Definer, workflowContinuityFx9HeldDefiner } from './journal-workflow-continuity-fx9.steps.js'
 import { type Fx10World, workflowContinuityFx10Definer } from './journal-workflow-continuity-fx10.steps.js'
+import { workflowContinuityFx13Definer } from './journal-workflow-continuity-fx13.steps.js'
 
 type HookBlock = Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; timeout?: number }> }>>
 
@@ -86,11 +87,13 @@ export interface WorkflowContinuityWorld extends InstallWorld, CaptureWorld, Wor
   wcSilent?: SilentWorkflow[]
   /** What the status tool replied. */
   wcStatus?: Record<string, unknown>
+  /** The packets the starts of a packet scenario handed their agents, in order. */
+  wcPackets?: string[]
 }
 
 /** A recorded workflow whose result arrived, replayed without the subagent
  *  start and stop events the client sent for it. */
-interface SilentWorkflow { file: string; run: string; task: string; agents: number; version: string }
+interface SilentWorkflow { file: string; run: string; task: string; agents: number; version: string; sign?: 'launch' }
 
 // ── The two events, as the client sent them ───────────────────────────
 
@@ -297,34 +300,39 @@ const WORKFLOW_OF: Record<number, { version: string; file: string }> = {
 
 const SUBAGENT_EDGES = ['SubagentStart', 'SubagentStop']
 
-/** Claude Code sending a workflow's whole session but its subagents' start
- *  and stop events: each other event of the recording, in order, through the
- *  installed hooks. Holds the Given to the recording: the result it carries
- *  names the replies of `agents` subagents, and the recording does hold
- *  that many starts and as many stops. */
-function replaySilent(w: WorkflowContinuityWorld, agents: number): SilentWorkflow {
+/** Claude Code sending a workflow's whole session less the ONE thing a sign
+ *  of the field check names (D1301, `recordedSessionWithout`): by default the
+ *  subagents' start and stop events, each other event of the recording, in
+ *  order, through the installed hooks; the launch's run id or the default
+ *  subagents' type, where the sign is that. Holds the Given to the recording:
+ *  the result it carries names the replies of `agents` subagents, and the
+ *  recording does hold that many starts and as many stops. */
+function replaySilent(w: WorkflowContinuityWorld, agents: number, taking: TakenOut | readonly TakenOut[] = { events: SUBAGENT_EDGES }): SilentWorkflow {
   const rec = WORKFLOW_OF[agents]
   expect(rec, `no recording holds a workflow of ${agents} subagents`).toBeDefined()
-  const events = recordedSession(rec!.version, rec!.file)
-  const launches = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)
+  const whole = recordedSession(rec!.version, rec!.file)
+  const launches = whole.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)
   expect(launches, `${rec!.file}: not one workflow launch`).toHaveLength(1)
   const launch = launches[0]!
-  const result = events.find((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launch.taskId)
+  const result = whole.find((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launch.taskId)
   expect(result, `${rec!.file}: no result for the launch's task`).toBeDefined()
   const said = agentsOfResult(result!['prompt'])
   expect(said.done, 'the recorded result carries the replies of this many subagents').toBe(agents)
-  const starts = events.filter((e) => e['hook_event_name'] === 'SubagentStart')
-  const stops = events.filter((e) => e['hook_event_name'] === 'SubagentStop')
+  const starts = whole.filter((e) => e['hook_event_name'] === 'SubagentStart')
+  const stops = whole.filter((e) => e['hook_event_name'] === 'SubagentStop')
   expect(new Set(starts.map((e) => e['agent_id'])).size).toBe(agents)
   expect(stops).toHaveLength(agents)
+  const { events, taken } = recordedSessionWithout(rec!.version, rec!.file, taking)
   // The client's version, where the Given names one: the first entry of the
   // session's transcript, at the path the replayed events carry.
   if (w.wcVersion) {
     const transcript = events.find((e) => typeof e['transcript_path'] === 'string')!
     writeFileSync(replayedTranscriptPath(w, transcript, 'transcript_path'), `${JSON.stringify({ type: 'user', version: w.wcVersion, sessionId: transcript['session_id'] })}\n`)
   }
-  const fired = replayRecordedSession(w, events, { lines: (_l, e) => !SUBAGENT_EDGES.includes(String(e['hook_event_name'])) })
-  expect(fired.map((f) => f.event).filter((e) => SUBAGENT_EDGES.includes(e)), 'the client sent subagent events').toEqual([])
+  const fired = replayRecordedSession(w, events)
+  const silenced = (Array.isArray(taking) ? taking : [taking]).some((t) => 'events' in t)
+  if (silenced) expect(fired.map((f) => f.event).filter((e) => SUBAGENT_EDGES.includes(e)), 'the client sent subagent events').toEqual([])
+  expect(taken, 'something was taken out of the recording').toBeGreaterThan(0)
   const resultFired = fired.find((f) => f.event === 'UserPromptSubmit' && taskNotificationOf(f.payload['prompt'])?.taskId === launch.taskId)
   expect(resultFired?.hooks, 'the result reached no hook').toEqual(['user-prompt-submit'])
   const one: SilentWorkflow = { file: rec!.file, run: launch.run, task: launch.taskId!, agents, version: rec!.version }
@@ -340,6 +348,20 @@ function resultMomentOf(w: WorkflowContinuityWorld, run: string): string {
   const [row] = sqlOn<{ ended_at: number | null }>(w, 'SELECT ended_at FROM workflow_launches WHERE run = ?', run)
   expect(row?.ended_at, `the store holds no result for the run ${run}`).not.toBeNull()
   return new Date(row!.ended_at! * 1000).toISOString()
+}
+
+/** The moment the journal first saw the sign of the workflow replayed first:
+ *  the launch's call, where the sign is the launch's (a result with no run
+ *  id is seen at the launch, and no launch row is made without a run), as the
+ *  captured row of that call holds it (the hook's own moment, read from the
+ *  staging row of the Workflow call, not from the finding); else the moment
+ *  the journal heard the result, from the launch's own row. */
+function sinceOf(w: WorkflowContinuityWorld): string {
+  const one = w.wcSilent![0]!
+  if (one.sign !== 'launch') return resultMomentOf(w, one.run)
+  const rows = sqlOn<{ timestamp: number }>(w, "SELECT timestamp FROM staging WHERE tool_name = 'Workflow' AND role = 'assistant' ORDER BY id")
+  expect(rows, 'the launch\'s call was captured once').toHaveLength(1)
+  return new Date(rows[0]!.timestamp * 1000).toISOString()
 }
 
 /** The doctor's rows that are the section on workflow runs. */
@@ -389,6 +411,7 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   // subagents (rows 3|1|2 and 3|0|3), in the fx9 file.
   workflowContinuityFx9HeldDefiner(reg)
   workflowContinuityFx10Definer(reg)
+  workflowContinuityFx13Definer(reg)
   reg.define(/^a fresh install of (\S+)$/, async (w: WorkflowContinuityWorld, release: unknown) => {
     const r = isThisRelease(String(release))
     expect(r.ok, `this build is not cut for ${String(release)}: ${r.why}`).toBe(true)
@@ -604,6 +627,73 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     replaySilent(w, Number(agents))
   })
 
+  // Row 2 of the outline (D1301): the recording with the run id of the launch's result taken out.
+  const NO_RUN_ID: TakenOut = { field: ['tool_response', 'runId'], of: { event: 'PostToolUse', tool: 'Workflow' } }
+  reg.define(/^a launch's result carries no run id$/, (w: WorkflowContinuityWorld) => {
+    replaySilent(w, 3, NO_RUN_ID).sign = 'launch'
+  })
+
+  // D570's packet scenario (D1301): the finding of row 2 made from the same recording, 40 briefs written
+  // through the library, and the next two sessions started as the recording's own session start fires
+  // (its first event, under a new session id), each handed its packet.
+  reg.define(/^a new finding that a launch's result carries no run id, a finding no packet has carried yet, and 40 briefs in effect, enough to put the packet over its size limit$/, async (w: WorkflowContinuityWorld) => {
+    await openFieldWorld(w, '2.1.328')
+    replaySilent(w, 3, NO_RUN_ID).sign = 'launch'
+    const held = sqlOn<{ value: string }>(w, "SELECT value FROM store_config WHERE key LIKE 'field_finding:%'")
+    expect(held, 'one finding, of the launch\'s run id').toHaveLength(1)
+    expect((JSON.parse(held[0]!.value) as { carried_at?: number | null }).carried_at ?? null, 'no packet has carried it').toBeNull()
+    const now = Date.now() / 1000
+    for (let i = 0; i < 40; i++) {
+      const name = (what: string): string => `${what}-${i}-`.padEnd(48, 'x')
+      await w.store!.openRun({ run: name('run'), by: 'harness', at: now - (i + 1) * 86_400 })
+      await w.store!.writeBrief('review the login form', { run: name('run'), key: name('key'), role: name('role'), by: 'harness', at: now - (i + 1) * 86_400 })
+    }
+    expect(sqlOn<{ n: number }>(w, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'brief'")[0]!.n, '40 briefs in effect').toBe(40)
+  })
+
+  reg.define(/^the next session starts, and later another session starts with no new finding$/, (w: WorkflowContinuityWorld) => {
+    const start = recordedSession(WORKFLOW_OF[3]!.version, WORKFLOW_OF[3]!.file).filter((e) => e['hook_event_name'] === 'SessionStart')
+    expect(start, 'the recording\'s one session start').toHaveLength(1)
+    expect(start[0]!['source']).toBe('startup')
+    const packets: string[] = []
+    for (const id of ['2f4a9c10-aaaa-4bbb-8ccc-000000000002', '2f4a9c10-aaaa-4bbb-8ccc-000000000003']) {
+      const fired = replayRecordedSession(w, start, { sessionId: id })
+      expect(fired[0]!.hooks).toContain('session-start')
+      packets.push(contextOf(fired[0]!.stdout))
+    }
+    w.wcPackets = packets
+  })
+
+  const FINDING = "the assumption that the launch's result carries the run's id looks broken"
+  const linesOf = (packet: string | undefined): string[] => (packet ?? '').split('\n')
+
+  reg.define(/^the packet handed to the new session's agent carries one line saying the assumption that the launch's result carries the run's id looks broken and that the doctor has the detail$/, (w: WorkflowContinuityWorld) => {
+    const said = linesOf(w.wcPackets![0]).filter((l) => l.includes(FINDING))
+    expect(said, `the packet:\n${w.wcPackets![0]}`).toEqual([`treecontext: ${FINDING}, since ${sinceOf(w)}; \`treecontext doctor\` has the detail.`])
+  })
+
+  reg.define(/^the packet handed to the new session's agent carries the briefs section given way to one count line, and the finding's line remains$/, (w: WorkflowContinuityWorld) => {
+    const lines = linesOf(w.wcPackets![0])
+    expect(lines.filter((l) => l.startsWith('Briefs in effect: 40,')), `the packet:\n${w.wcPackets![0]}`).toHaveLength(1)
+    expect(lines.filter((l) => l.startsWith('Brief in effect:')), 'no brief of the section is named').toEqual([])
+    expect(lines.some((l) => l.includes(FINDING)), 'the finding\'s line remains').toBe(true)
+  })
+
+  reg.define(/^the packet handed to the later session's agent carries no line about that finding$/, (w: WorkflowContinuityWorld) => {
+    const lines = linesOf(w.wcPackets![1])
+    // A packet, and one that holds the briefs' count as the first did: the finding alone is missing.
+    expect(lines.filter((l) => l.startsWith('Briefs in effect: 40,')), `the later packet:\n${w.wcPackets![1]}`).toHaveLength(1)
+    expect(lines.filter((l) => l.includes(FINDING) || l.includes('the launch\'s result'))).toEqual([])
+  })
+
+  // Row 3 (D1301): the recording with the type of the default subagents' events taken out (a type renamed is a unit test's).
+  reg.define(/^no default subagent of a workflow reports the type "workflow-subagent"$/, (w: WorkflowContinuityWorld) => {
+    replaySilent(w, 3, [
+      { field: ['agent_type'], of: { event: 'SubagentStart', agentType: 'workflow-subagent' } },
+      { field: ['agent_type'], of: { event: 'SubagentStop', agentType: 'workflow-subagent' } },
+    ])
+  })
+
   reg.define(/^a workflow's result carrying the replies of (3) subagents arrives with no subagent start or stop event and the developer runs the doctor$/, (w: WorkflowContinuityWorld, agents: unknown) => {
     replaySilent(w, Number(agents))
     w.wcDoctor = doctorOver(w)
@@ -618,7 +708,7 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   // the moment is the result's, read from the launch's row in the store;
   // neither is this file's.
   const looksBroken = (surface: string, assumption: string, version: string, w: WorkflowContinuityWorld): void => {
-    const since = resultMomentOf(w, w.wcSilent![0]!.run)
+    const since = sinceOf(w)
     const said = `the assumption that ${assumption} looks broken, since ${since}, on client version ${version}`
     expect(surface, `the sentence is not said:\n${surface}`).toContain(said)
   }
@@ -636,7 +726,7 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
     const f = check!.findings[0]!
     expect(f.assumption).toBe(String(assumption))
     expect(f.client_version).toBe(String(version))
-    expect(f.since).toBe(resultMomentOf(w, w.wcSilent![0]!.run))
+    expect(f.since).toBe(sinceOf(w))
     looksBroken(f.says, String(assumption), String(version), w)
   })
 
