@@ -20,12 +20,13 @@ import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
-import { clientRunFilesBeside, RECORDED_HOOK_EVENTS, replayRecordedSession } from '../standins.js'
+import { clientRunFilesBeside, RECORDED_HOOK_EVENTS, recordedSession, replayRecordedSession } from '../standins.js'
 import { OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_LIVE, NOTICED_BY_WORKFLOW_RESULT } from '../../../src/subagent-endings.js'
 import {
   type WorkflowsWorld, type RecordedWorkflow, type LaneOfRead, startedAgents, sql, namedByLabel, agentReadsRunWhole, laneOfRead, emittedBeside,
 } from './journal-workflows.steps.js'
 import { turnWindow, replayClocked, clockOf, finalMessageOf } from './journal-workflows-fx9.steps.js'
+import { RESUMED_KIND } from '../../../src/subagent-endings.js'
 
 const VERSION = '2.1.332'
 const R10 = 'r10-unstopped-plus-turn-limited.ndjson'
@@ -218,5 +219,69 @@ export const workflowsFx16HeldDefiner = (reg: Registry<WorkflowsWorld>): void =>
       expect(Object.keys(entry), 'no client words beside it').not.toContain('clientWords')
       expect(sql(w, 'SELECT client_error FROM session_registry WHERE agent_id = ?', id)).toEqual([{ client_error: null }])
     }
+  })
+}
+
+/**
+ * D608 (a resumed subagent keeps its one lane, the Agent-tool half, D1284):
+ * `agent-tool-resumed-after-summary` (2.1.328): "explorer" (general-purpose,
+ * the Agent tool's) ends with "found 2 callers" (a SubagentStop carrying it),
+ * the main agent calls SendMessage to its id, and the client starts it again
+ * under the same id (a second SubagentStart, line 16). Only the resume is
+ * this scenario's: the replay stops at the second start.
+ */
+export const workflowsFx16Definer = (reg: Registry<WorkflowsWorld>): void => {
+  const resumeOf = (w: WorkflowsWorld): NonNullable<WorkflowsWorld['resume']> => w.resume!
+
+  reg.define(/^a subagent "(explorer)" the Agent tool started, that ended with the summary "(found 2 callers)" and is settled$/, async (w: WorkflowsWorld, name: unknown, first: unknown) => {
+    const events = recordedSession('2.1.328', 'agent-tool-resumed-after-summary.ndjson')
+    const launch = events.find((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Agent')!
+    expect((launch['tool_input'] as Record<string, unknown>)['description']).toBe(String(name))
+    const starts = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' ? [i] : []))
+    const stops = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStop' ? [i] : []))
+    expect([starts.length, stops.length], 'two lives, each with its stop').toEqual([2, 2])
+    const agent = String(events[starts[0]!]!['agent_id'])
+    expect(events[starts[1]!]!['agent_id'], 'the second start is under the same id').toBe(agent)
+    expect(events[stops[0]!]!['last_assistant_message']).toBe(String(first))
+    expect(starts[1]!, 'the resume comes after the first stop').toBeGreaterThan(stops[0]!)
+    w.resume = { events, agent, session: String(events[0]!['session_id']), secondStart: starts[1]!, secondStop: stops[1]!, calls: [] }
+    await openCaptureWorld(w)
+    replayRecordedSession(w, events, { lines: (l) => l < starts[1]! - 2 })
+    await drainStaging(w)
+    const lane = w.store!.subagentLanes().filter((l) => l.agent_id === agent)
+    expect(lane.map((l) => l.outcome), 'settled, with its summary').toEqual([OUTCOME_WITH_SUMMARY])
+  })
+
+  reg.define(/^the main agent sends "(explorer)" a message and the client starts it again under the same id$/, async (w: WorkflowsWorld, ..._n: unknown[]) => {
+    const r = resumeOf(w)
+    // The main agent's SendMessage to that id (its call and its answer), then the second start.
+    const sent = r.events.findIndex((e, i) => i > r.secondStart - 3 && e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'SendMessage')
+    expect(sent).toBe(r.secondStart - 2)
+    expect((r.events[sent]!['tool_input'] as Record<string, unknown>)['to']).toBe(r.agent)
+    expect(r.events[sent]!['agent_id'], 'the main agent sent it').toBeUndefined()
+    replayRecordedSession(w, r.events, { lines: (l) => l >= sent && l <= r.secondStart })
+    await drainStaging(w)
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds one lane for "(explorer)", holding a marked point where it was resumed$/, (w: WorkflowsWorld, ..._n: unknown[]) => {
+    const r = resumeOf(w)
+    expect(sql(w, 'SELECT session_id FROM session_registry WHERE agent_id = ?', r.agent), 'one registration of the id').toHaveLength(1)
+    const lane = sql<{ kind: string | null; writer: string | null; text: string }>(w,
+      "SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$._writer_agent_id') AS writer, CAST(content AS TEXT) AS text FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? OR json_extract(metadata_json, '$.resumed_agent_id') = ? ORDER BY created_at, rowid", r.agent, r.agent)
+    const mark = lane.flatMap((x, i) => (x.kind === RESUMED_KIND ? [i] : []))
+    expect(mark, `the one mark of the resume is in the lane: ${JSON.stringify(lane.map((x) => x.kind))}`).toHaveLength(1)
+    // The first life's summary is before it, in the same lane.
+    expect(lane.slice(0, mark[0]!).some((x) => x.kind === 'subagent-summary' && x.text.includes('found 2 callers'))).toBe(true)
+    // No row of the subagent is under another writer's id.
+    expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL AND json_extract(metadata_json, '$._writer_agent_id') != ?", r.agent)).toEqual([])
+  })
+
+  reg.define(/^an agent that reads the session's subagents sees "(explorer)" counted once, as live$/, async (w: WorkflowsWorld, ..._n: unknown[]) => {
+    const r = resumeOf(w)
+    const client = w.client ?? await mcpOver(w)
+    const list = parseTool(await client.callTool({ name: 'treecontext_query', arguments: { list_lanes_with_no_summary: {} } }))['list_lanes_with_no_summary'] as { count: number; of: number; lanes: Array<{ agent_id: string; outcome: string }> }
+    expect(list.lanes.filter((l) => l.agent_id === r.agent), JSON.stringify(list).slice(0, 300)).toEqual([expect.objectContaining({ outcome: OUTCOME_LIVE })])
+    expect([list.count, list.of], 'one subagent in all').toEqual([1, 1])
+    expect(w.store!.subagentLanes().filter((l) => l.agent_id === r.agent)).toHaveLength(1)
   })
 }

@@ -250,7 +250,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a turn-limited subagent of <calls> tool calls and one that ended before any call are settled when the workflow finishes, none left running",
       "a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test",
       "the client's failure event settles a subagent at once as ended without a stop event",
-      "a resumed subagent keeps its one lane and is counted once",
       "an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut",
       "a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it",
       "no workflow subagent told to skip the orientation routine spends its first tool calls on it",
