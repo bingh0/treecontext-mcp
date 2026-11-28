@@ -345,10 +345,10 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D536
   Scenario: a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test
-    Given a workflow subagent "a2" that made 4 tool calls and stopped having left no final message and no structured reply
+    Given a workflow subagent "a2" that made 4 tool calls, gave 5 structured replies the schema refused, and stopped having left no final message and no structured reply
     And a workflow subagent "a3" that stalled, and each restart the client made of it, up to the attempts the client allows, stalled too, none of them sending a stop event
     When the workflow's result arrives
-    Then a reader of the store by plain SQL finds no summary row for "a2" and its 4 tool call rows in its lane
+    Then a reader of the store by plain SQL finds no summary row for "a2", its 4 tool call rows and the 5 refused replies in its lane
     And an agent that reads the lane of "a2" sees it say "stopped leaving no summary"
     And an agent that reads the run sees "a3" and every restart of it each read as "ended without a stop event" and as no other outcome
 
