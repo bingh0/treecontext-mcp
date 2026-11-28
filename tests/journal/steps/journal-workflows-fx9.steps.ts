@@ -31,7 +31,7 @@ export const FX9_VERSION = '2.1.332'
 /** The turns of a recorded session: the lines of its UserPromptSubmit events
  *  that a developer (a script typing at the terminal) made, never a
  *  notification the client delivered. */
-const turnLines = (events: Array<Record<string, unknown>>): number[] => events.flatMap((e, i) => (
+export const turnLines = (events: Array<Record<string, unknown>>): number[] => events.flatMap((e, i) => (
   e['hook_event_name'] === 'UserPromptSubmit' && !/^\s*<(task-notification|agent-message)/.test(String(e['prompt'])) ? [i] : []))
 
 /**
@@ -526,12 +526,13 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
   // ── D328: a briefed leg whose stop event never came reads as live ───
   // r-legs (2.1.332): the Agent-tool builder (subagent_type builder, a
   // 30 s pause) starts and makes its first call; its stop is not replayed.
-  // The run "r1", its key "login-form" and the brief for the builder role
-  // are the harness's, written through the library; the recorded session's
-  // own brief rows (run login-rework) are not replayed. Each replayed line
+  // The run "login-rework", its key "build" and the brief for the builder
+  // role are the recording's own (the brief the main agent wrote in the
+  // session, line 12: its content and metadata), written through the
+  // library, the run world having no server to insert through. Each replayed line
   // is received by its hook at the moment the scenario names: the start
   // 2 hours ago, the call (its last write) 90 minutes ago.
-  reg.define(/^a builder leg under the run "(r1)" and the key "(login-form)", started (2) hours ago with its last write (90) minutes ago, no stop event sent and nothing yet showing it is no longer running$/, async (w: WorkflowsWorld, run: unknown, key: unknown, hours: unknown, minutes: unknown) => {
+  reg.define(/^a builder leg under the run "(login-rework)" and the key "(build)", started (2) hours ago with its last write (90) minutes ago, no stop event sent and nothing yet showing it is no longer running$/, async (w: WorkflowsWorld, run: unknown, key: unknown, hours: unknown, minutes: unknown) => {
     const events = recordedSession(FX9_VERSION, 'r-legs.ndjson')
     const start = events.findIndex((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'builder')
     expect(start).toBeGreaterThan(-1)
@@ -548,7 +549,12 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     const at: Record<number, number> = { [launch]: startAt - 1, [start]: startAt, [launched]: startAt + 1, [callPre]: startAt + 2, [callPost]: lastAt }
     await openRunWorld(w)
     await w.store!.openRun({ run: String(run), by: 'harness', at: startAt - 600 })
-    await briefFor(w, 'builder', String(run), String(key), { at: startAt - 300 })
+    // The brief the recording's main agent wrote for the builder: its run, key and words.
+    const brief = events.find((e) => e['hook_event_name'] === 'PreToolUse' && e['agent_id'] === undefined && e['tool_name'] === 'mcp__treecontext__treecontext_insert'
+      && ((e['tool_input'] as Record<string, unknown>)['metadata'] as Record<string, unknown>)['brief_for'] === 'builder')!
+    const bi = brief['tool_input'] as { content: string; metadata: Record<string, unknown> }
+    expect([bi.metadata['run'], bi.metadata['key'], bi.metadata['checkpointer']]).toEqual([String(run), String(key), 'builder'])
+    await briefFor(w, 'builder', String(run), String(key), { content: bi.content, checkpointer: 'builder', at: startAt - 300 })
     for (const i of [0, 1, launch, start, launched, callPre, callPost]) {
       replayRecordedSession(w, events, { lines: (l) => l === i, env: i in at ? hookClockAt(at[i]!) : hookClockAt(startAt - 400 + i) })
     }
@@ -556,7 +562,7 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     ;(w as WorkflowsWorld & { leg?: { agent: string; startAt: number; lastAt: number; run: string; key: string } }).leg = { agent, startAt, lastAt, run: String(run), key: String(key) }
   })
 
-  reg.define(/^the harness looks up the key "(login-form)" on the run "(r1)"$/, (w: WorkflowsWorld, key: unknown, run: unknown) => {
+  reg.define(/^the harness looks up the key "(build)" on the run "(login-rework)"$/, (w: WorkflowsWorld, key: unknown, run: unknown) => {
     ;(w as WorkflowsWorld & { lookup?: unknown }).lookup = w.store!.lookupKey({ run: String(run), key: String(key) })
   })
 

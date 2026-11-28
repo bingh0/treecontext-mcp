@@ -414,8 +414,8 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D328
   Scenario: until it is settled, a subagent whose stop event never came reads as live with its start and last write
-    Given a builder leg under the run "r1" and the key "login-form", started 2 hours ago with its last write 90 minutes ago, no stop event sent and nothing yet showing it is no longer running
-    When the harness looks up the key "login-form" on the run "r1"
+    Given a builder leg under the run "login-rework" and the key "build", started 2 hours ago with its last write 90 minutes ago, no stop event sent and nothing yet showing it is no longer running
+    When the harness looks up the key "build" on the run "login-rework"
     Then the harness sees the builder leg as live, with its start 2 hours ago and its last write 90 minutes ago in the run's facts
 
   @D328

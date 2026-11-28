@@ -304,7 +304,7 @@ async function notesOpen(w: WorkflowsWorld): Promise<void> {
 }
 
 /** The recording replayed through line `to`, in its order. */
-function notesReplay(w: WorkflowsWorld, to: number): void {
+export function notesReplay(w: WorkflowsWorld, to: number): void {
   const n = w.notes!
   replayRecordedSession(w, w.wf!.events, { lines: (l) => l > n.upTo && l <= to, insertReplies: n.replies })
   n.upTo = to
@@ -313,7 +313,7 @@ function notesReplay(w: WorkflowsWorld, to: number): void {
 /** The `k`th recorded insert: its PreToolUse, the call through this
  *  build's server, and, with `echo`, its echo (PostToolUse, PostToolBatch)
  *  carrying this build's reply. */
-async function notesInsert(w: WorkflowsWorld, k: number, opts: { echo: boolean }): Promise<Record<string, unknown>> {
+export async function notesInsert(w: WorkflowsWorld, k: number, opts: { echo: boolean }): Promise<Record<string, unknown>> {
   const n = w.notes!
   const line = n.inserts[k]!
   notesReplay(w, line)

@@ -9,5 +9,6 @@ import { type WorkflowsWorld, workflowsDefiner } from '../steps/journal-workflow
 import { workflowsFx9Definer } from '../steps/journal-workflows-fx9.steps.js'
 import { workflowsFx9HeldDefiner } from '../steps/journal-workflows-fx9-held.steps.js'
 import { workflowsFx10Definer } from '../steps/journal-workflows-fx10.steps.js'
+import { workflowsFx10NotesDefiner } from '../steps/journal-workflows-fx10-notes.steps.js'
 
-runCharterShard('journal-workflows', (reg: Registry<WorkflowsWorld>) => { workflowsDefiner(reg); workflowsFx9Definer(reg); workflowsFx9HeldDefiner(reg); workflowsFx10Definer(reg) })
+runCharterShard('journal-workflows', (reg: Registry<WorkflowsWorld>) => { workflowsDefiner(reg); workflowsFx9Definer(reg); workflowsFx9HeldDefiner(reg); workflowsFx10Definer(reg); workflowsFx10NotesDefiner(reg) })

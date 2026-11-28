@@ -241,16 +241,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     scenarios: [
       "no subagent's lane is left without the identical call its subagent made",
       // D802 (read list 2, B2 and B4 reworded to the fixed build, D512 and
-      // D796's import case bound from workflow-identical-notes): held, the
-      // D511 outline because no recording holds a workflow of 1 or 2
-      // subagents writing a note, nor a subagent writing one twice (the
-      // recording is of 3, each once); the D537 outline because no
-      // recording holds Agent-tool subagents writing a note. Pinned below
-      // the charter by tests/dedup-rulings.test.ts (D802's cases, and 64
-      // subagents each drained before the next) and tests/row-integrity
-      // .test.ts (the recording in its order, three lanes, three rows).
-      "<subagents> workflow subagents writing \"no issues found\" leave a row in each lane",
-      "<subagents> Agent-tool subagents and the main agent writing \"no issues found\" leave <rows> rows, one in each lane",
+      // D796's import case bound from workflow-identical-notes; the D511 and
+      // D537 outlines bound by fx10 from r3 and r4, 2.1.332): nothing of
+      // D802 is held now.
       "when the result of 1 subagent of 1 tool call arrives, its line counts the whole run",
       "a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal",
       "a reader looking at once after the result finds no lane incomplete and no summary missing",
