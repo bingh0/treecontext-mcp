@@ -93,7 +93,7 @@
   "name": "fx18-reading L reading:347: a subagent searches the whole store",
   "file": "src/server/server.ts",
   "find": "            queryOpts.laneScope = laneScope\n",
-  "replace": "",
+  "replace": "            void laneScope\n",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "breadcrumbs and the count line go",
   "note": "fx18-reading, 2026-11-28; D590 a subagent is answered from its own lane (a17's row not handed to it)"
