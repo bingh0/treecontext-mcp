@@ -1,0 +1,65 @@
+[
+ {
+  "name": "fx11 D522 [2]: the read counts no worker in a run whose subagent started one",
+  "file": "src/run-read.ts",
+  "find": "    workers: workers.length,\n  }",
+  "replace": "    workers: 0,\n  }",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the read counts no subagent under a brief in a run whose reviewer was briefed",
+  "file": "src/run-read.ts",
+  "find": "    under_a_brief: briefed.length,\n    workers",
+  "replace": "    under_a_brief: 0,\n    workers",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the read names a briefed subagent under the wrong brief run",
+  "file": "src/run-read.ts",
+  "find": "brief_run: p.s.brief!.run,",
+  "replace": "brief_run: p.s.brief!.key,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the read names no subagent that ended without a stop event",
+  "file": "src/run-read.ts",
+  "find": "const named = others.map(",
+  "replace": "const named = others.filter((p) => p.lane.outcome !== OUTCOME_NO_STOP).map(",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: a worker's entry names the declared parent as the subagent that started it",
+  "file": "src/run-read.ts",
+  "find": "    started_by: w.under,",
+  "replace": "    started_by: w.declaredParent ?? w.under,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the workers tree hangs a worker under its own lane, not the subagent's",
+  "file": "src/run-read.ts",
+  "find": "    return { lane, marked: below.get(lane)![0]!.underKind, workers: listed }",
+  "replace": "    return { lane: listed.length > 0 ? String(listed[0]!['lane']) : lane, marked: below.get(lane)![0]!.underKind, workers: listed }",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D522 [2]: the line beside the result counts the workers with the subagents",
+  "file": "src/workflow-result-line.ts",
+  "find": "plural(run.workers.length, 'worker')} apart from them.",
+  "replace": "plural(run.workers.length + 1, 'worker')} apart from them.",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a read of a run of 3 subagents",
+  "note": "fx11-mix, 2026-11-28"
+ }
+]

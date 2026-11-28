@@ -213,7 +213,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     w.beside = emittedBeside(replayRecordedSession(w, wf.events, { lines: (l) => l === wf.resultLine }), wf.resultLine)
   }
 
-  reg.define(/^the workflow run "r7" of (1) subagents and (0) workers: (1) ended with a summary and (0) ended without a stop event, (0) of the (1) having worked under a brief of the run "r2"$/, async (w: WorkflowReadingWorld, subagents: unknown, workers: unknown, summarized: unknown, nostop: unknown, briefed: unknown, _of: unknown) => {
+  reg.define(/^the workflow run "r7" of (1) subagents and (0) workers: (1) ended with a summary and (0) ended without a stop event, (0) of the (1) having worked under a brief of the run "login-rework"$/, async (w: WorkflowReadingWorld, subagents: unknown, workers: unknown, summarized: unknown, nostop: unknown, briefed: unknown, _of: unknown) => {
     await recordedRun(w, 'workflow-1-subagent-1-call.ndjson', '2.1.328')
     expect(w.started).toHaveLength(Number(subagents))
     expect(w.stopped).toHaveLength(Number(summarized))
@@ -251,7 +251,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     for (const n of rr.named) expect(Object.keys(n)).toEqual(expect.arrayContaining(['agent_id', 'label', 'lane_holds']))
   })
 
-  reg.define(/^the agent sees each of the (0) that worked under a brief named with the run "r2"$/, (w: WorkflowReadingWorld, briefed: unknown) => {
+  reg.define(/^the agent sees each of the (0) that worked under a brief named with the run "login-rework"$/, (w: WorkflowReadingWorld, briefed: unknown) => {
     expect(runReadOf(w).under_a_brief).toHaveLength(Number(briefed))
   })
 
