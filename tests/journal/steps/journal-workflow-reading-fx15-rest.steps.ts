@@ -26,16 +26,20 @@
  * composer.
  */
 import { expect } from 'vitest'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
-import { recordedSession, replayRecordedSession, clientRunFilesBeside } from '../standins.js'
+import { RECORDED_HOOK_EVENTS, recordedSession, recordedSessionWithout, replayRecordedSession, clientRunFilesBeside, briefAsAnEarlierBuildWrote } from '../standins.js'
+import { openWorkflow, fire, lockWrites, unlock, drain, wiredLines, type WorkflowOutageWorld } from './journal-workflow-outage.steps.js'
 import { mcpOver, parseTool } from '../world.js'
 import { clockAt, yesterdayLocal } from './journal-workflow-continuity-ends.steps.js'
 import { workflowLaunchOf } from '../../../src/workflow-runs.js'
 import { type WorkflowReadingWorld } from './journal-workflow-reading.steps.js'
 
 interface Listed { agent_id: string; type: string; label?: { text: string }; run: string | null; started_at: string; ended_at: string | null; rows: number; outcome: string }
-interface Fx15World extends WorkflowReadingWorld {
+interface Fx15World extends WorkflowReadingWorld, WorkflowOutageWorld {
+  never?: { runs: Record<string, string>; stoppedRun: string; lateRun: string; open: string[] }
   f15?: {
     /** The scenario's name of each run, the client's id of it. */
     runs: Record<string, string>
@@ -218,4 +222,197 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
     expect(expected).toHaveLength(Number(n))
     expect(r.lanes.map((l) => l.agent_id).sort()).toEqual(expected)
   })
+
+  // ── the lines that never give way (reading:196, D539) ────────────────
+  //
+  // Four worlds of four recordings and the fifth, the run still open, in one
+  // store, each by the recording's own events through the installed hooks:
+  //   r7  terminal-clear-with-subagents-running (2.1.330) up to its /clear:
+  //       its run is open, two of its three subagents inside a call;
+  //   r5  workflow-stopped-by-tool (2.1.327) up to the Stop that no longer
+  //       lists its task: the run stopped unfinished, no result arrived;
+  //   r6  workflow-1-subagent-1-call (2.1.328) with the store locked from
+  //       the launch to the result, then unlocked and drained: the run's
+  //       record completed late (the outage steps' own replay);
+  //   the finding  workflow-3-subagents-2-calls (2.1.328) with the run id
+  //       of its launch's result taken out (D1301): the finding that a
+  //       launch's result carries no run id, no packet having carried it.
+  // A packet carries a finding, a stopped run and a late run once, at a
+  // session's start: each recording's own SessionStart is fired first, so
+  // that no start comes between the last of these and the /clear's.
+  const CLEARING = { version: '2.1.330', file: 'terminal-clear-with-subagents-running.ndjson' }
+  const STOPPED = { version: '2.1.327', file: 'workflow-stopped-by-tool.ndjson' }
+  const FINDING = { version: '2.1.328', file: 'workflow-3-subagents-2-calls.ndjson' }
+  const NO_RUN_ID = { field: ['tool_response', 'runId'], of: { event: 'PostToolUse', tool: 'Workflow' } } as const
+
+  /** The Given's chapter summary and bookmark: the chapter long (its whole
+   *  length past what the packet shows, so its line carries its length in
+   *  full and the way to fetch it) and its first line of the stated length,
+   *  the bookmark's first line as long as the packet shows whole; each
+   *  referred to by a later note, so that the packet does not fit. */
+  interface NeverNotes { chapter: string; bookmark: string; chapterChars: number; chapterLine: number; bookmarkLine: number }
+  const notesOf = (w: Fx15World): NeverNotes => (w as unknown as { f15notes: NeverNotes }).f15notes
+  reg.define(/^the main lane's chapter summary of (\d+) characters whose first line is (\d+) characters, opening "([^"]+)", and its newest bookmark whose first line is (\d+) characters, opening "([^"]+)", each referred to by a later note$/, (w: Fx15World, whole: unknown, line1: unknown, chapter: unknown, line2: unknown, bookmark: unknown) => {
+    ;(w as unknown as { f15notes: NeverNotes }).f15notes = { chapter: String(chapter), bookmark: String(bookmark), chapterChars: Number(whole), chapterLine: Number(line1), bookmarkLine: Number(line2) }
+  })
+
+  reg.define(/^a finding of the field check not yet said, the run "(r5)" stopped unfinished since the last session, the run "(r6)" whose record was completed late, and the brief "(login-form)" no longer handed out$/, async (w: Fx15World, stopped: unknown, late: unknown, key: unknown) => {
+    // r6 first: its replay opens the world.
+    const wo = await openWorkflow(w, 1)
+    const startLine = (events: Array<Record<string, unknown>>): number => events.findIndex((e) => e['hook_event_name'] === 'SessionStart')
+    const stoppedEvents = recordedSession(STOPPED.version, STOPPED.file)
+    const found = recordedSessionWithout(FINDING.version, FINDING.file, NO_RUN_ID)
+    expect(found.taken, 'the launch\'s run id taken out').toBeGreaterThan(0)
+    // Each recording's own session start, first.
+    fire(w, [startLine(wo.events)])
+    try { clientRunFilesBeside(w, STOPPED.version, STOPPED.file) } catch { /* no run file */ }
+    replayRecordedSession(w, stoppedEvents, { lines: (l) => l === startLine(stoppedEvents) })
+    replayRecordedSession(w, found.events, { lines: (l) => l === startLine(found.events) })
+    await drainStaging(w)
+    ;(w as unknown as { f15n: { stopped: string; late: string; key: string; wo: typeof wo; stoppedEvents: typeof stoppedEvents; found: typeof found.events } }).f15n = { stopped: String(stopped), late: String(late), key: String(key), wo, stoppedEvents, found: found.events }
+  })
+
+  reg.define(/^(5) briefs in effect and the workflow run "(r7)" still open with (2) subagents not yet ended$/, async (w: Fx15World, nBriefs: unknown, _run: unknown, pending: unknown) => {
+    const g = (w as unknown as { f15n: { stopped: string; late: string; key: string; wo: NonNullable<Fx15World['wo']>; stoppedEvents: Array<Record<string, unknown>>; found: Array<Record<string, unknown>> } }).f15n
+    // r7 up to the /clear, as the reading:121 scenario does (the shared When fires the /clear itself).
+    const events = recordedSession(CLEARING.version, CLEARING.file)
+    clientRunFilesBeside(w, CLEARING.version, CLEARING.file)
+    const clearAt = events.findIndex((e) => e['hook_event_name'] === 'SessionEnd' && e['reason'] === 'clear')
+    replayRecordedSession(w, events, { lines: (l) => l < clearAt })
+    await drainStaging(w)
+    const started = events.slice(0, clearAt).filter((e) => e['hook_event_name'] === 'SubagentStart').map((e) => String(e['agent_id']))
+    const stoppedIds = events.slice(0, clearAt).filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => String(e['agent_id']))
+    expect(started.filter((id) => !stoppedIds.includes(id))).toHaveLength(Number(pending))
+    const launch = events.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)[0]!
+    Object.assign(w, { events, run: launch.run, launchSession: String(events[0]!['session_id']), notYetEnded: started.filter((id) => !stoppedIds.includes(id)) })
+    // The rest of r6: the store locked from the launch to the result, then
+    // written again and drained (the outage steps' own replay, D588).
+    fire(w, wiredLines(g.wo, 0, g.wo.outageFrom).filter((l) => g.wo.events[l]!['hook_event_name'] !== 'SessionStart'))
+    await lockWrites(w)
+    fire(w, wiredLines(g.wo, g.wo.outageFrom, g.wo.resultLine))
+    fire(w, [g.wo.resultLine])
+    await unlock(w)
+    await drain(w.dbPath!)
+    // r5: up to the Stop that lists no task.
+    const drop = g.stoppedEvents.findIndex((e) => e['hook_event_name'] === 'Stop' && Array.isArray(e['background_tasks']) && (e['background_tasks'] as unknown[]).length === 0)
+    expect(drop, 'the recording\'s Stop that no longer lists the task').toBeGreaterThan(-1)
+    const stoppedLaunch = g.stoppedEvents.flatMap((e) => (e['hook_event_name'] === 'PostToolUse' ? [workflowLaunchOf(e['tool_name'], e['tool_response'])] : [])).filter((l) => l !== null)[0]!
+    replayRecordedSession(w, g.stoppedEvents, { lines: (l) => l <= drop && g.stoppedEvents[l]!['hook_event_name'] !== 'SessionStart' })
+    // The finding: the rest of its recording.
+    replayRecordedSession(w, g.found, { lines: (l) => g.found[l]!['hook_event_name'] !== 'SessionStart' })
+    await drainStaging(w)
+    w.never = { runs: { r5: stoppedLaunch.run, r6: g.wo.run, r7: launch.run }, stoppedRun: stoppedLaunch.run, lateRun: g.wo.run, open: [] }
+    // The briefs: 5 in effect, written through the library; the stored brief no longer handed out.
+    const now = Date.now() / 1000
+    const c = notesOf(w)
+    // A first line of exactly `n` characters opening with `text`, ending in a word.
+    const line = (text: string, n: number): string => `${text}; ${'then check every step of the login form again, '.repeat(10)}`.slice(0, n - 1).concat('.')
+    const longChapter = (text: string, first: number, whole: number): string => `${line(text, first)}\n${'The rest of the chapter summary says what is done and what is next. '.repeat(30)}`.slice(0, whole - 1).concat('.')
+    for (let i = 0; i < Number(nBriefs); i++) {
+      const name = (what: string): string => `${what}-${i}`
+      await w.store!.openRun({ run: name('run'), by: 'harness', at: now - (i + 1) * 86_400 })
+      await w.store!.writeBrief('review the login form', { run: name('run'), key: name('key'), role: name('role'), by: 'harness', at: now - (i + 1) * 86_400 })
+    }
+    // The stored brief no longer handed out.
+    const asideRun = 'login-rework-for-the-whole-login-form-and-its-checks'.slice(0, 54).padEnd(54, '-')
+    await w.store!.openRun({ run: asideRun, by: 'harness' })
+    await briefAsAnEarlierBuildWrote(w as never, 'workflow-subagent', asideRun, g.key)
+    const chapter = await w.store!.insert(longChapter(c.chapter, c.chapterLine, c.chapterChars), { metadata: { next_session: true, _cc_session_id: w.launchSession }, createdAt: now - 600 })
+    const bookmark = await w.store!.insert(line(c.bookmark, c.bookmarkLine), { metadata: { kind: 'bookmark', _cc_session_id: w.launchSession }, createdAt: now - 300 })
+    const note = (what: string): string => `A note that refers to the ${what} and says so at some length, so that the packet clips its first line where it clips every referrer's.`
+    await w.store!.insert(note('chapter summary'), { metadata: { refs: [chapter.nodeId], _cc_session_id: w.launchSession }, createdAt: now - 500 })
+    await w.store!.insert(note('bookmark'), { metadata: { refs: [bookmark.nodeId], _cc_session_id: w.launchSession }, createdAt: now - 250 })
+  })
+
+  reg.define(/^the packet does not fit even with the briefs as one line$/, () => {
+    // Made by the Given before it (a chapter summary and a bookmark of the
+    // longest first lines the packet shows whole, each referred to, and a
+    // brief no longer handed out under a long run name); it is shown by the
+    // packet itself, whose briefs are one line (the second Then).
+  })
+
+  const SINCE = /^Since the /
+  const linesOf = (w: Fx15World): string[] => w.packet!.split('\n')
+
+  reg.define(/^the packet handed to the new session's agent carries the chapter summary's first line with its length in full and the way to fetch it, and the bookmark's first line whole, never cut for the briefs or the run, followed by 4 lines: the finding of the field check, the run "(r5)" stopped unfinished, the run "(r6)" completed late, and the brief "(login-form)" no longer handed out$/, (w: Fx15World, stopped: unknown, late: unknown, key: unknown) => {
+    const n = notesOf(w)
+    const never = w.never!
+    const lines = linesOf(w)
+    // The chapter summary: its first line as the packet shows it, then its length in full and the way to fetch it; the
+    // bookmark: its first line whole.
+    expect(lines[0]).toMatch(/^Chapter summary, /)
+    const chapterBody = lines[0]!.slice(lines[0]!.indexOf('): ') + 3)
+    const chapterId = /\(id ([0-9a-f]{32})\)/.exec(lines[0]!)![1]!
+    expect(chapterBody).toMatch(new RegExp(`^.{${n.chapterLine}} \\[${n.chapterChars} characters in full; treecontext_export\\("${chapterId}"\\)\\]$`))
+    expect(chapterBody.startsWith(n.chapter)).toBe(true)
+    const bookmarkAt = lines.findIndex((l) => l.startsWith('Bookmark, '))
+    expect(bookmarkAt, 'the bookmark follows the chapter summary and its referrer').toBe(2)
+    const bookmarkBody = lines[bookmarkAt]!.slice(lines[bookmarkAt]!.indexOf(': ', lines[bookmarkAt]!.indexOf('entr')) + 2)
+    expect(bookmarkBody).toHaveLength(n.bookmarkLine)
+    expect(bookmarkBody.startsWith(n.bookmark)).toBe(true)
+    // Then, in this order and none between: the 4 lines.
+    const after = lines.slice(bookmarkAt + 2, bookmarkAt + 6)
+    expect(after[0], 'the finding of the field check').toMatch(/^treecontext: the assumption that the launch's result carries the run's id looks broken, since .*; `treecontext doctor` has the detail\.$/)
+    expect(after[1], `the run "${String(stopped)}" stopped unfinished`).toMatch(new RegExp(`^Workflow run "${never.stoppedRun}" .* stopped unfinished: `))
+    expect(after[2], `the run "${String(late)}" completed late`).toMatch(new RegExp(`^The record of workflow run "${never.lateRun}" was completed late: `))
+    expect(after[3], `the brief "${String(key)}" no longer handed out`).toMatch(new RegExp(`^Brief no longer handed out: role "workflow-subagent", run "[^"]+", key "${String(key)}", `))
+    // The run still open comes below those 4 lines.
+    expect(lines.findIndex((l) => l.includes(`"${w.run!}"`)), 'the open run is named below them').toBeGreaterThan(bookmarkAt + 5)
+  })
+
+  reg.define(/^the packet gives the briefs in effect as one line: (5) in effect, the age of the oldest, and that the status lists them$/, (w: Fx15World, n: unknown) => {
+    const lines = linesOf(w)
+    const one = lines.filter((l) => l.startsWith('Briefs in effect: '))
+    expect(one, 'the briefs as one line').toEqual([`Briefs in effect: ${String(n)}, the oldest written 5 days ago; the status lists them.`])
+    expect(lines.filter((l) => l.startsWith('Brief in effect:')), 'no brief of the section is named').toEqual([])
+    expect(lines.some((l) => SINCE.test(l)), 'the rest of the packet is there').toBe(true)
+  })
+
+  reg.define(/^the packet names the run "(r7)" with its counts, naming subagents not yet ended in turn until one more would bring the packet to (3000) characters and counting the others, the named and the counted together making (2), below those 4 lines$/, (w: Fx15World, _run: unknown, limit: unknown, total: unknown) => {
+    const lines = linesOf(w)
+    const run = lines.filter((l) => l.startsWith(`Workflow run "${w.run!}"`))
+    expect(run, 'one line names the run').toHaveLength(1)
+    expect(run[0]).toContain('3 subagents, 1 ended, 2 not yet ended, 0 gave no stop')
+    const ids = w.notYetEnded!
+    expect(ids).toHaveLength(Number(total))
+    const named = ids.filter((id) => run[0]!.includes(id))
+    const counted = /, and (\d+) more counted and not named\./.exec(run[0]!)
+    const countedN = counted ? Number(counted[1]) : 0
+    // In turn: the ones named are the first of them, in the order they started.
+    expect(named).toEqual(ids.slice(0, named.length))
+    expect(named.length + countedN, 'the named and the counted together make the run\'s not yet ended').toBe(Number(total))
+    expect(named.length, 'some are named').toBeGreaterThan(0)
+    expect(countedN, `some are counted (the packet is ${w.packet!.length} characters; lines ${linesOf(w).map((l) => l.length).join(' ')})`).toBeGreaterThan(0)
+    // Until one more would bring the packet to the limit: the packet is under it, and naming the next one in place of
+    // the words that count it would not be.
+    expect(w.packet!.length, 'the packet is under its limit').toBeLessThan(Number(limit))
+    const nextId = ids[named.length]!
+    const nextName = new RegExp(`${nextId} \\("[^"]*", the client's words\\)`).exec(readLabelledPointer(w, nextId))
+    expect(nextName, `the next subagent's pointer`).not.toBeNull()
+    const countWords = `, and ${countedN} more counted and not named`
+    const grown = w.packet!.length - countWords.length + `, ${nextName![0]}`.length + (countedN > 1 ? `, and ${countedN - 1} more counted and not named`.length : 0)
+    expect(grown, 'one more named would bring the packet to its limit').toBeGreaterThanOrEqual(Number(limit))
+  })
+
+  /** The pointer the packet gives a subagent not yet ended: its id and the label the client's run journal gave it. */
+  function readLabelledPointer(w: Fx15World, id: string): string {
+    const labels: Record<string, string> = {}
+    for (const f of recordedLabels(w)) labels[f.id] = f.label
+    return `${id} ("${labels[id] ?? ''}", the client's words)`
+  }
+  function recordedLabels(w: Fx15World): Array<{ id: string; label: string }> {
+    const base = join(RECORDED_HOOK_EVENTS, '2.1.330', 'run-files', 'terminal-clear-with-subagents-running')
+    const out: Array<{ id: string; label: string }> = []
+    for (const s of readdirSync(base)) {
+      let runs: string[]
+      try { runs = readdirSync(join(base, s, 'subagents', 'workflows')) } catch { continue }
+      for (const run of runs) {
+        for (const l of readFileSync(join(base, s, 'subagents', 'workflows', run, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean)) {
+          const j = JSON.parse(l) as Record<string, unknown>
+          if (j['type'] === 'started' && w.notYetEnded!.includes(String(j['agentId']))) out.push({ id: String(j['agentId']), label: String(j['label']) })
+        }
+      }
+    }
+    return out
+  }
 }

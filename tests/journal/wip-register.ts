@@ -739,7 +739,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // fx14-place (2026-11-28, D1370): the stuck runs bind from
       // stuck-runs-turns, each lane placed by the client's run file at the
       // /clear's packet; left this list.
-      "the lines that never give way stay while the briefs and the named subagents do",
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
