@@ -430,9 +430,8 @@ export const workflowsFx18Definer = (reg: Registry<WorkflowsWorld>): void => {
     const lanes = await lanesOf(w, w.store!)
     const worker = await registrationsOf(w, w.store!, 'r2')
     agentReads.set(w, { lanes, worker })
-    expect(lanes.filter((l) => l.agent_id === n.explorer).map((l) => l.outcome)).toEqual([OUTCOME_NO_STOP])
-    // Never as cut, in either record.
-    expect(JSON.stringify(lanes)).not.toMatch(/"cut"/)
+    // The session's one subagent, read with the one outcome, in the subagents' record; never as cut.
+    expect(lanes.map((l) => [l.agent_id, l.outcome])).toEqual([[n.explorer, OUTCOME_NO_STOP]])
     for (const line of worker) expect(line).not.toContain(n.explorer)
   })
 
@@ -450,8 +449,8 @@ export const workflowsFx18Definer = (reg: Registry<WorkflowsWorld>): void => {
     expect(lanes.filter((l) => l.agent_id === SCOUT).map((l) => l.outcome)).toEqual([OUTCOME_NO_STOP])
     const regs = (await registrationsOf(w, n.scoutStore!, 'r1')).filter((x) => x.includes(`(agent ${SCOUT})`))
     expect(regs).toHaveLength(1)
-    expect(regs[0]).toMatch(/; it ended without a stop event\.$/)
-    expect(regs[0]).not.toMatch(/\bcut\b/)
+    // The whole line, so no other word for its ending can stand in it.
+    expect(regs[0]).toBe(`treecontext: registration of the workflow-subagent leg (agent ${SCOUT}) of the run "r1" under the key "login-form", through the hooks door, spawned from session ${String(regOf(n.scoutDb!, SCOUT)[0]!['session_id'])}; it ended without a stop event.`)
   })
 
   reg.define(/^a reader of the store by plain SQL finds no exit time, reason or summary added to "(scout)"$/, (w: WorkflowsWorld, _s: unknown) => {
