@@ -24,18 +24,26 @@
  */
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
-import { type RunWorld, openRunWorld } from '../run-world.js'
-import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker, type ReplayedEvent } from '../standins.js'
+import { type RunWorld, openRunWorld, seedCheckpoints, readerOf } from '../run-world.js'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { spawnCli } from '../../helpers/cli-spawn.js'
+import { keyLookupReply, type KeyLookup } from '../../../src/key-lookup.js'
+import { RUN_ROWS_SQL } from '../../../src/runs.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, runWorker } from '../standins.js'
 import { drainStaging } from '../capture-harness.js'
-import { mcpOver, parseTool } from '../world.js'
+import { mcpOver } from '../world.js'
 import { type TicketFields } from '../../../src/ticket.js'
 import { runInvocationsOf } from '../../../src/worker-starts.js'
-import { workflowLaunchOf, taskNotificationOf } from '../../../src/workflow-runs.js'
 import { recordedWorkflow, emittedBeside, oneLineBeside } from './journal-workflows.steps.js'
+import { launchesOf } from './journal-workflow-briefs.steps.js'
+import { taskNotificationOf } from '../../../src/workflow-runs.js'
 import { type WorkflowReadingWorld, type RunReadOf } from './journal-workflow-reading.steps.js'
 
 interface Fx11World extends WorkflowReadingWorld, RunWorld {
   mix?: { agents: Record<string, string>; worker: string; writer: string; call: number }
+  /** The harness-reads scenario: the recorded launch, its reviewer, the lookups and the export. */
+  hr?: { run: string; reviewer: string; lanes: string[]; lookups: Record<string, KeyLookup>; file?: { head: Record<string, unknown>; nodes: Array<{ nodeId: string; content: string; createdAt: number; metadata: Record<string, unknown> | null }> }; rows?: Array<Record<string, unknown>> }
 }
 
 const VERSION = '2.1.332'
@@ -149,5 +157,163 @@ export const workflowReadingFx11MixDefiner = (reg: Registry<Fx11World>): void =>
     expect(tree[0]!.lane).toBe(w.mix!.agents.reviewer)
     expect(tree[0]!.workers.map((x) => x.lane)).toEqual([w.mix!.worker])
     expect(tree[0]!.workers[0]!.started_by).toBe(w.mix!.agents.reviewer)
+  })
+
+  // ── D479: a harness reads a workflow's run by the means it reads its own ──
+  // The first launch of workflow-reviewers-one-then-one-then-two (2.1.330):
+  // one session, a brief of the main agent for the type "reviewer" under
+  // the run "login-rework" and the key "login-form", then a launch of one
+  // reviewer and two default subagents, each ending with a summary; the
+  // reviewer writes checkpoint number 1 under that run and key. The two
+  // recorded inserts are made through this build's server at their
+  // recorded moments (D802's bridge); the harness's own run "r1" is the
+  // library's.
+  const REV = { version: '2.1.330', file: 'workflow-reviewers-one-then-one-then-two.ndjson' }
+
+  reg.define(/^the harness's run "r1" whose key "login-form" holds checkpoint number (4)$/, async (w: Fx11World, n: unknown) => {
+    await openRunWorld(w, { sessionStart: false })
+    const ids = await seedCheckpoints(w, 'r1', 'login-form', Number(n))
+    expect(ids).toHaveLength(Number(n))
+  })
+
+  reg.define(/^the workflow run "r7" in the same store, of (3) subagents, each with a summary and the lanes holding (\d+), (\d+) and (\d+) tool calls, its subagent "agent-a07" having worked under a brief naming the run "login-rework" and the key "login-form", and written checkpoint number (1) there$/, async (w: Fx11World, subagents: unknown, c1: unknown, c2: unknown, c3: unknown, num: unknown) => {
+    const events = recordedSession(REV.version, REV.file)
+    const { launches } = launchesOf(events)
+    const launch = launches[0]!
+    expect(launch.reviewers).toHaveLength(1)
+    expect(launch.defaults).toHaveLength(2)
+    expect(launch.reviewers.length + launch.defaults.length).toBe(Number(subagents))
+    const resultAt = events.findIndex((e, i) => i > launch.from && i <= launch.to && e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.status === 'completed')
+    expect(resultAt).toBeGreaterThan(-1)
+    // Every subagent of the launch sent its stop (the Given's "each with a summary").
+    const ids = [...launch.defaults, ...launch.reviewers]
+    for (const id of ids) expect(events.some((e, i) => i < resultAt && e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === id), `${id} stopped`).toBe(true)
+    // The recorded lanes' tool calls, as the client sent them (one PostToolUse each).
+    const calls = (id: string): number => events.filter((e, i) => i < resultAt && e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === id).length
+    expect([calls(launch.defaults[0]!), calls(launch.reviewers[0]!), calls(launch.defaults[1]!)]).toEqual([Number(c1), Number(c2), Number(c3)])
+    const briefAt = events.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' && (e['tool_input'] as { metadata?: Record<string, unknown> }).metadata?.['kind'] === 'brief')
+    expect((events[briefAt]!['tool_input'] as { metadata: Record<string, unknown> }).metadata).toMatchObject({ brief_for: 'reviewer', run: 'login-rework', key: 'login-form' })
+    const checkpointAt = events.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['agent_id'] === launch.reviewers[0] && e['tool_name'] === 'mcp__treecontext__treecontext_insert')
+    expect(checkpointAt).toBeGreaterThan(launch.from)
+    await openRunWorld(w, { sessionStart: false })
+    clientRunFilesBeside(w, REV.version, REV.file)
+    const client = await mcpOver(w, { ccSessionId: String(events[0]!['session_id']), projectDir: w.proj! })
+    delete w.client
+    delete w.clientSession
+    const replies: Record<string, string> = {}
+    let from = 0
+    const upTo = (to: number): void => {
+      const start = from
+      replayRecordedSession(w, events, { lines: (l) => l >= start && l <= to && (l <= launch.to), insertReplies: replies })
+      from = Math.max(from, to + 1)
+    }
+    for (const line of [briefAt, checkpointAt]) {
+      upTo(line)
+      const pre = events[line]!
+      const res = await client.callTool({ name: 'treecontext_insert', arguments: pre['tool_input'] as Record<string, unknown>, _meta: { 'claudecode/toolUseId': String(pre['tool_use_id']) } }) as { content: Array<{ type: string; text: string }> }
+      replies[String(pre['tool_use_id'])] = res.content[0]!.text
+      await drainStaging(w)
+    }
+    upTo(resultAt - 1)
+    await drainStaging(w)
+    upTo(resultAt)
+    upTo(launch.to)
+    await drainStaging(w)
+    w.hr = { run: launch.run, reviewer: launch.reviewers[0]!, lanes: ids, lookups: {} }
+    expect(num).toBe('1')
+  })
+
+  const lookupOf = (w: Fx11World, run: string, key: string): KeyLookup => {
+    const l = w.store!.lookupKey({ run, key })
+    w.hr!.lookups[run] = l
+    return l
+  }
+
+  reg.define(/^a harness with no model asks for the checkpoint in effect under the key "login-form" on the run "login-rework"$/, (w: Fx11World) => {
+    lookupOf(w, 'login-rework', 'login-form')
+  })
+
+  reg.define(/^the harness receives checkpoint number (1) with the writer "agent-a07" and the run's facts beside it$/, (w: Fx11World, num: unknown) => {
+    const reply = keyLookupReply(w.hr!.lookups['login-rework']!)
+    // The checkpoint in effect is the reviewer's, as its lane writes: "<type>@<agent id>".
+    expect(reply.checkpoints.map((c) => [c.number, c.writer, c.content])).toEqual([[Number(num), `reviewer@${w.hr!.reviewer}`, 'reviewer 1 checked: ok']])
+    // The run's facts beside it: the one leg that wrote it, no keyless leg, one checkpoint under the key.
+    expect(reply.facts).toMatchObject({ legs_run: 1, keyless_legs: 0, imported_legs: 0, checkpoints_under_key: 1, last_sizes: [22] })
+    expect(reply.facts.run_started_at).toEqual(expect.any(Number))
+    expect(reply.legs.map((g) => [g.agent_id, g.role, g.key, g.state])).toEqual([[w.hr!.reviewer, 'reviewer', 'login-form', 'retired']])
+  })
+
+  reg.define(/^the harness sees the workflow launch "r7" named beside the leg of "agent-a07"$/, (w: Fx11World) => {
+    const reply = keyLookupReply(w.hr!.lookups['login-rework']!)
+    const leg = reply.legs.find((g) => g.agent_id === w.hr!.reviewer)
+    expect(leg?.workflow_run).toBe(w.hr!.run)
+  })
+
+  reg.define(/^a harness with no model asks for the checkpoint in effect under the key "login-form" on the run "r1"$/, (w: Fx11World) => {
+    lookupOf(w, 'r1', 'login-form')
+  })
+
+  reg.define(/^the harness receives checkpoint number (4) of "r1" and nothing of "r7"$/, (w: Fx11World, num: unknown) => {
+    const reply = keyLookupReply(w.hr!.lookups['r1']!)
+    expect(reply.checkpoints.map((c) => [c.number, c.writer])).toEqual([[Number(num), 'builder']])
+    expect(reply.facts).toMatchObject({ legs_run: 0, checkpoints_under_key: Number(num) })
+    expect(reply.legs).toEqual([])
+    // The store holds the workflow's run beside r1 (its lanes and its checkpoint), none of it in this reply.
+    expect(readerOf(w).prepare("SELECT COUNT(*) AS n FROM session_registry WHERE workflow_run = ?").get(w.hr!.run)).toEqual({ n: 3 })
+    // step-lint: allow unearned-absence -- the Given put the workflow's run, its lanes and its checkpoint in this store; the assertion above reads them there
+    for (const needle of [w.hr!.run, ...w.hr!.lanes, 'reviewer 1 checked']) expect(JSON.stringify(reply)).not.toContain(needle)
+  })
+
+  reg.define(/^a harness exports the run "r7" without naming a form$/, (w: Fx11World) => {
+    // The harness is a program: its door is the shell's. No form, no acknowledgement.
+    const r = spawnCli(['export', 'handoffs/r7.json', '--run', w.hr!.run, '--store', w.dbPath!, '--project-dir', w.proj!, '--no-debug'], { home: w.home!, cwd: w.proj! })
+    expect(r.status, r.stderr).toBe(0)
+    const abs = join(w.proj!, 'handoffs', 'r7.json')
+    expect(existsSync(abs)).toBe(true)
+    const { nodes, ...head } = JSON.parse(readFileSync(abs, 'utf8')) as { nodes: Array<{ nodeId: string; content: string; createdAt: number; metadata: Record<string, unknown> | null }> } & Record<string, unknown>
+    w.hr!.file = { head, nodes }
+  })
+
+  reg.define(/^the file the harness receives is the run's skeleton holding the (3) subagents' summaries, its head naming the form$/, (w: Fx11World, n: unknown) => {
+    const f = w.hr!.file!
+    expect(f.head['form']).toBe('skeleton')
+    expect(f.head['run']).toBe(w.hr!.run)
+    expect(String(f.head['holds'])).toContain(`skeleton of the run "${w.hr!.run}"`)
+    expect(String(f.head['holds'])).toContain('no captured tool output')
+    const summaries = f.nodes.filter((x) => x.metadata?.['kind'] === 'subagent-summary')
+    expect(summaries).toHaveLength(Number(n))
+    expect(summaries.map((x) => [x.metadata!['_writer'], x.content]).sort()).toEqual([
+      [`reviewer@${w.hr!.reviewer}`, 'r1'], [`workflow-subagent@${w.hr!.lanes[0]!}`, 'd1'], [`workflow-subagent@${w.hr!.lanes[1]!}`, 'd2'],
+    ].sort())
+    // The skeleton carries no lane's captured calls: the store holds them.
+    expect(readerOf(w).prepare("SELECT COUNT(*) AS n FROM nodes WHERE content LIKE '%echo d1%'").get()).toEqual({ n: 1 })
+    // step-lint: allow unearned-absence -- the assertion above reads the Bash call "echo d1" in the store
+    expect(f.nodes.filter((x) => x.content.includes('echo d1'))).toEqual([])
+  })
+
+  reg.define(/^a reader runs plain SQL against the store file for the run "r7"$/, (w: Fx11World) => {
+    w.hr!.rows = readerOf(w).prepare(RUN_ROWS_SQL).all(w.hr!.run, w.hr!.run) as Array<Record<string, unknown>>
+    expect(w.hr!.rows.length).toBeGreaterThan(0)
+  })
+
+  reg.define(/^the reader sees each row of "r7" naming its writer, its moment and its subagent's lane, and every lane naming the run "r7"$/, (w: Fx11World) => {
+    const rows = w.hr!.rows!
+    for (const row of rows) {
+      expect(typeof row['writer'], `row ${String(row['node_id'])} names no writer`).toBe('string')
+      expect(typeof row['created_at']).toBe('number')
+    }
+    // The run's own open and close name no lane; every other row names the
+    // lane of one of the run's three subagents.
+    const ofLane = rows.filter((r) => r['kind'] !== 'run-open' && r['kind'] !== 'run-close')
+    expect(rows.length - ofLane.length).toBe(2)
+    expect(ofLane.length).toBeGreaterThan(3)
+    for (const r of ofLane) expect(w.hr!.lanes, `row ${String(r['node_id'])} names a lane of the run`).toContain(r['leg_agent'])
+    expect(new Set(ofLane.map((r) => r['leg_agent']))).toEqual(new Set(w.hr!.lanes))
+    // The row names its writer as its lane's: "<type>@<agent id>".
+    for (const r of ofLane) expect(String(r['writer'])).toMatch(new RegExp(`^${String(r['leg_role'])}@${String(r['leg_agent'])}$`))
+    // Every lane of the run names the run in its registration.
+    const lanes = readerOf(w).prepare("SELECT agent_id, workflow_run FROM session_registry WHERE agent_id != ''").all() as Array<{ agent_id: string; workflow_run: string | null }>
+    expect(lanes.map((l) => l.agent_id).sort()).toEqual([...w.hr!.lanes].sort())
+    for (const l of lanes) expect(l.workflow_run).toBe(w.hr!.run)
   })
 }

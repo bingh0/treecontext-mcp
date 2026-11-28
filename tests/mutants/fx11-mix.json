@@ -61,5 +61,68 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "a read of a run of 3 subagents",
   "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: a harness's export of a run with no form named, run by the shell, is the whole form",
+  "file": "src/server/cli.ts",
+  "find": "      await runExportOfRun(args, store, args.exportWhole ? 'whole' : 'skeleton')",
+  "replace": "      await runExportOfRun(args, store, 'whole')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: the key lookup's run facts count one leg too many",
+  "file": "src/key-lookup.ts",
+  "find": "      legs_run: l.facts.legsRun,",
+  "replace": "      legs_run: l.facts.legsRun + 1,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: the key lookup names no workflow run beside a leg",
+  "file": "src/key-lookup.ts",
+  "find": "...(g.registration.workflowRun !== null ? { workflow_run: g.registration.workflowRun } : {})",
+  "replace": "...(g.registration.workflowRun === null ? { workflow_run: g.registration.workflowRun } : {})",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: a workflow subagent's row names its writer without its agent id",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId",
+  "replace": "            meta._writer = stamp.writer.split('@')[0]\n            if (row.agentId != null) meta._writer_agent_id = row.agentId",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: plain SQL on a workflow's run misses the rows that name it as their writer's run",
+  "file": "src/runs.ts",
+  "find": "OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$._writer_run') = ?1)",
+  "replace": "OR (json_extract(n.metadata_json, '$.run') IS NULL AND json_extract(n.metadata_json, '$._writer_run') = 'none')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: plain SQL on a workflow's run names no lane beside a row",
+  "file": "src/runs.ts",
+  "find": "       COALESCE(r.agent_id, json_extract(g.metadata_json, '$.${HANDOFF_CLAIMS_KEY}.${LEG_REGISTRATION_KEY}.agent_id')) AS leg_agent,",
+  "replace": "       NULL AS leg_agent,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
+ },
+ {
+  "name": "fx11 D479: a key lookup of a harness's run lists the legs of workflow runs",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "'SELECT * FROM session_registry WHERE run = ? ORDER BY started_at, session_id, agent_id').all(run)",
+  "replace": "'SELECT * FROM session_registry WHERE run = ? OR workflow_run IS NOT NULL ORDER BY started_at, session_id, agent_id').all(run)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow",
+  "note": "fx11-mix, 2026-11-28"
  }
 ]

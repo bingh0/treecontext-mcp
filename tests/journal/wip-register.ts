@@ -700,7 +700,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // reviewers under a brief), D568 and D589 (workflow-subagent-endings,
       // 8 subagents) and the read of an open run (terminal-clear-with-
       // subagents-running); wholly bound now, they left this list.
-      "a harness reads a workflow's run by the means it reads its own",
     ],
   },
   // The fork charter (2026-11-21): a session the client starts with the
