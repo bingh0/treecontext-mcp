@@ -47,8 +47,8 @@
  {
   "name": "fx17 D1440: install leaves the earlier install's block in ~/.claude though nothing reads it",
   "file": "src/server/installer.ts",
-  "find": "          if (left && left.readers.length === 0) {",
-  "replace": "          if (left && left.readers.length < 0) {",
+  "find": "          if (home && home.hooks && home.readers.length === 0) {",
+  "replace": "          if (home && home.hooks && home.readers.length < 0) {",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "doctor names the directory Claude Code reads holding no hooks",
   "note": "fx17-config, 2026-11-28; D1440 (one block left)"
