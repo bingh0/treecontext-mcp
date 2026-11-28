@@ -141,5 +141,23 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a subagent's prompt is kept as extra detail",
   "note": "fx13-text-workflows, 2026-11-28 (item 3.15)"
+ },
+ {
+  "name": "D561: a subagent row is stamped with no agent id, so no history holds it",
+  "file": "src/server/ingestion.ts",
+  "find": "            meta._writer = stamp.writer\n            if (row.agentId != null) meta._writer_agent_id = row.agentId\n",
+  "replace": "            meta._writer = stamp.writer\n",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "no row of a large workflow is missing",
+  "note": "fx13-text-workflows, 2026-11-28 (item 1.4)"
+ },
+ {
+  "name": "D561: a captured row carries the moment it was stored, not its event's",
+  "file": "src/server/ingestion.ts",
+  "find": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: row.timestamp,",
+  "replace": "          const result = await target.insert(row.content, {\n            decayRate: this.options.decayRate,\n            createdAt: Date.now() / 1000,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "no row of a large workflow is missing",
+  "note": "fx13-text-workflows, 2026-11-28 (item 1.4)"
  }
 ]

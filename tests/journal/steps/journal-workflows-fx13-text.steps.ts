@@ -13,14 +13,14 @@
 import { readFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { clientRunFilesBeside, RECORDED_HOOK_EVENTS, recordedSession, replayRecordedSession } from '../standins.js'
 import { openRunWorld, briefFor, startContext } from '../run-world.js'
 import { mcpOver, parseTool } from '../world.js'
 import { ENDED_NO_STOP, OUTCOME_NO_STOP } from '../../../src/subagent-endings.js'
-import { type WorkflowsWorld, recordedWorkflow, namedByLabel, replayUntilResult, sql, hookClockAt, agentReadsRunWhole } from './journal-workflows.steps.js'
+import { type WorkflowsWorld, recordedWorkflow, namedByLabel, replayUntilResult, sql, hookClockAt, agentReadsRunWhole, yesterdayAt, timeOfDay } from './journal-workflows.steps.js'
 import { OUTCOME_WITH_SUMMARY, EXTRA_DETAIL_MARK } from '../../../src/subagent-endings.js'
 
 const VERSION = '2.1.332'
@@ -290,6 +290,71 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
         const rows = sql<{ tool: string | null }>(w, "SELECT json_extract(metadata_json, '$.tool_name') AS tool FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", id)
         expect(rows.filter((x) => x.tool !== null && x.tool !== 'SubagentHandback'), `${which} ${name}: its calls`).toHaveLength(Number(n))
       }
+    }
+  })
+
+  // ── D561 (item 1.4): the rows of a run stored late, 3 subagents ──────
+  // workflow-3-subagents-2-calls (2.1.328): 3 default subagents of 2 calls
+  // each, labelled "a1" to "a3" by the client's run file. Each event is
+  // fired through the commands install wires with the hook's clock set at its
+  // receipt: "a2"'s two calls at 09:14:02 and 09:14:03 (yesterday), every
+  // other line in order around them; the whole session waits in staging, the
+  // journal behind, until the drain at 09:15:30 (only Date faked, as D653's).
+  type LateWorld = WorkflowsWorld & { late?: { id: string; calls: string[] } }
+  reg.define(/^a workflow of 3 subagents whose rows the journal stored late under load$/, async (w: WorkflowsWorld) => {
+    w.wf = recordedWorkflow('workflow-3-subagents-2-calls.ndjson', '2.1.328')
+    w.named = namedByLabel('2.1.328', w.wf, ['a1', 'a2', 'a3'])
+    expect(w.wf.events.filter((e) => e['hook_event_name'] === 'SubagentStart')).toHaveLength(3)
+    await openCaptureWorld(w)
+    clientRunFilesBeside(w, '2.1.328', w.wf.file)
+  })
+
+  reg.define(/^the subagent "a2" made 2 tool calls at 09:14:02 and 09:14:03, which the journal stored at 09:15:30$/, async (w: WorkflowsWorld) => {
+    const events = w.wf!.events
+    const id = w.named!['a2']!
+    const calls = events.flatMap((e, i) => (e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === id ? [i] : []))
+    expect(calls, 'the recording holds a2\'s two calls').toHaveLength(2)
+    const [first, second] = calls as [number, number]
+    const t1 = yesterdayAt('09:14:02')
+    const t2 = yesterdayAt('09:14:03')
+    const drainAt = yesterdayAt('09:15:30')
+    const clock = events.map((_, i) => (i <= first ? t1 - (first - i) : i < second ? t1 : i === second ? t2 : t2 + (i - second)))
+    for (let i = 1; i < clock.length; i++) expect(clock[i]!).toBeGreaterThanOrEqual(clock[i - 1]!)
+    expect(clock[events.length - 1]!, 'the session ends before the stored moment').toBeLessThan(drainAt)
+    for (let i = 0; i < events.length; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: { ...hookClockAt(clock[i]!), TC_HOOK_CLOCK_FROZEN: '1' } })
+    ;(w as LateWorld).late = { id, calls: calls.map((i) => String(events[i]!['tool_use_id'])) }
+    // Behind: a2's calls wait in staging with the moments their hooks received them, none yet in the journal.
+    for (const use of (w as LateWorld).late!.calls) expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", use), use).toEqual([])
+    expect(sql<{ t: number }>(w, `SELECT timestamp AS t FROM staging WHERE tool_use_id IN (${calls.map(() => '?').join(', ')}) ORDER BY timestamp`, ...(w as LateWorld).late!.calls).map((r) => timeOfDay(r.t))).toEqual(['09:14:02', '09:14:03'])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(drainAt * 1000))
+      await drainStaging(w)
+    } finally { vi.useRealTimers() }
+  })
+
+  reg.define(/^a reader of the store by plain SQL rebuilds the history of the subagent "a2"$/, (w: WorkflowsWorld) => {
+    w.reads = sql(w,
+      `SELECT json_extract(metadata_json, '$.tool_use_id') AS use, created_at AS at, json_extract(metadata_json, '$.ingested_at') AS stored,
+              json_extract(metadata_json, '$._writer_agent_id') AS writer, json_extract(metadata_json, '$.tool_name') AS tool
+         FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.tool_name') IS NOT NULL
+        ORDER BY created_at, rowid`, (w as LateWorld).late!.id)
+  })
+
+  reg.define(/^the reader finds 2 tool call rows of "a2", each naming "a2" as its writer$/, (w: WorkflowsWorld) => {
+    const rows = w.reads as Array<{ use: string; writer: string; tool: string }>
+    expect(rows.map((r) => r.use)).toEqual((w as LateWorld).late!.calls)
+    for (const r of rows) expect(r.writer, 'the writer is the subagent "a2"').toBe(w.named!['a2'])
+    // The lane is a2's alone: none of a1's or a3's calls is among them.
+    for (const other of ['a1', 'a3']) expect(rows.map((r) => r.use)).not.toContain(w.wf!.events.find((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === w.named![other])!['tool_use_id'])
+  })
+
+  reg.define(/^the reader finds those rows carrying the event times 09:14:02 and 09:14:03, not the stored time 09:15:30$/, (w: WorkflowsWorld) => {
+    const rows = w.reads as Array<{ at: number; stored: number | null }>
+    expect(rows.map((r) => timeOfDay(r.at))).toEqual(['09:14:02', '09:14:03'])
+    for (const r of rows) {
+      expect(r.stored).not.toBeNull()
+      expect(timeOfDay(r.stored!), 'stored at the drain, a minute and a half after the first call').toBe('09:15:30')
     }
   })
 }
