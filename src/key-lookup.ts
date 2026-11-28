@@ -216,9 +216,14 @@ export function namedCheckpointerOf(db: RunReadHandle, treeId: number | null, ru
 }
 
 /** Whether a writer is one of the named checkpointers: a role as named,
- *  or as the store spells a role's writer (agentWriterOf). */
+ *  as the store spells a role's writer (agentWriterOf), or as it stamps a
+ *  workflow subagent of that role, the role's writer and the subagent's
+ *  own id (D488, workflowSubagentWriterOf: `reviewer@a3f…`). */
 export function isNamedCheckpointer(writer: string, named: NamedCheckpointer): boolean {
-  return named.names.some((n) => writer === n || writer === agentWriterOf(n, null))
+  return named.names.some((n) => {
+    const role = agentWriterOf(n, null)
+    return writer === n || writer === role || (role !== '' && writer.startsWith(`${role}@`) && writer.length > role.length + 1)
+  })
 }
 
 /**

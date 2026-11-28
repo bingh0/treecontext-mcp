@@ -239,6 +239,10 @@ export const workflowReadingFx11MixDefiner = (reg: Registry<Fx11World>): void =>
     const reply = keyLookupReply(w.hr!.lookups['login-rework']!)
     // The checkpoint in effect is the reviewer's, as its lane writes: "<type>@<agent id>".
     expect(reply.checkpoints.map((c) => [c.number, c.writer, c.content])).toEqual([[Number(num), `reviewer@${w.hr!.reviewer}`, 'reviewer 1 checked: ok']])
+    // The recorded brief names the checkpointer "reviewer", and the writer is
+    // a workflow subagent of that role: the reply carries no sentence saying
+    // its writer is not the checkpointer named (D296, D488).
+    expect(reply.checkpoints.map((c) => c.flag)).toEqual([null])
     // The run's facts beside it: the one leg that wrote it, no keyless leg, one checkpoint under the key.
     expect(reply.facts).toMatchObject({ legs_run: 1, keyless_legs: 0, imported_legs: 0, checkpoints_under_key: 1, last_sizes: [22] })
     expect(reply.facts.run_started_at).toEqual(expect.any(Number))

@@ -1,0 +1,11 @@
+[
+ {
+  "name": "D296/D488: a workflow subagent of the named role is flagged as not the checkpointer its brief names",
+  "file": "src/key-lookup.ts",
+  "find": "(role !== '' && writer.startsWith(`${role}@`) && writer.length > role.length + 1)",
+  "replace": "false",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a harness reads a workflow.s run by the means it reads its own",
+  "note": "round 4 merge, 2026-11-28: found by the fx11-mix reviewer (isNamedCheckpointer never matched `<type>@<id>`)"
+ }
+]
