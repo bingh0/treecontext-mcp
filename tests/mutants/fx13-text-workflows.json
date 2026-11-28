@@ -42,5 +42,50 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a subagent whose last act was a structured reply",
   "note": "fx13-text-workflows, 2026-11-28"
+ },
+ {
+  "name": "D328: a session start that finds a client gone leaves its subagents live",
+  "file": "src/session-ends.ts",
+  "find": "  stopCarriedBy(db, judged.session, o.at, noticer)\n  // Settled only where",
+  "replace": "  // Settled only where",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: a leg settled at a session start carries no moment of the notice",
+  "file": "src/session-ends.ts",
+  "find": "  stopCarriedBy(db, judged.session, o.at, noticer)\n  // Settled only where",
+  "replace": "  stopCarriedBy(db, judged.session, 0, noticer)\n  // Settled only where",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: what noticed a gone session is not the later session's start",
+  "file": "src/session-ends.ts",
+  "find": "return `the start of session ${noticingSession}, which found its process gone`",
+  "replace": "return `the client's list of background tasks`",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: the next leg is never told it is a recovery leg",
+  "file": "src/first-moment.ts",
+  "find": "if (f.predecessor) parts.push(recoveryLine(f.predecessor, f.key))",
+  "replace": "if (f.predecessor && false) parts.push(recoveryLine(f.predecessor, f.key))",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
+ },
+ {
+  "name": "D328: the recovery line does not say the predecessor ended without a stop event",
+  "file": "src/first-moment.ts",
+  "find": "p.ended === 'no-stop' ? OUTCOME_NO_STOP",
+  "replace": "p.ended === 'no-stop' ? 'was cut'",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "where the client's events never show it over",
+  "note": "fx13-text-workflows, 2026-11-28 (item 3.19)"
  }
 ]

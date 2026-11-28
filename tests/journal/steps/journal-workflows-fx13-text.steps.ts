@@ -15,8 +15,10 @@ import { join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
-import { clientRunFilesBeside, RECORDED_HOOK_EVENTS } from '../standins.js'
-import { type WorkflowsWorld, recordedWorkflow, namedByLabel, replayUntilResult, sql } from './journal-workflows.steps.js'
+import { clientRunFilesBeside, RECORDED_HOOK_EVENTS, recordedSession, replayRecordedSession } from '../standins.js'
+import { openRunWorld, briefFor, startContext } from '../run-world.js'
+import { ENDED_NO_STOP, OUTCOME_NO_STOP } from '../../../src/subagent-endings.js'
+import { type WorkflowsWorld, recordedWorkflow, namedByLabel, replayUntilResult, sql, hookClockAt } from './journal-workflows.steps.js'
 
 const VERSION = '2.1.332'
 const FILE = 'headless-remark-reply.ndjson'
@@ -75,5 +77,86 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
     expect(remarks[0]!.text).toBe(String(remark))
     expect(remarks[0]!.id).not.toBe(summary[0]!.id)
     expect(summary[0]!.text).not.toContain(String(remark))
+  })
+
+  // ── D328 (item 3.19): the reviewer whose client was killed ────────────
+  // killed-reviewer-then-new-session (2.1.332, script
+  // `drive/scenarios/killed-reviewer-then-new-session.py`): session 1 writes a
+  // brief for the reviewer role (run "login-rework", key "login-form") and
+  // starts a reviewer in the background, inside a 120 s call; the CLIENT is
+  // killed (a subagent has no process of its own): no stop event, no session
+  // end. Session 2 starts a reviewer under the same key. The brief's words
+  // are the recording's own (the main agent's insert, line 6), written through
+  // the library as D328's other scenario does (the run world has no server
+  // to insert through). Each line is received by its hook at a moment set
+  // here: session 1 an hour ago, session 2 a minute ago; the client of session 1 is
+  // gone after each of its hooks (the replay's `passing` client stand-in, D528: the
+  // recording's client was killed with SIGKILL, ptree-before-kill.txt).
+  const KILLED = 'killed-reviewer-then-new-session.ndjson'
+  interface KilledReviewer { s1: string; s2: string; leg: string; secondStart: number; startClock: number; context?: string[] }
+  type KilledWorld = WorkflowsWorld & { killed?: KilledReviewer }
+
+  reg.define(/^a reviewer leg under the key "(login-form)", whose client was killed partway, with no stop event sent and no event of the client's showing it is no longer running$/, async (w: WorkflowsWorld, key: unknown) => {
+    const events = recordedSession(VERSION, KILLED)
+    const s1 = String(events[0]!['session_id'])
+    const sessionStart2 = events.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['session_id'] !== s1)
+    const s2 = String(events[sessionStart2]!['session_id'])
+    const starts = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'reviewer' ? [i] : []))
+    expect(starts, 'two reviewers started, one in each session').toHaveLength(2)
+    const leg = String(events[starts[0]!]!['agent_id'])
+    expect(events[starts[0]!]!['session_id']).toBe(s1)
+    // The killed one: no stop event of its own and no end of its session, and nothing of session 1 comes after its last call's start.
+    expect(events.filter((e) => e['agent_id'] === leg && e['hook_event_name'] === 'SubagentStop'), 'no stop event for the killed reviewer').toEqual([])
+    expect(events.filter((e) => e['session_id'] === s1 && e['hook_event_name'] === 'SessionEnd'), 'session 1 never ended').toEqual([])
+    expect(events.filter((e) => e['agent_id'] === leg).map((e) => e['hook_event_name'] + ':' + String(e['tool_name'] ?? ''))).toEqual(['SubagentStart:', 'PreToolUse:Bash'])
+    const brief = events.find((e) => e['hook_event_name'] === 'PreToolUse' && e['agent_id'] === undefined && e['tool_name'] === 'mcp__treecontext__treecontext_insert'
+      && ((e['tool_input'] as Record<string, unknown>)['metadata'] as Record<string, unknown>)['brief_for'] === 'reviewer')!
+    const bi = brief['tool_input'] as { content: string; metadata: Record<string, unknown> }
+    expect([bi.metadata['run'], bi.metadata['key'], bi.metadata['checkpointer']]).toEqual(['login-rework', String(key), 'reviewer'])
+    const now = Math.floor(Date.now() / 1000)
+    const clock = events.map((_, i) => (i < sessionStart2 ? now - 3600 + i : now - 60 + (i - sessionStart2)))
+    await openRunWorld(w)
+    await w.store!.openRun({ run: 'login-rework', by: 'harness', at: now - 3700 })
+    await briefFor(w, 'reviewer', 'login-rework', String(key), { content: bi.content, checkpointer: 'reviewer', at: now - 3650 })
+    for (let i = 0; i < sessionStart2; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: hookClockAt(clock[i]!), client: 'passing' })
+    ;(w as KilledWorld).killed = { s1, s2, leg, secondStart: starts[1]!, startClock: clock[sessionStart2]! }
+    // Before the next session starts, the killed reviewer reads as live: nothing has said otherwise.
+    expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', leg)).toEqual([{ stopped_at: null, ended: null }])
+    // Its Bash call never returned, so its lane holds the one row its start gave it (its first moment) and no call.
+    expect(sql<{ kind: string | null }>(w, "SELECT json_extract(metadata_json, '$.kind') AS kind FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", leg).map((r) => r.kind)).toEqual(['first-moment'])
+    ;(w as KilledWorld & { killedEvents?: Array<Record<string, unknown>>; killedClock?: number[]; killedFrom?: number }).killedEvents = events
+    ;(w as KilledWorld & { killedClock?: number[] }).killedClock = clock
+    ;(w as KilledWorld & { killedFrom?: number }).killedFrom = sessionStart2
+  })
+
+  reg.define(/^its session next starts and the next reviewer leg starts under the key "login-form"$/, (w: WorkflowsWorld) => {
+    const k = (w as KilledWorld).killed!
+    const x = w as KilledWorld & { killedEvents?: Array<Record<string, unknown>>; killedClock?: number[]; killedFrom?: number }
+    let context: string[] = []
+    for (let i = x.killedFrom!; i <= k.secondStart; i++) {
+      const fired = replayRecordedSession(w, x.killedEvents!, { lines: (l) => l === i, env: hookClockAt(x.killedClock![i]!) })
+      if (i === k.secondStart) context = fired.find((f) => f.line === i)!.stdout
+    }
+    k.context = context
+  })
+
+  reg.define(/^a reader of the store by plain SQL finds the killed reviewer leg settled as "ended without a stop event", with the moment it was noticed and the session start as what noticed it$/, (w: WorkflowsWorld) => {
+    const k = (w as KilledWorld).killed!
+    const [reg1] = sql<{ ended: string | null; noticed_at: number | null; noticed_by: string | null; stopped_at: number | null }>(w, 'SELECT ended, noticed_at, noticed_by, stopped_at FROM session_registry WHERE agent_id = ?', k.leg)
+    expect(reg1!.ended).toBe(ENDED_NO_STOP)
+    expect(OUTCOME_NO_STOP).toBe('ended without a stop event')
+    // The moment it was noticed is the next session's start, the one the replay gave that hook; no stop moment of its own.
+    expect(Math.floor(reg1!.noticed_at!)).toBe(k.startClock)
+    // What noticed it: the next session's start, which found the killed client's process gone (D528).
+    expect(reg1!.noticed_by).toBe(`the start of session ${k.s2}, which found its process gone`)
+    expect(reg1!.stopped_at).toBeNull()
+  })
+
+  reg.define(/^the context the subagent-start hook emits for the new reviewer says it is a recovery leg and that its predecessor ended without a stop event$/, (w: WorkflowsWorld) => {
+    const k = (w as KilledWorld).killed!
+    const context = startContext(k.context!.join(''))
+    expect(context, 'the new reviewer was handed a context').not.toBeNull()
+    // The words as a literal (D655): its predecessor's lane by session and agent, the count of rows it left (its call never returned; the first moment its start was handed is no work of its own).
+    expect(context).toContain(`treecontext: your predecessor, the reviewer leg in the lane of session ${k.s1}, agent ${k.leg}, ended without a stop event, leaving 0 rows and no checkpoint under "login-form". You start as a recovery leg: read its trail in the store, write the checkpoint it did not, and continue.`)
   })
 }
