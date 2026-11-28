@@ -66,7 +66,9 @@ That is the whole setup. The installer (`src/server/installer.ts`):
   Node floor and run this package), falling back to runtime resolution (PATH → nvm/fnm → the
   install-time interpreter) if that one ever disappears, and dispatch
   `treecontext hook <event>`;
-- registers all eleven events in `~/.claude/settings.json`, merging with
+- registers all eleven events in `~/.claude/settings.json`
+  (`$CLAUDE_CONFIG_DIR/settings.json` when a launcher relocates the config
+  directory, as Claude Code then reads it), merging with
   your existing hooks rather than overwriting them (treecontext's own
   entries are rewritten to this build's form; yours are kept);
 - registers the MCP server in `~/.claude.json` — the file Claude Code

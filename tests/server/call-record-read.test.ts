@@ -12,7 +12,7 @@
  * (tests/session-registry.test.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -226,6 +226,28 @@ describe('the field check\'s signs (S1, S2)', () => {
     for (let i = 0; i < CALL_RECORD_MISSES_FOR_SIGN + 1; i++) await search(b.c, `toolu_unwired${i}`)
     expect(finding(s, 'call-record')).toBeNull()
     await b.close(); await s.close()
+  })
+
+  it('S2 with no settings file named reads the one Claude Code reads: CLAUDE_CONFIG_DIR\'s where that is set (D1440)', async () => {
+    const cfg = join(tmpDir, 'profile-a')
+    mkdirSync(cfg, { recursive: true })
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'mcp__.*__treecontext_.*', hooks: [{ type: 'command', command: 'exec "/h/.claude/hooks/tc-call-record" --client claude-code' }] }] } }))
+    const was = process.env['CLAUDE_CONFIG_DIR']
+    process.env['CLAUDE_CONFIG_DIR'] = cfg
+    try {
+      const s = await concurrentSession()
+      const server = createServer(s, { ccSessionId: 's1', info: { storePath: path() } })
+      const [ct, st] = InMemoryTransport.createLinkedPair()
+      const c = new Client({ name: 'call-read', version: '0' })
+      await server.connect(st)
+      await c.connect(ct)
+      for (let i = 0; i < CALL_RECORD_MISSES_FOR_SIGN; i++) await search(c, `toolu_relocated${i}`)
+      expect(finding(s, 'call-record')).toMatchObject({ id: 'call-record', agents: CALL_RECORD_MISSES_FOR_SIGN })
+      await c.close(); await server.close(); await s.close()
+    } finally {
+      if (was === undefined) delete process.env['CLAUDE_CONFIG_DIR']
+      else process.env['CLAUDE_CONFIG_DIR'] = was
+    }
   })
 })
 
