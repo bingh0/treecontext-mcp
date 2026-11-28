@@ -744,7 +744,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
       "a default subagent's search does not return every default subagent of every workflow",
-      "the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome",
+      // fx15-rest (2026-11-28): reading:338 reworded to five recordings in one
+      // store and bound; it left this list.
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
       // fx8-bind-reading (2026-11-27) bound the D567 outline's row 2 (the
       // third launch of workflow-reviewers-one-then-one-then-two, both
