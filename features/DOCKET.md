@@ -8276,3 +8276,48 @@ D1441 2026-11-28 [I] amends D1440
   serves: N9
   touches: D1440 D51 D154 D386
 # the coordinator's rulings 1 and 3 of the fix pass of unit fx17-config (round 7), 2026-11-28, made under the owner's standing word of 2026-11-28 for choices in the weeds, on `review9-config.md` rows R1, R3 and Q1; listed for his read. Ruling 1 (R1): the write through a link `D1440` added stopped an install with EACCES where the link points to a read-only file in a read-only directory, a layout Claude Code's settings page names ("links it to a read-only copy"), and an install without the variable must leave a machine wired where it was wired before, so a refusal is not the rule; the old replace is the fallback, and it is said. Ruling 3 (R3, Q1): Claude Code's hooks page, "If you define the same handler in more than one settings file, it runs once", so two blocks of the same text never both fire, and `D1440`'s kept block, never refreshed, would have fired beside the relocated one after an upgrade changed a command's text; Cursor and VS Code read the Claude Code block as it is from `~/.claude/settings.json` (`D154`) and are not known to follow the variable, so a fresh install beside them now puts the block where they read it, and their entries' capture (`D386`) is graded from that file. A Claude Code profile of its own in `~/.claude` that holds no block gets none on a fresh install: the fix pass reads "keeps or needs" as a profile that holds a block keeps it current and an as-is client needs one, since that profile was never wired. Untested on Cursor and VS Code: no recording of either beside a relocated config directory exists, and none is planned. Built in `atomicWrite`, `claudeHomeSettings`, `asIsClaudeSettingsPath`, `asIsHooksBlockState` (src/server/installer.ts); held by `tests/server/claude-config-dir.test.ts`
+
+D1450 2026-11-28 [V] ratifies D1240
+  resp:  who is calling a search is read from the call's own record where the client sends one, and the timing rule holds only where no record arrives, as `D1240` has it, amending `D240` [V]
+  touches: D1240 D240
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1451 2026-11-28 [V] ratifies D1350
+  resp:  who is writing a note is read from the call's own record where the client sends one, and the note is stamped with that writer at the call, as `D1350` has it, amending `D240` [V]
+  touches: D1350 D240
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1452 2026-11-28 [V] ratifies D1260
+  resp:  a `/restart` hands the agent no re-orientation, and every other resume keeps its lines, as `D1260` has it under `D789` [V]
+  touches: D1260 D789
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1453 2026-11-28 [V] ratifies D1360
+  resp:  the summary of a subagent the Agent tool started is the words it handed back, as `D1360` has it [V]
+  touches: D1360
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1454 2026-11-28 [V] ratifies D1361
+  resp:  the pointer to a briefed leg's summary row comes beside its return, and says so where the row is not yet written, as `D1361` has it [V]
+  touches: D1361
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1455 2026-11-28 [V] ratifies D1362
+  resp:  `D1360` as `D1362` amends it [V]
+  touches: D1362 D1360
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1456 2026-11-28 [V] ratifies D1363
+  resp:  `D1361` as `D1363` amends it [V]
+  touches: D1363 D1361
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1457 2026-11-28 [V] ratifies D1370
+  resp:  a subagent is placed in its run from the client's own run journal and never by the order of launches, as `D1370` has it [V]
+  touches: D1370
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them
+
+D1458 2026-11-28 [V] ratifies D1371
+  resp:  a relaunch says `0 subagents were replayed` only on the client's own numbers, as `D1371` has it [V]
+  touches: D1371
+# the owner's ruling of 2026-11-28, in his words, whole: "fine on the rulings, i don't use cursor, fix the installer"; "the rulings" are the rows put to him that day in plain words for his read: `D1240` and `D1350`, `D1261` with `D1262`, `D1260`, `D1360` to `D1363`, `D1370`, `D1371`; this row is his ratification of one of them

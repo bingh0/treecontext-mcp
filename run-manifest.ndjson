@@ -235,7 +235,7 @@
 {"file":"features/journal-install.feature","title":"install wires Antigravity CLI for the tools and lets a headless agy worker use the four that read and write","status":"passed"}
 {"file":"features/journal-install.feature","title":"install wires Codex CLI 0.167.0 for capture with its own hooks, and names the one step left","status":"passed"}
 {"file":"features/journal-install.feature","title":"install wires only the agents that are present","status":"passed"}
-{"file":"features/journal-install.feature","title":"install writes Antigravity CLI its own named hook beside the developer's","status":"unbound"}
+{"file":"features/journal-install.feature","title":"install writes Antigravity CLI its own named hook beside the developer's","status":"passed"}
 {"file":"features/journal-install.feature","title":"install writes no Antigravity CLI hook where the hooks file holds a hook of the developer's named treecontext, and says why [4]","status":"passed"}
 {"file":"features/journal-install.feature","title":"install writes no Antigravity CLI hook where the hooks file holds the developer's hook and does not parse, and says why [3]","status":"passed"}
 {"file":"features/journal-install.feature","title":"install writes no Antigravity CLI hook where the version cannot be read, and says why [2]","status":"passed"}
@@ -828,7 +828,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"the doctor adds nothing else for workflows","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"the doctor counts the runs read \"never identified\" and those written before beta.5","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"the doctor names the session-end and failure events as not wired on an install from before beta.5","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"the first session after the upgrade waits for the pass over 1 runs, behind a backup, and says 0 were named and 1 read \"never identified\" [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"the first session after the upgrade waits for the pass over 7 runs, behind a backup, and says 5 were named and 2 read \"never identified\" [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"the journal goes on recording what it still receives after a finding","status":"passed"}
@@ -847,7 +847,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"a default handoff holds no unbriefed workflow subagent's summary, structured reply or final message alike","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent asking by name reaches its run's other subagents or the whole store","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default subagent in a workflow of 3 searches its own lane and its launch","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"a default subagent's search does not return every default subagent of every workflow","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a default subagent's search does not return every default subagent of every workflow","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a harness reads a workflow's run by the means it reads its own","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a match held only in a subagent's trail does not come back as a bare empty result","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a match only in a trail of a run of 3 leaves breadcrumbs naming the 1 lane that holds it","status":"passed"}
@@ -872,7 +872,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"the breadcrumbs and the count line go to a session's own agent and to no subagent","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the briefs give way first, to one line","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a relaunch's result says how many subagents were replayed and how many ran, and names the earlier attempt that never stopped","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a result names a subagent under a brief and one that ended without a stop event, and counts a worker apart","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a result says when the journal was down or cannot be read","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result of a run of 1 subagents counts 1 with a summary and 0 without a stop [1]","status":"passed"}
@@ -903,12 +903,12 @@
 {"file":"features/journal-workflows.feature","title":"a failure event naming no subagent is kept as one row in the main agent's lane and settles nothing","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a file of notes with no ids imported twice lands once, even over a note whose writer is still a guess","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"a resumed subagent keeps its one lane and is counted once","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a resumed subagent keeps its one lane and is counted once","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent's outcome and summary are those of its latest ending","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent's work never lands in a second lane, nor reads as ended while it writes","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a row's event time is the moment the hook received the event, kept apart from the moment it was stored","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"a structured reply or a plain final message is the subagent's summary, found through the run","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a stalled subagent and one that stopped leaving no summary read as one of the three outcomes by the same test","status":"passed"}
+{"file":"features/journal-workflows.feature","title":"a structured reply or a plain final message is the subagent's summary, found through the run","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a subagent settled by a failure event that acts again under the same id is live again","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a subagent that never sent a stop event is neither left running nor given what nobody stated","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a subagent the client's failure event names is settled when that event arrives, not when the workflow finishes","status":"passed"}
@@ -916,8 +916,8 @@
 {"file":"features/journal-workflows.feature","title":"a subagent's final message alone is its summary, and a closing summary of its own is kept on top","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a subagent's note whose text another lane holds is never left out of its lane","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a subagent's prompt is kept as extra detail where found, the lane says so where not, and nothing depends on it","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"a turn-limited subagent of 1 tool calls and one that ended before any call are settled when the workflow finishes, none left running [1]","status":"unbound"}
-{"file":"features/journal-workflows.feature","title":"a turn-limited subagent of 4 tool calls and one that ended before any call are settled when the workflow finishes, none left running [2]","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a turn-limited subagent of 1 tool calls and one that ended before any call are settled when the workflow finishes, none left running [1]","status":"passed"}
+{"file":"features/journal-workflows.feature","title":"a turn-limited subagent of 4 tool calls and one that ended before any call are settled when the workflow finishes, none left running [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 0 default subagents is one run with no lane","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 0 subagents running a workflow of 1 is one run of 1 subagents [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow of 1 default subagents making 1 tool calls each is one run with a lane for each subagent [1]","status":"passed"}
@@ -935,9 +935,9 @@
 {"file":"features/journal-workflows.feature","title":"each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"no row of a headless run appears only when a later session starts","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"no row of a large workflow is missing its writer or the time its event happened","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"no workflow subagent told to skip the orientation routine spends its first tool calls on it","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"no workflow subagent told to skip the orientation routine spends its first tool calls on it","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"one of two overlapping workflows finishing neither lists nor settles the other's subagents","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"the client's failure event settles a subagent at once as ended without a stop event","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"the client's failure event settles a subagent at once as ended without a stop event","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"the inner workflow's grouping is extra detail, shown where found and unknown where not","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"two overlapping workflows keep identical calls apart and each closes its own run","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"until it is settled, a subagent whose stop event never came reads as live with its start and last write","status":"passed"}

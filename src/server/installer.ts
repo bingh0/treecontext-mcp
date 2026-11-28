@@ -5323,7 +5323,7 @@ export function unmanagedHookState(
 export const CLIENT_HOOK_MODES: Readonly<Record<string, string>> = {
   codex: CODEX_HOOK_MODE,
   vscode: 'reads the Claude settings file when its Claude-hooks setting is on (chat.useClaudeHooks, off by default; read as-is, matcher values ignored; also reads .github/hooks/*.json); with it on, the call-record hook (PreToolUse) runs on every tool call, writes nothing for a tool not treecontext\'s and answers {}, VS Code\'s documented "no decision"',
-  cursor: 'reads the Claude settings file by default (as-is, through its Include Third-Party configs setting), and so runs the call-record hook (PreToolUse) where its matcher matches a tool name Cursor gives; it answers {} and decides nothing, and what Cursor makes of that answer is not documented',
+  cursor: 'reads the Claude settings file by default (as-is, through its Include Third-Party configs setting), and so runs the call-record hook (PreToolUse) where its matcher matches a tool name Cursor gives; it answers {} and decides nothing, and what Cursor makes of that answer is not documented, and this hook has not been tested on Cursor',
   opencode: 'offers no shell hooks, so the tools are its whole surface (the MCP tools; JS/TS plugins are not hooks)',
   agy: 'keeps its own hook configuration, which install leaves alone, so the tools are its whole surface (~/.gemini/config/hooks.json, workspace .agents/hooks.json; no adapter, nothing is captured)',
 }
