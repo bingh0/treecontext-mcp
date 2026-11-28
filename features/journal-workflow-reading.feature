@@ -268,8 +268,8 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   @D545
   Scenario: a workflow subagent of a named agent type searches its role's earlier trail and the plan as today
     Given the workflow run "r7" whose subagent "agent-a08" is of the agent type "reviewer"
-    And an earlier reviewer subagent whose trail mentions "login form fixtures", and the main agent's plan "plan: wire the login form"
-    When "agent-a08" searches "login" without asking for more
+    And an earlier reviewer subagent whose trail mentions "reviewer 1 checked the login form: ok", and the main agent's plan "Plan: trace the CSRF token mismatch in the login form and report it"
+    When "agent-a08" searches "reviewer 1 checked the login form" without asking for more
     Then the reply "agent-a08" receives carries the earlier reviewer's trail and the plan
 
   @D546
