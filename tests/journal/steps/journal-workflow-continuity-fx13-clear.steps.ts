@@ -109,7 +109,7 @@ export const workflowContinuityFx13ClearDefiner = (reg: Registry<Fx13ClearWorld>
   reg.define(/^a reader of the store by plain SQL finds "a1" with exactly one registration, made in the session "S1" and holding its calls and its stop from the new session$/, (w: Fx13ClearWorld) => {
     const f = w.f13!
     expect(sql(w, 'SELECT session_id FROM session_registry WHERE agent_id = ?', f.a1)).toEqual([{ session_id: f.S1 }])
-    // Its rows from after the /clear: its Bash call's return, its summary at its first stop, its hand-back call: in its lane, under S2.
+    // Its rows from after the /clear: its Bash call's return, its first stop's text, its hand-back call, its summary (D1360: the hand-back's, at the stop after it): in its lane, under S2.
     const rows = sql<{ session_key: string; kind: string | null; created_at: number }>(w,
       "SELECT session_key, json_extract(metadata_json, '$.kind') AS kind, created_at FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY rowid", f.a1)
     const after = rows.filter((r) => r.created_at >= f.t0 + L.clear)
@@ -123,8 +123,9 @@ export const workflowContinuityFx13ClearDefiner = (reg: Registry<Fx13ClearWorld>
     expect(laneOf(f.after!, f.a1), `the lane list after its stop: ${JSON.stringify(f.after).slice(0, 500)}`).toBeUndefined()
     const [reg$] = sql<{ stopped_at: number | null; ended: string | null; noticed_by: string | null }>(w, 'SELECT stopped_at, ended, noticed_by FROM session_registry WHERE agent_id = ?', f.a1)
     expect(reg$).toMatchObject({ ended: null, noticed_by: null })
-    // Its first stop (line 15) is the one that ends it.
-    expect(reg$!.stopped_at).toBeCloseTo(f.t0 + L.stop1, 0)
+    // D1360: the stop after its hand-back (line 21) is the one that ends it;
+    // its first stop (line 15) came before it handed back its report.
+    expect(Math.floor(reg$!.stopped_at!)).toBe(f.t0 + L.stop2)
   })
 
   reg.define(/^the context the session-start hook emits after the restart carries no re-orientation packet$/, (w: Fx8World) => {

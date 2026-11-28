@@ -948,22 +948,81 @@ export function replyCutMark(cut: Record<string, number>, cap: number = REPLY_HO
   return `[the reply was cut at the store's ${cap}-character cap: ${Object.entries(cut).map(([k, n]) => `${k === '*' ? 'the whole reply' : k} held ${n} characters`).join(', ')}]`
 }
 
+/** The client's hand-back tool (REPLY_TOOLS' key; hooks/stop.ts HANDBACK_TOOL). */
+const HANDBACK_TOOL_NAME = 'SubagentHandback'
+
 /** Hold a subagent's reply on its registration until its stop reads it
  *  (D492, D493): a holding place, not a second copy. Its newest replaces an
  *  earlier one; it is released once the stop has written the summary row
  *  or the subagent is settled without one (releaseReply, the settles; a
  *  list's settling, which a later list may undo, keeps it until the run's
  *  result, D914), so it is bounded by one reply per subagent, each at most
- *  the cap. */
+ *  the cap.
+ *
+ *  D1360: a hand-back made AFTER the subagent's own stop is held too, for a
+ *  subagent of no workflow (the Agent tool's): Claude Code 2.1.332 sends a
+ *  subagent that stopped without handing back its report back to do so
+ *  (its transcript: "[handback-send-enforce] Your report has not been
+ *  delivered"), so its first stop's message is its closing text and the
+ *  hand-back after it, then a second stop, is its report; that second stop
+ *  reads the reply held here (subagent-stop.ts). A workflow's lane, a leg
+ *  (retired with its return, `ended` set) and a subagent settled without a
+ *  stop still refuse a reply after their end (T5): nothing would read it. */
 export function recordReply(db: RegistryHandle, ref: { sessionId: string; agentId: string }, reply: HeldReply, at: number): boolean {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return false
   const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
-  // Only a live subagent's: one that stopped or was settled will never
-  // have its reply read (T5), so a reply recorded after its end is refused.
-  const r = db.prepare('UPDATE session_registry SET reply = ?, reply_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != \'\' AND stopped_at IS NULL AND ended IS NULL')
-    .run(JSON.stringify({ tool: reply.tool, text: reply.text, cut: reply.cut }), at, s, ref.agentId) as { changes?: number }
+  const cols = reply.tool === HANDBACK_TOOL_NAME ? registryColumns(db) : null
+  const afterStop = cols !== null && cols.has('workflow_run') && cols.has('workflow_wait')
+    ? ` OR (stopped_at <= ? AND workflow_run IS NULL AND COALESCE(workflow_wait, 0) = 0${cols.has('kind') ? " AND COALESCE(kind, '') != 'worker'" : ''})`
+    : ''
+  const r = db.prepare(`UPDATE session_registry SET reply = ?, reply_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND ended IS NULL AND (stopped_at IS NULL${afterStop})`)
+    .run(JSON.stringify({ tool: reply.tool, text: reply.text, cut: reply.cut }), at, s, ref.agentId, ...(afterStop !== '' ? [at] : [])) as { changes?: number }
   return (r.changes ?? 0) > 0
+}
+
+/**
+ * D1360: the stop of a subagent of no workflow that comes after a hand-back
+ * it made after its own earlier stop (subagent-stop.ts, the reply held by
+ * recordReply): the hand-back is its summary and this stop its end. Run on
+ * the stop's connection after the hand-back's summary row is staged:
+ *  - the summary row its earlier stop wrote from its closing text (staged,
+ *    or drained into the store) becomes a row of its history: it keeps its
+ *    text, writer and moment, and loses the summary's kind, so the lane holds
+ *    one summary row, the hand-back's;
+ *  - its registration's stop moves from the earlier stop to this one, in
+ *    its one registration, so it ended once, after its hand-back;
+ *  - the held reply is released.
+ * `sessions` are the sessions the earlier stop's row may sit under (the
+ * stop's own and the lane's). Returns how many rows were made history.
+ */
+export function endAfterHandback(
+  db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { earlierStop: number; at: number; sessions: readonly string[] },
+): number {
+  if (!hasRegistry(db) || !hasEndingColumns(db)) return 0
+  const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
+  const s = lane?.sessionId ?? ref.sessionId
+  const life = db.prepare('SELECT COALESCE(resumed_at, started_at) AS life FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, ref.agentId) as { life: number } | undefined
+  if (life === undefined) return 0
+  const sessions = [...new Set(o.sessions)]
+  const marks = sessions.map(() => '?').join(', ')
+  let made = 0
+  try {
+    const staged = db.prepare(
+      `UPDATE staging SET kind = NULL WHERE session_id IN (${marks}) AND agent_id = ? AND kind = ? AND processed = 0 AND timestamp >= ? AND timestamp <= ?`,
+    ).run(...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as { changes?: number }
+    made += staged.changes ?? 0
+  } catch { /* a staging table with no kind column holds no summary row */ }
+  const kept = db.prepare(
+    `UPDATE nodes SET metadata_json = json_remove(metadata_json, '$.kind'), updated_at = ?
+      WHERE session_key IN (${marks}) AND json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = ?
+        AND created_at >= ? AND created_at <= ?`,
+  ).run(o.at, ...sessions, ref.agentId, SUBAGENT_SUMMARY_KIND, life.life, o.earlierStop) as { changes?: number }
+  made += kept.changes ?? 0
+  db.prepare("UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL")
+    .run(o.at, s, ref.agentId, o.earlierStop)
+  releaseReply(db, { sessionId: s, agentId: ref.agentId })
+  return made
 }
 
 /** Release a subagent's held reply: its stop wrote what it holds into the
@@ -978,17 +1037,27 @@ export function releaseReply(db: RegistryHandle, ref: { sessionId: string; agent
 /** The reply a subagent handed back in its latest life, or null: one held
  *  from before it was started again is an earlier ending's. */
 export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }): HeldReply | null {
-  if (!hasRegistry(db) || !hasEndingColumns(db)) return null
+  return replyAtStopOf(db, ref).reply
+}
+
+/** The reply a subagent handed back in its latest life (replyOf), and,
+ *  where it is a hand-back made after the subagent's own stop (D1360,
+ *  recordReply), that earlier stop's moment; read in one statement. */
+export function replyAtStopOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }): { reply: HeldReply | null; stopBeforeHandback: number | null } {
+  const none = { reply: null, stopBeforeHandback: null }
+  if (!hasRegistry(db) || !hasEndingColumns(db)) return none
   const lane = laneRegistrationOf(db, ref.sessionId, ref.agentId)
   const s = lane?.sessionId ?? ref.sessionId
-  const r = db.prepare('SELECT reply, reply_at, started_at, resumed_at FROM session_registry WHERE session_id = ? AND agent_id = ?')
-    .get(s, ref.agentId) as { reply: string | null; reply_at: number | null; started_at: number; resumed_at: number | null } | undefined
-  if (!r || r.reply === null || r.reply_at === null || r.reply_at < (r.resumed_at ?? r.started_at)) return null
+  const r = db.prepare('SELECT reply, reply_at, started_at, resumed_at, stopped_at, ended FROM session_registry WHERE session_id = ? AND agent_id = ?')
+    .get(s, ref.agentId) as { reply: string | null; reply_at: number | null; started_at: number; resumed_at: number | null; stopped_at: number | null; ended: string | null } | undefined
+  if (!r || r.reply === null || r.reply_at === null || r.reply_at < (r.resumed_at ?? r.started_at)) return none
   try {
     const v = JSON.parse(r.reply) as { tool?: unknown; text?: unknown; cut?: unknown }
-    if (typeof v.tool !== 'string' || typeof v.text !== 'string') return null
-    return { tool: v.tool, text: v.text, cut: v.cut !== null && typeof v.cut === 'object' ? v.cut as Record<string, number> : null }
-  } catch { return null }
+    if (typeof v.tool !== 'string' || typeof v.text !== 'string') return none
+    const reply = { tool: v.tool, text: v.text, cut: v.cut !== null && typeof v.cut === 'object' ? v.cut as Record<string, number> : null }
+    const after = v.tool === HANDBACK_TOOL_NAME && r.stopped_at !== null && r.ended === null && r.reply_at >= r.stopped_at ? r.stopped_at : null
+    return { reply, stopBeforeHandback: after }
+  } catch { return none }
 }
 
 /**

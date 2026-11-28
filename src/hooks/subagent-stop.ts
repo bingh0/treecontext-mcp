@@ -77,7 +77,7 @@ import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { tieWorkerStarts, startedWorkers } from '../worker-starts.js'
 import { stopLosesItsRun, stopKeepsItsRun, raiseStopPath, clearStopPath, FIELD_FINDING_PREFIX } from '../field-check.js'
-import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply, sessionsContinuing } from '../subagent-endings.js'
+import { type HeldReply, replyAtStopOf, releaseReply, replyCutMark, remarksBeforeReply, sessionsContinuing, endAfterHandback } from '../subagent-endings.js'
 
 /**
  * What this stop is, read once on the connection the hook writes with
@@ -93,6 +93,9 @@ import { type HeldReply, replyOf, releaseReply, replyCutMark, remarksBeforeReply
  */
 export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string | undefined): {
   leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null; reply: HeldReply | null
+  /** D1360: the moment of the subagent's own earlier stop, where the reply
+   *  held is a hand-back it made after that stop (replyAtStopOf); null else. */
+  stopBeforeHandback: number | null
   /** The session the registration sits in (laneRegistrationOf): the event's
    *  own, or, for a workflow's lane stopping across a /clear, the earlier
    *  session that registered it. */
@@ -103,11 +106,12 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   let internal = false
   let workflowRun: string | null = null
   let reply: HeldReply | null = null
+  let stopBeforeHandback: number | null = null
   let registeredAt: string | null = null
   try {
     if (ref) registeredAt = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId
     if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
-    if (ref) reply = replyOf(db, ref)
+    if (ref) ({ reply, stopBeforeHandback } = replyAtStopOf(db, ref))
     if (ref && hasLegColumns(db)) {
       // The leg's registration sits where the lane's does (a reviewer
       // briefed under one session stops under the one a /clear made).
@@ -123,7 +127,7 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   } catch (err) {
     dbg('hook:subagent-stop', 'registration read FAILED — stops as a subagent, its report kept a subagent summary', { error: err instanceof Error ? err.message : String(err) })
   }
-  return { leg, checkpointSinceStart, internal, workflowRun, reply, registeredAt }
+  return { leg, checkpointSinceStart, internal, workflowRun, reply, stopBeforeHandback, registeredAt }
 }
 
 function retire(db: DatabaseType, actingSession: string, agentId: string, at: number): void {
@@ -421,7 +425,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // costs one guard wait and then the write's, never more (D163's sum).
     // A lookup that cannot read the store in that budget is no evidence:
     // the stop is a subagent's and the report a subagent summary (D263).
-    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null, registeredAt: null }
+    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null, stopBeforeHandback: null, registeredAt: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
     // D669: a workflow's subagent whose run its start could not name is
@@ -539,7 +543,20 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // (D334), a leg the hook may not write as the journal, or the client's
     // own internal agent (D263): its report staged, its registration
     // retired (a leg's as finished).
-    const andRetire = lane ? (w: DatabaseType) => retire(w, lane.sessionId, lane.agentId, at) : undefined
+    // D1360: the stop after a hand-back the subagent made after its own
+    // earlier stop (Claude Code 2.1.332 sends a subagent that stopped without
+    // handing back its report back to do so): the hand-back staged above is
+    // its summary, the earlier stop's summary row becomes a row of its
+    // history, and it ends here, once, in its one registration.
+    const afterHandback = lane && stop.workflowRun === null && stop.stopBeforeHandback !== null && reportSrc === 'reply' ? stop.stopBeforeHandback : null
+    const andRetire = lane
+      ? afterHandback !== null
+        ? (w: DatabaseType) => {
+          const made = endAfterHandback(w, lane, { earlierStop: afterHandback, at, sessions: [ref!.sessionId, lane.sessionId, stop.registeredAt ?? lane.sessionId, ...sessionsContinuing(w as never, stop.registeredAt ?? lane.sessionId)] })
+          dbg('hook:subagent-stop', 'ended at the stop after its hand-back; its earlier stop\'s summary is its history', { agentId: lane.agentId, made })
+        }
+        : (w: DatabaseType) => retire(w, lane.sessionId, lane.agentId, at)
+      : undefined
     let retired = false
     if (content) {
       dbg('hook:subagent-stop', internal ? 'unregistered and untyped — the client\'s own internal agent' : 'a subagent\'s report', { agentId: agentId ?? null })
