@@ -910,6 +910,23 @@ itself, and among rows the rule must take out the script keeps those two lines
 and nothing else. The one scenario that reads it is `a subagent whose last act
 was a structured reply is never left without a summary row`.
 
+`run-files/r10-unstopped-plus-turn-limited/0b73c90b-.../subagents/workflows/<runId>/agent-<id>.jsonl`
+(four files: the refused subagent `a2` and the turn-limited `a3` of each of the
+two runs) are likewise **DERIVED, not the client's whole files** (D494): the
+client's transcripts were scrubbed as above (substitutions 1 to 5) and then cut
+by `derive-transcript-ends.mjs`, which TAKES LINES OUT and adds and changes
+nothing: it keeps, byte for byte and in order, the rows of type `assistant`
+that hold a text block with some text or a `tool_use` block, and the rows of
+type `user` that hold a `tool_result` block, and leaves out every other row
+(the prompt, the attachments, the request shapes and blobs, the thinking
+rows). They show how each ended: `a2`'s one `Bash` call (`sleep 30`) answered
+by the client's "Blocked: standalone sleep 30" error; `a3`'s calls (1, and 4)
+each answered by its output, the last row being the result of the last call
+and no assistant text after it. The control is
+`tests/derive-transcript-ends.test.ts`. The scenario that reads them is the
+D494 outline (`a turn-limited subagent of <calls> tool calls and one that ended
+before any call are settled when the workflow finishes, none left running`).
+
 `killed-reviewer-then-new-session.ndjson` (script
 `drive/scenarios/killed-reviewer-then-new-session.py`, typed by a script as
 the others of this section are, D1223). 48 lines, 2 sessions (the first

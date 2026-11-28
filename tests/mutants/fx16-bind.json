@@ -1,0 +1,56 @@
+[
+ {
+  "name": "fx16 D608: a subagent started again under its id leaves no mark of where it was resumed",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "if (began.began === 'resumed') {",
+  "replace": "if (began.began === 'resumed' && !agentId.startsWith('a')) {",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent keeps its one lane and is counted once",
+  "note": "fx16-bind, 2026-11-28; D608 Then 1 (the marked point)"
+ },
+ {
+  "name": "fx16 D608: a resume writes its mark twice",
+  "file": "src/hooks/subagent-start.ts",
+  "find": "try { opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at }) } finally",
+  "replace": "try { opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at }); opened.store.markResumed({ sessionId, agentId, agentType: agentType ?? null, run: began.run, at: at + 1 }) } finally",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent keeps its one lane and is counted once",
+  "note": "fx16-bind, 2026-11-28; D608 Then 1 (one mark in the one lane)"
+ },
+ {
+  "name": "fx16 D608: a resumed subagent whose latest life shows no ending reads as ended without a stop event",
+  "file": "src/subagent-endings.ts",
+  "find": "  return { outcome: OUTCOME_LIVE, ...none }",
+  "replace": "  return { outcome: OUTCOME_NO_STOP, ...none }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent keeps its one lane and is counted once",
+  "note": "fx16-bind, 2026-11-28; D608 Then 2 (live). The life guard (stoppedAt >= life) and the UPDATE that clears stopped_at each alone leave the reading live, so neither has a row of its own: the reading's last line has."
+ },
+ {
+  "name": "fx16 D608: the list of lanes counts one more than it lists",
+  "file": "src/search-aside.ts",
+  "find": "    count: hits.length,\n    of: without.length,",
+  "replace": "    count: hits.length + 1,\n    of: without.length,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent keeps its one lane and is counted once",
+  "note": "fx16-bind, 2026-11-28; D608 Then 2 (counted once)"
+ },
+ {
+  "name": "fx16 D608: the list of lanes counts the lanes of the session by one more than it lists",
+  "file": "src/search-aside.ts",
+  "find": "    count: hits.length,\n    of: without.length,",
+  "replace": "    count: hits.length,\n    of: without.length + 1,",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent keeps its one lane and is counted once",
+  "note": "fx16-bind, 2026-11-28; D608 Then 2 (of)"
+ },
+ {
+  "name": "fx16 D608: the mark of a resume is filed outside the subagent's lane",
+  "file": "src/flat-store.ts",
+  "find": "_writer: writer, _writer_agent_id: o.agentId, _writer_src: 'store',",
+  "replace": "_writer: writer, resumed_agent_id: o.agentId, _writer_src: 'store',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent keeps its one lane and is counted once",
+  "note": "round 8 review, 2026-11-28: reviewer mutant A; the lane query read the mark by a second key"
+ }
+]
