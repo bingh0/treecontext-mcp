@@ -736,7 +736,9 @@ selected (D613, D614).
   as load: the subagent stays in its own lane with its run "not yet
   known" until its stop event's transcript path or the client's run file
   places it, and is never put in a guessed run; both signals are named
-  assumptions on the fence. [ruled: D668, D669, D670] A placed lane's
+  assumptions on the fence; a /clear's packet reads the run files of
+  the lanes still waiting before it counts the open runs. [ruled: D668,
+  D669, D670, D1370] A placed lane's
   rows all follow it into its run, and a run counts as "not yet known"
   only the lanes that began to wait while it was joinable; a lane every
   such run's whole file rules out stops waiting. [ruled: D704, D705]
@@ -751,7 +753,8 @@ selected (D613, D614).
   conversation going on and needs no rule for a workflow, the client
   refusing to restart while work runs in the background. The moment
   recorded for a stop or a death is the moment the journal noticed.
-  [ruled: D519, D528, D615, D524, D489, D603, D1302, D1307, D1308] A run closes on the result
+  [ruled: D519, D528, D615, D524, D489, D603, D1302, D1307, D1308,
+  D1371] A run closes on the result
   of any of its launches; which run a subagent may join is read from the
   client's documented list of what runs in the background; a result
   whose status is not completed closes the run in the client's word,
