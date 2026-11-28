@@ -329,9 +329,9 @@
  * message), `exit`.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
@@ -1171,10 +1171,23 @@ export function agyTranscriptLinesOf(e: object): number | null { return AGY_META
  *  directory being where `replayRecordedSession` points a replayed
  *  `transcript_path` (the world's project): the recorded files copied byte
  *  for byte, nothing written by hand. */
-export function clientRunFilesBeside(w: CaptureWorld, version: string, file: string): void {
+export function clientRunFilesBeside(w: CaptureWorld, version: string, file: string, o: { leaveOut?: (path: string) => boolean } = {}): string[] {
   const dir = join(RECORDED_DIRS['claude-code'], version, 'run-files', file.replace(/\.ndjson$/, ''))
   if (!existsSync(dir)) throw new Error(`no run files are recorded for ${version}/${file}`)
-  cpSync(dir, w.proj!, { recursive: true })
+  // A committed run file left out (fx10-read, D572): the recording with
+  // that file absent, the others copied byte for byte; the paths left out
+  // are returned, relative to the recording's run-files folder, so a step
+  // can hold that it left out what it meant to (and nothing more).
+  const left: string[] = []
+  cpSync(dir, w.proj!, {
+    recursive: true,
+    filter: (src) => {
+      const rel = relative(dir, src).split(sep).join('/')
+      if (rel !== '' && o.leaveOut?.(rel) === true && statSync(src).isFile()) { left.push(rel); return false }
+      return true
+    },
+  })
+  return left
 }
 
 /** One recorded session, line by line, each payload exactly as the client
@@ -1389,6 +1402,15 @@ function lingeringHook(args: string[], payload: string, env: NodeJS.ProcessEnv, 
   return r
 }
 
+/** A recorded `cwd` put in the world (replayRecordedSession's
+ *  `recordedCwd`): the recorded project directory is the world's project,
+ *  a directory under it the same one under the world's project. */
+export function replayedCwd(w: CaptureWorld, recorded: string, root: string): string {
+  if (recorded === root) return w.proj!
+  if (!recorded.startsWith(`${root}/`)) throw new Error(`the recorded cwd ${JSON.stringify(recorded)} is not under the recorded project directory ${JSON.stringify(root)}`)
+  return join(w.proj!, ...recorded.slice(root.length + 1).split('/'))
+}
+
 export function replayRecordedSession(
   w: CaptureWorld, events: Array<Record<string, unknown>>, opts: {
     sessionId?: string; lines?: (line: number, payload: Record<string, unknown>) => boolean
@@ -1397,6 +1419,13 @@ export function replayRecordedSession(
     env?: Record<string, string>
     /** A directory for `cwd` other than the world's project (a worktree). */
     cwd?: string
+    /** Each event's own recorded `cwd` (finding E-4 of the beta.5 gate:
+     *  by default every event's cwd is the world's project): the recorded
+     *  project directory `root` is the world's project, and a directory the
+     *  client named under it the same directory under the world's project
+     *  (a workflow subagent's temporary worktree, D651). A cwd outside
+     *  `root` fails the replay. Claude Code only. */
+    recordedCwd?: { root: string }
     /** agy only: `unreadable` points every transcriptPath at a path that
      *  cannot be read; by default the recorded transcript as it stood. */
     transcript?: 'recorded' | 'unreadable'
@@ -1434,6 +1463,7 @@ export function replayRecordedSession(
     if (opts.lines && !opts.lines(line, recorded)) return
     const client = RECORDED.get(recorded)!
     const payload: Record<string, unknown> = client === 'agy' ? { ...recorded } : { ...recorded, cwd: opts.cwd ?? w.proj }
+    if (opts.recordedCwd !== undefined && client === 'claude-code') payload['cwd'] = replayedCwd(w, String(recorded['cwd']), opts.recordedCwd.root)
     if (client === 'agy') {
       // The workspace is the world's project; the transcript, as it stood
       // when agy fired the event, where transcriptPath points.

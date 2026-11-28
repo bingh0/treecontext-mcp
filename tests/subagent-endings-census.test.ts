@@ -24,7 +24,7 @@ import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/cap
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from './journal/standins.js'
 import type { FlatStore } from '../src/flat-store.js'
 import { workflowRunOfTranscriptPath } from '../src/workflow-runs.js'
-import { endingOf, NOTICED_BY_FAILURE_EVENT, OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_SUMMARY as N, OUTCOME_NO_STOP as X, OUTCOME_LIVE as L } from '../src/subagent-endings.js'
+import { endingOf, NOTICED_BY_FAILURE_EVENT, OUTCOME_WITH_SUMMARY as S, OUTCOME_NO_SUMMARY as N, OUTCOME_NO_STOP as X, OUTCOME_LIVE as L, CLIENT_DETAIL_SAYS } from '../src/subagent-endings.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -225,7 +225,7 @@ describe('the run read: each lane\'s outcome, and the client\'s run file as extr
     const read = (): ReturnType<FlatStore['runLanes']> => w.store!.runLanes(run)
     // No run file where the client keeps it: nothing joins the attempts.
     const bare = read()!
-    expect(bare.run_file).toEqual({ mark: 'extra detail', from: "the client's run file", found: false })
+    expect(bare.run_file).toEqual({ mark: 'extra detail', from: "the client's run file", found: false, client_status: 'unknown', inner_workflows: 'unknown', lanes_say: CLIENT_DETAIL_SAYS })
     expect(bare.lanes.every((l) => l.extra_detail === undefined)).toBe(true)
     expect(bare.outcomes).toEqual({ [S]: 10, [N]: 0, [X]: 8, [L]: 0 })
     // The client's run file where it keeps it, beside the session's
