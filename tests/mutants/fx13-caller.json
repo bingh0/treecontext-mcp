@@ -238,8 +238,8 @@
   "file": "src/server/installer.ts",
   "find": "    ensureHookEntries(preToolUse, CALL_RECORD_MATCHER, [callRecordCmd], CALL_RECORD_TIMEOUT_S)\n",
   "replace": "  // mutant: line removed\n",
-  "test": "tests/server/claude-event-list.test.ts",
-  "filter": "is green as kept",
+  "test": "tests/server/call-record-install.test.ts",
+  "filter": "is Claude Code's own",
   "note": "fx13-caller, 2026-11-28"
  },
  {
