@@ -1520,6 +1520,15 @@ client still runs, so that a killed session's workflow is settled. They
 leave the store in no export and no handoff; a backup copies them with the
 rest of the store (`docs/security.md`).
 
+**Call records (beta.5, Claude Code):** for each treecontext call, the
+PreToolUse hook writes one small file into `call-records.d/` beside the
+store (the directory private to your user, the file `0600`; else a private
+place in the system temp directory), named by the client's id for the
+call. It holds the session id, the calling agent's id and type, the tool's
+name and the moment, never what the call asked. The server reads it when
+the call arrives and deletes it; one that no call read (a call you denied,
+or a session that crashed) is deleted after a day.
+
 **Workflow run archives (beta.5):** when the store is over the number of
 captured entries it keeps or over its byte budget, the captured tool
 calls of a workflow run are moved out first, before any older session is
