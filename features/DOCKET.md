@@ -7782,3 +7782,68 @@ D1230 2026-11-27 [V]
   serves: N4
   touches: D5 D18 D20 D73 D82
 # the owner's ruling of 2026-11-27, his words: "dense search is off the table - never worked. we deferred in the sense that it's an open research question if there is any new idea, but it's not planned." Until then the record called it a post-release feature (D73); D73's fence entry and the line of D18 and D20 that said dense "enters (if ever)" or "when dense lands" now read as this row has it
+
+D1300 2026-11-28 [I>V]
+  resp:  the two scenarios of `D563`, a journal that is behind and a disk with no room left, run at a small size: six captured tool calls waiting, and for the disk room for the four notes and two tool calls only, so a gap of four; the order of writing (what an agent chose to write first, captured tool calls after) and the gap marked where the calls not saved belong are what they test, and a size of thousands is a unit test's, not promised by a scenario [I>V]
+  ->     structural
+  serves: N33 N34 N39
+  touches: D563 D665
+# the owner's answer of 2026-11-28 to item 1.4 of the debt list (the interviewer's proposal, accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"); the other three rows of that item (the headless ones) are the workflow feature's; the rows may still wait on `D513`'s "caught up when the result arrives", which is not built, and would then move to not built
+
+D1301 2026-11-28 [I>V]
+  resp:  where a scenario of the field check (`D570`, `D612`) needs a payload that lacks what the client has not promised to send and no recording holds one, a recording may be replayed with the ONE field or event its sign names taken out, and nothing else: nothing is added, no value is changed, no field is renamed; a function with its own row in the stand-in table (`recordedSessionWithout`) does it at test time from the named recording, and no derived file is committed; the scenario's comment names the recording and the field or event; a control replays the same recording whole and the doctor finds no finding; the client version a scenario names is the recording's own, so the hand-written `9.9.0` goes; a row that would need a type renamed, not taken out, is left to a unit test and says so; the one derived file that may be committed is the cut-down transcript of the remark before a structured reply, made by a committed script and named as derived in the fixtures' README [I>V]
+  ->     structural
+  serves: N35 N33
+  touches: D570 D612 D634 D664 D1223 D802
+# the owner's answer of 2026-11-28 to item 3.1 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"), narrowed by the adversarial review of the recommendation under his standing delegation for choices in the weeds: the review found that a recorded payload with a field removed is not what the stand-in table's two bridges do (they put this build's own value where the recording had another server's), so the rule takes out and never adds or changes; the rows it opens are the second and third of the field-check outline, the packet scenario that carries a new finding and the doctor's listing of runs, all in the continuity feature
+
+D1302 2026-11-28 [I>V]
+  resp:  where the developer stops a workflow from the client's own view of its workflows before it finishes, while none of its subagents has ended, the stop reads as `D610` has it, and every subagent that had not ended, all three of the run, is settled at the moment the journal noticed as ended without a stop event; the scenario of a stop by the main agent keeps one subagent ended before the stop, which is where an ended subagent staying ended is promised; the one outline of the two is split in two scenarios, since the recording of the developer's stop holds no ended subagent; this narrows the example of `D610` and changes nothing else of it [I>V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D610
+# the owner's answer of 2026-11-28 to item 1.6 of the debt list (the interviewer's proposal "yes, split it", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is the stop from `/workflows` typed by a script (`terminal-clear-stop-restart`, step B), whose stop comes before any subagent ends
+
+D1303 2026-11-28 [I>V]
+  resp:  the row of three hundred and forty-nine lanes with a tied reply and five without one is dropped from the scenarios of `D558`, a size of the extremes `D665` declines; the smaller rows stay, and the size is a unit test's [I>V]
+  ->     fence-declined extreme-sizes
+  serves: N39 N33 N34
+  touches: D558 D665
+# the owner's answer of 2026-11-28 to item 2a of the debt list (the interviewer's proposal "drop", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); nothing of the pass that fills in a summary is built, so the row had no smaller one that runs
+
+D1304 2026-11-28 [I>V]
+  resp:  where a workflow's result arrives with no subagent start or stop event and the client's own notice carries the count of subagents the workflow started, the scenario that says the doctor names such a result as either a workflow that started no subagents or a broken assumption is dropped: the client's notice says none started, so the journal can tell the two apart and says nothing for a workflow that started none; the bound scenario of a workflow of no subagents covers it; the clause of `D570` stays as the guard for a client that stops sending the count, with no scenario; this narrows `D570` and changes nothing else of it [I>V]
+  ->     structural
+  serves: N35
+  touches: D570 D521 D612
+# the owner's answer of 2026-11-28 to item 2b.2 of the debt list (the interviewer's proposal "drop", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `workflow-zero-subagents` (2.1.332)
+
+D1305 2026-11-28 [I>V]
+  trig:  a workflow's run whose session the journal never identified is noticed gone, and no hook of that session fired [I>V]
+  resp:  the run reads "not yet known" and the journal does not settle it as "never identified" in `beta.5`: building it would write the client's process onto the run row at the insert and read those rows at every session start, a change to what is stored and a read on an ordinary hook, with no recording of the case; the scenario of `D540` for that row stays on the debt register with its reason, and the notes of `beta.5` say a run whose session vanished without any hook firing reads "not yet known"; held past `beta.5`; a later build may weigh the stdio server noticing its own client gone instead [I>V]
+  ->     fence-deferred run-never-identified-noticed-gone
+  serves: N33 N34
+  touches: D540 D639 D528
+# the owner's answer of 2026-11-28 to item 3.4 of the debt list (the interviewer's proposal "B, hold it past beta.5", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation ... i will say all the 3.* all seem important"); no build and no change to what is stored
+
+D1306 2026-11-28 [I>V]
+  trig:  a store imported from the machine that ran a session holds evidence of who opened a run that this store reads as "never identified" [I>V]
+  resp:  held past `beta.5` with the sentence of `D639` unchanged and not struck: that the opener is named when evidence turns up later, for example a store imported from the machine that ran the session; the scenario stays on the debt register with its reason and is decided, build it matched by session id or let an import never change a local run, when the recording of a session registered on another machine exists; the notes of `beta.5` say an imported store does not yet name such an opener [I>V]
+  ->     fence-deferred imported-store-names-never-identified-opener
+  serves: N33 N34
+  touches: D540 D639 D652
+# the owner's answer of 2026-11-28 to item 3.5 of the debt list, as the final disposition has it (`DECISIONS.md`: the review found that striking the sentence also promised a display of the imported account that is not built); the case needs a store reached from two machines and a session never identified, so users lose next to nothing in `beta.5`
+
+D1307 2026-11-28 [I>V]
+  resp:  a relaunch in which none of the subagents is replayed is its own scenario, a run launched three times: the client stopped it and relaunched it twice, and each relaunch's subagents ran again; it leaves the outline of replayed and run again, which keeps the row of two replayed and one run again [I>V]
+  ->     structural
+  serves: N33 N34 N35
+  touches: D524 D616
+# the owner's answer of 2026-11-28 to item 3.14 of the debt list (the interviewer's proposal "yes", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); the recording is `workflow-relaunched-twice-none-replayed` (2.1.328), which stops and relaunches twice
+
+D1308 2026-11-28 [I>V]
+  resp:  the moment of each launch of a relaunched run is in the read of the run, and the line beside the result says only how many launches there were with the counts of subagents replayed and run again; the line stays short and does not give each launch's moment [I>V]
+  ->     structural
+  serves: N33 N39
+  touches: D524
+# the owner's answer of 2026-11-28 to item 3.16 of the debt list (the interviewer's proposal "leave the line short", accepted: "i read every single one, and none of them stand out as being unreasonable from your recommendation"); no change: the read gives each launch's moment, and the line has the counts `D524` asks for
