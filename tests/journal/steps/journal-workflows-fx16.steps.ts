@@ -23,7 +23,7 @@ import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { clientRunFilesBeside, RECORDED_HOOK_EVENTS, recordedSession, replayRecordedSession } from '../standins.js'
 import { OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_LIVE, NOTICED_BY_WORKFLOW_RESULT } from '../../../src/subagent-endings.js'
 import {
-  type WorkflowsWorld, type RecordedWorkflow, type LaneOfRead, startedAgents, sql, namedByLabel, agentReadsRunWhole, laneOfRead, emittedBeside,
+  type WorkflowsWorld, type RecordedWorkflow, type LaneOfRead, startedAgents, sql, namedByLabel, agentReadsRunWhole, laneOfRead,
 } from './journal-workflows.steps.js'
 import { turnWindow, replayClocked, clockOf, finalMessageOf } from './journal-workflows-fx9.steps.js'
 import { RESUMED_KIND } from '../../../src/subagent-endings.js'
