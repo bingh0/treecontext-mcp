@@ -158,11 +158,17 @@ export const pointerNames = (w: WorkflowReadingWorld, added: string | null, agen
 
 // ── Held, written as it should be and not registered ──────────────────
 // The builder's half: in r-legs its report (67) comes before its stop (69),
-// so no summary row exists when the line is told; and, started in the turn
-// that launched the workflow, it is marked as maybe the workflow's (D671)
-// though the Agent tool's result named it, and settled at the workflow's
-// result (55) before its hand-back, so it leaves no summary row at all. Today
-// the line beside its report says it "left no summary row in the store yet".
+// so no summary row exists when the line is told, and D1363 rules the line
+// honest there: it says the row, the words it handed back, is not written
+// yet and is written at its stop, under the writer, run and key it names
+// (tests/agent-message-pointer.test.ts binds that line and the row at the
+// stop). This Then names the summary row beside that report, which no build
+// can do in this recording. It needs either the owner's words for the Then
+// (the line naming the writer, run and key, and the row where the store
+// holds it or saying it is not written yet), or a recording of a builder leg
+// whose report reaches the main agent after the turn has ended AND after its
+// own stop. Its other defect (D671, settled at the workflow's result) is
+// closed by D1351: the builder keeps its hand-back as its summary.
 export const workflowReadingFx14ReturnHeldDefiner = (reg: Registry<Fx14ReturnWorld>): void => {
   reg.define(/^the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "login-rework" and the key "build"$/, (w: Fx14ReturnWorld) => {
     const l = w.ret14!

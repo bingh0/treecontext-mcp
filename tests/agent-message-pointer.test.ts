@@ -45,6 +45,38 @@ describe('the line beside an Agent-tool subagent\'s `<agent-message>` (D1361)', 
     pointerNames(w, addedAt(l.fired, l.reviewerReturn), l.reviewer, 'reviewer', 'review')
   })
 
+  it('beside a report that comes before the leg\'s own stop, says its summary row is not written yet, then the row is the hand-back\'s words (r-legs, the builder, D1363)', async () => {
+    const w = world() as never as Parameters<typeof openRLegsReturns>[0]
+    const l = await openRLegsReturns(w)
+    const ev = l.events
+    const handback = ev.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'SubagentHandback' && e['agent_id'] === l.builder)
+    const stop = ev.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === l.builder)
+    // The recording: its hand-back, then its report, then its one stop.
+    expect(handback).toBeLessThan(l.builderReturn)
+    expect(l.builderReturn).toBeLessThan(stop)
+    expect(agentMessageFromOf(ev[l.builderReturn]!['prompt'])).toBe(l.builder)
+    await l.upTo(l.builderReturn)
+    const line = addedAt(l.fired, l.builderReturn)
+    expect(line).not.toBeNull()
+    expect(line!.split('\n')).toHaveLength(1)
+    expect(line).toContain('handed back this report before its own stop: its summary row, these words, is not written yet')
+    expect(line).toContain('writer "builder", run "login-rework", key "build"')
+    expect(line).not.toContain('left no summary row')
+    const summary = (): Array<{ node_id: string; content: string; writer: string; run: string; key: string }> => {
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      try {
+        return db.prepare("SELECT node_id, content, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$.key') AS key FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'").all(l.builder) as Array<{ node_id: string; content: string; writer: string; run: string; key: string }>
+      } finally { db.close() }
+    }
+    // Honest: no row at that moment, so the line names none.
+    expect(summary()).toEqual([])
+    await l.upTo(stop)
+    const handed = String((ev[handback]!['tool_input'] as Record<string, unknown>)['message'])
+    // At its stop, its summary is the words it handed back, under the writer,
+    // run and key the line named.
+    expect(summary().map((r) => [r.content, r.writer, r.run, r.key])).toEqual([[handed, 'builder', 'login-rework', 'build']])
+  })
+
   it('tells nothing beside the report of a subagent with no brief (agent-alone-across-clear)', async () => {
     const w = world()
     await openCaptureWorld(w)

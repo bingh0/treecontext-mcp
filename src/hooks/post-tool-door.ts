@@ -66,10 +66,7 @@ export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agent
       `SELECT node_id, metadata_json FROM nodes WHERE session_key IN (${span.sessions.map(() => '?').join(', ')}) AND json_extract(metadata_json, '$._writer_agent_id') = ?
           AND json_extract(metadata_json, '$.kind') = ? AND ${takenBackCutSql()} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(...span.sessions, agentId, SUBAGENT_SUMMARY_KIND, spanBeforeJson(span)) as { node_id: string; metadata_json: string } | undefined
-    if (!row) {
-      return `treecontext: the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${agentId}) left no summary row in the store yet; `
-        + 'its key lookup says how it ended.'
-    }
+    if (!row) return noSummaryYetLine(db, { sessionId: reg, agentId }, leg)
     const m = JSON.parse(row.metadata_json) as Record<string, unknown>
     return returnPointerLine({
       role: leg.role, writer: typeof m['_writer'] === 'string' ? m['_writer'] : legWriterOf(leg),
@@ -78,6 +75,36 @@ export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agent
   } catch {
     return null
   } finally { if (db) db.close() }
+}
+
+/**
+ * D1363: the line for a leg whose summary row is not in the store when its
+ * return reaches the main agent, saying which of three it is, from its
+ * registration (read only on this branch):
+ *  - it handed back its report and has not stopped yet (Claude Code 2.1.332
+ *    hands the main agent the `<agent-message>` before the subagent's own
+ *    stop as often as after it: r-legs, the builder, 67 before 69): its
+ *    summary row, the words it handed back, is not written yet and is
+ *    written at its stop, under the writer, run and key named here;
+ *  - it has not stopped and handed nothing back: no summary row yet;
+ *  - it stopped or was settled: it left no summary row, its key lookup
+ *    saying how it ended.
+ * Never a row id it does not have, and never "ended" for a leg still going.
+ */
+function noSummaryYetLine(db: DatabaseType, ref: { sessionId: string; agentId: string }, leg: NonNullable<ReturnType<typeof legOf>>): string {
+  const who = `the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${ref.agentId})`
+  const at = `writer "${legWriterOf(leg)}"${leg.run ? `, run "${leg.run}"` : ''}${leg.key ? `, key "${leg.key}"` : ''}`
+  let state: { stopped_at: number | null; ended: string | null; held: number } | undefined
+  try {
+    state = db.prepare('SELECT stopped_at, ended, reply IS NOT NULL AS held FROM session_registry WHERE session_id = ? AND agent_id = ?')
+      .get(ref.sessionId, ref.agentId) as typeof state
+  } catch { /* a registry with no reply column: read as stopped, the line of before */ }
+  if (state !== undefined && state.stopped_at === null && state.ended === null) {
+    return state.held === 1
+      ? `treecontext: ${who} handed back this report before its own stop: its summary row, these words, is not written yet; it is written at its stop (${at}); fetch it then with treecontext_export.`
+      : `treecontext: ${who} has not stopped yet and its summary row is not written yet (${at}).`
+  }
+  return `treecontext: ${who} left no summary row in the store; its key lookup says how it ended.`
 }
 
 /** The door's part of one tool call (post-tool-use.ts handlePostToolUse),

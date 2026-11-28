@@ -187,5 +187,23 @@
   "test": "tests/agent-tool-handback-return.test.ts",
   "filter": "r-legs-gp: the builder",
   "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1363 [1]: a leg still going with no summary row reads as ended with none",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "if (state !== undefined && state.stopped_at === null && state.ended === null) {",
+  "replace": "if (state !== undefined && false) {",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "before the leg",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1363 [2]: a leg that handed back before its stop reads as having handed back nothing",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "return state.held === 1",
+  "replace": "return state.held === 2",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "before the leg",
+  "note": "fx14-return fix round, 2026-11-28"
  }
 ]

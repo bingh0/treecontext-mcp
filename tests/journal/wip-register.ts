@@ -646,13 +646,13 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    prompt hook now tells the pointer beside the `<agent-message>` of
     //    2.1.332 (unit fx14-return), and the steps are registered
     //    (journal-workflow-reading-fx14-return.steps.ts, r-legs' own inserts
-    //    through the server); the reviewer's half passes. Held on two PRODUCT
-    //    DEFECTS in the builder's half: its report (r-legs 67) comes before
-    //    its stop (69), so no summary row exists when the line is told; and,
-    //    started in the turn that launched the workflow, it is marked as maybe
-    //    the workflow's (D671) though the Agent tool's result named it, and
-    //    settled at the workflow's result (55) before its hand-back, so it
-    //    leaves no summary row at all;
+    //    through the server); the reviewer's half passes. Held on the
+    //    builder's half: its report (r-legs 67) comes before its stop (69), so
+    //    no summary row exists when the line is told, and the line says so
+    //    (D1363, fx14-return fix round); the Then names the row. It needs the
+    //    owner's words for that Then, or a recording of a builder leg whose
+    //    report comes after the turn and after its own stop. (Its D671
+    //    settlement at the workflow's result is closed by D1351.);
     //  - the packet's section on the open runs (D1326): text only; its
     //    second run "with no label known" is no run any recording holds beside
     //    the recording of the first (terminal-clear-with-subagents-running);
