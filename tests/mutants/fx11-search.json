@@ -36,10 +36,10 @@
   "note": "fx11-search, 2026-11-28"
  },
  {
-  "name": "fx11 D498: a result met while the journal cannot be opened gets a run's line, not the unavailable one",
+  "name": "fx11 D498: a result met while the prompt is kept beside a store that cannot be written gets a run's line, not the unavailable one",
   "file": "src/hooks/user-prompt-door.ts",
-  "find": "    if (!opened) return { line: UNAVAILABLE_RESULT_LINE, workflow }",
-  "replace": "    if (!opened) return { line: 'treecontext: workflow run \"x\": 3 subagents, 3 ended with a summary', workflow }",
+  "find": "additionalContext: fitResultLines([UNAVAILABLE_RESULT_LINE]) } }) + '\\n')",
+  "replace": "additionalContext: fitResultLines(['treecontext: workflow run \"x\": 3 subagents, 3 ended with a summary']) } }) + '\\n')",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "journal was down or cannot be read",
   "note": "fx11-search, 2026-11-28"

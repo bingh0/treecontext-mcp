@@ -123,10 +123,10 @@ export const workflowReadingFx11SearchDefiner = (reg: Registry<Fx11World>): void
     const line = w.lines!.r8
     expect(line, 'a line beside the result of r8').not.toBeNull()
     expect(line!.includes('\n'), 'one line').toBe(false)
-    expect(line).toMatch(/^treecontext: the journal is unavailable; /)
-    // Only that: it names no run and says nothing of the run's subagents.
+    // Only that: the whole line says the journal is unavailable and where to
+    // look (the doctor), and names no run.
+    expect(line).toMatch(/^treecontext: the journal is unavailable; treecontext doctor says why\.$/)
     expect(line).not.toContain(w.runs!.r8.run)
-    expect(line).not.toMatch(/subagent|workflow run/)
   })
 
   reg.define(/^the line beside the result of "r8" gives no counts$/, (w: Fx11World) => {
