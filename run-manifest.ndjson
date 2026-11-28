@@ -758,7 +758,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a relaunch before any list without it settles the earlier launch's 2 unfinished subagents at the relaunch [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a relaunch before any list without it settles the earlier launch's 3 unfinished subagents at the relaunch [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a relaunch of a finished run with all 3 replayed reads as one run launched twice","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"a relaunch with 0 replayed reads as launched three times","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a relaunch with 0 replayed reads as launched three times","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a relaunch with 2 replayed and 1 run again reads as one run launched twice","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a relaunched run that the client's list names under its new task id stays open","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a result that arrives while the journal is unavailable is recorded late and the next session is told its record was completed late [1]","status":"passed"}
@@ -882,19 +882,22 @@
 {"file":"features/journal-workflow-reading.feature","title":"the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome","status":"unbound"}
 {"file":"features/journal-workflow-reading.feature","title":"the list of subagents not yet ended has no number of its own","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the main agent's search returns its own rows and the summaries and points into the trail for the rest","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"the packet after a /clear carries a section on the runs still open after the chapter and the bookmark","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"the packet after a /clear carries a section on the runs still open after the chapter and the bookmark","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the session after a /clear is not left with no link to a run it never saw start","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the session after a /clear reads what each subagent of a running workflow was doing, each apart","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"with 6 runs stuck open for days the most recently heard from are named and the others counted in one line","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"with 6 runs stuck open for days the most recently heard from are named and the others counted in one line","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"0 with a summary, 0 leaving none and 1 without a stop event are counted apart [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"1 Agent-tool subagents and the main agent writing \"no issues found\" leave 2 rows, one in each lane [1]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"1 with a summary, 0 leaving none and 0 without a stop event are counted apart [3]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"1 with a summary, 1 leaving none and 2 without a stop event are counted apart [1]","status":"passed"}
+{"file":"features/journal-workflows.feature","title":"1 workflow subagents whose calls carry their own record are each told at the call, and a repeat leaves one row [1]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"1 workflow subagents writing \"no issues found\" leave a row in each lane [1]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"2 Agent-tool subagents and the main agent writing \"no issues found\" leave 3 rows, one in each lane [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"2 subagents making the identical call keep 2 rows, one in each lane [1]","status":"passed"}
+{"file":"features/journal-workflows.feature","title":"2 workflow subagents whose calls carry their own record are each told at the call, and a repeat leaves one row [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"2 workflow subagents writing \"no issues found\" leave a row in each lane [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"3 subagents making the identical call keep 3 rows, one in each lane [2]","status":"passed"}
+{"file":"features/journal-workflows.feature","title":"Agent-tool subagents and the main agent whose calls carry their own record leave one row in each lane","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a failure event naming no subagent is kept as one row in the main agent's lane and settles nothing","status":"passed"}
