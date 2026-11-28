@@ -681,7 +681,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "when the briefs' one line is not enough, the named subagents give way to counts",
       "with <stuck> runs stuck open for days the most recently heard from are named and the others counted in one line",
       "the lines that never give way stay while the briefs and the named subagents do",
-      "a read of a run of <subagents> subagents names the <nostop> without a stop, the <briefed> under a brief and the <workers> workers",
       "a read of a run too large to list counts the subagents that ended with a summary and says how to read them",
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
