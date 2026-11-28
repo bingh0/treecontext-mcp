@@ -106,14 +106,17 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the main agent receives beside the result of "r8" one line that says only that the journal is unavailable
     And the line beside the result of "r8" gives no counts
 
-  @D369 @D1361
+  @D369 @D1361 @D1363
   Scenario: a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later
     Given a reviewer leg under the run "login-rework" and the key "review" that the Agent tool starts in the background and that returns within the turn
     And a builder leg under the run "login-rework" and the key "build" that the Agent tool starts in the background and that returns after the turn has ended
     When the reviewer leg finishes and its return reaches the main agent within the turn
     Then the main agent receives, beside the reviewer's return, one added line naming the summary row, its writer "reviewer", the run "login-rework" and the key "review"
-    When the builder leg's return arrives later in the conversation as a notification
-    Then the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "login-rework" and the key "build"
+    When the builder leg's return arrives later in the conversation, before the builder leg has stopped
+    Then the main agent receives, beside the builder's return when it arrives, one added line saying its summary row, the words it handed back, is not written yet and is written at its stop, under its writer "builder", the run "login-rework" and the key "build"
+    And the store holds no summary row of the builder's then
+    When the builder leg stops
+    Then the store holds its summary row, the words it handed back, under the writer "builder", the run "login-rework" and the key "build"
 
   @D491
   Scenario: the packet after a /clear carries a section on the runs still open after the chapter and the bookmark

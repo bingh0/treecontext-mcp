@@ -646,17 +646,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    needs the worker started through the door and kept running (as the
     //    workers feature does for its detached worker) in one store with the
     //    validation-failure recording, which this unit did not build;
-    //  - a briefed leg's pointer beside its return (D369, D1331, D1361): the
-    //    prompt hook now tells the pointer beside the `<agent-message>` of
-    //    2.1.332 (unit fx14-return), and the steps are registered
-    //    (journal-workflow-reading-fx14-return.steps.ts, r-legs' own inserts
-    //    through the server); the reviewer's half passes. Held on the
-    //    builder's half: its report (r-legs 67) comes before its stop (69), so
-    //    no summary row exists when the line is told, and the line says so
-    //    (D1363, fx14-return fix round); the Then names the row. It needs the
-    //    owner's words for that Then, or a recording of a builder leg whose
-    //    report comes after the turn and after its own stop. (Its D671
-    //    settlement at the workflow's result is closed by D1351.);
     //  - the packet's section on the open runs (D1326): text only; its
     //    second run "with no label known" is no run any recording holds beside
     //    the recording of the first (terminal-clear-with-subagents-running);
@@ -757,7 +746,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // fx17-misc (2026-11-28): the line beside a result naming a subagent that
       // stopped leaving no summary, and a worker still going, binds from two
       // recordings in one store (D498); it left this list.
-      "a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later",
+      // fx18-reading (2026-11-28): the briefed leg's pointer binds whole, the builder's half
+      // reworded to what the recording shows (D1454, D1456, an [I] row); it left this list.
       // fx14-place (2026-11-28, D1370): the stuck runs bind from
       // stuck-runs-turns, each lane placed by the client's run file at the
       // /clear's packet; left this list.

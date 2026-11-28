@@ -135,9 +135,52 @@ export const workflowReadingFx14ReturnDefiner = (reg: Registry<Fx14ReturnWorld>)
     pointerNames(w, addedAt(l.fired, l.reviewerReturn), l.reviewer, 'reviewer', 'review')
   })
 
-  reg.define(/^the builder leg's return arrives later in the conversation as a notification$/, async (w: Fx14ReturnWorld) => {
+  // The builder's half (D1363, ratified as D1454 and D1456): in r-legs the
+  // builder hands back (PostToolUse), its report reaches the main agent, then
+  // it stops, so the line beside the report says its row is not written yet,
+  // and the row is there at the stop. The same recording and assertions as
+  // tests/agent-message-pointer.test.ts's builder case.
+  const handbackOf = (l: NonNullable<Fx14ReturnWorld['ret14']>): number => l.events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'SubagentHandback' && e['agent_id'] === l.builder)
+  const stopOf = (l: NonNullable<Fx14ReturnWorld['ret14']>): number => l.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === l.builder)
+
+  reg.define(/^the builder leg's return arrives later in the conversation, before the builder leg has stopped$/, async (w: Fx14ReturnWorld) => {
     const l = w.ret14!
+    // The recording: its hand-back, then its report, then its one stop.
+    expect(handbackOf(l)).toBeGreaterThan(-1)
+    expect(handbackOf(l)).toBeLessThan(l.builderReturn)
+    expect(l.builderReturn).toBeLessThan(stopOf(l))
+    expect(String(l.events[l.builderReturn]!['prompt']).startsWith(`<agent-message from="${l.builder}">`)).toBe(true)
     await l.upTo(l.builderReturn)
+  })
+
+  reg.define(/^the main agent receives, beside the builder's return when it arrives, one added line saying its summary row, the words it handed back, is not written yet and is written at its stop, under its writer "builder", the run "login-rework" and the key "build"$/, (w: Fx14ReturnWorld) => {
+    const l = w.ret14!
+    const line = addedAt(l.fired, l.builderReturn)
+    expect(line, 'a line beside the builder\'s return').not.toBeNull()
+    expect(line!.split('\n'), 'one added line').toHaveLength(1)
+    expect(line).toContain('its summary row, these words, is not written yet')
+    expect(line).toContain('it is written at its stop')
+    expect(line).toContain('writer "builder", run "login-rework", key "build"')
+    expect(line).not.toContain('left no summary row')
+  })
+
+  reg.define(/^the store holds no summary row of the builder's then$/, (w: Fx14ReturnWorld) => {
+    expect(summaryOf(w, w.ret14!.builder)).toEqual([])
+  })
+
+  reg.define(/^the builder leg stops$/, async (w: Fx14ReturnWorld) => {
+    const l = w.ret14!
+    await l.upTo(stopOf(l))
+  })
+
+  reg.define(/^the store holds its summary row, the words it handed back, under the writer "builder", the run "login-rework" and the key "build"$/, (w: Fx14ReturnWorld) => {
+    const l = w.ret14!
+    const handed = String((l.events[handbackOf(l)]!['tool_input'] as Record<string, unknown>)['message'])
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const rows = db.prepare("SELECT content, json_extract(metadata_json, '$._writer') AS writer, json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$.key') AS key FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary'").all(l.builder) as Array<{ content: string; writer: string; run: string; key: string }>
+      expect(rows.map((r) => [r.content, r.writer, r.run, r.key])).toEqual([[handed, 'builder', 'login-rework', 'build']])
+    } finally { db.close() }
   })
 }
 
@@ -154,24 +197,4 @@ export const pointerNames = (w: WorkflowReadingWorld, added: string | null, agen
   expect(added).toContain(`writer "${role}"`)
   expect(added).toContain('run "login-rework"')
   expect(added).toContain(`key "${key}"`)
-}
-
-// ── Held, written as it should be and not registered ──────────────────
-// The builder's half: in r-legs its report (67) comes before its stop (69),
-// so no summary row exists when the line is told, and D1363 rules the line
-// honest there: it says the row, the words it handed back, is not written
-// yet and is written at its stop, under the writer, run and key it names
-// (tests/agent-message-pointer.test.ts binds that line and the row at the
-// stop). This Then names the summary row beside that report, which no build
-// can do in this recording. It needs either the owner's words for the Then
-// (the line naming the writer, run and key, and the row where the store
-// holds it or saying it is not written yet), or a recording of a builder leg
-// whose report reaches the main agent after the turn has ended AND after its
-// own stop. Its other defect (D671, settled at the workflow's result) is
-// closed by D1351: the builder keeps its hand-back as its summary.
-export const workflowReadingFx14ReturnHeldDefiner = (reg: Registry<Fx14ReturnWorld>): void => {
-  reg.define(/^the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "login-rework" and the key "build"$/, (w: Fx14ReturnWorld) => {
-    const l = w.ret14!
-    pointerNames(w, addedAt(l.fired, l.builderReturn), l.builder, 'builder', 'build')
-  })
 }
