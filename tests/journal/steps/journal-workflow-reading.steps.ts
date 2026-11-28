@@ -519,9 +519,9 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(held).toEqual(expect.arrayContaining(STRUCTURED_REPLIES))
   })
 
-  reg.define(/^the tool's reply says the file holds (6) subagents' replies and that they can quote whatever those subagents saw$/, (w: WorkflowReadingWorld, n: unknown) => {
+  reg.define(/^the tool's reply says the file holds (6) subagents' summaries, written by the subagents and not for a reader, and that they can quote whatever those subagents saw$/, (w: WorkflowReadingWorld, n: unknown) => {
     expect(w.replies!['run']!['workflow_replies']).toBe(
-      `This file holds ${String(n)} subagents' replies, written for a script and not for a reader, and they can quote whatever those subagents saw: read them before the file is committed.`)
+      `This file holds ${String(n)} subagents' summaries, written by the subagents and not for a reader, and they can quote whatever those subagents saw: read them before the file is committed.`)
   })
 
   reg.define(/^the file is written on that one call and the tool's reply asks no acknowledgement$/, (w: WorkflowReadingWorld) => {

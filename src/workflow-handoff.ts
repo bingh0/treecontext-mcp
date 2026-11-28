@@ -8,7 +8,7 @@
  * its label when known, when it ran and its counts. A briefed subagent's
  * summary is prose written for whoever takes the work next and goes as it
  * is. A run's own default export carries every summary it has (D589, D721)
- * and says how many replies the file holds and that they can quote whatever
+ * and says how many summaries the file holds and that they can quote whatever
  * those subagents saw; it is a notice, never a question.
  *
  * A subagent is a workflow's, for this, when its registration names a run
@@ -152,5 +152,5 @@ export function leftOutSentence(n: number): string {
 /** What a workflow run's export that holds summaries says of them (D589):
  *  a notice, nothing to acknowledge. */
 export function repliesSentence(n: number): string {
-  return `This file holds ${String(n)} subagent${n === 1 ? "'s reply" : "s' replies"}, written for a script and not for a reader, and ${n === 1 ? 'it' : 'they'} can quote whatever ${n === 1 ? 'that subagent' : 'those subagents'} saw: read ${n === 1 ? 'it' : 'them'} before the file is committed.`
+  return `This file holds ${String(n)} subagent${n === 1 ? "'s summary" : "s' summaries"}, written by the subagents and not for a reader, and ${n === 1 ? 'it' : 'they'} can quote whatever ${n === 1 ? 'that subagent' : 'those subagents'} saw: read ${n === 1 ? 'it' : 'them'} before the file is committed.`
 }

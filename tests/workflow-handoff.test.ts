@@ -63,7 +63,7 @@ const TAIL = " left out of this handoff: a workflow subagent's summary can quote
   + "Export one run with treecontext_export and run set to its id (the file holds each subagent's summary), or read a run in the conversation the same way without a path."
 const ONE_LEFT_OUT = "1 workflow subagent's summary was" + TAIL
 const THREE_LEFT_OUT = "3 workflow subagents' summaries were" + TAIL
-const THREE_REPLIES = "This file holds 3 subagents' replies, written for a script and not for a reader, and they can quote whatever those subagents saw: read them before the file is committed."
+const THREE_REPLIES = "This file holds 3 subagents' summaries, written by the subagents and not for a reader, and they can quote whatever those subagents saw: read them before the file is committed."
 const CHAPTER = 'plan: wire the login form; next: write its tests'
 // The chapter summary as the agent's protocol writes it: `next_session`
 // and nothing else of its kind (no `kind`, no writer's agent id), the row
@@ -229,7 +229,7 @@ describe('a default handoff and the workflow runs a store holds (D567, D586)', (
   }, 180_000)
 })
 
-describe('a workflow run\'s default export says how many replies it holds (D589)', () => {
+describe('a workflow run\'s default export says how many summaries it holds (D589)', () => {
   it('a file holds each subagent\'s summary and the reply says so, with nothing to acknowledge', async () => {
     const w = world()
     await openCaptureWorld(w)
@@ -247,7 +247,7 @@ describe('a workflow run\'s default export says how many replies it holds (D589)
     expect(summaryRows(file).map((n) => n.content).sort()).toEqual(['done1', 'done2', 'done3'])
     expect(file.workflow_replies).toBe(THREE_REPLIES)
     expect(repliesSentence(3)).toContain('can quote whatever those subagents saw')
-    expect(repliesSentence(1)).toContain("1 subagent's reply")
+    expect(repliesSentence(1)).toContain("1 subagent's summary")
   }, 120_000)
 
   it('a run of no workflow subagent says nothing of replies', async () => {
