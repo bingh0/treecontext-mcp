@@ -47,13 +47,14 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     When the developer types /clear and the client's session end event gives the reason "clear"
     Then a reader of the store by plain SQL finds the registration of the session "S1" with an end recorded at the moment of the /clear, with the reason "clear"
 
-  @D637 @D1261
+  @D637 @D1261 @D1360
   Scenario: at a /clear an Agent-tool subagent still working is left not yet ended and ends in its one lane in the new session
     Given a session "S1" with the subagent "a1" started in the background by the Agent tool, no workflow in the session, and "a1" inside a tool call that has not returned
     When the developer types /clear, and "a1" goes on under the new session's id, returns from its call, hands back its report and stops there
     Then an agent in the new session that listed the lanes with no summary after the /clear and before "a1" stopped saw "a1" "not yet ended"
     And a reader of the store by plain SQL finds "a1" with exactly one registration, made in the session "S1" and holding its calls and its stop from the new session
     And an agent in the new session that lists the lanes with no summary after "a1" stopped no longer finds it there, and a reader of the store by plain SQL finds it stopped by its own stop event, never settled at the /clear
+    And a reader of the store by plain SQL finds the one summary row of "a1" holding the report it handed back, and the text of its first stop kept in its lane as its history, not as its summary
 
   @D490
   Scenario: a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session

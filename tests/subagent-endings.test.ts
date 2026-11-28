@@ -617,7 +617,7 @@ describe('the remarks kept are held to their cap (T8)', () => {
 })
 
 describe('a held reply is released wherever the subagent ends, and none is held after (T5)', () => {
-  it('(a) the session start that settles a subagent releases its reply; (b) a reply recorded after the stop or a settling is refused', async () => {
+  it('(a) the session start that settles a subagent releases its reply; (b) a reply recorded after a settling, or after a workflow lane\'s stop, is refused, and a hand-back after an Agent-tool subagent\'s own stop is held (D1360)', async () => {
     const w = world()
     await openCaptureWorld(w)
     withDb(w.dbPath!, (db) => {
@@ -628,8 +628,16 @@ describe('a held reply is released wherever the subagent ends, and none is held 
       expect(recordReply(db, { sessionId: 's1', agentId: 'a1' }, { tool: 'SubagentHandback', text: 'late', cut: null }, 40)).toBe(false)
       registerSubagent(db, 's1', 'a2', 'Explore', MAIN, 10)
       db.prepare("UPDATE session_registry SET stopped_at = 25 WHERE agent_id = 'a2'").run()
-      expect(recordReply(db, { sessionId: 's1', agentId: 'a2' }, { tool: 'SubagentHandback', text: 'after its stop', cut: null }, 40)).toBe(false)
+      // D1360: a structured reply after its stop is refused; a hand-back after
+      // its own stop is held for the stop that follows it, for a subagent of
+      // no workflow (agent-tool-handback-return.test.ts replays the recording).
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a2' }, { tool: 'StructuredOutput', text: '{}', cut: null }, 40)).toBe(false)
       expect(db.prepare("SELECT reply FROM session_registry WHERE agent_id = 'a2'").get()).toEqual({ reply: null })
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a2' }, { tool: 'SubagentHandback', text: 'after its stop', cut: null }, 40)).toBe(true)
+      registerSubagent(db, 's1', 'a3', 'workflow-subagent', MAIN, 10)
+      db.prepare("UPDATE session_registry SET stopped_at = 25, workflow_run = 'wf_x' WHERE agent_id = 'a3'").run()
+      expect(recordReply(db, { sessionId: 's1', agentId: 'a3' }, { tool: 'SubagentHandback', text: 'after its stop', cut: null }, 40)).toBe(false)
+      expect(db.prepare("SELECT reply FROM session_registry WHERE agent_id = 'a3'").get()).toEqual({ reply: null })
     })
   })
 

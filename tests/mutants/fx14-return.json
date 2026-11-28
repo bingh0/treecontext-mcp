@@ -1,0 +1,227 @@
+[
+ {
+  "name": "fx14-return D1360 [1]: a hand-back after the subagent's own stop is refused, so the first stop's text stays its summary",
+  "file": "src/subagent-endings.ts",
+  "find": "AND ended IS NULL AND (stopped_at IS NULL${afterStop})`)",
+  "replace": "AND ended IS NULL AND (stopped_at IS NULL)`)",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [2]: the stop after the hand-back is not told from any other, so the lane holds two summaries",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "stop.stopBeforeHandback !== null && reportSrc === 'reply' ? stop.stopBeforeHandback : null",
+  "replace": "false ? stop.stopBeforeHandback : null",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [3]: the first stop's drained summary row is left a summary",
+  "file": "src/subagent-endings.ts",
+  "find": "SET metadata_json = json_remove(metadata_json, '$.kind'), updated_at = ?",
+  "replace": "SET metadata_json = metadata_json, updated_at = ?",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [4]: the first stop's still-staged summary row is left a summary",
+  "file": "src/subagent-endings.ts",
+  "find": "`UPDATE staging SET kind = NULL WHERE",
+  "replace": "`UPDATE staging SET kind = kind WHERE",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "still staged at its second stop",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [5]: the lane stays ended at its first stop, before its hand-back",
+  "file": "src/subagent-endings.ts",
+  "find": "db.prepare(\"UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "replace": "db.prepare(\"UPDATE session_registry SET stopped_at = stopped_at + 0 * ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [5b]: the lane stays ended at its first stop (the continuity row)",
+  "file": "src/subagent-endings.ts",
+  "find": "db.prepare(\"UPDATE session_registry SET stopped_at = ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "replace": "db.prepare(\"UPDATE session_registry SET stopped_at = stopped_at + 0 * ? WHERE session_id = ? AND agent_id = ? AND agent_id != '' AND stopped_at = ? AND ended IS NULL\")",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an Agent-tool subagent still working is left not yet ended",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [6]: the hand-back after the stop is not read as the summary (the continuity row's Then)",
+  "file": "src/subagent-endings.ts",
+  "find": "AND ended IS NULL AND (stopped_at IS NULL${afterStop})`)",
+  "replace": "AND ended IS NULL AND (stopped_at IS NULL)`)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an Agent-tool subagent still working is left not yet ended",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [7]: the first stop's text is dropped from the lane instead of kept as its history",
+  "file": "src/subagent-endings.ts",
+  "find": "SET metadata_json = json_remove(metadata_json, '$.kind'), updated_at = ?",
+  "replace": "SET metadata_json = json_set(metadata_json, '$._writer_agent_id', 'gone'), updated_at = ?",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "has the hand-back as its one summary",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [8]: a structured reply after a stop is held as a hand-back is (T5 guard)",
+  "file": "src/subagent-endings.ts",
+  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? tableCols : null",
+  "replace": "const cols = tableCols",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "a held reply is released wherever the subagent ends",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [9]: a workflow lane's hand-back after its stop is held (T5 guard)",
+  "file": "src/subagent-endings.ts",
+  "find": "OR (stopped_at <= ? AND workflow_run IS NULL AND",
+  "replace": "OR (stopped_at <= ? AND",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "a held reply is released wherever the subagent ends",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [1]: the prompt hook does not read an <agent-message>, so no pointer beside a leg's report",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "const agentFrom = typeof session_id === 'string' && session_id !== '' ? agentMessageFromOf(userMessage) : null",
+  "replace": "const agentFrom = typeof session_id === 'string' && session_id !== '' ? null : agentMessageFromOf(userMessage)",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "names a briefed leg",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [2]: the door reads the leg's pointer and tells nothing",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "  tell(pointer !== null ? [pointer] : [])\n}",
+  "replace": "  tell(pointer !== null ? [] : [])\n}",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "names a briefed leg",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [3]: a subagent with no brief is told a line beside its report",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "  tell(pointer !== null ? [pointer] : [])\n}",
+  "replace": "  tell([pointer ?? `treecontext: the subagent ${agentId} returned`])\n}",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "tells nothing beside the report of a subagent with no brief",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [4]: an <agent-message> quoted anywhere in a prompt is read as the client's",
+  "file": "src/door-tools.ts",
+  "find": "  if (!head.startsWith(AGENT_MESSAGE_OPEN)) return null\n  const m = /^<agent-message",
+  "replace": "  if (!head.includes(AGENT_MESSAGE_OPEN)) return null\n  const m = /<agent-message",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "reads only the client",
+  "note": "fx14-return, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1362 [1]: a hand-back that says what its first stop said is staged beside it, and the lane ends with no summary (R-1)",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "const keepSummary = afterHandback !== null && content !== null",
+  "replace": "const keepSummary = false && afterHandback !== null && content !== null",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "the words it closed with",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1362 [2]: the stop after the hand-back reads no earlier summary, so equal words are never seen (R-1)",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "earlierSummaries = earlierSummaryTextsOf(db, ref.agentId,",
+  "replace": "earlierSummaries = ([] as string[]) || earlierSummaryTextsOf(db, ref.agentId,",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "the words it closed with",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1360 [10]: a hand-back's hold reads the registry's columns a second time (R-3, property 3)",
+  "file": "src/subagent-endings.ts",
+  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? tableCols : null",
+  "replace": "const cols = reply.tool === HANDBACK_TOOL_NAME ? registryColumns(db) : null",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "property 3",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [5]: a prompt that begins with the tag is the client's whatever follows it (R-2, the frame)",
+  "file": "src/door-tools.ts",
+  "find": "if (!head.startsWith(AGENT_MESSAGE_FRAME, m.index + m[0].length)) return null",
+  "replace": "if (m === null) return null",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "a prompt the developer types",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1361 [6]: an envelope with no closing tag is the client's (R-2, the close)",
+  "file": "src/door-tools.ts",
+  "find": "if (!head.trimEnd().endsWith(AGENT_MESSAGE_CLOSE)) return null",
+  "replace": "if (m === null) return null",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "a prompt the developer types",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1351: the Agent tool's result leaves no mark on a subagent not waiting (defect 1: the r-legs-gp builder)",
+  "file": "src/workflow-runs.ts",
+  "find": "AND workflow_wait IS NULL AND workflow_run IS NULL`,\n  ).run(...chain, agentId)",
+  "replace": "AND workflow_wait IS NULL AND workflow_run IS NULL AND 0`,\n  ).run(...chain, agentId)",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "r-legs-gp: the builder",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1351: the wait ignores the Agent tool's mark (defect 1: the r-legs-gp builder)",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL AND COALESCE(workflow_wait, -1) != ${AGENT_TOOL_NAMED_WAIT}`",
+  "replace": "WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL`",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "r-legs-gp: the builder",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1363 [1]: a leg still going with no summary row reads as ended with none",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "if (state !== undefined && state.stopped_at === null && state.ended === null) {",
+  "replace": "if (state !== undefined && false) {",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "before the leg",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1363 [2]: a leg that handed back before its stop reads as having handed back nothing",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "return state.held === 1",
+  "replace": "return state.held === 2",
+  "test": "tests/agent-message-pointer.test.ts",
+  "filter": "before the leg",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1363 [3]: a leg settled with no stop of its own reads as not stopped yet (review6-return N-5, the reviewer's R-B)",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "if (state !== undefined && state.stopped_at === null && state.ended === null) {",
+  "replace": "if (state !== undefined && state.stopped_at === null) {",
+  "test": "tests/leg-pointer-states.test.ts",
+  "filter": "settled with no stop",
+  "note": "fx14-return fix round 2, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1363 [4]: a leg that has not stopped and handed back nothing reads as having handed back its report (review6-return N-5)",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "return state.held === 1",
+  "replace": "return state.held !== 2",
+  "test": "tests/leg-pointer-states.test.ts",
+  "filter": "handed back nothing",
+  "note": "fx14-return fix round 2, 2026-11-28"
+ }
+]

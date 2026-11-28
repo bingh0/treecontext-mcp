@@ -454,6 +454,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the payload's text being only its closing words; a pinned payload
   shape below the feature layer, no scenario's words changed. [ruled:
   D371]
+  Amended 2026-11-28: an Agent-tool subagent the client sends back to
+  hand back the very words it closed with keeps its first stop's row as
+  its one summary, nothing staged beside it, and ends once, at the stop
+  after its hand-back. [ruled: D1362]
   Amended 2026-11-02: the main checkout is a lane like any worktree.
   Status is scoped to the session's own lane for both, the block
   counting other lanes and naming at most three with kind and age, never
@@ -562,7 +566,11 @@ the visionary ratified on 2026-11-01, D345).
   by the same leg is accepted and marked, the cap a nudge the record
   keeps rather than a bound. The pointer to the summary row comes back
   every time, one line; there is nothing to opt out of. [ruled: D279,
-  D280, D281, D284, D285, D299, D321, D359] The gate's rulings sharpen it: a
+  D280, D281, D284, D285, D299, D321, D359] Amended 2026-11-28: beside a
+  return that comes before the leg's own stop the line says its summary
+  row is not written yet and where it will be, never a row that does not
+  exist, and only the client's whole `<agent-message>` envelope is such a
+  return. [ruled: D1363] The gate's rulings sharpen it: a
   key the hooks door inferred from the role's newest brief never
   triggers the send-back, only a key the leg wrote under does [ruled:
   D326]; a brief is in effect until a newer one for the same role and

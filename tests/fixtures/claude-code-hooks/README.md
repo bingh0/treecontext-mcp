@@ -828,6 +828,34 @@ the name scrubbed as `r-mix`'s was); the prompts, every message, the hand-back a
 tool payload, the treecontext replies included, were read in full: the probe's
 own words only.
 
+`agent-foreground-interrupted-clear-2.ndjson` (script
+`drive/scenarios/agent-foreground-interrupted-clear.py`, its second try, typed
+by a script as the others of this section are, D1223; the main agent and the
+subagent on Haiku). 36 lines, 2 sessions: `d85cc2e9` (lines 0 to 9) and
+`32d2f01e` (10 to 35). No workflow anywhere. The main agent starts ONE
+Agent-tool subagent with no background flag (`general-purpose`,
+`a96841472f3073bef`: `PreToolUse` `Agent` 3, `SubagentStart` 4, the launch's
+`PostToolUse` 5 with `status` `async_launched`), whose `PreToolUse` `Bash` `sh
+pause.sh 90` is 7; the main then runs its own `sh pause.sh 150` (8), which Esc
+interrupted: that call has no `PostToolUse` and the turn no `Stop`, and the
+interrupt sends no event. `/clear` typed: `SessionEnd` `clear` (9),
+`SessionStart` `clear` (10). Every later event of the subagent carries the NEW
+id: its `PostToolUse` `Bash` (11), a first `SubagentStop` (13, `stop_hook_active`
+false, `last_assistant_message` `agentdone`), the hand-back's `PreToolUse` and
+`PostToolUse` (14, 15, `message` `agentdone`: the same words as that stop's), its
+report as an `<agent-message>` prompt (16), and a second `SubagentStop` (19,
+`stop_hook_active` true, no `last_assistant_message`). The main then oriented by
+itself (a `ToolSearch` and `treecontext_status` of the account's own install, 20 to 25), answered
+one short prompt (31) and `/exit` ended it (`SessionEnd` `prompt_input_exit`,
+35). Two untyped helpers stop in the new session (30, 34). Scrubbed as above
+(the account's configuration directory and its home, where its treecontext
+store lives, read `/home/dev/.claude` and `/home/dev`, the probe folder
+`/probe/work`; the store name in the `treecontext_status` reply (lines 24 and
+25), which had the probe folder's name in it, reads `work-80ae68`, the name
+scrubbed as `r-mix`'s was); the prompts, every message, the hand-back and every
+tool payload, the treecontext reply included, were read in full: the probe's
+own words only.
+
 Three more recordings of this set, typed by a script (D1223: the real terminal
 client on a real terminal, its prompts pasted by a program that waits on the
 hook payloads between steps; nothing in a payload is written or edited by

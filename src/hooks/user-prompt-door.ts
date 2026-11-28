@@ -28,6 +28,7 @@ import { waitAtDoor } from './door-hold.js'
 import { markRunLate } from '../persistence/outage.js'
 import { actingSessionOf } from './fork-acting.js'
 import { DROPPED_RESULT_LOST, DROPPED_TASK_NOTICE_LOST } from './user-prompt-submit.js'
+import { agentMessageFromOf } from '../door-tools.js'
 
 /** What the door does with a prompt that may be a task notification
  *  (user-prompt-submit.ts main, once door-tools.ts mayBeTaskNotification
@@ -59,6 +60,19 @@ export async function notificationAtDoor(dbPath: string, session_id: string, inp
   tell(lines)
 }
 
+/** D1361 (D369, D535): the prompt by which the client hands the main agent a
+ *  background Agent-tool subagent's report (`<agent-message from="...">`,
+ *  Claude Code 2.1.332): a briefed leg's pointer to its summary row, or the
+ *  line saying it left none yet, is told beside it, as beside the Agent
+ *  tool's result and the task notification of 2.1.327. Read-only: the
+ *  report may come before the subagent's stop (r-legs, the builder), so
+ *  nothing is settled here; its stop ends it. A subagent with no leg facts
+ *  gets no line (D305). */
+export async function agentMessageAtDoor(dbPath: string, sessionId: string, agentId: string, tell: (lines: string[]) => void): Promise<void> {
+  const pointer = legPointerFor(dbPath, sessionId, agentId, { resolveOwner: true })
+  tell(pointer !== null ? [pointer] : [])
+}
+
 /** A prompt kept whole beside the store (an outage): a workflow's result
  *  is given the line that says the journal is unavailable, no counts. */
 export function unavailableWhileKept(dbPath: string, session_id: string, userMessage: string): void {
@@ -75,6 +89,18 @@ export async function promptDoor(input: Record<string, unknown>, at: number): Pr
   const message = input['user_message'] || input['prompt']
   const sessionId = input['session_id']
   if (typeof message !== 'string' || typeof sessionId !== 'string' || sessionId === '') return
+  // D1361: a background leg's report as an `<agent-message>` that waited:
+  // the moment to tell its pointer beside it has passed, and its gap says so.
+  const from = agentMessageFromOf(message)
+  if (from !== null) {
+    if (legPointerFor(resolveDbPath(input['cwd'] as string | undefined), sessionId, from, { resolveOwner: true }) !== null) {
+      replayGap({
+        hook: 'user-prompt-submit', sessionId,
+        lost: `The line pointing the main agent to the summary of the leg it ran in the background (agent ${from}) was not added beside its report.`,
+      })
+    }
+    return
+  }
   const r = readTaskNotificationOf(message)
   if (r !== null) {
     const dbPath = resolveDbPath(input['cwd'] as string | undefined)
