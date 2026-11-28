@@ -27,12 +27,48 @@
   "note": "fx14-place, 2026-11-28"
  },
  {
-  "name": "fx14 D1370: the packet's placement reads only the runs a waiting lane names, not the session's open runs",
+  "name": "fx14 D1370: the packet's placement reads no run file",
   "file": "src/workflow-runs.ts",
   "find": "    const runs = new Set(joinableWorkflowRunsOf(db, sessionId))\n    for (const u of unplaced) if (u.workflow_wait === 1)",
   "replace": "    const runs = new Set<string>()\n    for (const u of unplaced) if (u.workflow_wait === 1 && false)",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "with 6 runs stuck open for days",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: a relaunch that served nothing from cache reads its replayed count as not known",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "  return usage !== null && usage.count !== null && usage.count === ran ? 0 : null\n",
+  "replace": "  return null\n",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a relaunch with 0 replayed reads as launched three times",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: the prompt hook does not hand the notification's usage to the line",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "resultLineAfterClose(db, owner, done, diagnostics, read.usage)",
+  "replace": "resultLineAfterClose(db, owner, done, diagnostics, null)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a relaunch with 0 replayed reads as launched three times",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: none replayed is read without the client's count meeting the starts",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "usage.count !== null && usage.count === ran ? 0 : null",
+  "replace": "usage.count !== null ? 0 : null",
+  "test": "tests/workflow-result-line-hook.test.ts",
+  "filter": "none replayed only where",
+  "note": "fx14-place, 2026-11-28"
+ },
+ {
+  "name": "fx14 D1371: none replayed is read beside a Resume sentence that is not the diagnostics' first line",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "if (diagnostics === null || SERVED_ANYWHERE_RE.test(diagnostics)) return null",
+  "replace": "if (diagnostics === null || RESUME_RE.test(diagnostics)) return null",
+  "test": "tests/workflow-result-line-hook.test.ts",
+  "filter": "none replayed only where",
   "note": "fx14-place, 2026-11-28"
  }
 ]

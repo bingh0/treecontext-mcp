@@ -15,7 +15,7 @@ import { settleSubagent, latestLifeActed, NOTICED_BY_AGENT_NOTIFICATION, session
 import { keepClientWords, summaryOfNotification } from '../workflow-client-words.js'
 import { forkLinkOf } from '../persistence/fork-links.js'
 import { registryChainOf } from '../persistence/session-registry.js'
-import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification } from '../workflow-runs.js'
+import { readTaskNotificationOf, workflowRunOfTask, workflowLaunchOf, unwaitAgentToolSubagent, launchSessionsOf, isWorkflowNotification, type TaskNotification, type ReadNotification, type NotificationUsage } from '../workflow-runs.js'
 import { checkResult, checkNotifications } from '../field-check.js'
 import { resultLineOf, unseenLaunchLineOf, fitResultLines, UNAVAILABLE_RESULT_LINE } from './workflow-result.js'
 import { tieWorkerStarts, startersOfRun } from '../worker-starts.js'
@@ -245,7 +245,7 @@ async function closeWorkflowRunAt(dbPath: string, sessionId: string, read: ReadN
     // D513: read after the close, on the hook's own connection, so the
     // lanes the result settled read as settled. A failed read is the line's
     // alone: the close stands, and no gap says it was lost.
-    return { line: resultLineAfterClose(db, owner, done, diagnostics), workflow }
+    return { line: resultLineAfterClose(db, owner, done, diagnostics, read.usage), workflow }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
     dbg('hook:user-prompt', 'workflow run close FAILED — recorded as a capture gap', { task: done.taskId, error })
@@ -282,9 +282,9 @@ function fieldCheckAtResult(dbPath: string, sessionId: string, read: ReadNotific
 
 /** The line beside a result whose run is closed: the unavailable line when
  *  the journal's read fails (D642). */
-function resultLineAfterClose(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): string {
+function resultLineAfterClose(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null, usage: NotificationUsage | null): string {
   try {
-    return resultLineOf(db, sessionId, done, diagnostics) ?? UNAVAILABLE_RESULT_LINE
+    return resultLineOf(db, sessionId, done, diagnostics, usage) ?? UNAVAILABLE_RESULT_LINE
   } catch (err) {
     dbg('hook:user-prompt', 'the line beside a workflow result could not be read', { task: done.taskId, error: err instanceof Error ? err.message : String(err) })
     return UNAVAILABLE_RESULT_LINE

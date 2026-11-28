@@ -26,7 +26,7 @@
  *    with the lane it sits under and whether it is still going.
  */
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
-import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, workflowRunIdOfDiagnostics, workflowOfOtherSession, type TaskNotification } from '../workflow-runs.js'
+import { WORKFLOW_LAUNCHES_TABLE, WORKFLOW_LABEL_KEY, launchSessionsOf, workflowRunIdOfDiagnostics, workflowOfOtherSession, type TaskNotification, type NotificationUsage } from '../workflow-runs.js'
 import { runOpenOf } from '../runs.js'
 import { readRunCensus } from '../workflow-run-census.js'
 import { workerStillGoing } from '../worker-starts.js'
@@ -47,10 +47,27 @@ const inList = (n: number): string => Array.from({ length: n }, () => '?').join(
  *  which a subagent or the workflow's script wrote); where they carry none,
  *  the count is not known and the line says so (choice 9). */
 const RESUME_RE = /^\s*Resume: (\d+) of the journal's \d+ saved results? served from cache\./
+const SERVED_ANYWHERE_RE = /served from cache/
 
 export function replayedCountOf(diagnostics: string | null): number | null {
   const m = diagnostics !== null ? RESUME_RE.exec(diagnostics) : null
   return m ? Number(m[1]) : null
+}
+
+/** A relaunch that served nothing from cache (D524, D1371): the client's
+ *  own diagnostics were read and carry no `Resume:` sentence, and its own
+ *  usage counts as many subagents for this launch (`<agent_count>`, which
+ *  counts the replayed with those that ran: 3 for 2 replayed and 1 ran,
+ *  workflow-relaunch-2-replayed-1-ran, 2.1.328) as the journal saw start
+ *  since the launch: then none was replayed (workflow-relaunched-twice-
+ *  none-replayed, 2.1.328: no `Resume:` line, agent_count 3, 3 new starts).
+ *  Null otherwise: no diagnostics, no count, or a count the starts do not
+ *  meet (a start the journal missed, a lane whose run is not yet known),
+ *  where the number replayed is not known and the line says so. */
+export function noneReplayedOf(diagnostics: string | null, usage: NotificationUsage | null, ran: number): number | null {
+  // Any sentence of the cache serving, wherever it stands, is no proof of none.
+  if (diagnostics === null || SERVED_ANYWHERE_RE.test(diagnostics)) return null
+  return usage !== null && usage.count !== null && usage.count === ran ? 0 : null
 }
 
 /**
@@ -58,7 +75,7 @@ export function replayedCountOf(diagnostics: string | null): number | null {
  * the notification names, read in the session the notification arrived in.
  * Null when no launch names the task (no workflow's result).
  */
-export function resultLineInputOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): ResultLineRun | null {
+export function resultLineInputOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null, usage: NotificationUsage | null = null): ResultLineRun | null {
   // Only a launch of the notifying session or of a session it continues
   // across a /clear: another session's run is never described here.
   const scope = launchSessionsOf(db, sessionId)
@@ -78,10 +95,12 @@ export function resultLineInputOf(db: DatabaseType, sessionId: string, done: Tas
   // The launch found above is one of them: at least 1.
   const launches = Math.max(1, census.launches)
   // A relaunch (D524): how many the client replayed, as its notification
-  // states it; how many ran, the lanes this launch started (a replayed
-  // subagent sends no event, so every lane started since this launch ran).
-  const replayedCount = launches > 1 ? replayedCountOf(diagnostics) : null
+  // states it, or none where its diagnostics state no cache served and its
+  // usage counts only the subagents that started (D1371); how many ran, the
+  // lanes this launch started (a replayed subagent sends no event, so every
+  // lane started since this launch ran).
   const ran = lanes.filter((l) => l.started_at >= launch.launched_at).length
+  const replayedCount = launches > 1 ? replayedCountOf(diagnostics) ?? noneReplayedOf(diagnostics, usage, ran) : null
   return {
     journal: 'readable',
     run,
@@ -130,8 +149,8 @@ export function unseenLaunchLineOf(db: DatabaseType, sessionId: string, done: Ta
 }
 
 /** The line itself, for the run the notification names. */
-export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null): string | null {
-  const input = resultLineInputOf(db, sessionId, done, diagnostics)
+export function resultLineOf(db: DatabaseType, sessionId: string, done: TaskNotification, diagnostics: string | null, usage: NotificationUsage | null = null): string | null {
+  const input = resultLineInputOf(db, sessionId, done, diagnostics, usage)
   return input === null ? null : workflowResultLine(input)
 }
 

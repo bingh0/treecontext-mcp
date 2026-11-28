@@ -466,14 +466,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // subagents' type out of workflow-3-subagents-2-calls; the control is the
     // recording replayed whole in "the doctor adds nothing else for
     // workflows"). Still held, each with its reason:
-    //  - "a relaunch with 0 replayed reads as launched three times" (D524,
-    //    D1307): every step runs from workflow-relaunched-twice-none-replayed
-    //    but the last. PRODUCT FINDING: the line says "Launched 3 times; how
-    //    many subagents were replayed is not known", because the client's
-    //    notice of a relaunch that served nothing from cache carries no
-    //    "Resume: N of M saved results served from cache" line, and the build
-    //    does not read the line's absence as none. The held step is written as
-    //    D524 says it (workflowContinuityFx13HeldDefiner, not registered);
+    //  - (fx14-place, D1371: "a relaunch with 0 replayed reads as launched
+    //    three times" binds whole from workflow-relaunched-twice-none-replayed:
+    //    no "Resume:" sentence and the client's agent_count meeting the 3 new
+    //    starts read as none replayed; it left this list);
     //  - "a run whose session <ending> without being identified" (D540,
     //    D1305) row "is noticed gone": held past beta.5 by the owner; a run
     //    whose session vanished with no hook firing reads "not yet known"
@@ -496,7 +492,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
       "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
-      "a relaunch with 0 replayed reads as launched three times",
       "a run \"never identified\" is named when evidence turns up later",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",
       "a lane whose reply the records do not tie to its subagent is left without a summary",

@@ -21,7 +21,7 @@ import { migrations, maxSupportedVersion } from '../src/persistence/migrations/i
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { workflowLaunchOf, taskNotificationOf, readTaskNotificationOf, isWorkflowNotification, workflowRunIdOfDiagnostics } from '../src/workflow-runs.js'
 import { unseenLaunchLine } from '../src/workflow-result-line.js'
-import { UNAVAILABLE_RESULT_LINE, replayedCountOf, fitResultLines } from '../src/hooks/workflow-result.js'
+import { UNAVAILABLE_RESULT_LINE, replayedCountOf, noneReplayedOf, fitResultLines } from '../src/hooks/workflow-result.js'
 import { DROPPED_RESULT_LOST, promptContextOf } from '../src/hooks/user-prompt-submit.js'
 import { runByPassLine } from '../src/persistence/run-by-names.js'
 import { GAP_LEDGER_FILE } from '../src/hooks/gap-ledger.js'
@@ -151,13 +151,14 @@ describe('the states earlier units brought in', () => {
       + ` Launched 2 times: 2 subagents were replayed and 1 ran. Worth a look: "${stopped}" (label "slow") ended without a stop event, its lane empty.${READ(wf!.run)}`)
   }, 120_000)
 
-  it('a relaunch whose notification states no count: the line says the replayed are not known', async () => {
+  it('a relaunch whose notification states no cache served and counts only the 3 that started: none replayed, 3 ran (D1371)', async () => {
     const { events, fired } = await replayed('2.1.328', 'workflow-relaunched-twice-none-replayed.ndjson')
     const [result] = resultLines(events)
     const read = readTaskNotificationOf(events[result!]!['prompt'])
     expect(read!.diagnostics).not.toBeNull()
     expect(replayedCountOf(read!.diagnostics)).toBeNull()
-    expect(addedContext(fired, result!)).toContain(': 9 subagents, 3 ended with a summary, 0 stopped leaving no summary, 6 ended without a stop event; 0 workers apart from them. Launched 3 times; how many subagents were replayed is not known. Worth a look: ')
+    expect(read!.usage).toEqual({ count: 3, done: 3 })
+    expect(addedContext(fired, result!)).toContain(': 9 subagents, 3 ended with a summary, 0 stopped leaving no summary, 6 ended without a stop event; 0 workers apart from them. Launched 3 times: 0 subagents were replayed and 3 ran. Worth a look: ')
   }, 120_000)
 
   it('a finished run relaunched: two results, each with its own line; the second says all 3 were replayed and none ran', async () => {
@@ -477,6 +478,19 @@ describe('the client\'s structure: one notification, read only from its head and
     expect(replayedCountOf('Resume: 0 of the journal\'s 1 saved result served from cache.')).toBe(0)
     expect(replayedCountOf('Per-agent results: x\nResume: 2 of the journal\'s 2 saved results served from cache.')).toBeNull()
     expect(replayedCountOf(null)).toBeNull()
+  })
+
+  it('unit: none replayed only where the diagnostics state no cache served and the client\'s count meets the starts (D1371)', () => {
+    const plain = 'Per-agent results: /x/subagents/workflows/wf_1/journal.jsonl'
+    expect(noneReplayedOf(plain, { count: 3, done: 3 }, 3)).toBe(0)
+    // A count the starts do not meet: a start missed, or a lane not yet placed.
+    expect(noneReplayedOf(plain, { count: 3, done: 3 }, 2)).toBeNull()
+    expect(noneReplayedOf(plain, { count: null, done: 3 }, 3)).toBeNull()
+    expect(noneReplayedOf(plain, null, 3)).toBeNull()
+    // No diagnostics trusted, or any sentence of the cache serving.
+    expect(noneReplayedOf(null, { count: 3, done: 3 }, 3)).toBeNull()
+    expect(noneReplayedOf('Resume: 0 of the journal\'s 1 saved result served from cache.', { count: 3, done: 3 }, 3)).toBeNull()
+    expect(noneReplayedOf(`${plain}\nResume: 2 of the journal's 2 saved results served from cache.`, { count: 3, done: 3 }, 3)).toBeNull()
   })
 
   it('every recorded notification (32): its head fields, its tail usage and counts, a workflow\'s by the tail alone, its one diagnostics and the run they name', () => {

@@ -167,19 +167,16 @@ export const workflowContinuityFx13Definer = (reg: Registry<Fx13World>): void =>
 }
 
 /**
- * The step of the scenario the build does not meet, written as D524 says it
- * and NOT registered (the scenario stays on the debt register,
- * tests/journal/wip-register.ts says why): a relaunch in which none of the
- * subagents is replayed has its line say "0 subagents were replayed and 3
- * ran"; the build says "Launched 3 times; how many subagents were replayed is
- * not known", because the client's notification of such a result carries no
- * "Resume: N of the journal's M saved results served from cache" line and the
- * build does not read its absence as none (D524: where it cannot be known the
- * line says so and gives no count). The steps before it run, and are checked
- * with this one relaxed. Call it, and take the scenario off the register, when
- * the build says it.
+ * The last step of the relaunch launched three times (D524, D1307, D1371): a
+ * relaunch in which none of the subagents is replayed has its line say "0
+ * subagents were replayed and 3 ran". The client's notification of such a
+ * result carries no "Resume: N of the journal's M saved results served from
+ * cache" sentence in its diagnostics, and its usage counts 3 agents for the
+ * launch (workflow-relaunched-twice-none-replayed, 2.1.328), the 3 that
+ * started after the relaunch; the build reads that as none replayed (D1371).
+ * Held until fx14-place (round 5's finding), registered since.
  */
-export const workflowContinuityFx13HeldDefiner = (reg: Registry<Fx13World>): void => {
+export const workflowContinuityFx13RelaunchLineDefiner = (reg: Registry<Fx13World>): void => {
   reg.define(/^the line the journal puts beside the workflow's result says the run was launched (\d+) times, with (\d+) subagents replayed from saved results and (\d+) ran$/, (w: Fx13World, launches: unknown, replayed: unknown, ran: unknown) => {
     const line = contextOf(w.fxBeside ?? [])
     expect(line.startsWith(`treecontext: workflow run "${w.fxLaunches![0]!.run}" `), `the result's hook printed: ${JSON.stringify(w.fxBeside)}`).toBe(true)

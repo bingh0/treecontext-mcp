@@ -743,7 +743,8 @@ selected (D613, D614).
   conversation going on and needs no rule for a workflow, the client
   refusing to restart while work runs in the background. The moment
   recorded for a stop or a death is the moment the journal noticed.
-  [ruled: D519, D528, D615, D524, D489, D603, D1302, D1307, D1308] A run closes on the result
+  [ruled: D519, D528, D615, D524, D489, D603, D1302, D1307, D1308,
+  D1371] A run closes on the result
   of any of its launches; which run a subagent may join is read from the
   client's documented list of what runs in the background; a result
   whose status is not completed closes the run in the client's word,
