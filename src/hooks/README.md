@@ -49,6 +49,18 @@ for the three-layer model.
   lane, `send_backs` counted) when it owes its key's checkpoint, never
   when the store refuses writes, never when either door already sent it
   back, so a wrapper that spawned it starts no run after it
+- `call-record.ts` — Claude Code's PreToolUse, for treecontext's own
+  tools only (matcher `mcp__.*__treecontext_.*`, any server key, D1240):
+  one small file per call in `call-records.d/` beside the store (else the
+  trusted temp place keyed by the store's path), named by the call's
+  `tool_use_id`, holding the session, `agent_id` and `agent_type` and
+  nothing of the call's input; written under a private temp name and
+  renamed. The server reads it by the request's `_meta` id inside the
+  tool's handler and deletes it (server.ts takeCall), so a search is
+  answered as the agent that made it. A leaf: it never loads
+  `shared.ts`, opens no SQLite connection and takes no lock
+  (tests/hooks/hook-imports.test.ts pins its modules). It decides no
+  permission: its script prints `{}` and exits 0 whatever node does.
 - `subagent-start.ts` — registers a live subagent (`agent_id`,
   `agent_type`) in the store's `session_registry` under the parent's
   session id, and is the hooks door (D284, D305, D320, D325–D329, D332):

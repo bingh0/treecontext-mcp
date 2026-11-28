@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { sweepCallRecords } from '../hooks/call-record.js'
 import { CLIENTS_REGISTERING_NO_SELF } from '../hooks/hook-client.js'
 import { UNREGISTERED_SRC } from '../references.js'
 import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
@@ -431,6 +432,11 @@ export class IngestionLoop {
         if (annotations > 0) {
           dbg('sweep', `Swept ${annotations} stale session namespace annotations`)
         }
+        // D1240: call records no call consumed (a denied or abandoned call)
+        // and temp files a hook killed at its timeout left. One file per
+        // call, so every sweeper's unlink is safe beside another's.
+        const records = sweepCallRecords(this.storePath)
+        if (records > 0) dbg('sweep', `Swept ${records} stale call records`)
       }
       // The echo heal, one bounded page per sweep (ECHO_REINDEX_PAGE).
       const healed = healEchoIndex(this.ctx.store.database, this.echoHealAfter)

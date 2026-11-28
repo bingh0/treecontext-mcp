@@ -15,7 +15,10 @@ import { codexHooksBlock } from '../../src/server/codex-hooks.js'
 import { agyHooksBlock } from '../../src/server/agy-hooks.js'
 import { RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS, RECORDED_AGY_EVENTS } from './standins.js'
 
-export interface ListedEvent { event: string; when: string; disposition: string; lost?: string; observed: boolean }
+/** `scope`: an event wired for some of what it fires on only (PreToolUse,
+ *  for treecontext's own tools, D1240), which then names what is lost for
+ *  the rest. */
+export interface ListedEvent { event: string; when: string; disposition: string; lost?: string; scope?: string; observed: boolean }
 export interface EventList { client: string; version: string; read_at: string; sources: string[]; provenance: string; events: ListedEvent[] }
 
 export const EVENT_LIST_PATH = join(RECORDED_HOOK_EVENTS, 'events.json')
@@ -91,7 +94,9 @@ export function dispositionProblems(list: EventList, wiredByInstall: string[] = 
     const lost = typeof e.lost === 'string' && e.lost.trim() !== ''
     if (e.disposition === 'wired') {
       if (!inBlock) out.push(`${e.event} is listed as wired but install's block does not hold it`)
-      if (e.lost !== undefined) out.push(`${e.event} is wired and also names what is lost`)
+      const scoped = typeof e.scope === 'string' && e.scope.trim() !== ''
+      if (e.lost !== undefined && !scoped) out.push(`${e.event} is wired and also names what is lost`)
+      if (scoped && !lost) out.push(`${e.event} is wired for part of what it fires on and names nothing lost for the rest`)
     } else if (e.disposition === 'not-captured') {
       if (!lost) out.push(`${e.event} is not captured and names nothing it loses`)
       if (inBlock) out.push(`${e.event} is listed as not captured but install's block wires it`)

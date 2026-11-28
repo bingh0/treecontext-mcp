@@ -235,7 +235,7 @@ describe('the reply fields of a stamp (F4)', () => {
       + 'so this entry is stamped "main", the session\'s own; the call\'s own echo corrects the writer when it is captured.')
     expect(meta(k['node_id'] as string)).toMatchObject({ _writer: 'main', _writer_src: 'concurrent', _writer_candidates: [{ agent_id: 'a1', agent_type: 'tester' }] })
     const q2 = parseToolResult(await c.callTool({ name: 'treecontext_query', arguments: { query: 'note' } }))
-    expect(q2['scope']).toEqual({ searched: 'the whole store', why: "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies" })
+    expect(q2['scope']).toEqual({ searched: 'the whole store', why: "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies", caller_record: "the call carried no id of the client's for it" })
     // The reply's "whole store" is the search's (D240, D374, U3-F3): the
     // tester's provisional row lies outside main's lane, a helper's trail,
     // and a concurrent caller still finds it.
@@ -247,7 +247,7 @@ describe('the reply fields of a stamp (F4)', () => {
     withRaw((db) => { registerSelf(db, 's3', MAIN, 400); registerSubagent(db, 's3', 'b1', 'tester', MAIN, 401); registerSubagent(db, 's3', 'b2', 'reviewer', MAIN, 402) })
     const amb = await client(s, 's3')
     const q3 = parseToolResult(await amb.c.callTool({ name: 'treecontext_query', arguments: { query: 'note' } }))
-    expect(q3['scope']).toEqual({ searched: 'the whole store', why: 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies' })
+    expect(q3['scope']).toEqual({ searched: 'the whole store', why: 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies', caller_record: "the call carried no id of the client's for it" })
     expect(contentsOf(q3)).toContain('note one')
     await amb.close()
     const all = parseToolResult(await c.callTool({ name: 'treecontext_query', arguments: { query: 'note', scope: 'all' } }))

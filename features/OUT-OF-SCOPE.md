@@ -617,14 +617,31 @@ re-decided, and the previous text is in git history.
   request's `_meta` under `claudecode/toolUseId`, the same id its hooks
   give that call as `tool_use_id`; undocumented. Seen equal in a live
   capture on `2.1.330` for a main agent's call and an Agent-tool
-  subagent's. The journal reads it at the insert tool only to match a
-  folded call's echo to the fold it remembered (D802), as a hint: used
-  where present and shaped as a call id, and otherwise the match falls
-  back to session and the nearest moment, which Codex CLI, Antigravity
-  CLI and older clients always use. Reopens when a release stops sending
-  it or sends an id its hooks do not give the call. A thing the client
-  does and has not promised, held under the owner's ruling on
-  undocumented signals (D668). (D837, 2026-11-21)
+  subagent's. The journal reads it at the insert tool to match a
+  folded call's echo to the fold it remembered (D802), and in every
+  tool's handler to find the call's own record of who makes it (D1240),
+  as a hint: used where present and shaped as a call id, and otherwise
+  the match falls back to session and the nearest moment and the caller
+  to the time rule (D240), which Codex CLI, Antigravity CLI and older
+  clients always use. Watched in the field (`call-id`: a call that
+  carries no id while the record its hook wrote is there). Reopens when
+  a release stops sending it or sends an id its hooks do not give the
+  call. A thing the client does and has not promised, held under the
+  owner's ruling on undocumented signals (D668). (D837, 2026-11-21;
+  D1243, 2026-11-28)
+- **The order of a call and its PreToolUse hook, and who a hook names** —
+  the call record (D1240) rests on two things Claude Code documents: a
+  PreToolUse command hook runs to its end before the client goes on
+  with the call, and a subagent's hook payload carries its `agent_id`
+  while the main agent's carries none (a main thread started with
+  `--agent` carries `agent_type` alone, and is the main agent). Where the
+  first fails, a record lands after its call is answered and the search
+  falls back to the time rule with the reason; where the second fails, a
+  subagent reads as the main agent. Watched in the field (`call-record`:
+  calls in a row that carry the client's id and find no record while the
+  settings wire the hook). Reopens when the field check reports either
+  sign, or a recording shows a call answered before its hook ended.
+  (D1242, 2026-11-28)
 - **An agent that misses a search searches again** — an agent asked to
   recall something sends two or three searches at a time, breaking the
   request into terms or concepts; the visionary's observation and, in
@@ -1999,3 +2016,7 @@ asked from the command line, the packet's clip and a reachable number of
 subagents, and every subagent's start and stop waiting out an outage.
 The owner's approval of the read list on 2026-11-21 (D788 to D791) added
 one Sanctioned change, its sixteen rewordings in one entry.
+The owner's acceptance of item 3.18 of the debt list on 2026-11-28
+(D1240 to D1243) added one Named assumption, the order of a call and its
+PreToolUse hook and who a hook names (D1242), and widened the client's
+call id entry in place to its second reader and its watch (D1243).

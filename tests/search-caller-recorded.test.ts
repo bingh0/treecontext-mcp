@@ -1,64 +1,138 @@
 /**
- * A subagent's search, as Claude Code 2.1.332 sends it (r-search.ndjson, a
- * session typed by a script): the journal cannot tell the caller.
+ * A search as Claude Code 2.1.332 sends it (r-search.ndjson, a session typed
+ * by a script), told by its call's own record (D1240, item 3.18).
  *
- * D545, D546 and D646 say a workflow's default subagent that searches is
- * answered from its own lane and its launch. The registry tells a caller by
- * one rule (session-registry.ts resolveWriter): exactly one subagent live and
- * the session's own agent silent since it started. In this recording the
- * workflow's launch returns to the main agent AFTER the first start (the
- * Workflow tool's PostToolUse, PostToolBatch, its message and its Stop are the
- * main agent's events at lines 14 to 18, the first SubagentStart is line 15),
- * so every later search reads as made beside an active main agent
- * ("concurrent"), whatever the subagent is doing. The same holds for the
- * Agent tool's subagent (its PostToolUse comes right after its start: the
- * client starts it asynchronously) and for a lone reviewer. Of the 8 recorded
- * searches by a subagent, none is told.
+ * The registry's time rule (session-registry.ts resolveWriter) cannot tell a
+ * subagent's search on this client: the workflow's launch returns to the main
+ * agent after the first start (the Workflow tool's PostToolUse, PostToolBatch,
+ * its message and its Stop, lines 14 to 18), so every later search reads as
+ * made beside an active main agent ("concurrent"). The recording also holds
+ * the caller's own PreToolUse for every search (`agent_id`, `agent_type`, the
+ * call's `tool_use_id`), which install now wires to the call-record hook
+ * (hooks/call-record.ts) for treecontext's tools, and the query tool reads
+ * the record the request's `_meta` id names (D837's id, `claudecode/toolUseId`).
  *
- * What the recording offers is the caller's own PreToolUse (line 38 and the
- * others: `agent_id` and `agent_type`, the call's `tool_use_id`), which the
- * install does not wire (PreToolUse is not among the hooks), and the call id
- * Claude Code puts in the request's `_meta`, which the query tool does not
- * read (the insert tool does, D837).
+ * Each search below is replayed through the installed hooks up to and with its
+ * PreToolUse, then made through this build's server with the recorded input
+ * and the recorded id, as the client sends it. Eight searches: seven by a
+ * subagent and one by the worktree session's main agent (0-based lines 38,
+ * 40, 47, 72, 121, 138, 152 and 171; round 4's report counted "8 subagent
+ * searches", its own list names 7).
  *
- * `it.fails`: green while the product is as the recording shows it, red the
- * day a search by a workflow subagent is told. Then the five scenarios held in
- * the register for it (reading:250, 269, 276, 365, 378) can bind.
+ * The sibling replays the same lines with no PreToolUse reaching a hook, as
+ * an install from before the call record does (the only PreToolUse hook the
+ * block holds is the call record's), and gets the time rule's answer with the
+ * reason the record did not tell the caller.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { Client } from '@modelcontextprotocol/client'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession, replayRecordedSession } from './journal/standins.js'
+import { recordedSession, replayRecordedSession, replayedCwd } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
+import { CALL_RECORDS_DIR } from '../src/hooks/call-record.js'
+import { COUNT_LINE_KEY, BREADCRUMBS_KEY } from '../src/search-aside.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
 
-const SEARCH_BY_FIRST_SUBAGENT = 38
-const PLAN_INSERT = 6
+const ROOT = '/probe/work'
+const INSERTS = [6, 96]
+const SEARCHES = [38, 40, 47, 72, 121, 138, 152, 171]
 
-describe('the search of a workflow subagent in r-search (2.1.332)', () => {
-  it.fails('is answered as that subagent: its own lane, its run\'s launch and the plan', async () => {
-    const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
-    await openCaptureWorld(w)
-    const events = recordedSession('2.1.332', 'r-search.ndjson')
-    const session = String(events[0]!['session_id'])
-    const client = await mcpOver(w, { ccSessionId: session, projectDir: w.proj! })
-    const replies: Record<string, string> = {}
-    const replay = (from: number, to: number): void => { replayRecordedSession(w, events, { lines: (l) => l >= from && l <= to, insertReplies: replies }) }
-    // The plan note, made through this build's server at its recorded moment.
-    replay(0, PLAN_INSERT)
-    const plan = events[PLAN_INSERT]!
-    const made = await client.callTool({ name: 'treecontext_insert', arguments: plan['tool_input'] as never, _meta: { 'claudecode/toolUseId': String(plan['tool_use_id']) } }) as { content: Array<{ text: string }> }
-    replies[String(plan['tool_use_id'])] = made.content[0]!.text
-    replay(PLAN_INSERT + 1, SEARCH_BY_FIRST_SUBAGENT)
+type Told = { line: number; scope: Record<string, unknown>; reply: Record<string, unknown> }
+
+async function replaySearches(o: { withHook: boolean; sendId: boolean }): Promise<Told[]> {
+  const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+  await openCaptureWorld(w)
+  const events = recordedSession('2.1.332', 'r-search.ndjson')
+  // The worktree session's directory, made with git as the client's
+  // developer made it before starting a session there (no hook carries it).
+  const wt = String(events[132]!['cwd'])
+  const git = (...a: string[]): void => { execFileSync('git', a, { cwd: w.proj!, stdio: 'ignore' }) }
+  git('init', '-q')
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x')
+  mkdirSync(dirname(replayedCwd(w, wt, ROOT)), { recursive: true })
+  git('worktree', 'add', '-q', replayedCwd(w, wt, ROOT))
+  const clients = new Map<string, Client>()
+  const clientOf = async (e: Record<string, unknown>): Promise<Client> => {
+    const s = String(e['session_id'])
+    let c = clients.get(s)
+    if (!c) {
+      c = await mcpOver(w, { ccSessionId: s, projectDir: replayedCwd(w, String(e['cwd']), ROOT), info: { storePath: w.dbPath! } })
+      clients.set(s, c)
+    }
+    return c
+  }
+  const replies: Record<string, string> = {}
+  let next = 0
+  const replayTo = (to: number): void => {
+    replayRecordedSession(w, events, {
+      recordedCwd: { root: ROOT }, insertReplies: replies,
+      lines: (l, e) => l >= next && l <= to && (o.withHook || e['hook_event_name'] !== 'PreToolUse'),
+    })
+    next = to + 1
+  }
+  const call = async (line: number, name: string): Promise<Record<string, unknown>> => {
+    const e = events[line]!
+    expect(e, `line ${line}`).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: `mcp__treecontext__${name}` })
+    replayTo(line)
     await drainStaging(w)
-    const search = events[SEARCH_BY_FIRST_SUBAGENT]!
-    expect(search).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'mcp__treecontext__treecontext_query', agent_type: 'workflow-subagent' })
-    const reply = parseTool(await client.callTool({ name: 'treecontext_query', arguments: search['tool_input'] as never }))
-    const scope = reply['scope'] as Record<string, unknown>
-    // As it should be: the caller is the recorded subagent and its search says
-    // its own lane was searched.
-    expect(scope['writer']).toBe(`workflow-subagent@${String(search['agent_id'])}`)
-    expect(String(scope['searched'])).toContain('its own lane')
-  }, 120_000)
+    const c = await clientOf(e)
+    const res = await c.callTool({ name, arguments: e['tool_input'] as never, ...(o.sendId ? { _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } } : {}) })
+    if (name === 'treecontext_insert') replies[String(e['tool_use_id'])] = (res as { content: Array<{ text: string }> }).content[0]!.text
+    return parseTool(res)
+  }
+  const out: Told[] = []
+  for (const line of [...INSERTS, ...SEARCHES].sort((a, b) => a - b)) {
+    if (INSERTS.includes(line)) { await call(line, 'treecontext_insert'); continue }
+    const reply = await call(line, 'treecontext_query')
+    out.push({ line, reply, scope: reply['scope'] as Record<string, unknown> })
+  }
+  replayTo(events.length - 1)
+  // Every handler consumed its own record: none is left behind.
+  const left = [dirname(w.dbPath!)].map((d) => join(d, CALL_RECORDS_DIR)).filter(existsSync).flatMap((d) => readdirSync(d))
+  if (o.withHook && o.sendId) expect(left, 'records left behind').toEqual([])
+  return out
+}
+
+describe('the searches of r-search (2.1.332), told by their call records', () => {
+  it('each search is answered as the agent that made it', async () => {
+    const told = await replaySearches({ withHook: true, sendId: true })
+    const events = recordedSession('2.1.332', 'r-search.ndjson')
+    const agent = (line: number): string => String(events[line]!['agent_id'])
+    const at = (line: number): Told => told.find((t) => t.line === line)!
+    // The three default subagents of the first workflow, then the worktree's.
+    for (const line of [38, 40, 47, 171]) {
+      const { scope, reply } = at(line)
+      expect(scope['writer'], `line ${line}: ${JSON.stringify(scope)}`).toBe(`workflow-subagent@${agent(line)}`)
+      expect(String(scope['searched'])).toContain(`its own lane (workflow-subagent@${agent(line)})`)
+      expect(scope['caller']).toBeUndefined()
+      expect(reply[COUNT_LINE_KEY], `line ${line}: no count line for a subagent`).toBeUndefined()
+      expect(reply[BREADCRUMBS_KEY]).toBeUndefined()
+    }
+    // The Agent tool's general-purpose subagents (main checkout, worktree)
+    // and the reviewer after the /clear: their role's trail and the plan.
+    for (const [line, role] of [[72, 'general-purpose'], [152, 'general-purpose'], [121, 'reviewer']] as const) {
+      const { scope, reply } = at(line)
+      expect(String(scope['searched']), `line ${line}: ${JSON.stringify(scope)}`).toBe(`the ${role} role's trail and the plan it was spawned under`)
+      expect(reply[COUNT_LINE_KEY]).toBeUndefined()
+    }
+    expect(at(121).scope['writer']).toBe(`reviewer@${agent(121)}`)
+    // The worktree session's main agent, before any subagent of its started:
+    // its own lane, with the count line, and no "could not be told" note.
+    const main = at(138)
+    expect(String(main.scope['searched']), JSON.stringify(main.scope)).toMatch(/^this worktree's own lane \(/)
+    expect(main.scope['caller']).toBeUndefined()
+    expect(main.reply[COUNT_LINE_KEY]).toBeDefined()
+  }, 240_000)
+
+  it('without the call record (an install from before it) the time rule answers and says why', async () => {
+    const told = await replaySearches({ withHook: false, sendId: true })
+    const first = told.find((t) => t.line === 38)!
+    expect(String(first.scope['caller']), JSON.stringify(first.scope)).toMatch(/^the caller could not be told apart: /)
+    expect(first.scope['caller_record']).toBe("no record of this call's caller was found")
+  }, 240_000)
 })

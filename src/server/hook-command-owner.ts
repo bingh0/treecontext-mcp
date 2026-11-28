@@ -14,7 +14,7 @@ export const CLAUDE_HOOK_SCRIPTS = [
   'session-reminder', 'session-start', 'pre-compact',
   'post-tool-use', 'user-prompt-submit', 'stop',
   'subagent-start', 'subagent-stop', 'agy',
-  'session-end', 'stop-failure',
+  'session-end', 'stop-failure', 'call-record',
 ] as const
 
 export const HOOK_SCRIPTS_DIR_NAME = 'hooks'

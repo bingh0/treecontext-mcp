@@ -1325,8 +1325,9 @@ describe('upsertClaudeSettingsHooks', () => {
     upsertClaudeSettingsHooks(p, false)
     const data = readJson(p)
     const hooks = data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
-    // PreToolUse should be removed entirely (only had cbm hook)
-    expect(hooks.PreToolUse).toBeUndefined()
+    // PreToolUse keeps no cbm hook: only treecontext's call record (D1240)
+    expect(hooks.PreToolUse!.flatMap((m) => m.hooks.map((h) => h.command)).some((c) => c.includes('cbm-'))).toBe(false)
+    expect(hooks.PreToolUse!.map((m) => m.matcher)).toEqual(['mcp__.*__treecontext_.*'])
     // SessionStart startup should have other-tool + tc hooks, no cbm
     const startup = hooks.SessionStart!.find(m => m.matcher === 'startup')
     expect(startup!.hooks.some(h => h.command === 'other-tool start')).toBe(true)
@@ -1462,8 +1463,8 @@ describe('upsertClaudeSettingsHooks', () => {
     // the hook's own budget, with a second to start, fits the timeout
     expect(HOOK_DB_TIMEOUT_MS + 1000).toBeLessThan(SESSION_END_HOOK_TIMEOUT_S * 1000)
     expect(failure!.hooks[0]!.timeout).toBeUndefined()
-    // No other event of the block carries a timeout.
-    for (const [ev, ms] of Object.entries(block)) if (ev !== 'SessionEnd') for (const m of ms) for (const h of m.hooks) expect(h.timeout, ev).toBeUndefined()
+    // No other event of the block carries a timeout but the call record's (D1240).
+    for (const [ev, ms] of Object.entries(block)) if (ev !== 'SessionEnd' && ev !== 'PreToolUse') for (const m of ms) for (const h of m.hooks) expect(h.timeout, ev).toBeUndefined()
     expect(claudeHookSummaryLines()).toEqual(expect.arrayContaining([
       "  hooks: SessionEnd (the session's end and the reason the client gave)",
       "  hooks: StopFailure (a turn that ended on an error, a subagent's naming it)",
@@ -1474,8 +1475,10 @@ describe('upsertClaudeSettingsHooks', () => {
     expect(Object.keys(expectedHookCopy())).not.toContain('StopFailure')
     expect(Object.keys(codexHooksBlock())).not.toContain('SessionEnd')
     expect(Object.keys(codexHooksBlock())).not.toContain('StopFailure')
-    // the copy is otherwise the block, naming no client
-    const block = Object.keys(claudeHooksBlock()).filter((e) => e !== 'SessionEnd' && e !== 'StopFailure')
+    // the copy is otherwise the block, naming no client (the call record,
+    // D1240, is Claude Code's own too)
+    expect(Object.keys(expectedHookCopy())).not.toContain('PreToolUse')
+    const block = Object.keys(claudeHooksBlock()).filter((e) => e !== 'SessionEnd' && e !== 'StopFailure' && e !== 'PreToolUse')
     expect(Object.keys(expectedHookCopy())).toEqual(block)
   })
   it('doctor\'s clause names the two on an install from before them, with what is missed', () => {
@@ -2104,7 +2107,7 @@ function interpreterToken(command: string): string {
  * throughout the entire time the defect was shipping.
  */
 describe('hook script names: install and doctor agree (win32 .cmd)', () => {
-  const stems = ['session-reminder', 'session-start', 'pre-compact', 'post-tool-use', 'user-prompt-submit', 'stop', 'subagent-start', 'subagent-stop', 'agy', 'session-end', 'stop-failure']
+  const stems = ['session-reminder', 'session-start', 'pre-compact', 'post-tool-use', 'user-prompt-submit', 'stop', 'subagent-start', 'subagent-stop', 'agy', 'session-end', 'stop-failure', 'call-record']
 
   it('win32 names carry .cmd, posix names carry no extension', () => {
     const win = claudeHookScriptPaths('win32').map(p => basename(p))

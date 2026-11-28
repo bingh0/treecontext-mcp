@@ -16,7 +16,10 @@ import { BriefRefusedError, CATCH_ALL_BRIEF_ROLE } from '../brief-policy.js'
 import { WorkflowRunCloseRefusedError, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../workflow-run-close.js'
 import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
+import { takeCallRecord, unconsumedRecordsOf, settingsWireCallRecord, type CallRecord } from '../hooks/call-record.js'
+import { echoToolOf } from '../persistence/echo-index.js'
 import { McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { z } from 'zod'
@@ -38,7 +41,7 @@ import { activeIndexCap, envIndexCapOverride, INDEX_CAP_ENV_FLOOR, STORE_BUDGET_
 import { readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
 import { dbg, warn } from '../debug.js'
 import type { FlatStore } from '../flat-store.js'
-import { MAIN_WRITER, stampMetadata, WRITER_STAMP_KEYS, type WriterStamp } from '../persistence/session-registry.js'
+import { MAIN_WRITER, stampMetadata, WRITER_STAMP_KEYS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
 import { EXIT_BY_KEY } from './event-processing.js'
 import { DRAIN_CALL_KEYS, STORE_ONLY_SOURCES } from '../persistence/capture-marks.js'
 
@@ -91,6 +94,31 @@ const SERVER_VERSION: string = (() => {
     return '0.0.0-unknown'
   }
 })()
+
+/** D1240: why a search's caller was not read from its call's own record,
+ *  in the reply's words; said only where the time rule could not tell the
+ *  caller (concurrent, ambiguous), beside the words D646 gives. */
+export const CALL_RECORD_WHY = {
+  noId: "the call carried no id of the client's for it",
+  noRecord: "no record of this call's caller was found",
+  otherSession: "the call's own record named another session than this connection's",
+  otherTool: "the call's own record named another tool than this one",
+} as const
+
+/** The key the reason is under in the search reply's scope. */
+export const CALL_RECORD_WHY_KEY = 'caller_record'
+
+/** How many calls in a row that carry an id and find no record make the
+ *  field check's sign S2 (the hook wired but leaving no records). */
+export const CALL_RECORD_MISSES_FOR_SIGN = 3
+
+/** How recent an unconsumed record of the same session and tool must be
+ *  for a call that carried no id to be the sign S1, seconds. */
+export const CALL_ID_SIGN_WINDOW_S = 10
+
+/** How many of the records used are kept in memory, for a call retried
+ *  with the same id after its first attempt consumed its record. */
+const USED_RECORDS_KEPT = 256
 
 /** The insert-time writer stamps the registry could only read, not know
  *  (session-registry.ts resolveWriter); the call's echo makes them exact. */
@@ -221,6 +249,10 @@ export interface CreateServerOptions {
    *  keyed to the session the door named and stamped with the ticket's
    *  role, `_writer_src` `ticket-claim`. */
   ticketClaim?: TicketClaim | null
+  /** D1240's sign S2 reads whether the Claude Code settings wire the
+   *  call-record hook, once per server life, from this file (default
+   *  `~/.claude/settings.json`). Test-only knob. */
+  claudeSettingsPath?: string
   /**
    * Override for the claude process's PID used by the rung-1 "pid" beacon
    * match (docs/session-identity.md §3). Defaults to
@@ -484,7 +516,7 @@ export function createServer(
   // identity is ambiguous here is not looked up: its stamp would be a
   // guess about a guess.
   type Stamping = MemoryStore & Partial<Pick<FlatStore, 'writerStampFor' | 'subagentScopeFor' | 'selfOfSession' | 'placedLaneOf' | 'retirePhantoms'
-    | 'openRun' | 'closeRun' | 'sessionGaveWayTo' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts' | 'hasSubagentLanes' | 'laneHasHelpers' | 'hasLiveWorkflowLane'>>
+    | 'openRun' | 'closeRun' | 'sessionGaveWayTo' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts' | 'hasSubagentLanes' | 'laneHasHelpers' | 'hasLiveWorkflowLane' | 'callerSessionAgrees'>>
   /**
    * What a search reply of a session's own agent carries beside its hits
    * (search-aside.ts): the breadcrumbs into the helpers' trails the lane's
@@ -537,7 +569,78 @@ export function createServer(
     return out
   }
 
-  const writerStamp = (ctx: MemoryStore, cc: CcSessionResolution): WriterStamp => {
+  // ── D1240: the call record ─────────────────────────────────────
+  // The PreToolUse hook writes one file per treecontext call naming the
+  // agent that makes it (hooks/call-record.ts); every handler reads and
+  // deletes its own at its top, used or not, so none is left for the sweep
+  // but those of calls that never arrived. A call retried with the same id
+  // after its first attempt consumed the record is answered from the
+  // records used (`used`). The field check's two signs are read here, each
+  // from what this call shows, never from an earlier sighting (the attack
+  // on the design, break 4).
+  type CallTake = { callId: string | null; record: CallRecord | null; tool: string }
+  const used = new Map<string, CallRecord>()
+  let missesInRow = 0
+  let hookWired: boolean | null = null
+  let idSeenWorking = false
+  let recordSeenWorking = false
+  const fieldStore = (): (Stamping & Partial<Pick<FlatStore, 'noteFieldSighting' | 'noteFieldWorking'>>) | null => {
+    try { return resolve() as Stamping & Partial<Pick<FlatStore, 'noteFieldSighting' | 'noteFieldWorking'>> } catch { return null }
+  }
+  const takeCall = (ctx: unknown, tool: string): CallTake => {
+    const callId = callIdOfRequest(ctx)
+    let dbPath: string | null = null
+    try { dbPath = getInfo().storePath ?? null } catch { dbPath = null }
+    if (!dbPath) return { callId, record: null, tool }
+    const now = Date.now() / 1000
+    try {
+      if (callId === null) {
+        // S1: the record its PreToolUse wrote is there, the id is not.
+        const cc = resolveCcSession()
+        if (cc.ccSessionId !== null && !cc.ambiguous) {
+          const waiting = unconsumedRecordsOf(dbPath, cc.ccSessionId, tool, now, CALL_ID_SIGN_WINDOW_S)
+          if (waiting.length > 0) fieldStore()?.noteFieldSighting?.({ id: 'call-id', at: now, version: null, task: waiting[0]!.callId })
+        }
+        return { callId, record: null, tool }
+      }
+      if (!idSeenWorking) { idSeenWorking = true; fieldStore()?.noteFieldWorking?.('call-id', now) }
+      let record = takeCallRecord(dbPath, callId)
+      if (record !== null) {
+        used.delete(callId)
+        used.set(callId, record)
+        if (used.size > USED_RECORDS_KEPT) used.delete(used.keys().next().value as string)
+        missesInRow = 0
+        if (!recordSeenWorking) { recordSeenWorking = true; fieldStore()?.noteFieldWorking?.('call-record', now) }
+        return { callId, record, tool }
+      }
+      record = used.get(callId) ?? null
+      if (record !== null) return { callId, record, tool }
+      // S2: the settings wire the hook (read once), and calls that carry
+      // the id keep finding no record.
+      missesInRow++
+      if (hookWired === null) hookWired = settingsWireCallRecord(serverOpts.claudeSettingsPath ?? join(homedir(), '.claude', 'settings.json'))
+      if (hookWired && missesInRow >= CALL_RECORD_MISSES_FOR_SIGN) {
+        fieldStore()?.noteFieldSighting?.({ id: 'call-record', at: now, version: null, agents: missesInRow, task: callId })
+      }
+    } catch (err) {
+      dbg('server', 'the call record could not be read — the time rule answers', { error: err instanceof Error ? err.message : String(err) })
+    }
+    return { callId, record: null, tool }
+  }
+  /** The caller a call's record names, where it is this call's and this
+   *  connection's, or the reason it is not used. */
+  const callerOf = (take: CallTake, cc: CcSessionResolution, store: Stamping & Partial<Pick<FlatStore, 'callerSessionAgrees'>>): { caller: CallCaller | null; why: string | null } => {
+    if (take.callId === null) return { caller: null, why: CALL_RECORD_WHY.noId }
+    const r = take.record
+    if (r === null) return { caller: null, why: CALL_RECORD_WHY.noRecord }
+    if (echoToolOf(r.toolName) !== take.tool) return { caller: null, why: CALL_RECORD_WHY.otherTool }
+    if (cc.ccSessionId !== null && !cc.ambiguous && typeof store.callerSessionAgrees === 'function' && !store.callerSessionAgrees(cc.ccSessionId, r.sessionId)) {
+      return { caller: null, why: CALL_RECORD_WHY.otherSession }
+    }
+    return { caller: { sessionId: r.sessionId, agentId: r.agentId, agentType: r.agentType }, why: null }
+  }
+
+  const writerStamp = (ctx: MemoryStore, cc: CcSessionResolution, caller: CallCaller | null = null): WriterStamp => {
     const store = ctx as Stamping
     if (typeof store.writerStampFor !== 'function' || cc.ccSessionId === null || cc.ambiguous) return { src: 'unregistered' }
     // D424: the ticket's own words, where this store holds no
@@ -546,7 +649,7 @@ export function createServer(
       return { src: 'ticket-claim', writer: ticketClaim.role, ...(ticketClaim.parent ? { trace: { _parent: ticketClaim.parent, _parent_src: 'declared' } } : {}) }
     }
     try {
-      return store.writerStampFor(cc.ccSessionId)
+      return store.writerStampFor(cc.ccSessionId, caller)
     } catch (err) {
       dbg('server', 'writer stamp lookup failed — row stamped unregistered', { error: err instanceof Error ? err.message : String(err) })
       return { src: 'unregistered' }
@@ -612,6 +715,8 @@ export function createServer(
       }),
     },
     async ({ content, decay_exempt, metadata, supersedes, media_ref }, ctx?: unknown) => {
+      // D1240: this call's record is consumed at once, used or not.
+      takeCall(ctx, 'treecontext_insert')
       const t0 = Date.now()
       // D837: the client's call id, where it sends one (Claude Code puts it
       // in the request's `_meta` as `claudecode/toolUseId`, the id its hooks
@@ -1155,7 +1260,9 @@ export function createServer(
     // unknown keys from old callers are stripped at the MCP layer, so a
     // legacy call degrades to plain BM25 instead of erroring. Teaching
     // prose lives in the reference skill; schemas carry the contract.
-    async ({ query, key_lookup, top_k, metadata_filter, media_filter, namespace_weights, exclude_namespaces, adaptive, adaptive_max, recency_weight, time_range, sort_by, role_weights, conversation_window, scope, run, [LANE_LIST_PARAM]: laneList }) => {
+    async ({ query, key_lookup, top_k, metadata_filter, media_filter, namespace_weights, exclude_namespaces, adaptive, adaptive_max, recency_weight, time_range, sort_by, role_weights, conversation_window, scope, run, [LANE_LIST_PARAM]: laneList }, ctx?: unknown) => {
+      // D1240: who makes this search, from the call's own record, consumed at once.
+      const call = takeCall(ctx, 'treecontext_query')
       const t0 = Date.now()
       try {
         await ensureReady()
@@ -1277,9 +1384,14 @@ export function createServer(
         let scopeNote: Record<string, unknown> | undefined
         let aside: { lane: string | null } | null = null
         const cc = resolveCcSession()
-        const stamp = writerStamp(liveCtx, cc)
         const scoping = liveCtx as Stamping
-        const toldSubagent = stamp.src === 'provisional' || stamp.src === 'declared' || stamp.src === 'ticket-claim'
+        // D1240: the call's own record, where it is usable, tells the caller
+        // exactly; without it the time rule answers, and where that rule
+        // cannot tell the caller the reply says why the record did not.
+        const told = callerOf(call, cc, scoping)
+        const stamp = writerStamp(liveCtx, cc, told.caller)
+        const callSubagent = stamp.src === 'call' && stamp.agentId !== undefined
+        const toldSubagent = stamp.src === 'provisional' || callSubagent || stamp.src === 'declared' || stamp.src === 'ticket-claim'
         const laneWords = (placed: string): string => (placed === MAIN_WRITER
           ? "the main checkout's own lane (main): its sessions' own rows, its helpers' reports and its imports, never a helper's trail"
           : `this worktree's own lane (${placed}): its sessions' own rows, its helpers' reports and its imports, never a helper's trail`)
@@ -1294,7 +1406,7 @@ export function createServer(
           }
           if (!toldSubagent) aside = { lane: null }
         } else if (scope !== 'all') {
-          if (stamp.src === 'provisional' && stamp.writer && cc.ccSessionId && typeof scoping.subagentScopeFor === 'function') {
+          if ((stamp.src === 'provisional' || callSubagent) && stamp.writer && cc.ccSessionId && typeof scoping.subagentScopeFor === 'function') {
             const agentId = stamp.agentId
             const laneScope = scoping.subagentScopeFor(cc.ccSessionId, stamp.writer, { ...(agentId !== undefined ? { agentId } : {}), run: stamp.run ?? null })
             queryOpts.laneScope = laneScope
@@ -1324,6 +1436,7 @@ export function createServer(
               why: stamp.src === 'concurrent'
                 ? "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies"
                 : 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies',
+              ...(told.why !== null ? { [CALL_RECORD_WHY_KEY]: told.why } : {}),
             }
           } else if (stamp.src === 'concurrent' || stamp.src === 'ambiguous') {
             // D646: a workflow's subagents among the live ones.
@@ -1337,11 +1450,12 @@ export function createServer(
                 lane: placed,
                 searched: laneWords(placed),
                 caller: `the caller could not be told apart: ${why}, so this search is answered as the session's own agent's would be, from its own lane`,
+                ...(told.why !== null ? { [CALL_RECORD_WHY_KEY]: told.why } : {}),
                 widen: 'pass scope "all" to search the whole store',
               }
               aside = { lane: placed }
             } else {
-              scopeNote = { searched: 'the whole store', why: `the caller could not be told apart: ${why}, and the session's own agent is placed in no checkout, so no lane applies` }
+              scopeNote = { searched: 'the whole store', why: `the caller could not be told apart: ${why}, and the session's own agent is placed in no checkout, so no lane applies`, ...(told.why !== null ? { [CALL_RECORD_WHY_KEY]: told.why } : {}) }
               aside = { lane: null }
             }
           } else if (stamp.src === 'declared' || stamp.src === 'ticket-claim') {
@@ -1355,7 +1469,8 @@ export function createServer(
             // D374, D376: the session's own agent, placed in the main
             // checkout or a linked worktree, searches its own lane as the
             // registry reads it now; hits and windows alike.
-            const placed = stamp.src === 'self' && cc.ccSessionId !== null && !cc.ambiguous ? scoping.placedLaneOf(cc.ccSessionId) : null
+            // D1240: the main agent told by its call's record searches as itself.
+            const placed = (stamp.src === 'self' || (stamp.src === 'call' && stamp.agentId === undefined)) && cc.ccSessionId !== null && !cc.ambiguous ? scoping.placedLaneOf(cc.ccSessionId) : null
             if (placed) {
               queryOpts.lane = placed
               scopeNote = {
@@ -1514,7 +1629,8 @@ export function createServer(
         ),
       }),
     },
-    async ({ scope }) => {
+    async ({ scope }, ctx?: unknown) => {
+      takeCall(ctx, 'treecontext_status')
       // Status swallows ensureReady's failures, so the D265 check is
       // spelled here too: a stale server's status is the restart line.
       const stale = newerSchema()
@@ -1803,7 +1919,8 @@ export function createServer(
       ),
       }),
     },
-    async ({ node_id }) => {
+    async ({ node_id }, ctx?: unknown) => {
+      takeCall(ctx, 'treecontext_delete')
       try {
         await ensureReady()
         resolve().delete(node_id)
@@ -1826,7 +1943,8 @@ export function createServer(
       description: "Clear this namespace's entire journal and start fresh. This is irreversible.",
       inputSchema: z.object({}),
     },
-    async () => {
+    async (_args: unknown, ctx?: unknown) => {
+      takeCall(ctx, 'treecontext_clear')
       try {
         await ensureReady()
         const result = resolve().clear()
@@ -1912,7 +2030,8 @@ export function createServer(
       ),
       }),
     },
-    async ({ node_id, form, run, path, secrets_acknowledged, max_export_nodes, writer, lanes_page, session }) => {
+    async ({ node_id, form, run, path, secrets_acknowledged, max_export_nodes, writer, lanes_page, session }, ctx?: unknown) => {
+      takeCall(ctx, 'treecontext_export')
       try {
         await ensureReady()
         if (node_id) {
@@ -2081,7 +2200,8 @@ export function createServer(
       ),
       }),
     },
-    async ({ path, data, label, read_only }) => {
+    async ({ path, data, label, read_only }, ctx?: unknown) => {
+      takeCall(ctx, 'treecontext_import')
       try {
         await ensureReady()
         let json: string
@@ -2167,7 +2287,8 @@ export function createServer(
       ),
       }),
     },
-    async ({ source_namespace, label, node_id, read_only }) => {
+    async ({ source_namespace, label, node_id, read_only }, ctx?: unknown) => {
+      takeCall(ctx, 'treecontext_merge_from_agent')
       try {
         await ensureReady()
         const mergeOpts: { label: string; nodeId?: string; readOnly?: boolean } = {
