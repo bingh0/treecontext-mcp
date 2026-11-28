@@ -52,6 +52,7 @@ import {
   type AgentDefinition, type Platform,
   AGENTS, claudeCodePresent, detectAgents, geminiSettingsPath, getAgent, getConfigPath,
   getHookSettingsPath, getInstructionsPath, claudeLegacyMcpPath, legacyMcpConfigs,
+  claudeConfigDir, claudeConfigRelocated, claudeCodeArtifactsIn, claudeHomeDir, claudeSettingsPath,
   agySettingsPath, agyProjectsDir, agyHooksPath, agyMcpConfigPath,
 } from './agents.js'
 import {
@@ -648,6 +649,12 @@ function ownerOnlyWhenNew(filePath: string): boolean {
 }
 
 function atomicWrite(filePath: string, content: string, mode?: number): void {
+  // A file that is a symlink is written where it points, and the link stays:
+  // a Claude Code profile CLAUDE_CONFIG_DIR names can hold its settings.json
+  // as a link to a file several profiles share (D1440), and a rename over the
+  // link would cut that profile off from it. A link that points nowhere is
+  // written as before.
+  try { if (lstatSync(filePath).isSymbolicLink()) filePath = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }
   ensureDir(filePath)
   // A file that is already there keeps its own permissions exactly (Antigravity
   // CLI and Claude Code keep theirs owner-only): a rewrite never loosens them,
@@ -2909,7 +2916,17 @@ export function removeInstructions(path: string, dryRun: boolean): ActionResult 
 // ── Claude Code skill installation ─────────────────────────────────
 
 export function skillFilePath(): string {
-  return join(homedir(), '.claude', 'skills', SKILL_REFERENCE_NAME, 'SKILL.md')
+  return join(claudeConfigDir(), 'skills', SKILL_REFERENCE_NAME, 'SKILL.md')
+}
+
+/** The skill where an install from before D1440 wrote it while CLAUDE_CONFIG_DIR
+ *  relocated Claude Code's config: under `~/.claude`, which Claude Code then
+ *  does not read. Null where the two are one place. */
+export function homeSkillLeftoverPath(): string | null {
+  if (!claudeConfigRelocated()) return null
+  const home = join(claudeHomeDir(), 'skills', SKILL_REFERENCE_NAME, 'SKILL.md')
+  const same = (p: string): string => { try { return realpathSync(dirname(p)) } catch { return resolve(dirname(p)) } }
+  return same(home) === same(skillFilePath()) ? null : home
 }
 
 export function skillFileContent(): string {
@@ -2936,8 +2953,8 @@ export function installClaudeSkill(dryRun: boolean): ActionResult {
   return { type: 'skill', path, status }
 }
 
-export function removeClaudeSkill(dryRun: boolean): ActionResult | null {
-  const skillDir = dirname(skillFilePath())
+export function removeClaudeSkill(dryRun: boolean, path: string = skillFilePath()): ActionResult | null {
+  const skillDir = dirname(path)
   if (!existsSync(skillDir)) return null
   if (!dryRun) rmSync(skillDir, { recursive: true, force: true })
   return { type: 'skill', path: skillDir, status: dryRun ? 'dry-run' : 'updated', detail: 'removed' }
@@ -3112,7 +3129,7 @@ export function claudeManagedSettingsPaths(platform: Platform = process.platform
  */
 export function claudeSettingsSources(platform: Platform, cwd: string): { sources: ClaudeSettingsSource[]; unreadable: string[]; userFile: string } {
   const claude = getAgent('claude')
-  const userFile = (claude ? getHookSettingsPath(claude, platform) : null) ?? join(homedir(), '.claude', 'settings.json')
+  const userFile = (claude ? getHookSettingsPath(claude, platform) : null) ?? claudeSettingsPath()
   const files = [...claudeManagedSettingsPaths(platform), userFile, join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json')]
   const seen = new Set<string>()
   const sources: ClaudeSettingsSource[] = []
@@ -4048,6 +4065,20 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           agentResult.actions.push(ccsResult)
           console.log(`  hooks: synced to CCS (${ccsPath}) [${ccsResult.status}]`)
         }
+        // D1440: the hooks an install from before it wrote to ~/.claude while
+        // Claude Code reads CLAUDE_CONFIG_DIR's file. Taken out where nothing
+        // reads that file, so no second block is left to fire; kept, and said,
+        // where something may.
+        if (agent.slug === 'claude') {
+          const left = claudeHomeHooksLeftover(platform)
+          if (left && left.readers.length === 0) {
+            const gone = removeClaudeSettingsHooks(left.path, opts.dryRun)
+            if (gone) agentResult.actions.push(gone)
+            console.log(`  hooks: ${opts.dryRun ? 'would take' : 'took'} treecontext's out of ${left.path} — Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and nothing reads that file`)
+          } else if (left) {
+            console.log(`  hooks: treecontext's also in ${left.path}, kept — ${left.readers.join('; ')}; Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set`)
+          }
+        }
         // The events listed are the block's own keys, so the summary can
         // never name fewer events than install wrote (D250).
         for (const line of claudeHookSummaryLines()) console.log(line)
@@ -4404,6 +4435,15 @@ export async function uninstall(opts: {
       if (settingsPath) {
         const hookResult = removeClaudeSettingsHooks(settingsPath, opts.dryRun)
         if (hookResult) agentResult.actions.push(hookResult)
+        // D1440: the scripts both blocks run are going, so a block an
+        // earlier install left in ~/.claude while CLAUDE_CONFIG_DIR moved
+        // Claude Code's settings goes too, whatever still reads it.
+        const left = claudeHomeHooksLeftover(platform)
+        const leftResult = left ? removeClaudeSettingsHooks(left.path, opts.dryRun) : null
+        if (leftResult) {
+          agentResult.actions.push(leftResult)
+          console.log(`${agent.name}: hooks removed from ${leftResult.path} too, where an earlier install wrote them while CLAUDE_CONFIG_DIR was set`)
+        }
         blockGone = opts.dryRun ? hookResult !== null || claudeHooksBlockState(platform) === 'absent' : claudeHooksBlockState(platform) === 'absent'
       }
       // Cursor and VS Code read the Claude Code hooks block as it is (D154):
@@ -4534,8 +4574,11 @@ export async function uninstall(opts: {
 
     // Remove reference skill
     if (agent.slug === 'claude' && !opts.hooksOnly) {
-      const skillResult = removeClaudeSkill(opts.dryRun)
-      if (skillResult) {
+      // D1440: and the copy an earlier install left in ~/.claude while
+      // CLAUDE_CONFIG_DIR moved Claude Code's config.
+      const leftover = homeSkillLeftoverPath()
+      for (const skillResult of [removeClaudeSkill(opts.dryRun), leftover ? removeClaudeSkill(opts.dryRun, leftover) : null]) {
+        if (!skillResult) continue
         agentResult.actions.push(skillResult)
         console.log(`${agent.name}: skill removed from ${skillResult.path}`)
       }
@@ -5342,6 +5385,27 @@ export function claudeHooksBlockState(platform: Platform): 'installed' | 'stale'
   const block = claudeHooksBlock()
   block['SessionStart'] = (block['SessionStart'] ?? []).filter((m) => m.matcher !== 'fork')
   return hookViewDifferences(view, ownedHookView(block)).length === 0 ? 'installed' : 'stale'
+}
+
+/**
+ * D1440: treecontext's hooks in `~/.claude/settings.json` while
+ * CLAUDE_CONFIG_DIR has Claude Code read another settings file, as an
+ * install from before D1440 left them. Claude Code reads one user settings
+ * file, so they fire for no session of the relocated profile; `readers`
+ * names what may still read the file: a Claude Code profile of its own in
+ * `~/.claude` (claudeCodeArtifactsIn: its sessions, its sign-in, a key of the
+ * developer's in that settings file), and Cursor and VS Code, which read the
+ * Claude Code hooks block as it is (D154) from `~/.claude/settings.json`.
+ * Null when the variable moves nothing, or that file holds none of
+ * treecontext's hooks.
+ */
+export function claudeHomeHooksLeftover(platform: Platform): { path: string; readers: string[] } | null {
+  if (!claudeConfigRelocated()) return null
+  const path = join(claudeHomeDir(), 'settings.json')
+  if (!existsSync(path) || Object.keys(ownedHookView(readJsonSafe(path)['hooks'])).length === 0) return null
+  const readers = claudeCodeArtifactsIn(claudeHomeDir()).map(a => `Claude Code run without CLAUDE_CONFIG_DIR reads it (${a} is there)`)
+  for (const a of detectAgents(platform).filter(x => AS_IS_CLIENTS.has(x.slug))) readers.push(`${a.name} reads it as it is`)
+  return { path, readers }
 }
 
 /** Where a copying client's hooks can live, each with the hooks map found there. */
@@ -7470,6 +7534,24 @@ export async function doctor(): Promise<DiagnosticResult[]> {
             )
             interpreterProblem = true
           }
+        }
+        // D1440: the file Claude Code reads (CLAUDE_CONFIG_DIR's) holds none
+        // of treecontext's hooks while ~/.claude's does, as an install from
+        // before D1440 left it: every hook row above reads the file the
+        // client reads, so this says why they found nothing there.
+        const left = agent.slug === 'claude' && settingsPath ? claudeHomeHooksLeftover(platform) : null
+        if (left && settingsPath) {
+          const block = claudeHooksBlockState(platform)
+          results.push(block === 'absent'
+            ? {
+                check: `${agent.name}: config directory`, status: 'error',
+                detail: `Claude Code reads ${settingsPath} (CLAUDE_CONFIG_DIR is set), which holds no hooks of treecontext's; they are in ${left.path}, which Claude Code does not read while CLAUDE_CONFIG_DIR is set, so nothing of its sessions is captured`,
+                fix: `treecontext install --force --agent ${agent.slug}`,
+              }
+            : {
+                check: `${agent.name}: config directory`, status: 'ok',
+                detail: `Claude Code reads ${settingsPath} (CLAUDE_CONFIG_DIR is set), where the hooks are; ${left.path} holds them too, read only ${left.readers.length > 0 ? `where CLAUDE_CONFIG_DIR is not set or by another client (${left.readers.join('; ')})` : 'where CLAUDE_CONFIG_DIR is not set'}`,
+              })
         }
       } else if (agent.hooks.format === 'vscode-hooks') {
         const settingsPath = getHookSettingsPath(agent, platform)

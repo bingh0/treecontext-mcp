@@ -1296,7 +1296,7 @@ export function recordedClientOf(e: object): RecordedClient | null { return RECO
  *  a tool event's tool name, a subagent's type, a session end's reason, a
  *  failure's error type; an event with no matcher field matches every
  *  entry. */
-function matcherSubject(payload: Record<string, unknown>): string | null {
+export function matcherSubject(payload: Record<string, unknown>): string | null {
   switch (payload['hook_event_name']) {
     case 'SessionStart': return typeof payload['source'] === 'string' ? payload['source'] : null
     case 'PreCompact': return typeof payload['trigger'] === 'string' ? payload['trigger'] : null

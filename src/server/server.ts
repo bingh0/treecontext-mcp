@@ -16,10 +16,10 @@ import { BriefRefusedError, CATCH_ALL_BRIEF_ROLE } from '../brief-policy.js'
 import { WorkflowRunCloseRefusedError, WORKFLOW_RUN_CLOSE_REFUSAL_KIND } from '../workflow-run-close.js'
 import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { takeCallRecord, unconsumedRecordsOf, settingsWireCallRecord, type CallRecord } from '../hooks/call-record.js'
 import { echoToolOf } from '../persistence/echo-index.js'
+import { claudeSettingsPath } from './agents.js'
 import { McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { z } from 'zod'
@@ -251,7 +251,8 @@ export interface CreateServerOptions {
   ticketClaim?: TicketClaim | null
   /** D1240's sign S2 reads whether the Claude Code settings wire the
    *  call-record hook, once per server life, from this file (default
-   *  `~/.claude/settings.json`). Test-only knob. */
+   *  the one Claude Code reads, `claudeSettingsPath()`: `~/.claude/settings.json`,
+   *  or CLAUDE_CONFIG_DIR's, D1440). Test-only knob. */
   claudeSettingsPath?: string
   /**
    * Override for the claude process's PID used by the rung-1 "pid" beacon
@@ -631,7 +632,7 @@ export function createServer(
       // S2: the settings wire the hook (read once), and calls that carry
       // the id keep finding no record.
       missesInRow++
-      if (hookWired === null) hookWired = settingsWireCallRecord(serverOpts.claudeSettingsPath ?? join(homedir(), '.claude', 'settings.json'))
+      if (hookWired === null) hookWired = settingsWireCallRecord(serverOpts.claudeSettingsPath ?? claudeSettingsPath())
       if (hookWired && missesInRow >= CALL_RECORD_MISSES_FOR_SIGN) {
         fieldStore()?.noteFieldSighting?.({ id: 'call-record', at: now, version: null, agents: missesInRow, task: callId })
       }

@@ -1,0 +1,110 @@
+[
+ {
+  "name": "fx17 D1440: the hooks block goes to ~/.claude/settings.json while CLAUDE_CONFIG_DIR is set",
+  "file": "src/server/agents.ts",
+  "find": "        linux: claudeSettingsPath(),",
+  "replace": "        linux: join(home(), '.claude', 'settings.json'),",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "writes the hooks block, the allow rules and the skill where Claude Code reads them",
+  "note": "fx17-config, 2026-11-28; D1440 (where each file lands)"
+ },
+ {
+  "name": "fx17 D1440: a recorded session's hooks are not in the file Claude Code reads",
+  "file": "src/server/agents.ts",
+  "find": "        linux: claudeSettingsPath(),",
+  "replace": "        linux: join(home(), '.claude', 'settings.json'),",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a recorded session's hooks are found in the file Claude Code reads",
+  "note": "fx17-config, 2026-11-28; D1440 (a replayed session's hooks read from there)"
+ },
+ {
+  "name": "fx17 D1440: the skill goes to ~/.claude/skills while CLAUDE_CONFIG_DIR is set",
+  "file": "src/server/installer.ts",
+  "find": "  return join(claudeConfigDir(), 'skills', SKILL_REFERENCE_NAME, 'SKILL.md')",
+  "replace": "  return join(homedir(), '.claude', 'skills', SKILL_REFERENCE_NAME, 'SKILL.md')",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "writes the hooks block, the allow rules and the skill where Claude Code reads them",
+  "note": "fx17-config, 2026-11-28; D1440 (the skill's place)"
+ },
+ {
+  "name": "fx17 D1440: a profile whose settings.json links to ~/.claude/settings.json reads as relocated",
+  "file": "src/server/agents.ts",
+  "find": "  return samePlace(claudeSettingsPath()) !== samePlace(join(claudeHomeDir(), 'settings.json'))",
+  "replace": "  return resolve(claudeSettingsPath()) !== resolve(join(claudeHomeDir(), 'settings.json'))",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a profile whose settings.json links to ~/.claude/settings.json",
+  "note": "fx17-config, 2026-11-28; D1440 (one file through a link)"
+ },
+ {
+  "name": "fx17 D1440: a write to a linked settings.json replaces the link",
+  "file": "src/server/installer.ts",
+  "find": "  try { if (lstatSync(filePath).isSymbolicLink()) filePath = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }",
+  "replace": "",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a settings.json that links to a file several profiles share",
+  "note": "fx17-config, 2026-11-28; D1440 (the shared file kept)"
+ },
+ {
+  "name": "fx17 D1440: install leaves the earlier install's block in ~/.claude though nothing reads it",
+  "file": "src/server/installer.ts",
+  "find": "          if (left && left.readers.length === 0) {",
+  "replace": "          if (left && left.readers.length < 0) {",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "doctor names the directory Claude Code reads holding no hooks",
+  "note": "fx17-config, 2026-11-28; D1440 (one block left)"
+ },
+ {
+  "name": "fx17 D1440: install takes the block out of a ~/.claude that is a profile of its own",
+  "file": "src/server/installer.ts",
+  "find": "  const readers = claudeCodeArtifactsIn(claudeHomeDir()).map(a => `Claude Code run without CLAUDE_CONFIG_DIR reads it (${a} is there)`)",
+  "replace": "  const readers: string[] = []",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "where ~/.claude is a Claude Code profile of its own",
+  "note": "fx17-config, 2026-11-28; D1440 (kept where read)"
+ },
+ {
+  "name": "fx17 D1440: doctor reads the mismatch as ok",
+  "file": "src/server/installer.ts",
+  "find": "          results.push(block === 'absent'",
+  "replace": "          results.push(block !== 'absent'",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "doctor names the directory Claude Code reads holding no hooks",
+  "note": "fx17-config, 2026-11-28; D1440 (doctor names the mismatch)"
+ },
+ {
+  "name": "fx17 D1440: doctor's mismatch row names a command that does not fix it",
+  "file": "src/server/installer.ts",
+  "find": "                fix: `treecontext install --force --agent ${agent.slug}`,\n              }\n            : {",
+  "replace": "                fix: `treecontext doctor`,\n              }\n            : {",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "doctor names the directory Claude Code reads holding no hooks",
+  "note": "fx17-config, 2026-11-28; D1440 (the fix command)"
+ },
+ {
+  "name": "fx17 D1440: uninstall leaves the earlier install's block in ~/.claude",
+  "file": "src/server/installer.ts",
+  "find": "        const leftResult = left ? removeClaudeSettingsHooks(left.path, opts.dryRun) : null",
+  "replace": "        const leftResult = left && left.path === '' ? removeClaudeSettingsHooks(left.path, opts.dryRun) : null",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "uninstall takes the hooks and the skill out of both places",
+  "note": "fx17-config, 2026-11-28; D1440 (uninstall, both blocks)"
+ },
+ {
+  "name": "fx17 D1440: uninstall leaves the earlier install's skill in ~/.claude",
+  "file": "src/server/installer.ts",
+  "find": "leftover ? removeClaudeSkill(opts.dryRun, leftover) : null]",
+  "replace": "null]",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "uninstall takes the hooks and the skill out of both places",
+  "note": "fx17-config, 2026-11-28; D1440 (uninstall, both skills)"
+ },
+ {
+  "name": "fx17 D1440: the server's S2 reads ~/.claude/settings.json while CLAUDE_CONFIG_DIR is set",
+  "file": "src/server/server.ts",
+  "find": "settingsWireCallRecord(serverOpts.claudeSettingsPath ?? claudeSettingsPath())",
+  "replace": "settingsWireCallRecord(serverOpts.claudeSettingsPath ?? (process.env['HOME'] ?? '') + '/.claude/settings.json')",
+  "test": "tests/server/call-record-read.test.ts",
+  "filter": "S2 with no settings file named reads the one Claude Code reads",
+  "note": "fx17-config, 2026-11-28; D1440 (the server's read)"
+ }
+]

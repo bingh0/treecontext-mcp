@@ -6,9 +6,9 @@
  * instruction files should be installed.
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { isOwnHookCommand } from './hook-command-owner.js'
 import { codexDir } from './codex-home.js'
 
@@ -73,8 +73,61 @@ function appData(): string {
  * launchers set it per profile — and moves `.claude.json` *inside* it.
  */
 export function claudeUserConfigPath(): string {
-  const override = process.env.CLAUDE_CONFIG_DIR
-  return override ? join(override, '.claude.json') : join(home(), '.claude.json')
+  return process.env.CLAUDE_CONFIG_DIR ? join(claudeConfigDir(), '.claude.json') : join(home(), '.claude.json')
+}
+
+/**
+ * The directory Claude Code reads its user configuration from: the one
+ * answer every reader and writer of install, uninstall and doctor goes
+ * through (D1440). `CLAUDE_CONFIG_DIR` where it is set (an empty value is
+ * unset, as `claudeUserConfigPath` has always read it), else `~/.claude`.
+ * Claude Code's own documentation: "Override the configuration directory
+ * (default: `~/.claude`). All settings, session history, and plugins are
+ * stored under this path" (code.claude.com/docs/en/env-vars), and "If you
+ * set `CLAUDE_CONFIG_DIR`, every `~/.claude` path on this page lives under
+ * that directory instead. The same applies to `.claude.json`"
+ * (code.claude.com/docs/en/claude-directory). So `settings.json` (the hooks
+ * block, the four allow rules, `idleCompaction`) and `skills/` move with
+ * it. Treecontext's own scripts (`hooks/tc-*`, the MCP launcher) do not:
+ * their commands name them by absolute path, and they stay in
+ * `claudeHomeDir()` for every profile alike.
+ *
+ * Before 0.1.0-beta.5 only `.claude.json` followed the variable: the hooks,
+ * approvals, idle-compaction key and skill went to `~/.claude` while Claude
+ * Code read `$CLAUDE_CONFIG_DIR/settings.json`, so the hooks never fired,
+ * and doctor, reading back the file install wrote, said ok.
+ */
+export function claudeConfigDir(): string {
+  return process.env.CLAUDE_CONFIG_DIR || join(home(), '.claude')
+}
+
+/** Claude Code's user settings file, in the directory it reads (claudeConfigDir). */
+export function claudeSettingsPath(): string {
+  return join(claudeConfigDir(), 'settings.json')
+}
+
+/** `~/.claude` itself, whatever CLAUDE_CONFIG_DIR says: where treecontext keeps
+ *  its own hook scripts and MCP launcher, and where an install from before
+ *  D1440 wrote the settings and the skill. */
+export function claudeHomeDir(): string {
+  return join(home(), '.claude')
+}
+
+/** A path as the file system resolves it (symlinks followed) where it exists,
+ *  else as written, made absolute. */
+function samePlace(path: string): string {
+  try { return realpathSync(path) } catch { return resolve(path) }
+}
+
+/**
+ * Whether CLAUDE_CONFIG_DIR moves Claude Code's settings away from
+ * `~/.claude/settings.json`: set, and naming another file once symlinks are
+ * followed (a profile whose `settings.json` links to `~/.claude/settings.json`
+ * reads the same file, and nothing has moved).
+ */
+export function claudeConfigRelocated(): boolean {
+  if (!process.env.CLAUDE_CONFIG_DIR) return false
+  return samePlace(claudeSettingsPath()) !== samePlace(join(claudeHomeDir(), 'settings.json'))
 }
 
 /** Legacy 0.0.9-beta target, kept so `install` can clean up after itself. */
@@ -131,9 +184,9 @@ export const AGENTS: AgentDefinition[] = [
     },
     hooks: {
       settingsPath: {
-        linux: join(home(), '.claude', 'settings.json'),
-        darwin: join(home(), '.claude', 'settings.json'),
-        win32: join(home(), '.claude', 'settings.json'),
+        linux: claudeSettingsPath(),
+        darwin: claudeSettingsPath(),
+        win32: claudeSettingsPath(),
       },
       format: 'claude-settings',
     },
@@ -436,16 +489,23 @@ export function claudeCodeArtifacts(): string[] {
     && Object.keys(v as Record<string, unknown>).every(s => s === 'treecontext'))) {
     found.push(userConfig)
   }
-  const dirs = [join(home(), '.claude')]
+  const dirs = [claudeHomeDir()]
   const relocated = process.env.CLAUDE_CONFIG_DIR
   if (relocated && !dirs.includes(relocated)) dirs.push(relocated)
-  for (const dir of dirs) {
-    for (const name of CLAUDE_CODE_ARTIFACTS) {
-      if (existsSync(join(dir, name))) found.push(join(dir, name))
-    }
-    const settings = join(dir, 'settings.json')
-    if (holdsForeignKey(settings, ownClaudeSettingsKey)) found.push(settings)
+  for (const dir of dirs) found.push(...claudeCodeArtifactsIn(dir))
+  return found
+}
+
+/** Claude Code's own artifacts in one config directory (claudeCodeArtifacts):
+ *  each of CLAUDE_CODE_ARTIFACTS there, and its `settings.json` where that
+ *  holds a key treecontext did not write. */
+export function claudeCodeArtifactsIn(dir: string): string[] {
+  const found: string[] = []
+  for (const name of CLAUDE_CODE_ARTIFACTS) {
+    if (existsSync(join(dir, name))) found.push(join(dir, name))
   }
+  const settings = join(dir, 'settings.json')
+  if (holdsForeignKey(settings, ownClaudeSettingsKey)) found.push(settings)
   return found
 }
 
