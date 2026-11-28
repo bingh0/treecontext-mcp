@@ -39,7 +39,7 @@
   "name": "fx17 D1440: a write to a linked settings.json replaces the link",
   "file": "src/server/installer.ts",
   "find": "  try { if (lstatSync(filePath).isSymbolicLink()) filePath = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }",
-  "replace": "",
+  "replace": "  /* a link is not followed */",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "a settings.json that links to a file several profiles share",
   "note": "fx17-config, 2026-11-28; D1440 (the shared file kept)"
