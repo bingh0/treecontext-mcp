@@ -977,15 +977,21 @@ describe('a session ending settles the work it carries across a /clear, by one r
       })
     }
   })
-  it('Neon 2: a late event of an unresumed earlier session, landing after the link, is never handed to a successor that does not run it; it is settled when that session\'s own process is found gone', async () => {
+  // Neon 2 was written before D1261, when a /clear settled the Agent tool's
+  // subagents, so one of the earlier session's landing after the link was
+  // read as run by no successor. D1261: the client stops none at a /clear
+  // and the one it kept runs on in the process the /clear kept; migration
+  // 053 (D1520) carries its late start with the line, as the link carries
+  // one already live.
+  it('Neon 2 under D1261 (D1520): an Agent-tool subagent\'s start of an unresumed earlier session, landing after the link, goes with the line, and the successor\'s exit settles it', async () => {
     await withDb(async (db) => {
       session(db, 'S1', 1, { pid: 702 })
       cleared(db, 'S1', 9); session(db, 'S2', 10, { pid: 702, clears: 'S1' })
       // An Agent-tool subagent's start of S1 landing after the /clear's link.
       await lane(db, 'S1', 'h1', 8, false, 'reviewer')
-      exit(db, 'S2', 20)
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = 'h1'").get()).toEqual({ carried_by: 'S2' })
       expect(laneEnd(db, 'h1')).toBeNull()
-      expect(noticeGoneSessions(db, { session: 'S9', at: 30, probe: alive() }).gone).toEqual(['S1'])
+      exit(db, 'S2', 20)
       expect(laneEnd(db, 'h1')).toBe('no-stop')
     })
   })

@@ -1,0 +1,62 @@
+[
+ {
+  "name": "m053: INSERT trigger keeps 050's type clause",
+  "file": "src/persistence/session-registry.ts",
+  "find": "COALESCE(NEW.kind, '') != 'worker'\n     BEGIN",
+  "replace": "COALESCE(NEW.kind, '') != 'worker'\n       AND (COALESCE(NEW.agent_type, '') = 'workflow-subagent' OR NEW.workflow_run IS NOT NULL OR COALESCE(NEW.workflow_wait, 0) = 1)\n     BEGIN",
+  "test": "tests/persistence/migration-053.test.ts",
+  "note": "fx18-migration (item M, D1520): an Agent-tool subagent or a briefed leg written after the link must be carried"
+ },
+ {
+  "name": "m053: INSERT trigger carries a worker",
+  "file": "src/persistence/session-registry.ts",
+  "find": "     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker'\n     BEGIN",
+  "replace": "     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL\n     BEGIN",
+  "test": "tests/persistence/migration-053.test.ts",
+  "note": "fx18-migration (item M, D1520): a worker is never carried"
+ },
+ {
+  "name": "m053: the upgrade leaves 050's trigger",
+  "file": "src/persistence/migrations/053_carried_any_subagent.ts",
+  "find": "    if (hasTrigger(db, 'trg_session_registry_carried')) {",
+  "replace": "    if (false && hasTrigger(db, 'trg_session_registry_carried')) {",
+  "test": "tests/persistence/migration-053.test.ts",
+  "filter": "store at 52",
+  "note": "fx18-migration (item M, D1520): the upgrade from 52 recreates the trigger"
+ },
+ {
+  "name": "m053: the upgrade drops the trigger and makes none",
+  "file": "src/persistence/migrations/053_carried_any_subagent.ts",
+  "find": "      db.exec(carriedAtInsert053Ddl())\n",
+  "replace": "      void carriedAtInsert053Ddl\n",
+  "test": "tests/persistence/migration-053.test.ts",
+  "filter": "store at 52",
+  "note": "fx18-migration (item M, D1520): a workflow subagent is still carried after the upgrade"
+ },
+ {
+  "name": "m053: not on the ladder",
+  "file": "src/persistence/migrations/index.ts",
+  "find": "m051, m052, m053]",
+  "replace": "m051, m052]",
+  "test": "tests/persistence/migration-053.test.ts",
+  "note": "fx18-migration (item M, D1520): the head is 53"
+ },
+ {
+  "name": "m053: hooks' head left at 52",
+  "file": "src/persistence/schema-head.ts",
+  "find": "export const SCHEMA_HEAD = 53",
+  "replace": "export const SCHEMA_HEAD = 52",
+  "test": "tests/persistence/migration-053.test.ts",
+  "filter": "this build is at 53",
+  "note": "fx18-migration (item M, D1520): SCHEMA_HEAD equals the ladder's head"
+ },
+ {
+  "name": "m053: replay carries no Agent-tool subagent",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  const which = o.agentTool === true ? '' : `",
+  "replace": "  const which = false ? '' : `",
+  "test": "tests/carry-after-replay.test.ts",
+  "filter": "D1261: an Agent-tool",
+  "note": "fx18-migration (item M, D1520): the D988 replay carries an Agent-tool subagent's start (no trigger stamped it)"
+ }
+]
