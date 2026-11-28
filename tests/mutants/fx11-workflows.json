@@ -1,0 +1,28 @@
+[
+ {
+  "name": "D572: a lane's own client_status reads from the run record (S1)",
+  "file": "src/subagent-endings.ts",
+  "find": "    client_status: rec?.state != null ? quoteClientText(rec.state) : ENRICHMENT_UNKNOWN,",
+  "replace": "    client_status: ENRICHMENT_UNKNOWN,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the client's own status word for the run",
+  "note": "fx11-workflows, 2026-11-28"
+ },
+ {
+  "name": "D651: only this run's worktree name reads as a temporary worktree (S3)",
+  "file": "src/subagent-endings.ts",
+  "find": ".test(basename(cwd))",
+  "replace": ".test(basename(cwd)) || true",
+  "test": "tests/ran-in-of.test.ts",
+  "note": "fx11-workflows, 2026-11-28"
+ },
+ {
+  "name": "D651 Then 1: a worktree subagent's rows name its run (the lane's stamp carries the run)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "return { writer: workflowSubagentWriterOf(agentType, agentId), run: lane.run }",
+  "replace": "return { writer: workflowSubagentWriterOf(agentType, agentId), run: null }",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a workflow subagent run in a temporary worktree of its own",
+  "note": "fx11-workflows, 2026-11-28"
+ }
+]

@@ -156,6 +156,9 @@ export const workflowContinuityFx10Definer = (reg: Registry<Fx10World>): void =>
     } else {
       expect(said(f.read!)).toBe(unknownWord)
     }
+    // fx11 (review3-read S1): a lane's own client_status reads from the same
+    // record, so with the record left out it is unknown too.
+    if (f.enrichment === STATUS) expect(laneOf(f.read!, f.s2).client_status, "s2's own status word with the run record left out").toBe('unknown')
     if (f.enrichment === LABEL) expect(runReadEntryOf(f.read!, f.s2)['label'], "the run's read says the same of s2's label").toBe(unknownWord)
     // The run file itself was there for every row but the label's.
     expect(runFile['found']).toBe(f.enrichment !== LABEL)
@@ -169,6 +172,11 @@ export const workflowContinuityFx10Definer = (reg: Registry<Fx10World>): void =>
       expect(runReadEntryOf(again, f.s2)['label']).toEqual({ text: label, mark: "the client's words" })
     } else if (f.enrichment === STATUS) {
       expect(said(again)).toEqual(clientWords(recordOf(f.version, f.file, f.run).status, "the client's run record"))
+      // fx11 (review3-read S1): the lane's own word is the record's state for
+      // s2 (the CHANGELOG's `"done"`), read from the committed run record.
+      const state = String(recordOf(f.version, f.file, f.run).agents.find((x) => x['agentId'] === f.s2)!['state'])
+      expect(state, 'the recording\'s state for s2').toBe('done')
+      expect(laneOf(again, f.s2).client_status, "s2's own status word with the run record placed").toBe(`"${state}"`)
     } else if (f.enrichment === PROMPT) {
       expect(laneOf(again, f.s2).prompt).toEqual({ found: true, says: 'a prompt was found; export the run whole to read it' })
     } else {
