@@ -422,14 +422,20 @@ and a backup that cannot be made refuses the write.
 settings, its skills and `.claude.json` from that directory, and install
 writes them there: run install with the variable set as your sessions set
 it. A `settings.json` there that is a link to a shared file is written
-where it points, and stays a link. An install before 0.1.0-beta.5 wrote the
-hooks, the tool approvals and the skill to `~/.claude` instead, which such a
-session never reads, so nothing was captured: doctor names it (`Claude
-Code: config directory`) with `treecontext install --force --agent claude`,
-which writes them where Claude Code reads and takes the hooks out of
-`~/.claude/settings.json` unless something still reads that file (a Claude
-Code profile of its own in `~/.claude`, or Cursor or VS Code, which read
-that file as it is); `uninstall` takes the hooks and the skill out of both.
+where it points, and stays a link; where the file it points to cannot be
+written, install replaces the link with a plain file holding the merged
+content, as it did before, and names the link and where it pointed. An
+install before 0.1.0-beta.5 wrote the hooks, the tool approvals and the
+skill to `~/.claude` instead, which such a session never reads, so nothing
+was captured: doctor names it (`Claude Code: config directory`) with
+`treecontext install --force --agent claude`, which writes them where
+Claude Code reads and takes the hooks out of `~/.claude/settings.json`
+where nothing reads that file. Where something may (a Claude Code profile
+of its own in `~/.claude` that holds them, or Cursor or VS Code, which read
+that file as it is), install writes this build's hooks there too, on a
+fresh install as well, and says so; Claude Code runs a hook that is in two
+of its settings files once. `uninstall` takes the hooks and the skill out
+of both.
 
 **Idle compaction.** `treecontext install` turns Claude Code's idle
 compaction off, by writing `"idleCompaction": false` into
@@ -1237,7 +1243,11 @@ call is unknown. Because they run the block written for Claude Code, whose
 commands name Claude Code, their tool events reach the hook as Claude
 Code's, and a call either reports by `PostToolUse` is classed a success
 (D404); whether either sends a failed call by an event of its own, as
-Claude Code does, is unchecked.
+Claude Code does, is unchecked. Neither is known to follow
+`CLAUDE_CONFIG_DIR`, so with it set install writes the block to
+`~/.claude/settings.json` for them as well, and grades their capture from
+that file; this path (a relocated config directory beside Cursor or VS
+Code) is untested on both.
 
 Gemini CLI left the matrix on 2026-11-09, archived: Google deprecated it
 for Antigravity CLI, and treecontext no longer wires it.
