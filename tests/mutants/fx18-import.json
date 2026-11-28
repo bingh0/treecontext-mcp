@@ -3,7 +3,7 @@
   "name": "fx18-import [1]: the state row is not pushed into the export",
   "file": "src/flat-store.ts",
   "find": "    if (stateRow !== null) nodes.push(stateRow)\n",
-  "replace": "",
+  "replace": "    // fx18-import mutant: removed\n",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
   "note": "fx18-import, 2026-11-28; D1482 first Then (in progress when exported, marked as imported): no account reaches the importer"
@@ -84,7 +84,7 @@
   "name": "fx18-import [10]: the imported account is shown for a run this store owns",
   "file": "src/flat-store.ts",
   "find": "    if (this.holdsOwnAccount(this.runCensus(run))) return null\n",
-  "replace": "",
+  "replace": "    // fx18-import mutant: removed\n",
   "test": "tests/workflow-run-imported-state.test.ts",
   "filter": "a round trip",
   "note": "fx18-import, 2026-11-28; unit: the owner's read has no imported account"
@@ -138,7 +138,7 @@
   "name": "fx18-import [16]: the owner sends its imported copy beside its own account (attack R4)",
   "file": "src/flat-store.ts",
   "find": "      for (let i = ids.length - 1; i >= 0; i--) if (stale.has(ids[i]!)) { held.delete(ids[i]!); ids.splice(i, 1) }\n",
-  "replace": "",
+  "replace": "    // fx18-import mutant: removed\n",
   "test": "tests/workflow-run-imported-state.test.ts",
   "filter": "a round trip",
   "note": "fx18-import, 2026-11-28; unit: no id twice in the owner's file"
@@ -156,7 +156,7 @@
   "name": "fx18-import [18]: a resumed subagent not flagged (attack R2)",
   "file": "src/run-read.ts",
   "find": "    ...(p.l.resumed_at !== null ? { resumed: true as const } : {}),\n",
-  "replace": "",
+  "replace": "    // fx18-import mutant: removed\n",
   "test": "tests/workflow-run-imported-state.test.ts",
   "filter": "says the summary of an earlier ending crossed",
   "note": "fx18-import, 2026-11-28; unit (hand census): the resumed wording"
@@ -165,7 +165,7 @@
   "name": "fx18-import [19]: lanes not yet known dropped from the account (attack R3)",
   "file": "src/run-read.ts",
   "find": "    ...(census.notYetKnown > 0 ? { not_yet_known: census.notYetKnown } : {}),\n",
-  "replace": "",
+  "replace": "    // fx18-import mutant: removed\n",
   "test": "tests/workflow-run-imported-state.test.ts",
   "filter": "says the summary of an earlier ending crossed",
   "note": "fx18-import, 2026-11-28; unit (hand census): a qualified count stays qualified"
