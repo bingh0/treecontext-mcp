@@ -169,5 +169,77 @@
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
   "note": "fx17-misc, 2026-11-28; the finding about the run id is raised by the recording's launch result"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a subagent that stopped leaving no summary is counted as one that ended without a stop",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'no-summary':\n        noSummary++\n        break",
+  "replace": "      case 'no-summary':\n        noStop++\n        break",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's counts"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a subagent that stopped leaving no summary is not named",
+  "file": "src/workflow-result-line.ts",
+  "find": "    if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "    if (subagent.outcome !== 'no-summary' && (subagent.outcome !== 'summary' || subagent.brief !== null)) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's naming of the lane that left no summary (the mutant names only the others; here: none)"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a named subagent's label is left out",
+  "file": "src/workflow-result-line.ts",
+  "find": "  if (subagent.label !== null) {\n    text += ` (label ${q(subagent.label)})`",
+  "replace": "  if (false) {\n    text += ` (label ${q(subagent.label)})`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's label"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a named subagent's lane is always said empty",
+  "file": "src/workflow-result-line.ts",
+  "find": "    (subagent.toolCalls === 0\n      ? 'its lane empty'",
+  "replace": "    (true\n      ? 'its lane empty'",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's lane count"
+ },
+ {
+  "name": "fx17 D498 line beside a result: the workers are not counted apart from the subagents",
+  "file": "src/workflow-result-line.ts",
+  "find": "  prefix += `; ${plural(run.workers.length, 'worker')} apart from them.`",
+  "replace": "  prefix += `; ${plural(0, 'worker')} apart from them.`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's worker count"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a worker still going is not named",
+  "file": "src/workflow-result-line.ts",
+  "find": "    if (worker.stillGoing) {\n      mentions.push(workerMention(worker))",
+  "replace": "    if (false) {\n      mentions.push(workerMention(worker))",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's worker mention"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a worker is never read as still going",
+  "file": "src/worker-starts.ts",
+  "find": "  return workerOutcomeOf(w) === OUTCOME_LIVE\n}",
+  "replace": "  return false\n}",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's worker mention (the census reading)"
+ },
+ {
+  "name": "fx17 D498 line beside a result: the line leaves the run's workers out",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "    workers: (census.workers ?? []).map((w) => ({ startedBy: w.under, stillGoing: workerStillGoing(w) })),",
+  "replace": "    workers: [],",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's count and mention (the hook's census)"
  }
 ]

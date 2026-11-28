@@ -756,7 +756,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // searched phrase, which its Given rules out) and reading:365 (no
     // recording holds a workflow a worktree session launched).
     scenarios: [
-      "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+      // fx17-misc (2026-11-28): the line beside a result naming a subagent that
+      // stopped leaving no summary, and a worker still going, binds from two
+      // recordings in one store (D498); it left this list.
       "a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later",
       // fx14-place (2026-11-28, D1370): the stuck runs bind from
       // stuck-runs-turns, each lane placed by the client's run file at the
