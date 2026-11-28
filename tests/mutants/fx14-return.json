@@ -169,5 +169,23 @@
   "test": "tests/agent-message-pointer.test.ts",
   "filter": "a prompt the developer types",
   "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1351: the Agent tool's result leaves no mark on a subagent not waiting (defect 1: the r-legs-gp builder)",
+  "file": "src/workflow-runs.ts",
+  "find": "AND workflow_wait IS NULL AND workflow_run IS NULL`,\n  ).run(...chain, agentId)",
+  "replace": "AND workflow_wait IS NULL AND workflow_run IS NULL AND 0`,\n  ).run(...chain, agentId)",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "r-legs-gp: the builder",
+  "note": "fx14-return fix round, 2026-11-28"
+ },
+ {
+  "name": "fx14-return D1351: the wait ignores the Agent tool's mark (defect 1: the r-legs-gp builder)",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL AND COALESCE(workflow_wait, -1) != ${AGENT_TOOL_NAMED_WAIT}`",
+  "replace": "WHERE session_id = ? AND agent_id = ? AND workflow_run IS NULL`",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "r-legs-gp: the builder",
+  "note": "fx14-return fix round, 2026-11-28"
  }
 ]

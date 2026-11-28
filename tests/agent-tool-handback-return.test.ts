@@ -195,12 +195,10 @@ describe('the subagents whose stops come after their hand-back, or that really e
     await drainStaging(w)
     const starts = ev.map((e, i) => ({ e, i })).filter(({ e }) => e['hook_event_name'] === 'SubagentStart')
     expect(starts.map(({ e }) => e['agent_type'])).toEqual(['general-purpose', 'reviewer', 'builder', 'general-purpose'])
-    // The builder is left out: started in the turn that also launched the
-    // workflow, it is marked as maybe the workflow's (D671) though the Agent
-    // tool's result named it, and settled at the workflow's result before
-    // its hand-back, so it keeps no summary at all (a defect there before
-    // this unit, reported with it; the todo below).
-    for (const { e } of starts.filter(({ e }) => e['agent_type'] !== 'builder')) {
+    // The builder too: started in the turn that also launched the workflow
+    // and named by the Agent tool's result, it is the Agent tool's (D1351),
+    // never settled at the workflow's result (the case below reads it whole).
+    for (const { e } of starts) {
       const id = String(e['agent_id'])
       const handback = ev.find((x) => x['hook_event_name'] === 'PostToolUse' && x['tool_name'] === 'SubagentHandback' && x['agent_id'] === id)!
       const stopsOf = ev.map((x, i) => ({ x, i })).filter(({ x }) => x['hook_event_name'] === 'SubagentStop' && x['agent_id'] === id)
@@ -213,7 +211,30 @@ describe('the subagents whose stops come after their hand-back, or that really e
     }
   })
 
-  it.todo('r-legs-gp: the builder, an Agent-tool subagent started in the turn that launched a workflow and named by the Agent tool\'s result, keeps its hand-back as its summary (today settled at the workflow\'s result, D671)')
+  it('r-legs-gp: the builder, an Agent-tool subagent started in the turn that launched a workflow and named by the Agent tool\'s result, keeps its hand-back as its summary (D671, D1351)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const ev = recordedSession('2.1.332', 'r-legs-gp.ndjson')
+    const start = ev.findIndex((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'builder')
+    const id = String(ev[start]!['agent_id'])
+    // The recording: the Agent tool's result names it, then the turn
+    // launches a workflow; its hand-back, its report and its one stop come
+    // after the workflow's result.
+    const named = ev.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Agent' && (e['tool_response'] as Record<string, unknown> | undefined)?.['agentId'] === id)
+    const launch = ev.findIndex((e, i) => i > start && e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Workflow')
+    const handback = ev.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'SubagentHandback' && e['agent_id'] === id)
+    const stops = ev.map((e, i) => ({ e, i })).filter(({ e }) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === id)
+    expect(named).toBeGreaterThan(start)
+    expect(launch).toBeGreaterThan(named)
+    expect(stops).toHaveLength(1)
+    expect(handback).toBeLessThan(stops[0]!.i)
+    const t0 = 5_000_000
+    fire(w, ev, 0, ev.length - 1, t0)
+    await drainStaging(w)
+    expect(summaries(w, id).map((r) => r.content), JSON.stringify(laneRows(w, id))).toEqual([String((ev[handback]!['tool_input'] as Record<string, unknown>)['message'])])
+    const [reg] = rows<{ stopped_at: number; ended: string | null; noticed_by: string | null; workflow_run: string | null }>(w, 'SELECT stopped_at, ended, noticed_by, workflow_run FROM session_registry WHERE agent_id = ?', id)
+    expect({ ...reg, stopped_at: held(reg!.stopped_at, t0 + stops[0]!.i) }).toEqual({ stopped_at: t0 + stops[0]!.i, ended: null, noticed_by: null, workflow_run: null })
+  })
 
   it('agent-tool-background-return (2.1.327): a final message with no hand-back after it stays the summary', async () => {
     const w = world()
