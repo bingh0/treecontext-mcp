@@ -1,0 +1,47 @@
+[
+ {
+  "name": "fx17 install:743 agy: the prompt is staged at the second model call of a turn, not the first",
+  "file": "src/hooks/agy.ts",
+  "find": "if (input['invocationNum'] === 0 && prompt.trim() !== '') {",
+  "replace": "if (input['invocationNum'] === 1 && prompt.trim() !== '') {",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (what the installed command stages for each recorded event is what the recorded run's hook staged)"
+ },
+ {
+  "name": "fx17 install:743 agy: a tool call is staged as the user's words",
+  "file": "src/hooks/agy.ts",
+  "find": "sessionId: conversationId, role: 'assistant', content: e.content, toolName: name, timestamp: at, priority: e.priority,",
+  "replace": "sessionId: conversationId, role: 'user', content: e.content, toolName: name, timestamp: at, priority: e.priority,",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (the call's staged role)"
+ },
+ {
+  "name": "fx17 install:743 agy: the named hook's handlers carry the client's default timeout",
+  "file": "src/server/agy-hooks.ts",
+  "find": "const AGY_HOOK_TIMEOUT = 10",
+  "replace": "const AGY_HOOK_TIMEOUT = 30",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (the file written is the file of the recorded run, timeout included)"
+ },
+ {
+  "name": "fx17 install:743 agy: the named hook's handlers carry no timeout",
+  "file": "src/server/agy-hooks.ts",
+  "find": "const handler = { type: 'command', command: agyHookCommand(event), timeout: AGY_HOOK_TIMEOUT }",
+  "replace": "const handler = { type: 'command', command: agyHookCommand(event) }",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (as above)"
+ },
+ {
+  "name": "fx17 install:743 agy: the script an installed command runs is not the one the recorded run ran",
+  "file": "src/server/agy-hooks.ts",
+  "find": "const script = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME, `${TC_HOOK_PREFIX}agy${ext}`)",
+  "replace": "const script = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME, `${TC_HOOK_PREFIX}agy-hook${ext}`)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (the script's name in the written commands)"
+ }
+]

@@ -7,5 +7,6 @@ import { type Definer } from 'gherkin-node-test/vitest'
 import { runCharterShard } from '../shard.js'
 import { type InstallWorld } from '../install-harness.js'
 import { installDefiner } from '../steps/journal-install.steps.js'
+import { installFx17MiscDefiner } from '../steps/journal-install-fx17-misc.steps.js'
 
-runCharterShard('journal-install', installDefiner satisfies Definer<InstallWorld>)
+runCharterShard('journal-install', (reg) => { (installDefiner satisfies Definer<InstallWorld>)(reg); installFx17MiscDefiner(reg) })

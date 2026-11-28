@@ -114,3 +114,40 @@ What these sets do not hold, and why: the developer's interactive session of
 the same day (recorded; not committed, since its tool replies are the
 developer's own journal, an export and a search of it); a call refused in an
 interactive session; a compaction; agy's MCP server process's environment.
+
+## 1.5.19 (recorded 2026-11-28, Linux; a session typed by a script, D1223)
+
+`hooks-install.*`: the run of `rec-b6-agy-hooks-install` (script and notes in the
+debt folder's `report8-agy.md`), made for the fourth Then of install's scenario
+"install writes Antigravity CLI its own named hook beside the developer's"
+(D413, D1334). In a scratch home, this build's `install --agent agy` wrote
+treecontext's named hook into `~/.gemini/config/hooks.json`; the dump hook
+`devdump` (the developer's, `hooks-install.dump-hook.sh`) sat in the
+workspace's `.agents/hooks.json` (`hooks-install.workspace-hooks.json`); then
+one headless `agy --model gemini-4-neon-low -p` ("Call the treecontext_status
+tool once, then reply with only the word done."), no permission bypass flag,
+the scratch settings allowing the one treecontext tool. agy's output was `done`
+(`hooks-install.run.out`).
+
+- `hooks-install.ndjson`: the seven events the dump hook was handed, in the
+  order agy fired them (SessionStart, PreInvocation, PostToolUse,
+  PostInvocation, PreInvocation, PostInvocation, Stop), in the wrapper of this
+  folder, with three more keys: `dumped_at` (the moment the dump hook wrote it,
+  from its file name), `dump_hook` (the developer's hook that fired for the
+  event) and `treecontext_hook_log` (the debug log treecontext's own hook wrote
+  when agy ran it for that event, one log for each event, matched to the
+  events by their order: seven hook logs, seven events; the eighth log of the
+  folder was the MCP server's and is not kept). `transcript_lines` is `null`:
+  this dump hook did not copy agy's transcript, so no transcript is kept for
+  this set and a replay of it has none to write.
+- `hooks-install.installer-hooks.json`: the hooks file the installer wrote,
+  copied after the run (its sha256 equalled the live file's, before and after).
+- `hooks-install.agy.log`: agy's own log of the run, whole. It says
+  `loaded 1 named hooks from 1 hooks.json file(s)` and then `loaded 2 named
+  hooks from 2 hooks.json file(s)`, and no warning or error names a hook.
+
+Substitutions, as above: the workspace is `/probe/work`; the scratch home is
+`/home/dev`; the signed-in account's address in agy's log is `dev@example.com`;
+the machine's name in a staging claim is `host`. Free text was read before it
+was committed: the prompt, agy's log and treecontext's hook logs hold no more
+than their lines show; `npm run release-scan` was run over them.

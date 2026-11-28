@@ -1,0 +1,44 @@
+{
+ "treecontext": {
+  "SessionStart": [
+   {
+    "type": "command",
+    "command": "exec \"/home/dev/.claude/hooks/tc-agy\" SessionStart --client agy",
+    "timeout": 10
+   }
+  ],
+  "PreInvocation": [
+   {
+    "type": "command",
+    "command": "exec \"/home/dev/.claude/hooks/tc-agy\" PreInvocation --client agy",
+    "timeout": 10
+   }
+  ],
+  "PostToolUse": [
+   {
+    "matcher": "*",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "exec \"/home/dev/.claude/hooks/tc-agy\" PostToolUse --client agy",
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PostInvocation": [
+   {
+    "type": "command",
+    "command": "exec \"/home/dev/.claude/hooks/tc-agy\" PostInvocation --client agy",
+    "timeout": 10
+   }
+  ],
+  "Stop": [
+   {
+    "type": "command",
+    "command": "exec \"/home/dev/.claude/hooks/tc-agy\" Stop --client agy",
+    "timeout": 10
+   }
+  ]
+ }
+}
