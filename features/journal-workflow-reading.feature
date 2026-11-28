@@ -414,11 +414,11 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Then the file A commits holds neither of the 2 structured replies, and the tool's reply says 6 were left out
 
   @D589
-  Scenario: a workflow run's default export of 8 subagents says how many replies it holds
+  Scenario: a workflow run's default export of 8 subagents says how many summaries it holds
     Given the workflow run "r7" of 8 subagents, 6 with a summary, 2 of those structured replies
     When an agent exports the run "r7" in its default form through the tools
     Then the file written holds each of the 6 subagents' summaries, as any run's default export does
-    And the tool's reply says the file holds 6 subagents' replies and that they can quote whatever those subagents saw
+    And the tool's reply says the file holds 6 subagents' summaries, written by the subagents and not for a reader, and that they can quote whatever those subagents saw
     And the file is written on that one call and the tool's reply asks no acknowledgement
 
   @D591
