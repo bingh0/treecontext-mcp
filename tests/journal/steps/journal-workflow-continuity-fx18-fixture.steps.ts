@@ -46,8 +46,10 @@ export interface Fx18FixtureWorld extends WorkflowEndsWorld {
     /** The first session's id and run in the fixture store. */
     s9?: string
     r9?: string
-    /** The exported run: its file, its run id, the lanes not yet ended. */
-    exported?: { file: string; run: string; open: string[] }
+    /** The exported run: its file, its run id, the lanes not yet ended; and
+     *  the exporting store's world, which the read's steps read by plain SQL
+     *  (unit fx18-import). */
+    exported?: { file: string; run: string; open: string[]; exporter?: CaptureWorld }
     /** This store's own run, and what the next session's start and the doctor said. */
     r2?: string
     packet?: string
@@ -151,7 +153,7 @@ export const workflowContinuityFx18FixtureDefiner = (reg: Registry<Fx18FixtureWo
     w.defer(() => rmSync(dir, { recursive: true, force: true }))
     const file = join(dir, 'run.json')
     expect(exportRun(wa.store!, { run, project: 'p', path: 'run.json', abs: file })).toMatchObject({ status: 'built', written: true })
-    w.f18 = { ...w.f18, exported: { file, run, open } }
+    w.f18 = { ...w.f18, exported: { file, run, open, exporter: wa } }
   })
 
   reg.define(/^this store's own workflow run "r2" still open$/, async (w: Fx18FixtureWorld) => {

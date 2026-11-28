@@ -428,10 +428,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    sessions written before beta.5): no recording holds any of them;
     //  - D652 is two scenarios since unit fx18-fixture (2026-11-28, D1481): the
     //    packet and the doctor leave an imported run out and nothing here
-    //    closes it (bound, from two stores of this machine); the read of an
-    //    imported run (in progress when exported, the exporter's count, no
-    //    summary for the subagents still working, D1482) is unit
-    //    fx18-import's to build and bind, and stays on this list until it does.
+    //    closes it; the read of an imported run (in progress when exported,
+    //    the exporter's count, no summary for the subagents still working,
+    //    D1482) was built and bound by unit fx18-import (D1525). Both are
+    //    bound from two stores of this machine, and left this list.
     // Unit 8 (2026-11-20) bound who opened and closed a run (D515, D516,
     // D540's four states, D541's pass, its doctor count, D548's first
     // session and its store with none), the older stores recorded by the
@@ -494,10 +494,8 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    session, a run with a gap and the finding of the run id: it composes
     //    four recordings in one store; left whole, below.
     scenarios: [
-      // The D528 scenario of a session registered on another machine and the first half of D652's
-      // (left out of the lists of runs still open, nothing here closes it) bound in unit
-      // fx18-fixture (2026-11-28): see the note below the list.
-      "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+      // The D528 scenario of a session registered on another machine and both halves of D652's
+      // (bound in units fx18-fixture and fx18-import, 2026-11-28) left this list: see the note below the list.
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",

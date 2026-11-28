@@ -24,10 +24,10 @@ import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { sessionOf, NO_SESSION } from './dedup-identity.js'
 import { WRITER_STAMP_KEYS } from './persistence/session-registry.js'
-import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND, WORKFLOW_SUMMARY_CLAIM } from './run-kinds.js'
+import { SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KEY, FIRST_MOMENT_KIND, WORKFLOW_SUMMARY_CLAIM, WORKFLOW_RUN_STATE_KIND } from './run-kinds.js'
 import type { RunByWording } from './run-by.js'
 import { charactersOf } from './characters.js'
-import { runReadOf, lanesReadingOf, RUN_READ_LIST_LIMIT, type RunRead } from './run-read.js'
+import { runReadOf, lanesReadingOf, RUN_READ_LIST_LIMIT, THIS_STORE_ONLY_WORDS, type RunRead } from './run-read.js'
 import type { RunCensus } from './workflow-run-census.js'
 import { FIRST_MOMENTS_NOTE, doorLineNote, errorTailNote, firstMomentLegName, summaryLegName, type RunForm } from './run-export.js'
 import { PROMPT_FOUND_NOTE } from './subagent-endings.js'
@@ -229,6 +229,10 @@ export interface HandoffExporter {
   /** Who opened and who closed a run, as a reader is told it (run-by.ts,
    *  D515, D540, D639): FlatStore.runBy. */
   runBy?(run: string): { opened_by: RunByWording | null; closed_by: RunByWording | null }
+  /** The read of a workflow run this store holds only by import: the
+   *  newest account of its state a file carried, or that none did (D652,
+   *  D1482, D1525): FlatStore.importedRunState. */
+  importedRunState?(run: string): Record<string, unknown> | null
 }
 
 /** The version of treecontext that wrote a file: this package's own. Both
@@ -266,12 +270,14 @@ function holdsSentence(form: HandoffForm, n: number, run?: string, nodes: readon
     const kinds = new Set((nodes as Array<{ metadata?: Record<string, unknown> | null }>).map((x) => x.metadata?.['kind']))
     // Only what the file holds is claimed for it: a run nobody closed has no close.
     const opened = kinds.has('run-open') ? (kinds.has('run-close') ? 'its open and close, ' : 'its open, ') : kinds.has('run-close') ? 'its close, ' : ''
+    // D1525: the run's state as a store held it at an export, when the file holds it.
+    const state = kinds.has(WORKFLOW_RUN_STATE_KIND) ? ", and the run's state as a store held it when it exported it" : ''
     return form === 'skeleton'
       ? `${entries}: the skeleton of the run ${JSON.stringify(run)}: ${opened}every brief, every checkpoint, every leg's first-moment `
-        + "row whole and summary row, and each leg's registration as data; no captured tool output"
+        + `row whole and summary row, and each leg's registration as data${state}; no captured tool output`
         // D398: but the end of a failed worker's error stream, named under error_tails.
         + (errorTails ? ' but the end of the error stream the summary rows named under error_tails hold' : '')
-      : `${entries}: the run ${JSON.stringify(run)} whole, every row of every leg, captured tool output included, which can hold secrets, tokens and keys`
+      : `${entries}: the run ${JSON.stringify(run)} whole, every row of every leg${state}, captured tool output included, which can hold secrets, tokens and keys`
   }
   return form === 'summaries'
     ? `${entries}: the chapter summaries and subagent summaries of one journal, the default handoff (no bookmarks, no captured tool output)`
@@ -377,6 +383,8 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   // skeleton) carries no summary's text; each summary is read by its
   // pointer. A file, and the whole form, carry every row.
   const census = opts.run !== undefined && typeof store.runCensus === 'function' ? store.runCensus(opts.run) : null
+  const ownAccount = census !== null && (census.open !== null || census.launches > 0 || census.lanes.length > 0)
+  const importedState = opts.run !== undefined && !ownAccount && typeof store.importedRunState === 'function' ? store.importedRunState(opts.run) : null
   const runReadPage = opts.lanesPage !== undefined ? { page: opts.lanesPage } : {}
   const runRead = census !== null && (census.lanes.length > 0 || (census.workers ?? []).length > 0) ? runReadOf(census, runReadPage) : null
   let summariesByPointer = false
@@ -442,6 +450,11 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
     // D515, D540, D639: who opened the run and who closed it, each in the
     // one of four the row's state reads as now.
     ...(opts.run !== undefined && typeof store.runBy === 'function' ? { run_by: store.runBy(opts.run) } : {}),
+    // D652, D1482, D1525: a run this store holds only by import reads by
+    // the account of its state the file carried, marked as imported and as
+    // the exporter's, or says the file carried none; a run with an account
+    // of its own here asks for nothing more.
+    ...(importedState !== null ? { imported_run_state: importedState } : {}),
     // D494/D635, D536, D611: a workflow run's lanes, each subagent's
     // outcome read from its evidence when the export was made, the three
     // outcomes counted apart, and what the client's run file shows, as
@@ -459,7 +472,9 @@ export function buildHandoff(store: HandoffExporter, opts: BuildHandoffOptions):
   const textWith = (read: RunRead | null): string => {
     const h: Record<string, unknown> = { ...head }
     if (read !== null) {
-      h['run_read'] = read.runRead
+      // D1525: beside an imported account with counts, this store's own
+      // count says whose it is, so no "0 subagents" reads as the run's.
+      h['run_read'] = importedState !== null && importedState['counts'] !== undefined ? { ...read.runRead, this_store_only: THIS_STORE_ONLY_WORDS } : read.runRead
       // Counted and not listed: the others only (the way to read the rest
       // is in run_read's ended_with_a_summary).
       if (!read.summarizedListed && Array.isArray(lanesOfHead)) h['lanes'] = (lanesOfHead as Array<{ agent_id: string }>).filter((l) => read.laneIds.has(l.agent_id))

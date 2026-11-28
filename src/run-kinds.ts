@@ -56,6 +56,20 @@ export const LEG_REGISTRATION_KIND = 'leg-registration'
  *  on import like any other (D165): it lands under `_handoff_claims`. */
 export const LEG_REGISTRATION_KEY = '_leg_registration'
 
+/** D652, D1482, D1525: a workflow run's state as the exporting store's
+ *  census read it when it exported the run (open or closed, its subagents
+ *  counted by how each ended, each one not yet ended named), as one row of
+ *  the run's export. Like a registration row it exists only in an export
+ *  file and, once imported, in a handoff lane, where it is the file's claim
+ *  (D165, D360); the importing store's read of the run shows it, marked as
+ *  imported (FlatStore.importedRunState). See run-export.ts runStateNode. */
+export const WORKFLOW_RUN_STATE_KIND = 'workflow-run-state'
+
+/** The metadata key a run-state row carries its facts under. Not a claim
+ *  key: on import it stays at the top level and is copied under
+ *  `_handoff_claims` too, where the reader reads it at every hop. */
+export const RUN_STATE_KEY = '_run_state'
+
 /** The key the importer stamps on an imported registration row whose facts
  *  differ from this store's registration of the same leg: the list of the
  *  facts that differ (D360). The importer's word, not the file's. */

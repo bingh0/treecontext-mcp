@@ -32,11 +32,22 @@
  * a phantom, never trusts its identity. The exporting store's own table is
  * not changed; the row's id is derived from the leg, so importing the same
  * leg twice lands it once.
+ *
+ * A workflow run's state crosses the same way (D652, D1482, D1525): one
+ * synthesized row, `workflow-run-state`, holding the exporting store's
+ * census as it read the run at the export (the state word, the subagents
+ * counted by how each ended, the id and label of each not yet ended), made
+ * only by a store that holds the run as its own workflow run
+ * (FlatStore.runRows). No lane registration of a workflow subagent
+ * crosses, and the census is not changed. The row's id is derived from
+ * those facts and the store's own moments of the run, never the clock, so
+ * an unchanged run exported twice lands once and a changed one lands anew.
  */
 import { createHash } from 'node:crypto'
 import {
   RUN_OPEN_KIND, RUN_CLOSE_KIND, BRIEF_KIND, CHECKPOINT_KIND, FIRST_MOMENT_KIND, SUBAGENT_SUMMARY_KIND,
   LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, RUN_META_KEY, KEY_META_KEY, HANDOFF_CLAIMS_KEY,
+  WORKFLOW_RUN_STATE_KIND, RUN_STATE_KEY,
 } from './run-kinds.js'
 import { STORE_WRITER, ENDED_NO_STOP } from './persistence/session-registry.js'
 import { OUTCOME_NO_STOP, OUTCOME_PHANTOM, OUTCOME_INVALID } from './subagent-endings.js'
@@ -47,9 +58,11 @@ export type RunForm = 'skeleton' | 'whole'
 
 /** The kinds a run's skeleton is made of: the run's open and close, each
  *  brief, each checkpoint, each leg's first moment and summary row, and
- *  the registrations an earlier import brought. */
+ *  the registrations and the run-state rows an earlier import brought (a
+ *  store that holds the run only by import sends its account on, D1525). */
 export const SKELETON_KINDS: readonly string[] = [
   RUN_OPEN_KIND, RUN_CLOSE_KIND, BRIEF_KIND, CHECKPOINT_KIND, FIRST_MOMENT_KIND, SUBAGENT_SUMMARY_KIND, LEG_REGISTRATION_KIND,
+  WORKFLOW_RUN_STATE_KIND,
 ]
 
 /** D318: the one line the reply of a run export says about the first
@@ -358,4 +371,102 @@ export function firstMomentLegName(meta: Record<string, unknown> | null): string
   const agent = agentId !== null ? ` (agent ${agentId})` : ''
   const session = typeof meta?.['session_id'] === 'string' ? meta['session_id'] : null
   return `${writer ?? 'a leg'}${agent}${session !== null && agent === '' ? ` in session ${session}` : ''}`
+}
+
+// ── A workflow run's state, as a row (D652, D1482, D1525) ───────────
+
+/** The not-yet-ended subagents a run-state row names; past it they are
+ *  counted (extremes are best effort, D665). */
+export const NOT_YET_ENDED_LISTED_LIMIT = 200
+/** The not-yet-ended subagents the row's one line names by id; past it the
+ *  line says how many more (the facts keep up to the limit above). */
+export const NOT_YET_ENDED_IN_TEXT = 10
+
+/** One subagent not yet ended when the run was exported: its agent id, its
+ *  label as the client gave it (quoted and cut, the client's words), and
+ *  whether it had been resumed under the same id after an earlier ending
+ *  (whose summary may then have crossed as an imported row). */
+export interface NotYetEndedFact { agent_id: string; label: string | null; resumed?: true }
+
+/** The facts of a run-state row: the exporting store's census of the run
+ *  as it read it at the export. On import every one is the file's claim. */
+export interface RunStateFacts {
+  run: string
+  /** The exporting store's self-description (the head's `exported_by`),
+   *  kept inside the facts so it stays the first exporter's after a hop. */
+  held_by: string
+  /** The moment of the read, unix seconds; never part of the row's id. */
+  held_at: number
+  /** The newest moment the exporting store held of the run (its last
+   *  hearing from a subagent, a launch, its close, its leaving the client's
+   *  list), or null: moves whenever the run does, so a run that comes back
+   *  to earlier facts is a new account (D1525). */
+  changed_at: number | null
+  /** How many launches of the run the exporting store's journal saw. */
+  launches: number
+  /** The read's own state word (run-read.ts runStateWordOf). */
+  state: string
+  counts: { subagents: number; ended_with_a_summary: number; stopped_leaving_no_summary: number; ended_without_a_stop_event: number; 'not yet ended': number }
+  not_yet_ended: NotYetEndedFact[]
+  not_yet_ended_not_listed?: number
+  /** D669: lanes that may be this run's, none counted in it. */
+  not_yet_known?: number
+  /** D564: an outage met the run; its counts may be short by what was lost. */
+  journal_down?: { seconds: number; lost: number }
+  counts_of: string
+}
+
+/** The id of a run-state row: the facts without the moment of the read, so
+ *  two exports of an unchanged run are one row wherever they land (D164),
+ *  and any change of the run (a moment it holds moves) is a new row. */
+export function runStateRowId(f: RunStateFacts): string {
+  const { held_at: _heldAt, ...rest } = f
+  return createHash('sha256').update(`${WORKFLOW_RUN_STATE_KIND}\0${f.run}\0${f.held_by}\0${JSON.stringify(rest)}`).digest('hex').slice(0, 32)
+}
+
+/** What the row says of its not-yet-ended subagents' summaries (D1482): none
+ *  of their current work; a resumed one's earlier summary may have crossed. */
+export function noSummaryWords(notYetEnded: number, resumed: number): string {
+  const which = notYetEnded === 1 ? 'the subagent' : `the ${String(notYetEnded)} subagents`
+  return `${which} not yet ended when it was exported had left no summary of ${notYetEnded === 1 ? 'its' : 'their'} current work, so none crossed with the run`
+    + (resumed > 0 ? `; ${String(resumed)} of them ${resumed === 1 ? 'was' : 'were'} resumed, and the summary of an earlier ending crossed as an imported row` : '')
+}
+
+/** The one line of a run-state row, for a person and a search; no moment
+ *  in it. */
+export function runStateText(f: RunStateFacts): string {
+  const c = f.counts
+  const listed = f.not_yet_ended.slice(0, NOT_YET_ENDED_IN_TEXT).map((s) => s.agent_id)
+  const more = c['not yet ended'] - listed.length
+  const ids = listed.length === 0 ? '' : ` (${listed.join(', ')}${more > 0 ? `, and ${String(more)} more` : ''})`
+  const resumed = f.not_yet_ended.filter((s) => s.resumed === true).length
+  return `treecontext: the workflow run ${JSON.stringify(f.run)} as ${f.held_by} held it when it exported it: ${f.state}; `
+    + `${String(c.subagents)} subagent${c.subagents === 1 ? '' : 's'} seen to start: ${String(c.ended_with_a_summary)} ended with a summary, `
+    + `${String(c.stopped_leaving_no_summary)} stopped leaving no summary, ${String(c.ended_without_a_stop_event)} ended without a stop event, `
+    + `${String(c['not yet ended'])} not yet ended${ids}`
+    + (c['not yet ended'] > 0 ? `; ${noSummaryWords(c['not yet ended'], resumed)}` : '') + '.'
+}
+
+/** A run's state as the row of its export. `session_id` is the run's
+ *  opening session, so the row lands in the handoff lane beside the run's
+ *  open; its own writer is the store's name, the store having composed it;
+ *  it is made at the moment of the read, so it sorts last and an inline cap
+ *  keeps it. */
+export function runStateNode(f: RunStateFacts, sessionId: string): RunExportNode {
+  return {
+    nodeId: runStateRowId(f),
+    parentId: null, depth: 0, isLeaf: true,
+    content: runStateText(f),
+    summary: '',
+    createdAt: f.held_at, updatedAt: f.held_at,
+    summaryStale: false, readOnly: false, decayExempt: false, utilityScore: 0.5, sourceLabel: null,
+    metadata: {
+      kind: WORKFLOW_RUN_STATE_KIND,
+      [RUN_META_KEY]: f.run,
+      session_id: sessionId,
+      _writer: STORE_WRITER,
+      _writer_src: 'store',
+      [RUN_STATE_KEY]: f,
+    },
+  }
 }

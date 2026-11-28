@@ -40,6 +40,7 @@ import { quoteClientText, type ResultLineSubagent } from './workflow-result-line
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
 import { heardAt } from './heard-at.js'
 import { workerOutcomeOf, TIED_BY_DOOR_LINE, type RunWorker } from './worker-starts.js'
+import { NOT_YET_ENDED_LISTED_LIMIT, noSummaryWords, type RunStateFacts, type NotYetEndedFact } from './run-export.js'
 
 /** The subagents that ended with a summary a page of the read holds. */
 export const RUN_READ_PAGE = 50
@@ -268,6 +269,15 @@ function workersTreeOf(workers: readonly RunWorker[]): Record<string, unknown> {
   }
 }
 
+/** The state a read gives a workflow's run, from its census: open,
+ *  closed, stopped before finishing, stopped with its session, or not
+ *  known. One expression for the read and for the run's state row an
+ *  export carries (D1525), so the two say the same. */
+export function runStateWordOf(census: Pick<RunCensus, 'closed' | 'unlistedAt' | 'stoppedWithSession'>): string {
+  return census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed'
+    : census.unlistedAt !== null ? ((census.stoppedWithSession ?? null) !== null ? STATE_STOPPED_WITH_SESSION : STATE_STOPPED_BEFORE_FINISHING) : 'open'
+}
+
 export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
   const workers = census.workers ?? []
   const pairs = census.subagents.map((s, i) => ({ s, lane: census.lanes[i]!, gaps: census.gaps.get(s.id) ?? 0 }))
@@ -292,8 +302,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
   const facts: Record<string, unknown> = {
     run: census.run,
     label: clientLabel(typeof label === 'string' && label !== '' ? label : null),
-    state: census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed'
-      : census.unlistedAt !== null ? ((census.stoppedWithSession ?? null) !== null ? STATE_STOPPED_WITH_SESSION : STATE_STOPPED_BEFORE_FINISHING) : 'open',
+    state: runStateWordOf(census),
     ...(census.closed === false && census.unlistedAt !== null ? { noticed_at: iso(census.unlistedAt) } : {}),
     ...(census.closed === false && census.unlistedAt !== null && (census.stoppedWithSession ?? null) !== null ? { noticed_by: census.stoppedWithSession } : {}),
     // D529: a read of the run says when the journal last heard from any of its subagents.
@@ -398,3 +407,147 @@ export function lanesReadingOf(census: RunCensus): {
     run_not_yet_known: { lanes: census.notYetKnown, reads: RUN_NOT_YET_KNOWN },
   }
 }
+
+// ── A workflow run's state, carried by its export (D652, D1482, D1525) ──
+
+/** The facts of the run's state row an export carries: the census as the
+ *  exporting store read it at the export (run-export.ts runStateNode). The
+ *  counts are runReadOf's; a count the read qualifies (lanes whose run is
+ *  not yet known, an outage that lost events) stays qualified. */
+export function runStateFactsOf(census: RunCensus, heldBy: string, heldAt: number): RunStateFacts {
+  const count = (outcome: string): number => census.lanes.filter((l) => l.outcome === outcome).length
+  const live = census.lanes.map((l, i) => ({ l, s: census.subagents[i] })).filter((p) => p.l.outcome === OUTCOME_LIVE)
+  const notYetEnded: NotYetEndedFact[] = live.slice(0, NOT_YET_ENDED_LISTED_LIMIT).map((p) => ({
+    agent_id: p.l.agent_id,
+    label: p.s?.label !== null && p.s?.label !== undefined ? quoteClientText(p.s.label) : null,
+    ...(p.l.resumed_at !== null ? { resumed: true as const } : {}),
+  }))
+  const moments = [census.lastHeard, ...(census.launchedAt ?? []), census.closedAt, census.unlistedAt].filter((t): t is number => typeof t === 'number')
+  return {
+    run: census.run,
+    held_by: heldBy,
+    held_at: heldAt,
+    changed_at: moments.length > 0 ? Math.max(...moments) : null,
+    launches: census.launches,
+    state: runStateWordOf(census),
+    counts: {
+      subagents: census.lanes.length,
+      ended_with_a_summary: count(OUTCOME_WITH_SUMMARY),
+      stopped_leaving_no_summary: count(OUTCOME_NO_SUMMARY),
+      ended_without_a_stop_event: count(OUTCOME_NO_STOP),
+      [OUTCOME_LIVE]: live.length,
+    } as RunStateFacts['counts'],
+    not_yet_ended: notYetEnded,
+    ...(live.length > notYetEnded.length ? { not_yet_ended_not_listed: live.length - notYetEnded.length } : {}),
+    ...(census.notYetKnown > 0 ? { not_yet_known: census.notYetKnown } : {}),
+    ...(census.down !== null ? { journal_down: { seconds: Math.round(census.down.seconds), lost: census.down.lost } } : {}),
+    counts_of: COUNT_OF_WORDS,
+  }
+}
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
+
+/** The facts of a run-state row as a file claims them, or null where they
+ *  do not read as such (a row the reader skips). */
+export function runStateFactsFrom(v: unknown): RunStateFacts | null {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return null
+  const f = v as Record<string, unknown>
+  const c = f['counts'] as Record<string, unknown> | null | undefined
+  if (typeof f['run'] !== 'string' || typeof f['held_by'] !== 'string' || typeof f['held_at'] !== 'number' || typeof f['state'] !== 'string') return null
+  if (c === null || typeof c !== 'object' || Array.isArray(c)) return null
+  if (!['subagents', 'ended_with_a_summary', 'stopped_leaving_no_summary', 'ended_without_a_stop_event', OUTCOME_LIVE].every((k) => isCount(c[k]))) return null
+  if (!Array.isArray(f['not_yet_ended'])) return null
+  const notYetEnded = (f['not_yet_ended'] as unknown[]).flatMap((e): NotYetEndedFact[] => {
+    if (e === null || typeof e !== 'object' || Array.isArray(e)) return []
+    const o = e as Record<string, unknown>
+    if (typeof o['agent_id'] !== 'string') return []
+    return [{ agent_id: o['agent_id'], label: typeof o['label'] === 'string' ? o['label'] : null, ...(o['resumed'] === true ? { resumed: true as const } : {}) }]
+  })
+  const down = f['journal_down'] as Record<string, unknown> | undefined
+  return {
+    run: f['run'], held_by: f['held_by'], held_at: f['held_at'],
+    changed_at: typeof f['changed_at'] === 'number' ? f['changed_at'] : null,
+    launches: isCount(f['launches']) ? f['launches'] : 0,
+    state: f['state'],
+    counts: c as RunStateFacts['counts'],
+    not_yet_ended: notYetEnded,
+    ...(isCount(f['not_yet_ended_not_listed']) ? { not_yet_ended_not_listed: f['not_yet_ended_not_listed'] } : {}),
+    ...(isCount(f['not_yet_known']) && f['not_yet_known'] > 0 ? { not_yet_known: f['not_yet_known'] } : {}),
+    ...(down !== undefined && down !== null && typeof down === 'object' && isCount(down['lost']) && typeof down['seconds'] === 'number' ? { journal_down: { seconds: down['seconds'], lost: down['lost'] } } : {}),
+    counts_of: typeof f['counts_of'] === 'string' ? f['counts_of'] : COUNT_OF_WORDS,
+  }
+}
+
+/** What the read of an imported run's state says it is (D652, D1482). */
+export const IMPORTED_STATE_READS =
+  "the account of the store that exported this run, as that store held it when it exported it: the file's claim, not checked here; "
+  + 'this store does not read the run as open or closed here, and nothing in this store settles or closes it (D652, D1482)'
+
+/** Whose count an imported account's counts are (D573, D1525). */
+export const IMPORTED_COUNT_OF_WORDS =
+  "the subagents the exporting store's journal saw start; nothing is said of how many subagents the workflow's script meant to start"
+
+/** The read where the file the run came from carried no account of its
+ *  state (D1482, D1525): no count at all, never a count of zero. */
+export const RUN_STATE_NOT_CARRIED: Readonly<Record<string, unknown>> = {
+  marked: 'imported',
+  carried: false,
+  says: "the file this run was imported from did not carry the run's state (a file an earlier build made, or a file from a store "
+    + 'that held the run only by such a file): whether it was in progress when exported and how many subagents it had are not known here, '
+    + 'and it is not read as having none',
+}
+
+/** How an imported account says the run stood when it was exported. */
+export function whenExportedWords(state: string): string {
+  return state === 'open' ? 'in progress when exported' : `${state}, when exported`
+}
+
+/** One imported account of a run's state, as the store holds it. */
+export interface ImportedRunState { facts: RunStateFacts; file: string | null; importedAt: number | null; nodeId: string; createdAt?: number }
+
+/** The read of an imported run's state (D652, D1482, D1525): the newest
+ *  account the store holds by import (`newest`), marked as imported and as
+ *  the exporter's, its counts as the exporter held them, each subagent not
+ *  yet ended named, and that those had left no summary of their current
+ *  work. `all` are every account held, for how many there are. */
+export function importedRunStateRead(newest: ImportedRunState, all: readonly ImportedRunState[]): Record<string, unknown> {
+  const f = newest.facts
+  const live = f.counts[OUTCOME_LIVE]
+  const resumed = f.not_yet_ended.filter((s) => s.resumed === true).length
+  const holders = [...new Set(all.map((a) => a.facts.held_by))]
+  return {
+    marked: 'imported',
+    account: "the exporter's",
+    reads: IMPORTED_STATE_READS,
+    held_by: f.held_by,
+    held_at: iso(f.held_at),
+    file: newest.file,
+    ...(newest.importedAt !== null ? { imported_at: iso(newest.importedAt) } : {}),
+    node_id: newest.nodeId,
+    when_exported: whenExportedWords(f.state),
+    state_when_exported: f.state,
+    counts: { ...f.counts },
+    counts_of: IMPORTED_COUNT_OF_WORDS,
+    not_yet_ended: f.not_yet_ended.map((s) => ({
+      agent_id: s.agent_id,
+      label: s.label !== null ? { text: s.label, mark: CLIENT_WORDS_MARK } : LABEL_UNKNOWN,
+      outcome: OUTCOME_LIVE,
+      ...(s.resumed === true ? { resumed: true } : {}),
+    })),
+    ...(f.not_yet_ended_not_listed !== undefined ? { not_yet_ended_not_listed: f.not_yet_ended_not_listed } : {}),
+    ...(live > 0 ? { no_summary: `${noSummaryWords(live, resumed)}; the summaries that did cross are imported rows of this store, read by their pointer` } : {}),
+    ...(f.not_yet_known !== undefined ? { run_not_yet_known: { lanes: f.not_yet_known, reads: `${RUN_NOT_YET_KNOWN}: lanes of the exporting store that may be this run's; none is counted in it` } } : {}),
+    ...(f.journal_down !== undefined ? { journal_down: { ...f.journal_down, says: `The exporting store's journal could not write its store for ${String(f.journal_down.seconds)} seconds while this run ran; `
+      + (f.journal_down.lost > 0 ? `${plural(f.journal_down.lost, 'event')} ${f.journal_down.lost === 1 ? 'was' : 'were'} lost there, so these counts may be short by what was lost.` : 'nothing was lost.') } } : {}),
+    ...(all.length > 1 ? {
+      accounts: all.length,
+      accounts_says: `this store holds ${String(all.length)} accounts of this run by import${holders.length > 1 ? `, from ${holders.join(', ')}` : ''}; the newest is shown`,
+    } : {}),
+  }
+}
+
+/** The key a reply's `run_read` gains beside an imported account with
+ *  counts (D1525): its counts are this store's own journal's, not the
+ *  exporter's. */
+export const THIS_STORE_ONLY_WORDS =
+  "this store's own journal, which saw no subagent of this run start; the exporter's account is imported_run_state"

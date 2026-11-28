@@ -76,9 +76,10 @@ import {
   SUPERSEDES_PENDING, RESTS_ON_KEY, CHECKPOINTER_KEY, CHECKPOINTED_BY_KEY, BRIEF_FOR_KEY, OPENED_BY_KEY, OPENED_VIA_KEY,
   PARENT_RUN_KEY, PARENT_LEG_KEY, CLOSED_BY_KEY, REASON_KEY, BY_SRC_KEY, BY_PENDING, runOpenLine, runCloseLine, DOOR_KEY, IDENTITY_KEY, CWD_KEY, PARENT_KEY, PARENT_SRC_KEY,
   CHECKPOINT_CAP_CHARS, OVER_CAP_KEY, charactersOf, checkpointCapRefusal, RUN_ROWS_SQL, RUN_ROW_WHERE, HANDOFF_CLAIMS_KEY,
+  importedRunStatesOf, importedRunOpenedViaOf,
   type CheckpointRecord, type BriefRecord,
 } from './runs.js'
-import { SKELETON_KINDS, registrationNode, legFromFacts, differingFacts, PROMPT_UNSEEN_SENTENCE } from './run-export.js'
+import { SKELETON_KINDS, registrationNode, legFromFacts, differingFacts, PROMPT_UNSEEN_SENTENCE, runStateNode } from './run-export.js'
 import { lookupKey, keyLookupReply, type KeyLookup, type KeyLookupReply } from './key-lookup.js'
 import {
   firstMomentFactsOf, composeFirstMessage, invalidInstructionsMessage, firstMomentMetadata, sendBackMetadata, laneRowsOf,
@@ -86,7 +87,7 @@ import {
   type FirstMomentFacts, type HookCut,
 } from './first-moment.js'
 import { trustedWorkerLane, type TicketReading } from './ticket.js'
-import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, WORKFLOW_SUMMARY_CLAIM, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
+import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, WORKFLOW_RUN_STATE_KIND, LEG_REGISTRATION_KEY, WORKFLOW_SUMMARY_CLAIM, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
   agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask, launchSessionsOf,
@@ -102,7 +103,10 @@ import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './wo
 import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
 import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
-import { lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING } from './run-read.js'
+import {
+  lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING, runStateFactsOf, runStateFactsFrom, importedRunStateRead,
+  RUN_STATE_NOT_CARRIED, type ImportedRunState,
+} from './run-read.js'
 import { settleLiveLanesOfRun, settleLanesOfEarlierLaunch, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing, laneRowKey } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
@@ -2486,12 +2490,80 @@ export class FlatStore implements MemoryStore {
   runBy(run: string): ReturnType<typeof runByRead> {
     this.ensureOpen()
     const census = this.runCensus(run)
-    const workflow = census === null || census.launches === 0 ? undefined : {
+    let workflow = census === null || census.launches === 0 ? undefined : {
       open: census.closed === false && census.unlistedAt === null,
       stopped: census.closed === false && census.unlistedAt !== null
         ? ((census.stoppedWithSession ?? null) !== null ? STATE_STOPPED_WITH_SESSION : STATE_STOPPED_BEFORE_FINISHING) : null,
     }
+    // D1525: a run this store holds only by import is read by the newest
+    // account its file carried, so the closer of an earlier launch's
+    // imported close is never named beside an account that says it was in
+    // progress. Only open and the two stop words map; any other state reads
+    // as before.
+    if (workflow === undefined && !this.holdsOwnAccount(census)) {
+      const state = this.newestImportedRunState(run)?.facts.state
+      if (state === 'open') workflow = { open: true, stopped: null }
+      else if (state === STATE_STOPPED_WITH_SESSION || state === STATE_STOPPED_BEFORE_FINISHING) workflow = { open: false, stopped: state }
+    }
     return runByRead(this.db, this.treeId, run, workflow)
+  }
+
+  /** Whether this store holds an account of its own of a run: an open row
+   *  of its own, a launch its journal saw, or a lane of its own (D1525). */
+  private holdsOwnAccount(c: RunCensus | null): boolean {
+    return c !== null && (c.open !== null || c.launches > 0 || c.lanes.length > 0)
+  }
+
+  /** The census of a run this store holds as its own workflow run, or null
+   *  (D1525): its own open row says a workflow's launch opened it, or it has
+   *  no own open row and a launch this namespace's census counted or a lane
+   *  of its own. A run an agent or a harness opened, and a run held only by
+   *  import, get null: their export carries no run-state row. */
+  private ownWorkflowCensus(run: string): RunCensus | null {
+    const c = this.runCensus(run)
+    if (c === null) return null
+    if (c.open !== null) return c.open.metadata[OPENED_VIA_KEY] === OPENED_VIA_WORKFLOW ? c : null
+    return c.launches > 0 || c.lanes.length > 0 ? c : null
+  }
+
+  /** The accounts of a run's state this store holds by import, each whose
+   *  facts read as such, oldest first. */
+  private importedRunStates(run: string): ImportedRunState[] {
+    return importedRunStatesOf(this.db, this.treeId, run).flatMap((r) => {
+      const facts = runStateFactsFrom(r.facts)
+      return facts === null ? [] : [{ facts, file: r.file, importedAt: r.importedAt, nodeId: r.nodeId, createdAt: r.createdAt }]
+    })
+  }
+
+  /** The newest of them: by the moment the exporting store last held of
+   *  the run, then the moment of its read, then the order they landed;
+   *  never by when they were imported (a teammate can pull an older file
+   *  last). */
+  private newestImportedRunState(run: string, all = this.importedRunStates(run)): ImportedRunState | null {
+    let best: ImportedRunState | null = null
+    for (const a of all) {
+      if (best === null) { best = a; continue }
+      const d = (a.facts.changed_at ?? -Infinity) - (best.facts.changed_at ?? -Infinity)
+      if (d > 0 || (d === 0 && a.facts.held_at >= best.facts.held_at)) best = a
+    }
+    return best
+  }
+
+  /**
+   * The read of a workflow run this store holds only by import (D652,
+   * D1482, D1525): the newest account of its state a file carried, marked
+   * as imported and as the exporter's; where no file carried one and an
+   * imported open row says a workflow's launch opened the run, that the
+   * file did not carry it (never a count of zero). Null for a run this
+   * store holds an account of its own of, and for any other run.
+   */
+  importedRunState(run: string): Record<string, unknown> | null {
+    this.ensureOpen()
+    if (this.holdsOwnAccount(this.runCensus(run))) return null
+    const all = this.importedRunStates(run)
+    const newest = this.newestImportedRunState(run, all)
+    if (newest !== null) return importedRunStateRead(newest, all)
+    return importedRunOpenedViaOf(this.db, this.treeId, run) === OPENED_VIA_WORKFLOW ? { ...RUN_STATE_NOT_CARRIED } : null
   }
 
   /** The census of a workflow run, the reading the line beside a result is
@@ -4419,11 +4491,27 @@ export class FlatStore implements MemoryStore {
       legIds.add(id)
       return laneHasRows.get(this.treeId, leg.sessionId, leg.kind === 'worker' || leg.agentId === WORKER_AGENT_ID ? 1 : 0, leg.agentId) !== undefined
     })
+    // D1525: a workflow run this store holds as its own crosses with one
+    // row of its state as the census reads it now; the store sends its own
+    // account only, never an imported copy of one (a round trip, or its own
+    // file imported back), so no id is in the file twice. A store that holds
+    // the run only by import makes none and sends on the accounts it holds
+    // (SKELETON_KINDS).
+    const own = this.ownWorkflowCensus(run)
+    if (own !== null) {
+      const stale = new Set((this.db.prepare(
+        `SELECT node_id FROM nodes WHERE tree_id = ? AND json_valid(metadata_json) AND json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$.${RUN_META_KEY}') = ?`,
+      ).all(this.treeId, WORKFLOW_RUN_STATE_KIND, run) as Array<{ node_id: string }>).map((r) => r.node_id))
+      for (let i = ids.length - 1; i >= 0; i--) if (stale.has(ids[i]!)) { held.delete(ids[i]!); ids.splice(i, 1) }
+    }
+    const stateRow = own !== null
+      ? runStateNode(runStateFactsOf(own, exporterName(), Date.now() / 1000), own.openSession ?? own.chain[0] ?? own.lanes[0]?.session_id ?? '') as unknown as ExportedNode
+      : null
     // A count asks for no content: the ids and the registrations the file
     // would add are all it needs (the gate's `entries`, an empty run).
     if (limit === 0) {
       const extra = legs.filter((leg) => !held.has(registrationNode(leg).nodeId)).length
-      return { nodes: [], total: ids.length + extra, innerRuns: [] }
+      return { nodes: [], total: ids.length + extra + (stateRow !== null ? 1 : 0), innerRuns: [] }
     }
     const rows = ids.length === 0 ? [] : this.db.prepare(
       `${EXPORT_COLUMNS} FROM nodes WHERE tree_id = ? AND node_id IN (SELECT value FROM json_each(?)) ORDER BY created_at ASC, rowid ASC`,
@@ -4456,6 +4544,7 @@ export class FlatStore implements MemoryStore {
       const reg = registrationNode(leg) as unknown as ExportedNode
       if (!inFile.has(String(reg.nodeId))) nodes.push(reg)
     }
+    if (stateRow !== null) nodes.push(stateRow)
     // The order of capture (owner ruling 15): the rows came in it; at one
     // instant a synthesized registration (no number) follows the rows, in
     // the order it was added (a stable sort on the moment and the number).
