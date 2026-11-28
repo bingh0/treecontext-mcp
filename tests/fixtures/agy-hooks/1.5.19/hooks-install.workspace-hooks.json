@@ -1,0 +1,44 @@
+{
+ "devdump": {
+  "SessionStart": [
+   {
+    "type": "command",
+    "command": "sh \"/probe/work/agy-dump.sh\" SessionStart",
+    "timeout": 10
+   }
+  ],
+  "PreInvocation": [
+   {
+    "type": "command",
+    "command": "sh \"/probe/work/agy-dump.sh\" PreInvocation",
+    "timeout": 10
+   }
+  ],
+  "PostToolUse": [
+   {
+    "matcher": "*",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "sh \"/probe/work/agy-dump.sh\" PostToolUse",
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PostInvocation": [
+   {
+    "type": "command",
+    "command": "sh \"/probe/work/agy-dump.sh\" PostInvocation",
+    "timeout": 10
+   }
+  ],
+  "Stop": [
+   {
+    "type": "command",
+    "command": "sh \"/probe/work/agy-dump.sh\" Stop",
+    "timeout": 10
+   }
+  ]
+ }
+}

@@ -507,7 +507,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // prompt and the saved workflow that started it, and the run's status
       // word, each "unknown" where its run file cannot be read; bound with
       // the committed file left out of the replay.
-      "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+      // The D574 doctor-section scenario left this list in unit fx17-misc
+      // (2026-11-28): four recordings replayed into one store (the exit, the
+      // outage with a gap, the launch result with no run id, the open run).
     ],
   },
   {
@@ -741,8 +743,20 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // (in both recordings the launch's script and the plan mention the
     // searched phrase, which its Given rules out) and reading:365 (no
     // recording holds a workflow a worktree session launched).
+    // Unit fx17-misc (2026-11-28): reading:276 binds from r-search-3. Its
+    // worktree session launched a workflow (`wlive`), so the first half of
+    // reading:365 is now shown (the worktree's main agent searches while two
+    // of its run's subagents work: its own lane, the three lanes holding a
+    // match as breadcrumbs, the count line of 2 lanes with no summary, both not
+    // yet ended: tests/search-caller-recorded-3.test.ts). The scenario stays
+    // held whole: no recording has a default subagent of a worktree session's
+    // run, or an Agent-tool tester, SEARCHING there (r-search-3's `wlive`
+    // subagents only echo), its run is finished and the one lane holding the
+    // match in the Given while the recording's run is still going with three.
     scenarios: [
-      "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+      // fx17-misc (2026-11-28): the line beside a result naming a subagent that
+      // stopped leaving no summary, and a worker still going, binds from two
+      // recordings in one store (D498); it left this list.
       "a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later",
       // fx14-place (2026-11-28, D1370): the stuck runs bind from
       // stuck-runs-turns, each lane placed by the client's run file at the
@@ -750,7 +764,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
-      "a default subagent's search does not return every default subagent of every workflow",
+      // fx17-misc (2026-11-28): D546's scenario binds from r-search-3 (2.1.332):
+      // the phrase is in no script or plan, only in a file the subagents read,
+      // so the rows that mention it are the subagents' own; reworded under
+      // D693 and D665 (its phrase, its 1 earlier run of 2); it left this list.
       // fx15-rest (2026-11-28): reading:338 reworded to five recordings in one
       // store and bound; it left this list.
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",

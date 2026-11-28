@@ -85,7 +85,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   Scenario: the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going
     Given the workflow run "r7" of 2 subagents, 1 ended with a summary and "agent-a02" stopped leaving no summary
     And the workflow run "r8" of 1 subagent, "agent-a01", which started 1 headless worker that is still going when the workflow's result arrives
-    When each workflow's result arrives in the conversation
+    When each workflow's result arrives in the conversation and the journal can be read
     Then the main agent receives beside the result of "r7" one line that counts 2 subagents, 1 ended with a summary and 1 stopped leaving no summary
     And the line beside the result of "r7" names "agent-a02" with its label and what its lane holds
     And the main agent receives beside the result of "r8" one line that counts 1 worker apart from the 1 subagent
@@ -252,10 +252,10 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D546
   Scenario: a default subagent's search does not return every default subagent of every workflow
-    Given the workflow run "r7" with the default subagent "agent-a05", whose own lane holds the one row "login form fixture written" that mentions "login", its launch, script and plan mentioning no "login"
-    And 3 earlier workflow runs whose 192 default subagents' lanes mention "login"
-    When "agent-a05" searches "login" without asking for more
-    Then the reply "agent-a05" receives holds 1 hit, its own row "login form fixture written"
+    Given the workflow run "r7" of 3 default subagents, among them "agent-a05", whose own lane holds the one row that mentions "amber gasket mismatch", its launch, script and plan mentioning no "amber gasket mismatch"
+    And 1 earlier workflow run whose 2 default subagents' lanes mention "amber gasket mismatch"
+    When "agent-a05" searches "amber gasket mismatch", the words it read from "phrase.txt", without asking for more
+    Then the reply "agent-a05" receives holds 1 hit, its own row that mentions "amber gasket mismatch"
 
   @D551
   Scenario: a match only in a trail of a run of 3 leaves breadcrumbs naming the 1 lane that holds it

@@ -1,0 +1,308 @@
+[
+ {
+  "name": "fx17 install:743 agy: the prompt is staged at the second model call of a turn, not the first",
+  "file": "src/hooks/agy.ts",
+  "find": "if (input['invocationNum'] === 0 && prompt.trim() !== '') {",
+  "replace": "if (input['invocationNum'] === 1 && prompt.trim() !== '') {",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (what the installed command stages for each recorded event is what the recorded run's hook staged)"
+ },
+ {
+  "name": "fx17 install:743 agy: a tool call is staged as the user's words",
+  "file": "src/hooks/agy.ts",
+  "find": "sessionId: conversationId, role: 'assistant', content: e.content, toolName: name, timestamp: at, priority: e.priority,",
+  "replace": "sessionId: conversationId, role: 'user', content: e.content, toolName: name, timestamp: at, priority: e.priority,",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (the call's staged role)"
+ },
+ {
+  "name": "fx17 install:743 agy: the named hook's handlers carry the client's default timeout",
+  "file": "src/server/agy-hooks.ts",
+  "find": "const AGY_HOOK_TIMEOUT = 10",
+  "replace": "const AGY_HOOK_TIMEOUT = 30",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (the file written is the file of the recorded run, timeout included)"
+ },
+ {
+  "name": "fx17 install:743 agy: the named hook's handlers carry no timeout",
+  "file": "src/server/agy-hooks.ts",
+  "find": "const handler = { type: 'command', command: agyHookCommand(event), timeout: AGY_HOOK_TIMEOUT }",
+  "replace": "const handler = { type: 'command', command: agyHookCommand(event) }",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (as above)"
+ },
+ {
+  "name": "fx17 install:743 agy: the script an installed command runs is not the one the recorded run ran",
+  "file": "src/server/agy-hooks.ts",
+  "find": "const script = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME, `${TC_HOOK_PREFIX}agy${ext}`)",
+  "replace": "const script = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME, `${TC_HOOK_PREFIX}agy-hook${ext}`)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install writes Antigravity CLI its own named hook beside the developer's",
+  "note": "fx17-misc, 2026-11-28; D413 fourth Then (the script's name in the written commands)"
+ },
+ {
+  "name": "fx17 live-caller: the query ignores the call record (searches read by the time rule)",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(liveCtx, cc, told.caller)",
+  "replace": "const stamp = writerStamp(liveCtx, cc, null)",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; calls 3 to 7: the caller each search is answered as"
+ },
+ {
+  "name": "fx17 live-caller: the insert ignores the call record (notes read by the registry)",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(resolve(), ccResolution, told.caller)",
+  "replace": "const stamp = writerStamp(resolve(), ccResolution, null)",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; calls 1 and 2: the writer each insert names, at the call"
+ },
+ {
+  "name": "fx17 live-caller: the record's agent id is dropped (a subagent read as the main agent)",
+  "file": "src/server/server.ts",
+  "find": "return { caller: { sessionId: r.sessionId, agentId: r.agentId, agentType: r.agentType }, why: null }",
+  "replace": "return { caller: { sessionId: r.sessionId, agentId: null, agentType: r.agentType }, why: null }",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; every call: the caller the record names"
+ },
+ {
+  "name": "fx17 live-caller: the hook writes the record of a subagent's call as the main agent's",
+  "file": "src/hooks/call-record.ts",
+  "find": "return { sessionId, agentId: str(p['agent_id']), agentType: str(p['agent_type']), toolName, callId, at }",
+  "replace": "return { sessionId, agentId: null, agentType: null, toolName, callId, at }",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; the hook's side: the agent fields of the PreToolUse"
+ },
+ {
+  "name": "fx17 live-caller: the main agent told by its record is not given its own lane",
+  "file": "src/server/server.ts",
+  "find": "const placed = (stamp.src === 'self' || (stamp.src === 'call' && stamp.agentId === undefined)) && cc.ccSessionId",
+  "replace": "const placed = stamp.src === 'self' && cc.ccSessionId",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; call 3: the main agent's scope.lane"
+ },
+ {
+  "name": "fx17 live-caller: the echo heal leaves the source it found (the call's)",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "const next: Record<string, unknown> = { ...meta, _writer: writer, _writer_src: 'echo' }",
+  "replace": "const next: Record<string, unknown> = { ...meta, _writer: writer }",
+  "test": "tests/live-caller-recorded.test.ts",
+  "filter": "each reply names the caller the client's PreToolUse names, as the recorded run's replies did, and each note lands in its writer's lane",
+  "note": "fx17-misc, 2026-11-28; the stored notes' _writer_src echo (D1350: the echo drains and confirms the stamp)"
+ },
+ {
+  "name": "fx17 D574 doctor section: a run still open is read as stopped",
+  "file": "src/field-check.ts",
+  "find": "    else out.open.push(l.run)",
+  "replace": "    else out.stopped.push({ run: l.run, at: l.launched_at })",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the open part names r1"
+ },
+ {
+  "name": "fx17 D574 doctor section: a run stopped with its session is read as one the client's list dropped",
+  "file": "src/field-check.ts",
+  "find": "const withSession = sessionStopNoticerOf(l.unlisted_by)",
+  "replace": "const withSession = null",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the stopped part names r2 as stopped with its session"
+ },
+ {
+  "name": "fx17 D574 doctor section: a gap in a lane is not read",
+  "file": "src/field-check.ts",
+  "find": "AND EXISTS (SELECT 1 FROM nodes n WHERE n.source_label = 'capture-gap' AND",
+  "replace": "AND EXISTS (SELECT 1 FROM nodes n WHERE n.source_label = 'capture-gapx' AND",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the gap part names r3"
+ },
+ {
+  "name": "fx17 D574 doctor section: the section leaves the findings out",
+  "file": "src/field-check.ts",
+  "find": "const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: readFindings(db), any: false }",
+  "replace": "const out: WorkflowRunsReading = { open: [], stopped: [], gaps: [], findings: [], any: false }",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the finding about the run id"
+ },
+ {
+  "name": "fx17 D574 doctor section: the gaps are not said",
+  "file": "src/field-check.ts",
+  "find": "  if (r.gaps.length > 0) parts.push(`with a gap in a lane: ${named(r.gaps)}`)",
+  "replace": "  // mutant: line removed",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the gap part"
+ },
+ {
+  "name": "fx17 D574 doctor section: a finding the check raised reads as cleared",
+  "file": "src/field-check.ts",
+  "find": "parts.push(`${f.clearedAt !== null ? 'finding, cleared' : 'finding'}: ${findingDetail(f)}`)",
+  "replace": "parts.push(`finding, cleared: ${findingDetail(f)}`)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the finding stands, not cleared"
+ },
+ {
+  "name": "fx17 D574 doctor section: the row is the doctor's ok where a run stopped or has a gap",
+  "file": "src/field-check.ts",
+  "find": "status: r.findings.some((f) => f.clearedAt === null) || stopped ? 'warn' : 'ok',",
+  "replace": "status: 'ok',",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the row's status"
+ },
+ {
+  "name": "fx17 D574 doctor section: a launch result without a run id raises no sighting",
+  "file": "src/field-check.ts",
+  "find": "      noteSighting(db, { id: 'launch-run-id', at: e.at, version: clientVersionOf(e.transcriptPath), task: none.task })",
+  "replace": "      void none",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "the doctor's workflow section lists the runs open, stopped unfinished and with a gap, and the findings of the check",
+  "note": "fx17-misc, 2026-11-28; the finding about the run id is raised by the recording's launch result"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a subagent that stopped leaving no summary is counted as one that ended without a stop",
+  "file": "src/workflow-result-line.ts",
+  "find": "      case 'no-summary':\n        noSummary++\n        break",
+  "replace": "      case 'no-summary':\n        noStop++\n        break",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's counts"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a subagent that stopped leaving no summary is not named",
+  "file": "src/workflow-result-line.ts",
+  "find": "    if (subagent.outcome !== 'summary' || subagent.brief !== null) {",
+  "replace": "    if (subagent.outcome !== 'no-summary' && (subagent.outcome !== 'summary' || subagent.brief !== null)) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's naming of the lane that left no summary (the mutant names only the others; here: none)"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a named subagent's label is left out",
+  "file": "src/workflow-result-line.ts",
+  "find": "  if (subagent.label !== null) {\n    text += ` (label ${q(subagent.label)})`",
+  "replace": "  if (false) {\n    text += ` (label ${q(subagent.label)})`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's label"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a named subagent's lane is always said empty",
+  "file": "src/workflow-result-line.ts",
+  "find": "    (subagent.toolCalls === 0\n      ? 'its lane empty'",
+  "replace": "    (true\n      ? 'its lane empty'",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r7's lane count"
+ },
+ {
+  "name": "fx17 D498 line beside a result: the workers are not counted apart from the subagents",
+  "file": "src/workflow-result-line.ts",
+  "find": "  prefix += `; ${plural(run.workers.length, 'worker')} apart from them.`",
+  "replace": "  prefix += `; ${plural(0, 'worker')} apart from them.`",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's worker count"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a worker still going is not named",
+  "file": "src/workflow-result-line.ts",
+  "find": "    if (worker.stillGoing) {\n      mentions.push(workerMention(worker))",
+  "replace": "    if (false) {\n      mentions.push(workerMention(worker))",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's worker mention"
+ },
+ {
+  "name": "fx17 D498 line beside a result: a worker is never read as still going",
+  "file": "src/worker-starts.ts",
+  "find": "  return workerOutcomeOf(w) === OUTCOME_LIVE\n}",
+  "replace": "  return false\n}",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's worker mention (the census reading)"
+ },
+ {
+  "name": "fx17 D498 line beside a result: the line leaves the run's workers out",
+  "file": "src/hooks/workflow-result.ts",
+  "find": "    workers: (census.workers ?? []).map((w) => ({ startedBy: w.under, stillGoing: workerStillGoing(w) })),",
+  "replace": "    workers: [],",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
+  "note": "fx17-misc, 2026-11-28; r8's count and mention (the hook's census)"
+ },
+ {
+  "name": "fx17 D546 default subagent's search: a default subagent's search reaches every default subagent's lane",
+  "file": "src/flat-store.ts",
+  "find": "    return { writers: [role], ids: [...ids] }\n  }\n\n  /** A workflow run's launch as rows",
+  "replace": "    return { writers: [role], ids: [...ids], writerPrefixes: [`${WORKFLOW_SUBAGENT_AGENT_TYPE}@`] }\n  }\n\n  /** A workflow run's launch as rows",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a default subagent's search does not return every default subagent of every workflow",
+  "note": "fx17-misc, 2026-11-28; its hits are its own lane's alone, not every default subagent of every workflow"
+ },
+ {
+  "name": "fx17 D546 default subagent's search: a default subagent's search reaches every lane of its run",
+  "file": "src/flat-store.ts",
+  "find": "    return { writers: [role], ids: [...ids] }\n  }\n\n  /** A workflow run's launch as rows",
+  "replace": "    return { writers: [role], ids: [...ids], ...(lane?.run ? { runs: [lane.run] } : {}) }\n  }\n\n  /** A workflow run's launch as rows",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a default subagent's search does not return every default subagent of every workflow",
+  "note": "fx17-misc, 2026-11-28; its hits are its own lane's alone, not its run's"
+ },
+ {
+  "name": "fx17 D546 default subagent's search: the search ignores the call record (the reviewer read as the main agent)",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(liveCtx, cc, told.caller)",
+  "replace": "const stamp = writerStamp(liveCtx, cc, null)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a default subagent's search does not return every default subagent of every workflow",
+  "note": "fx17-misc, 2026-11-28; the caller the search is answered as"
+ },
+ {
+  "name": "fx17 r-search-3: the query ignores the call record",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(liveCtx, cc, told.caller)",
+  "replace": "const stamp = writerStamp(liveCtx, cc, null)",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; reviewers and the worktree's main agent answered by the time rule"
+ },
+ {
+  "name": "fx17 r-search-3: a default subagent's search reaches its whole run",
+  "file": "src/flat-store.ts",
+  "find": "    return { writers: [role], ids: [...ids] }\n  }\n\n  /** A workflow run's launch as rows",
+  "replace": "    return { writers: [role], ids: [...ids], ...(lane?.run ? { runs: [lane.run] } : {}) }\n  }\n\n  /** A workflow run's launch as rows",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; each reviewer's own row alone"
+ },
+ {
+  "name": "fx17 r-search-3: the breadcrumbs count one lane too many",
+  "file": "src/search-aside.ts",
+  "find": "      e['lanes_holding_a_match'] = r.lanes.length",
+  "replace": "      e['lanes_holding_a_match'] = r.lanes.length + 1",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; the worktree main's trails"
+ },
+ {
+  "name": "fx17 r-search-3: the count line says none of the lanes is not yet ended",
+  "file": "src/search-aside.ts",
+  "find": "${String(live)} of them not yet ended; `",
+  "replace": "${String(0)} of them not yet ended; `",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; the worktree main's count line"
+ }
+]

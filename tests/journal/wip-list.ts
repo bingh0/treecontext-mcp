@@ -133,16 +133,10 @@ export const CHARTER_WIP: WipEntry[] = [
   // journal-clients left this list 2026-11-27 (fx8-bind-reading): the headless
   // agy refusal is bound through the real `treecontext run` wrapper over agy 1.5.3's
   // recorded stderr line, the README's part and doctor's row read beside it.
-  {
-    feature: 'journal-install',
-    scenarios: [
-      // Unit 10: unit 10 (D406-D412, Codex CLI 0.167.0 captured through its own hooks, doctor reading Codex's trust, the experimental capture flag removed).
-      // Unit 11: unit 11 (D413-D418, Antigravity CLI 1.5.3 captured through a named hook, its output read from agy's transcript).
-      // Held for the release gate: its fourth Then is a real agy run firing both the developer's hook and treecontext's with no error in agy's log, which no build test makes (no live agy). Gate: the commands in the unit 11 report.
-      // fx13-text-reading (2026-11-28, D1334): the owner chose to record one agy session (item 3.6 B) and it exists, rec-b6-agy-hooks-2 (agy 1.5.18, in the recordings table of the debt folder; not ingested): the developer's named hook fired for each of its 5 events, the owner's installed treecontext hook ran for each, agy's log says it loaded 2 named hooks from 2 hooks.json files and names no error for a hooks file. Not bound, because the recording shows the OWNER'S earlier install loaded and run by agy, not the file this scenario's install writes: no source change of this build turns a Then over the recording red. What would bind it: the recorded payloads of the 5 events fed to the commands this scenario's install wrote (each must exit 0 and capture), beside the recorded evidence; the evidence files need a privacy read (agy.log, 12 hook logs) and a scrubbed ingest under tests/fixtures/agy-hooks/1.5.18.
-      "install writes Antigravity CLI its own named hook beside the developer's",
-    ],
-  },
+  // journal-install left the register with fx17-misc (2026-11-28, D1334): its
+  // last scenario, D413's developer's hook beside treecontext's, is bound
+  // through the recording of agy 1.5.19 (tests/fixtures/agy-hooks/1.5.19,
+  // rec-b6-agy-hooks-install) and the commands this build's install writes.
   // journal-legs left the register with read list 2 (2026-11-21, D792):
   // the two outage scenarios are reworded to what the build does and bound
   // through a real lock (another process holding the whole store) and the
