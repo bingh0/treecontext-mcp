@@ -673,7 +673,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     scenarios: [
       "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
       "the line beside a run's result names the subagents worth a look and counts the rest",
-      "the line beside a result says when the journal was down or cannot be read",
       "the line beside the result stays under 3000 characters where naming every subagent would take <full>",
       "a briefed leg's pointer to its summary row comes beside its return, whether the return is direct or late",
       "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",

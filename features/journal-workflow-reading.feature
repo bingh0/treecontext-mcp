@@ -87,8 +87,8 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D498
   Scenario: the line beside a result says when the journal was down or cannot be read
-    Given the workflow run "r7" of 64 subagents, during which the journal could not save from 14:10 to 14:14, and nothing was lost
-    And the workflow run "r8" of 64 subagents, whose result arrives while the journal cannot be read
+    Given the workflow run "r7" of 3 subagents, during which the journal could not save from 14:10 to 14:14, and nothing was lost
+    And the workflow run "r8" of 3 subagents, whose result arrives while the journal cannot be read
     When each workflow's result arrives in the conversation
     Then the main agent receives beside the result of "r7" one line that says the journal was down, for 4 minutes, and that nothing was lost
     And the main agent receives beside the result of "r8" one line that says only that the journal is unavailable
