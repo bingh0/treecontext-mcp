@@ -330,9 +330,11 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    same product defect as the 2 unfinished (the earlier launch's
     //    subagents read "not yet ended" after the relaunch), its held step in
     //    workflowContinuityFx9HeldDefiner;
-    //  - "another machine": the recording was not made ("logout" was, on
-    //    2026-11-27: logout-with-workflow, 2.1.332, bound by unit
-    //    fx10-reword-continuity).
+    //  - ("another machine" was bound by unit fx18-fixture on 2026-11-28, D1480:
+    //    not a recording of a second machine, which a script cannot make, but
+    //    the store this build's real hooks wrote under a host-name namespace.
+    //    "logout" was bound on 2026-11-27: logout-with-workflow, 2.1.332, by
+    //    unit fx10-reword-continuity.)
     // Still held open:
     //  - "<run> is still closed by hand through the tools": rows 1 and 2
     //    run bound in the charter (a listed outline's rows whose steps all
@@ -420,15 +422,16 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    2.1.330, cut at the end of the session /branch left; "logout" from
     //    logout-with-workflow, 2.1.332);
     //    D650 (/compact while a workflow runs); D528's session of another
-    //    machine (the read says "cannot
-    //    be checked from here", unit-tested only); D648 (a store of 40
+    //    machine (bound by unit fx18-fixture, 2026-11-28, from a store this
+    //    build's own hooks wrote under a host-name namespace of this machine,
+    //    D1480: tests/fixtures/installs/other-host); D648 (a store of 40
     //    sessions written before beta.5): no recording holds any of them;
-    //  - D652: the packet and the doctor already leave an imported run out
-    //    (no launch row arrives by import), but no read shows an imported
-    //    workflow run "as the exporter left it": the run's export carries no
-    //    workflow lanes' registrations, so the importing store's read has no
-    //    lanes to show. What would unblock it: a run export that carries its
-    //    workflow lanes and a read of imported lanes, marked as imported.
+    //  - D652 is two scenarios since unit fx18-fixture (2026-11-28, D1481): the
+    //    packet and the doctor leave an imported run out and nothing here
+    //    closes it (bound, from two stores of this machine); the read of an
+    //    imported run (in progress when exported, the exporter's count, no
+    //    summary for the subagents still working, D1482) is unit
+    //    fx18-import's to build and bind, and stays on this list until it does.
     // Unit 8 (2026-11-20) bound who opened and closed a run (D515, D516,
     // D540's four states, D541's pass, its doctor count, D548's first
     // session and its store with none), the older stores recorded by the
@@ -491,8 +494,10 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    session, a run with a gap and the finding of the run id: it composes
     //    four recordings in one store; left whole, below.
     scenarios: [
-      "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
-      "an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open",
+      // The D528 scenario of a session registered on another machine and the first half of D652's
+      // (left out of the lists of runs still open, nothing here closes it) bound in unit
+      // fx18-fixture (2026-11-28): see the note below the list.
+      "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
       "a run whose session <ending> without being identified reads \"never identified\", with why",
       "a run \"never identified\" is named when evidence turns up later",
       "of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary",

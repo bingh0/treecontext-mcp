@@ -13,8 +13,12 @@
  * needs; a session composed of two recordings says so where it is built.
  * A process found gone is the real one where the case allows (a client
  * stand-in that exits after the session's start, `client: 'passing'`); a
- * probe is handed in only where the host cannot stage the case (another
- * host, a gone process judged while a write lands).
+ * probe is handed in only where the host cannot stage the case (a gone
+ * process judged while a write lands, a reader on another machine than the
+ * row names). A session whose row names another machine is staged for real,
+ * as the hooks of this build write it under a host-name namespace: the
+ * committed store tests/fixtures/installs/other-host, which the
+ * journal-workflow-continuity binding of D528 reads.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
@@ -143,6 +147,19 @@ describe('what a start leaves as it is, and says why', () => {
     expect([pass.gone, pass.undecided]).toEqual([[], []])
     expect(self(w, k.S1)['ended']).toBeNull()
     expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
+  }, 120_000)
+
+  it('a session registered on another machine reads "cannot be checked from here" and names the machine it was registered on (D528)', async () => {
+    const w = world()
+    const k = await killedUpToKill(w, 'passing')
+    const db = writable(w)
+    const stored = String(rows(w, "SELECT host FROM session_registry WHERE session_id = ? AND agent_id = ''", k.S1)[0]!['host'])
+    // A reader on another machine than the one the row names.
+    const read = sessionReadOf(db as never, k.S1, { probe: probeWith({ host: 'another-machine' }), clientWordsMark: 'm' })!
+    expect(read['state']).toBe('no end recorded')
+    expect(read['checked']).toBe(`cannot be checked from here: it was registered on another machine (${JSON.stringify(stored)})`)
+    // The same row read on the machine that wrote it: judged by its process, which is gone.
+    expect(sessionReadOf(db as never, k.S1, { clientWordsMark: 'm' })!['checked']).toMatch(/no longer runs on this machine/)
   }, 120_000)
 
   it('the client is judged from what it is: its executable, never a bare name (clientOf)', () => {

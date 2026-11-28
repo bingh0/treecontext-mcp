@@ -84,3 +84,31 @@ to C2 with no process recorded. The client process is given by a probe
 (host `host`); the sessions' folder is `/x`. `strings` over it finds no
 home directory, user or host name. Read by tests/persistence/migration-050.test.ts.
 
+
+## This build, a session of another host (commit of unit fx18-fixture, recorded 2026-11-28, Linux)
+
+`other-host/killed-on-another-host/treecontext.db`: a store this build's own
+hooks wrote, made by `make-other-host-store.ts` (beside it; from the
+repository root, after `npm run build`:
+`npx tsx tests/fixtures/installs/other-host/make-other-host-store.ts`),
+then copied out with `VACUUM INTO`. The recorded session
+`session-killed-with-workflow-running` (Claude Code 2.1.328: a workflow of
+3 subagents, the client killed, no end event) is replayed through the
+commands `install` wires, from its first line to the line before the next
+session starts (`replayRecordedSession`), each hook run as the child of a
+client stand-in that exits after the hook (a killed client's process is
+gone), the whole of it under `unshare -r --uts` after `hostname
+other-machine`: a user namespace and a host-name namespace of this
+machine's kernel, in which the hooks read the machine's name as
+`other-machine`. The hooks write the session's registration as they always
+do, its host column included, so the registry holds `other-machine` and the
+client's process as the namespace's hook read it. Nothing in the store was
+written or edited by hand; the only departure from a real client's run is
+the one the replay makes for every recording (`cwd` and `transcript_path`
+name a scratch project). It holds one registered session with no end, its
+3 subagents not yet ended, and the run open. `strings` over it finds no
+home directory, user or host name (`/home/dev` is the recordings' scrubbed
+name). Read by the journal-workflow-continuity binding of "a session
+registered on another machine" (D528, D1480), which copies the committed
+file and never makes a namespace, so no test depends on a host that allows
+one, and by nothing else.
