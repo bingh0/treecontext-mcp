@@ -265,7 +265,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   # ---- a /restart (D603, D604)
 
-  @D603
+  @D603 @D1260
   Scenario: a /restart that reports the same session id afterwards is the same conversation going on
     Given a Claude Code session "S1" with history in the journal, no work running in the background, an update of the client installed, and its last captured events staged and not yet in the store
     When the developer runs /restart and the client restarts and resumes the session, reporting the same session id
@@ -274,7 +274,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And an agent that reads the session's history sees the rows from before and after the restart as one thread, under the session "S1"
     And a reader of the store by plain SQL finds every event captured before the restart in the store before any event of the resumed session
 
-  @D604
+  @D604 @D1260
   Scenario: a /restart is not read as an unrelated conversation
     Given a Claude Code session "S1" with history in the journal, a chapter summary and a bookmark, and no work running in the background
     When the developer runs /restart to apply an update of the client and the client resumes the session under the same session id "S1"
