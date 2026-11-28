@@ -992,6 +992,7 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
     expect(wrote).toHaveLength(Number(n))
     // the reviewers are picked out from the launch's other subagents: no
     // default subagent of it, which ended with a summary under no brief, is named
+    // step-lint: allow unearned-absence -- tests/mutants/fx13-text-reading.json row "names every subagent that ended with a summary, the defaults among the reviewers" makes the line name the defaults and turns this red
     for (const d of w.launch!.defaults) expect(line, `the default subagent "${d}" is not named`).not.toContain(`"${d}"`)
     for (const [reviewer, node] of wrote) {
       expect(numberOf(w, node)).toBeGreaterThan(0)

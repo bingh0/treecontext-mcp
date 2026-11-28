@@ -617,6 +617,39 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // outage span D564 is not). Pinned below the charter by
     // tests/packet-runs.test.ts, from the recorded step A of
     // terminal-clear-stop-restart (a run of 3 open across a /clear).
+    // fx13-text-reading (2026-11-28, the owner's answers in D1325-D1338):
+    // bound, so out of the list: the every-subagent-ended scenario (its
+    // "label unknown" half dropped, D1332), a relaunch's line (workflow-
+    // relaunch-2-replayed-1-ran), the line of a run with a reviewer under a
+    // brief, a default and a limited subagent (r-mix), and D522's small read
+    // ("login checked", r-mix-summary). Still here, each with why:
+    //  - the line beside a result with a no-summary subagent and, in another
+    //    run, a worker still going (D1325 (c)): text only; the second run
+    //    needs the worker started through the door and kept running (as the
+    //    workers feature does for its detached worker) in one store with the
+    //    validation-failure recording, which this unit did not build;
+    //  - a briefed leg's pointer beside its return (D369, D1331): text only;
+    //    PRODUCT DEFECT found while binding it on r-legs (2.1.332): the Agent
+    //    tool's subagents return as `<agent-message>` prompts, and no hook
+    //    adds the pointer beside them (the late pointer of D535 rides on the
+    //    `<task-notification>` of 2.1.327); legPointerFor itself gives the
+    //    line once asked. The steps are written, not registered
+    //    (workflowReadingFx13HeldDefiner);
+    //  - the packet's section on the open runs (D1326): text only; its
+    //    second run "with no label known" is no run any recording holds beside
+    //    the recording of the first (terminal-clear-with-subagents-running);
+    //  - the stuck runs, 6 of them (D1337): rec-b6-stuck-runs-turns-2 is
+    //    ingested (stuck-runs-turns, 2.1.332) and FINDING: with each run
+    //    launched in its own turn the build still places only the first run's
+    //    subagent; at the second /clear six of the seven runs read "0
+    //    subagents ... heard from none", "N lanes whose run is not yet known
+    //    may be its own". It would need to place a start in its run by the
+    //    client's own journal.jsonl (`started` carries the agent id) or by
+    //    the launch order;
+    //  - the lines that never give way (reading:196) and the list of lanes
+    //    with no summary (reading:338): their literal rewordings are not made.
+    // The count line's outline (D556) left the list: its 349 row was dropped
+    // (D1330) and its two other rows, 0|0 and 3|3, were bound already.
     // The charter edit of D693 (2026-11-20) reworded to the recordings the
     // literals where the meaning holds: D539's briefs-give-way-first run has
     // 3 subagents not yet ended, not 30 (step A of terminal-clear-stop-
@@ -679,9 +712,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // caller (the owner's decision); tests/search-caller-recorded.test.ts
     // is the canary that turns when one is built.
     scenarios: [
-      "a run in which every subagent ended with a summary gets its name, its counts and the reading line alone",
-      "the line beside a relaunch's result says how many subagents were replayed and how many ran, and names the earlier attempt that never stopped",
-      "the line beside a result names a subagent under a brief and one that ended without a stop event, and counts a worker apart",
       "the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going",
       "a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later",
       "the packet after a /clear carries a section on the runs still open after the chapter and the bookmark",
@@ -693,7 +723,6 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       "a default subagent in a workflow of 3 searches its own lane and its launch",
       "a workflow subagent of a named agent type searches its role's earlier trail and the plan as today",
       "a default subagent's search does not return every default subagent of every workflow",
-      "every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended",
       "the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome",
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
       "a search whose caller cannot be told is answered as the session's own agent's",

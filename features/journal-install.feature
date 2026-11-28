@@ -753,12 +753,12 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # file in Claude Code's shape is refused whole, with a line only in
     # agy's own log. The run in the third Then is agy's, not a stand-in:
     # the file's shape is what agy accepts, and only agy can say so.
-    # The fourth Then is bound from a recording of agy 1.5.18, a session
-    # typed by a script (rec-b6-agy-hooks-2): the developer's named hook and
-    # treecontext's named hook, both in hooks files agy loaded, each fired
-    # for every event, and agy's own log names no error for a hooks file.
-    # It is not a run of agy 1.5.3 (D1334, the owner's answer of 2026-11-28
-    # to item 3.6, B).
+    # The fourth Then waits on a recording of agy 1.5.18, a session typed by
+    # a script (rec-b6-agy-hooks-2, D1334, the owner's answer of 2026-11-28 to
+    # item 3.6, B): the developer's named hook and a named hook of
+    # treecontext's, in two hooks files agy loaded, each fired for every
+    # event, and agy's own log naming no error for a hooks file. It is not
+    # bound yet (the debt register says why).
 
   @D413
   Scenario Outline: install writes no Antigravity CLI hook where <case>, and says why

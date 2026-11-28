@@ -41,7 +41,7 @@ interface Fx13World extends WorkflowReadingWorld {
     stopped: string[]
     unstopped: string[]
   }
-  legs?: { events: Events; reviewer: string; builder: string; reviewerReturn: number; builderReturn: number; fired: Array<{ line: number; stdout: string[] }> }
+  legs13?: { events: Events; reviewer: string; builder: string; reviewerReturn: number; builderReturn: number; fired: Array<{ line: number; stdout: string[] }> }
 }
 
 const idsOf = (events: Events): { starts: string[]; stopped: string[] } => {
@@ -83,6 +83,7 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
   reg.define(/^that line names no subagent$/, (w: Fx13World) => {
     const line = oneLineBeside(w)
     for (const id of w.x13!.starts) expect(line, `the line names ${id}`).not.toContain(id)
+    // step-lint: allow unearned-absence -- the needle is the composer's own phrase before the named subagents (src/workflow-result-line.ts); tests/mutants/fx13-text-reading.json row "names every subagent that ended with a summary" makes the line carry it
     expect(line).not.toContain('Worth a look')
   })
 
@@ -189,6 +190,7 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
 
   reg.define(/^that line does not name "agent-a02"$/, (w: Fx13World) => {
     const a = (w as Fx13World & { mix13?: Record<string, string> }).mix13!
+    // step-lint: allow unearned-absence -- tests/mutants/fx13-text-reading.json row "names every subagent under no brief that ended with a summary (a run with a worker)" makes the line name it and turns this red
     expect(oneLineBeside(w)).not.toContain(`"${a['default']}"`)
   })
 
@@ -252,11 +254,13 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
     const line = oneLineBeside(w)
     const [attempt] = w.x13!.unstopped
     expect(line).toMatch(new RegExp(`Worth a look: "${attempt}" \\(label "[^"]+"\\) ended without a stop event, its lane empty\\.`))
+    // step-lint: allow unearned-absence -- the needle is the composer's own phrase for a client-stated reason (src/workflow-result-line.ts); tests/workflow-result-line-hook.test.ts finds it in the line of the refused subagent of workflow-subagent-endings
     expect(line).not.toContain("the client stated")
   })
 
   reg.define(/^that line counts (3) ended with a summary and names none of them, "agent-a01" among them$/, (w: Fx13World, _n: unknown) => {
     const line = oneLineBeside(w)
+    // step-lint: allow unearned-absence -- the needle is a started agent's id as the line prints it; tests/mutants/fx13-text-reading.json row "a relaunch's line names the subagents that ended with a summary" makes the line name them and turns this red
     for (const id of w.x13!.stopped) expect(line, `the line names ${id}, which ended with a summary`).not.toContain(`"${id}"`)
   })
 
@@ -272,17 +276,17 @@ export const workflowReadingFx13Definer = (reg: Registry<Fx13World>): void => {
 // registered: today no line is added beside either return (the report).
 export const workflowReadingFx13HeldDefiner = (reg: Registry<Fx13World>): void => {
   const R_LEGS = { version: '2.1.332', file: 'r-legs.ndjson' }
-  const open = async (w: Fx13World): Promise<NonNullable<Fx13World['legs']>> => {
-    if (w.legs) return w.legs
+  const open = async (w: Fx13World): Promise<NonNullable<Fx13World["legs13"]>> => {
+    if (w.legs13) return w.legs13
     const events = recordedSession(R_LEGS.version, R_LEGS.file)
     const typeOf = (t: string): string => String(events.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === t)!['agent_id'])
     const returnOf = (id: string): number => events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith(`<agent-message from="${id}">`))
     const reviewer = typeOf('reviewer'), builder = typeOf('builder')
-    w.legs = { events, reviewer, builder, reviewerReturn: returnOf(reviewer), builderReturn: returnOf(builder), fired: [] }
+    w.legs13 = { events, reviewer, builder, reviewerReturn: returnOf(reviewer), builderReturn: returnOf(builder), fired: [] }
     await openCaptureWorld(w)
     await w.store!.writeBrief('review the login form', { run: 'r1', key: 'login-form', role: 'reviewer', by: 'main' })
     await w.store!.writeBrief('build the login form', { run: 'r1', key: 'login-form', role: 'builder', by: 'main' })
-    return w.legs
+    return w.legs13
   }
 
   reg.define(/^a reviewer leg under the run "r1" and the key "login-form" that the Agent tool starts in the background and that returns within the turn$/, async (w: Fx13World) => {
@@ -298,19 +302,19 @@ export const workflowReadingFx13HeldDefiner = (reg: Registry<Fx13World>): void =
   })
 
   reg.define(/^the reviewer leg finishes and its return reaches the main agent within the turn$/, async (w: Fx13World) => {
-    const l = w.legs!
+    const l = w.legs13!
     l.fired.push(...replayRecordedSession(w, l.events, { lines: (n) => n <= l.reviewerReturn }))
     await drainStaging(w)
   })
 
-  const addedAt = (l: NonNullable<Fx13World['legs']>, line: number): string | null => {
+  const addedAt = (l: NonNullable<Fx13World["legs13"]>, line: number): string | null => {
     const f = l.fired.find((x) => x.line === line)
     const out = f?.stdout.join('').trim() ?? ''
     return out === '' ? null : String(((JSON.parse(out) as Record<string, Record<string, unknown>>)['hookSpecificOutput'] ?? {})['additionalContext'] ?? '')
   }
 
   reg.define(/^the main agent receives, beside the reviewer's return, one added line naming the summary row, its writer "reviewer", the run "r1" and the key "login-form"$/, (w: Fx13World) => {
-    const l = w.legs!
+    const l = w.legs13!
     const added = addedAt(l, l.reviewerReturn)
     expect(added, 'a line beside the reviewer\'s return').not.toBeNull()
     expect(added).toBe(legPointerFor(w.dbPath!, String(l.events[0]!['session_id']), l.reviewer))
@@ -319,13 +323,13 @@ export const workflowReadingFx13HeldDefiner = (reg: Registry<Fx13World>): void =
   })
 
   reg.define(/^the builder leg's return arrives later in the conversation as a notification$/, async (w: Fx13World) => {
-    const l = w.legs!
+    const l = w.legs13!
     l.fired.push(...replayRecordedSession(w, l.events, { lines: (n) => n > l.reviewerReturn && n <= l.builderReturn }))
     await drainStaging(w)
   })
 
   reg.define(/^the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "r1" and the key "login-form"$/, (w: Fx13World) => {
-    const l = w.legs!
+    const l = w.legs13!
     const added = addedAt(l, l.builderReturn)
     expect(added, 'a line beside the builder\'s return').not.toBeNull()
     expect(added).toMatch(/writer "builder", run "r1"/)
