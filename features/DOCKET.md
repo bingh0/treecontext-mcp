@@ -7782,3 +7782,138 @@ D1230 2026-11-27 [V]
   serves: N4
   touches: D5 D18 D20 D73 D82
 # the owner's ruling of 2026-11-27, his words: "dense search is off the table - never worked. we deferred in the sense that it's an open research question if there is any new idea, but it's not planned." Until then the record called it a post-release feature (D73); D73's fence entry and the line of D18 and D20 that said dense "enters (if ever)" or "when dense lands" now read as this row has it
+
+D1275 2026-11-28 [I>V]
+  resp:  the scenario of the client's failure event settling a subagent at once is worded as the recording holds it: the subagent of the Agent tool is refused by the model before its first turn, as the workflow's subagent is, and the client's error for both is `model_not_found`; a failure for a rate limit or a server error of the client's service is not tested, because nobody can make the client send one on demand, and `D607` still says what the journal does with one [I>V]
+  ->     boundary
+  serves: N33 N35
+  touches: D607 D693 D664
+# the interviewer's proposal (the owner's list, item 1.3) accepted by the visionary on 2026-11-28, his words: "i read every single one, and none of them stand out as being unreasonable from your recommendation"; the promise made smaller is the one named: no scenario tests a rate limit or a server error
+
+D1276 2026-11-28 [I>V]
+  resp:  three scenarios of the workflow feature whose only other rows would be at `64` subagents are made small where no smaller row of them runs: a headless session that exits at once, and the notes its subagents have just inserted, is `3` subagents each making `1` tool call and writing "no issues found"; a headless run whose rows are all stored before a later session starts is `1` subagent of `1` call; the rows of a run stored late under load are `3` subagents, one of which made `2` calls at two moments and was stored later; only the size is given up, as `D665` asks for small sizes, and a headless row that still fails because `D513`'s catching up when the result arrives is not built is held as not built [I>V]
+  ->     boundary
+  serves: N33 N37
+  touches: D513 D514 D561 D665 D689
+# the interviewer's proposal (the owner's list, item 1.4, the workflow feature's three rows) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the two rows of the continuity feature that the same item names are that feature's unit's
+
+D1277 2026-11-28 [I>V]
+  resp:  a subagent's remark before its structured reply stays in the scenarios as the lane's history read from the subagent's transcript, and its words are the recording's own, "checking the login form." with the full stop, for the scenario of the structured reply or a plain final message and for the scenario of the last act being a structured reply; the remark is therefore still tested as kept, not only as unknown where the transcript cannot be read, and the structured reply's field and text are those of the same recording [I>V]
+  ->     boundary
+  serves: N33 N36
+  touches: D492 D493 D690 D693
+# the interviewer's proposal (the owner's list, items 1.7 and 2c.4, with ruling 3.3, option B) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation ... all the 3.* all seem important"); the adversarial review of the recommendations (`rulings-attack.md`, 3.3) agrees; the recording is `rec-b6-headless-remark-reply`; `D690` already says the remark is extra detail read from the transcript, so the scenarios' remark is read as that and nothing is built
+
+D1278 2026-11-28 [I>V]
+  resp:  a transcript that holds only a subagent's remark and its reply is made from the client's own transcript of the recording by a committed script that takes lines out, never adds a line and never changes a value of one: it keeps the rows of the client that hold the assistant's text or tool call and leaves out every other row; the fixtures' README names the file as derived and names the script; a control shows that each row of the derived file is a row of the client's, in its order and byte for byte, and that the build reads the same remark from the derived file as from the whole one; this is the one derived file the fixtures commit, and it is committed because the whole transcript holds the owner's own instructions in the rows it carries [I>V]
+  ->     boundary
+  serves: N33 N36
+  touches: D1223 D634 D664 D690 D577
+# the interviewer's proposal (ruling 3.3, option B, under the narrow rule of 3.1 that the adversarial review gave, `rulings-attack.md`: by taking out only, nothing added or changed, a committed script, named as derived, with a control) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation ... all the 3.* all seem important"); the narrow rule's own row, for the field check of the doctor, is the continuity unit's
+
+D1279 2026-11-28 [I>V]
+  resp:  three scenarios of the workflow feature that only tested a size of `64` leave it, because a row of a smaller size of each already runs or a unit test holds the size: the identical call in each lane of `64` subagents (the rows of `2` and `3` of the identical-call outline run), a reader looking at once after the result of `64` subagents (the scenario of `1` subagent and `1` call is that of the result's line, held while `D513`'s catching up is not built), and every row keeping its writer and its time under load at `64` subagents (the rows of `1` and `3` subagents run); these sizes are checked by unit tests only [I>V]
+  ->     boundary
+  serves: N33 N37
+  touches: D665 D689 D509 D510 D513 D514 D560
+# the interviewer's proposal (the owner's list, item 2a, the workflow feature's three) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the other seven of its ten are the reading and continuity units'
+
+D1280 2026-11-28 [I>V] amends D611
+  pre:   a workflow subagent stalls after `4` tool calls and the client starts it again from its prompt; the second attempt ends with a final message [I>V]
+  trig:  an agent reads the workflow's run [I>V]
+  resp:  the stalled attempt reads as ended without a stop event, as `D494` has it, and the second is a subagent of its own with its own lane and summary, the journal claiming no link of its own; where what the client happens to write beside the run shows that the two are one piece of work, as the client's own run file does by giving both the same key and label, the read says so as extra detail that nothing depends on, and says nothing where it does not; no scenario promises the case where nothing joins them, because three tries produced no stall after a tool call and the client's file joined every restart that was recorded; the scenario that reads the joined case stays and is bound [I>V]
+  why:   `4` is `D494`'s example of a lane with rows in it [I>V]
+  sib:   none -- a link between two subagents asserted from a guess, or a failed attempt and its successful retry shown with nothing a reader can use to connect them when the client's own files did, is what this prevents, not a behaviour
+  serves: N33 N35 N36
+  touches: D611 D523 D494 D487 D492 D569 D522 D572 D664
+# the interviewer's proposal (the owner's list, item 2b.4, all three rows, drop the outline) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); restates `D611` whole, its spread leaving with the outline of a stall's restart read as two subagents with nothing joining them; the client facts are `report2-bind-workflows.md` and the recording `workflow-stall-restarts`; the feature's summary no longer says that a restart is two subagents with nothing joining them
+
+D1281 2026-11-28 [I>V]
+  resp:  the scenario of a turn-limited subagent and one that ended before any call is worded as the client did it: the subagent that ended before any call was refused the command it was told to run and so made no call, and the turn-limited subagent's transcript ends with the result of its last tool call, not with an assistant message; neither sends a stop event or a failure event, and neither has a summary row [I>V]
+  ->     boundary
+  serves: N33 N35
+  touches: D494 D693 D664
+# the interviewer's proposal (the owner's list, item 2b.5) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the client facts are those of the recording `r10-unstopped-plus-turn-limited` (a bare `sleep` refused, a turn-limited subagent whose last row is its tool's result)
+
+D1282 2026-11-28 [I>V]
+  resp:  a subagent that is resumed does not stop a second time without a summary of its own: the second stop's lack of a message is not a case the charter promises; it is held by a unit test below the charter, with no scenario row, because four tries ended in the client's refusal to produce it (`TaskStop` on a resumed subagent sends no stop at all) and a payload is never built by hand to show it [I>V]
+  ->     boundary
+  serves: N33 N34
+  touches: D608 D609 D664 D634
+# the interviewer's proposal (the owner's list, item 2b.6) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the recording is `rec-b6-d608-resume-stops-again-4`, kept as a client fact; the unit test is `tests/subagent-resume-second-stop.test.ts`
+
+D1283 2026-11-28 [I>V]
+  resp:  the scenario of a briefed workflow subagent that is asked for a summary of its own and sent back once without it stays held until after `0.1.0-beta.5`, with the scenario of `64` reviewers each sent back once, as `D810` leaves the send-back of an inferred key; nothing is reworded and nothing is dropped [I>V]
+  ->     boundary
+  serves: N33 N27
+  touches: D810 D485 D549 D326 D665
+# the interviewer's proposal (the owner's list, item 2c.1) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the scenario of 64 reviewers is the briefs feature's, whose unit leaves it held
+
+D1284 2026-11-28 [I>V]
+  resp:  the scenario of a resumed subagent keeping one lane and being counted once is about the subagent the Agent tool started alone: the client refuses to resume a subagent of a workflow, so the workflow subagent `a1` leaves it, and `D608`'s clause on a workflow's subagent stays as what the journal would do should the client allow it, with no scenario [I>V]
+  ->     boundary
+  serves: N33 N34
+  touches: D608 D664
+# the interviewer's proposal (the owner's list, item 2c.2) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the client fact is `report2-bind-workflows.md`: the resume of a workflow subagent is refused
+
+D1285 2026-11-28 [I>V]
+  resp:  the scenario that reads a stalled subagent and a subagent that stopped leaving no summary by one test is about those two: the subagent the developer stopped partway, whose stop event came with a final message, leaves it, because a workflow the developer stops gets no result and no stop event for its subagents (`D610`), so what its stop event would carry is not a case the client produces [I>V]
+  ->     boundary
+  serves: N33 N35
+  touches: D536 D610 D664
+# the interviewer's proposal (the owner's list, item 2c.3) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the scenario's title changes with it
+
+D1286 2026-11-28 [I>V]
+  resp:  two scenarios whose Then cannot fail at their own numbers lose that Then, and only from that row: the workflow of `0` subagents is a scenario of its own with no subagent to make calls, so no lane holds calls in it; the history of `1` subagent beside a main agent at work is a scenario of its own with one call, so no calls in the same instant and no order of them are asked of it; the rows of `1` and `3` subagents and of `3` and `4` agents keep what they had [I>V]
+  ->     boundary
+  serves: N33 N34 N39
+  touches: D560 D487 D521 D664
+# the interviewer's proposal (the owner's list, item 2d) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); the outlines of two rows split into scenarios of their own, as `D694` made an outline of one row a scenario
+
+D1287 2026-11-28 [I>V] amends D790
+  pre:   a main agent launches a workflow of `64` subagents and keeps working while they run; all `65` agents write at once, some of the journal's writing falls behind, and one subagent makes `3` tool calls in the same instant [I>V]
+  trig:  the workflow's result has arrived, and a reader rebuilds each agent's history from the store alone [I>V]
+  resp:  every row stands on its own: it carries when its event happened, which agent wrote it, in which lane and of which run, and its content, and nothing about it has to be worked out from its neighbours; the main agent's rows carry no agent id of a subagent as their writer, and their writer is empty, "main" or the name of the worktree it works in, while a subagent's rows name that subagent; a row whose writer was only guessed when it was stored says so beside the writer, in the source of the writer, until the client's own echo corrects it; choosing any one agent's rows and putting them in the order of their times gives that agent's history from its start to its end, for the main agent and for each subagent alike, with no row of the main agent's stamped as a subagent's and none folded into another's; the lanes are laid side by side by their times, and no order is promised or made up between two rows of different agents in the same instant: each row carries the sequence number it was given at capture (`D752`), which is the order of capture and no claim that one of them happened before the other; rows one agent wrote in the same instant read back in the same order every time, and that order claims nothing about which came first; under load the journal may be late and is never incomplete: a row stored late carries the time its event happened, and no row, writer or time is dropped to keep up [I>V]
+  why:   `64` is the size of the largest probe run so far, and `65` is those subagents and the main agent; `3` is the interviewer's example of one agent's calls in one instant [I>V]
+  sib:   D561
+  serves: N33 N34 N39
+  touches: D560 D790 D752 D788 D487 D509 D513 D374 D481 D482 D539 D556 D169 D283 N37
+# the interviewer's proposal (the owner's list, item 3.8, option B) as the adversarial review corrected it (`rulings-attack.md`, 3.8: the plain sentence "no subagent writer" left out the main agent's own notes, stamped "main", and a subagent's note written at a busy moment, stamped "main" with the source "concurrent" until its echo) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); restates `D790` whole with its one sentence about the writer given the rule the history's binding uses; the stamp is not changed
+
+D1288 2026-11-28 [I>V] amends D791
+  pre:   a workflow's run of `8` subagents, `6` with a summary, `2` of those structured replies [I>V]
+  trig:  the developer or an agent exports that run in its default form [I>V]
+  resp:  the export is written as any run's default export is, each subagent's summary in it; the reply says how many subagents' summaries the file holds, that the subagents wrote them and not for a reader, and that they can quote whatever those subagents saw; it is a notice, and nothing has to be acknowledged before the file is written [I>V]
+  why:   `8`, `6` and `2` are the recording `workflow-subagent-endings`, the one run whose summaries include structured replies (read-list item `5`, approved by `D788`) [I>V]
+  sib:   none -- a file of a thousand machine-written replies committed by someone who was told only that it held summaries is what this prevents, not a behaviour
+  serves: N33 N38
+  touches: D791 D740 D589 D788 D732 D665 D586 D567 D302 D300 D492 D177
+# the interviewer's proposal (the owner's list, item 3.9, count all 6 and call them summaries) as the adversarial review corrected it (`rulings-attack.md`, 3.9: a plain final message can quote as much as a structured reply, so all six are counted, and "written for a script" was true of four only) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation"); restates `D791` whole with the sentence of the reply changed; the scenario's title reads "a workflow run's default export of 8 subagents says how many summaries it holds"; the reply's sentence in the build changes with it
+
+D1289 2026-11-28 [I>V]
+  resp:  a lane of a workflow subagent of Claude Code `2.1.332`, read after it ended, holds its tool call rows, then the row of the client's hand-back call, then its summary row, the last the lane holds; the client now ends every subagent by that call, so the sentences of the scenario of a lane queried after its end and of the scenario of each agent's history say so, the history's as "where the client hands its report back by one" [I>V]
+  ->     boundary
+  serves: N33 N34
+  touches: D484 D560 D483 D664
+# the interviewer's proposal (the owner's list, item 3.10) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation ... all the 3.* all seem important"); the bindings already counted the hand-back row
+
+D1290 2026-11-28 [I>V]
+  resp:  the brief of the leg of `D328` that is read as live is the recording's own: its run is "login-rework" and its key "build", as round `3` reworded it, and the brief's words are written through the library and not replayed through the server; the rewording stays [I>V]
+  ->     boundary
+  serves: N27 N33
+  touches: D328 D693 D664
+# the interviewer's proposal (the owner's list, item 3.12, keep) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation ... all the 3.* all seem important"); commit f19fc22 can be reverted alone
+
+D1291 2026-11-28 [I>V]
+  resp:  the scenario of a subagent's prompt kept as extra detail where found is worded as the two real states of one script that computes its prompts: where the client wrote its run record before the result reached the journal, each subagent's prompt is given in the record and the lane shows it, marked as extra detail; where the client was killed before the result and wrote no record, the prompt is found only in the subagent's own transcript, which the journal does not read for it, so the lane says the prompt was not found and the script and the label stay the account of what it was asked; no state has a result and no run record, because the client writes its record before the result reaches the hooks [I>V]
+  ->     boundary
+  serves: N33 N34 N36
+  touches: D533 D522 D572 D693 D664
+# the interviewer's proposal (the owner's list, item 3.15, with the correction of `DECISIONS.md`: reword to the nearest real state, `rec-b6-kill-after-result-3`) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation ... all the 3.* all seem important"); the found half is of `rec-b6-kill-after-result-2`, the same script killed one step later, so the point of the scenario survives
+
+D1292 2026-11-28 [I>V]
+  resp:  the scenario of a leg whose events never show it over says that the leg's client was killed partway, because a subagent has no process of its own and the recording ends it by killing the client, and the leg is a reviewer under the key "login-form", as the recording holds; it no longer names a checkpoint number in effect, because no step reads one [I>V]
+  ->     boundary
+  serves: N27 N28 N32
+  touches: D328 D693 D664
+# the interviewer's proposal (the owner's list, item 3.19, both questions) accepted by the visionary on 2026-11-28 ("none of them stand out as being unreasonable from your recommendation ... all the 3.* all seem important"); `rulings-attack.md` agrees that no Then reads the checkpoint; the recording is `rec-b6-killed-reviewer-then-new-session`
