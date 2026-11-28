@@ -64,6 +64,7 @@ import {
 import { OPENED_BY_KEY, OPENED_VIA_KEY, CLOSED_BY_KEY } from '../../../src/runs.js'
 import { finalMessageOf, turnWindow } from './journal-workflows-fx9.steps.js'
 import { INSTRUCTIONS_CONTENT } from '../../../src/server/installer.js'
+import { CALL_RECORD_WHY } from '../../../src/server/server.js'
 
 const VERSION = '2.1.327'
 
@@ -1130,11 +1131,13 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   })
 
   // ── D796's third edge, kept by D802: an id-less import lands once ──
-  reg.define(/^a store holding the note "no issues found" written by a workflow subagent, the journal not yet having confirmed who wrote it$/, async (w: WorkflowsWorld) => {
+  reg.define(/^a store holding the note "no issues found" written by a workflow subagent in a call with no record of its caller, the journal not yet having confirmed who wrote it$/, async (w: WorkflowsWorld) => {
     await notesOpen(w)
     const r = await notesInsert(w, 0, { echo: false })
     await drainStaging(w)
+    // D1350: the insert carries no id of the client's, so no record told its writer.
     expect(r['writer_src']).toBe('concurrent')
+    expect(r['caller_record']).toBe(CALL_RECORD_WHY.noId)
     expect(notesHeld(w).map((x) => [x.src, x.cls])).toEqual([['concurrent', 'curated_guessed']])
   })
 
