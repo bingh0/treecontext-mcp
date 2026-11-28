@@ -18,13 +18,13 @@
   "note": "fx16-bind, 2026-11-28; D608 Then 1 (one mark in the one lane)"
  },
  {
-  "name": "fx16 D608: a resumed subagent stays settled by its first summary",
+  "name": "fx16 D608: a resumed subagent whose latest life shows no ending reads as ended without a stop event",
   "file": "src/subagent-endings.ts",
-  "find": "if (e.stoppedAt !== null && e.stoppedAt >= life) {",
-  "replace": "if (e.stoppedAt !== null) {",
+  "find": "  return { outcome: OUTCOME_LIVE, ...none }",
+  "replace": "  return { outcome: OUTCOME_NO_STOP, ...none }",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a resumed subagent keeps its one lane and is counted once",
-  "note": "fx16-bind, 2026-11-28; D608 Then 2 (live)"
+  "note": "fx16-bind, 2026-11-28; D608 Then 2 (live). The life guard (stoppedAt >= life) and the UPDATE that clears stopped_at each alone leave the reading live, so neither has a row of its own: the reading's last line has."
  },
  {
   "name": "fx16 D608: the list of lanes counts one more than it lists",
