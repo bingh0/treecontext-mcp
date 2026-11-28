@@ -57,7 +57,7 @@
   "name": "D570 packet: the finding's line names the moment the journal first saw it (S8)",
   "file": "src/field-check.ts",
   "find": "  return `treecontext: ${body}, since ${iso(f.at)}; \\`treecontext doctor\\` has the detail.`",
-  "replace": "  return `treecontext: ${body}, since ${iso(f.lastAt)}; \\`treecontext doctor\\` has the detail.`",
+  "replace": "  return `treecontext: ${body}, since ${iso(f.at + 1)}; \\`treecontext doctor\\` has the detail.`",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a new finding rides once in the next session's packet",
   "note": "fx13-text-continuity, 2026-11-28"
