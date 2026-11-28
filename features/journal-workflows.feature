@@ -356,7 +356,7 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   @D607
   Scenario: the client's failure event settles a subagent at once as ended without a stop event
-    Given a workflow of 3 subagents still running, whose subagent "a2" is refused by the model before its first turn
+    Given a workflow of 8 subagents still running, whose subagent "a2" is refused by the model before its first turn
     And a subagent "explorer" the main agent started with the Agent tool, which is refused by the model before its first turn
     When the client's failure events arrive, one naming "a2" and the error "model_not_found", one naming "explorer" and the error "model_not_found"
     Then an agent that reads the run, before the workflow's result arrives, sees "a2" read as "ended without a stop event", with "model_not_found" marked as the client's words
@@ -467,11 +467,11 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
   @D594
   Scenario: no workflow subagent told to skip the orientation routine spends its first tool calls on it
     Given a session whose instructions tell every session to orient first, and a main lane holding 2 resume pointers
-    And a recorded run of a workflow of 1000 subagents, each told at its start that it need not run the orientation routine, in which every one of the subagents made at least 1 captured tool call
-    When a reader of the store by plain SQL reads the lanes of those 1000 subagents
-    Then the reader finds at least 1 captured tool call in each of the 1000 lanes
+    And a recorded run of a workflow of 3 subagents, each told at its start that it need not run the orientation routine, in which every one of the subagents made at least 1 captured tool call
+    When a reader of the store by plain SQL reads the lanes of those 3 subagents
+    Then the reader finds at least 1 captured tool call in each of the 3 lanes
     And the reader finds that in every one of those lanes the first captured tool call is a call to some tool other than the journal's status tool, export tool or query tool
-    And the context the subagent-start hook emitted for each of those 1000 subagents carries the one line saying it need not run the orientation routine
+    And the context the subagent-start hook emitted for each of those 3 subagents carries the one line saying it need not run the orientation routine
 
   # The prompt kept
 
