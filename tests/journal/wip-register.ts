@@ -755,6 +755,16 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     // (in both recordings the launch's script and the plan mention the
     // searched phrase, which its Given rules out) and reading:365 (no
     // recording holds a workflow a worktree session launched).
+    // Unit fx17-misc (2026-11-28): reading:276 binds from r-search-3. Its
+    // worktree session launched a workflow (`wlive`), so the first half of
+    // reading:365 is now shown (the worktree's main agent searches while two
+    // of its run's subagents work: its own lane, the three lanes holding a
+    // match as breadcrumbs, the count line of 2 lanes with no summary, both not
+    // yet ended: tests/search-caller-recorded-3.test.ts). The scenario stays
+    // held whole: no recording has a default subagent of a worktree session's
+    // run, or an Agent-tool tester, SEARCHING there (r-search-3's `wlive`
+    // subagents only echo), its run is finished and the one lane holding the
+    // match in the Given while the recording's run is still going with three.
     scenarios: [
       // fx17-misc (2026-11-28): the line beside a result naming a subagent that
       // stopped leaving no summary, and a worker still going, binds from two

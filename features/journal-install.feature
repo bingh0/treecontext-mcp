@@ -739,7 +739,7 @@ Feature: Journal install — setup is auditable, reversible, and honest
   # one; PreToolUse must decide a call's permission, so install never
   # wires it.
 
-  @D413
+  @D413 @D1420
   Scenario: install writes Antigravity CLI its own named hook beside the developer's
     Given an Antigravity CLI whose version reads 1.5.3, whose hooks file holds the developer's own named hook for PostToolUse, and a workspace whose `.agents/hooks.json` holds a hook of the developer's
     When install runs
