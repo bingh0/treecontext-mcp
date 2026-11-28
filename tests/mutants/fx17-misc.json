@@ -268,5 +268,41 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "a default subagent's search does not return every default subagent of every workflow",
   "note": "fx17-misc, 2026-11-28; the caller the search is answered as"
+ },
+ {
+  "name": "fx17 r-search-3: the query ignores the call record",
+  "file": "src/server/server.ts",
+  "find": "const stamp = writerStamp(liveCtx, cc, told.caller)",
+  "replace": "const stamp = writerStamp(liveCtx, cc, null)",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; reviewers and the worktree's main agent answered by the time rule"
+ },
+ {
+  "name": "fx17 r-search-3: a default subagent's search reaches its whole run",
+  "file": "src/flat-store.ts",
+  "find": "    return { writers: [role], ids: [...ids] }\n  }\n\n  /** A workflow run's launch as rows",
+  "replace": "    return { writers: [role], ids: [...ids], ...(lane?.run ? { runs: [lane.run] } : {}) }\n  }\n\n  /** A workflow run's launch as rows",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; each reviewer's own row alone"
+ },
+ {
+  "name": "fx17 r-search-3: the breadcrumbs count one lane too many",
+  "file": "src/search-aside.ts",
+  "find": "      e['lanes_holding_a_match'] = r.lanes.length",
+  "replace": "      e['lanes_holding_a_match'] = r.lanes.length + 1",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; the worktree main's trails"
+ },
+ {
+  "name": "fx17 r-search-3: the count line says none of the lanes is not yet ended",
+  "file": "src/search-aside.ts",
+  "find": "${String(live)} of them not yet ended; `",
+  "replace": "${String(0)} of them not yet ended; `",
+  "test": "tests/search-caller-recorded-3.test.ts",
+  "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
+  "note": "fx17-misc, 2026-11-28; the worktree main's count line"
  }
 ]
