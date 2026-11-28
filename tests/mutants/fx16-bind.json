@@ -43,5 +43,14 @@
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a resumed subagent keeps its one lane and is counted once",
   "note": "fx16-bind, 2026-11-28; D608 Then 2 (of)"
+ },
+ {
+  "name": "fx16 D608: the mark of a resume is filed outside the subagent's lane",
+  "file": "src/flat-store.ts",
+  "find": "_writer: writer, _writer_agent_id: o.agentId, _writer_src: 'store',",
+  "replace": "_writer: writer, resumed_agent_id: o.agentId, _writer_src: 'store',",
+  "test": "tests/journal/shards/journal-workflows.test.ts",
+  "filter": "a resumed subagent keeps its one lane and is counted once",
+  "note": "round 8 review, 2026-11-28: reviewer mutant A; the lane query read the mark by a second key"
  }
 ]

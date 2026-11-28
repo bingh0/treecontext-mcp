@@ -267,7 +267,7 @@ export const workflowsFx16Definer = (reg: Registry<WorkflowsWorld>): void => {
     const r = resumeOf(w)
     expect(sql(w, 'SELECT session_id FROM session_registry WHERE agent_id = ?', r.agent), 'one registration of the id').toHaveLength(1)
     const lane = sql<{ kind: string | null; writer: string | null; text: string }>(w,
-      "SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$._writer_agent_id') AS writer, CAST(content AS TEXT) AS text FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? OR json_extract(metadata_json, '$.resumed_agent_id') = ? ORDER BY created_at, rowid", r.agent, r.agent)
+      "SELECT json_extract(metadata_json, '$.kind') AS kind, json_extract(metadata_json, '$._writer_agent_id') AS writer, CAST(content AS TEXT) AS text FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid", r.agent)
     const mark = lane.flatMap((x, i) => (x.kind === RESUMED_KIND ? [i] : []))
     expect(mark, `the one mark of the resume is in the lane: ${JSON.stringify(lane.map((x) => x.kind))}`).toHaveLength(1)
     // The first life's summary is before it, in the same lane.
