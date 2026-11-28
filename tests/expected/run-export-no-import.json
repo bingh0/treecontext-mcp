@@ -30,8 +30,11 @@
       "placed_by": "its start, the one workflow its session could hold it in",
       "prompt": {
         "found": false,
-        "says": "the prompt was not found"
-      }
+        "says": "unknown: the prompt was not found"
+      },
+      "label": "label unknown",
+      "client_status": "unknown",
+      "inner_workflow": "unknown"
     }
   ],
   "outcomes": {
@@ -43,7 +46,10 @@
   "run_file": {
     "mark": "extra detail",
     "from": "the client's run file",
-    "found": false
+    "found": false,
+    "client_status": "unknown",
+    "inner_workflows": "unknown",
+    "lanes_say": "each lane's label, client_status and inner_workflow, where quoted, are the client's words from its run file and run record, extra detail nothing depends on; \"unknown\" (a label: \"label unknown\") where the file cannot be read"
   },
   "node_count": 3,
   "version": 1,
@@ -103,7 +109,7 @@
     "named": [
       {
         "agent_id": "afdf90a08e8a90868",
-        "label": null,
+        "label": "label unknown",
         "outcome": "not yet ended",
         "lane_holds": "its lane is empty",
         "saw": {
@@ -284,8 +290,11 @@
       "placed_by": "its start, the one workflow its session could hold it in",
       "prompt": {
         "found": false,
-        "says": "the prompt was not found"
-      }
+        "says": "unknown: the prompt was not found"
+      },
+      "label": "label unknown",
+      "client_status": "unknown",
+      "inner_workflow": "unknown"
     }
   ],
   "outcomes": {
@@ -297,7 +306,10 @@
   "run_file": {
     "mark": "extra detail",
     "from": "the client's run file",
-    "found": false
+    "found": false,
+    "client_status": "unknown",
+    "inner_workflows": "unknown",
+    "lanes_say": "each lane's label, client_status and inner_workflow, where quoted, are the client's words from its run file and run record, extra detail nothing depends on; \"unknown\" (a label: \"label unknown\") where the file cannot be read"
   },
   "node_count": 3,
   "version": 1,
@@ -357,7 +369,7 @@
     "named": [
       {
         "agent_id": "afdf90a08e8a90868",
-        "label": null,
+        "label": "label unknown",
         "outcome": "not yet ended",
         "lane_holds": "its lane is empty",
         "saw": {

@@ -9,6 +9,15 @@
  * (first shape) or WRITE_EXPECTED_CLEAR (second) set to the file's path. Ids this build
  * mints per run, the moments of the run and the package version are replaced
  * by fixed tokens before the comparison, in both the file and the export.
+ *
+ * Since unit fx10-read (D572, D527) the files also hold what a lane read
+ * and the run's `run_file` say of the client's run record: each lane's
+ * `label` ("label unknown" where it was null), `client_status` and
+ * `inner_workflow`, the run file's `client_status`, `inner_workflows` and
+ * `lanes_say`, and "unknown: the prompt was not found". The files were
+ * remade at that merge and compared line by line with 71e09c5's: those
+ * lines are the whole difference, so a remake in an extract of 71e09c5
+ * needs them added.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
