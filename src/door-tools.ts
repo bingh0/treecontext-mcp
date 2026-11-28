@@ -100,7 +100,7 @@ export function agentMessageFromOf(prompt: unknown): string | null {
   if (!head.startsWith(AGENT_MESSAGE_OPEN)) return null
   const m = /^<agent-message from="([A-Za-z0-9_-]{1,128})">/.exec(head)
   if (!m) return null
-  if (!head.startsWith(AGENT_MESSAGE_FRAME, m[0].length)) return null
+  if (!head.startsWith(AGENT_MESSAGE_FRAME, m.index + m[0].length)) return null
   if (!head.trimEnd().endsWith(AGENT_MESSAGE_CLOSE)) return null
   return m[1]!
 }

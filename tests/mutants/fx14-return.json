@@ -155,7 +155,7 @@
  {
   "name": "fx14-return D1361 [5]: a prompt that begins with the tag is the client's whatever follows it (R-2, the frame)",
   "file": "src/door-tools.ts",
-  "find": "if (!head.startsWith(AGENT_MESSAGE_FRAME, m[0].length)) return null",
+  "find": "if (!head.startsWith(AGENT_MESSAGE_FRAME, m.index + m[0].length)) return null",
   "replace": "if (m === null) return null",
   "test": "tests/agent-message-pointer.test.ts",
   "filter": "a prompt the developer types",

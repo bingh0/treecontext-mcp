@@ -85,6 +85,8 @@ describe('the line beside an Agent-tool subagent\'s `<agent-message>` (D1361)', 
     expect(agentMessageFromOf('<agent-message from="a8356f4e44c6977be"> what did you mean?')).toBeNull()
     expect(agentMessageFromOf('<agent-message from="a8356f4e44c6977be">what?</agent-message>')).toBeNull()
     expect(agentMessageFromOf('see <agent-message from="a8356f4e44c6977be">')).toBeNull()
+    // The whole envelope quoted after other text: the developer's.
+    expect(agentMessageFromOf(`see ${recorded}`)).toBeNull()
     expect(agentMessageFromOf('<agent-message from="a b">')).toBeNull()
     expect(agentMessageFromOf('<task-notification>')).toBeNull()
   })
