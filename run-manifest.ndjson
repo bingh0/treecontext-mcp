@@ -878,8 +878,8 @@
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result of a run of 1 subagents counts 1 with a summary and 0 without a stop [1]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside the result of a run of 3 subagents counts 2 with a summary and 1 without a stop [2]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line says when the run was opened before this session's /clear","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"the lines that never give way stay while the briefs and the named subagents do","status":"unbound"}
-{"file":"features/journal-workflow-reading.feature","title":"the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"the lines that never give way stay while the briefs and the named subagents do","status":"passed"}
+{"file":"features/journal-workflow-reading.feature","title":"the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the list of subagents not yet ended has no number of its own","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the main agent's search returns its own rows and the summaries and points into the trail for the rest","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the packet after a /clear carries a section on the runs still open after the chapter and the bookmark","status":"passed"}
