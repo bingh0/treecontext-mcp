@@ -9,7 +9,7 @@
  *    subagents in the order they started "agent-a01" ("fast", ended before
  *    the /clear), "agent-a02" ("slow1") and "agent-a03" ("slow2"), both
  *    inside `sh pause.sh 90` when /clear is typed. The second run of the
- *    scenario ("r8" with no label known) is dropped (D1380's row follows
+ *    scenario ("r8" with no label known) is dropped (D1383's row follows
  *    D1326): every recorded launch carries a label. The time the journal
  *    last heard from the run is the recording's replay moment, read from
  *    the store's own rows; the clock the scenario once named cannot be in a
@@ -29,6 +29,7 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { type WorkflowReadingWorld } from './journal-workflow-reading.steps.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, RECORDED_HOOK_EVENTS } from '../standins.js'
+import { clockAt, yesterdayLocal } from './journal-workflow-continuity-ends.steps.js'
 import { workflowLaunchOf } from '../../../src/workflow-runs.js'
 
 const CLEARING = { version: '2.1.330', file: 'terminal-clear-with-subagents-running.ndjson' }
@@ -61,11 +62,21 @@ function recordedLabelOf(agentId: string): string {
   throw new Error(`no run journal of the recording starts ${agentId}`)
 }
 
-/** The local time of day as the packet says it (HH:MM). */
-const hhmm = (sec: number): string => {
+/** The moment as the packet says it of a moment on another day than the
+ *  packet's own (YYYY-MM-DD HH:MM, local time). */
+const dayAndTime = (sec: number): string => {
   const d = new Date(sec * 1000)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
+/** The recorded lines before the /clear reach their hooks a minute apart
+ *  from 11:00 yesterday on (item 2 of fx15-rest: the review's mutant R1 read
+ *  the earliest start for the newest event and survived because every event
+ *  was received in one minute, so the first and the last moment printed the
+ *  same). Two moments a minute apart or more can differ in what the packet
+ *  prints. */
+const LINE_GAP_SECONDS = 60
 
 export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void => {
   reg.define(/^the main lane's chapter summary "([^"]+)" and its newest bookmark "([^"]+)"$/, (w: Fx14World, chapter: unknown, bookmark: unknown) => {
@@ -96,7 +107,8 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
     Object.assign(w, { events, run: launch.run, launchSession: String(events[0]!['session_id']), notYetEnded: open })
     await openCaptureWorld(w)
     clientRunFilesBeside(w, CLEARING.version, CLEARING.file)
-    replayRecordedSession(w, events, { lines: (l) => l < clearAt })
+    const from = yesterdayLocal(11)
+    for (let i = 0; i < clearAt; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: clockAt(from + i * LINE_GAP_SECONDS) })
     await drainStaging(w)
     const now = Date.now() / 1000
     await w.store!.insert(c.chapter, { metadata: { next_session: true, _cc_session_id: w.launchSession }, createdAt: now - 600 })
@@ -120,6 +132,10 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
       const regs = db.prepare(`SELECT MAX(MAX(started_at), COALESCE(MAX(resumed_at), 0)) AS at FROM session_registry WHERE agent_id IN (${marks})`).get(...ids) as { at: number | null }
       const heard = Math.max(rows.at ?? 0, regs.at ?? 0)
       expect(heard, 'the store holds a moment the run was heard from').toBeGreaterThan(0)
+      // Heard at the last event of the run, not at its first: the lines are
+      // a minute apart, so the two moments print differently.
+      const first = db.prepare(`SELECT MIN(started_at) AS at FROM session_registry WHERE agent_id IN (${marks})`).get(...ids) as { at: number }
+      expect(heard - first.at, 'the run was heard from over more than a minute after its first start').toBeGreaterThanOrEqual(LINE_GAP_SECONDS)
       c.heard = heard
     } finally { db.close() }
   })
@@ -143,7 +159,7 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
   reg.define(/^the packet names "r7" with "(wclear)", (3) subagents, (1) ended, (2) not yet ended, and last heard from at the moment of the last event the journal received from one of them$/, (w: Fx14World, label: unknown, n: unknown, ended: unknown, pending: unknown) => {
     const line = runLineOf(w)
     expect(line).toContain(`(label "${String(label)}", the client's words)`)
-    expect(line).toContain(`still open: ${String(n)} subagents, ${String(ended)} ended, ${String(pending)} not yet ended, 0 gave no stop; last heard from at ${hhmm(w.c14!.heard!)}.`)
+    expect(line).toContain(`still open: ${String(n)} subagents, ${String(ended)} ended, ${String(pending)} not yet ended, 0 gave no stop; last heard from at ${dayAndTime(w.c14!.heard!)}.`)
   })
 
   reg.define(/^the packet says "agent-a02" and "agent-a03" are "not yet ended"$/, (w: Fx14World) => {
@@ -167,7 +183,7 @@ export const workflowReadingFx14TidyDefiner = (reg: Registry<Fx14World>): void =
     // The client's status word of the recording is "running" and no other
     // word for the run's state stands in the line: its words are the count
     // and the moment.
-    // step-lint: allow unearned-absence -- tests/mutants/fx14-tidy.json row "fx14 D491: the packet's line of a run says the client's status word" makes the line say it and turns this red
+    // step-lint: allow unearned-absence -- tests/mutants/fx15-rest.json row "fx15 D491: the packet's line of a run says its status is unknown" makes the line say "status unknown" and turns this red
     expect(runLineOf(w)).not.toMatch(/\bstatus\b|\bpaused\b|\bwaiting\b|\bcompleted\b/)
   })
 

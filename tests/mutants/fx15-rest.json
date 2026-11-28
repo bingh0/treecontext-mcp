@@ -1,0 +1,162 @@
+[
+ {
+  "name": "fx15 D491: the packet's line of a run reads the earliest start for the newest event heard (review6-tidy R1)",
+  "file": "src/workflow-run-census.ts",
+  "find": "    for (const r of rows) if (ids.has(r.agent) && r.at > best) best = r.at\n  } catch { /* no rows to read: the registrations alone */ }\n  return Number.isFinite(best) ? best : null",
+  "replace": "    for (const r of rows) if (ids.has(r.agent) && r.at > best) best = r.at\n  } catch { /* no rows to read: the registrations alone */ }\n  return Math.min(...lanes.map((l) => l.started_at))",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx15-rest, 2026-11-28; item 2, the replay's lines a minute apart"
+ },
+ {
+  "name": "fx15 D491: the packet's line of a run says its status is unknown (review6-tidy R2)",
+  "file": "src/packet-runs.ts",
+  "find": "still open: ${plural(r.total, 'subagent')}",
+  "replace": "still open, status unknown: ${plural(r.total, 'subagent')}",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the packet after a /clear carries a section on the runs still open",
+  "note": "fx15-rest, 2026-11-28; item 2, the row the step-lint comment of 'carries no status word' cites"
+ },
+ {
+  "name": "fx15 D1350: the call-echo sign compares the agents' writer names, not their ids (review6-insert M2)",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "if (before.src === 'call') result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)",
+  "replace": "if (before.src === 'call') result.callAgreed = before.writer === writer",
+  "test": "tests/writer-heal-call-echo.test.ts",
+  "note": "fx15-rest, 2026-11-28; item 3 N1"
+ },
+ {
+  "name": "fx15 D556: the list ignores the start of the time window",
+  "file": "src/search-aside.ts",
+  "find": "(f.after === undefined || l.started_at >= f.after)",
+  "replace": "(true)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the list of lanes with no summary is a request of its own",
+  "note": "fx15-rest, 2026-11-28; reading:338 bound from five recordings in one store"
+ },
+ {
+  "name": "fx15 D556: the list ignores the end of the time window",
+  "file": "src/search-aside.ts",
+  "find": "(f.before === undefined || l.started_at <= f.before)",
+  "replace": "(true)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the list of lanes with no summary is a request of its own",
+  "note": "fx15-rest, 2026-11-28; reading:338 bound from five recordings in one store"
+ },
+ {
+  "name": "fx15 D556: the list ignores the agent type",
+  "file": "src/search-aside.ts",
+  "find": "(f.agent_type === undefined || l.agent_type === f.agent_type)",
+  "replace": "(true)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the list of lanes with no summary is a request of its own",
+  "note": "fx15-rest, 2026-11-28; reading:338 bound from five recordings in one store"
+ },
+ {
+  "name": "fx15 D556: the list ignores the run",
+  "file": "src/search-aside.ts",
+  "find": "(f.run === undefined || l.run === f.run)",
+  "replace": "(true)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the list of lanes with no summary is a request of its own",
+  "note": "fx15-rest, 2026-11-28; reading:338 bound from five recordings in one store"
+ },
+ {
+  "name": "fx15 D556: the list ignores the outcome",
+  "file": "src/search-aside.ts",
+  "find": "(f.outcome === undefined || l.outcome === f.outcome)",
+  "replace": "(true)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the list of lanes with no summary is a request of its own",
+  "note": "fx15-rest, 2026-11-28; reading:338 bound from five recordings in one store"
+ },
+ {
+  "name": "fx15 D556: the list ignores the label",
+  "file": "src/search-aside.ts",
+  "find": "(f.label === undefined || labelOf(l) === f.label)",
+  "replace": "(true)",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the list of lanes with no summary is a request of its own",
+  "note": "fx15-rest, 2026-11-28; reading:338 bound from five recordings in one store"
+ },
+ {
+  "name": "fx15 D1370: a placement at the packet that fails says nothing (review6-place)",
+  "file": "src/workflow-runs.ts",
+  "find": "    dbg('workflow-runs', 'placement at the packet FAILED \u2014 the lanes stay as they were', { error: err instanceof Error ? err.message : String(err) })\n    return 0",
+  "replace": "    void err\n    return 0",
+  "test": "tests/place-at-packet-debug.test.ts",
+  "note": "fx15-rest, 2026-11-28; item 4"
+ },
+ {
+  "name": "fx15 D539: the briefs never give way to one line",
+  "file": "src/brief-policy.ts",
+  "find": "return total <= room ? b.live : [b.oneLine]",
+  "replace": "return b.live",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the named subagents never give way to counts",
+  "file": "src/packet-runs.ts",
+  "find": "if (lineLen(full) <= room) return full",
+  "replace": "return full",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the named subagents give way too soon",
+  "file": "src/packet-runs.ts",
+  "find": "    if (total <= budget) best = k",
+  "replace": "    if (total <= budget - 40) best = k",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the named subagents give way too late",
+  "file": "src/packet-runs.ts",
+  "find": "    if (total <= budget) best = k",
+  "replace": "    if (total <= budget + 40) best = k",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the lines that never give way are dropped from the packet",
+  "file": "src/checkpoints.ts",
+  "find": "return [...opening, ...kept, ...section, ...tail].join('\\n')",
+  "replace": "return [...opening, ...section, ...tail].join('\\n')",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+ {
+  "name": "fx15 D539: the chapter summary is cut for the packet's limit",
+  "file": "src/checkpoints.ts",
+  "find": "const CHAPTER_LINE_CHARS = 280",
+  "replace": "const CHAPTER_LINE_CHARS = 200",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "the lines that never give way stay",
+  "note": "fx15-rest, 2026-11-28; reading:196 bound from four recordings and a store"
+ },
+{
+ "name": "fx15 D556: the lane list reports a lane's end as its start (review7-rest A)",
+ "file": "src/search-aside.ts",
+ "find": "        ended_at: iso(l.settled_at),",
+ "replace": "        ended_at: iso(l.started_at),",
+ "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+ "filter": "the list of lanes with no summary is a request of its own",
+ "note": "fx15-rest fix round 2, 2026-11-28; the end read as the start, reading:338"
+},
+{
+ "name": "fx15 D556: the lane list reports 1 row for every lane (review7-rest B)",
+ "file": "src/search-aside.ts",
+ "find": "        rows: rows.get(laneRowKey(l)) ?? 0,",
+ "replace": "        rows: 1,",
+ "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+ "filter": "the list of lanes with no summary is a request of its own",
+ "note": "fx15-rest fix round 2, 2026-11-28; a constant for the count of rows, reading:338"
+}
+]

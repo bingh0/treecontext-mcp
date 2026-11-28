@@ -45,6 +45,7 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { forgetDefaultAgents } from './field-check-marks.js'
+import { dbg } from './debug.js'
 import { WORKFLOW_TOOL_NAME, TASK_NOTIFICATION_OPEN, workflowLaunchOf, type WorkflowLaunch } from './door-tools.js'
 import { movedFromOf } from './fork-owner.js'
 import { forkLinkOf, movedNow } from './persistence/fork-links.js'
@@ -1134,7 +1135,10 @@ export function placeAtPacket(db: RegistryHandle, sessionId: string, at: number)
       placed += Number(done.changes ?? 0) > 0 ? 1 : 0
     }
     return placed
-  } catch { return 0 }
+  } catch (err) {
+    dbg('workflow-runs', 'placement at the packet FAILED — the lanes stay as they were', { error: err instanceof Error ? err.message : String(err) })
+    return 0
+  }
 }
 
 /** The Agent tool named the subagent as its own (its return, its

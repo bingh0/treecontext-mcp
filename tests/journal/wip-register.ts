@@ -665,7 +665,9 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
     //    client's own journal.jsonl (`started` carries the agent id) or by
     //    the launch order;
     //  - the lines that never give way (reading:196) and the list of lanes
-    //    with no summary (reading:338): their literal rewordings are not made.
+    //    with no summary (reading:338): reworded under D693 and bound by unit
+    //    fx15-rest (2026-11-28), five recordings in one store for the list,
+    //    four recordings and a store for the packet; both left this list.
     // The count line's outline (D556) left the list: its 349 row was dropped
     // (D1330) and its two other rows, 0|0 and 3|3, were bound already.
     // The charter edit of D693 (2026-11-20) reworded to the recordings the
@@ -743,12 +745,12 @@ export const WHOLE_FEATURE_WIP: WholeFeatureWipRuling[] = [
       // fx14-place (2026-11-28, D1370): the stuck runs bind from
       // stuck-runs-turns, each lane placed by the client's run file at the
       // /clear's packet; left this list.
-      "the lines that never give way stay while the briefs and the named subagents do",
       // The D573 outline became a plain scenario at its row of 1 (D694,
       // D732, 2026-11-20), already bound over workflow-1-subagent-1-call;
       // wholly bound now, it left this list.
       "a default subagent's search does not return every default subagent of every workflow",
-      "the list of lanes with no summary is a request of its own, narrowed by time, type, label, run and outcome",
+      // fx15-rest (2026-11-28): reading:338 reworded to five recordings in one
+      // store and bound; it left this list.
       "the breadcrumbs and the count line go to a session's own agent and to no subagent",
       // fx8-bind-reading (2026-11-27) bound the D567 outline's row 2 (the
       // third launch of workflow-reviewers-one-then-one-then-two, both
