@@ -242,9 +242,15 @@ re-decided, and the previous text is in git history.
   is then tested and fixed. (D665, 2026-11-19)
 - **A lane count of three hundred and forty-nine, five of them without a
   reply** — the row of that size is dropped from the scenarios that say a
-  summary is filled in from the reply it ties to; the smaller rows stay,
-  and the size is a unit test's. Reopens when someone runs at such a size
-  and reports an issue. (D1303, D665, 2026-11-28)
+  summary is filled in from the reply it ties to; the smaller rows went
+  later with the pass itself (the entry below). Reopens when someone runs
+  at such a size and reports an issue. (D1303, D665, 2026-11-28)
+- **An upgrade pass that gives an old subagent's lane its captured reply
+  as its summary** — struck with its scenarios: beta.4 kept a structured
+  reply only as text flattened into its captured tool call, which stays in
+  the subagent's lane and is found by search there; old lanes with no
+  summary stay without one, counted and listed as any such lane. Reopens
+  when a user asks for old replies to be marked. (D1460, D558, 2026-11-28)
 - **Five scenarios of the reading feature at extreme sizes** — the line
   beside a result held under three thousand characters for a run of a
   thousand subagents, the packet counting subagents not yet ended past its
@@ -543,16 +549,15 @@ re-decided, and the previous text is in git history.
   left for a later release. Reopens when a user asks for it or the
   pointer is shown not to be enough. (D899, 2026-11-21)
 - **A run whose session the journal never identified, noticed gone** — in
-  beta.5 such a run reads "not yet known"; settling it as "never
-  identified" would write the client's process onto the run row at the
-  insert and read those rows at every session start, with no recording of
-  the case. Reopens when a recording of the case exists. (D1305, D540,
-  2026-11-28)
-- **A store imported from the machine that ran a session naming the
-  opener of a run read as "never identified"** — held with the sentence of
-  D639 unchanged; whether to match by session id or let an import never
-  change a local run is decided when the recording of a session registered
-  on another machine exists. Reopens then. (D1306, D639, 2026-11-28)
+  beta.5 a workflow's run opened in a session the journal never
+  registered, whose client then went with no end event of that session
+  reaching the journal, reads "not yet known" until evidence names it.
+  How a later build settles it is not decided: the run is opened by a
+  hook, so the server's notice of its own client gone reaches only rows it
+  can prove were its own; a beta.6 design settles only those, after the
+  drain at a session's end, with its route attacked before it is built;
+  writing the client's process onto the run row is one route, not the
+  only one. Reopens in beta.6. (D1305, D1464, D540, 2026-11-28)
 
 ## Named assumptions
 
@@ -1317,10 +1322,12 @@ re-decided, and the previous text is in git history.
   named on every ordinary reply, newest first, while there is room; only
   the lanes that ran around the time of the returned hits named, with a
   count when the search returns nothing. (D556, 2026-11-18)
-- Declined alternatives, summaries for old lanes — old lanes left as they
-  are, only new runs getting the reply as the summary (the visionary's
-  first position); nothing at the upgrade, the doctor counting what could
-  be filled in and the copy run when asked. (D558, 2026-11-18)
+- Declined alternatives, summaries for old lanes — a copy at the upgrade,
+  each old lane given the structured reply its records hold as its
+  summary; nothing at the upgrade, the doctor counting what could be
+  filled in and the copy run when asked. Old lanes are left as they are,
+  only new runs getting the reply as the summary (the visionary's first
+  position, taken up on 2026-11-28). (D558 reversed by D1460, 2026-11-28)
 - Declined alternatives, the order a store can give — one exact order
   across all lanes, any two rows of any two agents comparable (promises an
   order the client's events do not give, and a worker's rows from another
@@ -1387,6 +1394,13 @@ re-decided, and the previous text is in git history.
   the writers, and rows held in memory before they are stored: heard at
   the electives as ideas for a later state, binding nothing. (D562
   reversed by D629, 2026-11-18)
+- Declined alternatives, a deferral ended, an imported store naming the
+  opener of a run read as "never identified" — matched by the session id
+  the file claims, held past beta.5 until a recording of a session on
+  another machine existed; ended on 2026-11-28: a store imported from
+  another machine never changes who this store's own rows say opened or
+  closed a run, its account kept as the file's claim. (D1306 reversed by
+  D1465, as D1462 has it, 2026-11-28)
 
 ## Sanctioned changes
 
