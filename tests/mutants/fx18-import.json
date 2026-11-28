@@ -1,0 +1,190 @@
+[
+ {
+  "name": "fx18-import [1]: the state row is not pushed into the export",
+  "file": "src/flat-store.ts",
+  "find": "    if (stateRow !== null) nodes.push(stateRow)\n",
+  "replace": "",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+  "note": "fx18-import, 2026-11-28; D1482 first Then (in progress when exported, marked as imported): no account reaches the importer"
+ },
+ {
+  "name": "fx18-import [2]: the state word in the importer's read fixed to closed",
+  "file": "src/run-read.ts",
+  "find": "    when_exported: whenExportedWords(f.state),",
+  "replace": "    when_exported: whenExportedWords('closed'),",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+  "note": "fx18-import, 2026-11-28; D1482 first Then (in progress when exported)"
+ },
+ {
+  "name": "fx18-import [3]: the account not marked as the exporter's",
+  "file": "src/run-read.ts",
+  "find": "    account: \"the exporter's\",",
+  "replace": "    account: \"this store's\",",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+  "note": "fx18-import, 2026-11-28; D1482 first Then (as the exporter's account)"
+ },
+ {
+  "name": "fx18-import [4]: the account not marked as imported",
+  "file": "src/run-read.ts",
+  "find": "    marked: 'imported',\n    account:",
+  "replace": "    marked: 'local',\n    account:",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+  "note": "fx18-import, 2026-11-28; D1482 first Then (marked as imported)"
+ },
+ {
+  "name": "fx18-import [5]: the subagents counted from those not yet ended",
+  "file": "src/run-read.ts",
+  "find": "      subagents: census.lanes.length,",
+  "replace": "      subagents: live.length,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+  "note": "fx18-import, 2026-11-28; D1482 second Then (the count as the exporter held it)"
+ },
+ {
+  "name": "fx18-import [6]: the not-yet-ended list emptied in the read",
+  "file": "src/run-read.ts",
+  "find": "    not_yet_ended: f.not_yet_ended.map((s) => ({",
+  "replace": "    not_yet_ended: f.not_yet_ended.filter(() => false).map((s) => ({",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+  "note": "fx18-import, 2026-11-28; D1482 second Then (with s2 among those not yet ended)"
+ },
+ {
+  "name": "fx18-import [7]: the no-summary sentence dropped",
+  "file": "src/run-read.ts",
+  "find": "    ...(live > 0 ? { no_summary:",
+  "replace": "    ...(live < 0 ? { no_summary:",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary",
+  "note": "fx18-import, 2026-11-28; D1482 third Then (s2 has no summary)"
+ },
+ {
+  "name": "fx18-import [8]: a run a harness opened gets a state row (the guard inverted)",
+  "file": "src/flat-store.ts",
+  "find": "    if (c.open !== null) return c.open.metadata[OPENED_VIA_KEY] === OPENED_VIA_WORKFLOW ? c : null",
+  "replace": "    if (c.open !== null) return c",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "a run a harness opened carries no state row",
+  "note": "fx18-import, 2026-11-28; unit: the guard of ownWorkflowCensus"
+ },
+ {
+  "name": "fx18-import [9]: the not-carried read gives a count of 0",
+  "file": "src/run-read.ts",
+  "find": "  carried: false,\n",
+  "replace": "  carried: false,\n  counts: { subagents: 0 },\n",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "a file made before this build",
+  "note": "fx18-import, 2026-11-28; unit: an old file never reads as 0 subagents"
+ },
+ {
+  "name": "fx18-import [10]: the imported account is shown for a run this store owns",
+  "file": "src/flat-store.ts",
+  "find": "    if (this.holdsOwnAccount(this.runCensus(run))) return null\n",
+  "replace": "",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "a round trip",
+  "note": "fx18-import, 2026-11-28; unit: the owner's read has no imported account"
+ },
+ {
+  "name": "fx18-import [11]: run_by reads the closer of an earlier launch's imported close",
+  "file": "src/flat-store.ts",
+  "find": "      if (state === 'open') workflow = { open: true, stopped: null }",
+  "replace": "      if (state === 'never') workflow = { open: true, stopped: null }",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "the same file twice is one account",
+  "note": "fx18-import, 2026-11-28; unit: a relaunch whose old close is in the file names no closer"
+ },
+ {
+  "name": "fx18-import [12]: the gate's count leaves the state row out",
+  "file": "src/flat-store.ts",
+  "find": "      return { nodes: [], total: ids.length + extra + (stateRow !== null ? 1 : 0), innerRuns: [] }",
+  "replace": "      return { nodes: [], total: ids.length + extra, innerRuns: [] }",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "one row, its counts",
+  "note": "fx18-import, 2026-11-28; unit: the whole form's warning states the true size"
+ },
+ {
+  "name": "fx18-import [13]: the row's id made with the moment of the read",
+  "file": "src/run-export.ts",
+  "find": "  const { held_at: _heldAt, ...rest } = f",
+  "replace": "  const rest = f",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "one row, its counts",
+  "note": "fx18-import, 2026-11-28; unit: an unchanged run exported twice is one row"
+ },
+ {
+  "name": "fx18-import [14]: the row's id made without the run's own moments and launches (attack R1)",
+  "file": "src/run-export.ts",
+  "find": "  const { held_at: _heldAt, ...rest } = f",
+  "replace": "  const { held_at: _heldAt, launches: _l, changed_at: _c, ...rest } = f",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "the same file twice is one account",
+  "note": "fx18-import, 2026-11-28; unit: a run back at earlier facts is a new account"
+ },
+ {
+  "name": "fx18-import [15]: the newest account chosen by import order (attack R1)",
+  "file": "src/flat-store.ts",
+  "find": "      if (d > 0 || (d === 0 && a.facts.held_at >= best.facts.held_at)) best = a",
+  "replace": "      if ((a.importedAt ?? 0) >= (best.importedAt ?? 0)) best = a",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "the same file twice is one account",
+  "note": "fx18-import, 2026-11-28; unit: the newest by the run's own moments, not by import order"
+ },
+ {
+  "name": "fx18-import [16]: the owner sends its imported copy beside its own account (attack R4)",
+  "file": "src/flat-store.ts",
+  "find": "      for (let i = ids.length - 1; i >= 0; i--) if (stale.has(ids[i]!)) { held.delete(ids[i]!); ids.splice(i, 1) }\n",
+  "replace": "",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "a round trip",
+  "note": "fx18-import, 2026-11-28; unit: no id twice in the owner's file"
+ },
+ {
+  "name": "fx18-import [17]: this store's own count is not said to be its own beside the account (attack R5)",
+  "file": "src/handoff.ts",
+  "find": "      h['run_read'] = importedState !== null && importedState['counts'] !== undefined ? { ...read.runRead, this_store_only: THIS_STORE_ONLY_WORDS } : read.runRead",
+  "replace": "      h['run_read'] = read.runRead",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "a run that came with its workers",
+  "note": "fx18-import, 2026-11-28; unit: no 0 subagents beside the exporter's account"
+ },
+ {
+  "name": "fx18-import [18]: a resumed subagent not flagged (attack R2)",
+  "file": "src/run-read.ts",
+  "find": "    ...(p.l.resumed_at !== null ? { resumed: true as const } : {}),\n",
+  "replace": "",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "says the summary of an earlier ending crossed",
+  "note": "fx18-import, 2026-11-28; unit (hand census): the resumed wording"
+ },
+ {
+  "name": "fx18-import [19]: lanes not yet known dropped from the account (attack R3)",
+  "file": "src/run-read.ts",
+  "find": "    ...(census.notYetKnown > 0 ? { not_yet_known: census.notYetKnown } : {}),\n",
+  "replace": "",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "says the summary of an earlier ending crossed",
+  "note": "fx18-import, 2026-11-28; unit (hand census): a qualified count stays qualified"
+ },
+ {
+  "name": "fx18-import [20]: a store holding the run by import does not send the account on",
+  "file": "src/run-export.ts",
+  "find": "  WORKFLOW_RUN_STATE_KIND,\n]",
+  "replace": "]",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "another hop",
+  "note": "fx18-import, 2026-11-28; unit: the third store reads the first exporter's account"
+ },
+ {
+  "name": "fx18-import [21]: the holds sentence leaves out the state row",
+  "file": "src/handoff.ts",
+  "find": "    const state = kinds.has(WORKFLOW_RUN_STATE_KIND) ? \", and the run's state as a store held it when it exported it\" : ''",
+  "replace": "    const state = ''",
+  "test": "tests/workflow-export-no-import.test.ts",
+  "note": "fx18-import, 2026-11-28; golden: the holds clause"
+ }
+]
