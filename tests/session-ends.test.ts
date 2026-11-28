@@ -995,6 +995,28 @@ describe('a session ending settles the work it carries across a /clear, by one r
       expect(laneEnd(db, 'h1')).toBe('no-stop')
     })
   })
+  // What the placement trigger still carries once 053 carries every
+  // subagent at its INSERT: a live lane left uncarried under a session its
+  // /clear marked. Migration 050's pass over a line already open carried a
+  // workflow's subagents only (carryHeldWork without agentTool) and marked
+  // the earlier session, so an Agent-tool subagent of it stayed its own;
+  // placed in a run afterwards, it goes with the line (D969).
+  it('D969 placement: a live lane that migration 050\'s pass left with the earlier session it marked is carried when it is placed, and the continuation\'s exit settles it', async () => {
+    const { carryHeldWork } = await import('../src/persistence/session-registry.js')
+    await withDb(async (db) => {
+      session(db, 'S1', 1, { pid: 702 })
+      await lane(db, 'S1', 'u1', 5, false, 'general-purpose')
+      session(db, 'S2', 10, { pid: 702 })
+      db.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run('session_chain:S2', JSON.stringify('S1'))
+      carryHeldWork(db as never, 'S1', 'S2', null)
+      expect(db.prepare("SELECT agent_id, carried_by FROM session_registry WHERE session_id = 'S1' ORDER BY agent_id").all().map((r) => ({ ...r })))
+        .toEqual([{ agent_id: '', carried_by: 'S2' }, { agent_id: 'u1', carried_by: null }])
+      db.prepare("UPDATE session_registry SET workflow_wait = 1 WHERE session_id = 'S1' AND agent_id = 'u1'").run()
+      expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = 'u1'").get()).toEqual({ carried_by: 'S2' })
+      exit(db, 'S2', 20)
+      expect(laneEnd(db, 'u1')).toBe('no-stop')
+    })
+  })
   it('Neon 3 and item 3: a link written late (a start held through an outage) after the earlier session was resumed elsewhere carries only what had begun by the /clear; the resumed session\'s death leaves the live continuation\'s run', async () => {
     await withDb(async (db) => {
       session(db, 'S1', 1, { pid: 702 }); launch(db, 'S1', 5, 't1')
