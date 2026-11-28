@@ -36,12 +36,12 @@
   "note": "fx18-rule, 2026-11-28; D1463 second Then (all 6 captured calls afterwards, each in its subagent's lane)"
  },
  {
-  "name": "fx18 D1463: a subagent's captured call is never staged",
-  "file": "src/hooks/post-tool-use.ts",
-  "find": "  if (stage) {\n    const { content, indexLen, previewLen, priority } = composeToolEntry(tool_name, tool_input, tool_output)",
-  "replace": "  if (stage && payloadWriter(input).agentId === undefined) {\n    const { content, indexLen, previewLen, priority } = composeToolEntry(tool_name, tool_input, tool_output)",
+  "name": "fx18 D1463: the drain drops a subagent's captured call silently, marking it done",
+  "file": "src/server/ingestion.ts",
+  "find": "      if (Date.now() > deadline) break  // yield to event loop\n",
+  "replace": "      if (Date.now() > deadline) break  // yield to event loop\n      if (row.toolUseId && row.role === 'assistant' && String(row.content).includes('Bash')) { processedIds.push(row.id); continue }\n",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a journal that is behind has the subagents' summaries in the store when the result line is put together",
-  "note": "fx18-rule, 2026-11-28; D1463 second Then (no captured call dropped); the Given's count of what waits is the first to see it"
+  "note": "fx18-rule, 2026-11-28; D1463 second Then (no captured call dropped: all 6 afterwards). A drop at one capture site alone is no drop: the PostToolBatch account stages any call its PostToolUse did not, so the row first written here (the hook never staging a subagent's call) survived as an equivalent mutant"
  }
 ]
