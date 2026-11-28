@@ -64,18 +64,18 @@
  },
  {
   "name": "fx18-reading K reading:110: the stop writes no summary row for the builder",
-  "file": "src/hooks/subagent-stop.ts",
-  "find": "kind: internal ? INTERNAL_SUMMARY_KIND : SUBAGENT_SUMMARY_KIND,",
-  "replace": "kind: INTERNAL_SUMMARY_KIND,",
+  "file": "src/flat-store.ts",
+  "find": "            kind: SUBAGENT_SUMMARY_KIND, ...legReturnStamp(this.db, lane), ...this.hooksDoorStamp(lane, 'hooks'), _cc_session_id: ref.sessionId,\n            // A reply held cut",
+  "replace": "            kind: 'note', ...legReturnStamp(this.db, lane), ...this.hooksDoorStamp(lane, 'hooks'), _cc_session_id: ref.sessionId,\n            // A reply held cut",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
   "note": "fx18-reading, 2026-11-28; the store holds its summary row at the stop"
  },
  {
   "name": "fx18-reading K reading:110: the stop's row holds other words than the hand-back",
-  "file": "src/hooks/subagent-stop.ts",
-  "find": "content: marked ?? content,",
-  "replace": "content: 'done',",
+  "file": "src/flat-store.ts",
+  "find": "        summaryId = this.insertDoorRowSync(o.report,\n          {\n            kind: SUBAGENT_SUMMARY_KIND,",
+  "replace": "        summaryId = this.insertDoorRowSync('done',\n          {\n            kind: SUBAGENT_SUMMARY_KIND,",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
   "note": "fx18-reading, 2026-11-28; the row is the words it handed back"
