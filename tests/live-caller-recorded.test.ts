@@ -154,7 +154,14 @@ describe('the seven treecontext calls of live-caller (2.1.332, this build instal
     // Call 3: the main agent's query, made while both subagents work: the main checkout's own lane.
     const main = at(22).reply
     const mainWas = recorded(CALLS[2].id)
-    expect(main['scope'], 'the main agent is told by its record').toEqual(mainWas['scope'])
+    // D1610: the recording was made before the words named the lane's
+    // one-hop reach; this build's words are the recorded ones and that
+    // clause after them, the rest of the block as recorded.
+    const scopeWas = mainWas['scope'] as Record<string, unknown>
+    expect(main['scope'], 'the main agent is told by its record').toEqual({
+      ...scopeWas,
+      searched: `${String(scopeWas['searched'])}; and the entries its live resume pointers and briefs refer to, whichever lane holds them`,
+    })
     expect((main['scope'] as Record<string, unknown>)['lane']).toBe('main')
     // Its two hits are its own prompt and its Workflow call, neither a subagent's note.
     const mainHits = (main['results'] as Array<{ nodeId: string; content: string }>)
