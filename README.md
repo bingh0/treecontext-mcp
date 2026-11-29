@@ -437,7 +437,27 @@ of its own in `~/.claude` that holds them, or Cursor or VS Code, which read
 that file as it is), install writes this build's hooks there too, on a
 fresh install as well, and says so; Claude Code runs a hook that is in two
 of its settings files once. `uninstall` takes the hooks and the skill out
-of both.
+of both. With Cursor or VS Code detected, that copy goes into
+`~/.claude/settings.json` even where you never run Claude Code without the
+variable, whatever VS Code's own Claude-hooks setting says; a Claude Code
+session that does start without it then runs treecontext's hooks with no
+treecontext tools (doctor run without the variable says MCP is not
+configured), until `treecontext install --force --agent claude` is run
+without the variable too. Run `uninstall` with the variable set as your
+sessions set it, as `install`: one run without it still takes the hooks
+out of every settings file install's record names (the files the tool
+approvals went into), but the record names neither the profile's
+`.claude.json` nor its skill, so it leaves that profile's MCP entry and
+skill, and says so, until `uninstall` is run again with the variable set.
+The record names a settings file only where install wrote a tool approval
+into it. Where it wrote none, an uninstall without the variable says
+nothing of that profile: it leaves the profile's hooks too (an install run
+with `--no-tool-approvals`, or into a profile whose settings already
+approved the tools), or, where the profile's settings file is a link to
+one another profile's install approved, takes the hooks out with that file
+and leaves the MCP entry and the skill unsaid. The other way round, an
+uninstall with the variable set after an install without it leaves the MCP
+entry in `~/.claude.json`, and says so.
 
 **Idle compaction.** `treecontext install` turns Claude Code's idle
 compaction off, by writing `"idleCompaction": false` into

@@ -1,0 +1,137 @@
+[
+ {
+  "name": "fx19-install D1540 [1]: install's own filter reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "  const isOwned = ownsClaudeSettingsHook",
+  "replace": "  const isOwned = (cmd: unknown): boolean => (cmd as string).includes(TC_HOOK_PREFIX) && ownsClaudeSettingsHook(cmd)",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "wires Claude Code beside a prompt hook of the developer",
+  "note": "fx19-install, 2026-11-29; C-2 install site (ensureHookEntries); fix round 1: re-aimed at the shared predicate's use (D1544)"
+ },
+ {
+  "name": "fx19-install D1540 [2]: install's legacy strip reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p))))",
+  "replace": "matcher.hooks = matcher.hooks.filter(h => !LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p)))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "wires Claude Code beside a prompt hook of the developer",
+  "note": "fx19-install, 2026-11-29; C-2 install site (legacy strip)"
+ },
+ {
+  "name": "fx19-install D1540 [3]: uninstall reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "matcher.hooks = matcher.hooks.filter(h => !ownsClaudeSettingsHook(h?.command))",
+  "replace": "matcher.hooks = matcher.hooks.filter(h => !((h.command as string).length >= 0 && ownsClaudeSettingsHook(h.command)))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "uninstall takes treecontext's hooks out of a file that also holds a prompt hook",
+  "note": "fx19-install, 2026-11-29; C-2 uninstall site (removeClaudeSettingsHooks); fix round 1: re-aimed at the shared predicate's use (D1544)"
+ },
+ {
+  "name": "fx19-install D1540 [4]: the home file's copy reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "  const isOwned = ownsClaudeSettingsHook",
+  "replace": "  const isOwned = (cmd: unknown): boolean => (cmd as string).includes(TC_HOOK_PREFIX) && ownsClaudeSettingsHook(cmd)",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a prompt hook in ~/.claude/settings.json gets the block beside it",
+  "note": "fx19-install, 2026-11-29; C-2 the D1441 home file; fix round 1: re-aimed at the shared predicate's use (D1544)"
+ },
+ {
+  "name": "fx19-install D1541 [1]: the home file's failure fails the agent",
+  "file": "src/server/installer.ts",
+  "find": "            } catch (e) {\n              const message = redactHome(e instanceof Error ? e.message : String(e))\n              agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })",
+  "replace": "            } catch (e) {\n              throw e\n              const message = redactHome(e instanceof Error ? e.message : String(e))\n              agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a ~/.claude that cannot be written",
+  "note": "fx19-install, 2026-11-29; C-2 the home-file write in its own try"
+ },
+ {
+  "name": "fx19-install D1542 [1]: uninstall skips the files install's record names",
+  "file": "src/server/installer.ts",
+  "find": "          for (const file of Object.keys(writtenApprovals('claude'))) {\n            if (done.has(samePath(file))) continue",
+  "replace": "          for (const file of Object.keys(writtenApprovals('claude'))) {\n            if (done.has(samePath(file)) || true) continue",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
+  "note": "fx19-install, 2026-11-29; C-3 the record's files"
+ },
+ {
+  "name": "fx19-install D1542 [2]: the line about the MCP entry left is not said",
+  "file": "src/server/installer.ts",
+  "find": "            if (leftBehind.length > 0) {",
+  "replace": "            if (leftBehind.length > 0 && false) {",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
+  "note": "fx19-install, 2026-11-29; C-3 the limit said in the run"
+ },
+ {
+  "name": "fx19-install D1542 [3]: the line leaves out the profile's skill",
+  "file": "src/server/installer.ts",
+  "find": "samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md'))",
+  "replace": "samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md')) && false",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
+  "note": "fx19-install, 2026-11-29; C-3 the limit said in the run (the skill)"
+ },
+ {
+  "name": "fx19-install D1543 [1]: the home file's line says the variable was set",
+  "file": "src/server/installer.ts",
+  "find": "too, where install wrote them for the programs that read that file`)",
+  "replace": "too, where install wrote them while CLAUDE_CONFIG_DIR was set`)",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "the uninstall line for the home file",
+  "note": "fx19-install, 2026-11-29; C-N1; fix round 1: the words true both ways (review R1)"
+ },
+ {
+  "name": "fx19-install D1542 [4]: a recorded file that is gone is said to be cleaned",
+  "file": "src/server/installer.ts",
+  "find": "            if (!recorded) continue",
+  "replace": "            if (!recorded && false) continue",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a file install's record names that is gone",
+  "note": "fx19-install, 2026-11-29, fix round 1; review R2 (the reviewer's M1)"
+ },
+ {
+  "name": "fx19-install D1543 [2]: the reverse case's line says the variable was set",
+  "file": "src/server/installer.ts",
+  "find": "too, where install wrote them for the programs that read that file`)",
+  "replace": "too, where install wrote them while CLAUDE_CONFIG_DIR was set`)",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "the other way round",
+  "note": "fx19-install, 2026-11-29, fix round 1; review R1, the reverse case"
+ },
+ {
+  "name": "fx19-install D1543 [3]: the MCP entry left in ~/.claude.json is not said",
+  "file": "src/server/installer.ts",
+  "find": "&& samePath(homeMcp) !== samePath(configPath ?? '') && mcpEntryNamesTreecontext(homeMcp)) {",
+  "replace": "&& samePath(homeMcp) !== samePath(configPath ?? '') && mcpEntryNamesTreecontext(homeMcp) && false) {",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "the other way round",
+  "note": "fx19-install, 2026-11-29, fix round 1; review R1, the line about ~/.claude.json"
+ },
+ {
+  "name": "fx19-install D1544 [1]: the remover knows only this build's command form",
+  "file": "src/server/installer.ts",
+  "find": "typeof cmd === 'string' && (copyOwnedCommand(cmd) ||",
+  "replace": "typeof cmd === 'string' && cmd.includes(' --client ') && (copyOwnedCommand(cmd) ||",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "uninstall takes out the commands a beta.1 to beta.3 install wrote",
+  "note": "fx19-install, 2026-11-29, fix round 1; review N1, an earlier build's command"
+ },
+ {
+  "name": "fx19-install D1544 [2]: install's merge counts a bare tc- as treecontext's",
+  "file": "src/server/installer.ts",
+  "find": "(copyOwnedCommand(cmd) || LEGACY_HOOK_PREFIXES.some(p => cmd.includes(p)))",
+  "replace": "[TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES].some(p => cmd.includes(p))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "install, beside a command of the developer",
+  "note": "fx19-install, 2026-11-29, fix round 1; review N1, at install"
+ },
+ {
+  "name": "fx19-install D1544 [3]: uninstall counts a bare tc- as treecontext's",
+  "file": "src/server/installer.ts",
+  "find": "(copyOwnedCommand(cmd) || LEGACY_HOOK_PREFIXES.some(p => cmd.includes(p)))",
+  "replace": "[TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES].some(p => cmd.includes(p))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "uninstall keeps a command of the developer",
+  "note": "fx19-install, 2026-11-29, fix round 1; review N1, at uninstall"
+ }
+]
