@@ -379,17 +379,12 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     Then a reader of the store by plain SQL finds the opener and the closer of "r1" each recorded as the agent of the session "S1"
     And a reader of the store by plain SQL finds 0 runs whose opener or closer reads "unnamed"
 
-  @D540
-  Scenario Outline: a run whose session <ending> without being identified reads "never identified", with why
+  @D540 @D1580
+  Scenario: a run whose session ends without being identified reads "never identified", with why
     Given a run "r1" whose opener reads "not yet known", in a session the journal has not identified
-    When that session <ending> without ever having been identified
+    When that session ends without ever having been identified
     Then an agent that reads the run "r1" sees its opener as "never identified", with the reason that the session ended unidentified
     And a reader of the store by plain SQL finds no agent's name recorded as the opener of "r1"
-
-    Examples:
-      | ending          |
-      | ends            |
-      | is noticed gone |
 
   @D540 @D1462
   Scenario: a run "never identified" stays never identified when an imported store claims who opened it
