@@ -338,7 +338,7 @@
   "find": "const meta = stampEchoBoundaries(content, landsAsSideCall(landed) ? asSideCall(landed!) : landed)",
   "replace": "const meta = stampEchoBoundaries(content, handoff && landsAsSideCall(landed) ? asSideCall(landed!) : landed)",
   "test": "tests/client-kinds.test.ts",
-  "filter": "a restore (plain import)",
+  "filter": "a restore",
   "note": "fx20-fence, 2026-11-29"
  },
  {
@@ -365,7 +365,7 @@
   "find": "  delete out['next_session']\n  delete out['status']\n",
   "replace": "  void 0\n",
   "test": "tests/client-kinds.test.ts",
-  "filter": "a restore (plain import)",
+  "filter": "a restore",
   "note": "fx20-fence, 2026-11-29"
  },
  {
