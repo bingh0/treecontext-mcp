@@ -399,11 +399,15 @@ export interface RunStateFacts {
   held_at: number
   /** The newest moment the exporting store held of the run (its last
    *  hearing from a subagent, a launch, its close, its leaving the client's
-   *  list), or null: moves whenever the run does, so a run that comes back
+   *  list or being named in it again), or null: moves whenever the run does, so a run that comes back
    *  to earlier facts is a new account (D1525). */
   changed_at: number | null
   /** How many launches of the run the exporting store's journal saw. */
   launches: number
+  /** The newest moment the client's list named the run again after it had
+   *  dropped it (D1550); absent where it never did, so an account of a run
+   *  never dropped has the id an earlier beta.5 build gave it. */
+  named_again_at?: number
   /** The read's own state word (run-read.ts runStateWordOf). */
   state: string
   counts: { subagents: number; ended_with_a_summary: number; stopped_leaving_no_summary: number; ended_without_a_stop_event: number; 'not yet ended': number }

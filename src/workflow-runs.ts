@@ -437,6 +437,27 @@ export function listedWorkflowTasksOf(payload: Record<string, unknown>): string[
  *  applied to since the column was added. */
 export const WORKFLOW_LAUNCH_LIST_SEEN_COLUMN = 'list_seen_at'
 
+/** The moment a launch was last named again after a list dropped it, from
+ *  the trace `noteListedTasks` keeps in `unlisted_by` (`..., named again by
+ *  <event> at <moment>`, the newest relist last), or null where it never
+ *  was. Read only (D1550). */
+export function namedAgainAtOf(unlistedBy: string | null): number | null {
+  if (unlistedBy === null || !unlistedBy.includes(', named again by ')) return null
+  const m = / at (-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)$/.exec(unlistedBy)
+  return m !== null ? Number(m[1]) : null
+}
+
+/** The newest moment any launch of a run was named again after a list
+ *  dropped it, of the launches `inScope` keeps (a namespace's sessions,
+ *  workflow-run-census.ts namespaceOfRun), or null. Read only (D1550): the
+ *  relist moves nothing else a run's census holds. */
+export function runNamedAgainAt(db: ReadHandle, run: string, inScope: (session: string | null) => boolean): number | null {
+  if (!hasLaunches(db)) return null
+  const rows = db.prepare(`SELECT session_id, unlisted_by FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND unlisted_by IS NOT NULL`).all(run) as Array<{ session_id: string | null; unlisted_by: string | null }>
+  const moments = rows.filter((r) => inScope(r.session_id)).flatMap((r) => { const t = namedAgainAtOf(r.unlisted_by); return t !== null ? [t] : [] })
+  return moments.length > 0 ? Math.max(...moments) : null
+}
+
 /** One write transaction on a raw handle (inside a replay its BEGIN and
  *  COMMIT run as a savepoint, hooks/replay-context.ts), or the store's own
  *  where the handle is a Database; session-ends.ts inImmediate's shape,

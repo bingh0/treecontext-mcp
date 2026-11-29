@@ -94,7 +94,7 @@ import {
   workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
-  workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH,
+  workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, runNamedAgainAt,
 } from './workflow-runs.js'
 import { registryChainOf, hasWorkflowPlacement, registryHasColumn } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
@@ -2535,16 +2535,18 @@ export class FlatStore implements MemoryStore {
     })
   }
 
-  /** The newest of them: by the moment the exporting store last held of
-   *  the run, then the moment of its read, then the order they landed;
-   *  never by when they were imported (a teammate can pull an older file
-   *  last). */
+  /** The newest of them: of one exporting store's accounts, the one it
+   *  exported last (the moment of its read: its own clock, D1550); between
+   *  stores, by the moment each last held of the run, then the moment of
+   *  its read; then the order they landed; never by when they were imported
+   *  (a teammate can pull an older file last). */
   private newestImportedRunState(run: string, all = this.importedRunStates(run)): ImportedRunState | null {
     let best: ImportedRunState | null = null
     for (const a of all) {
       if (best === null) { best = a; continue }
-      const d = (a.facts.changed_at ?? -Infinity) - (best.facts.changed_at ?? -Infinity)
-      if (d > 0 || (d === 0 && a.facts.held_at >= best.facts.held_at)) best = a
+      const held = a.facts.held_at - best.facts.held_at
+      const d = a.facts.held_by === best.facts.held_by ? held : (a.facts.changed_at ?? -Infinity) - (best.facts.changed_at ?? -Infinity)
+      if (d > 0 || (d === 0 && held >= 0)) best = a
     }
     return best
   }
@@ -4505,7 +4507,7 @@ export class FlatStore implements MemoryStore {
       for (let i = ids.length - 1; i >= 0; i--) if (stale.has(ids[i]!)) { held.delete(ids[i]!); ids.splice(i, 1) }
     }
     const stateRow = own !== null
-      ? runStateNode(runStateFactsOf(own, exporterName(), Date.now() / 1000), own.openSession ?? own.chain[0] ?? own.lanes[0]?.session_id ?? '') as unknown as ExportedNode
+      ? runStateNode(runStateFactsOf(own, exporterName(), Date.now() / 1000, runNamedAgainAt(this.db, run, namespaceOfRun(this.db, run, this.treeId).session)), own.openSession ?? own.chain[0] ?? own.lanes[0]?.session_id ?? '') as unknown as ExportedNode
       : null
     // A count asks for no content: the ids and the registrations the file
     // would add are all it needs (the gate's `entries`, an empty run).

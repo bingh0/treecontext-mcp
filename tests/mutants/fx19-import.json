@@ -1,0 +1,101 @@
+[
+  {
+    "name": "fx19-import [1]: one store's accounts ordered by changed_at first (gate C-1)",
+    "file": "src/flat-store.ts",
+    "find": "      const d = a.facts.held_by === best.facts.held_by ? held : (a.facts.changed_at ?? -Infinity) - (best.facts.changed_at ?? -Infinity)",
+    "replace": "      const d = (a.facts.changed_at ?? -Infinity) - (best.facts.changed_at ?? -Infinity)",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "named the run again",
+    "note": "fx19-import, 2026-11-29; D1550: of one exporting store's accounts, the one it exported last is read"
+  },
+  {
+    "name": "fx19-import [2]: the relist moment left out of changed_at (gate C-1)",
+    "file": "src/run-read.ts",
+    "find": "census.closedAt, census.unlistedAt, namedAgainAt].filter",
+    "replace": "census.closedAt, census.unlistedAt].filter",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "named the run again",
+    "note": "fx19-import, 2026-11-29; D1550: a relist moves the account's changed_at"
+  },
+  {
+    "name": "fx19-import [3]: the relist moment not given to the state row (gate C-1, the id)",
+    "file": "src/flat-store.ts",
+    "find": "Date.now() / 1000, runNamedAgainAt(this.db, run, namespaceOfRun(this.db, run, this.treeId).session))",
+    "replace": "Date.now() / 1000, null)",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "the third account lands",
+    "note": "fx19-import, 2026-11-29; D1550: an export after a relist is a new account, not the first one's id"
+  },
+  {
+    "name": "fx19-import [4]: named_again_at dropped from the facts",
+    "file": "src/run-read.ts",
+    "find": "    ...(namedAgainAt !== null ? { named_again_at: namedAgainAt } : {}),",
+    "replace": "    // named_again_at dropped",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "named the run again",
+    "note": "fx19-import, 2026-11-29; D1550: the moment is in the facts"
+  },
+  {
+    "name": "fx19-import [5]: named_again_at written on a run never named again (the earlier id kept)",
+    "file": "src/run-read.ts",
+    "find": "    ...(namedAgainAt !== null ? { named_again_at: namedAgainAt } : {}),",
+    "replace": "    named_again_at: namedAgainAt as number,",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "the third account lands",
+    "note": "fx19-import, 2026-11-29; D1550: a run never dropped keeps the id an earlier beta.5 build gave it"
+  },
+  {
+    "name": "fx19-import [6]: a trace never named again read as a relist",
+    "file": "src/workflow-runs.ts",
+    "find": "  if (unlistedBy === null || !unlistedBy.includes(', named again by ')) return null",
+    "replace": "  if (unlistedBy === null) return null",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "the relist moment is read",
+    "note": "fx19-import, 2026-11-29; D1550: only a launch named again has the moment"
+  },
+  {
+    "name": "fx19-import [7]: the first relist of a trace read, not the newest",
+    "file": "src/workflow-runs.ts",
+    "find": "  const m = / at (-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)$/.exec(unlistedBy)",
+    "replace": "  const m = /named again by \\S+ at (-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)/.exec(unlistedBy)",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "the relist moment is read",
+    "note": "fx19-import, 2026-11-29; D1550: the newest relist is the trace's last"
+  },
+  {
+    "name": "fx19-import [8]: the not-carried words of the first build (gate C-4)",
+    "file": "src/run-read.ts",
+    "find": "  says: \"the file this run was imported from did not carry the run's state (only the run's own export, made by the store the run ran in, \"\n    + 'makes an account of it; any other file, a whole-journal file or backup among them, carries only an account its store had imported, '\n    + 'and a file an earlier build made carries none): '",
+    "replace": "  says: \"the file this run was imported from did not carry the run's state (a file an earlier build made, or a file from a store \"\n    + 'that held the run only by such a file): '",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "a whole-journal file and a backup",
+    "note": "fx19-import, 2026-11-29; D1551: the words true of every file without the row"
+  },
+  {
+    "name": "fx19-import [9]: the not-carried words of fix round 0, a whole-journal file or backup said to carry none (review11 R-1)",
+    "file": "src/run-read.ts",
+    "find": "  says: \"the file this run was imported from did not carry the run's state (only the run's own export, made by the store the run ran in, \"\n    + 'makes an account of it; any other file, a whole-journal file or backup among them, carries only an account its store had imported, '\n    + 'and a file an earlier build made carries none): '",
+    "replace": "  says: \"the file this run was imported from did not carry the run's state (only the run's own export carries it, from a store that \"\n    + 'held an account of the run: a whole-journal file or backup carries none, and neither does a file an earlier build made): '",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "carry it on, and a third store",
+    "note": "fx19-import fix round 1, 2026-11-29; D1551: a store's whole-journal file or backup carries on an account it imported"
+  },
+  {
+    "name": "fx19-import [10]: the relist moment read across namespaces (review11 R-A)",
+    "file": "src/workflow-runs.ts",
+    "find": "  const moments = rows.filter((r) => inScope(r.session_id)).flatMap(",
+    "replace": "  const moments = rows.flatMap(",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "in another namespace",
+    "note": "fx19-import fix round 1, 2026-11-29; D1550: a launch of another namespace moves no account of this one (attack trap 6)"
+  },
+  {
+    "name": "fx19-import [11]: the oldest relist of a run's launches read, not the newest (review11 R-C)",
+    "file": "src/workflow-runs.ts",
+    "find": "  return moments.length > 0 ? Math.max(...moments) : null",
+    "replace": "  return moments.length > 0 ? Math.min(...moments) : null",
+    "test": "tests/workflow-run-imported-relist.test.ts",
+    "filter": "the newest relist of any of a run",
+    "note": "fx19-import fix round 1, 2026-11-29; D1550: a relaunched run's newest relist moves its account"
+  }
+]
