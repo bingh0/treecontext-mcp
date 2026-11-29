@@ -233,7 +233,7 @@ describe('D1544: treecontext\'s hooks known by what treecontext writes', () => {
     expect(tcCommands(settings)).toEqual([])
   }, 180_000)
 
-  it('install keeps a command of the developer\'s that contains tc-, in the matcher install writes its own Stop hook into', () => {
+  it('install, beside a command of the developer\'s that contains tc-, keeps it in the matcher install writes its own Stop hook into', () => {
     const { home, proj } = mkHome()
     const settings = join(home, '.claude', 'settings.json')
     writeFileSync(settings, JSON.stringify({ hooks: { Stop: [{ hooks: [DEV_HOOK] }] } }, null, 2))
