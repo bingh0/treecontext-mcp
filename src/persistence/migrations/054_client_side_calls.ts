@@ -1,7 +1,7 @@
 import type { Migration } from '../migrations.js'
 import { hasTable } from './guards.js'
 import { HANDOFF_LANE_PREFIX, SUBAGENT_SUMMARY_KIND } from '../../handoff.js'
-import { AGENT_WRITER_PREFIX, CLIENT_SIDE_CALL_KIND, CLIENT_WRITER, INTERNAL_SUMMARY_KIND } from '../session-registry.js'
+import { AGENT_WRITER_PREFIX, CLIENT_SIDE_CALL_KIND, CLIENT_WRITER, FENCED_INDEX_DDL, INTERNAL_SUMMARY_KIND } from '../session-registry.js'
 
 /** A key of the row's own metadata, or, on a handoff lane where the
  *  importer kept the sender's stamps as the file's claims (handoff.ts
@@ -53,11 +53,13 @@ const IN_HANDOFF_LANE = `substr(COALESCE(session_key, ''), 1, ${HANDOFF_LANE_PRE
 //     compaction summarizer's stop among them) becomes `client-side-call`.
 // Only `kind` (and pass 1's writer) change: the content's bytes, the index,
 // the ids and every other key are untouched. This migration CHANGES ROWS
-// ALREADY IN A STORE. Runs once by its version.
+// ALREADY IN A STORE. Then the fence's partial index (idx_nodes_fenced,
+// D1615): the rowids of the fenced rows, so the fence every reader ANDs
+// reads them by the index. Runs once by its version.
 const migration: Migration = {
   version: 54,
   kind: 'additive',
-  description: "Fence the client's own side calls a store holds: untyped, unregistered subagent reports (handoff lanes too) and every internal summary become kind client-side-call (D1618)",
+  description: "Fence the client's own side calls a store holds: untyped, unregistered subagent reports (handoff lanes too) and every internal summary become kind client-side-call (D1618); add idx_nodes_fenced (D1615)",
   up(db) {
     if (!hasTable(db, 'nodes')) return
     db.prepare(
@@ -70,6 +72,7 @@ const migration: Migration = {
       `UPDATE nodes SET metadata_json = json_set(metadata_json, '$.kind', ?)
         WHERE CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.kind') = ? ELSE 0 END`,
     ).run(CLIENT_SIDE_CALL_KIND, INTERNAL_SUMMARY_KIND)
+    db.exec(FENCED_INDEX_DDL)
   },
 }
 

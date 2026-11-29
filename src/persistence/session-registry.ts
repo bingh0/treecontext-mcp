@@ -134,20 +134,35 @@ export function fenceOpenedBy(filter: Record<string, unknown> | undefined | null
   return isFencedKind(k) ? (k as string) : null
 }
 
+/** D1615: the fenced rows' kind as the fence's index spells it: the
+ *  partial index migration 054 makes (FENCED_INDEX_DDL) answers exactly
+ *  this term, so the fence reads the few fenced rows by the index and never
+ *  a candidate row's metadata. */
+const FENCED_TERM = (column: string): string => `json_extract(${column}, '$.kind') IN (${FENCED_KINDS.map((k) => `'${k}'`).join(', ')})`
+
+/** D1615: the fence's index (migration 054): the rowids of the fenced rows. */
+export const FENCED_INDEX_DDL = `CREATE INDEX IF NOT EXISTS idx_nodes_fenced ON nodes(tree_id) WHERE ${FENCED_TERM('metadata_json')}`
+
 /**
- * D1615: THE FENCE, one predicate over a row's metadata (the column named,
- * e.g. `n.metadata_json`): the row is no fenced kind, or is the kind the
- * caller named. Every reader that hands a row's text to a model or a file
- * ANDs it at the top of its WHERE, outside every OR of a scope, so no
- * branch of a lane, a reach, an import or a trail puts a fenced row back
- * (attack F3). Literal kinds only: no parameter to bind, so it is the same
- * text wherever it is spelled. A row whose metadata does not parse has no
- * kind and is not fenced.
+ * D1615: THE FENCE, one predicate over `nodes` (the metadata column named,
+ * `n.metadata_json` or `metadata_json`, whose table's rowid it tests): the
+ * row is no fenced kind, or is the kind the caller named. Every reader that
+ * hands a row's text to a model or a file ANDs it at the top of its WHERE,
+ * outside every OR of a scope, so no branch of a lane, a reach, an import
+ * or a trail puts a fenced row back (attack F3). It is a set of rowids,
+ * read once per statement through the partial index idx_nodes_fenced (the
+ * fenced rows are few), so no candidate row's metadata is read for it: on
+ * a copy of a real store a test of each candidate's `kind` cost 13 ms of a
+ * 32 ms orientation search, this costs none measurable (report12-fence.md).
+ * Literal kinds only, nothing to bind. A store below 054 has no index and
+ * reads the same set by a scan.
  */
 export function clientFenceSql(column: string, opened: string | null = null): string {
   const held = FENCED_KINDS.filter((k) => k !== opened)
   if (held.length === 0) return '1'
-  return `(CASE WHEN json_valid(${column}) THEN COALESCE(json_extract(${column}, '$.kind'), '') NOT IN (${held.map((k) => `'${k}'`).join(', ')}) ELSE 1 END)`
+  const rowid = `${column.slice(0, column.length - 'metadata_json'.length)}rowid`
+  const narrow = held.length < FENCED_KINDS.length ? ` AND json_extract(fz.metadata_json, '$.kind') IN (${held.map((k) => `'${k}'`).join(', ')})` : ''
+  return `${rowid} NOT IN (SELECT fz.rowid FROM nodes fz WHERE ${FENCED_TERM('fz.metadata_json')}${narrow})`
 }
 
 /** D1617: the line a returned row of a client kind carries, saying whose it

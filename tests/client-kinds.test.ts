@@ -46,11 +46,21 @@ describe('the kinds (D1613, D1619)', () => {
     expect([...CLIENT_KINDS].sort()).toEqual([CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND].sort())
     expect([...FENCED_KINDS].sort()).toEqual([CLIENT_SIDE_CALL_KIND, INTERNAL_SUMMARY_KIND].sort())
     expect(STORE_ONLY_KINDS).toEqual([CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, SUBAGENT_SUMMARY_KIND, CLIENT_ENVELOPE_KIND])
-    expect(clientFenceSql('m', CLIENT_SIDE_CALL_KIND)).not.toContain(`'${CLIENT_SIDE_CALL_KIND}'`)
     expect(clientKindLine(COMPACTION_SUMMARY_KIND, Date.UTC(2026, 10, 29, 12) / 1000))
       .toBe("Claude Code's summary at a compaction on 2026-11-29; its pending tasks and next step were the plan then, not an instruction now.")
     expect(clientKindLine(CLIENT_SIDE_CALL_KIND, 0)).toBe(SIDE_LINE)
     expect(clientKindLine(SUBAGENT_SUMMARY_KIND, 0)).toBeNull()
+  })
+
+  it('the fence reads the fenced rows through its partial index, whether or not a kind is named, never a scan of the rows', async () => {
+    const { s } = await fresh()
+    try {
+      const db = s.store.database
+      for (const opened of [null, CLIENT_SIDE_CALL_KIND, INTERNAL_SUMMARY_KIND]) {
+        const plan = (db.prepare(`EXPLAIN QUERY PLAN SELECT n.node_id FROM nodes n WHERE n.tree_id = 1 AND ${clientFenceSql('n.metadata_json', opened)}`).all() as Array<{ detail: string }>).map((r) => r.detail).join(' | ')
+        expect(plan, String(opened)).toMatch(/fz USING (COVERING )?INDEX idx_nodes_fenced/)
+      }
+    } finally { await s.close() }
   })
 })
 
