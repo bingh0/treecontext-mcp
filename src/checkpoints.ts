@@ -645,7 +645,7 @@ export function buildClearPacket(
   db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = [], runs?: PacketRunsPlacement,
   /** D892: where the chain holds no chapter summary, the line said in place
    *  of "no chapter summary exists" (a copy's pointer to its original's). */
-  opts: { noChapterLine?: string } = {},
+  opts: { noChapterLine?: string; recordLine?: string } = {},
 ): ClearPacket {
   // The chain's root names "this session" for the once-a-day nudge: every
   // clear mints a new id, and a mark keyed on the newest would never be
@@ -700,6 +700,11 @@ export function buildClearPacket(
   lines.push(...turnLines(turns))
 
   lines.push(...handoffLines(db, nowSec))
+  // D1644: the caller's line that a record authorises nothing new, after
+  // everything the packet hands the agent and before the closing reminder
+  // (session-start.ts passes record-guidance.ts PACKET_RECORD_LINE; this
+  // module, which the stop hook loads, imports nothing more for it).
+  if (opts.recordLine !== undefined) lines.push(opts.recordLine)
 
   if (chapter) {
     lines.push(CHAPTER_HOWTO)

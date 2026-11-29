@@ -29,6 +29,7 @@ import { openRunsOf } from '../src/packet-runs.js'
 import { briefsForPacket } from '../src/brief-policy.js'
 import { buildClearPacket, SESSION_LINK_PREFIX, PACKET_BUDGET_CHARS } from '../src/checkpoints.js'
 import { SOURCE_BUDGETS } from '../src/hooks/shared.js'
+import { PACKET_RECORD_LINE } from '../src/record-guidance.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -519,7 +520,8 @@ describe('a packet of exactly its limit is over it and gives way (D630), tested 
     if (events === null) bare = budgetedOf(fire()).length
     else {
       const db = new DatabaseSync(w.dbPath!, { readOnly: true })
-      try { bare = buildClearPacket(db as never, [sessionId], Date.now() / 1000, '2026-11-20', [], undefined).text.length } finally { db.close() }
+      // D1644: as the hook builds it, with the line that a record authorises nothing new.
+      try { bare = buildClearPacket(db as never, [sessionId], Date.now() / 1000, '2026-11-20', [], undefined, { recordLine: PACKET_RECORD_LINE }).text.length } finally { db.close() }
       const open = openRunsOf(new DatabaseSync(w.dbPath!, { readOnly: true }) as never, null, [sessionId])
       bare = bare + sizeOfLines(composeRunsSection(open, Infinity, Date.now() / 1000))
     }

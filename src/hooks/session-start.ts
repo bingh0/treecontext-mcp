@@ -991,7 +991,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // to its chapter as of then.
             const history = clearPacketHistoryOf(db, chain)
             const pointer = copyPointerOf(db, chain) ?? (history.cut !== null ? copyChapterPointerLine(history.cut.origin, history.cut.at, originChapterAsOfFork(db, history.cut.origin, history.cut.at), 'branch') : null)
-            const packet = buildClearPacket(db, history.chain, now.getTime() / 1000, localDate, kept, runsPlacement, pointer !== null ? { noChapterLine: pointer } : {})
+            const packet = buildClearPacket(db, history.chain, now.getTime() / 1000, localDate, kept, runsPlacement, { ...(pointer !== null ? { noChapterLine: pointer } : {}), ...(isCodexHook() ? {} : { recordLine: PACKET_RECORD_LINE }) })
             carriedFound = true
             if (packet.nudged) {
               // Neon 8: the root the packet's nudge read is the one marked.
@@ -1057,7 +1057,12 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             dbg('hook:session-start', 'what went with a branch could not be read — not said', { error: messageOf(err) })
           }
         }
-        payload = [...went, ...own, ...kept, ...(rest ? [rest] : [])].join('\n')
+        // D1644: at a fresh start, one line says that a record authorises
+        // nothing new, after the lane's own lines and before the rest
+        // (record-guidance.ts); a /restart's agent keeps its conversation
+        // and is told nothing more, and Codex CLI's start is left as it was.
+        const record = source === 'startup' && !restart && !isCodexHook() ? [PACKET_RECORD_LINE] : []
+        payload = [...went, ...own, ...kept, ...record, ...(rest ? [rest] : [])].join('\n')
         // D373: the self lines stay outside the start's budget, so the
         // briefs' room below is not taken by them.
         selfChars = own.length > 0 ? own.join('\n').length + 1 : 0
@@ -1070,13 +1075,6 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         const room = packetRoom(SOURCE_BUDGETS[source]) - (payload.length - selfChars)
         payload = [payload, ...liveBriefLinesWithin(briefs, room)].filter((l) => l !== '').join('\n')
       }
-      // D1644: at startup and after /clear, one line says that a record
-      // authorises nothing new, worded so that it does not disown the
-      // chapter or bookmark the agent resumes from (record-guidance.ts).
-      // Last, after the briefs' room was measured; a /restart's agent keeps
-      // its conversation and is told nothing more. Claude Code's packet
-      // alone: Codex CLI's start is left as it was.
-      if ((source === 'startup' || source === 'clear') && !restart && !isCodexHook()) payload = [payload, PACKET_RECORD_LINE].filter((l) => l !== '').join('\n')
       // The upgrade's window, told once (door-wait.ts): how many events
       // waited and were replayed, how many could not be, and the gap rows.
       // A held start says why it waits instead, so the report stays for the
