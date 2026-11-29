@@ -4,7 +4,7 @@
 
 Claude Code is the **verified reference platform** — the only platform
 whose capture adapter has passed a live-payload verification pass
-(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Eleven hook events
+(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Twelve hook events
 are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 
 | Event | Matcher | Scripts run |
@@ -22,8 +22,8 @@ are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 | `SessionEnd` | none (`timeout` 15 s) | `tc-session-end` |
 | `StopFailure` | none | `tc-stop-failure` |
 
-Ten wrapper scripts back them, and `tc-agy` beside them for Antigravity
-CLI (`CLAUDE_HOOK_SCRIPTS`): nine dispatchers plus the static
+Eleven wrapper scripts back them, and `tc-agy` beside them for Antigravity
+CLI (`CLAUDE_HOOK_SCRIPTS`): ten dispatchers plus the static
 `tc-session-reminder`; `tc-post-tool-use` serves the three tool events,
 by the payload's `hook_event_name`. `SessionEnd` (the session's end and
 the reason the client gave, D519, D637) and `StopFailure` (a turn that
@@ -66,7 +66,7 @@ That is the whole setup. The installer (`src/server/installer.ts`):
   Node floor and run this package), falling back to runtime resolution (PATH → nvm/fnm → the
   install-time interpreter) if that one ever disappears, and dispatch
   `treecontext hook <event>`;
-- registers all eleven events in `~/.claude/settings.json`
+- registers all twelve events in `~/.claude/settings.json`
   (`$CLAUDE_CONFIG_DIR/settings.json` when a launcher relocates the config
   directory, as Claude Code then reads it), merging with
   your existing hooks rather than overwriting them (treecontext's own

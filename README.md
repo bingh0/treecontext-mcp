@@ -231,6 +231,12 @@ re-run it, Claude Code keeps summarising idle sessions.
   you set keeps its value.
 - `treecontext doctor` gains rows for what this build keeps (§8, "What
   the doctor says of workflows").
+- **If a launcher sets `CLAUDE_CONFIG_DIR` for your sessions,** run
+  `treecontext install --force` with the variable set as each profile
+  sets it, once for each profile, and run `treecontext doctor` the same
+  way: with the variable unset, both read and write `~/.claude` and
+  report nothing wrong, while the profile's sessions read none of this
+  build's hooks (§3, "A relocated config directory").
 
 **Upgrading to `0.1.0-beta.4`.** Re-run `treecontext install`. What an
 upgrade changes:
@@ -423,10 +429,15 @@ and a backup that cannot be made refuses the write.
 (multi-profile launchers set it per profile), Claude Code reads its
 settings, its skills and `.claude.json` from that directory, and install
 writes them there: run install with the variable set as your sessions set
-it. A `settings.json` there that is a link to a shared file is written
-where it points, and stays a link; where the file it points to cannot be
+it. A file install writes (a `settings.json` there, a client's JSON MCP
+configuration, an instruction file, the skill)
+that is a link to a shared file is written where it points, and stays a
+link; where the file it points to cannot be
 written, install replaces the link with a plain file holding the merged
-content, as it did before, and names the link and where it pointed. An
+content, as it did before, and names the link and where it pointed. A
+TOML file install writes (Codex CLI's `config.toml`, treecontext's own
+`config.toml`) that is a link is written where it points too; where that
+file cannot be written, install refuses the write and says why. An
 install before 0.1.0-beta.5 wrote the hooks, the tool approvals and the
 skill to `~/.claude` instead, which such a session never reads, so nothing
 was captured: doctor names it (`Claude Code: config directory`) with
@@ -775,7 +786,7 @@ once. treecontext journals it as one run with a lane for each subagent,
 so that one search or one read can tell what the workflow did, and so
 that a session after a `/clear` can say what each subagent was doing.
 The journal records workflows from Claude Code only (checked against
-recorded sessions of 2.1.327, 2.1.328 and 2.1.330). Nothing here needs setup
+recorded sessions of 2.1.327, 2.1.328, 2.1.330 and 2.1.332). Nothing here needs setup
 beyond `treecontext install`: the hooks it writes do the capturing.
 
 **What the journal keeps.**
@@ -960,9 +971,10 @@ registration keeps the parent its ticket declared, unchanged.
 **Limits.** The journal has not caught up when a workflow's result
 arrives, or when its session exits right after it: what was captured in
 the last seconds waits in the store and becomes rows at the next drain of
-any treecontext server open on that store (a Claude Code session's server
-drains every session's events every 5 seconds), or, where none is open,
-when the next one starts. Nothing is lost, and each row keeps the moment
+any capturing treecontext server open on that store (Claude Code's, or
+Codex CLI's or Antigravity CLI's with their hooks installed; a Claude Code
+session's server drains every session's events every 5 seconds), or,
+where none is open, when the next capturing one starts. Nothing is lost, and each row keeps the moment
 its event was captured, but a reader who looks at once may not find a
 subagent's last tool calls, the result's prompt or the last reply. A
 workflow subagent under a brief is sent back once for its checkpoint only
@@ -1578,7 +1590,10 @@ place in the system temp directory), named by the client's id for the
 call. It holds the session id, the calling agent's id and type, the tool's
 name and the moment, never what the call asked. The server reads it when
 the call arrives and deletes it; one that no call read (a call you denied,
-or a session that crashed) is deleted after a day.
+or a session that crashed) is deleted once it is a day old, by the next
+sweep of that store (a server open on the store sweeps it; so does about
+one record write in a hundred there), so one written beside a store no
+server opens can stay longer.
 
 **Workflow run archives (beta.5):** when the store is over the number of
 captured entries it keeps or over its byte budget, the captured tool

@@ -1,0 +1,247 @@
+/**
+ * The release's own papers held against the build and against each other
+ * (the second gate's reader D-words, rows D-words-1 to D-words-6, and the
+ * rows of A-caller, B-sessions and C-install-handoff that are words only).
+ * Static: reads files, runs no hook and opens no store. Started from the
+ * gate's probe zz-probe-D-words-docs.test.ts, whose four cases are kept
+ * (case 4 as the owner's narrowing of 2026-11-29 left the register, D1580).
+ */
+import { describe, it, expect } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { claudeHooksBlock } from '../src/server/installer.js'
+import { CLAUDE_HOOK_SCRIPTS } from '../src/server/hook-command-owner.js'
+import { WHOLE_FEATURE_WIP } from './journal/wip-register.js'
+import { gateReport, rulingLines } from '../scripts/release-gate.js'
+
+const ROOT = join(import.meta.dirname, '..')
+const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8')
+const beta5 = (): string => {
+  const c = read('CHANGELOG.md')
+  const from = c.indexOf('## 0.1.0-beta.5')
+  return c.slice(from, c.indexOf('\n## 0.1.0-beta.4'))
+}
+const notYet = (): string => {
+  const s = beta5()
+  return s.slice(s.indexOf('### Not in this build yet'))
+}
+/** One bullet of a CHANGELOG section, by the start of its bold title. */
+const entry = (section: string, title: string): string => {
+  const at = section.indexOf(`- **${title}`)
+  expect(at, `no entry "${title}"`).toBeGreaterThanOrEqual(0)
+  const end = section.indexOf('\n- **', at + 1)
+  return section.slice(at, end < 0 ? undefined : end)
+}
+/** A section of a Markdown file, from its heading to the next of its level. */
+const mdSection = (text: string, heading: string): string => {
+  const at = text.indexOf(`\n## ${heading}\n`)
+  expect(at, `no section "${heading}"`).toBeGreaterThanOrEqual(0)
+  const end = text.indexOf('\n## ', at + 1)
+  return text.slice(at, end < 0 ? undefined : end)
+}
+const oneLine = (s: string): string => s.replace(/\s+/g, ' ')
+
+describe('the release notes say what the build does (gate 2, D-words)', () => {
+  it('1. the CHANGELOG does not say only searches use the call record while the insert uses it (D-words-1, A2-2)', () => {
+    const server = read('src/server/server.ts')
+    const insert = server.slice(server.indexOf("'treecontext_insert',"))
+    expect(insert.slice(0, 20000)).toMatch(/takeCall\(/)
+    expect(beta5()).toContain('`treecontext_insert` now reads the same record of who makes the call that a search reads')
+    expect(beta5(), 'the D1240 entry still says the opposite').not.toContain('only searches use the file in this build')
+  })
+
+  it('2. the CHANGELOG does not call all sixteen migrations additive while naming five that change rows (D-words-6, 1)', () => {
+    const s = beta5()
+    expect(s).toContain('one of five migrations of this build that change rows already in a store')
+    expect(s, 'the Upgrading entry').not.toMatch(/by migrations 038 to 053, all additive/)
+    expect(entry(s, 'Upgrading: restart every open Claude Code session')).toContain('044, 045, 048, 049 and 050 also change rows already in a store')
+  })
+
+  it('3. docs/hooks/claude-code.md counts the hook events and wrappers install writes (D-words-6, 3)', () => {
+    const n = Object.keys(claudeHooksBlock()).length
+    expect(n).toBe(12)
+    const wrappers = CLAUDE_HOOK_SCRIPTS.filter((s) => s !== 'agy').length
+    expect(wrappers).toBe(11)
+    const doc = oneLine(read('docs/hooks/claude-code.md'))
+    expect(doc, `install writes ${n}`).not.toMatch(/Eleven hook events are installed/)
+    expect(doc).not.toMatch(/registers all eleven events/)
+    expect(doc).toContain('Twelve hook events are installed')
+    expect(doc).toContain('registers all twelve events')
+    expect(doc).toContain('Eleven wrapper scripts back them, and `tc-agy` beside them for Antigravity CLI (`CLAUDE_HOOK_SCRIPTS`): ten dispatchers plus the static')
+  })
+
+  it('4. no ruling is left in the release gate\'s register and no example is unbound (D-words-2, D1580)', () => {
+    const unbound = read('run-manifest.ndjson').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as { file?: string; title?: string; status?: string }).filter((r) => r.status === 'unbound')
+    expect(unbound).toEqual([])
+    expect(WHOLE_FEATURE_WIP).toEqual([])
+    const feature = read('features/journal-workflow-continuity.feature')
+    expect(feature, 'the struck row (D1580)').not.toMatch(/\|\s*is noticed gone\s*\|/)
+    expect(feature).toContain('Scenario: a run whose session ends without being identified reads "never identified", with why')
+  })
+
+  it('5. the release gate names a ruling\'s scenarios and its unbound example count (D-words-2)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-gate-'))
+    try {
+      writeFileSync(join(root, 'run-manifest.ndjson'), [
+        '{"run-manifest":1}',
+        '{"file":"features/f-one.feature","title":"x [1]","status":"passed"}',
+        '{"file":"features/f-one.feature","title":"x [2]","status":"unbound"}',
+        '{"file":"features/f-one.feature","title":"y","status":"unbound"}',
+        '{"file":"features/f-two.feature","title":"z","status":"unbound"}',
+      ].join('\n') + '\n')
+      const lines = rulingLines({ feature: 'f-one', reason: 'why it is held', ruledOn: '2026-11-28', scenarios: ['x', 'y'] }, root)
+      expect(lines).toEqual([
+        '  f-one   (ruled 2026-11-28)',
+        '    why it is held',
+        '    holds 2 scenarios open; 2 unbound examples in the last full run:',
+        '      - x',
+        '      - y',
+      ])
+      expect(rulingLines({ feature: 'f-two', reason: 'all of it', ruledOn: '2026-11-18' }, root)).toEqual([
+        '  f-two   (ruled 2026-11-18)',
+        '    all of it',
+        '    holds the whole feature open; 1 unbound example in the last full run',
+      ])
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('6. the D802 entry says when a repeat is a twin, and no outline bound from 2.1.332 is called held (A2-2, 2 and 3)', () => {
+    const s = oneLine(beta5())
+    expect(s).not.toContain('In a workflow every insert after the main agent\'s turn ended is stamped concurrent')
+    expect(s).toContain('In a call with no record of its caller (a client that sends no call id, or an install from before this release; D1350 below), every insert of a workflow after the main agent\'s turn ended is stamped concurrent')
+    expect(s).not.toContain('The D511 outline stays held')
+    expect(entry(notYet(), 'A workflow subagent\'s note.')).toContain('The D511 and D537 outlines bind from recordings of Claude Code 2.1.332')
+  })
+
+  it('7. the upgrade notes tell a relocated profile what to run (D-words-5)', () => {
+    const want = 'run `treecontext install --force` with the variable set as each profile sets it, once for each profile, and run `treecontext doctor` the same way'
+    expect(entry(beta5(), 'Upgrading: restart every open Claude Code session')).toContain(`If a launcher sets \`CLAUDE_CONFIG_DIR\` for your sessions, ${want}`)
+    const readme = oneLine(read('README.md'))
+    const upgrade = readme.slice(readme.indexOf('**Upgrading to `0.1.0-beta.5`.**'), readme.indexOf('**Upgrading to `0.1.0-beta.4`.**'))
+    expect(upgrade).toContain(`**If a launcher sets \`CLAUDE_CONFIG_DIR\` for your sessions,** ${want}`)
+  })
+
+  it('8. the held calls become rows at a capturing server\'s drain (D-words-6, 2)', () => {
+    const was = 'next drain of any treecontext server open on that store'
+    for (const f of ['CHANGELOG.md', 'README.md', 'features/OUT-OF-SCOPE.md']) {
+      const t = oneLine(read(f))
+      expect(t, f).not.toContain(was)
+      expect(t, f).toContain('next drain of any capturing treecontext server open on that store (Claude Code\'s, or Codex CLI\'s or Antigravity CLI\'s with their hooks installed')
+    }
+    const design = oneLine(read('features/DESIGN.md'))
+    expect(design).not.toContain('next drain of any server open on that store')
+    expect(design).toContain('next drain of any capturing server open on that store, else when the next capturing one starts')
+  })
+
+  it('9. the trust contract lists the call records, and the README says when an unread one goes (D-words-6, 4; A2-5)', () => {
+    const security = read('docs/security.md')
+    expect(security).toContain('| `~/.treecontext/stores/<name>/call-records.d/` |')
+    expect(security, 'the A2-5 claim again (R1)').not.toContain('one no call read is swept once it is a day old')
+    expect(security).toContain('one no call read is deleted once it is a day old, by the next sweep of that store (a server open on the store sweeps it; so does about one record write in a hundred there), so one written beside a store no server opens can stay longer.')
+    const readme = oneLine(read('README.md'))
+    expect(readme).not.toContain('or a session that crashed) is deleted after a day.')
+    expect(readme).toContain('is deleted once it is a day old, by the next sweep of that store')
+  })
+
+  it('10. the workflows section names the client version most of it rests on (D-words-6, 5)', () => {
+    expect(oneLine(read('README.md'))).toContain('The journal records workflows from Claude Code only (checked against recorded sessions of 2.1.327, 2.1.328, 2.1.330 and 2.1.332)')
+  })
+
+  it('11. a file install writes through a link is any such file, not a settings file alone (C-N2)', () => {
+    const s = oneLine(beta5())
+    expect(s).not.toContain('except that a settings file that is a link to a file install can write is now written through the link')
+    expect(s).toContain('except that a file install writes that is a link to a file install can write (a settings file, a client\'s JSON MCP configuration, an instruction file, the skill) is now written through the link')
+    const readme = oneLine(read('README.md'))
+    expect(readme).toContain('A file install writes (a `settings.json` there, a client\'s JSON MCP configuration, an instruction file, the skill) that is a link to a shared file is written where it points')
+    // The TOML files (Codex CLI's config, treecontext's own) went through
+    // writeTarget before beta.5 too, and an unwritable target is refused,
+    // not replaced: they are said apart, not in the list of what is new
+    // (review11-words N4; the gate's "treecontext's own config" item).
+    const toml = /export function writeTomlKeepingBackup[\s\S]*?\n}\n/.exec(read('src/server/installer.ts'))![0]
+    expect(toml).toContain('unwritableFile(path)')
+    expect(toml).toContain('writeTarget(path)')
+    expect(s).toContain('A TOML file install writes (Codex CLI\'s `config.toml`, treecontext\'s own `config.toml`) that is a link was written through it before this release too; where the file it points to cannot be written, install refuses the write and says why, and the link is not replaced.')
+    expect(readme).toContain('A TOML file install writes (Codex CLI\'s `config.toml`, treecontext\'s own `config.toml`) that is a link is written where it points too; where that file cannot be written, install refuses the write and says why.')
+  })
+
+  it('12. the hand-back promise is fenced where it does not reach (A2-1, B2-2, B2-3, D1583)', () => {
+    const s = beta5()
+    expect(entry(s, 'An Agent-tool subagent that Claude Code sends back')).toContain('where it is not a briefed leg (D1360, D1362).**')
+    expect(entry(s, 'An Agent-tool subagent that Claude Code sends back')).toContain('A briefed leg sent back so, and a subagent with a `/clear` between its two stops, are not changed')
+    const fence = entry(notYet(), 'An Agent-tool subagent sent back to hand back its report, when it is a briefed leg')
+    expect(fence).toContain('keeps the text of its first stop as its return and summary')
+    expect(fence).toContain('the pointer beside its report names the first stop\'s row')
+    expect(fence).toContain('leaves its hand-back unheld, and its lane ends at the first stop')
+    expect(fence).toContain('is open for beta.6, bound from one driven recording')
+    const deferred = mdSection(read('features/OUT-OF-SCOPE.md'), 'Deferred')
+    expect(oneLine(deferred)).toContain('**An Agent-tool subagent sent back to hand back its report, when it is a briefed leg or a /clear comes between its two stops**')
+    expect(deferred).toContain('(D1583, D1360, D1363,')
+  })
+
+  it('13. the first gate\'s two notes are said in the notes (B2-5: D1-4, D1-5)', () => {
+    const killed = entry(notYet(), 'A killed session resumed under its own id.')
+    expect(killed).toContain('reads that workflow open, its subagents ended without a stop event, until the resumed session\'s first turn ends')
+    expect(killed).toContain('not "stopped with its session"')
+    const carried = entry(notYet(), 'A workflow carried across a `/clear`, then stopped.')
+    expect(carried).toContain('its subagents still working read "not yet ended" until that session ends')
+  })
+
+  it('14. a run of a session the journal never registered is said as a limit, not as work held (D1580, D1581)', () => {
+    const s = beta5()
+    expect(oneLine(s)).not.toContain('ended or was found gone without the journal identifying it')
+    const limit = entry(notYet(), 'A run whose session vanished unregistered')
+    expect(limit).toContain('(D540, D1580, D1581).**')
+    expect(limit).toContain('reads "not yet known" for its opener or closer unless that session\'s end reaches the journal or this store\'s own records later name who')
+    expect(limit).toContain('is open for beta.6 as an improvement, not owed')
+    expect(limit).not.toContain('Held past this build')
+    const oos = read('features/OUT-OF-SCOPE.md')
+    expect(oneLine(mdSection(oos, 'Declined'))).toContain('(D1581, D1580, D1305, 2026-11-29)')
+    expect(oneLine(mdSection(oos, 'Deferred'))).not.toContain('A run whose session the journal never identified, noticed gone')
+  })
+
+  it('15. the gate\'s refusal and its proceeding line name each ruling\'s scenarios and count (D-words-2, review11-words N2)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-gate-'))
+    try {
+      writeFileSync(join(root, 'run-manifest.ndjson'), [
+        '{"run-manifest":1}',
+        '{"file":"features/f-one.feature","title":"x","status":"unbound"}',
+        '{"file":"features/f-two.feature","title":"z [1]","status":"unbound"}',
+        '{"file":"features/f-two.feature","title":"z [2]","status":"unbound"}',
+      ].join('\n') + '\n')
+      // Two rulings made for the test: one scoped, one whole.
+      const rulings = [
+        { feature: 'f-one', reason: 'one row held', ruledOn: '2026-11-28', scenarios: ['x'] },
+        { feature: 'f-two', reason: 'all of it', ruledOn: '2026-11-18' },
+      ]
+      const one = rulingLines(rulings[0]!, root)
+      const two = rulingLines(rulings[1]!, root)
+      expect(one).toContain('    holds 1 scenario open; 1 unbound example in the last full run:')
+      expect(two).toContain('    holds the whole feature open; 2 unbound examples in the last full run')
+
+      const refused = gateReport(rulings, 'f-one', root)
+      expect(refused.exit).toBe(1)
+      expect(refused.lines).toEqual([
+        'release-gate: REFUSING to pack.\n',
+        'These product surfaces have a charter that has not executed whole:\n',
+        ...two,
+        '',
+        'Bind the feature, or state that this release does not need it:\n',
+        '  TREECONTEXT_RELEASE_ACCEPTS_UNBOUND="f-two" npm run pack:beta\n',
+      ])
+
+      const none = gateReport(rulings, undefined, root)
+      expect(none.exit).toBe(1)
+      expect(none.lines.slice(2, 2 + one.length)).toEqual(one)
+      expect(none.lines).toContain('  TREECONTEXT_RELEASE_ACCEPTS_UNBOUND="f-one,f-two" npm run pack:beta\n')
+
+      const proceeding = gateReport(rulings, 'f-one, f-two', root)
+      expect(proceeding.exit).toBe(0)
+      expect(proceeding.lines).toEqual(['release-gate: proceeding — this release accepts f-one, f-two as unbound:\n', ...one, ...two])
+
+      const unknown = gateReport(rulings, 'f-three', root)
+      expect(unknown.exit).toBe(1)
+      expect(unknown.lines[0]).toBe('release-gate: TREECONTEXT_RELEASE_ACCEPTS_UNBOUND names features with no whole-feature ruling: f-three')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+})
