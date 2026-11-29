@@ -21,6 +21,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openCaptureWorld, drainStaging, runHook, rawJournal, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { checkpointDue } from '../src/checkpoints.js'
+import { getRecentStaging } from '../src/hooks/shared.js'
 import { isClientEnvelope } from '../src/hooks/user-prompt-submit.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
 import { CLIENT_ENVELOPE_KIND } from '../src/persistence/capture-marks.js'
@@ -125,6 +126,36 @@ describe('D1570: the clear packet\'s recent turns are the developer\'s own', () 
     } finally { db.close() }
     expect(roundsAt(w, 'fx19-quoting')).toBe(1)
   }, 240_000)
+
+  // Review 11 R-1: the developer's own words between two envelopes.
+  for (const c of CASES) {
+    it(`${c.name}, the developer's words, then another: the developer's turn`, async () => {
+      const envelope = String(recordedSession('2.1.332', c.file)[c.line - 1]!['prompt'])
+      const prompt = `${envelope}\n\nCompare these two please, which is right?\n\n${envelope}`
+      const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+      await openCaptureWorld(w)
+      runHook(w, 'user-prompt-submit', { session_id: 'fx19-between', hook_event_name: 'UserPromptSubmit', prompt })
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      try {
+        const rows = db.prepare('SELECT kind FROM staging WHERE session_id = ? AND role = ?').all('fx19-between', 'user') as Array<{ kind: string | null }>
+        expect(rows).toEqual([{ kind: null }])
+      } finally { db.close() }
+      expect(roundsAt(w, 'fx19-between')).toBe(1)
+    }, 240_000)
+  }
+})
+
+describe('D1570: the text a session start adds after a compaction', () => {
+  it('"Recent user messages" holds the developer\'s prompt and not the client\'s task notification', async () => {
+    const c = CASES[1]!
+    const { w, session } = await replayed(c, false)
+    const out = runHook(w, 'session-start', { session_id: session, hook_event_name: 'SessionStart', source: 'compact' }).stdout
+    const ctx = (JSON.parse(out) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext ?? ''
+    const recent = ctx.slice(ctx.indexOf('Recent user messages:'))
+    expect(ctx).toContain('Recent user messages:')
+    expect(recent).toContain(`- ${c.developer}`)
+    expect(ctx).not.toContain(c.opens)
+  }, 240_000)
 })
 
 describe('D1570: where the prompt is staged later or on an older store', () => {
@@ -160,10 +191,15 @@ describe('D1570: where the prompt is staged later or on an older store', () => {
 
   it('a staging table with no kind column (a store before migration 027): the turns are read without it', async () => {
     const c = CASES[0]!
-    const { w, session } = await replayed(c, false)
+    const { w, session, envelope } = await replayed(c, false)
     const db = new DatabaseSync(w.dbPath!)
     try { db.exec('ALTER TABLE staging DROP COLUMN kind') } finally { db.close() }
     expect(roundsAt(w, session)).toBe(2)
+    const ro = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const recent = getRecentStaging(ro as unknown as Parameters<typeof getRecentStaging>[0], session, 10_000).filter((r) => r.role === 'user')
+      expect(recent.map((r) => r.content), 'the text after a compaction reads the older table\'s prompts, as before').toEqual([envelope])
+    } finally { ro.close() }
   }, 240_000)
 })
 
@@ -182,5 +218,24 @@ describe('D1570: isClientEnvelope reads the whole prompt', () => {
   })
   it('a notification is read only by its reader', () => {
     expect(isClientEnvelope(note)).toBe(false)
+  })
+  it('the developer\'s text between two envelopes makes it the developer\'s (review 11 R-1)', () => {
+    expect(isClientEnvelope(`${agent}\n\nCompare these two please, which is right?\n\n${agent}`)).toBe(false)
+    expect(isClientEnvelope(`${note}\n\nWhy did both fail? Fix it.\n\n${note}`, readTaskNotificationOf)).toBe(false)
+    expect(isClientEnvelope(`${agent}\nwhich?\n${note}`, readTaskNotificationOf)).toBe(false)
+  })
+  it('whole envelopes with only whitespace between them are the client\'s', () => {
+    expect(isClientEnvelope(`${agent}\n\n${agent}`)).toBe(true)
+    expect(isClientEnvelope(`${note}\n${note}`, readTaskNotificationOf)).toBe(true)
+    expect(isClientEnvelope(`${agent}\n${note}`, readTaskNotificationOf)).toBe(true)
+  })
+  it('whitespace after the closing tag is still the client\'s; whitespace alone is nobody\'s envelope (review 11 R-3)', () => {
+    expect(isClientEnvelope(`${note}\n\n`, readTaskNotificationOf)).toBe(true)
+    expect(isClientEnvelope(`${agent} \n`)).toBe(true)
+    expect(isClientEnvelope(' \n')).toBe(false)
+  })
+  it('an envelope closed by the other envelope\'s tag is no whole envelope: the developer\'s', () => {
+    expect(isClientEnvelope(note.replace('</task-notification>', '</agent-message>'), readTaskNotificationOf)).toBe(false)
+    expect(isClientEnvelope(agent.replace('</agent-message>', '</task-notification>'), readTaskNotificationOf)).toBe(false)
   })
 })

@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification, agentMessageFromOf } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_CLOSE } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -129,18 +129,40 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
  *  reads the same). */
 const TASK_NOTIFICATION_CLOSE = '</task-notification>'
 
-/** D1570: is this prompt wholly the client's envelope, no text the
- *  developer typed? A subagent's `<agent-message>` report as
+/** The first closing tag of either envelope at or after `from`: the index
+ *  just past it, or -1 where none is. */
+function envelopeCloseAfter(prompt: string, from: number): number {
+  const ends = [AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_CLOSE]
+    .map((t) => { const i = prompt.indexOf(t, from); return i === -1 ? -1 : i + t.length })
+    .filter((i) => i !== -1)
+  return ends.length > 0 ? Math.min(...ends) : -1
+}
+
+/** D1570: is this prompt wholly the client's, no text the developer typed?
+ *  It is when it is a sequence of whole envelopes with nothing but
+ *  whitespace between and around them (D726: one message can hold two
+ *  results). The prompt is cut after each closing tag of either envelope;
+ *  each piece, trimmed, is a subagent's `<agent-message>` report as
  *  agentMessageFromOf reads it (the tag, the hand-back frame, the closing
- *  tag at the end), or a task notification readTaskNotificationOf reads
- *  whose closing tag ends the prompt. `readNote` is that reader, passed in
- *  by a caller that has it loaded; without it no notification is one. A
- *  prompt that only quotes either is the developer's. */
+ *  tag at its end), or a task notification readTaskNotificationOf reads
+ *  that ends with its closing tag; what follows the last closing tag is
+ *  whitespace. `readNote` is that reader, passed in by a caller that has it
+ *  loaded; without it no notification is one. Anything else is the
+ *  developer's: hiding a developer turn is the worse error, so a prompt
+ *  this cannot read whole (text between two envelopes, a report whose own
+ *  text quotes a closing tag) stays a turn of the packet. */
 export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
   if (typeof prompt !== 'string') return false
-  if (agentMessageFromOf(prompt) !== null) return true
-  if (readNote === undefined || !mayBeTaskNotification(prompt)) return false
-  return readNote(prompt) !== null && prompt.trimEnd().endsWith(TASK_NOTIFICATION_CLOSE)
+  let at = 0
+  for (;;) {
+    const end = envelopeCloseAfter(prompt, at)
+    if (end === -1) return prompt.slice(at).trim() === '' && at > 0
+    const piece = prompt.slice(at, end)
+    const whole = agentMessageFromOf(piece) !== null
+      || (readNote !== undefined && mayBeTaskNotification(piece) && piece.endsWith(TASK_NOTIFICATION_CLOSE) && readNote(piece) !== null)
+    if (!whole) return false
+    at = end
+  }
 }
 
 /** A prompt's row, staged as the hook stages it (and as the drain stages a
