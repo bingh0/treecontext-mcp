@@ -155,9 +155,9 @@ re-run it, Claude Code keeps summarising idle sessions.
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
 
-- The store's schema moves from 37 to 53 (migrations 038 to 053: all
-  add to the schema, and 044, 045, 048, 049 and 050 also change rows already
-  there) the first time a beta.5 server opens it, after the automatic
+- The store's schema moves from 37 to 54 (migrations 038 to 054: all
+  add to the schema, and 044, 045, 048, 049, 050 and 054 also change rows
+  already there) the first time a beta.5 server opens it, after the automatic
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
   beside it (the number is the schema the store was at). beta.4 then
   refuses the store (`SchemaVersionError`), so going back to beta.4 means
@@ -185,8 +185,8 @@ re-run it, Claude Code keeps summarising idle sessions.
   writes after a compaction, quoting what it found) as tool output rather
   than as a note, so it ranks below your notes and chapter summaries; its
   content is unchanged and it is still found and exported.
-- Migration 044 changes rows already in the store, as 045, 048, 049 and
-  050 do. Runs
+- Migration 044 changes rows already in the store, as 045, 048, 049, 050
+  and 054 do. Runs
   an earlier build recorded with "unnamed" as the opener or closer are
   named where the journal's own records show who (the call's own echo and
   the session's registration), and read "never identified", with why,
@@ -208,6 +208,15 @@ re-run it, Claude Code keeps summarising idle sessions.
   link goes with the line as a workflow's does. All
   add to the schema; 049 and 050 also change rows already there, as 044,
   045 and 048 do; all run behind the same copy.
+- Migration 054 fences what Claude Code wrote by itself that the store
+  already holds: every row of kind `internal-summary` (its prompt
+  suggestions, side answers and the compaction summarizer's stops) and
+  every subagent summary that names no agent type and no registration,
+  in an imported handoff's lane too, become kind `client-side-call`. No
+  search, status or packet shows them again unless asked for by that
+  kind, by id or with `writer: "claude-code"`; their text is unchanged,
+  and a whole export still carries them. A compaction summary already
+  stored is fenced with the rest. It also adds the fence's index.
 - Between `install --force` and that first open, hooks meet a store still
   at the old schema. They never migrate it. Every event the new journal
   acts on (a workflow's launch and result, a subagent's start, stop and

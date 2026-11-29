@@ -344,7 +344,9 @@ failing mid-write). Highlights:
   `node_refs` reverse index with its triggers and backfill, 027 adds
   `session_registry` and staging's `agent_id`/`agent_type`/`kind`; 028
   re-indexes treecontext's own echoes by their arguments; 029 re-marks
-  the client's internal agents' reports as `internal-summary`; 030
+  the client's internal agents' reports as `internal-summary` (054
+  re-marks those and every untyped, unregistered report, handoff lanes
+  too, as `client-side-call`, and adds the fence's index, D1618); 030
   bounds the recovery snapshot rows a store already holds; 031 and 032
   add legs, workers and runs to the registry; 033 a worker lane's own
   curated index; 034 staging's `tool_use_id`, `outcome` and

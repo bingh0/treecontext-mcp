@@ -483,6 +483,33 @@ ratification. [ruled: D253] The constraints the build must not cross:
   not as a leak; what a search covers is unchanged. [ruled: D1610] An
   export of one entry by id counts that entry in the session's
   statistics, as every other export does. [ruled: D1609]
+  Amended 2026-11-29 (amending the 2026-10-10 amendment above, D263): the
+  client's own text is kept whole and fenced. A SubagentStop that names
+  no agent type is the client's side call unless a registration for its
+  agent id was read and found; a registry the hook cannot read fences it,
+  and so does a stop typed with one of the client's own fork labels,
+  which raises a field finding. It is staged as kind `client-side-call`,
+  writer `claude-code`, from the payload's text alone. The drain stamps
+  every client kind (the side call, the compaction summary, the legacy
+  `internal-summary`) `claude-code`, never an agent id's or a worker's.
+  [ruled: D1611, D1612, D1613, D1614, D1620] The fence is one predicate,
+  ANDed at the top of every reader that hands a row's text to a model or
+  a file, outside every scope: a search under any scope (`all` and `run`
+  included), its windows and anchor, the aside's trails and its "nothing
+  matched anywhere", a writer's trail, the resume pointers, the packet's
+  handoff line, the bookmark ask's counts, the supersession preview and
+  the "referenced by" line (a fenced referrer counted, never quoted). It
+  opens only for a search whose `metadata_filter` names the kind, an
+  export by the row's id, the trail of `writer: "claude-code"` and the
+  whole export; it reads the fenced rows by a partial index. The
+  compaction summary is not fenced; every returned row of a client kind
+  says whose it is. [ruled: D1615, D1616, D1617] Migration 054 fences
+  what a store holds: 029's predicate again, handoff lanes included, then
+  every `internal-summary`, content unchanged. The insert tool drops a
+  kind only the store writes and says so; an import, a restore and a
+  merge land a row of a client kind, or an untyped subagent's summary, as
+  `client-side-call` with its references and pointer flags dropped.
+  [ruled: D1618, D1619]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

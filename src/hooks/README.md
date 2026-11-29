@@ -82,9 +82,13 @@ for the three-layer model.
   the newest `SubagentHandback` call in `agent_transcript_path` when it
   made one, D371; else `last_assistant_message`; else the last assistant
   text of that transcript) as kind `subagent-summary`, then retires the
-  registration; an agent id nobody registered with no `agent_type` is the
-  client's own internal agent (compaction, side calls), staged as kind
-  `internal-summary` and stamped `_writer: "claude-code"` at the drain.
+  registration; a stop with no `agent_type` whose registration was not
+  read and found (none, no registry, or a store it could not read), or
+  one typed with one of the client's own fork labels (which also raises
+  the field finding `fork-label`), is the client's own side call: its
+  payload text alone is staged as kind `client-side-call` and stamped
+  `_writer: "claude-code"` at the drain, and the fence holds it back from
+  every reader that does not name its kind (D1612, D1614, D1615, D1620).
   For a leg (D279, D281, D326, D334): first settles its key from its own
   staged `treecontext_insert` echoes, as the drain would; a leg whose key
   is its own, whose brief names its own role as the checkpointer, with no

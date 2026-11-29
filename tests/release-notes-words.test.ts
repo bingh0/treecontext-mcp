@@ -51,11 +51,11 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
     expect(beta5(), 'the D1240 entry still says the opposite').not.toContain('only searches use the file in this build')
   })
 
-  it('2. the CHANGELOG does not call all sixteen migrations additive while naming five that change rows (D-words-6, 1)', () => {
+  it('2. the CHANGELOG does not call all seventeen migrations additive while naming six that change rows (D-words-6, 1)', () => {
     const s = beta5()
-    expect(s).toContain('one of five migrations of this build that change rows already in a store')
-    expect(s, 'the Upgrading entry').not.toMatch(/by migrations 038 to 053, all additive/)
-    expect(entry(s, 'Upgrading: restart every open Claude Code session')).toContain('044, 045, 048, 049 and 050 also change rows already in a store')
+    expect(s).toContain('one of six migrations of this build that change rows already in a store')
+    expect(s, 'the Upgrading entry').not.toMatch(/by migrations 038 to 05\d, all additive/)
+    expect(entry(s, 'Upgrading: restart every open Claude Code session')).toContain('044, 045, 048, 049, 050 and 054 also change rows already in a store')
   })
 
   it('3. docs/hooks/claude-code.md counts the hook events and wrappers install writes (D-words-6, 3)', () => {
