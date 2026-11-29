@@ -893,11 +893,12 @@
 {"file":"features/journal-workflows.feature","title":"2 workflow subagents writing \"no issues found\" leave a row in each lane [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"3 subagents making the identical call keep 3 rows, one in each lane [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"Agent-tool subagents and the main agent whose calls carry their own record leave one row in each lane","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a briefed workflow subagent is told at its start who will checkpoint its key, and sent back once without the checkpoint once the key is its own","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a briefed workflow subagent starts with its brief and the checkpoint in effect in front of it","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a failure event naming no subagent is kept as one row in the main agent's lane and settles nothing","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a file of notes with no ids imported twice lands once, even over a note whose writer is still a guess","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"a headless run that exited with no server open on its store loses no row, its last tool calls becoming rows when the next server starts, each at its event's moment","status":"passed"}
+{"file":"features/journal-workflows.feature","title":"a headless session that exits as soon as its workflow finishes loses nothing, its last tool calls becoming rows at the next drain of a server open on the store","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent keeps its one lane and is counted once","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent's outcome and summary are those of its latest ending","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a resumed subagent's work never lands in a second lane, nor reads as ended while it writes","status":"passed"}
@@ -924,11 +925,10 @@
 {"file":"features/journal-workflows.feature","title":"a workflow subagent's lane can still be queried after it ended, its very end included","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow's run names the main agent as its opener and no agent as its closer","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"a workflow's subagents never sit together under one writer name with nothing telling them apart","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"an Agent-tool subagent whose stop event never comes is settled when the client's events show it over, never called cut","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"each of 1 workflow subagents is told in one line it need not run the orientation routine [1]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"each of 3 workflow subagents is told in one line it need not run the orientation routine [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"each subagent of a workflow keeps a lane of its own, named for the run and closed by nobody's call","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"no row of a headless run appears only when a later session starts","status":"unbound"}
 {"file":"features/journal-workflows.feature","title":"no row of a large workflow is missing its writer or the time its event happened","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"no workflow subagent told to skip the orientation routine spends its first tool calls on it","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"one of two overlapping workflows finishing neither lists nor settles the other's subagents","status":"passed"}
@@ -936,7 +936,7 @@
 {"file":"features/journal-workflows.feature","title":"the inner workflow's grouping is extra detail, shown where found and unknown where not","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"two overlapping workflows keep identical calls apart and each closes its own run","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"until it is settled, a subagent whose stop event never came reads as live with its start and last write","status":"passed"}
-{"file":"features/journal-workflows.feature","title":"when the result of 1 subagent of 1 tool call arrives, its line counts the whole run","status":"unbound"}
+{"file":"features/journal-workflows.feature","title":"when the result of 1 subagent of 1 tool call arrives, its line counts the whole run","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"where the client's events never show it over, the leg is settled at the next session start and the next leg recovers","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"where the client's own run file joins a stalled attempt and its restart, the read says so as extra detail","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"with 1 subagent and 2 agents writing at once, each agent's history rebuilds from the store alone","status":"passed"}
