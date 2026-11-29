@@ -769,8 +769,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a run in the state closed in a session that can still be identified has its opener or closer read \"not yet known\" [3]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run in the state closed in a session that ended without being identified has its opener or closer read \"never identified\" [4]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run opened in a session not yet identified is never recorded as \"unnamed\"","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"a run whose session ends without being identified reads \"never identified\", with why [1]","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"a run whose session is noticed gone without being identified reads \"never identified\", with why [2]","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a run whose session ends without being identified reads \"never identified\", with why","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run's opener and closer read \"not yet known\" until the journal learns which session it was","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session ended by a /clear stops no workflow","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session registered on another machine is left as it is and a reader is told it cannot be checked from here","status":"passed"}

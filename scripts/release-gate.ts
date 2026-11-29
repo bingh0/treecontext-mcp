@@ -22,9 +22,9 @@
  * to name what is being accepted.
  */
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { WHOLE_FEATURE_WIP } from '../tests/journal/wip-register.js'
+import { WHOLE_FEATURE_WIP, type WholeFeatureWipRuling } from '../tests/journal/wip-register.js'
 
 const ENV_KEY = 'TREECONTEXT_RELEASE_ACCEPTS_UNBOUND'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -116,6 +116,41 @@ function openWipSentence(): string {
     + open.map((o) => `${o.feature} (${o.titles.length}${o.examples !== o.titles.length ? `, ${o.examples} examples` : ''})`).join(', ') + '.'
 }
 
+/** How many examples the last full run left unbound in a feature, read
+ *  from the run manifest (an outline's rows each); null with no manifest. */
+export function unboundExamplesOf(feature: string, root: string = ROOT): number | null {
+  let text: string
+  try { text = readFileSync(join(root, 'run-manifest.ndjson'), 'utf8') } catch { return null }
+  let n = 0
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue
+    const row = JSON.parse(line) as { file?: string; status?: string }
+    if (row.status === 'unbound' && row.file === `features/${feature}.feature`) n++
+  }
+  return n
+}
+
+/**
+ * What the gate tells the person cutting the release about one ruling, on
+ * the refusal and on the line that proceeds: the feature, the date and the
+ * reason, then what the ruling holds open: its scenarios by title, or the
+ * whole feature, and how many examples the last full run left unbound
+ * there. Naming the rows is the point: a reason written when the surface
+ * was scoped can outlive most of what it held (gate 2, D-words-2).
+ */
+export function rulingLines(r: WholeFeatureWipRuling, root: string = ROOT): string[] {
+  const examples = unboundExamplesOf(r.feature, root)
+  const count = examples === null ? 'no run manifest to count its unbound examples'
+    : `${examples} unbound ${examples === 1 ? 'example' : 'examples'} in the last full run`
+  const lines = [`  ${r.feature}   (ruled ${r.ruledOn})`, `    ${r.reason}`]
+  if (r.scenarios === undefined) lines.push(`    holds the whole feature open; ${count}`)
+  else {
+    lines.push(`    holds ${r.scenarios.length} ${r.scenarios.length === 1 ? 'scenario' : 'scenarios'} open; ${count}:`)
+    for (const t of r.scenarios) lines.push(`      - ${t}`)
+  }
+  return lines
+}
+
 function main(): void {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }
   const drift = checkVersionConsistency(pkg.version)
@@ -146,19 +181,22 @@ function main(): void {
 
   const blocking = WHOLE_FEATURE_WIP.filter(r => !accepted.includes(r.feature))
   if (blocking.length === 0) {
-    console.log(`release-gate: proceeding — this release accepts ${accepted.join(', ')} as unbound.`)
+    console.log(`release-gate: proceeding — this release accepts ${accepted.join(', ')} as unbound:\n`)
+    for (const r of WHOLE_FEATURE_WIP) for (const l of rulingLines(r)) console.log(l)
     return
   }
 
   console.error('release-gate: REFUSING to pack.\n')
   console.error('These product surfaces have a charter that has not executed whole:\n')
   for (const r of blocking) {
-    console.error(`  ${r.feature}   (ruled ${r.ruledOn})`)
-    console.error(`    ${r.reason}\n`)
+    for (const l of rulingLines(r)) console.error(l)
+    console.error('')
   }
   console.error('Bind the feature, or state that this release does not need it:\n')
   console.error(`  ${ENV_KEY}="${blocking.map(r => r.feature).join(',')}" npm run pack:beta\n`)
   process.exit(1)
 }
 
-main()
+// Run as the gate (`npm run release-gate`, `tsx scripts/release-gate.ts`);
+// imported, as by its test, it prints nothing and exits nothing.
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()
