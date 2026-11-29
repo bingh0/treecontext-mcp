@@ -128,7 +128,7 @@
  {
   "name": "fx18-import [15]: the newest account chosen by import order (attack R1)",
   "file": "src/flat-store.ts",
-  "find": "      if (d > 0 || (d === 0 && a.facts.held_at >= best.facts.held_at)) best = a",
+  "find": "      if (d > 0 || (d === 0 && held >= 0)) best = a",
   "replace": "      if ((a.importedAt ?? 0) >= (best.importedAt ?? 0)) best = a",
   "test": "tests/workflow-run-imported-state.test.ts",
   "filter": "the same file twice is one account",
@@ -199,7 +199,7 @@
  {
   "name": "fx18-import [23]: changed_at only the last hearing (review10-import R-B)",
   "file": "src/run-read.ts",
-  "find": "  const moments = [census.lastHeard, ...(census.launchedAt ?? []), census.closedAt, census.unlistedAt].filter",
+  "find": "  const moments = [census.lastHeard, ...(census.launchedAt ?? []), census.closedAt, census.unlistedAt, namedAgainAt].filter",
   "replace": "  const moments = [census.lastHeard].filter",
   "test": "tests/workflow-run-imported-state.test.ts",
   "filter": "the importer's counts are the exporter's lanes by how each ended",

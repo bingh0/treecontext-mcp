@@ -414,7 +414,7 @@ export function lanesReadingOf(census: RunCensus): {
  *  exporting store read it at the export (run-export.ts runStateNode). The
  *  counts are runReadOf's; a count the read qualifies (lanes whose run is
  *  not yet known, an outage that lost events) stays qualified. */
-export function runStateFactsOf(census: RunCensus, heldBy: string, heldAt: number): RunStateFacts {
+export function runStateFactsOf(census: RunCensus, heldBy: string, heldAt: number, namedAgainAt: number | null = null): RunStateFacts {
   const count = (outcome: string): number => census.lanes.filter((l) => l.outcome === outcome).length
   const live = census.lanes.map((l, i) => ({ l, s: census.subagents[i] })).filter((p) => p.l.outcome === OUTCOME_LIVE)
   const notYetEnded: NotYetEndedFact[] = live.slice(0, NOT_YET_ENDED_LISTED_LIMIT).map((p) => ({
@@ -422,13 +422,18 @@ export function runStateFactsOf(census: RunCensus, heldBy: string, heldAt: numbe
     label: p.s?.label !== null && p.s?.label !== undefined ? quoteClientText(p.s.label) : null,
     ...(p.l.resumed_at !== null ? { resumed: true as const } : {}),
   }))
-  const moments = [census.lastHeard, ...(census.launchedAt ?? []), census.closedAt, census.unlistedAt].filter((t): t is number => typeof t === 'number')
+  // D1550: a relist moves no moment the census holds (it clears
+  // unlistedAt), so the moment it was named again is one of them too.
+  const moments = [census.lastHeard, ...(census.launchedAt ?? []), census.closedAt, census.unlistedAt, namedAgainAt].filter((t): t is number => typeof t === 'number')
   return {
     run: census.run,
     held_by: heldBy,
     held_at: heldAt,
     changed_at: moments.length > 0 ? Math.max(...moments) : null,
     launches: census.launches,
+    // Only where a list named the run again: an account of a run never
+    // dropped keeps the id an earlier beta.5 build gave it.
+    ...(namedAgainAt !== null ? { named_again_at: namedAgainAt } : {}),
     state: runStateWordOf(census),
     counts: {
       subagents: census.lanes.length,
@@ -488,12 +493,14 @@ export const IMPORTED_COUNT_OF_WORDS =
   "the subagents the exporting store's journal saw start; nothing is said of how many subagents the workflow's script meant to start"
 
 /** The read where the file the run came from carried no account of its
- *  state (D1482, D1525): no count at all, never a count of zero. */
+ *  state (D1482, D1525): no count at all, never a count of zero; its words
+ *  true of every such file (D1551): only `runRows` makes the row. */
 export const RUN_STATE_NOT_CARRIED: Readonly<Record<string, unknown>> = {
   marked: 'imported',
   carried: false,
-  says: "the file this run was imported from did not carry the run's state (a file an earlier build made, or a file from a store "
-    + 'that held the run only by such a file): whether it was in progress when exported and how many subagents it had are not known here, '
+  says: "the file this run was imported from did not carry the run's state (only the run's own export carries it, from a store that "
+    + 'held an account of the run: a whole-journal file or backup carries none, and neither does a file an earlier build made): '
+    + 'whether it was in progress when exported and how many subagents it had are not known here, '
     + 'and it is not read as having none',
 }
 
