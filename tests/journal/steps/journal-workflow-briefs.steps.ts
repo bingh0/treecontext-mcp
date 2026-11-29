@@ -171,7 +171,7 @@ async function upgradeStore(w: WorkflowBriefsWorld): Promise<void> {
   w.defer(() => store.close())
   w.store = store
   w.awaitingUpgrade = false
-  expect(sql(w, 'PRAGMA user_version')).toEqual([{ user_version: 52 }])
+  expect(sql(w, 'PRAGMA user_version')).toEqual([{ user_version: 53 }])
   sessionStartHook(w)
 }
 
@@ -543,7 +543,7 @@ export const workflowBriefsDefiner = (reg: Registry<WorkflowBriefsWorld>): void 
   })
 
   define(/^a reader of the store by plain SQL finds the brief row, the run "([^"]+)" and checkpoint number (\d+) unchanged byte for byte$/, (w, run, n) => {
-    expect(sql(w, 'PRAGMA user_version'), 'the store was upgraded').toEqual([{ user_version: 52 }])
+    expect(sql(w, 'PRAGMA user_version'), 'the store was upgraded').toEqual([{ user_version: 53 }])
     const was = w.heldRows!
     // The columns the earlier store had: any column since added is the
     // upgrade's own and no row's word.

@@ -48,7 +48,7 @@ function cleared(raw: DatabaseSync): void {
 }
 
 describe('migration 052: the mark gives way only to life after the link (R-12, D969, D988)', () => {
-  it('this build is at 52', () => { expect(maxSupportedVersion).toBe(52) })
+  it('this build is at 52 or above (053 is the rung after it)', () => { expect(maxSupportedVersion).toBeGreaterThanOrEqual(52) })
 
   for (const [name, write] of [['staged', staged], ['held beside the store', held]] as const) {
     it(`an event of the earlier session's main agent ${name}, from before the successor started, leaves the mark; one after it clears it`, async () => {
@@ -105,7 +105,7 @@ describe('migration 052: the mark gives way only to life after the link (R-12, D
     expect(existsSync(`${path}.pre-migration-v51.bak`)).toBe(true)
     const db = new DatabaseSync(path)
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 52 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 53 })
       expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%main_life' ORDER BY name").all().map((r) => ({ ...r })))
         .toEqual([{ name: 'trg_held_events_main_life' }, { name: 'trg_staging_main_life' }])
       staged(db, 'S1', 9)

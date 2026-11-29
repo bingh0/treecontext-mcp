@@ -405,8 +405,8 @@ export function heldBySql(alias = ''): string {
  * no result (one a list or a stop with its session marked too, since a list
  * that names its run again reopens it), and every live subagent that a
  * /clear leaves live (a workflow's: a lane of a run, a waiting or unplaced
- * lane, the default workflow subagent's type; the Agent tool's are settled
- * by the clear's start, hooks/session-start.ts retireLeftLive). With
+ * lane, the default workflow subagent's type; with `agentTool`, the Agent
+ * tool's too, D1261: a /clear settles none). With
  * `bound`, only the work begun by then (a launch by its launch, a subagent
  * by its latest life, a start or a resume): the earlier session was started again in another
  * process before the link was written, and what it began after is its own.
@@ -595,7 +595,9 @@ export function lifeClearsMark052Ddl(): string[] {
  *  session whose conversation has moved on (its own row names the holder of
  *  its line, carryHeldWork) is carried to that holder at its write: a late
  *  event of the earlier session ran in the process the /clear kept. Decided
- *  when the row is written or placed, never at an end. Migration 050. */
+ *  when the row is written or placed, never at an end. Migration 050;
+ *  migration 053 replaces the subagent INSERT trigger with
+ *  carriedAtInsert053Ddl() (any subagent but a worker, D1261). */
 export const CARRIER_TRIGGER_DDL = [
   `CREATE TRIGGER IF NOT EXISTS trg_workflow_launches_carried AFTER INSERT ON workflow_launches
      WHEN NEW.${CARRIER_COLUMN} IS NULL AND NEW.ended_at IS NULL
@@ -618,6 +620,25 @@ export const CARRIER_TRIGGER_DDL = [
         WHERE session_id = NEW.session_id AND agent_id = NEW.agent_id AND ${CARRIER_COLUMN} IS NULL;
      END`,
 ]
+
+/** Migration 053 (D1261): the INSERT trigger of 050 carries ANY subagent
+ *  but a worker written under a session whose conversation has moved on,
+ *  an Agent-tool subagent too, as the /clear's link carries one already
+ *  live (carryHeldWork with agentTool). A start of the Agent tool's that
+ *  the store writes live just after the link (its hook waited on the
+ *  write lock the /clear's start held) goes with the line, never stays
+ *  under the old session not yet ended for good. A worker is still kept
+ *  out: its INSERT writes kind 'worker' in the same statement. The
+ *  placement trigger of 050 is unchanged (a placement is a workflow's).
+ *  050 keeps building its own shape from CARRIER_TRIGGER_DDL. */
+export function carriedAtInsert053Ddl(): string {
+  return `CREATE TRIGGER trg_session_registry_carried AFTER INSERT ON session_registry
+     WHEN NEW.agent_id != '' AND NEW.${CARRIER_COLUMN} IS NULL AND COALESCE(NEW.kind, '') != 'worker'
+     BEGIN
+       UPDATE session_registry SET ${CARRIER_COLUMN} = (SELECT s.${CARRIER_COLUMN} FROM session_registry s WHERE s.session_id = NEW.session_id AND s.agent_id = '')
+        WHERE session_id = NEW.session_id AND agent_id = NEW.agent_id AND ${CARRIER_COLUMN} IS NULL;
+     END`
+}
 
 export function selfOf(db: RegistryHandle, sessionId: string): RegistryRow | null {
   if (!hasRegistry(db)) return null

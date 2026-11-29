@@ -236,6 +236,47 @@ describe('through the replayer of held events (R-13, R-5)', () => {
     })
   })
 
+  // D1261: a /clear carries an Agent-tool subagent as it carries a
+  // workflow's, and the replay's carry does so too (carryHeldWork with
+  // agentTool, no type clause): a start of the Agent tool's from before the
+  // link, replayed after it, goes with the line.
+  it('D1261: an Agent-tool subagent\'s start from before the link, replayed after it, is carried to the successor (the earlier session showed life after its link, so no trigger stamped it)', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { recordClearLink } = await import('../src/session-ends.js')
+    const w = await world()
+    onStore(w, (db) => {
+      registerSelf(db as never, 'S1', MAIN, T0)
+      registerSelf(db as never, 'S2', MAIN, T0 + 100)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+    })
+    await replay(w, 'user-prompt-submit', { session_id: 'S1', hook_event_name: 'UserPromptSubmit', prompt: 'go on' }, T0 + 120, 'agt-prompt')
+    onStore(w, (db) => { expect(carriedOf(db, 'S1', '')).toBeNull() })
+    await replay(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'g50', agent_type: 'general-purpose' }, T0 + 50, 'agt-sub')
+    onStore(w, (db) => {
+      expect(db.prepare("SELECT agent_type FROM session_registry WHERE session_id = 'S1' AND agent_id = 'g50'").get()).toEqual({ agent_type: 'general-purpose' })
+      expect(carriedOf(db, 'S1', 'g50')).toBe('S2')
+    })
+  })
+
+  it('D1261 with R-13: an Agent-tool subagent\'s start from before the first /clear, replayed after the second, is the first successor\'s', async () => {
+    const { registerSelf } = await import('../src/persistence/session-registry.js')
+    const { recordClearLink, markStartedAgain } = await import('../src/session-ends.js')
+    const w = await world()
+    onStore(w, (db) => {
+      registerSelf(db as never, 'S1', MAIN, T0)
+      registerSelf(db as never, 'S2', MAIN, T0 + 100)
+      recordClearLink(db as never, 'S2', 'S1', { met: null })
+      markStartedAgain(db as never, 'S1', T0 + 200, 'resume')
+      registerSelf(db as never, 'S3', MAIN, T0 + 300)
+      recordClearLink(db as never, 'S3', 'S1', { met: null })
+    })
+    await replay(w, 'subagent-start', { session_id: 'S1', hook_event_name: 'SubagentStart', agent_id: 'g50', agent_type: 'general-purpose' }, T0 + 50, 'agt-r13')
+    onStore(w, (db) => {
+      expect(carriedOf(db, 'S1', 'g50')).toBe('S2')
+      expect(carriedOf(db, 'S1', '')).toBe('S3')
+    })
+  })
+
   it('R-5: the earlier session\'s start, held while its /clear was linked and replayed, marks it with its successor', async () => {
     const { registerSelf } = await import('../src/persistence/session-registry.js')
     const { recordClearLink } = await import('../src/session-ends.js')
