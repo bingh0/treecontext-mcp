@@ -186,5 +186,32 @@
   "replace": "    const state = ''",
   "test": "tests/workflow-export-no-import.test.ts",
   "note": "fx18-import, 2026-11-28; golden: the holds clause"
+ },
+ {
+  "name": "fx18-import [22]: the state row's no-summary and no-stop counts swapped (review10-import R-A)",
+  "file": "src/run-read.ts",
+  "find": "      stopped_leaving_no_summary: count(OUTCOME_NO_SUMMARY),\n      ended_without_a_stop_event: count(OUTCOME_NO_STOP),",
+  "replace": "      stopped_leaving_no_summary: count(OUTCOME_NO_STOP),\n      ended_without_a_stop_event: count(OUTCOME_NO_SUMMARY),",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "the importer's counts are the exporter's lanes by how each ended",
+  "note": "fx18-import fix, 2026-11-29; review10-import R-A: the importer's counts held to the exporter's lanes by SQL (workflow-stopped-by-tool, 2 without a stop event)"
+ },
+ {
+  "name": "fx18-import [23]: changed_at only the last hearing (review10-import R-B)",
+  "file": "src/run-read.ts",
+  "find": "  const moments = [census.lastHeard, ...(census.launchedAt ?? []), census.closedAt, census.unlistedAt].filter",
+  "replace": "  const moments = [census.lastHeard].filter",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "the importer's counts are the exporter's lanes by how each ended",
+  "note": "fx18-import fix, 2026-11-29; review10-import R-B: the run's unlisting is its newest moment, after the subagents were last heard"
+ },
+ {
+  "name": "fx18-import [24]: runBy does not map an imported account's stop words (review10-import R-C)",
+  "file": "src/flat-store.ts",
+  "find": "      else if (state === STATE_STOPPED_WITH_SESSION || state === STATE_STOPPED_BEFORE_FINISHING) workflow = { open: false, stopped: state }\n",
+  "replace": "      // fx18-import mutant: removed\n",
+  "test": "tests/workflow-run-imported-state.test.ts",
+  "filter": "the importer's counts are the exporter's lanes by how each ended",
+  "note": "fx18-import fix, 2026-11-29; review10-import R-C: the importer's closer is the exporter's (stopped before finishing, with no agent named)"
  }
 ]

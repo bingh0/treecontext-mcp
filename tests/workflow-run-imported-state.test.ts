@@ -14,7 +14,9 @@
  * (line 11), closed by its result (line 14) and open again after its
  * relaunch (line 17); workflow-worker-starts-a-worker (2.1.330) with this
  * build's own ticket door starting a worker under its subagent, as
- * tests/workflow-export-no-import.test.ts makes it. The counts each test
+ * tests/workflow-export-no-import.test.ts makes it; workflow-stopped-by-tool
+ * (2.1.327) replayed whole, a run stopped before finishing with one subagent
+ * ended with a summary and two ended without a stop event. The counts each test
  * holds the read to are read from the exporting store by plain SQL, never
  * from the composer. The one exception is the wording of a resumed
  * subagent (no recording holds a workflow subagent resumed after its
@@ -27,8 +29,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession, replayRecordedSession } from './journal/standins.js'
+import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
 import { buildHandoff, exportRun } from '../src/handoff.js'
 import { workflowLaunchOf } from '../src/workflow-runs.js'
 import { spawnWorker } from '../src/ticket-door.js'
@@ -50,6 +52,7 @@ const sql = <T>(w: CaptureWorld, q: string, ...p: Array<string | number>): T[] =
 const ALONGSIDE = ['2.1.328', 'workflow-main-agent-works-alongside.ndjson'] as const
 const RELAUNCH = ['2.1.328', 'workflow-relaunch-of-finished-run.ndjson'] as const
 const WORKER = ['2.1.330', 'workflow-worker-starts-a-worker.ndjson'] as const
+const STOPPED = ['2.1.327', 'workflow-stopped-by-tool.ndjson'] as const
 const STATE = 'workflow-run-state'
 
 const runOf = (events: Array<Record<string, unknown>>): string =>
@@ -256,6 +259,58 @@ describe('the importing store reads the run as the exporter held it, marked as i
   }, 180_000)
 })
 
+describe('a run stopped before finishing, read in another store (D652, D1525; review10-import R-A, R-B, R-C)', () => {
+  // workflow-stopped-by-tool (2.1.327), replayed whole: one subagent ended
+  // with a summary and two ended without a stop event when the main agent
+  // stopped the run with TaskStop. Every count, the newest moment and the
+  // closer the importing store reads are held to the exporting store's own
+  // rows by plain SQL (its lanes, their summaries, its launch row) and to
+  // its own read of who closed the run.
+  it('the importer\'s counts are the exporter\'s lanes by how each ended, its changed_at the exporter\'s newest moment, and its closer the exporter\'s', async () => {
+    const a = world()
+    await openCaptureWorld(a)
+    clientRunFilesBeside(a, STOPPED[0], STOPPED[1])
+    const { run } = await replayed(STOPPED, () => true, a)
+    await drainStaging(a)
+    const lanes = sql<{ agent_id: string; started_at: number; resumed_at: number | null; stopped_at: number | null; ended: string | null }>(a,
+      "SELECT agent_id, started_at, resumed_at, stopped_at, ended FROM session_registry WHERE workflow_run = ? AND agent_id != ''", run)
+    const summarized = (id: string): boolean => sql(a, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND json_extract(metadata_json, '$._writer_agent_id') = ?", id).length > 0
+    const stopped = lanes.filter((l) => l.stopped_at !== null)
+    const want = {
+      subagents: lanes.length,
+      ended_with_a_summary: stopped.filter((l) => summarized(l.agent_id)).length,
+      stopped_leaving_no_summary: stopped.filter((l) => !summarized(l.agent_id)).length,
+      ended_without_a_stop_event: lanes.filter((l) => l.stopped_at === null && l.ended === 'no-stop').length,
+      'not yet ended': lanes.filter((l) => l.stopped_at === null && l.ended === null).length,
+    }
+    expect(want, 'the recording: one ended with a summary, two without a stop event').toEqual({ subagents: 3, ended_with_a_summary: 1, stopped_leaving_no_summary: 0, ended_without_a_stop_event: 2, 'not yet ended': 0 })
+    const launch = sql<{ launched_at: number; ended_at: number | null; unlisted_at: number | null }>(a, 'SELECT launched_at, ended_at, unlisted_at FROM workflow_launches WHERE run = ?', run)
+    expect(launch).toHaveLength(1)
+    expect(launch[0]!.ended_at, 'no result line: the run was stopped').toBeNull()
+    const written = sql<{ at: number | null }>(a, `SELECT MAX(created_at) AS at FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') IN (${lanes.map(() => '?').join(',')})`, ...lanes.map((l) => l.agent_id))[0]!.at
+    const heard = Math.max(...lanes.flatMap((l) => [l.started_at, l.resumed_at ?? -Infinity]), written ?? -Infinity)
+    const newest = Math.max(heard, launch[0]!.launched_at, launch[0]!.unlisted_at ?? -Infinity)
+    expect(launch[0]!.unlisted_at, 'the run was unlisted after its subagents were last heard from').toBeGreaterThan(heard)
+    const f = exported(a, run)
+    const facts = stateRows(f.file)[0]!.metadata['_run_state'] as Record<string, unknown>
+    expect(facts['state']).toBe('stopped before finishing')
+    expect(facts['changed_at'], 'the newest moment of the run: its unlisting').toBe(newest)
+    const closer = a.store!.runBy(run).closed_by
+    expect(closer).toEqual({ state: 'no agent named', reads: 'stopped before finishing, with no agent named' })
+    const b = world()
+    await openCaptureWorld(b)
+    await importInto(b, f)
+    expect(b.store!.runCensus(run), 'no lane, launch or open of its own').toBeNull()
+    const reply = readOf(b, run)
+    const s = reply['imported_run_state'] as Record<string, unknown>
+    expect(s['when_exported']).toBe('stopped before finishing, when exported')
+    expect(s['counts']).toEqual(want)
+    expect(s['no_summary'], 'none was not yet ended').toBeUndefined()
+    expect((reply['run_by'] as { closed_by: unknown }).closed_by, 'the closer the exporter read').toEqual(closer)
+    expect(b.store!.runBy(run).closed_by).toEqual(closer)
+  }, 240_000)
+})
+
 describe('a resumed subagent not yet ended (wording only, on the pure functions)', () => {
   // No recording holds a workflow subagent resumed after its summary (the
   // only one recorded was refused by the client), so this census is given
@@ -285,3 +340,4 @@ describe('a resumed subagent not yet ended (wording only, on the pure functions)
     expect(RUN_STATE_NOT_CARRIED['counts']).toBeUndefined()
   })
 })
+
