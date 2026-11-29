@@ -106,6 +106,10 @@ journal:
   links and reads regular files within a cap.
 - `session-end.ts` and `stop-failure.ts` — the client's event, kept whole in
   the store's `held_events` table.
+- `post-compact.ts` — Claude Code's own summary of a compaction
+  (`compact_summary`), kept as one `compaction-summary` row; the
+  summarizer's stop is fenced beside it, and every hit of the summary says
+  it is the client's plan at that compaction, not an instruction now.
 - The two doors of a leg (`subagent-start.ts` for a subagent, the ticket
   door's `treecontext run` for a headless worker) write its first-moment
   row: the run's brief, the

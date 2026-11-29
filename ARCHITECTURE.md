@@ -26,7 +26,7 @@ agent host (e.g. Claude Code)
  │
  ├─ hooks ───────── tc-<event> wrappers ─── exec → node cli.js hook <event>
  │                  (one process per fire: session-start, pre-compact,
- │                   post-tool-use, user-prompt-submit, stop,
+ │                   post-compact, post-tool-use, user-prompt-submit, stop,
  │                   subagent-start, subagent-stop)
  │
  └─ user shell ──── treecontext <cmd>  (install, doctor, backup, stores,
@@ -59,7 +59,9 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
 - **The hook block** install writes into `~/.claude/settings.json`
   (`applyClaudeHookBlock`, `server/installer.ts`): SessionStart on the
   `startup`, `resume`, `clear` and `compact` matchers (reminder, then
-  session-start), PreCompact, PostToolUse, PostToolUseFailure and
+  session-start), PreCompact, PostCompact (Claude Code's block alone: the
+  compaction's summary, one `compaction-summary` row, D1640), PostToolUse,
+  PostToolUseFailure and
   PostToolBatch (one script for the three, by `hook_event_name`: a failed
   call, D400, and the batch's account of calls no event of their own
   captured, D401), UserPromptSubmit, Stop, SubagentStart,

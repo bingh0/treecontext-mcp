@@ -510,6 +510,23 @@ ratification. [ruled: D253] The constraints the build must not cross:
   merge land a row of a client kind, or an untyped subagent's summary, as
   `client-side-call` with its references and pointer flags dropped.
   [ruled: D1618, D1619]
+  Amended 2026-11-29: the compaction summary comes from Claude Code's
+  PostCompact event alone. Install wires it for Claude Code (never Codex
+  CLI's block or a copy for another client); its hook stages the
+  payload's `compact_summary` as one row of kind `compaction-summary`,
+  writer `claude-code`, no agent id, at the event's moment; an empty
+  summary stages nothing, and the summarizer's own stop stays fenced
+  beside it. One fact per event: nothing joins the two, nothing is
+  updated in place, nothing is locked; the same event twice is one row
+  by the capture dedup. An event that waits beside the store waits
+  whole and the drain replays it; an install without the hook captures
+  no compaction summary, and the doctor names the missing event.
+  [ruled: D1640, D1641, D1642] A record authorises nothing new: the
+  query and export tool descriptions say so in one sentence, and one
+  line of the packet at a fresh start and after /clear, and the block
+  install writes into AGENTS.md, say it after opening with "a chapter
+  summary or bookmark here is the plan to resume"; never on every reply,
+  never in the instructions card. [ruled: D1643, D1644]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

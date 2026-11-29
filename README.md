@@ -217,6 +217,12 @@ re-run it, Claude Code keeps summarising idle sessions.
   kind, by id or with `writer: "claude-code"`; their text is unchanged,
   and a whole export still carries them. A compaction summary already
   stored is fenced with the rest. It also adds the fence's index.
+- Install wires a new hook for Claude Code, `PostCompact`, which keeps
+  each compaction's summary as one entry of kind `compaction-summary`,
+  found by search and saying whose it is. Until `install --force` adds
+  it, no compaction summary is captured, and `treecontext doctor`'s
+  "capture events" row names it. Compaction summaries stored before, and
+  any in a file you import or a backup you restore, are fenced.
 - Between `install --force` and that first open, hooks meet a store still
   at the old schema. They never migrate it. Every event the new journal
   acts on (a workflow's launch and result, a subagent's start, stop and
