@@ -38,6 +38,7 @@ import { stagePrompt } from './user-prompt-submit.js'
 import { promptDoor } from './user-prompt-door.js'
 import { readTaskNotificationOf } from '../workflow-runs.js'
 import { stageStopText } from './stop.js'
+import { stageCompactionSummary } from './post-compact.js'
 import { noteOutage } from '../persistence/outage.js'
 import { noteBackgroundTasks } from './background-tasks.js'
 import { sessionStartDoor, sessionStartWhole } from './session-start.js'
@@ -63,6 +64,8 @@ async function dispatch(e: HeldEvent, input: Record<string, unknown>, ctx: Repla
       if (door.shape === 'whole') stageStopText(input, ctx.at, door.extra)
       noteBackgroundTasks(ctx.dbPath, input, ctx.at)
       return
+    // D1640: a compaction's end waits whole; its summary is staged now, at its moment.
+    case 'post-compact': stageCompactionSummary(input, ctx.at); return
     // A start an outage held waited whole (the owner's ruling of 2026-11-21).
     case 'session-start': if (door.shape === 'whole') sessionStartWhole(input, door.extra, ctx.at); else sessionStartDoor(input, door.extra, ctx.at); return
     default: throw new Error(`no replay is known for an event of the ${door.hook} hook`)

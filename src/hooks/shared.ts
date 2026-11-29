@@ -11,7 +11,7 @@ import { nsLeaseLiveFor } from '../persistence/leases.js'
 import { dirname } from 'node:path'
 import { HOOK_CONTEXT_CAP } from '../persistence/capture-constants.js'
 import { recordHookGap } from './gap-ledger.js'
-import { hasRegistry, selfOf } from '../persistence/session-registry.js'
+import { hasRegistry, selfOf, COMPACTION_SUMMARY_KIND } from '../persistence/session-registry.js'
 import { openNodeSqlite, openRaw, ensureDbFileMode, pragmaValue, setPragma } from '../persistence/node-sqlite.js'
 import { providedLadder, type HookLadder } from '../persistence/schema-head.js'
 import { createRequire } from 'node:module'
@@ -709,6 +709,8 @@ export function stagingHookOf(entry: Pick<StagingEntry, 'toolName' | 'role' | 'k
   if (entry.role === 'user') return 'user-prompt-submit'
   if (entry.role === 'snapshot') return 'session-start'
   if (entry.kind === 'turn-interrupted') return 'stop'
+  // D1640: the compaction's summary is the PostCompact hook's row.
+  if (entry.kind === COMPACTION_SUMMARY_KIND) return 'post-compact'
   if (entry.kind) return 'subagent-stop'
   return 'stop'
 }

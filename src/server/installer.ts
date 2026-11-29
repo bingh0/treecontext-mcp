@@ -1535,6 +1535,8 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     'session-reminder': sessionReminderContent(),
     'session-start': hookScriptContent('session-start', debug),
     'pre-compact': hookScriptContent('pre-compact', debug),
+    // D1640: the compaction's own summary, one row per compaction.
+    'post-compact': hookScriptContent('post-compact', debug),
     'post-tool-use': hookScriptContent('post-tool-use', debug),
     'user-prompt-submit': hookScriptContent('user-prompt-submit', debug),
     'stop': hookScriptContent('stop', debug),
@@ -2223,6 +2225,7 @@ const CLAUDE_EVENT_MISSED: Readonly<Record<string, string>> = {
   UserPromptSubmit: "the developer's turns are not journaled",
   Stop: "the assistant's responses are not journaled",
   PreCompact: 'no recovery snapshot is written before a compaction',
+  PostCompact: 'no compaction summary is captured',
   SessionStart: 'no session is registered and no re-orientation packet is shown',
   SessionEnd: "a session's end is not read",
   StopFailure: 'a failed subagent reads live until its workflow finishes',
@@ -2261,6 +2264,7 @@ function applyClaudeHookBlock(
   const reminderCmd = hookCmd('session-reminder')
   const sessionStartCmd = hookCmd('session-start')
   const preCompactCmd = hookCmd('pre-compact')
+  const postCompactCmd = hookCmd('post-compact')
   const postToolUseCmd = hookCmd('post-tool-use')
   const userPromptSubmitCmd = hookCmd('user-prompt-submit')
   const stopCmd = hookCmd('stop')
@@ -2340,6 +2344,17 @@ function applyClaudeHookBlock(
   const preCompact = hooks.PreCompact ?? []
   ensureHookEntries(preCompact, undefined, [preCompactCmd])
   hooks.PreCompact = preCompact
+
+  // PostCompact (D1640): the client's own summary of the compacted
+  // conversation, staged as one `compaction-summary` row
+  // (hooks/post-compact.ts). Claude Code's own block alone: a copy for
+  // another client (client null) never had it, and Codex's PostCompact
+  // carries no summary and its block wires none (codex-hooks.ts).
+  if (client !== null) {
+    const postCompact = hooks.PostCompact ?? []
+    ensureHookEntries(postCompact, undefined, [postCompactCmd])
+    hooks.PostCompact = postCompact
+  }
 
   // PostToolUse hook: captures tool inputs/outputs into staging table
   const postToolUse = hooks.PostToolUse ?? []
@@ -2424,6 +2439,7 @@ export const SESSION_END_HOOK_TIMEOUT_S = 15
 const CLAUDE_HOOK_PURPOSE: Readonly<Record<string, string>> = {
   SessionStart: 'orientation + snapshot',
   PreCompact: 'checkpoint before compaction',
+  PostCompact: "the client's compaction summary",
   PostToolUse: 'conversation capture',
   PostToolUseFailure: 'failed tool call capture',
   PostToolBatch: 'capture of calls no event of their own reports',

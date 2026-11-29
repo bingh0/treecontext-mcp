@@ -166,6 +166,17 @@ never a dependency of the other two hooks on that signal.
 
 - `pre-compact.ts` — writes a recovery-query snapshot on context pressure
   (no stdout)
+- `post-compact.ts` — Claude Code's `PostCompact` (D1640, D1641): stages
+  the payload's `compact_summary` as one row, kind `compaction-summary`,
+  role `assistant`, no agent id, at the event's moment; the drain stamps
+  it `_writer: "claude-code"`, a default search finds it and every hit
+  says whose it is (D1617). An empty or missing summary stages nothing;
+  the same event delivered twice is one row (the session's capture
+  dedup). Nothing joins it to the summarizer's own `SubagentStop`, which
+  stays fenced beside it; nothing is updated in place, nothing locked. An
+  event of a session that waits beside the store waits whole and is
+  replayed by the drain (`door-replay.ts`). Claude Code only: Codex CLI's
+  block wires no `PostCompact` (no stdout)
 - `session-start.ts` — runs on all five `SessionStart` matchers
   (`startup`, `resume`, `clear`, `compact`, `fork`). A `fork` start (a
   /branch, /fork, --fork-session or a move to the background, D860) records

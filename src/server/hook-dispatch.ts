@@ -47,6 +47,12 @@ export async function dispatchHook(event: string): Promise<void> {
         await mod.main()
         break
       }
+      case 'post-compact': {
+        // D1640: the compaction's summary, one row (hooks/post-compact.ts).
+        const mod = await import('../hooks/post-compact.js')
+        await mod.main()
+        break
+      }
       case 'post-tool-use': {
         const input = await forkLinkedInput()
         const mod = await import('../hooks/post-tool-use.js')

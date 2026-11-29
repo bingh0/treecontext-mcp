@@ -190,9 +190,8 @@
     },
     {
       "event": "PostCompact",
-      "when": "a compaction ends",
-      "disposition": "not-captured",
-      "lost": "the end of a compaction, and the client's own summary of the compacted conversation (`compact_summary`), which is not journaled; the SessionStart that follows it (source compact) is what the journal acts on",
+      "when": "a compaction ends, carrying the client's own summary of the compacted conversation (`compact_summary`), which is staged as one `compaction-summary` row (D1640)",
+      "disposition": "wired",
       "observed": true
     },
     {

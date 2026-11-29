@@ -117,7 +117,7 @@ export const rowsOf = (dbPath: string, sql: string, ...args: Array<string | numb
 
 /** The events Claude Code's hooks block wires (install's block): the rest
  *  reach no hook of treecontext's. */
-export const WIRED = new Set(['SessionStart', 'PreCompact', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'StopFailure'])
+export const WIRED = new Set(['SessionStart', 'PreCompact', 'PostCompact', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'StopFailure'])
 
 /** A recorded workflow session, its launch and its result found in it. */
 export async function openWorkflow(w: WorkflowOutageWorld, subagents: number): Promise<NonNullable<WorkflowOutageWorld['wo']>> {
