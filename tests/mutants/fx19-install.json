@@ -1,0 +1,74 @@
+[
+ {
+  "name": "fx19-install D1540 [1]: install's own filter reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "  const isOwned = (cmd: unknown): boolean => typeof cmd === 'string' && ownedPrefixes.some(p => cmd.includes(p))",
+  "replace": "  const isOwned = (cmd: unknown): boolean => ownedPrefixes.some(p => (cmd as string).includes(p))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "install (variable unset) wires Claude Code beside a prompt hook",
+  "note": "fx19-install, 2026-11-29; C-2 install site (ensureHookEntries)"
+ },
+ {
+  "name": "fx19-install D1540 [2]: install's legacy strip reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p))))",
+  "replace": "matcher.hooks = matcher.hooks.filter(h => !LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p)))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "install (variable unset) wires Claude Code beside a prompt hook",
+  "note": "fx19-install, 2026-11-29; C-2 install site (legacy strip)"
+ },
+ {
+  "name": "fx19-install D1540 [3]: uninstall reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && ownedPrefixes.some(p => h.command.includes(p))))",
+  "replace": "matcher.hooks = matcher.hooks.filter(h => !ownedPrefixes.some(p => h.command.includes(p)))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "uninstall takes treecontext's hooks out of a file that also holds a prompt hook",
+  "note": "fx19-install, 2026-11-29; C-2 uninstall site (removeClaudeSettingsHooks)"
+ },
+ {
+  "name": "fx19-install D1540 [4]: the home file's copy reads a hook with no command",
+  "file": "src/server/installer.ts",
+  "find": "  const isOwned = (cmd: unknown): boolean => typeof cmd === 'string' && ownedPrefixes.some(p => cmd.includes(p))",
+  "replace": "  const isOwned = (cmd: unknown): boolean => ownedPrefixes.some(p => (cmd as string).includes(p))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a prompt hook in ~/.claude/settings.json gets the block beside it",
+  "note": "fx19-install, 2026-11-29; C-2 the D1441 home file"
+ },
+ {
+  "name": "fx19-install D1541 [1]: the home file's failure fails the agent",
+  "file": "src/server/installer.ts",
+  "find": "            } catch (e) {\n              const message = redactHome(e instanceof Error ? e.message : String(e))\n              agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })",
+  "replace": "            } catch (e) {\n              throw e\n              const message = redactHome(e instanceof Error ? e.message : String(e))\n              agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a ~/.claude that cannot be written",
+  "note": "fx19-install, 2026-11-29; C-2 the home-file write in its own try"
+ },
+ {
+  "name": "fx19-install D1542 [1]: uninstall skips the files install's record names",
+  "file": "src/server/installer.ts",
+  "find": "          for (const file of Object.keys(writtenApprovals('claude'))) {\n            if (done.has(samePath(file))) continue",
+  "replace": "          for (const file of Object.keys(writtenApprovals('claude'))) {\n            if (done.has(samePath(file)) || true) continue",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
+  "note": "fx19-install, 2026-11-29; C-3 the record's files"
+ },
+ {
+  "name": "fx19-install D1542 [2]: the line about the MCP entry left is not said",
+  "file": "src/server/installer.ts",
+  "find": "            if (profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp)) {",
+  "replace": "            if (profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp) && false) {",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
+  "note": "fx19-install, 2026-11-29; C-3 the limit said in the run"
+ },
+ {
+  "name": "fx19-install D1543 [1]: the home file's line says an earlier install",
+  "file": "src/server/installer.ts",
+  "find": "too, where install wrote them while CLAUDE_CONFIG_DIR was set`)",
+  "replace": "too, where an earlier install wrote them while CLAUDE_CONFIG_DIR was set`)",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "the uninstall line for the home file",
+  "note": "fx19-install, 2026-11-29; C-N1"
+ }
+]

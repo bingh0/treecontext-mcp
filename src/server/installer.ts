@@ -2259,7 +2259,9 @@ function applyClaudeHookBlock(
   const callRecordCmd = hookCmd('call-record')
 
   const ownedPrefixes = [TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES]
-  const isOwned = (cmd: string) => ownedPrefixes.some(p => cmd.includes(p))
+  // A developer's hook of another type (Claude Code's prompt, agent or http
+  // hook) carries no `command`: it is never ours, and is kept (D1540).
+  const isOwned = (cmd: unknown): boolean => typeof cmd === 'string' && ownedPrefixes.some(p => cmd.includes(p))
 
   function ensureHookEntries(
     matchers: ClaudeHookMatcher[], matcherStr: string | undefined, commands: string[],
@@ -2294,7 +2296,7 @@ function applyClaudeHookBlock(
   // Strip legacy hooks from all event types (e.g. cbm-* in PreToolUse)
   for (const [event, matchers] of Object.entries(hooks)) {
     for (const matcher of matchers) {
-      matcher.hooks = matcher.hooks.filter(h => !LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p)))
+      matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p))))
     }
     hooks[event] = matchers.filter(m => m.hooks.length > 0)
     if (hooks[event]!.length === 0) delete hooks[event]
@@ -2505,7 +2507,7 @@ export function removeClaudeSettingsHooks(path: string, dryRun: boolean): Action
   for (const [event, matchers] of Object.entries(hooks)) {
     for (const matcher of matchers) {
       const before = matcher.hooks.length
-      matcher.hooks = matcher.hooks.filter(h => !ownedPrefixes.some(p => h.command.includes(p)))
+      matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && ownedPrefixes.some(p => h.command.includes(p))))
       if (matcher.hooks.length < before) changed = true
     }
     hooks[event] = matchers.filter(m => m.hooks.length > 0)
@@ -3561,6 +3563,18 @@ function inForceLine(name: string, view: ClientView, off: boolean): string {
 }
 
 /** Whether an agent's MCP configuration carries a treecontext entry. */
+/** A path as the file system resolves it where it exists, else as written. */
+function samePath(path: string): string {
+  try { return realpathSync(path) } catch { return resolve(path) }
+}
+
+/** Whether a JSON file of Claude Code's holds treecontext's MCP entry: read only, for a line that says where one is left. */
+function mcpEntryNamesTreecontext(path: string): boolean {
+  if (!existsSync(path)) return false
+  const servers = readJsonSafe(path)['mcpServers']
+  return !!servers && typeof servers === 'object' && 'treecontext' in (servers as Record<string, unknown>)
+}
+
 function hasTreecontextEntry(agent: AgentDefinition, platform: Platform): boolean {
   const path = getConfigPath(agent, platform)
   if (!path || !existsSync(path)) return false
@@ -4108,9 +4122,19 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
             if (gone) agentResult.actions.push(gone)
             console.log(`  hooks: ${opts.dryRun ? 'would take' : 'took'} treecontext's out of ${home.path} — Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and nothing reads that file`)
           } else if (home && (home.hooks || home.clients.length > 0)) {
-            const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)
-            agentResult.actions.push(kept)
-            console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.join('; ')}; Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
+            // D1541: this file is a second copy, written after the file
+            // Claude Code reads. Its failure is said as its own and never
+            // fails the agent, which is wired by then: the allow rules, the
+            // idle-compaction key and the skill below are still written.
+            try {
+              const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)
+              agentResult.actions.push(kept)
+              console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.join('; ')}; Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
+            } catch (e) {
+              const message = redactHome(e instanceof Error ? e.message : String(e))
+              agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })
+              console.error(`  [warn] hooks: could not write treecontext's into ${home.path} (${message}); Claude Code is wired in ${settingsPath}, which it reads while CLAUDE_CONFIG_DIR is set. What reads ${home.path} (${home.readers.join('; ')}) runs no treecontext hooks until install --force writes them there`)
+            }
           }
         }
         // The events listed are the block's own keys, so the summary can
@@ -4476,7 +4500,29 @@ export async function uninstall(opts: {
         const leftResult = left ? removeClaudeSettingsHooks(left.path, opts.dryRun) : null
         if (leftResult) {
           agentResult.actions.push(leftResult)
-          console.log(`${agent.name}: hooks removed from ${leftResult.path} too, where an earlier install wrote them while CLAUDE_CONFIG_DIR was set`)
+          console.log(`${agent.name}: hooks removed from ${leftResult.path} too, where install wrote them while CLAUDE_CONFIG_DIR was set`)
+        }
+        // D1542: every settings file install's record names (the files its
+        // allow rules went into), as the allow rules are taken out below:
+        // an install run with CLAUDE_CONFIG_DIR set and an uninstall run
+        // without it leave no hook of treecontext's in that profile naming
+        // the scripts this run deletes. The record names the settings file
+        // only, never the profile's `.claude.json`, so its MCP entry is not
+        // touched; the run says where it is left.
+        if (agent.slug === 'claude') {
+          const done = new Set([settingsPath, left?.path ?? null, ...getCcsHookTargets()].filter((f): f is string => f !== null).map(samePath))
+          for (const file of Object.keys(writtenApprovals('claude'))) {
+            if (done.has(samePath(file))) continue
+            done.add(samePath(file))
+            const recorded = removeClaudeSettingsHooks(file, opts.dryRun)
+            if (!recorded) continue
+            agentResult.actions.push(recorded)
+            console.log(`${agent.name}: hooks removed from ${file} too, which install's record names`)
+            const profileMcp = join(dirname(file), '.claude.json')
+            if (profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp)) {
+              console.log(`${agent.name}: the MCP entry in ${profileMcp} is left, since install's record does not name that file: run uninstall again with CLAUDE_CONFIG_DIR set as that profile's sessions set it to take it out`)
+            }
+          }
         }
         blockGone = opts.dryRun ? hookResult !== null || claudeHooksBlockState(platform) === 'absent' : claudeHooksBlockState(platform) === 'absent'
       }
