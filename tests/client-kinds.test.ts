@@ -278,3 +278,18 @@ describe('an import or a merge lands the client\'s own text as a side call (D161
     } finally { await s.close(); await sub.close(); db.close() }
   })
 })
+
+describe('every full-text reader carries the fence (D1615, attack F3)', () => {
+  it('the only readers of nodes_fts are the search and the aside, each over a WHERE the fence opens', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs')
+    const walk = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.ts') ? [p] : [] })
+    const hits = walk('src').flatMap((p) => readFileSync(p, 'utf8').split('\n').map((l, i) => ({ p, i: i + 1, l })).filter((x) => x.l.includes('nodes_fts MATCH')))
+    // WHEN THIS FAILS: a new reader of the full-text index; AND clientFenceSql at
+    // the top of its WHERE, outside every OR of its scope, and list it here.
+    expect(hits.map((h) => h.p)).toEqual(Array(5).fill(join('src', 'flat-store.ts')))
+    for (const h of hits) expect(h.l.includes('${filterSql}') || h.l.trim() === "where.unshift('nodes_fts MATCH ?')", `${h.p}:${h.i}`).toBe(true)
+    const src = readFileSync(join('src', 'flat-store.ts'), 'utf8')
+    expect(src).toContain("const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]")
+    expect(src).toContain("const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]")
+  })
+})
