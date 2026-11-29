@@ -67,3 +67,53 @@ describe('gate 2 B: the copy kept by D1162 and an event staged since', () => {
     expect(copies.some((c) => stagedIn(c) === 1), 'no copy beside the store holds the event the store held staged when it was migrated').toBe(true)
   })
 })
+
+describe('D1561: the staged count stays equal and the highest row moves', () => {
+  it('a copy taken with two staged prompts is not kept when, between the attempts, the first is gone and a newer one is staged: the newer one is in a copy beside the store', async () => {
+    const { openNodeSqlite } = await import('../src/persistence/node-sqlite.js')
+    const { Persistence } = await import('../src/persistence/store.js')
+    const { StoreBusyError } = await import('../src/errors/index.js')
+    const dir = mkdtempSync(join(tmpdir(), 'tc-d1561-count-'))
+    dirs.push(dir)
+    const path = join(dir, 'treecontext.db')
+    copyFileSync(FIXTURE, path)
+    const backup = `${path}.pre-migration-v37.bak`
+    const stage = (content: string): void => {
+      const hook = new DatabaseSync(path)
+      hook.prepare("INSERT INTO staging (session_id, role, content, timestamp, priority) VALUES ('cc-later', 'user', ?, 1795200000, 1)").run(content)
+      hook.close()
+    }
+    stage('first staged prompt')
+    stage('second staged prompt')
+
+    const holder = new DatabaseSync(path)
+    holder.exec('PRAGMA journal_mode = WAL')
+    holder.exec('BEGIN IMMEDIATE')
+    let db = openNodeSqlite(path, { timeoutMs: 300 })
+    expect(() => Persistence.openLexical(db, { migrate: true })).toThrow(StoreBusyError)
+    db.close()
+    holder.exec('ROLLBACK')
+    holder.close()
+    expect(existsSync(backup)).toBe(true)
+
+    // A drain folded the first prompt away and a hook staged another: the same number of staged rows, a higher highest row.
+    const mid = new DatabaseSync(path)
+    mid.prepare('DELETE FROM staging WHERE content = ?').run('first staged prompt')
+    mid.close()
+    stage(STAGED)
+    const counts = new DatabaseSync(path, { readOnly: true })
+    const before = counts.prepare('SELECT COUNT(*) AS n, MAX(rowid) AS r FROM staging').get() as { n: number; r: number }
+    counts.close()
+    const copyCounts = new DatabaseSync(backup, { readOnly: true })
+    const copied = copyCounts.prepare('SELECT COUNT(*) AS n, MAX(rowid) AS r FROM staging').get() as { n: number; r: number }
+    copyCounts.close()
+    expect(before.n, 'the staged count is equal').toBe(copied.n)
+    expect(before.r, 'the highest row moved').toBeGreaterThan(copied.r)
+
+    db = openNodeSqlite(path)
+    Persistence.openLexical(db, { migrate: true })
+    db.close()
+    const copies = readdirSync(dir).filter((f) => f.endsWith('.bak') || f.includes('.bak.earlier-')).map((f) => join(dir, f))
+    expect(copies.some((c) => stagedIn(c) === 1), 'no copy beside the store holds the newer staged prompt').toBe(true)
+  })
+})

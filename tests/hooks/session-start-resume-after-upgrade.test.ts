@@ -8,7 +8,7 @@
  * ... gets its lines as before (D908)".
  *
  * A session that beta.4 registered has no end recorded, whatever happened
- * to it: beta.4 wired no session-end hook and kept no `ended` column. Nor
+ * to it: beta.4 wired no session-end hook and recorded no end of a session. Nor
  * has a session that was started before `treecontext install --force` and
  * exited after it (a running session reads its hooks only when it starts,
  * so its exit ran no session-end hook). Both exited; both are resumed.
@@ -64,6 +64,21 @@ for (const FIXTURE of FIXTURES) describe(`D1560: a resume after the upgrade of a
     throw new Error('the start printed nothing')
   }
 
+  const beta4Session = (): string => {
+    const db = new DatabaseSync(dbPath, { readOnly: true })
+    try {
+      const rows = db.prepare("SELECT session_id, ended FROM session_registry WHERE agent_id = '' ORDER BY started_at LIMIT 1").all() as Array<{ session_id: string; ended: string | null }>
+      expect(rows, 'the beta.4 store holds a registered session').toHaveLength(1)
+      // What beta.4 left: no end of any session, exited or not.
+      expect(rows[0]!.ended).toBeNull()
+      return rows[0]!.session_id
+    } finally { db.close() }
+  }
+
+  it('control: a startup in the upgraded store gets the lane line', () => {
+    expect(start('s-new-startup', 'startup')).toMatch(SELF_LINE)
+  })
+
   it('control: a session this store never registered, resumed, gets the lane line', () => {
     expect(start('never-seen', 'resume')).toMatch(SELF_LINE)
   })
@@ -80,9 +95,7 @@ for (const FIXTURE of FIXTURES) describe(`D1560: a resume after the upgrade of a
   })
 
   it('the same session resumed twice stays an ordinary resume (its started_schema stays empty, a resume never writes it)', () => {
-    const db = new DatabaseSync(dbPath, { readOnly: true })
-    const id = (db.prepare("SELECT session_id FROM session_registry WHERE agent_id = '' ORDER BY started_at LIMIT 1").get() as { session_id: string }).session_id
-    db.close()
+    const id = beta4Session()
     expect(start(id, 'resume')).toMatch(SELF_LINE)
     expect(start(id, 'resume'), 'a resume re-registers the id but never sets started_schema').toMatch(SELF_LINE)
   })
