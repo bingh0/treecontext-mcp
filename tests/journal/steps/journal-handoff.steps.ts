@@ -785,6 +785,7 @@ export const handoffDefiner = (reg: Registry<HandoffWorld>): void => {
     expect(lines, w.packet).toHaveLength(1)
     expect(lines[0]).toContain(`(id ${w.aChapterId!})`)
     expect(lines[0]).toContain(`"${w.aChapterText!}"`)
+    // step-lint: allow unearned-absence -- the step before proves the needle: a search naming the kind returns both entries, each holding it
     expect(w.packet).not.toContain('zebrafinch')
   })
 

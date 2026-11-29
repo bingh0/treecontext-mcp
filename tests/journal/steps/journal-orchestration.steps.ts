@@ -530,6 +530,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
       const hits = res['results'] as Hit[]
       expect(hits.map((h) => h.nodeId), JSON.stringify(args)).not.toContain(w.noteId)
       // Nor in any hit's window, nor in the reply's aside.
+      // step-lint: allow unearned-absence -- the next step's search, naming the kind, returns this very row, whose text the Given wrote with the needle in it
       expect(JSON.stringify(res), JSON.stringify(args)).not.toContain('quokkaledger')
     }
   })
