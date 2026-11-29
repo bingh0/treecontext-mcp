@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_CLOSE } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_OPEN } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -57,8 +57,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // Infinity unless TREECONTEXT_INDEX_CAP narrows it).
     const at = eventNowSec()
     // D1570: a task notification's reader is loaded only for a prompt that
-    // may be one (#65); the notification's door loads it next anyway.
-    const readNote = mayBeTaskNotification(userMessage) ? (await import('../workflow-runs.js')).readTaskNotificationOf : undefined
+    // holds one's opening anywhere (#65), so that a report followed by a
+    // notification is read here as the drain's replay reads it.
+    const readNote = typeof userMessage === 'string' && userMessage.includes(TASK_NOTIFICATION_OPEN) ? (await import('../workflow-runs.js')).readTaskNotificationOf : undefined
     // D564, D588: a store that cannot be written now keeps the prompt whole
     // beside it, for the drain to write when it can, a workflow's result
     // closing its run then at the result's own moment. A workflow's result

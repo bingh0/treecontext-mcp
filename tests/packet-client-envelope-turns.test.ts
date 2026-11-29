@@ -127,6 +127,19 @@ describe('D1570: the clear packet\'s recent turns are the developer\'s own', () 
     expect(roundsAt(w, 'fx19-quoting')).toBe(1)
   }, 240_000)
 
+  it('a report followed by a task notification, typed to the live hook, is the client\'s (review 11 fix 1, N-1)', async () => {
+    const agent = String(recordedSession('2.1.332', CASES[0]!.file)[CASES[0]!.line - 1]!['prompt'])
+    const note = String(recordedSession('2.1.332', CASES[1]!.file)[CASES[1]!.line - 1]!['prompt'])
+    const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+    await openCaptureWorld(w)
+    runHook(w, 'user-prompt-submit', { session_id: 'fx19-two-kinds', hook_event_name: 'UserPromptSubmit', prompt: `${agent}\n${note}` })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const rows = db.prepare('SELECT kind FROM staging WHERE session_id = ? AND role = ?').all('fx19-two-kinds', 'user') as Array<{ kind: string | null }>
+      expect(rows).toEqual([{ kind: CLIENT_ENVELOPE_KIND }])
+    } finally { db.close() }
+  }, 240_000)
+
   // Review 11 R-1: the developer's own words between two envelopes.
   for (const c of CASES) {
     it(`${c.name}, the developer's words, then another: the developer's turn`, async () => {

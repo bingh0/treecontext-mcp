@@ -11,7 +11,7 @@
  {
   "name": "fx19-packet D1570 [2]: the prompt hook loads no notification reader",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "const readNote = mayBeTaskNotification(userMessage) ? (await import('../workflow-runs.js')).readTaskNotificationOf : undefined",
+  "find": "const readNote = typeof userMessage === 'string' && userMessage.includes(TASK_NOTIFICATION_OPEN) ? (await import('../workflow-runs.js')).readTaskNotificationOf : undefined",
   "replace": "const readNote = undefined",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "task-notification>, still staged",
@@ -142,5 +142,14 @@
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "no kind column",
   "note": "fx19-packet fix round 1, 2026-11-29; a store before 027 is read as before"
+ },
+ {
+  "name": "fx19-packet D1570 [17]: the prompt hook loads the notification reader only for a prompt that opens with one",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "typeof userMessage === 'string' && userMessage.includes(TASK_NOTIFICATION_OPEN) ?",
+  "replace": "mayBeTaskNotification(userMessage) ?",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "a report followed by a task notification",
+  "note": "round 9 fix round 2, 2026-11-29; N-1: the live hook reads as the replay reads"
  }
 ]

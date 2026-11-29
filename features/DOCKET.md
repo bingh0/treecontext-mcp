@@ -8461,9 +8461,10 @@ D1570 2026-11-29 [I]
 # fix round 1, 2026-11-29: review 11 row R-1 found a prompt of an envelope, the developer's own words, then a second envelope read as the client's (only the first opening and the last closing tag were tested); the resp now says a sequence of whole envelopes with only whitespace between, and when unsure, the developer's
 
 D1571 2026-11-29 [I]
-  resp:  the text the session start adds after a compaction (and at a startup or a resume) lists under "Recent user messages" only the developer's prompts: a prompt `D1570` marks as wholly the client's is left out of it as the packet leaves it out; a staging table of a store before migration `027`, which has no mark, is read as before [I]
+  resp:  the text the session start adds after a compaction (and at a startup or a `/clear`; a resume adds no such list) lists under "Recent user messages" only the developer's prompts: a prompt `D1570` marks as wholly the client's is left out of it as the packet leaves it out; a staging table of a store before migration `027`, which has no mark, is read as before [I]
   ->     boundary
   sib:   none -- a compaction's "Recent user messages" that lists a subagent's report or a task notification as the developer's message is what this prevents, not a behaviour
   serves: N23 N24 N1
   touches: D1570
 # the coordinator's decision of round 9, 2026-11-29, for the owner's read, carried out by unit fx19-packet in its fix round 1: the builder found this reader (src/hooks/shared.ts getRecentStaging) listing the client's envelope after a compaction, the same defect as gate 2 row A2-3, and asked it as question 1; the coordinator ruled it in, by the same mark; a search's weight of a marked row is not changed (the owner's question 2 stays open)
+# fix round 2 (the coordinator), 2026-11-29: the confirming review's row F-1: a resume returns before this list is read, so "or a resume" was false and is struck; its note N-1: the live prompt hook loaded the notification's reader only for a prompt that opens with one, so a report followed by a notification was marked by the drain's replay and not live; the hook now loads it for a prompt that holds a notification's opening anywhere
