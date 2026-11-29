@@ -56,11 +56,20 @@
  {
   "name": "fx19-install D1542 [2]: the line about the MCP entry left is not said",
   "file": "src/server/installer.ts",
-  "find": "            if (profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp)) {",
-  "replace": "            if (profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp) && false) {",
+  "find": "            if (leftBehind.length > 0) {",
+  "replace": "            if (leftBehind.length > 0 && false) {",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
   "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
   "note": "fx19-install, 2026-11-29; C-3 the limit said in the run"
+ },
+ {
+  "name": "fx19-install D1542 [3]: the line leaves out the profile's skill",
+  "file": "src/server/installer.ts",
+  "find": "samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md'))",
+  "replace": "samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md')) && false",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
+  "note": "fx19-install, 2026-11-29; C-3 the limit said in the run (the skill)"
  },
  {
   "name": "fx19-install D1543 [1]: the home file's line says an earlier install",

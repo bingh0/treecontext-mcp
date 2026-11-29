@@ -4519,8 +4519,13 @@ export async function uninstall(opts: {
             agentResult.actions.push(recorded)
             console.log(`${agent.name}: hooks removed from ${file} too, which install's record names`)
             const profileMcp = join(dirname(file), '.claude.json')
-            if (profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp)) {
-              console.log(`${agent.name}: the MCP entry in ${profileMcp} is left, since install's record does not name that file: run uninstall again with CLAUDE_CONFIG_DIR set as that profile's sessions set it to take it out`)
+            const profileSkill = join(dirname(file), 'skills', SKILL_REFERENCE_NAME)
+            const leftBehind = [
+              ...(profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp) ? [`the MCP entry in ${profileMcp}`] : []),
+              ...(samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md')) ? [`the skill in ${profileSkill}`] : []),
+            ]
+            if (leftBehind.length > 0) {
+              console.log(`${agent.name}: ${leftBehind.join(' and ')} ${leftBehind.length === 1 ? 'is' : 'are'} left, since install's record does not name ${leftBehind.length === 1 ? 'it' : 'them'}: run uninstall again with CLAUDE_CONFIG_DIR set as that profile's sessions set it to take ${leftBehind.length === 1 ? 'it' : 'them'} out`)
             }
           }
         }

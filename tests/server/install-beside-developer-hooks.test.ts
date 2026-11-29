@@ -122,7 +122,7 @@ describe('D1541: the home file\'s copy fails on its own', () => {
 })
 
 describe('D1542: installed with CLAUDE_CONFIG_DIR set, uninstalled without it', () => {
-  it('the profile\'s settings file, named by install\'s record, keeps no hook of treecontext\'s; its MCP entry is left and said; a profile the record does not name is untouched', () => {
+  it('the profile\'s settings file, named by install\'s record, keeps no hook of treecontext\'s; its MCP entry and skill are left and said; a profile the record does not name is untouched', () => {
     const { home, proj } = mkHome()
     rmSync(join(home, '.claude', 'projects'), { recursive: true, force: true })
     const cfg = mkProfile(home, false)
@@ -142,12 +142,15 @@ describe('D1542: installed with CLAUDE_CONFIG_DIR set, uninstalled without it', 
     expect(tcCommands(settings)).toEqual([])
     const mcp = join(cfg, '.claude.json')
     expect(((readJson(mcp)['mcpServers'] ?? {}) as Record<string, unknown>)['treecontext']).toBeDefined()
-    expect(r.out).toContain(`Claude Code: the MCP entry in ${mcp} is left, since install's record does not name that file: run uninstall again with CLAUDE_CONFIG_DIR set as that profile's sessions set it to take it out`)
+    const skill = join(cfg, 'skills', 'treecontext-reference')
+    expect(existsSync(join(skill, 'SKILL.md'))).toBe(true)
+    expect(r.out).toContain(`Claude Code: the MCP entry in ${mcp} and the skill in ${skill} are left, since install's record does not name them: run uninstall again with CLAUDE_CONFIG_DIR set as that profile's sessions set it to take them out`)
     expect(readFileSync(join(other, 'settings.json'), 'utf8')).toBe(otherText)
     // And the run the line names takes it out.
     const again = run(home, proj, ['uninstall', '--yes'], cfg)
     expect(again.status, errorLines(again)).toBe(0)
     expect(((readJson(mcp)['mcpServers'] ?? {}) as Record<string, unknown>)['treecontext']).toBeUndefined()
+    expect(existsSync(skill)).toBe(false)
   }, 180_000)
 })
 
