@@ -66,7 +66,7 @@
   "name": "D1640: doctor says what is missed without PostCompact",
   "file": "src/server/installer.ts",
   "find": "  PostCompact: 'no compaction summary is captured',\n",
-  "replace": "",
+  "replace": "  PostCompactUnused: 'no compaction summary is captured',\n",
   "test": "tests/post-compact-hook.test.ts",
   "filter": "named by the capture-events row",
   "note": "fx20-postcompact, 2026-11-29"
@@ -75,7 +75,7 @@
   "name": "D1640: a refused summary write is named as the PostCompact hook's",
   "file": "src/hooks/shared.ts",
   "find": "  if (entry.kind === COMPACTION_SUMMARY_KIND) return 'post-compact'\n",
-  "replace": "",
+  "replace": "  if (entry.kind === 'never-a-kind') return 'post-compact'\n",
   "test": "tests/post-compact-hook.test.ts",
   "filter": "named as the PostCompact hook",
   "note": "fx20-postcompact, 2026-11-29"
@@ -156,7 +156,7 @@
   "name": "D1644: the clear packet places the caller's line",
   "file": "src/checkpoints.ts",
   "find": "  if (opts.recordLine !== undefined) lines.push(opts.recordLine)\n",
-  "replace": "",
+  "replace": "  if (opts.recordLine === 'never') lines.push(opts.recordLine)\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
   "note": "fx20-postcompact, 2026-11-29"
