@@ -833,6 +833,11 @@ selected (D613, D614).
   yet ended" wherever it is shown. [ruled: D715] The doctor's label for
   a run the client stopped listing with no result is "stopped
   unfinished". [ruled: D712]
+  A workflow run held only by import reads by the newest account of its
+  state a file carried: of one exporting store's accounts, the one it
+  exported last, and an export after the client's list named the run
+  again is a new account; where no file carried one, the read says only
+  the run's own export carries it. [ruled: D1550, D1551]
 - **Readers start from summaries and are told what lies behind them.**
   A session's own agent searches its own rows and its subagents'
   summaries; its reply leaves breadcrumbs to matches left in
