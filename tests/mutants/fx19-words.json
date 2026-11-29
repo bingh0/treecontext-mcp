@@ -1,0 +1,308 @@
+[
+ {
+  "name": "fx19-words D-words-1: the D1240 entry says only searches use the call record",
+  "file": "CHANGELOG.md",
+  "find": "what Cursor makes of the hook's `{}` is not documented and has not been checked.\n",
+  "replace": "what Cursor makes of the hook's `{}` is not documented and has not been checked. What a subagent writes is still stamped as before at the moment it writes: only searches use the file in this build.\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "1. the CHANGELOG does not say only searches",
+  "note": "fx19-words, 2026-11-29; the struck sentence restored"
+ },
+ {
+  "name": "fx19-words D-words-6.1: the Upgrading entry calls every migration additive",
+  "file": "CHANGELOG.md",
+  "find": "by migrations 038 to 053: all add to the schema, and 044, 045, 048, 049 and 050 also change rows already in a store;",
+  "replace": "by migrations 038 to 053, all additive;",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "2. the CHANGELOG does not call",
+  "note": "fx19-words, 2026-11-29; the old words restored"
+ },
+ {
+  "name": "fx19-words D-words-6.3: the hooks doc counts eleven events",
+  "file": "docs/hooks/claude-code.md",
+  "find": "Twelve hook events\n",
+  "replace": "Eleven hook events\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "3. docs/hooks/claude-code.md counts",
+  "note": "fx19-words, 2026-11-29; old count restored"
+ },
+ {
+  "name": "fx19-words D-words-6.3: the hooks doc counts nine dispatchers",
+  "file": "docs/hooks/claude-code.md",
+  "find": "ten dispatchers plus the static",
+  "replace": "nine dispatchers plus the static",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "3. docs/hooks/claude-code.md counts",
+  "note": "fx19-words, 2026-11-29; old count restored"
+ },
+ {
+  "name": "fx19-words D1580: the struck row back in the manifest, unbound",
+  "file": "run-manifest.ndjson",
+  "find": "\"title\":\"a run whose session ends without being identified reads \\\"never identified\\\", with why\",\"status\":\"passed\"}\n",
+  "replace": "\"title\":\"a run whose session ends without being identified reads \\\"never identified\\\", with why\",\"status\":\"passed\"}\n{\"file\":\"features/journal-workflow-continuity.feature\",\"title\":\"a run whose session is noticed gone without being identified reads \\\"never identified\\\", with why [2]\",\"status\":\"unbound\"}\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "4. no ruling is left",
+  "note": "fx19-words, 2026-11-29; the manifest's unbound line restored"
+ },
+ {
+  "name": "fx19-words D1580: a ruling back in the release gate's register",
+  "file": "tests/journal/wip-register.ts",
+  "find": "  // row is a plain scenario now, bound, so every scenario of the feature runs.\n]",
+  "replace": "  // row is a plain scenario now, bound, so every scenario of the feature runs.\n  { feature: 'journal-workflow-continuity', reason: 'Scoped before its build (D489, D519, D610, D541, D564, D570 and the rulings beside them): a workflow run across a /clear.', ruledOn: '2026-11-18', scenarios: ['a run whose session <ending> without being identified reads \"never identified\", with why'] },\n]",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "4. no ruling is left",
+  "note": "fx19-words, 2026-11-29; the register's ruling restored"
+ },
+ {
+  "name": "fx19-words D1580: the struck row back in the feature",
+  "file": "features/journal-workflow-continuity.feature",
+  "find": "    And a reader of the store by plain SQL finds no agent's name recorded as the opener of \"r1\"\n\n  @D540 @D1462\n",
+  "replace": "    And a reader of the store by plain SQL finds no agent's name recorded as the opener of \"r1\"\n    # | is noticed gone |\n\n  @D540 @D1462\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "4. no ruling is left",
+  "note": "fx19-words, 2026-11-29; the struck row's cell back (as a comment, so the corpus still parses)"
+ },
+ {
+  "name": "fx19-words D-words-2: the gate names no scenario of a ruling",
+  "file": "scripts/release-gate.ts",
+  "find": "    for (const t of r.scenarios) lines.push(`      - ${t}`)\n",
+  "replace": "",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "5. the release gate names",
+  "note": "fx19-words, 2026-11-29; the scenario list dropped"
+ },
+ {
+  "name": "fx19-words D-words-2: the gate counts every feature's unbound examples for a ruling",
+  "file": "scripts/release-gate.ts",
+  "find": "if (row.status === 'unbound' && row.file === `features/${feature}.feature`) n++",
+  "replace": "if (row.status === 'unbound') n++",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "5. the release gate names",
+  "note": "fx19-words, 2026-11-29; the count no longer the ruling's feature's"
+ },
+ {
+  "name": "fx19-words D-words-2: the gate says nothing of a whole-feature ruling's count",
+  "file": "scripts/release-gate.ts",
+  "find": "  if (r.scenarios === undefined) lines.push(`    holds the whole feature open; ${count}`)\n",
+  "replace": "  if (r.scenarios === undefined) lines.push('    holds the whole feature open')\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "5. the release gate names",
+  "note": "fx19-words, 2026-11-29; the count left off a whole-feature ruling"
+ },
+ {
+  "name": "fx19-words A2-2.2: every workflow repeat a twin",
+  "file": "CHANGELOG.md",
+  "find": "In a call with no record of its caller (a client that sends no call id, or an install from before this release; D1350 below), every insert of a workflow after",
+  "replace": "In a workflow every insert after",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "6. the D802 entry",
+  "note": "fx19-words, 2026-11-29; the old sentence restored"
+ },
+ {
+  "name": "fx19-words A2-2.3: the D511 outline called held",
+  "file": "CHANGELOG.md",
+  "find": "The D511 and D537 outlines bind from recordings of Claude Code 2.1.332: `r3-workflow-notes-twice` (a workflow of 1, then of 2, one subagent writing the same note twice) and `r4-agent-tool-notes` (Agent-tool subagents and the main agent writing one).",
+  "replace": "The D511 outline stays held: no recording holds a workflow of 1 or 2 subagents writing a note, or a subagent writing the same note twice; nor does any hold Agent-tool subagents writing one (D537).",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "6. the D802 entry",
+  "note": "fx19-words, 2026-11-29; the old sentence restored"
+ },
+ {
+  "name": "fx19-words D-words-5: the CHANGELOG Upgrading entry says nothing of CLAUDE_CONFIG_DIR",
+  "file": "CHANGELOG.md",
+  "find": " If a launcher sets `CLAUDE_CONFIG_DIR` for your sessions, run `treecontext install --force` with the variable set as each profile sets it, once for each profile, and run `treecontext doctor` the same way: with the variable unset, both read and write `~/.claude` and report nothing wrong, while the profile's sessions read none of this build's hooks.\n",
+  "replace": "\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "7. the upgrade notes",
+  "note": "fx19-words, 2026-11-29; the added sentence taken out"
+ },
+ {
+  "name": "fx19-words D-words-5: the README upgrade list says nothing of CLAUDE_CONFIG_DIR",
+  "file": "README.md",
+  "find": "- **If a launcher sets `CLAUDE_CONFIG_DIR` for your sessions,** run\n",
+  "replace": "- If a launcher sets `CLAUDE_CONFIG_DIR` for your sessions, run\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "7. the upgrade notes",
+  "note": "fx19-words, 2026-11-29; the bullet's words changed"
+ },
+ {
+  "name": "fx19-words D-words-6.2: the CHANGELOG says any server drains",
+  "file": "CHANGELOG.md",
+  "find": "becomes rows at the next drain of any capturing treecontext server open on that store (Claude Code's, or Codex CLI's or Antigravity CLI's with their hooks installed), which drains",
+  "replace": "becomes rows at the next drain of any treecontext server open on that store, which drains",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "8. the held calls",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words D-words-6.2: the README Limits say any server drains",
+  "file": "README.md",
+  "find": "any capturing treecontext server open on that store (Claude Code's, or\nCodex CLI's or Antigravity CLI's with their hooks installed; a Claude Code\nsession's server",
+  "replace": "any treecontext server open on that store (a Claude Code\nsession's server",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "8. the held calls",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words D-words-6.2: the fence says any server drains",
+  "file": "features/OUT-OF-SCOPE.md",
+  "find": "  waits in the store and becomes rows at the next drain of any capturing\n  treecontext server open on that store (Claude Code's, or Codex CLI's or\n  Antigravity CLI's with their hooks installed),",
+  "replace": "  waits in the store and becomes rows at the next drain of any treecontext\n  server open on that store,",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "8. the held calls",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words D-words-6.2: DESIGN says any server drains",
+  "file": "features/DESIGN.md",
+  "find": "become rows at the next drain of any capturing server\n  open on that store, else when the next capturing one starts,",
+  "replace": "become rows at the next drain of any server open on that\n  store, else when the next one starts,",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "8. the held calls",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words D-words-6.4: the trust contract does not list call records",
+  "file": "docs/security.md",
+  "find": "| `~/.treecontext/stores/<name>/call-records.d/` |",
+  "replace": "| `~/.treecontext/stores/<name>/call-records/` |",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "9. the trust contract",
+  "note": "fx19-words, 2026-11-29; the row's path changed"
+ },
+ {
+  "name": "fx19-words A2-5: the README says an unread record goes after a day",
+  "file": "README.md",
+  "find": "or a session that crashed) is deleted once it is a day old, by the next\nsweep of that store",
+  "replace": "or a session that crashed) is deleted after a day.\nsweep of that store",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "9. the trust contract",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words D-words-6.5: the workflows section names no 2.1.332",
+  "file": "README.md",
+  "find": "2.1.327, 2.1.328, 2.1.330 and 2.1.332)",
+  "replace": "2.1.327, 2.1.328 and 2.1.330)",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "10. the workflows section",
+  "note": "fx19-words, 2026-11-29; old list restored"
+ },
+ {
+  "name": "fx19-words C-N2: the CHANGELOG names a settings file alone",
+  "file": "CHANGELOG.md",
+  "find": "except that a file install writes that is a link to a file install can write (a settings file, a client's JSON MCP configuration, an instruction file, the skill, treecontext's own config) is now written through the link",
+  "replace": "except that a settings file that is a link to a file install can write is now written through the link",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "11. a file install writes",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words C-N2: the README names a settings file alone",
+  "file": "README.md",
+  "find": "it. A file install writes (a `settings.json` there, a client's JSON MCP\nconfiguration, an instruction file, the skill, treecontext's own config)\nthat is a link",
+  "replace": "it. A `settings.json` there that is a link",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "11. a file install writes",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words A2-1: the D1360 heading promises every sent-back subagent",
+  "file": "CHANGELOG.md",
+  "find": "has that report as its summary, where it is not a briefed leg (D1360, D1362).**",
+  "replace": "has that report as its summary (D1360, D1362).**",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "12. the hand-back promise",
+  "note": "fx19-words, 2026-11-29; old heading restored"
+ },
+ {
+  "name": "fx19-words A2-1: the D1360 entry says nothing of a leg or a /clear",
+  "file": "CHANGELOG.md",
+  "find": " A briefed leg sent back so, and a subagent with a `/clear` between its two stops, are not changed (\"Not in this build yet\", D1583).\n",
+  "replace": "\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "12. the hand-back promise",
+  "note": "fx19-words, 2026-11-29; the added sentence taken out"
+ },
+ {
+  "name": "fx19-words A2-1, B2-2: the fence's words on the pointer",
+  "file": "CHANGELOG.md",
+  "find": "and the pointer beside its report names the first stop's row.",
+  "replace": "and the pointer beside its report names its summary row.",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "12. the hand-back promise",
+  "note": "fx19-words, 2026-11-29; the fence's pointer clause changed"
+ },
+ {
+  "name": "fx19-words B2-3: the fence's words on a /clear between the stops",
+  "file": "CHANGELOG.md",
+  "find": "leaves its hand-back unheld, and its lane ends at the first stop.",
+  "replace": "leaves its hand-back held, and its lane ends at the second stop.",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "12. the hand-back promise",
+  "note": "fx19-words, 2026-11-29; the fence's /clear clause changed"
+ },
+ {
+  "name": "fx19-words A2-1: the OUT-OF-SCOPE Deferred entry for the sent-back subagent cites no row",
+  "file": "features/OUT-OF-SCOPE.md",
+  "find": "  leg sent back; none exists. Reopens in beta.6. (D1583, D1360, D1363,\n",
+  "replace": "  leg sent back; none exists. Reopens in beta.6. (D1360, D1363,\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "12. the hand-back promise",
+  "note": "fx19-words, 2026-11-29; the row's citation taken out"
+ },
+ {
+  "name": "fx19-words B2-5 D1-4: the killed-and-resumed entry says it reads as stopped with its session",
+  "file": "CHANGELOG.md",
+  "find": "not \"stopped with its session\", and in that first turn",
+  "replace": "and in that first turn",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "13. the first gate",
+  "note": "fx19-words, 2026-11-29; the clause taken out"
+ },
+ {
+  "name": "fx19-words B2-5 D1-5: the carried-then-stopped entry settles the subagents",
+  "file": "CHANGELOG.md",
+  "find": "its subagents still working read \"not yet ended\" until that session ends;",
+  "replace": "its subagents still working are settled with it;",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "13. the first gate",
+  "note": "fx19-words, 2026-11-29; the clause changed"
+ },
+ {
+  "name": "fx19-words D1580: the D515 entry says a session found gone reads never identified",
+  "file": "CHANGELOG.md",
+  "find": "the session it was written in ended without the journal identifying it,",
+  "replace": "the session it was written in ended or was found gone without the journal identifying it,",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "14. a run of a session",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words D1580: the limit entry held past this build",
+  "file": "CHANGELOG.md",
+  "find": "A run whose session ended or was found gone after the journal identified it reads as before. No change to what is stored.",
+  "replace": "A run whose session ended or was found gone after the journal identified it reads as before. Held past this build; no change to what is stored.",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "14. a run of a session",
+  "note": "fx19-words, 2026-11-29; old words restored"
+ },
+ {
+  "name": "fx19-words D1581: the Declined entry cites no row",
+  "file": "features/OUT-OF-SCOPE.md",
+  "find": "  and holds, or when a user reports such a run. (D1581, D1580, D1305,\n",
+  "replace": "  and holds, or when a user reports such a run. (D1580, D1305,\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "14. a run of a session",
+  "note": "fx19-words, 2026-11-29; citation changed"
+ },
+ {
+  "name": "fx19-words D1581: the old Deferred entry back",
+  "file": "features/OUT-OF-SCOPE.md",
+  "find": "- **An Agent-tool subagent sent back to hand back its report, when it is\n",
+  "replace": "- **A run whose session the journal never identified, noticed gone** — held. (D1305, 2026-11-28)\n- **An Agent-tool subagent sent back to hand back its report, when it is\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "14. a run of a session",
+  "note": "fx19-words, 2026-11-29; the old entry's title back"
+ }
+]
