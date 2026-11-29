@@ -160,6 +160,16 @@ function main(): void {
       process.exit(1)
     }
 
+    // D1640: the compaction's summary is captured only where PostCompact is
+    // wired (Claude Code's block alone): an install without it fences every
+    // compaction summary with nothing said.
+    let postCompact: unknown
+    try { postCompact = (JSON.parse(readFileSync(settings, 'utf8')) as { hooks?: Record<string, unknown> }).hooks?.['PostCompact'] } catch { postCompact = undefined }
+    if (!JSON.stringify(postCompact ?? null).includes('tc-post-compact')) {
+      console.error(`install-smoke: install wired no PostCompact hook (tc-post-compact) into ${settings}`)
+      process.exit(1)
+    }
+
     // Codex CLI and Antigravity CLI: the entry is in the file each reads.
     const codexConfig = join(home, '.codex', 'config.toml')
     const codexText = existsSync(codexConfig) ? readFileSync(codexConfig, 'utf8') : ''

@@ -60,15 +60,16 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
 
   it('3. docs/hooks/claude-code.md counts the hook events and wrappers install writes (D-words-6, 3)', () => {
     const n = Object.keys(claudeHooksBlock()).length
-    expect(n).toBe(12)
+    // D1640: PostCompact and its script tc-post-compact.
+    expect(n).toBe(13)
     const wrappers = CLAUDE_HOOK_SCRIPTS.filter((s) => s !== 'agy').length
-    expect(wrappers).toBe(11)
+    expect(wrappers).toBe(12)
     const doc = oneLine(read('docs/hooks/claude-code.md'))
-    expect(doc, `install writes ${n}`).not.toMatch(/Eleven hook events are installed/)
-    expect(doc).not.toMatch(/registers all eleven events/)
-    expect(doc).toContain('Twelve hook events are installed')
-    expect(doc).toContain('registers all twelve events')
-    expect(doc).toContain('Eleven wrapper scripts back them, and `tc-agy` beside them for Antigravity CLI (`CLAUDE_HOOK_SCRIPTS`): ten dispatchers plus the static')
+    expect(doc, `install writes ${n}`).not.toMatch(/Twelve hook events are installed/)
+    expect(doc).not.toMatch(/registers all twelve events/)
+    expect(doc).toContain('Thirteen hook events are installed')
+    expect(doc).toContain('registers all thirteen events')
+    expect(doc).toContain('Twelve wrapper scripts back them, and `tc-agy` beside them for Antigravity CLI (`CLAUDE_HOOK_SCRIPTS`): eleven dispatchers plus the static')
   })
 
   it('4. no ruling is left in the release gate\'s register and no example is unbound (D-words-2, D1580)', () => {

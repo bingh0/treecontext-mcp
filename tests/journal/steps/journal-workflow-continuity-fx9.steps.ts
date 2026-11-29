@@ -121,7 +121,7 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
       [f9.names['s1']!, OUTCOME_WITH_SUMMARY], [f9.names['s2']!, OUTCOME_LIVE], [f9.names['s3']!, OUTCOME_LIVE]].sort())
   })
 
-  reg.define(/^a reader of the store by plain SQL finds the summarizer's report marked as the client's side call and not among the 3 subagents of "r1"$/, (w: Fx9World) => {
+  reg.define(/^a reader of the store by plain SQL finds the summarizer's report marked as the client's side call, the compaction's summary as one entry of the client's own, and neither among the 3 subagents of "r1"$/, (w: Fx9World) => {
     const f9 = w.f9!
     const summarizer = f9.events[lineOf(f9.events, 'PreCompact') + 1]!
     expect(summarizer['hook_event_name']).toBe('SubagentStop')
@@ -135,6 +135,16 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
     expect(rows.map((r) => r.text).sort()).toEqual(internal.sort())
     expect(rows.map((r) => r.text)).toContain(report)
     for (const r of rows) expect(r.meta['_writer']).toBe('claude-code')
+    // D1640: the compaction's own summary, from PostCompact alone, is ONE
+    // row beside them: the client's text, written by the client, no agent
+    // id, the summarizer's stop left as it was (nothing joined the two).
+    const post = f9.events[lineOf(f9.events, 'PostCompact')]!
+    expect(String(post['compact_summary'])).toBe(report)
+    const summaries = sql<{ content: string; metadata_json: string }>(w, "SELECT content, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'compaction-summary'")
+      .map((r) => ({ text: decodeContent(r.content), meta: JSON.parse(r.metadata_json) as Record<string, unknown> }))
+    expect(summaries.map((r) => r.text)).toEqual([String(post['compact_summary'])])
+    expect(summaries[0]!.meta['_writer']).toBe('claude-code')
+    expect(summaries[0]!.meta['_writer_agent_id']).toBeUndefined()
     // No subagent summary holds it, and it is no lane of the run: the run's lanes are the 3 it started.
     expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary' AND content LIKE '<analysis>%'")).toEqual([])
     const lanes = sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ?', f9.run)
