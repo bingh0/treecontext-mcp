@@ -28,7 +28,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { buildHandoff, exportRun } from '../src/handoff.js'
-import { workflowLaunchOf, namedAgainAtOf } from '../src/workflow-runs.js'
+import { workflowLaunchOf, namedAgainAtOf, runNamedAgainAt } from '../src/workflow-runs.js'
+import { FlatStore } from '../src/flat-store.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { RUN_STATE_NOT_CARRIED } from '../src/run-read.js'
 
 const defers: Array<() => unknown> = []
@@ -187,7 +189,7 @@ describe('the newest account of an imported workflow run (D1550, D1551)', () => 
       const s = readOf(b, run)['imported_run_state'] as Record<string, unknown>
       expect(s['carried'], label).toBe(false)
       expect(s).not.toHaveProperty('counts')
-      expect(String(s['says']), label).toContain("only the run's own export carries it, from a store that held an account of the run: a whole-journal file or backup carries none, and neither does a file an earlier build made")
+      expect(String(s['says']), label).toContain("only the run's own export, made by the store the run ran in, makes an account of it; any other file, a whole-journal file or backup among them, carries only an account its store had imported, and a file an earlier build made carries none")
       expect(String(s['says']), `${label}: no longer "held the run only by such a file"`).not.toMatch(/only by such a file/)
       expect(s['says']).toBe(RUN_STATE_NOT_CARRIED['says'])
       read.push(label)
@@ -219,6 +221,92 @@ describe('the newest account of an imported workflow run (D1550, D1551)', () => 
     expect(fa2.file['node_count']).toBe(fa2.file.nodes.length)
     expect(new Set(fa2.file.nodes.map((n) => n['nodeId'])).size, 'no id twice').toBe(fa2.file.nodes.length)
   }, 240_000)
+
+  it('a whole-journal file and a backup of a store that holds an imported account carry it on, and a third store reads it as carried (review11 R-1)', async () => {
+    const a = world()
+    await openCaptureWorld(a)
+    const events = recordedSession(ALONGSIDE[0], ALONGSIDE[1])
+    const run = runOf(events)
+    replayRecordedSession(a, events, { lines: (l) => l <= 20 })
+    const fa = exported(a, run, 'a.json')
+    expect(factsOf(fa)['state']).toBe('open')
+    const live = liveLanes(a, run)
+    const b = world()
+    await openCaptureWorld(b)
+    await importInto(b, fa)
+    const dir = mkdtempSync(join(tmpdir(), 'tc-relist-imp-'))
+    dirs.push(dir)
+    const read: string[] = []
+    for (const [label, text] of [
+      ['wholeB', buildHandoff(b.store! as never, { form: 'whole', project: 'p', path: 'wholeB.json', confirmedWhole: true, acknowledged: true } as never).text],
+      ['backupB', b.store!.exportJson()],
+    ] as const) {
+      const path = join(dir, `${label}.json`)
+      writeFileSync(path, text)
+      const parsed = JSON.parse(text) as { nodes: Array<{ nodeId?: unknown; metadata?: Record<string, unknown> }> }
+      const states = parsed.nodes.filter((n) => n.metadata?.['kind'] === STATE)
+      expect(states.map((n) => n.nodeId), `${label}: B's file carries the account it imported, A's`).toEqual([stateRowOf(fa)['nodeId']])
+      const c = world()
+      await openCaptureWorld(c)
+      await importInto(c, { path, name: `${label}.json` })
+      const s = readOf(c, run)['imported_run_state'] as Record<string, unknown>
+      expect(s['carried'], label).not.toBe(false)
+      expect(s['file'], `${label}: the account's file is the one C imported`).toBe(`${label}.json`)
+      expect(s['when_exported'], label).toBe('in progress when exported')
+      expect((s['counts'] as Record<string, number>)['not yet ended'], label).toBe(live)
+      read.push(label)
+    }
+    expect(read).toEqual(['wholeB', 'backupB'])
+    // So the words of a file without the row never say such a file carries none.
+    expect(String(RUN_STATE_NOT_CARRIED['says'])).not.toMatch(/whole-journal file or backup carries none/)
+    expect(String(RUN_STATE_NOT_CARRIED['says'])).toContain('a whole-journal file or backup among them, carries only an account its store had imported')
+  }, 240_000)
+
+  it('the relist moment of a launch of the same run id in another namespace is not this namespace\'s account (review11 R-A)', async () => {
+    const a = world()
+    await openCaptureWorld(a)
+    const events = recordedSession(ALONGSIDE[0], ALONGSIDE[1])
+    const run = runOf(events)
+    replayRecordedSession(a, events, { lines: (l) => l <= 20 })
+    await sleep(1100)
+    replayRecordedSession(a, events, { lines: (l) => l === 42 })
+    await sleep(1100)
+    replayRecordedSession(a, events, { lines: (l) => l === 21 })
+    const own = sql<{ unlisted_by: string | null }>(a, 'SELECT unlisted_by FROM workflow_launches WHERE run = ?', run)
+    expect(own).toHaveLength(1)
+    const ownMoment = namedAgainAtOf(own[0]!.unlisted_by)
+    expect(ownMoment, 'this namespace\'s launch was named again').not.toBeNull()
+    // Another namespace of the same database runs a workflow of the same run id.
+    const other = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(a.dbPath!)), namespace: 'S2-team', ownsDatabase: true })
+    defers.push(() => other.close())
+    await other.openRun({ run, by: 'S2' })
+    // COMPOSED: that namespace's launch, dropped and named again later than this one's, written by SQL.
+    const later = ownMoment! + 1000
+    const db = new DatabaseSync(a.dbPath!)
+    try {
+      db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at, unlisted_by) VALUES (?, ?, ?, ?, ?)')
+        .run('composed-other-namespace', run, 'S2', ownMoment! - 10, `Stop at ${ownMoment! - 5}, named again by Stop at ${later}`)
+      expect(runNamedAgainAt(db, run, () => true), 'unscoped, the other launch\'s moment is the newest').toBe(later)
+    } finally { db.close() }
+    const f = exported(a, run, 'again.json')
+    expect(factsOf(f)['named_again_at'], 'only this namespace\'s launch moves its account').toBe(ownMoment)
+    expect(Number(factsOf(f)['changed_at'])).toBeLessThan(later)
+  }, 240_000)
+
+  it('the newest relist of any of a run\'s launches in scope is the run\'s (review11 R-C)', () => {
+    const db = new DatabaseSync(':memory:')
+    try {
+      db.exec('CREATE TABLE workflow_launches (task_id TEXT PRIMARY KEY, run TEXT NOT NULL, session_id TEXT NOT NULL, launched_at REAL NOT NULL, unlisted_by TEXT)')
+      const put = db.prepare('INSERT INTO workflow_launches VALUES (?, ?, ?, ?, ?)')
+      put.run('t1', 'r', 'S1', 1, 'Stop at 2, named again by Stop at 5')
+      put.run('t2', 'r', 'S1', 6, 'Stop at 7, named again by Stop at 9')
+      put.run('t3', 'r', 'S1', 10, 'Stop at 11')
+      put.run('t4', 'r', 'SX', 12, 'Stop at 13, named again by Stop at 50')
+      put.run('t5', 'q', 'S1', 1, 'Stop at 2, named again by Stop at 70')
+      expect(runNamedAgainAt(db, 'r', (s) => s === 'S1')).toBe(9)
+      expect(runNamedAgainAt(db, 'none', () => true)).toBeNull()
+    } finally { db.close() }
+  })
 
   it('the relist moment is read from the launch\'s own trace, the newest relist last', () => {
     expect(namedAgainAtOf(null)).toBeNull()

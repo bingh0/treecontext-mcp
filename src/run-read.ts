@@ -494,12 +494,14 @@ export const IMPORTED_COUNT_OF_WORDS =
 
 /** The read where the file the run came from carried no account of its
  *  state (D1482, D1525): no count at all, never a count of zero; its words
- *  true of every such file (D1551): only `runRows` makes the row. */
+ *  true of every such file (D1551): only `runRows` of the store that owns
+ *  the run makes the row; any other file sends on the rows its store imported. */
 export const RUN_STATE_NOT_CARRIED: Readonly<Record<string, unknown>> = {
   marked: 'imported',
   carried: false,
-  says: "the file this run was imported from did not carry the run's state (only the run's own export carries it, from a store that "
-    + 'held an account of the run: a whole-journal file or backup carries none, and neither does a file an earlier build made): '
+  says: "the file this run was imported from did not carry the run's state (only the run's own export, made by the store the run ran in, "
+    + 'makes an account of it; any other file, a whole-journal file or backup among them, carries only an account its store had imported, '
+    + 'and a file an earlier build made carries none): '
     + 'whether it was in progress when exported and how many subagents it had are not known here, '
     + 'and it is not read as having none',
 }

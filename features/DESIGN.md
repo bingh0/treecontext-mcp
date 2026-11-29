@@ -837,7 +837,8 @@ selected (D613, D614).
   state a file carried: of one exporting store's accounts, the one it
   exported last, and an export after the client's list named the run
   again is a new account; where no file carried one, the read says only
-  the run's own export carries it. [ruled: D1550, D1551]
+  the run's own export, made by the store the run ran in, makes one.
+  [ruled: D1550, D1551]
 - **Readers start from summaries and are told what lies behind them.**
   A session's own agent searches its own rows and its subagents'
   summaries; its reply leaves breadcrumbs to matches left in
