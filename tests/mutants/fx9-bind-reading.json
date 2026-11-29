@@ -20,8 +20,8 @@
  {
   "name": "fx9 D891: a run closed by the result in a branch of a cleared session reads as still open",
   "file": "src/run-read.ts",
-  "find": "census.closed ? 'closed'\n      : census.unlistedAt",
-  "replace": "census.closed ? 'open'\n      : census.unlistedAt",
+  "find": "return census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'closed'",
+  "replace": "return census.closed === null ? STATE_NOT_KNOWN : census.closed ? 'open'",
   "test": "tests/journal/shards/journal-forks.test.ts",
   "filter": "a /branch of a session that continues a /clear",
   "note": "fx9-bind-reading, 2026-11-27"

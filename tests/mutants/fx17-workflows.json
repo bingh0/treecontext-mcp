@@ -101,8 +101,8 @@
  {
   "name": "fx17 D494: the run read counts an ended-without-a-stop-event subagent too many",
   "file": "src/run-read.ts",
-  "find": "ended_without_a_stop_event: count(OUTCOME_NO_STOP),",
-  "replace": "ended_without_a_stop_event: count(OUTCOME_NO_STOP) + 1,",
+  "find": "    ended_without_a_stop_event: count(OUTCOME_NO_STOP),\n    // Choice 2",
+  "replace": "    ended_without_a_stop_event: count(OUTCOME_NO_STOP) + 1,\n    // Choice 2",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "a turn-limited subagent of",
   "note": "fx17-workflows, 2026-11-28; Then 8 (the run closed, counting 1 and 2)"
@@ -299,8 +299,8 @@
  {
   "name": "fx17 D536: the run read counts one ended-without-a-stop-event subagent too many",
   "file": "src/run-read.ts",
-  "find": "ended_without_a_stop_event: count(OUTCOME_NO_STOP),",
-  "replace": "ended_without_a_stop_event: count(OUTCOME_NO_STOP) + 1,",
+  "find": "    ended_without_a_stop_event: count(OUTCOME_NO_STOP),\n    // Choice 2",
+  "replace": "    ended_without_a_stop_event: count(OUTCOME_NO_STOP) + 1,\n    // Choice 2",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "stalled subagent and one that stopped",
   "note": "fx17-workflows, 2026-11-28; D536 Then 3 (and as no other outcome: the counts)"
